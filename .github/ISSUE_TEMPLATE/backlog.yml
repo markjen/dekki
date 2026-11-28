@@ -1,0 +1,22 @@
+name: Backlog item
+description: Track a deliverable, improvement, or defect.
+body:
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: Describe what should change and why.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Describe how a reviewer can tell the work is complete.
+    validations:
+      required: true
+  - type: textarea
+    id: coordination
+    attributes:
+      label: Coordination
+      description: Note owners, dependencies, affected files, or parallel work if known.

@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repository-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install pinned verification tools
+        shell: bash
+        run: |
+          tools="$(mktemp -d)"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/bufbuild/buf/releases/download/v1.50.0/buf-Linux-x86_64 \
+            --output "$tools/buf"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar \
+            --output "$tools/tla2tools.jar"
+          (
+            cd "$tools"
+            sha256sum --check <<'SHA256'
+          154ea883ce098eac4fa106ff9ee4e4964bb97f809dd8ec9c34a432b466ce1494  buf
+          936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar
+          SHA256
+          )
+          chmod +x "$tools/buf"
+          echo "$tools" >> "$GITHUB_PATH"
+          echo "DEKKI_TLA_JAR=$tools/tla2tools.jar" >> "$GITHUB_ENV"
+          echo "DEKKI_JAVA=$JAVA_HOME_21_X64/bin/java" >> "$GITHUB_ENV"
+
+      - name: Verify schema, docs and formal models
+        env:
+          DEKKI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DEKKI_REPORT_DIR: ${{ runner.temp }}/dekki-ci-report
+        run: python3 scripts/ci-checks.py
+
+      - name: Upload logs and performance measurements
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verification-report
+          path: ${{ runner.temp }}/dekki-ci-report
+          if-no-files-found: ignore
+          retention-days: 14

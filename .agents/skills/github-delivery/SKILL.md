@@ -1,0 +1,12 @@
+---
+name: github-delivery
+description: Claim a Dekki GitHub issue, hand off a pull request, and retrieve concise CI evidence for independent review.
+---
+
+# GitHub delivery
+
+1. Read [delivery](../../../docs/development.md). Search issues using narrow terms. Reuse an existing issue or create a short issue from the backlog form. Record the owner, intended deliverable, acceptance checks and dependencies.
+2. Open a PR against `main` with the linked issue, written scope and exact head SHA. Include relevant docs, spec and performance changes. Use the GitHub connector or `scripts/ci-brief.sh <PR>` for status, then fetch only the failed job and the relevant output.
+3. Hand off using the issue/PR number, head SHA, paths, checks, and unresolved questions. The reviewer reloads the diff and current checks independently, records findings, and only lands the reviewed commit when authorized and green. Leave the PR open if a required approval or check is missing.
+
+> Review PR <number> at <head SHA> for issue <number>. Focus on <paths or behavior>. CI evidence lives at <run URL>. Report concrete findings with file and line references and identify any check or approval that prevents landing.
