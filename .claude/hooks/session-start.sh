@@ -12,7 +12,7 @@ cd "${CLAUDE_PROJECT_DIR:-.}"
 bash scripts/install-rtk.sh >/dev/null || echo "session-start: RTK install failed" >&2
 bash scripts/install-tla.sh >/dev/null || echo "session-start: TLA+ tools install failed" >&2
 
-# The PreToolUse hook rewrites commands to `rtk ...`, which needs RTK on PATH.
-if [[ -x .local/bin/rtk && -w /usr/local/bin ]]; then
-  ln -sf "$PWD/.local/bin/rtk" /usr/local/bin/rtk
-fi
+# No symlink into /usr/local/bin: it would replace any global rtk, let
+# another checkout change what this one executes, and break the global
+# command if the checkout is removed. The PreToolUse hook resolves the
+# repo-local .local/bin/rtk itself, so nothing needs to be on PATH.

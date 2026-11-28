@@ -24,8 +24,13 @@ fi
 jar="${DEKKI_TLA_JAR:-$repo_dir/.local/lib/tla2tools.jar}"
 [[ -f "$jar" ]] || { echo "Install the TLA+ tools with bash scripts/install-tla.sh." >&2; exit 127; }
 java="${DEKKI_JAVA:-java}"
-meta="$(mktemp -d)"
+# Keep the metadir out of /tmp: /tmp is a 512M tmpfs here and a full
+# CardTable run has filled it. .local/ is ignored by git.
+mkdir -p "$repo_dir/.local/tlc"
+meta="$(mktemp -d "$repo_dir/.local/tlc/tmp.XXXXXX")"
 trap 'rm -rf -- "$meta"' EXIT
 cd "$repo_dir/spec"
-exec "$java" -XX:+UseParallelGC -cp "$jar" tlc2.TLC -workers auto -metadir "$meta" \
+# No exec here: exec would replace the shell and the EXIT trap above
+# would never run, leaking the metadir on every run.
+"$java" -XX:+UseParallelGC -cp "$jar" tlc2.TLC -workers auto -metadir "$meta" \
   -config "$config" "$@" "$model"
