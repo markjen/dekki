@@ -207,7 +207,8 @@ message ApplyCommandRequest {
   uint64 expected_state_version = 3;
   uint64 authority_epoch = 4;
   // Expected turn token for system timeout actions (see architecture);
-  // 0 means no turn-token check applies.
+  // 0 means no turn-token check applies. Turn tokens are per-hand
+  // sequence numbers starting at 1, so a real turn token is never 0.
   uint64 expected_turn_token = 16;
   oneof command {
     // Starts a new run, including when selecting the same version again.
