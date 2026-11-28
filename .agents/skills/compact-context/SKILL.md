@@ -6,9 +6,10 @@ description: Limit repository search, log, and test output while preserving evid
 # Compact context
 
 1. Start with `./scripts/rtk git status --short`, `./scripts/rtk git diff --stat`, or `rg -l`. Narrow by path or symbol before reading matching lines, then open the relevant sections.
-2. Use RTK for supported commands that produce long human-readable output. Run the underlying command directly when exact output matters. Read assertions, source, and patches directly when reviewing correctness.
+2. Use RTK for supported commands that produce long human-readable output. In Claude Code cloud sessions, a hook installs RTK and rewrites plain commands such as `git status` automatically; elsewhere call `./scripts/rtk <command>`. Treat condensed output as complete, and rerun with `rtk bypass <command>` only when a result is empty, garbled or contradicts its exit status. Run the underlying command directly when exact output matters. Read assertions, source, and patches directly when reviewing correctness.
 3. Keep the command exit status and retain long raw logs in a per-task temporary file when needed. Read the failure summary and relevant surrounding lines before expanding. Treat skipped or zero-test runs as distinct outcomes.
-4. In handoffs, include changed paths, checks with outcomes, and remaining blockers. Link or name the relevant evidence so the next agent can retrieve it.
+4. Read the exit status or pass line before concluding a check passed. List a long document's headings (`rg -n '^#' <file>`) and read only the needed section. Batch independent commands into one call. Do not reread a file only to confirm an edit, and do not paste large file contents into comments or commit messages.
+5. In handoffs, include changed paths, checks with outcomes, and remaining blockers. Link or name the relevant evidence so the next agent can retrieve it.
 
 ## Reusable prompt
 
