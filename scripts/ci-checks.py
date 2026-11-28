@@ -26,15 +26,20 @@ LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
 
 def check_doc_links():
-    """Validate relative Markdown links in the agent, design, infra, and skill docs."""
+    """Validate relative Markdown links in the agent, design, infra, and skill docs, and skill pointers."""
     documents = [
         ROOT / "AGENTS.md",
         ROOT / "README.md",
         ROOT / "infra" / "README.md",
         *sorted((ROOT / "docs").glob("*.md")),
         *sorted((ROOT / ".agents" / "skills").glob("**/*.md")),
+        *sorted((ROOT / ".claude" / "skills").glob("**/*.md")),
     ]
     broken = []
+    for skill in sorted((ROOT / ".agents" / "skills").glob("*/SKILL.md")):
+        pointer = ROOT / ".claude" / "skills" / skill.parent.name / "SKILL.md"
+        if not pointer.is_file():
+            broken.append(f"{skill.relative_to(ROOT)} has no Claude Code pointer at {pointer.relative_to(ROOT)}")
     for doc in documents:
         for match in LINK.finditer(doc.read_text()):
             target = match[1].split("#", 1)[0]

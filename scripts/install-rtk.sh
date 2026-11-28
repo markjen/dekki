@@ -3,6 +3,10 @@ set -euo pipefail
 
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 version=1.2.1
+if [[ "$("$repo_dir/.local/bin/rtk" --version 2>/dev/null)" == "rtk $version" ]]; then
+  printf 'rtk %s already installed\n' "$version"
+  exit 0
+fi
 case "$(uname -s)/$(uname -m)" in
   Linux/x86_64)
     arch=x86_64

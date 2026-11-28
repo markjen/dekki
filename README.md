@@ -9,4 +9,4 @@ Dekki is a design for persistent online and nearby card tables. A shared link le
 - [Contributor workflow and GitHub CI](docs/development.md)
 - [Cloud infrastructure policy](infra/README.md)
 
-Codex, Claude Code and Gemini CLI share [AGENTS.md](AGENTS.md). GitHub Issues tracks work, pull requests carry changes, and GitHub Actions runs the checks. On Linux, install the optional RTK output filter with `bash scripts/install-rtk.sh`. Use `./scripts/rtk gain` for estimated output savings.
+Codex, Claude Code and Gemini CLI share [AGENTS.md](AGENTS.md). GitHub Issues tracks work, pull requests carry changes, and GitHub Actions runs the checks. Claude Code also loads the shared skills through `.claude/skills/`, and its cloud sessions install tools through `.claude/settings.json`. On Linux, install the optional RTK output filter with `bash scripts/install-rtk.sh` and the pinned TLA+ tools with `bash scripts/install-tla.sh`, then run one model with `scripts/tlc.sh <Model>`. Use `./scripts/rtk gain` for estimated output savings.
