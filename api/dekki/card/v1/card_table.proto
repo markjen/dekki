@@ -206,6 +206,10 @@ message ApplyCommandRequest {
   string request_id = 2;
   uint64 expected_state_version = 3;
   uint64 authority_epoch = 4;
+  // Expected turn token for system timeout actions (see architecture);
+  // 0 means no turn-token check applies. Turn tokens are per-hand
+  // sequence numbers starting at 1, so a real turn token is never 0.
+  uint64 expected_turn_token = 16;
   oneof command {
     // Starts a new run, including when selecting the same version again.
     GameRules select_game = 5;
@@ -265,6 +269,7 @@ message ApplyCommandResponse {
 message ReadEventsRequest {
   string session_id = 1;
   uint64 after_cursor = 2;
+  // Default 100, maximum 500; larger values are clamped by the server.
   uint32 limit = 3;
 }
 message ReadEventsResponse {
@@ -395,6 +400,7 @@ message ChipEntry {
 
 message ListMySessionsRequest {
   string page_token = 1;
+  // Default 50, maximum 100; larger values are clamped by the server.
   uint32 page_size = 2;
 }
 message ListMySessionsResponse {
@@ -410,6 +416,7 @@ message SessionSummary {
 message ListHandsRequest {
   string session_id = 1;
   string page_token = 2;
+  // Default 50, maximum 100; larger values are clamped by the server.
   uint32 page_size = 3;
 }
 message ListHandsResponse {
@@ -420,6 +427,7 @@ message GetHandRequest {
   string session_id = 1;
   string hand_id = 2;
   string page_token = 3;
+  // Default 50, maximum 100; larger values are clamped by the server.
   uint32 page_size = 4;
 }
 message GetHandResponse {
@@ -430,6 +438,7 @@ message GetHandResponse {
 message ListChipEntriesRequest {
   string session_id = 1;
   string page_token = 2;
+  // Default 50, maximum 100; larger values are clamped by the server.
   uint32 page_size = 3;
 }
 message ListChipEntriesResponse {
