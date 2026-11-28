@@ -1,7 +1,9 @@
 ------------------------------- MODULE Hearts -------------------------------
 \* Bounded Hearts model: one hand with a fixed 12-card deal (3 cards
 \* per seat), a pass in a chosen direction, three tricks, and scoring.
-\* Covers pass rotation, follow-suit legality, hearts-breaking and the
+\* The pass moves one card per player (a bounded abstraction of the
+\* real three-card pass); the direction still cycles left, right,
+\* across, hold. Covers pass rotation, follow-suit legality, hearts-breaking and the
 \* first-trick restriction, trick winners, point accumulation
 \* (hearts 1 each, queen of spades 13), and shooting the moon.
 \*
@@ -125,7 +127,7 @@ Play ==
                                  newTrick[j].card.rank
               winner == newTrick[winnerEntry].player
           IN /\ hands' = [hands EXCEPT ![p] = @ \ {c}]
-             /\ broken' = (broken \/ (trick # <<>> /\ led # "H" /\ c.suit = "H"))
+             /\ broken' = (broken \/ (c.suit = "H"))
              /\ direction' = direction
              /\ IF Len(newTrick) = 4
                 THEN /\ taken' = [taken EXCEPT
