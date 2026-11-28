@@ -1,0 +1,3 @@
+# Dekki
+
+@AGENTS.md

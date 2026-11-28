@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+rtk_binary="$repo_dir/.local/bin/rtk"
+if [[ ! -x "$rtk_binary" ]]; then
+  printf 'Install RTK with bash scripts/install-rtk.sh.\n' >&2
+  exit 127
+fi
+export XDG_DATA_HOME="$repo_dir/.local/share"
+exec "$rtk_binary" "$@"
