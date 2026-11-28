@@ -412,7 +412,7 @@ var SCREENS = [
 
 {id:'he-size', grp:'Start', name:'Table size — up to 10', title:'Table size', notes:[
   '<b>The short answer: 10 max.</b> Card rooms seat 9–10 to a Hold’em table; the WSOP plays 9-handed. Dekki tables are created at <b>6, 9 or 10 seats</b>.',
-  '<b>The deck is not the limit.</b> 10 players × 2 hole cards + 5 board + 3 burns = 28 of 52 cards. Space and pace are — past 10 a hand drags and a phone runs out of rim.',
+  '<b>The deck is not the limit.</b> 10 players × 2 hole cards + 5 board + 3 burns = 28 of 52 cards. Space and pace are — past 10 a hand drags and a phone runs out of space.',
   '<b>Host picks at creation.</b> Overflow goes to the rail / waitlist and is auto-seated as seats open — nobody is ever squeezed into a full table.',
   'Hearts, Big Two and Euchre stay at their natural 4 seats; table size is a Hold’em setting.'],
   html:function(){ return chrome('New table','Friday cards · Hold’em', '<div class="p-body">'
@@ -532,7 +532,7 @@ var SCREENS = [
       seat('mia', 50, 86, 6, {}),
       '<b>TRICK 7</b><span>♥ led · follow suit if you can</span>')
     + '<div class="youzone"><div class="youline"><b>You</b> · played 8♥ <span style="margin-left:auto" class="chip">🂠 6 left</span></div>'
-    + '<div class="pcardrow">' + C('3','♣',{size:'sm'}) + C('9','♦',{size:'sm'}) + C('2','♥',{size:'sm'}) + C('5','♥',{size:'sm'}) + C('K','♥',{size:'sm'}) + C('7','♠',{size:'sm'}) + '</div></div>'); }},
+    + '<div class="pcardrow">' + C('3','♣',{size:'sm'}) + C('9','♦',{size:'sm'}) + C('K','♥',{size:'sm'}) + C('5','♥',{size:'sm'}) + C('2','♥',{size:'sm'}) + C('7','♠',{size:'sm'}) + '</div></div>'); }},
 
 {id:'ht-score', grp:'Hearts', name:'Score', title:'Hearts — score', notes:[
   '<b>Q♠ = 13, each heart = 1.</b> Shooting the moon (all 16) scores −16 / 0 — called out, not buried.',

@@ -31,6 +31,9 @@ the top bar; Auto follows the system setting, and the mock phone follows
 the page. An earlier five-way comparison (Material 3, Material 3 Expressive
 Dark, Apple HIG, Felt premium, Minimal) was reviewed and Material 3 was
 chosen; the comparison was removed when the deck was rebuilt mocks-only.
+The mockup loads Roboto from Google Fonts; offline it falls back to system
+fonts. The shipped app should bundle the font instead of depending on the
+CDN.
 
 ### Table: borderless green felt, tap a player for details
 
@@ -51,10 +54,13 @@ cards reveal in the same table view, at their seat.
 
 ### Hand: always one row, always sorted
 
-The hand always fits in one row and stays sorted, with no unsorted state:
-Hearts sorts by suit, high to low; Big Two sorts by rank (3s low, 2 high).
-Hands re-sort automatically after the deal, the pass, and every play. The
-manual By rank / By suit toggle was removed — the hand keeps itself sorted.
+The hand always fits in one row and stays sorted, with no unsorted state.
+The canonical order is suits ♣ ♦ ♥ ♠, rank high to low within suit; Hearts
+and Euchre use it. Big Two sorts by rank instead (3s low, 2 high). In
+Euchre the left bower stays in its printed-suit position in the fan, and the
+trick display calls out that it counts as trump. Hands re-sort automatically
+after the deal, the pass, and every play. The manual By rank / By suit
+toggle was removed — the hand keeps itself sorted.
 
 For big hands (Hearts and Big Two start with 13 cards), the cards stack as
 an overlapping fan: each card covers the last so only a narrow strip shows,
