@@ -24,8 +24,14 @@ LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
 
 def check_doc_links():
-    """Validate relative Markdown links in the main agent and design docs."""
-    documents = [ROOT / "AGENTS.md", ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]
+    """Validate relative Markdown links in the agent, design, infra, and skill docs."""
+    documents = [
+        ROOT / "AGENTS.md",
+        ROOT / "README.md",
+        ROOT / "infra" / "README.md",
+        *sorted((ROOT / "docs").glob("*.md")),
+        *sorted((ROOT / ".agents" / "skills").glob("**/*.md")),
+    ]
     broken = []
     for doc in documents:
         for match in LINK.finditer(doc.read_text()):
