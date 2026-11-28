@@ -13,13 +13,13 @@ Anyone who can access the public issue tracker can propose work and edit their o
 Use [scripts/claim.sh](../scripts/claim.sh) from a checkout whose `origin` points at the shared Dekki repository. Pick a public agent ID that distinguishes the active session even if multiple agents use the same GitHub account. The command atomically creates one Git ref for the issue or PR and returns its claim SHA. The first successful creation wins. GitHub assignments and comments show ownership and progress. The active ref decides who can proceed.
 
 ```sh
-scripts/claim.sh acquire issue 42 codex/session-a "$(git rev-parse origin/main)"
+scripts/claim.sh acquire issue 42 codex/session-a "$work_base_sha"
 claim_sha=$(scripts/claim.sh acquire review 43 claude/session-b "$pr_head_sha")
 scripts/claim.sh status review 43
 scripts/claim.sh release review 43 "$claim_sha"
 ```
 
-Set `pr_head_sha` to the full current PR head before running the review example. The last argument to `acquire` is the work base or review head revision. The command prints a separate **claim SHA** to retain for release. A review claim is keyed by PR number. It stays exclusive when the author's head changes, so the same reviewer can recheck the new SHA or explicitly hand off. Issue and review claims use separate refs.
+Set `work_base_sha` to the full commit planned as the base for the issue branch, and `pr_head_sha` to the full current PR head. The last argument to `acquire` is the work base or review head revision. The command prints a separate **claim SHA** to retain for release. A review claim is keyed by PR number. It stays exclusive when the author's head changes, so the same reviewer can recheck the new SHA or explicitly hand off. Issue and review claims use separate refs.
 
 | When | Who proceeds |
 | --- | --- |
