@@ -1,7 +1,9 @@
 # Development workflow
 
-- Use the existing checkout in each cloud task. Create a Git worktree only when the user explicitly asks for one.
-- Start with Git status and targeted search. Follow instructions closest to the files you change. Preserve existing work and run the relevant checks before handing off.
-- Use `./scripts/rtk git status --short` and `./scripts/rtk git diff --stat` for concise inspection when RTK is installed. Use raw commands for exact output, machine-readable results, or missing diagnostics. Install with `bash scripts/install-rtk.sh`.
-- Read [compact context](.agents/skills/compact-context/SKILL.md) for large searches, logs, and test output.
-- Read [parallel development](.agents/skills/parallel-development/SKILL.md) when coordinating independent work across agents, models, or harnesses.
+- Read [delivery](docs/development.md), then start with Git status and targeted search. Follow instructions closest to the files you change. Preserve existing edits. Use the existing checkout in each cloud task. Create a worktree only when the user explicitly asks for one.
+- Use GitHub Issues as the backlog. Authorized contributors and agents may search, create, and update issues within their assigned scope. Claim one issue before editing and record the owner, acceptance checks, dependencies, and PR. Use a progress comment for someone else's issue unless you have permission and responsibility to edit it.
+- Put each change on a branch and open a PR against `main`. The author hands off the exact head SHA. A different agent reviews that SHA and lands the PR after required GitHub checks pass and review feedback is resolved. Never push directly to `main` or self-approve. Follow the separately authorized reviewer/merger fallback in [delivery](docs/development.md#review-and-merge) when GitHub identities are shared.
+- Use GitHub-hosted Actions as the source of test, formal-check, and benchmark results. Open a draft PR for early feedback. Use `scripts/ci-brief.sh <PR>` or the GitHub connector for status and retrieve only the failed job's relevant output.
+- Update affected specs, tests, contract examples, architecture and user flows in the same PR as behavior changes. Record the reason when a relevant area needs no update. Keep [performance evidence](docs/development.md#performance) with the change.
+- Provision and change all cloud resources through reviewed infrastructure as code under [infra](infra/README.md), including bootstrap, IAM, CI deploy identity and operations. Cloud deployment requires the reviewed apply path.
+- Use [compact context](.agents/skills/compact-context/SKILL.md) for large output, [parallel development](.agents/skills/parallel-development/SKILL.md) for ownership and handoffs, and [GitHub delivery](.agents/skills/github-delivery/SKILL.md) for recurring issue, PR and CI work.

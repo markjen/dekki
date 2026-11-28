@@ -13,3 +13,5 @@ description: Limit repository search, log, and test output while preserving evid
 ## Reusable prompt
 
 > Find the smallest set of files needed to answer the question. Cite file paths and lines, summarize the evidence, and identify uncertainty. Return exact output for any error that affects the conclusion.
+
+For GitHub Actions, start with the job list or `scripts/ci-brief.sh <PR>`. Read the run summary and failed step before requesting raw logs. Pass URLs and an exact head SHA instead of copying entire runs into a handoff.
