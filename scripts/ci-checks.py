@@ -16,6 +16,7 @@ MODEL_STATE_BUDGET = {
     "ChipLedger": 1_500,
     "CommandProtocol": 6_000,
     "GameFlow": 80,
+    "Hearts": 40_000,
     "HoldemPots": 11_000,
     "SettlementIntegration": 24_000,
     "TableLifecycle": 3_000,
