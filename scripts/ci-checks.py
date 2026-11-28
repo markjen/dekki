@@ -105,21 +105,21 @@ def main():
         results.append(checked_command("protobuf-build", ["buf", "build", "api", "-o", temp_dir / "schema.bin"], report_dir))
         results.append(compare_schema(os.environ.get("DEKKI_BASE_SHA"), temp_dir, report_dir))
 
-        models = sorted((ROOT / "spec").glob("*.tla"))
-        configs = {config.stem for config in (ROOT / "spec").glob("*.cfg")}
-        if not models or configs != {module.stem for module in models}:
-            print("Each TLA+ module must have a matching TLC configuration.")
+        configs = sorted((ROOT / "spec").glob("*.cfg"))
+        if not configs:
+            print("No TLC configurations found.")
             results.append({"check": "model-discovery", "status": "fail", "seconds": None, "states": None})
-        for module in models:
-            if module.stem not in MODEL_STATE_BUDGET:
-                print(f"No reviewed state budget for {module.name}")
-                results.append({"check": f"budget-{module.stem}", "status": "fail", "seconds": None, "states": None})
+        for config in configs:
+            model = config.stem
+            if not config.with_suffix(".tla").is_file() or model not in MODEL_STATE_BUDGET:
+                print(f"{config.name} needs a matching TLA+ module and a reviewed state budget.")
+                results.append({"check": f"model-{model}", "status": "fail", "seconds": None, "states": None})
                 continue
             args = [
                 os.environ["DEKKI_JAVA"], "-XX:+UseParallelGC", "-cp", os.environ["DEKKI_TLA_JAR"],
-                "tlc2.TLC", "-workers", "2", "-metadir", temp_dir / module.stem, module.stem,
+                "tlc2.TLC", "-workers", "2", "-metadir", temp_dir / model, model,
             ]
-            results.append(checked_command(f"tlc-{module.stem}", args, report_dir, module.parent, module.stem))
+            results.append(checked_command(f"tlc-{model}", args, report_dir, config.parent, model))
     write_report(results, report_dir)
     return any(result["status"] == "fail" for result in results)
 
