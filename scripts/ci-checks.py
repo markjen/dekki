@@ -17,6 +17,7 @@ MODEL_STATE_BUDGET = {
     "CommandProtocol": 6_000,
     "GameFlow": 80,
     "HoldemPots": 11_000,
+    "SettlementIntegration": 24_000,
     "TableLifecycle": 3_000,
 }
 STATE_COUNT = re.compile(r"([\d,]+) distinct states found, 0 states left on queue")
