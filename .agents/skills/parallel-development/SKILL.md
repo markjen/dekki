@@ -14,4 +14,4 @@ description: Coordinate independent work across coding agents, models, and harne
 
 > Deliver <outcome> and verify <check>. Read <paths> and write only <owned paths>. The assigned harness and model are <harness and model>. Preserve concurrent changes. Return changed paths, the check and its outcome, and any blockers. For a separate checkout include its base revision and branch or patch reference.
 
-Keep the issue updated with the assigned author and PR. Before handing off, share the final head SHA and GitHub run result. A different agent reviews the diff and lands the PR under the [merge workflow](../../../docs/development.md#review-and-merge).
+Acquire the [exclusive issue claim](../../../docs/development.md#exclusive-claims) before starting work, then keep the issue updated with the author and PR. Before handing off, share the final head SHA and GitHub run result. A different agent acquires the PR review claim, reviews the diff and lands the PR under the [merge workflow](../../../docs/development.md#review-and-merge).
