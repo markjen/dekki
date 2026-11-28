@@ -103,11 +103,13 @@ HandPinsGame ==
           /\ shuffles[s.hand].data.game = s.game
           /\ shuffles[s.hand].data.order = s.deck
 
+\* Projection copied from CardTable: the link/join/rotate kinds do not
+\* occur in this model, and a select event's game name stays visible.
 Project(event, viewer) ==
   CASE event.kind = "shuffle" -> [game |-> event.data.game]
     [] event.kind = "draw" ->
          IF event.data.zone \in {viewer, Board} THEN event.data.card ELSE Secret
-    [] event.kind \in {"select"} -> Secret
+    [] event.kind \in {"link", "join", "rotate"} -> Secret
     [] OTHER -> event.data
 
 PrivateCards ==
