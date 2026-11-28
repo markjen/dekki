@@ -100,6 +100,7 @@ def main():
     results = []
     with tempfile.TemporaryDirectory(prefix="dekki-ci-") as name:
         temp_dir = Path(name)
+        results.append(checked_command("claim-race", ["bash", "scripts/check-claims.sh"], report_dir))
         results.append(checked_command("doc-links", [sys.executable, __file__, "--doc-links"], report_dir))
         results.append(checked_command("protobuf-lint", ["buf", "lint", "api"], report_dir))
         results.append(checked_command("protobuf-build", ["buf", "build", "api", "-o", temp_dir / "schema.bin"], report_dir))

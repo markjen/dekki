@@ -8,14 +8,37 @@ Search for an existing issue before creating one. Give each issue an outcome, ac
 
 Anyone who can access the public issue tracker can propose work and edit their own issues. Authorized agents may use the repository connector or an assigned GitHub identity to create, update and comment on issues within scope without asking again. For human or agent identities that need to manage the shared backlog, grant the minimum supported role. GitHub's **Triage** role is available to organization repositories. On a personal repository, use public issue submissions and progress comments for contributors who only need to propose work. Give trusted collaborators who need broader edits the repository's collaborator access, which also permits code writes. Scoped automation can use a GitHub App installed only on Dekki with `Issues: write`. Add pull request and contents permissions separately for agents performing those actions. Repository owners manage identities and grants. [GitHub personal repository permission levels](https://docs.github.com/en/account-and-profile/reference/personal-account-permission-levels) · [GitHub organization repository roles](https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization)
 
+## Exclusive claims
+
+Use [scripts/claim.sh](../scripts/claim.sh) from a checkout whose `origin` points at the shared Dekki repository. Pick a public agent ID that distinguishes the active session even if multiple agents use the same GitHub account. The command atomically creates one Git ref for the issue or PR and returns its claim SHA. The first successful creation wins. GitHub assignments and comments show ownership and progress. The active ref decides who can proceed.
+
+```sh
+scripts/claim.sh acquire issue 42 codex/session-a "$(git rev-parse origin/main)"
+claim_sha=$(scripts/claim.sh acquire review 43 claude/session-b "$pr_head_sha")
+scripts/claim.sh status review 43
+scripts/claim.sh release review 43 "$claim_sha"
+```
+
+Set `pr_head_sha` to the full current PR head before running the review example. The last argument to `acquire` is the work base or review head revision. The command prints a separate **claim SHA** to retain for release. A review claim is keyed by PR number. It stays exclusive when the author's head changes, so the same reviewer can recheck the new SHA or explicitly hand off. Issue and review claims use separate refs.
+
+| When | Who proceeds |
+| --- | --- |
+| Starting issue work | Check that the issue is open, acquire the claim before editing, then verify it is still open. Comment with the agent ID, claim SHA, scope, and branch or PR. Keep the claim through delivery or explicit handoff. |
+| Starting review | An agent other than the author checks that the PR is open and ready, acquires the review claim before substantive review, and rechecks the PR head. Comment with the reviewer, claim SHA and head. Only the current reviewer coordinates findings and landing. |
+| Claim already held | Use `status` and the issue or PR to find the owner. Choose other work or coordinate with the owner. If Git access failed or the push result is unclear, confirm the exact attempt SHA against the remote ref before acting. |
+| Completing or handing off | Update the issue or PR, then release using the original claim SHA. The owner may explicitly delegate cleanup to the reviewer. End the old work before handoff, and have the successor acquire their own claim before starting. Confirm the review claim and approved head immediately before merging. |
+| Abandoned claim | Contact the holder and check their issue, PR and branch activity. A coordinator may clear the ref only after confirming the holder has stopped and recording the handoff or recovery on GitHub. Pass the observed SHA to release. Time alone does not expire a claim. |
+
+An agent with issue-only access can ask a coordinator with Git push access to acquire a claim on its behalf. Wait for the returned claim SHA before starting. Release uses a compare-and-delete push, so an old SHA cannot clear a newer owner's claim. Reserve `refs/heads/claims/issue/*` and `refs/heads/claims/review/*` for this tool. Leave claim branches available for authorized agent pushes and cleanup. Keep credentials and private context out of claim metadata.
+
 ## Parallel work
 
-Assign one author to each issue and writable scope. Split independent work by outcome. Share the base revision, API or model assumptions, and which files each worker owns. Use distinct checkouts when the harness provides them. For a shared checkout, keep write scopes disjoint and the coordinator responsible for shared files and Git staging. Record cross-issue dependencies and land prerequisite PRs first. Pause overlapping edits until ownership is resolved. See the [parallel development skill](../.agents/skills/parallel-development/SKILL.md) for the handoff format.
+Assign one author to each issue and writable scope through the claim procedure. Split independent work by outcome. Share the base revision, API or model assumptions, and which files each worker owns. Use distinct checkouts when the harness provides them. For a shared checkout, keep write scopes disjoint and the coordinator responsible for shared files and Git staging. Record cross-issue dependencies and land prerequisite PRs first. Pause overlapping edits until ownership is resolved. See the [parallel development skill](../.agents/skills/parallel-development/SKILL.md) for the handoff format.
 
 ## Review and merge
 
 1. Create a branch from current `main` and open a PR for the issue. Explain the behavior, scope, affected docs and models, and CI or benchmark evidence. A draft PR can start CI early.
-2. Name an independent reviewer. The author publishes the exact commit SHA to review. The reviewer checks the affected behavior, hidden-card boundaries, chip and ledger invariants where relevant, tests, infrastructure plan and performance. Keep review comments tied to code or evidence.
+2. Name an independent reviewer. The author publishes the exact commit SHA to review, and the reviewer acquires the exclusive review claim. The reviewer checks the affected behavior, hidden-card boundaries, chip and ledger invariants where relevant, tests, infrastructure plan and performance. Keep review comments tied to code or evidence.
 3. The author addresses findings. A new substantive commit requires another look at the new head. The reviewer confirms required checks, approvals where configured, and resolved review threads before squash merging against the reviewed SHA.
 4. The reviewer confirms the merge commit on `main` and verifies that the linked issue closed or was updated. If CI or approval is pending, leave the PR open and name the blocker.
 
@@ -23,7 +46,7 @@ GitHub counts approvals by account. When agents share one GitHub identity, an in
 
 ## Verification on GitHub
 
-The [CI workflow](../.github/workflows/ci.yml) runs on PRs and pushes to `main` and can run on demand. GitHub-hosted runners build and lint the protobuf schemas, check compatibility with the base when a schema exists, validate documentation links and execute every checked-in TLC configuration. The workflow publishes per-check timings, model state counts and logs. Verify that the run matches the current PR head before relying on its results. If a check did not run, report why. Use `scripts/ci-brief.sh <PR>` for concise check links. Fetch a specific failure log only when needed.
+The [CI workflow](../.github/workflows/ci.yml) runs on PRs and pushes to `main` and can run on demand. GitHub-hosted runners build and lint the protobuf schemas, check compatibility with the base when a schema exists, validate documentation links, exercise concurrent claim acquisition and stale release, and execute every checked-in TLC configuration. The workflow publishes per-check timings, model state counts and logs. Verify that the run matches the current PR head before relying on its results. If a check did not run, report why. Use `scripts/ci-brief.sh <PR>` for concise check links. Fetch a specific failure log only when needed.
 
 When adding executable components, add their GitHub runner jobs in the same PR. Rust needs all workspace unit, integration, doc tests and target checks, with the verification job for any Verus proofs. Flutter needs static analysis and applicable unit, widget and integration tests. Cross-platform packaging and physical-device networking have their own release checks. Infrastructure PRs require Terraform formatting and validation, plus a plan when environment access is available. Attach any new required jobs to branch protection when they become part of the default suite.
 
