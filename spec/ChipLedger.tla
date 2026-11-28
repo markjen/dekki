@@ -1,6 +1,12 @@
 ----------------------------- MODULE ChipLedger -----------------------------
 EXTENDS Integers, Sequences, FiniteSets, TLC
 
+\* Shared pure ledger operators (conservation predicate, settle guard).
+\* The local Sum/Total definitions are gone on purpose: the predicates
+\* below call LedgerCore so they cannot drift from the ones the
+\* integration model checks.
+LC == INSTANCE LedgerCore
+
 CONSTANTS Players, Owner, MaxChips, MaxOps, MaxHands
 VARIABLES s, log, online
 
@@ -9,12 +15,6 @@ Phases == {"idle", "playing"}
 Chips == 0..MaxChips
 Zero == [p \in Players |-> 0]
 Vars == <<s, log, online>>
-
-RECURSIVE Sum(_)
-Sum(xs) == IF Len(xs) = 0 THEN 0 ELSE Head(xs) + Sum(Tail(xs))
-PlayerOrder == CHOOSE ps \in [1..Cardinality(Players) -> Players] :
-                       {ps[i] : i \in DOMAIN ps} = Players
-Total(f) == Sum([i \in DOMAIN PlayerOrder |-> f[PlayerOrder[i]]])
 
 \* Members are fixed: joining and linking are checked in TableLifecycle.
 \* The game is fixed to the betting game; phase ordering per game is
@@ -62,7 +62,7 @@ Retry(p) ==
   /\ UNCHANGED Vars
 
 Settle(awards) ==
-  /\ online /\ s.phase = "playing" /\ Total(awards) = Total(s.inPot)
+  /\ online /\ s.phase = "playing" /\ LC!SettleGuard(Players, awards, s.inPot)
   /\ Commit([s EXCEPT !.phase = "idle", !.inPot = Zero,
                       !.stack = [p \in Players |-> s.stack[p] + awards[p]]],
             Event("settle", Owner, s.hand, awards))
@@ -90,8 +90,8 @@ TypeOK ==
   /\ online \in BOOLEAN /\ Len(log) \in 0..MaxOps
 
 ChipConservation ==
-  /\ Total(s.stack) + Total(s.inPot) = s.issued
-  /\ s.phase # "playing" => Total(s.inPot) = 0
+  /\ LC!Conserved(Players, s.stack, s.inPot, s.issued)
+  /\ s.phase # "playing" => LC!Total(Players, s.inPot) = 0
 
 ReceiptCorrect ==
   \A p \in Players : s.receipts[p] # 0 =>

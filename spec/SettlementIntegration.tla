@@ -1,12 +1,18 @@
 --------------------- MODULE SettlementIntegration ---------------------
 \* Integration check between the pot and ledger models: for every
-\* enumerated hand, the awards HoldemPots computes satisfy ChipLedger's
-\* Settle guard (total awards equal total chips in the pot), and settling
-\* those awards through the ledger conserves chips and pays each seat
-\* exactly its pot credit. The hand variables never change here; the
+\* enumerated hand, the awards HoldemPots computes satisfy the shared
+\* LedgerCore settle guard (total awards equal total chips in the
+\* pot), and settling those awards through the ledger conserves chips
+\* and pays each seat exactly its pot credit. The conservation
+\* predicate is the same LedgerCore operator ChipLedger itself
+\* checks, so a regression in either module cannot leave this
+\* integration check green. The hand variables never change here; the
 \* model enumerates hands the same way HoldemPots does and takes one
 \* Settle step per hand.
 EXTENDS Integers, FiniteSets, Sequences
+
+\* Shared pure ledger operators (conservation predicate, settle guard).
+LC == INSTANCE LedgerCore
 
 CONSTANTS Seats, MaxContribution, Ranks
 
@@ -20,16 +26,13 @@ Pots == INSTANCE HoldemPots WITH Seats <- Seats,
   contribution <- contribution, folded <- folded, rank <- rank,
   button <- button
 
-RECURSIVE Sum(_)
-Sum(xs) == IF Len(xs) = 0 THEN 0 ELSE Head(xs) + Sum(Tail(xs))
-Total(f) == Sum([i \in Seats |-> f[i]])
 Zero == [i \in Seats |-> 0]
 
 Init ==
   /\ Pots!Init
   /\ stack = Zero
   /\ inPot = contribution
-  /\ issued = Total(contribution)
+  /\ issued = LC!Total(Seats, contribution)
   /\ settled = FALSE
 
 Settle ==
@@ -53,14 +56,14 @@ TypeOK ==
   /\ folded \in SUBSET Seats /\ rank \in [Seats -> Ranks]
   /\ button \in Seats
 
-ChipConservation == Total(stack) + Total(inPot) = issued
+ChipConservation == LC!Conserved(Seats, stack, inPot, issued)
 
 SettlementMatchesPots == settled => stack = [i \in Seats |-> Pots!Credit(i)]
 
-\* The credit vector satisfies ChipLedger's Settle guard while the hand
+\* The credit vector satisfies the shared settle guard while the hand
 \* is unsettled: total awards equal total chips in the pot.
 SettlePrecondition ==
-  ~settled => Total([i \in Seats |-> Pots!Credit(i)]) = Total(inPot)
+  ~settled => LC!SettleGuard(Seats, [i \in Seats |-> Pots!Credit(i)], inPot)
 
 \* The pot model's own invariants, re-checked on the same hands.
 CreditConservation == Pots!Conservation
