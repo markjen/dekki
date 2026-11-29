@@ -114,6 +114,17 @@ TableSeating maps to code as follows. Each action is one conditional write under
 | `FillFromRail` | between-hands seating step | One transaction seats a random connected rail member in an open seat. |
 | `EndHand` | hand settlement | Ends the hand and unpins seats in the settlement transaction. |
 
+[LocalAuthority](../spec/LocalAuthority.tla) maps to the local host (`crates/host`, `crates/store-sqlite`, and the Nearby envelope) as follows. One designated host is the sole authoritative writer for the table's lifetime; play freezes during host outages and never promotes a client.
+
+| LocalAuthority action | Command or handler | Atomic boundary and precondition |
+| --- | --- | --- |
+| `SendCommand` | client command submit (`SubmitCommand`) | Client generates a stable request key `(client_id, request_id)` and retries on timeout or reconnect. |
+| `AcceptInflight` | local host RPC ingress (LAN HTTP or Nearby envelope) | Volatile receive before SQLite transaction; discarded if the host crashes prior to commit. |
+| `CommitAndRespond` | single-writer SQLite transaction (`BEGIN IMMEDIATE`) | One atomic transaction checks `receipt[key]`; if absent, appends the event and writes the receipt together, else replays the existing receipt without duplicating the commit. A crash after commit and before response leaves the receipt durable for retry. |
+| `HostCrash`, `HostRecover` | local host process stop / restart | Uncommitted volatile state is dropped; recovery reloads strictly from the durable SQLite log and receipt table, never exposing a partial commit. |
+| `SwitchTransport` | client LAN ↔ Nearby transport handoff | Transport layer reconnects using the same table identity, request key, and last applied event cursor. |
+| `ReadNext` | `ReadEvents` / `GetSnapshot` | Connected client reads committed events strictly after `cursor` in order; cursors stay monotonic and bounded by committed durable state. |
+
 Use **Rust + Verus** for the pure executable functions where proof obligations are concrete. Start with checked stack updates, card movement conservation, pot decomposition and payout arithmetic. Keep verified modules free of I/O and external dependencies. Use ordinary Rust for transport and persistence, and validate these adapters against the state model with transaction fault injection and trace replay. Lean 4 is an alternative executable reference if the proof team already uses it. Differential test Lean and Rust if taking that route and treat the two implementations as separate until a refinement argument connects them. The compiler checks types and memory safety. Verus checks specified functional properties in the verified subset. [Verus guide](https://verus-lang.github.io/verus/guide/overview.html) · [Lean 4 theorem proving](https://lean-lang.org/theorem_proving_in_lean4/)
 
 GitHub Actions runs every checked-in TLC configuration and publishes run time and explored state counts. See [verification on GitHub](development.md#verification-on-github).
