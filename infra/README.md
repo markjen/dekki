@@ -78,14 +78,24 @@ or folder.
   not only by environment (#136).
 - Conditional apply grants (#137), each with an IAM condition:
   `roles/resourcemanager.projectIamAdmin` (may only grant the
-  data-plane roles in `local.grantable_roles`, and only to the named
-  service accounts in `local.grantable_member_names` — for the #52
-  runtime identity's project-level grants; the member list is
-  explicit because IAM Conditions CEL has no list macros, and
-  `hasOnly()` caps at 10 elements, so `grantable_roles` holds 10);
+  write-only telemetry roles in `local.grantable_roles` —
+  `logging.logWriter`, `monitoring.metricWriter`,
+  `cloudtrace.agent` — for the #52 runtime identity's project-level
+  telemetry; `hasOnly()` caps at 10 elements). There is NO member
+  restriction on this grant, because none is expressible: a live
+  negative test proved `iam.googleapis.com/modifiedGrantsByMember`
+  is not populated by IAM (as `dekki-apply-staging`, granting
+  `roles/run.invoker` to a `user:` principal succeeded), so a member
+  clause would be vacuous. Sensitive grants therefore happen at
+  RESOURCE level in #52, using admin roles the apply identity
+  already holds — `secretAccessor` per secret, `cryptoKeyDecrypter`
+  per key, `datastore.user` on the Firestore database, storage roles
+  per bucket, `artifactregistry.reader` per repository,
+  `run.invoker` per service, `cloudtasks.enqueuer` per queue.
   `roles/iam.serviceAccountAdmin` (may manage service accounts it
   creates, but never the bootstrap plan/apply identities — for the
-  #52 runtime and #94 invoker identities);
+  #52 runtime (`dekki-runtime-<env>`) and #94 invoker
+  (`dekki-invoker-<env>`) identities);
   `roles/storage.admin` (may administer any bucket except the
   `dekki-tfstate` state bucket — for the #52 audit bucket). Budgets
   stay operator-held: no billing roles are granted.
@@ -104,7 +114,11 @@ hold `roles/storage.objectAdmin`; all three plan accounts hold
 `roles/storage.objectAdmin` so `terraform plan` can write and delete
 the state lock object (the lock fix for proof run 46231961386;
 `-lock=false` was rejected because it would let a plan read state
-mid-apply).
+mid-apply). All six plan/apply identities also hold the custom role
+`dekki_tfstate_reader` (`storage.buckets.get` + `getIamPolicy`
+only) on the bucket, so Terraform can refresh the bucket IAM
+bindings — neither `roles/viewer` nor `roles/storage.objectAdmin`
+includes `getIamPolicy` (proof run 46233245203).
 
 ### Workflows
 
