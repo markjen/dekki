@@ -77,13 +77,11 @@ final class TableReadState {
 final class TableReadSync {
   TableReadSync({
     required this.sessionId,
-    required TableReadTransport transport,
-    required TableTokenProvider tokens,
+    required this._transport,
+    required this._tokens,
     this.intervals = const TablePollIntervals(),
     Random? random,
-  }) : _transport = transport,
-       _tokens = tokens,
-       _random = random ?? Random();
+  }) : _random = random ?? Random();
 
   final String sessionId;
   final TablePollIntervals intervals;
@@ -91,7 +89,7 @@ final class TableReadSync {
   final TableTokenProvider _tokens;
   final Random _random;
   final _updates = StreamController<TableReadState>.broadcast();
-  TableReadState _current = TableReadState._(
+  TableReadState _current = const TableReadState._(
     connection: TableConnection.reconnecting,
     cursor: Int64.ZERO,
   );
@@ -259,8 +257,9 @@ final class TableReadSync {
             });
             if (latest == null || !_active(generation)) return;
             session = _snapshot(latest);
-            if (_after(session.eventCursor, cursor))
+            if (_after(session.eventCursor, cursor)) {
               cursor = session.eventCursor;
+            }
           }
         }
       }
