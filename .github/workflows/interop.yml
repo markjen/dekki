@@ -7,6 +7,10 @@ on:
       - 'Cargo.*'
       - 'rust-toolchain.toml'
       - 'api/**'
+      - 'app/.fvmrc'
+      - 'app/pubspec.*'
+      - 'app/lib/api/**'
+      - 'app/test/connect_catalog_interop_test.dart'
       - 'clients/ts/**'
       - 'crates/proto/**'
       - 'crates/service/**'
@@ -29,6 +33,13 @@ jobs:
           cache: npm
           cache-dependency-path: clients/ts/package-lock.json
       - run: npm --prefix clients/ts ci
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version-file: app/.fvmrc
+          cache: true
+      - name: Install locked Flutter dependencies
+        working-directory: app
+        run: flutter pub get --enforce-lockfile
       - run: cargo build --locked -p dekki-service
       - name: Exercise binary and JSON Connect over HTTP
         shell: bash
@@ -41,3 +52,6 @@ jobs:
             -H 'Content-Type: application/json' --data '{}' --output /dev/null \
             http://127.0.0.1:8080/dekki.card.v1.CardTableService/GetRuleCatalog
           npm --prefix clients/ts run interop
+          cd app
+          flutter test --no-pub --dart-define=DEKKI_INTEROP_URL=http://127.0.0.1:8080 \
+            test/connect_catalog_interop_test.dart
