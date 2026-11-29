@@ -7,6 +7,8 @@ String? tableActionSummary(EventView event, SessionView session) {
   switch (event.whichEvent()) {
     case EventView_Event.cardsPlayed:
       return '${_playerName(session, event.cardsPlayed.memberId)} played cards';
+    case EventView_Event.cardsRevealed:
+      return '${_playerName(session, event.cardsRevealed.memberId)} revealed a card';
     case EventView_Event.wager:
       final wager = event.wager;
       final action = switch (wager.kind) {
