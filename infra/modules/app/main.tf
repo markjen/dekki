@@ -1,0 +1,483 @@
+# Dekki application module.
+#
+# Creates one environment's cloud slice (see infra/README.md and
+# docs/architecture.md). The runtime identity is dekki-runtime-<env>;
+# every grant to it is at RESOURCE level, using the admin roles the
+# apply identity already holds — except the three write-only telemetry
+# roles, which are project-level (the apply identity's conditional
+# projectIamAdmin allows exactly those). The one exception is the
+# Firestore database grant: there is no database-level IAM policy
+# (the Firestore Admin API does not implement get/setIamPolicy on a
+# database — it returns 404/501), so per-database access is a
+# PROJECT-level binding with an IAM condition on the database
+# resource name (see google_project_iam_member.runtime_firestore).
+# The apply identity's conditional projectIamAdmin cannot grant it
+# (only the three telemetry roles), so it needs Owner credentials:
+# the operator apply can create it, but the future #93 apply
+# workflow cannot until bootstrap is extended (see README.md).
+
+locals {
+  common_labels = {
+    app        = "dekki"
+    env        = var.env
+    managed_by = "terraform"
+  }
+
+  # KMS rotation: 90 days. Architecture requires rotation at least
+  # annually; the service resolves invite lookups against both the
+  # current and previous HMAC key versions until reindexed.
+  key_rotation_period = "7776000s"
+
+  # Project-level telemetry for the runtime identity. These three
+  # roles are exactly local.grantable_roles in the bootstrap root, so
+  # the apply identity's conditional projectIamAdmin can grant them.
+  telemetry_roles = [
+    "roles/logging.logWriter",
+    "roles/monitoring.metricWriter",
+    "roles/cloudtrace.agent",
+  ]
+}
+
+# ------------------------------------------------------- runtime identity
+# dekki-runtime-<env> is the Cloud Run table service's identity
+# (naming convention from #137). All Firestore/KMS/secret/bucket
+# access goes through it; nothing else holds these grants.
+
+resource "google_service_account" "runtime" {
+  project      = var.project_id
+  account_id   = "dekki-runtime-${var.env}"
+  display_name = "dekki ${var.env} table service"
+  description  = "Identity of the Cloud Run table service for dekki ${var.env}. Route all Firestore operations through it."
+}
+
+resource "google_project_iam_member" "runtime_telemetry" {
+  for_each = toset(local.telemetry_roles)
+
+  project = var.project_id
+  role    = each.value
+  member  = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+# ------------------------------------------------------- Artifact Registry
+# The deploy pipeline (#93) pushes the service image here. The apply
+# identity already holds artifactregistry.admin project-wide, so no
+# repository-level grant is needed; the runtime identity never pulls
+# images (Cloud Run uses the service agent for that).
+
+resource "google_artifact_registry_repository" "dekki" {
+  project       = var.project_id
+  location      = var.region
+  repository_id = "dekki"
+  description   = "Container images for the Dekki table service (${var.env})."
+  format        = "DOCKER"
+  labels        = local.common_labels
+}
+
+# ------------------------------------------------------------- Cloud Run
+# Skeleton service until #93 deploys the real image: the hello image
+# proves the wiring (identity, ingress, scaling) and gives the deploy
+# pipeline a target to replace via var.service_image. Request-based
+# billing (cpu_idle) with zero minimum instances and a capped maximum.
+# No env vars yet — the service is a stub that reads no config; the
+# service PR adds them when it reads config. Authentication is at the
+# application layer (Identity Platform tokens), so the service is
+# publicly invocable; the runtime identity, not the caller, holds all
+# data access.
+
+resource "google_cloud_run_v2_service" "table" {
+  project             = var.project_id
+  name                = "dekki-table-service"
+  location            = var.region
+  description         = "Dekki table service (${var.env})."
+  deletion_protection = true
+  ingress             = "INGRESS_TRAFFIC_ALL"
+  labels              = local.common_labels
+
+  template {
+    service_account = google_service_account.runtime.email
+
+    containers {
+      image = var.service_image
+
+      ports {
+        container_port = 8080
+        name           = "http1"
+      }
+
+      resources {
+        limits = {
+          cpu    = var.service_cpu
+          memory = var.service_memory
+        }
+        # CPU only allocated during request processing: request-based
+        # billing, no idle cost at zero minimum instances.
+        cpu_idle = true
+      }
+    }
+
+    scaling {
+      min_instance_count = var.min_instances
+      max_instance_count = var.max_instances
+    }
+  }
+}
+
+resource "google_cloud_run_v2_service_iam_member" "table_public_invoker" {
+  project  = var.project_id
+  location = google_cloud_run_v2_service.table.location
+  name     = google_cloud_run_v2_service.table.name
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}
+
+# -------------------------------------------------------------- Firestore
+# Single regional Standard database, Native mode. Delete protection is
+# on: tearing the environment down requires disabling it first.
+# Indexes and TTL below are the query contract in docs/architecture.md:
+# per-table event reads by cursor, per-user membership by recency,
+# per-table hand history, per-member ledger entries, and TTL only on
+# transient receipts (expiresAt).
+
+resource "google_firestore_database" "default" {
+  project                     = var.project_id
+  name                        = "(default)"
+  location_id                 = var.region
+  type                        = "FIRESTORE_NATIVE"
+  concurrency_mode            = "OPTIMISTIC"
+  app_engine_integration_mode = "DISABLED"
+  delete_protection_state     = "DELETE_PROTECTION_ENABLED"
+  deletion_policy             = "ABANDON"
+}
+
+# Per-table event reads: collection-group query on events, scoped by
+# tableId, ordered by cursor. Events carry their tableId denormalized
+# so the ordered query stays within one table.
+resource "google_firestore_index" "events_by_cursor" {
+  project     = var.project_id
+  database    = google_firestore_database.default.name
+  collection  = "events"
+  query_scope = "COLLECTION_GROUP"
+  api_scope   = "ANY_API"
+
+  fields {
+    field_path = "tableId"
+    order      = "ASCENDING"
+  }
+  fields {
+    field_path = "cursor"
+    order      = "ASCENDING"
+  }
+}
+
+# Account table index: recent resumable tables for a user.
+resource "google_firestore_index" "memberships_by_recency" {
+  project     = var.project_id
+  database    = google_firestore_database.default.name
+  collection  = "memberships"
+  query_scope = "COLLECTION_GROUP"
+  api_scope   = "ANY_API"
+
+  fields {
+    field_path = "userId"
+    order      = "ASCENDING"
+  }
+  fields {
+    field_path = "lastActivityAt"
+    order      = "DESCENDING"
+  }
+}
+
+# Per-table hand history, newest first.
+resource "google_firestore_index" "hands_by_table" {
+  project     = var.project_id
+  database    = google_firestore_database.default.name
+  collection  = "hands"
+  query_scope = "COLLECTION_GROUP"
+  api_scope   = "ANY_API"
+
+  fields {
+    field_path = "tableId"
+    order      = "ASCENDING"
+  }
+  fields {
+    field_path = "settledAt"
+    order      = "DESCENDING"
+  }
+}
+
+# Chip ledger entries keyed by table and member, in order.
+resource "google_firestore_index" "ledger_by_member" {
+  project     = var.project_id
+  database    = google_firestore_database.default.name
+  collection  = "ledger"
+  query_scope = "COLLECTION_GROUP"
+  api_scope   = "ANY_API"
+
+  fields {
+    field_path = "tableId"
+    order      = "ASCENDING"
+  }
+  fields {
+    field_path = "memberId"
+    order      = "ASCENDING"
+  }
+  fields {
+    field_path = "createdAt"
+    order      = "ASCENDING"
+  }
+}
+
+# TTL only on transient receipts: a receipt document expires at its
+# expiresAt timestamp. No other collection gets TTL (hands, events and
+# ledger entries are retained per the history policy).
+resource "google_firestore_field" "receipts_ttl" {
+  project    = var.project_id
+  database   = google_firestore_database.default.name
+  collection = "receipts"
+  field      = "expiresAt"
+
+  # Presence of the block enables TTL (state is provider-computed);
+  # documents expire at the expiresAt timestamp.
+  ttl_config {}
+}
+
+# Large event payloads are never queried: exempt the payload field
+# from indexing (empty index config), per docs/architecture.md. If a
+# future query needs it, remove this exemption in the same change.
+resource "google_firestore_field" "events_payload_exempt" {
+  project    = var.project_id
+  database   = google_firestore_database.default.name
+  collection = "events"
+  field      = "payload"
+
+  index_config {}
+}
+
+# Firestore data access for the runtime identity. There is no
+# database-level IAM policy (the Firestore Admin API does not
+# implement get/setIamPolicy on a database), so per-database access
+# is a PROJECT-level binding with an IAM condition on the database
+# resource name — the mechanism the Firebase docs specify
+# ("Manage databases", "Configure per-database access permissions").
+# This is the narrowest grant the platform offers for one database.
+# NOTE: the apply identity's conditional projectIamAdmin cannot
+# grant it (only the three telemetry roles), so the #93 apply
+# workflow cannot create this binding until bootstrap is extended;
+# the operator apply (Owner credentials) can. See README.md.
+resource "google_project_iam_member" "runtime_firestore" {
+  project = var.project_id
+  role    = "roles/datastore.user"
+  member  = "serviceAccount:${google_service_account.runtime.email}"
+
+  condition {
+    title       = "dekki-runtime-${var.env} Firestore access"
+    description = "Restrict dekki-runtime-${var.env} datastore.user to the (default) Firestore database."
+    expression  = "resource.name == \"projects/${var.project_id}/databases/${google_firestore_database.default.name}\""
+  }
+}
+
+# --------------------------------------------------------------------- KMS
+# Three keys, usable only by the table-service identity: the invite
+# HMAC key (MAC purpose — HMAC-SHA256 over the normalized code), the
+# invite-code envelope key, and the audit envelope key (deck order and
+# salt). The two envelope keys rotate every 90 days; the HMAC key
+# cannot auto-rotate (Cloud KMS forbids rotation schedules on MAC
+# keys), so it has no rotation_period — rotate it by creating a new
+# key version when the invite HMAC key is rotated (#60).
+
+resource "google_kms_key_ring" "app" {
+  project  = var.project_id
+  name     = "dekki-${var.env}"
+  location = var.region
+}
+
+resource "google_kms_crypto_key" "invite_hmac" {
+  name     = "invite-hmac"
+  key_ring = google_kms_key_ring.app.id
+  purpose  = "MAC"
+  # No rotation_period: Cloud KMS rejects rotation schedules on MAC
+  # keys (400). Rotate by creating a new key version instead.
+  labels = local.common_labels
+
+  version_template {
+    algorithm        = "HMAC_SHA256"
+    protection_level = "SOFTWARE"
+  }
+}
+
+resource "google_kms_crypto_key" "invite_code_envelope" {
+  name            = "invite-code-envelope"
+  key_ring        = google_kms_key_ring.app.id
+  purpose         = "ENCRYPT_DECRYPT"
+  rotation_period = local.key_rotation_period
+  labels          = local.common_labels
+
+  version_template {
+    algorithm        = "GOOGLE_SYMMETRIC_ENCRYPTION"
+    protection_level = "SOFTWARE"
+  }
+}
+
+resource "google_kms_crypto_key" "audit_envelope" {
+  name            = "audit-envelope"
+  key_ring        = google_kms_key_ring.app.id
+  purpose         = "ENCRYPT_DECRYPT"
+  rotation_period = local.key_rotation_period
+  labels          = local.common_labels
+
+  version_template {
+    algorithm        = "GOOGLE_SYMMETRIC_ENCRYPTION"
+    protection_level = "SOFTWARE"
+  }
+}
+
+resource "google_kms_crypto_key_iam_member" "invite_hmac_signer" {
+  crypto_key_id = google_kms_crypto_key.invite_hmac.id
+  role          = "roles/cloudkms.signerVerifier"
+  member        = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+resource "google_kms_crypto_key_iam_member" "envelope_decrypter" {
+  for_each = {
+    invite_code = google_kms_crypto_key.invite_code_envelope.id
+    audit       = google_kms_crypto_key.audit_envelope.id
+  }
+
+  crypto_key_id = each.value
+  role          = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
+  member        = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+# ------------------------------------------------------------ audit bucket
+# Restricted audit storage (deck order and salt, replay pages): the
+# runtime identity can only write (objectCreator — it cannot read
+# audit records back), and the bucket is not listable publicly. Reads
+# are via the project Owner for a controlled audit; a dedicated audit
+# reader role is a later issue (#97/#101) if operations need one. No
+# retention policy: erasure behavior is set by the data policy (#44)
+# before beta, and a retention lock would conflict with it.
+
+resource "google_storage_bucket" "audit" {
+  project                     = var.project_id
+  name                        = "dekki-audit-${var.env}"
+  location                    = var.region
+  storage_class               = "STANDARD"
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  labels                      = local.common_labels
+
+  versioning {
+    enabled = true
+  }
+}
+
+resource "google_storage_bucket_iam_member" "audit_writer" {
+  bucket = google_storage_bucket.audit.name
+  role   = "roles/storage.objectCreator"
+  member = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+# ---------------------------------------------------------- Secret Manager
+# Containers only — values are delivered out of band, never in Git,
+# plan output or Terraform state. Empty by default (var.secrets); see
+# variables.tf.
+
+resource "google_secret_manager_secret" "secrets" {
+  for_each = var.secrets
+
+  project   = var.project_id
+  secret_id = each.value
+  labels    = local.common_labels
+
+  replication {
+    auto {}
+  }
+}
+
+resource "google_secret_manager_secret_iam_member" "secrets_accessor" {
+  for_each = var.secrets
+
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.secrets[each.value].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+# -------------------------------------------------------- Identity Platform
+# Anonymous sign-in only for now: a guest can create, join and play.
+# Other providers (email, OAuth) are #69; authorized domains for web
+# sign-in are #61/#69 and stay at the API defaults here.
+
+resource "google_identity_platform_config" "default" {
+  project = var.project_id
+
+  sign_in {
+    allow_duplicate_emails = false
+
+    anonymous {
+      enabled = true
+    }
+
+    # Declared explicitly (all disabled) because the API returns these
+    # blocks with enabled = false on every read; omitting them leaves
+    # a perpetual diff. Sign-in methods beyond anonymous are #61/#69.
+    email {
+      enabled = false
+    }
+
+    phone_number {
+      enabled = false
+    }
+  }
+}
+
+# ------------------------------------------------------------ Cloud Tasks
+# Timer queue for turn deadlines and presence (#94 owns the invoker
+# identity dekki-invoker-<env> and the HTTP target wiring; this queue
+# is created targetless so #94 has a queue to point at). The runtime
+# identity enqueues (and the service's transaction rules make late or
+# duplicate deliveries safe, so retries are on).
+
+resource "google_cloud_tasks_queue" "timers" {
+  project  = var.project_id
+  name     = "dekki-timers-${var.env}"
+  location = var.region
+
+  rate_limits {
+    # max_burst_size is computed by the provider (it defaults from
+    # max_dispatches_per_second) and cannot be set.
+    max_dispatches_per_second = 10
+    max_concurrent_dispatches = 10
+  }
+
+  retry_config {
+    max_attempts       = 5
+    min_backoff        = "10s"
+    max_backoff        = "300s"
+    max_doublings      = 3
+    max_retry_duration = "3600s"
+  }
+}
+
+# Queue-level IAM is NOT used here: the provider's Cloud Tasks
+# getIamPolicy call carries an empty body, and the Google frontends
+# answer 411 (Length Required) for empty-body POSTs through this
+# VM's egress path (proven: curl with Content-Length 0 also 411s,
+# chunked encoding and a 2-byte body succeed). Same pattern as the
+# Firestore binding above — a project-level grant conditioned on
+# this one queue, which the provider can read and write normally.
+# Revisit when the #93 apply runs from GitHub Actions (a different
+# egress path): if the provider's getIamPolicy no longer 411s there,
+# switch to google_cloud_tasks_queue_iam_member and delete this
+# binding, so the open owner decision covers only datastore.user.
+resource "google_project_iam_member" "timers_enqueuer" {
+  project = var.project_id
+  role    = "roles/cloudtasks.enqueuer"
+  member  = "serviceAccount:${google_service_account.runtime.email}"
+
+  condition {
+    title       = "dekki-runtime-${var.env} Cloud Tasks enqueue"
+    description = "Restrict dekki-runtime-${var.env} cloudtasks.enqueuer to the timers queue."
+    expression  = "resource.name == \"projects/${var.project_id}/locations/${var.region}/queues/${google_cloud_tasks_queue.timers.name}\""
+  }
+}
