@@ -1,23 +1,51 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_config.dart';
+import 'core/core.dart';
 
-/// Root widget for the Dekki Flutter scaffold.
+/// Root widget for the Dekki Flutter client.
 ///
-/// Replaced incrementally by the design system (#51) and navigation shell (#68).
-class DekkiApp extends StatelessWidget {
-  const DekkiApp({required this.config, super.key});
+/// Uses the Material 3 design system (#51) and exposes the component gallery
+/// route in the `dev` flavor only. Navigation shell comes in #68.
+class DekkiApp extends StatefulWidget {
+  const DekkiApp({
+    required this.config,
+    this.initialThemeMode = DekkiThemeMode.auto,
+    super.key,
+  });
 
   final AppConfig config;
+  final DekkiThemeMode initialThemeMode;
+
+  @override
+  State<DekkiApp> createState() => _DekkiAppState();
+}
+
+class _DekkiAppState extends State<DekkiApp> {
+  late DekkiThemeMode _themeMode;
+
+  @override
+  void initState() {
+    super.initState();
+    _themeMode = widget.initialThemeMode;
+  }
 
   @override
   Widget build(BuildContext context) {
+    final isDev = widget.config.flavor == AppFlavor.dev;
     return MaterialApp(
-      title: config.appName,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1F6E4A)),
-      ),
-      home: _ScaffoldHomePage(config: config),
+      title: widget.config.appName,
+      theme: DekkiTheme.light(),
+      darkTheme: DekkiTheme.dark(),
+      themeMode: _themeMode.toFlutterThemeMode(),
+      routes: <String, WidgetBuilder>{
+        if (isDev)
+          ComponentGalleryPage.routeName: (context) => ComponentGalleryPage(
+            initialThemeMode: _themeMode,
+            onThemeModeChanged: (mode) => setState(() => _themeMode = mode),
+          ),
+      },
+      home: _ScaffoldHomePage(config: widget.config),
     );
   }
 }
@@ -43,6 +71,15 @@ class _ScaffoldHomePage extends StatelessWidget {
               Text('Flavor: ${config.flavor.name}'),
               const SizedBox(height: 4),
               Text('API: ${config.apiBaseUrl}'),
+              if (config.flavor == AppFlavor.dev) ...[
+                const SizedBox(height: 20),
+                FilledButton.tonal(
+                  onPressed: () =>
+                      Navigator.of(context)
+                          .pushNamed(ComponentGalleryPage.routeName),
+                  child: const Text('Component gallery'),
+                ),
+              ],
             ],
           ),
         ),
