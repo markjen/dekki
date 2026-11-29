@@ -96,7 +96,7 @@ pub enum LifecycleAction {
         /// Who asked.
         actor: MemberId,
     },
-    /// `SetArchived(p, FALSE)`.
+    /// `SetArchived(p, FALSE)`: reopen the table and issue a fresh invite epoch.
     Restore {
         /// Who asked.
         actor: MemberId,
@@ -457,6 +457,10 @@ impl TableLifecycle {
                 if self.phase != Phase::Archived {
                     return Err(LifecycleError::NotArchived);
                 }
+                next.invite_epoch = self
+                    .invite_epoch
+                    .checked_add(1)
+                    .ok_or(LifecycleError::Overflow)?;
                 next.phase = Phase::Idle;
             }
             LifecycleAction::SelectGame { actor, game } => {
