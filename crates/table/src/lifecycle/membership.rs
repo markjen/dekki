@@ -1,0 +1,221 @@
+//! Membership admission, voluntary leave and owner removal.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::{Capability, LifecycleAction, LifecycleError, MemberId, Mode, Phase, TableLifecycle};
+
+/// Access status for one stable membership ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemberState {
+    /// Can access live table state under the normal rules.
+    Active,
+    /// Away for the rest of this hand, with retirement queued.
+    Leaving,
+    /// Retained for historical references only.
+    Retired,
+}
+
+/// Membership history plus the current live table lifecycle.
+///
+/// Commit changes with the table head. The caller clears seats for retired
+/// IDs and leaves their ledger balances and history intact. Use `can_access_live`
+/// before projecting a live view or admitting a seat or ledger operation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Membership<P> {
+    table: TableLifecycle,
+    principals: BTreeMap<MemberId, P>,
+    retired_at: BTreeMap<P, u32>,
+    leaving: BTreeSet<MemberId>,
+}
+
+impl<P: Ord + Clone> Membership<P> {
+    /// Create a table and bind the owner’s stable member ID to their principal.
+    #[must_use]
+    pub fn create(mode: Mode, owner: MemberId, principal: P) -> Self {
+        Self {
+            table: TableLifecycle::create(mode, owner),
+            principals: BTreeMap::from([(owner, principal)]),
+            retired_at: BTreeMap::new(),
+            leaving: BTreeSet::new(),
+        }
+    }
+
+    /// Current authoritative lifecycle for this membership state.
+    #[must_use]
+    pub const fn table(&self) -> &TableLifecycle {
+        &self.table
+    }
+
+    /// Update local authority availability without advancing the command version.
+    pub fn set_authority_online(&mut self, online: bool) {
+        self.table = self.table.with_authority_online(online);
+    }
+
+    /// The member’s current status, if its ID has been assigned.
+    #[must_use]
+    pub fn state(&self, member: MemberId) -> Option<MemberState> {
+        if !self.principals.contains_key(&member) {
+            None
+        } else if self.leaving.contains(&member) {
+            Some(MemberState::Leaving)
+        } else if self.table.members.contains(&member) {
+            Some(MemberState::Active)
+        } else {
+            Some(MemberState::Retired)
+        }
+    }
+
+    /// Whether this authenticated member can use the live table.
+    #[must_use]
+    pub fn can_access_live(&self, member: MemberId) -> bool {
+        self.state(member) == Some(MemberState::Active)
+    }
+
+    /// Resolve an authenticated principal to their current live membership ID.
+    #[must_use]
+    pub fn active_member(&self, principal: &P) -> Option<MemberId> {
+        self.table.members.iter().copied().find(|member| {
+            !self.leaving.contains(member) && self.principals.get(member) == Some(principal)
+        })
+    }
+
+    /// Bind a new member ID to an authenticated principal using an active invite.
+    /// # Errors
+    /// Refuses reused IDs, a principal with a live membership, a stale invite or an unavailable table.
+    pub fn join(
+        &mut self,
+        principal: P,
+        member: MemberId,
+        invite_epoch: u32,
+    ) -> Result<(), LifecycleError> {
+        if self.principals.contains_key(&member)
+            || self
+                .table
+                .members
+                .iter()
+                .any(|id| self.principals.get(id) == Some(&principal))
+        {
+            return Err(LifecycleError::AlreadyMember);
+        }
+        if self
+            .retired_at
+            .get(&principal)
+            .is_some_and(|epoch| invite_epoch <= *epoch)
+        {
+            return Err(LifecycleError::InviteInactive);
+        }
+        self.table = self.table.apply(LifecycleAction::Join {
+            member,
+            invite_epoch,
+        })?;
+        self.principals.insert(member, principal);
+        Ok(())
+    }
+
+    /// Apply a non-admission lifecycle command, returning IDs retired at settlement.
+    /// # Errors
+    /// Refuses direct joins, inactive actors and ordinary lifecycle violations.
+    pub fn apply(
+        &mut self,
+        action: LifecycleAction,
+        entropy: u64,
+    ) -> Result<Vec<MemberId>, LifecycleError> {
+        if matches!(action, LifecycleAction::Join { .. }) || !self.can_access_live(action.actor()) {
+            return Err(LifecycleError::PermissionDenied);
+        }
+        let settles = matches!(action, LifecycleAction::EndHand { .. });
+        self.table = self.table.apply(action)?;
+        if !settles {
+            return Ok(Vec::new());
+        }
+        let retired: Vec<_> = std::mem::take(&mut self.leaving).into_iter().collect();
+        for &member in &retired {
+            self.retire(member);
+        }
+        self.table.leader = self.table.next_leader(entropy);
+        Ok(retired)
+    }
+
+    /// Leave now if idle, or go away and retire when the current hand ends.
+    /// # Errors
+    /// Refuses the owner, inactive members, and unavailable or archived tables.
+    pub fn leave(&mut self, member: MemberId, entropy: u64) -> Result<MemberState, LifecycleError> {
+        self.check_target(member)?;
+        let version = self
+            .table
+            .version
+            .checked_add(1)
+            .ok_or(LifecycleError::Overflow)?;
+        self.table.present.remove(&member);
+        let state = if self.table.phase == Phase::Playing {
+            self.leaving.insert(member);
+            MemberState::Leaving
+        } else {
+            self.retire(member);
+            MemberState::Retired
+        };
+        self.table.leader = self.table.next_leader(entropy);
+        self.table.version = version;
+        Ok(state)
+    }
+
+    /// Let the owner remove another member between hands.
+    /// # Errors
+    /// Refuses unauthorized callers, inactive targets, and removal during play.
+    pub fn remove(
+        &mut self,
+        actor: MemberId,
+        member: MemberId,
+        entropy: u64,
+    ) -> Result<(), LifecycleError> {
+        self.table.require(actor, Capability::RemoveMember)?;
+        self.check_target(member)?;
+        self.table.require_idle()?;
+        self.table.version = self
+            .table
+            .version
+            .checked_add(1)
+            .ok_or(LifecycleError::Overflow)?;
+        self.retire(member);
+        self.table.leader = self.table.next_leader(entropy);
+        Ok(())
+    }
+
+    /// Mark an active member connected, without advancing the command version.
+    /// # Errors
+    /// Refuses inactive or already connected members.
+    pub fn connect(&mut self, member: MemberId) -> Result<(), LifecycleError> {
+        if !self.can_access_live(member) {
+            return Err(LifecycleError::NotMember);
+        }
+        self.table = self.table.connect(member)?;
+        Ok(())
+    }
+
+    /// Mark an active member disconnected with injected leader-selection entropy.
+    /// # Errors
+    /// Refuses members that are not currently connected.
+    pub fn disconnect(&mut self, member: MemberId, entropy: u64) -> Result<(), LifecycleError> {
+        self.table = self.table.disconnect(member, entropy)?;
+        Ok(())
+    }
+
+    fn check_target(&self, member: MemberId) -> Result<(), LifecycleError> {
+        if !self.table.authority_online {
+            return Err(LifecycleError::HostUnavailable);
+        }
+        self.table.require_not_archived()?;
+        if member == self.table.owner || !self.can_access_live(member) {
+            return Err(LifecycleError::PermissionDenied);
+        }
+        Ok(())
+    }
+
+    fn retire(&mut self, member: MemberId) {
+        self.table.members.remove(&member);
+        self.table.accounts.remove(&member);
+        self.table.present.remove(&member);
+        let principal = self.principals[&member].clone();
+        self.retired_at.insert(principal, self.table.invite_epoch);
+    }
+}

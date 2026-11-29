@@ -17,6 +17,8 @@ pub enum Capability {
     RotateInvite,
     /// Archive or restore the table (`SetArchived`). Owner only.
     Archive,
+    /// Remove another member between hands. Owner only.
+    RemoveMember,
     /// Select or switch the game run between hands (`select`). Current leader.
     SelectGame,
     /// Start a hand (`begin`). Current leader.
@@ -40,7 +42,9 @@ pub fn authorize(
     capability: Capability,
 ) -> Result<(), LifecycleError> {
     let allowed = match capability {
-        Capability::RotateInvite | Capability::Archive => actor == table.owner(),
+        Capability::RotateInvite | Capability::Archive | Capability::RemoveMember => {
+            actor == table.owner()
+        }
         Capability::SelectGame
         | Capability::StartHand
         | Capability::EndHand

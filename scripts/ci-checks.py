@@ -26,6 +26,7 @@ MODEL_STATE_BUDGET = {
     "HoldemBetting": 16_000,
     "HoldemPots": 11_000,
     "LocalAuthority": 4_000,
+    "Membership": 8_000,
     "SettlementIntegration": 24_000,
     "TableLifecycle": 200_000,
     "TableSeating": 160_000,
