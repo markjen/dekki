@@ -114,7 +114,8 @@ locals {
   # There is deliberately NO member restriction here. The first
   # version tried one (modifiedGrantsByMember hasOnly), but a live
   # negative test proved it vacuous: as dekki-apply-staging, granting
-  # roles/run.invoker to user:markjen@gmail.com SUCCEEDED, so IAM does
+  # roles/run.invoker to a `user:` principal (the operator's account)
+  # SUCCEEDED, so IAM does
   # not populate iam.googleapis.com/modifiedGrantsByMember (getAttribute
   # returns [] and hasOnly([]) is true). Restricting members is
   # therefore impossible in this condition; the protection is the

@@ -202,7 +202,7 @@ plan reports no changes.
 Negative test of the condition (recorded on #137), run as
 `dekki-apply-staging` via a temporary operator TokenCreator grant
 (revoked afterwards; the SA policy is back to the WIF binding
-only): granting `roles/run.invoker` to `user:markjen@gmail.com`
+only): granting `roles/run.invoker` to a `user:` principal (the operator's account)
 SUCCEEDED under the old member clause, proving
 `iam.googleapis.com/modifiedGrantsByMember` is not populated by IAM
 (`getAttribute` returns `[]`, `hasOnly([])` is true). After the
