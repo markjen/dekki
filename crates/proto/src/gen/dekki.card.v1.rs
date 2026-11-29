@@ -1324,6 +1324,10 @@ pub struct ChipEntry {
     pub kind: i32,
     #[prost(uint64, tag="9")]
     pub event_cursor: u64,
+    /// The member who acted: the acting leader for a host adjustment.
+    /// Absent for system entries (settlement awards), where no member acted.
+    #[prost(string, optional, tag="10")]
+    pub actor_member_id: ::core::option::Option<::prost::alloc::string::String>,
 }
 impl ::prost::Name for ChipEntry {
 const NAME: &'static str = "ChipEntry";

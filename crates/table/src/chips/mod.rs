@@ -32,9 +32,13 @@
 //! adjustment applies none of them — and `default_stack` is a stored
 //! setting that moves no chips and changes no transition: setting it issues
 //! nothing, and a member is funded only by an explicit host grant. The
-//! service must drive `Ledger::begin_hand` / `Ledger::settle` alongside the
-//! lifecycle's hand start/end so the ledger's hand flag stays in step with
-//! the lifecycle phase; that integration belongs to the table service (#73).
+//! model already requires the acting leader in the log: every `adjust`
+//! event carries `who = leader` (`OnlyLeaderHostActions`), so each ledger
+//! entry records its actor and the history still names the leader after a
+//! leadership transfer. The service must drive `Ledger::begin_hand` /
+//! `Ledger::settle` alongside the lifecycle's hand start/end so the
+//! ledger's hand flag stays in step with the lifecycle phase; that
+//! integration belongs to the table service (#73).
 //!
 //! **Bulk review.** A bulk adjustment is one request carrying every change
 //! with its own reason. The client presents the whole batch for an explicit
@@ -239,7 +243,7 @@ impl<S: Copy> Chips<S> {
                 Self::require_idle(table)?;
                 Self::require_member(table, *member)?;
                 let mut next = self.clone();
-                let entry = next.ledger.adjust(*member, *kind, *amount, note)?;
+                let entry = next.ledger.adjust(actor, *member, *kind, *amount, note)?;
                 Ok((next, vec![ChipEvent::Adjusted(entry)]))
             }
             ChipCommand::SetDefaultStack { amount } => {
@@ -276,6 +280,7 @@ impl<S: Copy> Chips<S> {
                 let mut events = Vec::with_capacity(adjustments.len());
                 for adjustment in adjustments {
                     let entry = next.ledger.adjust(
+                        actor,
                         adjustment.member,
                         adjustment.kind,
                         adjustment.amount,
@@ -378,10 +383,14 @@ mod tests {
                 assert_eq!(entry.amount, 100);
                 assert_eq!(entry.balance, 100);
                 assert_eq!(entry.seq, 1);
+                // The history names the acting leader, not just the target:
+                // after a leadership transfer the row still says who acted.
+                assert_eq!(entry.actor, Some(MemberId(1)));
             }
             ChipEvent::DefaultStackSet { .. } => panic!("unexpected event"),
         }
         assert_eq!(next.entries().len(), 1);
+        assert_eq!(next.entries()[0].actor, Some(MemberId(1)));
     }
 
     #[test]
@@ -589,6 +598,14 @@ mod tests {
         assert_eq!(next.ledger().issued(), 350);
         assert!(next.ledger().is_conserved());
         assert_eq!(events.len(), 2);
+        // Both entries name the acting leader, even the one that funds the
+        // leader themself and the one that funds another member.
+        for event in &events {
+            match event {
+                ChipEvent::Adjusted(entry) => assert_eq!(entry.actor, Some(MemberId(1))),
+                ChipEvent::DefaultStackSet { .. } => panic!("unexpected event"),
+            }
+        }
     }
 
     #[test]
@@ -653,10 +670,16 @@ mod tests {
             .unwrap_err();
         assert_eq!(err, ChipError::Lifecycle(LifecycleError::PermissionDenied));
         // The acting leader can.
-        let (next, _) = chips()
+        let (next, events) = chips()
             .apply(&table, MemberId(2), &grant(MemberId(2), 100))
             .unwrap();
         assert_eq!(next.stack(MemberId(2)), 100);
+        // The new leader's grant is attributed to them, not the old leader.
+        assert_eq!(events.len(), 1);
+        match &events[0] {
+            ChipEvent::Adjusted(entry) => assert_eq!(entry.actor, Some(MemberId(2))),
+            ChipEvent::DefaultStackSet { .. } => panic!("unexpected event"),
+        }
     }
 
     #[test]

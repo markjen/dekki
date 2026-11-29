@@ -120,6 +120,9 @@ message ChipEntry {
   string reason = 7;
   ChipEntryKind kind = 8;
   uint64 event_cursor = 9;
+  // The member who acted: the acting leader for a host adjustment.
+  // Absent for system entries (settlement awards), where no member acted.
+  optional string actor_member_id = 10;
 }
 
 message ListMySessionsRequest {
