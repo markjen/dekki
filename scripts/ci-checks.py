@@ -33,7 +33,7 @@ def check_doc_links():
         ROOT / "AGENTS.md",
         ROOT / "README.md",
         ROOT / "infra" / "README.md",
-        *sorted((ROOT / "docs").glob("*.md")),
+        *sorted((ROOT / "docs").rglob("*.md")),
         *sorted((ROOT / ".agents" / "skills").glob("**/*.md")),
         *sorted((ROOT / ".claude" / "skills").glob("**/*.md")),
     ]
