@@ -156,12 +156,15 @@ jobs:
           capture_android_diagnostics() {
             local dir=$1 device=$2
             echo "Capturing Android emulator diagnostics into $dir"
-            adb -s "$device" logcat -d > "$dir/adb-logcat.txt" 2>&1 || true
-            adb -s "$device" shell getprop > "$dir/adb-getprop.txt" 2>&1 || true
-            adb -s "$device" shell pm list packages > "$dir/adb-packages.txt" 2>&1 || true
-            adb -s "$device" shell dumpsys package > "$dir/adb-dumpsys-package.txt" 2>&1 || true
-            adb devices -l > "$dir/adb-devices.txt" 2>&1 || true
-            flutter devices > "$dir/flutter-devices.txt" 2>&1 || true
+            # Every command that queries the emulator or Flutter is bounded:
+            # a stalled adb (e.g. logcat on a wedged emulator) must not block
+            # the remaining captures or the artifact upload (see #202 review).
+            timeout 30 adb -s "$device" logcat -d > "$dir/adb-logcat.txt" 2>&1 || true
+            timeout 30 adb -s "$device" shell getprop > "$dir/adb-getprop.txt" 2>&1 || true
+            timeout 30 adb -s "$device" shell pm list packages > "$dir/adb-packages.txt" 2>&1 || true
+            timeout 30 adb -s "$device" shell dumpsys package > "$dir/adb-dumpsys-package.txt" 2>&1 || true
+            timeout 30 adb devices -l > "$dir/adb-devices.txt" 2>&1 || true
+            timeout 30 flutter devices > "$dir/flutter-devices.txt" 2>&1 || true
             (ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true) > "$dir/listening-ports.txt" 2>&1 || true
             ps aux | grep -i '[d]art' > "$dir/dart-processes.txt" 2>&1 || true
           }
@@ -169,15 +172,20 @@ jobs:
           if [[ ${2:-} != ios ]]; then
             diag_dir=${2:-"$RUNNER_TEMP/dekki-android-interop"}
             mkdir -p "$diag_dir"
-            # Tee the test output so the step log stays readable and the full
-            # output is kept for the diagnostics artifact on failure.
+            # Run verbose so the retained log shows the debugger/DDS startup
+            # trace: the non-verbose output only carries the top-level
+            # "Failed to start Dart Development Service" line (see #202).
+            # Verbose output goes to the artifact file only; on failure the
+            # tail is printed so the step log stays readable.
             set +e
-            flutter test --no-pub --flavor dev -d "$device" \
+            flutter test --verbose --no-pub --flavor dev -d "$device" \
               --dart-define=DEKKI_INTEROP_URL=http://127.0.0.1:8080 \
-              integration_test/connect_catalog_test.dart 2>&1 | tee "$diag_dir/flutter-test.log"
-            status=${PIPESTATUS[0]}
+              integration_test/connect_catalog_test.dart > "$diag_dir/flutter-test.log" 2>&1
+            status=$?
             set -e
             if [[ "$status" != 0 ]]; then
+              echo "Flutter test failed (exit $status); last 200 lines of verbose output:"
+              tail -n 200 "$diag_dir/flutter-test.log"
               capture_android_diagnostics "$diag_dir" "$device" || true
             fi
             exit "$status"
