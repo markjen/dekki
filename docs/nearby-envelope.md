@@ -1,6 +1,6 @@
 # Nearby Connections envelope
 
-Nearby carries the unary request and response messages defined by [CardTableService](../api/dekki/card/v1/service.proto). Each payload uses binary protobuf. The host remains the sole writer under the [local authority model](../spec/LocalAuthority.tla), regardless of which transport carried the command.
+Nearby carries the unary request and response messages defined by [CardTableService](../api/dekki/card/v1/service.proto). Each payload uses binary protobuf in the [Nearby envelope](../api/dekki/nearby/v1/envelope.proto). The host remains the sole writer under the [local authority model](../spec/LocalAuthority.tla), regardless of which transport carried the command.
 
 ## Connection and version
 

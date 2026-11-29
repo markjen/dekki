@@ -2,9 +2,11 @@
 
 mod reassembly;
 mod session;
+mod wire;
 
 pub use reassembly::{MAX_MESSAGE_BYTES, Reassembler, ReassemblyError};
 pub use session::{Session, SessionError};
+pub use wire::{DecodedEnvelope, WireError, decode_envelope, encode_envelope};
 
 /// Maximum envelope size, excluding the four-byte length prefix.
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;

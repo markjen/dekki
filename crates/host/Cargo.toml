@@ -9,6 +9,9 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[dependencies]
+dekki-proto = { workspace = true }
+
 [dev-dependencies]
 proptest = { workspace = true }
 

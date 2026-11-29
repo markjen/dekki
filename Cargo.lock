@@ -387,6 +387,7 @@ dependencies = [
 name = "dekki-host"
 version = "0.1.0"
 dependencies = [
+ "dekki-proto",
  "proptest",
 ]
 
