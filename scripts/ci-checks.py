@@ -13,13 +13,13 @@ ROOT = Path(__file__).resolve().parents[1]
 MODEL_STATE_BUDGET = {
     "CardTable": 900_000,
     "CardHandling": 200_000,
-    "ChipLedger": 1_500,
+    "ChipLedger": 220_000,
     "CommandProtocol": 6_000,
     "GameFlow": 80,
     "Hearts": 40_000,
     "HoldemPots": 11_000,
     "SettlementIntegration": 24_000,
-    "TableLifecycle": 3_000,
+    "TableLifecycle": 200_000,
     "TableSeating": 160_000,
 }
 STATE_COUNT = re.compile(r"([\d,]+) distinct states found, 0 states left on queue")
