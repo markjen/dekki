@@ -225,6 +225,38 @@ resource "google_storage_bucket_iam_member" "tfstate_plan" {
   member = "serviceAccount:${each.value.email}"
 }
 
+# Refreshing a bucket IAM member resource requires
+# storage.buckets.getIamPolicy on the bucket, which neither
+# roles/viewer (plan) nor roles/storage.objectAdmin (apply — object
+# permissions only, no bucket permissions at all) includes. The plan
+# workflow proof (run 46233245203) failed on exactly this after the
+# lock fix. A minimal custom role covers the read-only bucket
+# metadata Terraform needs to refresh these bindings — no
+# setIamPolicy, no delete — so the identities stay unable to change
+# the bucket. Granted to plan and apply identities alike: the future
+# apply workflow (#93) refreshes the same resources.
+resource "google_project_iam_custom_role" "tfstate_reader" {
+  project     = local.envs["production"].project_id
+  role_id     = "dekki_tfstate_reader"
+  title       = "Dekki Terraform state bucket reader"
+  description = "Read-only bucket metadata (get, getIamPolicy) on dekki-tfstate so Terraform plan/apply can refresh the state-bucket IAM bindings."
+  permissions = [
+    "storage.buckets.get",
+    "storage.buckets.getIamPolicy",
+  ]
+}
+
+resource "google_storage_bucket_iam_member" "tfstate_reader" {
+  for_each = merge(
+    { for k, sa in google_service_account.plan : "plan-${k}" => sa },
+    { for k, sa in google_service_account.apply : "apply-${k}" => sa },
+  )
+
+  bucket = google_storage_bucket.tfstate.name
+  role   = google_project_iam_custom_role.tfstate_reader.id
+  member = "serviceAccount:${each.value.email}"
+}
+
 # Plan needs to write and delete the state lock object
 # (<prefix>/default.tflock) or `terraform plan` fails acquiring the
 # lock (403 storage.objects.create; proof run 46231961386). Chosen over
