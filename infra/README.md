@@ -214,6 +214,68 @@ bindings were removed again immediately; the staging project policy
 was verified clean afterwards, and a final operator plan reports
 no drift.
 
+## Staging environment root (`infra/envs/staging/`)
+
+Module `infra/modules/app` + root `infra/envs/staging`: Artifact
+Registry, Cloud Run `dekki-table-service` (hello placeholder image
+until #93), Firestore `(default)` + indexes + receipts TTL +
+events-payload field exemption, KMS key ring + 3 keys, audit bucket,
+runtime service account, Identity Platform (anonymous sign-in),
+Cloud Tasks timer queue. State at
+`gs://dekki-tfstate/envs/staging/default.tfstate`. Applied by an
+authorized operator until the apply workflow (#93) exists.
+
+### Apply record (staging)
+
+First apply, 2026-11-29 ~08:24–08:45 UTC, operator (repository
+owner) (agent `rosie/dekki-bootstrap`, claim
+`492594022ef71e8bbc3baecc69bac35fde0aa28d`, issue #52, base main
+`c315031`, PR #178): 16 of 27 resources applied, then the operator
+access token expired mid-apply and the process exited holding a
+stale state lock (lock ID `1795940689690354`,
+`gs://dekki-tfstate/envs/staging/default.tflock`).
+
+Finish, 2026-11-29 ~14:15 UTC, same operator/agent/claim/PR (Mark
+approved the force-unlock + re-apply): the lock was verified stale
+(created 08:24:48 UTC, holder `root@htch-runtime`, no apply
+running) and force-unlocked after a dry-run confirmation; a fresh
+plan showed 11 to add + 1 to destroy (the tainted
+`terraform_data.firestore_db_iam`). The apply completed 3 of them
+(field exemption, conditional Firestore binding, provisioner
+destroyed) and then failed on three resources:
+- KMS key ring + Cloud Tasks queue IAM: the provider's calls carry
+  an empty body and the Google frontends answer 411 (Length
+  Required) for empty-body POSTs through this VM's egress path —
+  proven live (curl with `Content-Length: 0` also 411s, while
+  chunked encoding and a 2-byte body succeed). Worked around: the
+  key ring was created with `gcloud kms keyrings create` and
+  imported into state (`terraform import`); the queue-level IAM
+  member was replaced in the module by a project-level conditional
+  binding (same pattern as the Firestore binding), and the
+  gcloud-created queue-level binding was removed to avoid
+  duplication.
+- Identity Platform config: 403 SERVICE_DISABLED — user
+  credentials carry no quota project; fixed by setting
+  `billing_project` + `user_project_override` in the staging
+  root's provider block.
+- KMS `invite-hmac` key: 400 — Cloud KMS forbids rotation
+  schedules on MAC keys; removed `rotation_period` from that key
+  (the two envelope keys keep 90-day rotation).
+- Identity Platform config also needed its `email`/`phone_number`
+  blocks declared explicitly (all disabled) or every plan shows a
+  perpetual diff.
+Final apply: all 27 resources in state; post-apply plan reports no
+changes. Plan files deleted after the apply.
+
+Open: #137's acceptance item "the first application root plans and
+applies with the apply identity alone" is NOT yet met — this root's
+first apply was operator-run (the conditional Firestore binding
+cannot be granted by the apply identity, and the operator path was
+needed for the 411 workarounds). It needs the #93 bootstrap
+decision (extend grantable roles with `roles/datastore.user` or move
+the binding to an operator-only root) plus a plan/apply run with
+`dekki-apply-staging` alone.
+
 ### Non-automatable steps
 
 - **Project creation and billing linkage.** The three projects were
@@ -252,7 +314,7 @@ no drift.
   file on main against the new bindings and the state-lock fix. After
   this PR merges, dispatch it again plus the negative test
   (`-f negative_test_impersonation=true`, expected auth failure).
-- The application root (Artifact Registry, Cloud Run, Firestore,
-  Identity Platform) is a separate issue (#52); the apply accounts
-  now hold its roles, and its first plan/apply must run with the
-  apply identity alone (#137 acceptance).
+- The application root (#52) is applied (operator-run; see the
+  staging apply record above). Its first plan/apply with the apply
+  identity alone (#137 acceptance) is still owed — see the open
+  item in the staging section.
