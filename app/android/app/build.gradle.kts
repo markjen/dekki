@@ -34,16 +34,16 @@ android {
         create("dev") {
             dimension = "environment"
             applicationIdSuffix = ".dev"
-            resValue("string", "app_name", "Dekki Dev")
+            manifestPlaceholders["appName"] = "Dekki Dev"
         }
         create("staging") {
             dimension = "environment"
             applicationIdSuffix = ".staging"
-            resValue("string", "app_name", "Dekki Staging")
+            manifestPlaceholders["appName"] = "Dekki Staging"
         }
         create("prod") {
             dimension = "environment"
-            resValue("string", "app_name", "Dekki")
+            manifestPlaceholders["appName"] = "Dekki"
         }
     }
 
