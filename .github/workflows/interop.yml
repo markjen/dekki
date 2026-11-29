@@ -1,0 +1,43 @@
+name: Connect interoperability
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/interop.yml'
+      - 'Cargo.*'
+      - 'rust-toolchain.toml'
+      - 'api/**'
+      - 'clients/ts/**'
+      - 'crates/proto/**'
+      - 'crates/service/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  connect-interop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: clients/ts/package-lock.json
+      - run: npm --prefix clients/ts ci
+      - run: cargo build --locked -p dekki-service
+      - name: Exercise binary and JSON Connect over HTTP
+        shell: bash
+        run: |
+          set -euo pipefail
+          target/debug/dekki-server &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 8 --retry-connrefused \
+            -H 'Content-Type: application/json' --data '{}' --output /dev/null \
+            http://127.0.0.1:8080/dekki.card.v1.CardTableService/GetRuleCatalog
+          npm --prefix clients/ts run interop
