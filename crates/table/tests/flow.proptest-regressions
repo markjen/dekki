@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc a100c78933022d802c2d5b1e6f96621cc7ef84ebed5dc400ed7005f572b9b8fe # shrinks to steps = [Start { seat_count: 3, stacks: {Seat(1): 0, Seat(2): 0, Seat(3): 0} }]

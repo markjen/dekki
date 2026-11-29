@@ -1,8 +1,12 @@
 //! Table lifecycle, seating, command processor, game flow, and timers.
 
 pub mod command;
+pub mod flow;
 pub mod lifecycle;
 pub mod status;
+
+#[cfg(feature = "testgame")]
+pub mod testgame;
 
 pub use status::StatusClass;
 
