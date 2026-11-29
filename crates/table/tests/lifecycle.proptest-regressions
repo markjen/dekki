@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc ca561d1d2d03b840331632571222a0908bae4cd7c690c80642b0739cde61c767 # shrinks to local = true, steps = [Act(Join { member: MemberId(0), invite_epoch: 0 }), Host(true), Draft(MemberId(0), Select(Holdem)), Disconnect(MemberId(0), 0), Commit(MemberId(0))]

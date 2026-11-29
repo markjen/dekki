@@ -126,18 +126,20 @@ TableSeating, TableLifecycle and ChipLedger host authority map to code as follow
 | `SwitchTransport` | client LAN ↔ Nearby transport handoff | Transport layer reconnects using the same table identity, request key, and last applied event cursor. |
 | `ReadNext` | `ReadEvents` / `GetSnapshot` | Connected client reads committed events strictly after `cursor` in order; cursors stay monotonic and bounded by committed durable state. |
 
-TableLifecycle maps to `dekki_table::lifecycle`. `TableLifecycle::apply` is the pure transition. Each successful action advances the state version by one and is committed as one conditional write of the head, event and receipt, conditioned on the expected version, under the table's single writer. Host-only actions ask one `authorize` function for their capability, so [#20](https://github.com/markjen/dekki/issues/20) changes who holds a capability in one place.
+TableLifecycle maps to `dekki_table::lifecycle`. `TableLifecycle::apply` is the pure transition for committed operations. Each success advances the state version by one and is committed as one conditional write of the head, event and receipt, conditioned on the expected version, under the table's single writer. Presence and host availability update the head without advancing the version. Every host action asks one `authorize` function for its capability. Rotation and archive need the owner; game selection and hand start/end need the current leader, checked against the head being committed.
 
 | TableLifecycle action | Command or handler | Atomic boundary and precondition |
 | --- | --- | --- |
-| `Join` | `JoinSession` | One transaction adds the member. The table is not archived, the principal is not a member, and the presented code resolves to the active invite epoch. |
+| `Join` | `JoinSession` | One transaction adds and connects the member and recomputes the leader. The table is not archived, the principal is not a member, and the presented code resolves to the active invite epoch. |
+| `Connect`, `Disconnect` | `TableLifecycle::connect`, `disconnect` | One transaction updates presence and recomputes the leader: the owner if connected, else the current leader if still connected, else the connected member at `entropy % count` in member order. The entropy is pre-drawn and reused on retry. |
 | `Link` | account link (guest upgrade) | One transaction marks the member linked. Caller is a member without a linked account. |
-| `Rotate` | `RotateInvite` | One transaction advances the invite epoch, which retires the old code. Caller holds `RotateInvite` (owner) and the table is not archived. |
-| `SetArchived(TRUE)`, `SetArchived(FALSE)` | `ArchiveTable`, `RestoreTable` | One transaction changes the phase. Caller holds `Archive` (owner). Archive needs the table between hands; restore needs it archived. |
-| `SelectGame` | `SelectGame` | One transaction sets the game run. Caller holds `SelectGame`, the table is between hands, and the game differs. |
-| `BeginPlay` | `StartHand` | One transaction pins the game and starts the hand. Caller holds `StartHand`, a game is selected, and at least two members exist. |
-| `EndPlay` | hand settlement | Returns the table to the lobby in the settlement transaction. |
+| `Rotate` | `RotateInvite` | One transaction advances the invite epoch, which retires the old code. Caller is the owner and the table is not archived. |
+| `SetArchived(TRUE)`, `SetArchived(FALSE)` | `ArchiveTable`, `RestoreTable` | One transaction changes the phase. Caller is the owner. Archive needs the table between hands; restore needs it archived. |
+| `DraftHost` | client builds `SelectGame`, `StartHand` or `EndHand` from its view | No authoritative write. |
+| `CommitHost` (`select`, `begin`, `end`) | `SelectGame`, `StartHand`, hand settlement | One transaction re-checks `ValidHost`: the caller is the current leader; `select` needs the table between hands and a different game; `begin` needs a selected game and at least two members; `end` needs a hand in progress. A stale draft is refused and changes nothing. |
 | `HostAvailability` | local host presence | Not a committed operation: the version is unchanged, and every action is refused with `UNAVAILABLE` while a local host is offline. |
+
+The tests in `crates/table/tests/lifecycle.rs` replay the `TableLifecycleNoRecheck` counterexamples (the owner commits after disconnecting, a deposed acting leader commits, a selection drafted before a hand started) and walk the engine against a reference model with stale drafts. TableSeating ([#56](https://github.com/markjen/dekki/issues/56)) reuses this presence and leader state rather than keeping a second copy.
 
 Use **Rust + Verus** for the pure executable functions where proof obligations are concrete. Start with checked stack updates, card movement conservation, pot decomposition and payout arithmetic. Keep verified modules free of I/O and external dependencies. Use ordinary Rust for transport and persistence, and validate these adapters against the state model with transaction fault injection and trace replay. Lean 4 is an alternative executable reference if the proof team already uses it. Differential test Lean and Rust if taking that route and treat the two implementations as separate until a refinement argument connects them. The compiler checks types and memory safety. Verus checks specified functional properties in the verified subset. [Verus guide](https://verus-lang.github.io/verus/guide/overview.html) · [Lean 4 theorem proving](https://lean-lang.org/theorem_proving_in_lean4/)
 
