@@ -18,6 +18,7 @@ MODEL_STATE_BUDGET = {
     "GameFlow": 80,
     "Hearts": 40_000,
     "HoldemPots": 11_000,
+    "LocalAuthority": 4_000,
     "SettlementIntegration": 24_000,
     "TableLifecycle": 3_000,
     "TableSeating": 160_000,
