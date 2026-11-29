@@ -134,8 +134,20 @@ Retry(p) ==
   /\ online /\ s.receipts[p] > 0
   /\ UNCHANGED Vars
 
+\* The settle precondition, shared by the `Settle` action and the
+\* `SettleAlwaysPossible` invariant: a settle is enabled whenever the
+\* table is online and playing and the awards return the whole pot.
+\* The table maximum never appears here (#149): it caps only host
+\* adjustments, so a cap reappearing in settlement breaks the
+\* invariant below. Mutant check: adding
+\* `/\ \A q \in Players : s.stack[q] + awards[q] <= TableMaximum`
+\* to `SettlePre` makes TLC report `SettleAlwaysPossible` violated in
+\* the built config.
+SettlePre(awards) ==
+  online /\ s.phase = "playing" /\ LC!SettleGuard(Players, awards, s.inPot)
+
 Settle(awards) ==
-  /\ online /\ s.phase = "playing" /\ LC!SettleGuard(Players, awards, s.inPot)
+  /\ SettlePre(awards)
   /\ Commit([s EXCEPT !.phase = "idle", !.inPot = Zero,
                       !.stack = [p \in Players |-> s.stack[p] + awards[p]]],
             Event("settle", System, s.hand, awards),
@@ -175,15 +187,27 @@ ChipConservation ==
   /\ LC!Conserved(Players, s.stack, s.inPot, s.issued)
   /\ s.phase # "playing" => LC!Total(Players, s.inPot) = 0
 
-\* A legal hand can always settle (#149): some guard-satisfying awards
-\* vector keeps every stack within the ceiling. The awards equal to the
-\* escrow always work, because conservation bounds each stack plus its
-\* escrow by the total issued, which is within the ceiling.
+\* A legal hand can always settle (#149): while the table is online
+\* and playing, EVERY awards vector that returns the whole pot
+\* satisfies the settle precondition itself. The escrow always works,
+\* because the guard only requires the awards to return the whole
+\* pot, and so does winner-takes-all. The universal form matters: an
+\* existential ("some awards vector settles") does NOT catch a
+\* table-maximum cap reappearing in settlement, because the cap blocks
+\* the very settle that would create an above-maximum stack, so the
+\* states where no awards vector works are unreachable under the
+\* mutant (verified: mutant run, 2,969,500 states, no error). The
+\* universal form pins the settle precondition to exactly the guard:
+\* any extra constraint that rules out a guard-satisfying vector --
+\* for example the cap forbidding the [2,0] winner-takes-all settle
+\* from stacks [0,0] with a 2-chip pot -- breaks it. Mutant check:
+\* adding `/\ \A q \in Players : s.stack[q] + awards[q] <=
+\* TableMaximum` to `SettlePre` makes TLC report
+\* `SettleAlwaysPossible` violated in the built config.
 SettleAlwaysPossible ==
-  s.phase = "playing" =>
-    \E awards \in [Players -> Chips] :
-      /\ LC!SettleGuard(Players, awards, s.inPot)
-      /\ \A p \in Players : s.stack[p] + awards[p] \in Chips
+  s.phase = "playing" /\ online =>
+    \A awards \in [Players -> Chips] :
+      LC!SettleGuard(Players, awards, s.inPot) => SettlePre(awards)
 
 ReceiptCorrect ==
   \A p \in Players : s.receipts[p] # 0 =>
