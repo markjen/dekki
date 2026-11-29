@@ -1,7 +1,7 @@
 //! The checked stack update built by Cargo and proved by Verus.
 
-// The standalone verifier enables this cfg without a Cargo dependency on vstd.
-#![allow(unexpected_cfgs)]
+// The standalone verifier enables this cfg without a Cargo dependency on
+// vstd; the cfg is declared in the workspace Cargo.toml so a typo still warns.
 
 #[cfg(dekki_verus)]
 use vstd::prelude::*;

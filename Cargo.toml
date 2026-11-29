@@ -30,6 +30,10 @@ publish = false
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+# The standalone Verus verifier enables this cfg for crates/ledger; declaring
+# it here keeps a typo (e.g. cfg(dekki_veruss)) a warning instead of silently
+# skipping the proof attributes.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(dekki_verus)'] }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
