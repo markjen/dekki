@@ -51,47 +51,52 @@ class _DekkiAppState extends State<DekkiApp> {
       home: HomeShell(
         appName: widget.config.appName,
         recentTables: isDev ? _exampleRecentTables : const [],
-        settingsBuilder: (context) => StatefulBuilder(
-          builder: (context, updateSettings) => Scaffold(
-            appBar: AppBar(title: const Text('Settings')),
-            body: ListView(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.brightness_6_outlined),
-                  title: const Text('Appearance'),
-                  trailing: DropdownButton<DekkiThemeMode>(
-                    value: _themeMode,
-                    items: [
-                      for (final mode in DekkiThemeMode.values)
-                        DropdownMenuItem(
-                          value: mode,
-                          child: Text(switch (mode) {
-                            DekkiThemeMode.light => 'Light',
-                            DekkiThemeMode.dark => 'Dark',
-                            DekkiThemeMode.auto => 'Auto',
-                          }),
-                        ),
-                    ],
-                    onChanged: (mode) {
-                      if (mode != null) {
-                        setState(() => _themeMode = mode);
-                        updateSettings(() {});
-                      }
-                    },
-                  ),
+        settingsBuilder: (context) => StatefulBuilder(builder: _buildSettings),
+      ),
+    );
+  }
+
+  Widget _buildSettings(BuildContext context, StateSetter refresh) {
+    final isDev = widget.config.flavor == AppFlavor.dev;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.brightness_6_outlined),
+            title: const Text('Appearance'),
+            trailing: DropdownButton<DekkiThemeMode>(
+              value: _themeMode,
+              items: const [
+                DropdownMenuItem(
+                  value: DekkiThemeMode.light,
+                  child: Text('Light'),
                 ),
-                if (isDev)
-                  ListTile(
-                    leading: const Icon(Icons.widgets_outlined),
-                    title: const Text('Component gallery'),
-                    onTap: () => Navigator.of(
-                      context,
-                    ).pushNamed(ComponentGalleryPage.routeName),
-                  ),
+                DropdownMenuItem(
+                  value: DekkiThemeMode.dark,
+                  child: Text('Dark'),
+                ),
+                DropdownMenuItem(
+                  value: DekkiThemeMode.auto,
+                  child: Text('Auto'),
+                ),
               ],
+              onChanged: (mode) {
+                if (mode == null) return;
+                setState(() => _themeMode = mode);
+                refresh(() {});
+              },
             ),
           ),
-        ),
+          if (isDev)
+            ListTile(
+              leading: const Icon(Icons.widgets_outlined),
+              title: const Text('Component gallery'),
+              onTap: () {
+                Navigator.of(context).pushNamed(ComponentGalleryPage.routeName);
+              },
+            ),
+        ],
       ),
     );
   }
