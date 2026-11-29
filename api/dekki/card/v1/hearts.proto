@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package dekki.card.v1;
+
+import "dekki/card/v1/common.proto";
+
+message HeartsRules {
+  uint32 target_score = 1;
+}
+
+message HeartsCommand {
+  oneof action {
+    CardList pass_cards = 1;
+    Card play_card = 2;
+  }
+}

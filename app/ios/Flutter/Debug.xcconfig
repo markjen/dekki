@@ -1,0 +1,2 @@
+#include "Generated.xcconfig"
+DEKKI_APP_NAME = Dekki

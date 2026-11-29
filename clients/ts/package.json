@@ -1,0 +1,14 @@
+{
+  "name": "dekki-connect-interop",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "interop": "tsx src/interop.ts"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "2.2.3"
+  },
+  "devDependencies": {
+    "tsx": "4.20.6"
+  }
+}

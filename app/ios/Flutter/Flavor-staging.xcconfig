@@ -1,0 +1,3 @@
+// Placeholder iOS flavor settings for staging until #107/#117 configures signing and store IDs.
+PRODUCT_BUNDLE_IDENTIFIER = app.dekki.staging
+DEKKI_APP_NAME = Dekki Staging

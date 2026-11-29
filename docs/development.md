@@ -48,15 +48,21 @@ GitHub counts approvals by account. When agents share one GitHub identity, an in
 
 ## Verification on GitHub
 
+The `repository-checks` job regenerates Rust, Dart and TypeScript protobuf bindings with the pinned Buf CLI and remote plugin versions in `buf.gen.yaml`. It formats the Dart output with the SDK pinned in `app/.fvmrc` and fails on changes, deletions or new files in the generated directories. From the repository root, run `buf generate api` and `dart format app/lib/api/gen`, then commit the output. The generation step uses the repository's `BUF_TOKEN` Actions secret for authenticated BSR requests when available. Runs without the secret, including fork PRs, use the public BSR limits.
+
 The [CI workflow](../.github/workflows/ci.yml) runs on PRs and pushes to `main` and can run on demand. GitHub-hosted runners build and lint the protobuf schemas, check compatibility with the base when a schema exists, validate documentation links, exercise concurrent claim acquisition and stale release, and execute every checked-in TLC configuration. The workflow publishes per-check timings, model state counts and logs. Verify that the run matches the current PR head before relying on its results. If a check did not run, report why. Use `scripts/ci-brief.sh <PR>` for concise check links. Fetch a specific failure log only when needed.
 
 The [Rust workflow](../.github/workflows/rust.yml) runs `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --all-targets`, `cargo test --workspace --doc`, and `cargo deny check` on every PR and push to `main`, publishing per-step timings in the job summary. Its required status check name for `main` branch protection is `rust-checks`.
 
 Each `spec/alternatives/<Model><Form>.cfg` runs against its base model. Add `\* CI expects: PropertyName` as the first line, with space-separated names if more than one violation may occur first. An alternative passes the CI check only if TLC exits unsuccessfully and reports one of those violations. Its wall time is listed alongside the primary models.
 
+The [Flutter workflow](../.github/workflows/flutter.yml) pins the SDK from `app/.fvmrc` and runs `dart format --output=none --set-exit-if-changed lib test`, `flutter analyze --fatal-infos`, `flutter test`, `flutter build web`, and an Android debug build (`flutter build apk --debug --flavor dev`) on Linux (`flutter-checks`), plus an iOS no-codesign build (`flutter build ios --no-codesign --flavor dev`) on macOS (`flutter-ios`), publishing per-step timings in the job summaries. Its required status check names for `main` branch protection are `flutter-checks` and `flutter-ios`.
+
 When adding executable components, add their GitHub runner jobs in the same PR. Rust needs all workspace unit, integration, doc tests and target checks, with the verification job for any Verus proofs. Flutter needs static analysis and applicable unit, widget and integration tests. Cross-platform packaging and physical-device networking have their own release checks. Infrastructure PRs require Terraform formatting and validation, plus a plan when environment access is available. Attach any new required jobs to branch protection when they become part of the default suite.
 
 ## Performance
+
+The [Benchmarks workflow](../.github/workflows/bench.yml) runs the Hold’em evaluator’s Criterion suite on relevant changes. The `holdem-eval-benchmark` artifact contains the measured throughput and Criterion estimates for batches of 10,000 hands. These measurements describe the checked revision. PR-to-base comparison and the broader benchmark suite are tracked in #109.
 
 Use CI to report test, build and model-check time, and publish measurements as artifacts. TLC also reports explored states and compares them with reviewed budgets in the check script. Check state growth and wall time when changing a model. A state increase may be acceptable when it covers an additional behavior. Record the justification and review any budget change alongside the model.
 

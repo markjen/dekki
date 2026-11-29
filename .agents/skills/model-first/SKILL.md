@@ -49,7 +49,13 @@ Add these with the engine code, before or alongside it:
 
 - **Reference model.** A Rust port of the built design. Use one method per action that returns the expected result or refusal. Keep it small and free of I/O.
 - **Transition tests.** Each action on its own, refusals included.
-- **Counterexample replays.** Save each trace TLC found against an alternative form (`scripts/tlc.sh <Name> --config … -- -dumpTrace json <file>`) and replay it against the engine through fault injection or a pause point. Check once that the replay fails without the fix.
+- **Counterexample replays.** Capture the counterexample as text with the pinned TLC:
+
+  ```sh
+  scripts/tlc.sh TableLifecycle --config spec/alternatives/TableLifecycleNoRecheck.cfg > trace.txt 2>&1
+  ```
+
+  Expect a nonzero exit. Check that `trace.txt` names the expected violated property and contains the numbered trace states. Encode those states as an engine test with a comment identifying the alternative config and the TLC state numbers. Replay them through fault injection or a pause point, and check that the replay fails without the fix.
 - **Seeded random walk.** Generate action sequences, for example with proptest. Apply each one to the engine and the reference model together. Compare the stored state and check every invariant after each step. Print the seed on failure.
 
 ## 7. Build, then finish

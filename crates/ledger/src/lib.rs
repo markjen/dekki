@@ -1,21 +1,544 @@
-//! Append-only chip ledger with checked arithmetic and receipts.
+//! Table-scoped play-chip ledger, ported from `spec/ChipLedger.tla` and
+//! `spec/LedgerCore.tla`.
+//!
+//! Chips are integers scoped to one table (`docs/architecture.md`). The
+//! ledger keeps each member's stack, the chips each member has committed to
+//! the current hand (escrow), the total ever issued, and an append-only list
+//! of [`Entry`] records. Every operation either applies in full and returns
+//! its new entries, or refuses and changes nothing.
+//!
+//! | TLA+ | Rust |
+//! | --- | --- |
+//! | `s.stack`, `s.inPot`, `s.issued` | [`Ledger::stack`], [`Ledger::escrow`], [`Ledger::issued`] |
+//! | `s.phase`, `s.hand` | [`Ledger::hand`] (`Some` while a hand is in play) |
+//! | `s.receipts` | per-hand request receipts, see [`Ledger::commit`] |
+//! | `log` | [`Ledger::entries`] |
+//! | `CommitHost` `adjust` | [`Ledger::adjust`] |
+//! | `CommitHost` `start` | [`Ledger::begin_hand`] |
+//! | `Bet`, `Retry` | [`Ledger::commit`] |
+//! | `Settle(awards)` | [`Ledger::settle`] |
+//! | `LC!Conserved`, `LC!SettleGuard` | [`Ledger::is_conserved`], the check in [`Ledger::settle`] |
+//!
+//! **Authority is the caller's job.** `ChipLedger` lets only the current
+//! leader adjust chips or start a hand, re-checked at commit. That check
+//! lives in `dekki_table::lifecycle::authorize`, in the same transaction
+//! that calls into this ledger (#63). This crate checks phase, bounds and
+//! conservation.
+//!
+//! The ledger also returns uncalled excess ([`Ledger::refund`]), which the
+//! architecture requires and the model abstracts away; it moves chips from
+//! escrow back to the same stack and so conserves them.
+//!
+//! Stack arithmetic is checked. The Verus proof of the checked stack update
+//! (#46) will replace [`checked_apply`] with the verified function.
 
-/// Returns the crate identifier for smoke verification.
+use std::collections::BTreeMap;
+
+/// The published amount ceiling: 2^53 − 1, so every amount is exact in a
+/// JavaScript number even though ProtoJSON sends 64-bit integers as strings.
+pub const AMOUNT_CEILING: u64 = (1 << 53) - 1;
+
+/// A client request identifier, scoped by the caller to the principal and table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RequestId(pub u64);
+
+/// Why a stack changed. Matches the ledger reasons in `docs/user-flows.md`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reason {
+    /// Host grant between hands, with the host's note.
+    Grant(String),
+    /// Host correction between hands, with the host's note.
+    Correction(String),
+    /// Host removal between hands, with the host's note.
+    Removal(String),
+    /// Chips moved from the stack into the hand's escrow (a blind or wager).
+    Commit(RequestId),
+    /// Uncalled excess returned from escrow.
+    Refund,
+    /// A settlement award from the hand's pots.
+    Award,
+}
+
+/// The kind of manual adjustment, chosen by the host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AdjustKind {
+    /// Add chips.
+    Grant,
+    /// Fix a mistake, up or down.
+    Correction,
+    /// Take chips away.
+    Removal,
+}
+
+/// One append-only ledger record: session, member, optional hand, reason,
+/// signed change to the member's stack, and the resulting balance.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry<S, M> {
+    /// 1-based position in the ledger.
+    pub seq: u64,
+    /// The table session this ledger belongs to, stamped on every entry so a
+    /// record attributes itself without its enclosing storage key.
+    pub session: S,
+    /// Whose stack changed.
+    pub member: M,
+    /// The hand, for commits, refunds and awards.
+    pub hand: Option<u32>,
+    /// Why.
+    pub reason: Reason,
+    /// Signed change to the stack.
+    pub amount: i64,
+    /// The stack after the change.
+    pub balance: u64,
+}
+
+/// Bounds for one table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// The largest stack a **host adjustment** may create. Winnings, refunds
+    /// and settlement are not capped by it: a legal pot must always settle
+    /// (#149), and conservation already bounds every stack by `ceiling`.
+    pub table_maximum: u64,
+    /// The most chips that may be issued on this table in total. Every
+    /// stack stays within it, because stacks plus escrow equal `issued`.
+    pub ceiling: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            table_maximum: AMOUNT_CEILING,
+            ceiling: AMOUNT_CEILING,
+        }
+    }
+}
+
+/// Why a ledger operation was refused. A refusal changes nothing.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum LedgerError {
+    /// Host adjustments and hand starts are only allowed between hands.
+    #[error("only allowed between hands")]
+    HandInProgress,
+    /// Commits, refunds and settlement need a hand in play.
+    #[error("no hand is in progress")]
+    NoHandInProgress,
+    /// Amounts and adjustments must be non-zero.
+    #[error("the amount must be non-zero")]
+    ZeroAmount,
+    /// A manual adjustment needs a reason note.
+    #[error("a reason is required")]
+    MissingReason,
+    /// The adjustment's sign does not match its kind (a grant that removes chips…).
+    #[error("the amount's sign does not match the adjustment kind")]
+    WrongSign,
+    /// The member is not on this ledger.
+    #[error("unknown member")]
+    UnknownMember,
+    /// The stack (or escrow, for a refund) does not hold enough chips.
+    #[error("not enough chips")]
+    InsufficientChips,
+    /// A host adjustment would leave the stack above the table maximum.
+    #[error("the stack would exceed the table maximum")]
+    ExceedsTableMaximum,
+    /// Total issued chips would exceed the ceiling.
+    #[error("total chips would exceed the table ceiling")]
+    ExceedsCeiling,
+    /// The limits are inconsistent (table maximum above ceiling, or ceiling above [`AMOUNT_CEILING`]).
+    #[error("invalid table limits")]
+    InvalidLimits,
+    /// The awards do not pay out exactly the chips in the pot (`SettleGuard`).
+    #[error("awards total {awards} but the pot holds {pot}")]
+    SettleMismatch {
+        /// Sum of the awards.
+        awards: u64,
+        /// Chips in escrow.
+        pot: u64,
+    },
+    /// The request ID was already used in this hand with a different payload.
+    #[error("request ID reused with a different payload")]
+    RequestReused,
+    /// Checked arithmetic refused an overflow.
+    #[error("amount overflow")]
+    Overflow,
+}
+
+/// `stack + delta`, refusing overflow, a negative result, or a result above `max`.
 ///
-/// ```
-/// assert_eq!(dekki_ledger::crate_name(), "dekki-ledger");
-/// ```
-#[must_use]
-pub const fn crate_name() -> &'static str {
-    "dekki-ledger"
+/// This is the function the Verus spike (#46) proves; keep its contract:
+/// `Ok(r)` implies `r == stack + delta` and `r <= max`.
+///
+/// # Errors
+///
+/// [`LedgerError::InsufficientChips`], [`LedgerError::ExceedsTableMaximum`] or
+/// [`LedgerError::Overflow`].
+pub fn checked_apply(stack: u64, delta: i64, max: u64) -> Result<u64, LedgerError> {
+    let next = if delta >= 0 {
+        stack
+            .checked_add(delta.unsigned_abs())
+            .ok_or(LedgerError::Overflow)?
+    } else {
+        stack
+            .checked_sub(delta.unsigned_abs())
+            .ok_or(LedgerError::InsufficientChips)?
+    };
+    if next > max {
+        return Err(LedgerError::ExceedsTableMaximum);
+    }
+    Ok(next)
+}
+
+/// One table session's chip ledger, generic over the session and member keys.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ledger<S, M> {
+    session: S,
+    limits: Limits,
+    stacks: BTreeMap<M, u64>,
+    escrow: BTreeMap<M, u64>,
+    issued: u64,
+    hand: Option<u32>,
+    hands: u32,
+    receipts: BTreeMap<(M, RequestId), (u64, u64)>,
+    entries: Vec<Entry<S, M>>,
+}
+
+impl<S: Copy, M: Ord + Copy> Ledger<S, M> {
+    /// An empty ledger for `session` with these limits.
+    ///
+    /// # Errors
+    ///
+    /// [`LedgerError::InvalidLimits`] when the table maximum exceeds the
+    /// ceiling or the ceiling exceeds [`AMOUNT_CEILING`].
+    pub fn new(session: S, limits: Limits) -> Result<Self, LedgerError> {
+        if limits.table_maximum > limits.ceiling || limits.ceiling > AMOUNT_CEILING {
+            return Err(LedgerError::InvalidLimits);
+        }
+        Ok(Self {
+            session,
+            limits,
+            stacks: BTreeMap::new(),
+            escrow: BTreeMap::new(),
+            issued: 0,
+            hand: None,
+            hands: 0,
+            receipts: BTreeMap::new(),
+            entries: Vec::new(),
+        })
+    }
+
+    /// `CommitHost` `adjust`: a host grant, correction or removal between hands.
+    /// The caller has already checked the actor's authority.
+    ///
+    /// # Errors
+    ///
+    /// A hand is in play, the note is empty, the amount is zero or has the
+    /// wrong sign, or the result breaks a bound.
+    pub fn adjust(
+        &mut self,
+        member: M,
+        kind: AdjustKind,
+        amount: i64,
+        note: &str,
+    ) -> Result<Entry<S, M>, LedgerError> {
+        if self.hand.is_some() {
+            return Err(LedgerError::HandInProgress);
+        }
+        if note.trim().is_empty() {
+            return Err(LedgerError::MissingReason);
+        }
+        if amount == 0 {
+            return Err(LedgerError::ZeroAmount);
+        }
+        if (kind == AdjustKind::Grant && amount < 0) || (kind == AdjustKind::Removal && amount > 0)
+        {
+            return Err(LedgerError::WrongSign);
+        }
+        let stack = self.stack(member);
+        // The table maximum caps what an adjustment may add; a stack already
+        // above it from winnings can still be reduced.
+        let cap = if amount > 0 {
+            self.limits.table_maximum
+        } else {
+            self.limits.ceiling
+        };
+        let balance = checked_apply(stack, amount, cap)?;
+        let issued =
+            checked_apply(self.issued, amount, self.limits.ceiling).map_err(|e| match e {
+                LedgerError::ExceedsTableMaximum => LedgerError::ExceedsCeiling,
+                other => other,
+            })?;
+        let note = note.to_owned();
+        let reason = match kind {
+            AdjustKind::Grant => Reason::Grant(note),
+            AdjustKind::Correction => Reason::Correction(note),
+            AdjustKind::Removal => Reason::Removal(note),
+        };
+        self.issued = issued;
+        self.stacks.insert(member, balance);
+        Ok(self.push(member, None, reason, amount, balance))
+    }
+
+    /// `CommitHost` `start`: open the next hand. Clears the per-hand receipts.
+    ///
+    /// # Errors
+    ///
+    /// [`LedgerError::HandInProgress`] or [`LedgerError::Overflow`].
+    pub fn begin_hand(&mut self) -> Result<u32, LedgerError> {
+        if self.hand.is_some() {
+            return Err(LedgerError::HandInProgress);
+        }
+        let hand = self.hands.checked_add(1).ok_or(LedgerError::Overflow)?;
+        self.hands = hand;
+        self.hand = Some(hand);
+        self.receipts.clear();
+        Ok(hand)
+    }
+
+    /// `Bet` and `Retry`: move `amount` from `member`'s stack into escrow under
+    /// `request`. A retry with the same request and amount returns the
+    /// original entry and changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// No hand is in play, the amount is zero or exceeds the stack, the
+    /// member is unknown, or the request ID was used with another amount.
+    pub fn commit(
+        &mut self,
+        member: M,
+        amount: u64,
+        request: RequestId,
+    ) -> Result<Entry<S, M>, LedgerError> {
+        let hand = self.hand.ok_or(LedgerError::NoHandInProgress)?;
+        if let Some(&(seq, original)) = self.receipts.get(&(member, request)) {
+            return if original == amount {
+                Ok(self.entry(seq).clone())
+            } else {
+                Err(LedgerError::RequestReused)
+            };
+        }
+        if amount == 0 {
+            return Err(LedgerError::ZeroAmount);
+        }
+        let stack = *self.stacks.get(&member).ok_or(LedgerError::UnknownMember)?;
+        let delta = i64::try_from(amount).map_err(|_| LedgerError::Overflow)?;
+        let balance = checked_apply(stack, -delta, self.limits.ceiling)?;
+        let held = self
+            .escrow(member)
+            .checked_add(amount)
+            .ok_or(LedgerError::Overflow)?;
+        self.stacks.insert(member, balance);
+        self.escrow.insert(member, held);
+        let entry = self.push(member, Some(hand), Reason::Commit(request), -delta, balance);
+        self.receipts.insert((member, request), (entry.seq, amount));
+        Ok(entry)
+    }
+
+    /// Return `amount` of `member`'s escrow to their stack (uncalled excess).
+    ///
+    /// # Errors
+    ///
+    /// No hand is in play, the amount is zero, or more than the member has
+    /// in escrow. The table maximum does not apply: the chips were the
+    /// member's own.
+    pub fn refund(&mut self, member: M, amount: u64) -> Result<Entry<S, M>, LedgerError> {
+        let hand = self.hand.ok_or(LedgerError::NoHandInProgress)?;
+        if amount == 0 {
+            return Err(LedgerError::ZeroAmount);
+        }
+        let held = self
+            .escrow(member)
+            .checked_sub(amount)
+            .ok_or(LedgerError::InsufficientChips)?;
+        let delta = i64::try_from(amount).map_err(|_| LedgerError::Overflow)?;
+        let balance = checked_apply(self.stack(member), delta, self.limits.ceiling)?;
+        self.escrow.insert(member, held);
+        self.stacks.insert(member, balance);
+        Ok(self.push(member, Some(hand), Reason::Refund, delta, balance))
+    }
+
+    /// `Settle(awards)`: pay each member's award from escrow, guarded by
+    /// `SettleGuard` (the awards total exactly the chips in the pot), then
+    /// close the hand. Returns one entry per non-zero award, in member order.
+    ///
+    /// The guard is checked first, so a wrong total always reports
+    /// [`LedgerError::SettleMismatch`]. Awards are not capped by the table
+    /// maximum: any award that passes the guard keeps every stack within the
+    /// ceiling by conservation, so a legal hand can always settle (#149).
+    ///
+    /// # Errors
+    ///
+    /// No hand is in play, the totals differ, or an award goes to an
+    /// unknown member.
+    pub fn settle(&mut self, awards: &BTreeMap<M, u64>) -> Result<Vec<Entry<S, M>>, LedgerError> {
+        let hand = self.hand.ok_or(LedgerError::NoHandInProgress)?;
+        let pot = self.pot()?;
+        let total = awards
+            .values()
+            .try_fold(0u64, |sum, a| sum.checked_add(*a))
+            .ok_or(LedgerError::Overflow)?;
+        if total != pot {
+            return Err(LedgerError::SettleMismatch { awards: total, pot });
+        }
+        let mut next = Vec::new();
+        for (member, award) in awards.iter().filter(|(_, a)| **a > 0) {
+            let stack = *self.stacks.get(member).ok_or(LedgerError::UnknownMember)?;
+            let delta = i64::try_from(*award).map_err(|_| LedgerError::Overflow)?;
+            next.push((
+                *member,
+                delta,
+                checked_apply(stack, delta, self.limits.ceiling)?,
+            ));
+        }
+        self.escrow.clear();
+        self.hand = None;
+        Ok(next
+            .into_iter()
+            .map(|(member, delta, balance)| {
+                self.stacks.insert(member, balance);
+                self.push(member, Some(hand), Reason::Award, delta, balance)
+            })
+            .collect())
+    }
+
+    fn push(
+        &mut self,
+        member: M,
+        hand: Option<u32>,
+        reason: Reason,
+        amount: i64,
+        balance: u64,
+    ) -> Entry<S, M> {
+        let entry = Entry {
+            seq: u64::try_from(self.entries.len())
+                .unwrap_or(u64::MAX)
+                .saturating_add(1),
+            session: self.session,
+            member,
+            hand,
+            reason,
+            amount,
+            balance,
+        };
+        self.entries.push(entry.clone());
+        entry
+    }
+
+    fn entry(&self, seq: u64) -> &Entry<S, M> {
+        let index = usize::try_from(seq - 1).unwrap_or(usize::MAX);
+        &self.entries[index]
+    }
+
+    /// A member's stack (0 for members with no entries).
+    #[must_use]
+    pub fn stack(&self, member: M) -> u64 {
+        self.stacks.get(&member).copied().unwrap_or(0)
+    }
+
+    /// A member's chips committed to the current hand.
+    #[must_use]
+    pub fn escrow(&self, member: M) -> u64 {
+        self.escrow.get(&member).copied().unwrap_or(0)
+    }
+
+    /// Chips in the current hand's pot (all escrow).
+    ///
+    /// # Errors
+    ///
+    /// [`LedgerError::Overflow`], which conservation rules out.
+    pub fn pot(&self) -> Result<u64, LedgerError> {
+        self.escrow
+            .values()
+            .try_fold(0u64, |sum, v| sum.checked_add(*v))
+            .ok_or(LedgerError::Overflow)
+    }
+
+    /// Total chips issued on this table, net of removals.
+    #[must_use]
+    pub const fn issued(&self) -> u64 {
+        self.issued
+    }
+
+    /// The hand in play, if any.
+    #[must_use]
+    pub const fn hand(&self) -> Option<u32> {
+        self.hand
+    }
+
+    /// The table session this ledger belongs to.
+    #[must_use]
+    pub const fn session(&self) -> S {
+        self.session
+    }
+
+    /// The table's limits.
+    #[must_use]
+    pub const fn limits(&self) -> Limits {
+        self.limits
+    }
+
+    /// Every entry, oldest first.
+    #[must_use]
+    pub fn entries(&self) -> &[Entry<S, M>] {
+        &self.entries
+    }
+
+    /// Members with a stack entry, in order.
+    pub fn members(&self) -> impl Iterator<Item = M> + '_ {
+        self.stacks.keys().copied()
+    }
+
+    /// `ChipConservation`: stacks plus escrow equal chips issued, and escrow
+    /// is empty between hands.
+    #[must_use]
+    pub fn is_conserved(&self) -> bool {
+        let stacks: u128 = self.stacks.values().map(|v| u128::from(*v)).sum();
+        let escrow: u128 = self.escrow.values().map(|v| u128::from(*v)).sum();
+        stacks + escrow == u128::from(self.issued) && (self.hand.is_some() || escrow == 0)
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::crate_name;
+    use super::*;
 
     #[test]
-    fn placeholder_smoke() {
-        assert_eq!(crate_name(), "dekki-ledger");
+    fn checked_apply_contract() {
+        assert_eq!(checked_apply(5, 3, 10), Ok(8));
+        assert_eq!(checked_apply(5, -5, 10), Ok(0));
+        assert_eq!(
+            checked_apply(5, -6, 10),
+            Err(LedgerError::InsufficientChips)
+        );
+        assert_eq!(
+            checked_apply(5, 6, 10),
+            Err(LedgerError::ExceedsTableMaximum)
+        );
+        assert_eq!(
+            checked_apply(u64::MAX, 1, u64::MAX),
+            Err(LedgerError::Overflow)
+        );
+        assert_eq!(
+            checked_apply(0, i64::MIN, 10),
+            Err(LedgerError::InsufficientChips)
+        );
+    }
+
+    #[test]
+    fn limits_are_validated() {
+        let bad = Limits {
+            table_maximum: 11,
+            ceiling: 10,
+        };
+        assert_eq!(
+            Ledger::<u8, u8>::new(0, bad),
+            Err(LedgerError::InvalidLimits)
+        );
+        let too_big = Limits {
+            table_maximum: 1,
+            ceiling: AMOUNT_CEILING + 1,
+        };
+        assert_eq!(
+            Ledger::<u8, u8>::new(0, too_big),
+            Err(LedgerError::InvalidLimits)
+        );
+        assert!(Ledger::<u8, u8>::new(0, Limits::default()).is_ok());
     }
 }

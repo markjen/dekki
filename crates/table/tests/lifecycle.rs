@@ -208,6 +208,7 @@ mod reference {
                     }
                     A::Restore { actor } => {
                         n.phase = Phase::Idle;
+                        n.invite += 1;
                         actor.0 == OWNER && self.phase == Phase::Archived
                     }
                     A::SelectGame { .. } | A::BeginHand { .. } | A::EndHand { .. } => {
@@ -269,7 +270,7 @@ fn invariants(t: &TableLifecycle) -> Result<(), String> {
     Ok(())
 }
 
-/// `LifecycleStep`, `MembershipMonotone`, `OnlyLeaderHostActions` and
+/// `LifecycleStep`, `MembershipMonotone`, `RestoreInviteFresh`, `OnlyLeaderHostActions` and
 /// `OnlyOwnerControlsTable` for one step from `a` to `b` taken by `actor`
 /// (`None` for system steps: presence and host availability).
 fn step_ok(a: &TableLifecycle, b: &TableLifecycle, actor: Option<MemberId>) -> Result<(), String> {
@@ -294,6 +295,13 @@ fn step_ok(a: &TableLifecycle, b: &TableLifecycle, actor: Option<MemberId>) -> R
     }
     if !a.members().is_subset(b.members()) {
         return Err("a membership was revoked".into());
+    }
+    if b.invite_epoch() < a.invite_epoch()
+        || (a.phase() == Phase::Archived
+            && b.phase() != Phase::Archived
+            && a.invite_epoch().checked_add(1) != Some(b.invite_epoch()))
+    {
+        return Err("RestoreInviteFresh".into());
     }
     let in_play = |p: Phase| matches!(p, Phase::Idle | Phase::Playing);
     let host_change = a.game() != b.game()
@@ -510,6 +518,22 @@ fn archive_blocks_joins_rotation_and_play_until_restored() {
     );
     let restored = t.apply(A::Restore { actor: OWNER }).unwrap();
     assert_eq!(restored.phase(), Phase::Idle);
+    assert_eq!(restored.invite_epoch(), 2);
+    assert_eq!(
+        restored.apply(A::Join {
+            member: CAROL,
+            invite_epoch: 1,
+        }),
+        Err(E::InviteInactive)
+    );
+    assert!(
+        restored
+            .apply(A::Join {
+                member: CAROL,
+                invite_epoch: 2,
+            })
+            .is_ok()
+    );
     assert_eq!(
         restored.apply(A::Restore { actor: OWNER }),
         Err(E::NotArchived)

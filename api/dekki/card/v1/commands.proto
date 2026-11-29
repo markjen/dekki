@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package dekki.card.v1;
+
+import "dekki/card/v1/big_two.proto";
+import "dekki/card/v1/common.proto";
+import "dekki/card/v1/euchre.proto";
+import "dekki/card/v1/hearts.proto";
+import "dekki/card/v1/holdem.proto";
+import "dekki/card/v1/table.proto";
+
+message ApplyCommandRequest {
+  string session_id = 1;
+  string request_id = 2;
+  uint64 expected_state_version = 3;
+  uint64 authority_epoch = 4;
+  // Expected turn token for system timeout actions (see architecture);
+  // 0 means no turn-token check applies. Turn tokens are per-hand
+  // sequence numbers starting at 1, so a real turn token is never 0.
+  uint64 expected_turn_token = 16;
+  oneof command {
+    // Starts a new run, including when selecting the same version again.
+    GameRules select_game = 5;
+    SeatChange set_seat = 6;
+    SetReady set_ready = 7;
+    Empty start_hand = 8;
+    AdjustStack adjust_stack = 9;
+    TurnCommand act = 10;
+    Empty rotate_invite = 11;
+    Empty archive = 12;
+    uint64 set_default_stack = 13;
+    Empty restore = 14;
+    Empty leave_session = 15;
+  }
+}
+
+message SeatChange {
+  string member_id = 1;
+  // Omission moves the member to the rail.
+  optional uint32 seat_number = 2;
+}
+
+message SetReady {
+  bool ready = 1;
+}
+
+message AdjustStack {
+  string member_id = 1;
+  sint64 delta = 2;
+  string reason = 3;
+}
+
+message TurnCommand {
+  string hand_id = 1;
+  oneof action {
+    CardList play_cards = 2;
+    CardList pass_cards = 3;
+    Empty pass_turn = 4;
+    TrumpChoice choose_trump = 5;
+    Card discard = 6;
+    Empty check = 7;
+    Empty call = 8;
+    // Total chips committed by this player on the current street.
+    uint64 wager_to = 9;
+    Empty fold = 10;
+    Empty all_in = 11;
+    HeartsCommand hearts = 12;
+    HoldEmCommand hold_em = 13;
+    BigTwoCommand big_two = 14;
+    EuchreCommand euchre = 15;
+  }
+}
+
+message ApplyCommandResponse {
+  // Receipt is stable on replay. The session is a fresh authorized view.
+  uint64 committed_state_version = 1;
+  uint64 committed_event_cursor = 2;
+  SessionView session = 3;
+}

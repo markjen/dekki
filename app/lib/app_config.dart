@@ -1,0 +1,127 @@
+/// Environment flavor and runtime configuration for the Dekki client.
+///
+/// Bundle IDs (`app.dekki*`) and staging/prod API origins are reserved
+/// placeholders until domain registration (#53) and store listing (#117)
+/// confirm the final values.
+enum AppFlavor {
+  dev,
+  staging,
+  prod;
+
+  /// Parses a flavor name (`dev`, `staging`, or `prod`), case-insensitively.
+  static AppFlavor parse(String raw) {
+    switch (raw.trim().toLowerCase()) {
+      case 'dev':
+        return AppFlavor.dev;
+      case 'staging':
+        return AppFlavor.staging;
+      case 'prod':
+        return AppFlavor.prod;
+      default:
+        throw ArgumentError.value(
+          raw,
+          'raw',
+          'Unsupported DEKKI_FLAVOR; expected dev, staging, or prod.',
+        );
+    }
+  }
+}
+
+/// Immutable per-flavor configuration injected at application startup.
+class AppConfig {
+  const AppConfig({
+    required this.flavor,
+    required this.appName,
+    required this.apiBaseUrl,
+    required this.bundleId,
+  });
+
+  /// Returns the default configuration for [flavor], optionally overriding
+  /// [apiBaseUrlOverride] (for example, pointing dev at a LAN host).
+  factory AppConfig.forFlavor(AppFlavor flavor, {Uri? apiBaseUrlOverride}) {
+    final validatedOverride = apiBaseUrlOverride == null
+        ? null
+        : validateApiBaseUrl(apiBaseUrlOverride);
+    switch (flavor) {
+      case AppFlavor.dev:
+        return AppConfig(
+          flavor: AppFlavor.dev,
+          appName: 'Dekki Dev',
+          apiBaseUrl: validatedOverride ?? Uri.parse('http://localhost:8080'),
+          bundleId: 'app.dekki.dev',
+        );
+      case AppFlavor.staging:
+        return AppConfig(
+          flavor: AppFlavor.staging,
+          appName: 'Dekki Staging',
+          apiBaseUrl:
+              validatedOverride ??
+              Uri.parse('https://api.staging.dekki.example'),
+          bundleId: 'app.dekki.staging',
+        );
+      case AppFlavor.prod:
+        return AppConfig(
+          flavor: AppFlavor.prod,
+          appName: 'Dekki',
+          apiBaseUrl:
+              validatedOverride ?? Uri.parse('https://api.dekki.example'),
+          bundleId: 'app.dekki',
+        );
+    }
+  }
+
+  /// Resolves configuration from compile-time `--dart-define` values:
+  /// - `DEKKI_FLAVOR` (`dev`, `staging`, `prod`; defaults to `dev`)
+  /// - `DEKKI_API_BASE_URL` (optional absolute `http`/`https` URI override)
+  factory AppConfig.fromEnvironment() {
+    const rawFlavor = String.fromEnvironment(
+      'DEKKI_FLAVOR',
+      defaultValue: 'dev',
+    );
+    const rawApiBaseUrl = String.fromEnvironment('DEKKI_API_BASE_URL');
+    final flavor = AppFlavor.parse(rawFlavor);
+    final override = rawApiBaseUrl.isEmpty
+        ? null
+        : parseApiBaseUrl(rawApiBaseUrl);
+    return AppConfig.forFlavor(flavor, apiBaseUrlOverride: override);
+  }
+
+  /// Parses and validates an explicit `DEKKI_API_BASE_URL` override string.
+  ///
+  /// Requires an absolute `http` or `https` URI with a non-empty host.
+  static Uri parseApiBaseUrl(String raw) {
+    final trimmed = raw.trim();
+    final Uri parsed;
+    try {
+      parsed = Uri.parse(trimmed);
+    } on FormatException catch (error) {
+      throw ArgumentError.value(
+        raw,
+        'DEKKI_API_BASE_URL',
+        'Invalid API base URL: ${error.message}',
+      );
+    }
+    return validateApiBaseUrl(parsed, name: 'DEKKI_API_BASE_URL');
+  }
+
+  /// Validates that [uri] is an absolute `http` or `https` URI with a
+  /// non-empty host.
+  static Uri validateApiBaseUrl(Uri uri, {String name = 'apiBaseUrlOverride'}) {
+    final scheme = uri.scheme.toLowerCase();
+    if (!uri.isAbsolute ||
+        (scheme != 'http' && scheme != 'https') ||
+        uri.host.isEmpty) {
+      throw ArgumentError.value(
+        uri.toString(),
+        name,
+        'Expected an absolute http or https URI with a non-empty host.',
+      );
+    }
+    return uri;
+  }
+
+  final AppFlavor flavor;
+  final String appName;
+  final Uri apiBaseUrl;
+  final String bundleId;
+}
