@@ -62,38 +62,37 @@ Each hand progresses through up to four betting streets:
 
 ## 4. Betting actions and `WagerTo` semantics
 
-- `WagerTo` (`wager_to` in `TurnCommand`) **always** specifies the player's **cumulative chip commitment on the current street** (including any blind posted preflop), never an incremental delta.
-- The server computes and returns the exact legal actions (`Check`, `CallOption`, `WagerOption`, `AllInOption`, `Fold`) in `HandView.legal_actions`.
+- `WagerTo` (`wager_to` in the planned `TurnCommand` proto, #79) **always** specifies the player's **cumulative chip commitment on the current street** (including any blind posted preflop), never an incremental delta.
+- The server computes and returns the exact legal actions (`Check`, `CallOption`, `WagerOption`, `AllInOption`, `Fold`) in `HandView.legal_actions` (planned for #79).
 
 ### 4.1 Legal actions on a player's turn
 
-Let `currentBet` be the highest `streetBet` on the current street, `lastFullBet` be the `streetBet` level of the last full bet or raise (`currentBet` after blinds preflop; `0` at the start of postflop streets), and `lastFullRaise` be the size of the last full bet or raise (initialized to `big_blind` at the start of every street).
+Let `currentBet` be the highest `streetBet` on the current street, `lastFullRaise` be the size of the last full bet or raise (initialized to `big_blind` at the start of every street), and `lastActedBet[p]` be the `streetBet` level at which seat `p` last voluntarily acted on the current street (or unset if `p` has not yet acted on this street; posting a blind does not set `lastActedBet[p]`).
 
 - **Check**: Legal iff `streetBet[p] == currentBet`.
 - **Call**: Legal iff `streetBet[p] < currentBet`. Pays `min(stack[p], currentBet - streetBet[p])`. If `stack[p] <= currentBet - streetBet[p]`, the player is all-in.
 - **Fold**: Legal iff `streetBet[p] < currentBet`. The player forfeits eligibility for all pots; their already-committed chips remain in the pot.
 - **Bet / Raise (`WagerTo(target)`)**: Legal iff:
-  1. `p` has **not** already acted since the start of the street or since the last full raise (posting a blind does not count as voluntarily acting, so the big blind retains its preflop option);
+  1. `p` has **not** yet voluntarily acted on the current street (`lastActedBet[p]` unset), **or** `currentBet - lastActedBet[p] >= lastFullRaise` (action has reopened for `p` because `p` is facing at least a full raise since they last acted; posting a blind does not count as voluntarily acting, so the big blind retains its preflop option);
   2. At least one other non-folded contender still has chips (`stack > 0`);
   3. `currentBet < target <= streetBet[p] + stack[p]`; and
   4. Either `target >= currentBet + lastFullRaise` (**full bet/raise**), or `target == streetBet[p] + stack[p]` (**short all-in raise**).
 
-### 4.2 Minimum raise and short all-in reopening
+### 4.2 Minimum raise and short all-in reopening (standard TDA no-limit rules)
 
 - **Minimum opening bet (postflop)**: `big_blind` (or all-in if `stack < big_blind`).
-- **Minimum full raise**: `currentBet + lastFullRaise`. When a player makes a full bet or raise (`target - lastFullBet >= lastFullRaise`), `lastFullRaise` updates to `target - lastFullBet`, `lastFullBet` updates to `target`, and action **reopens** for all other active players.
-- **Short all-in raise**: If a player goes all-in for `target > currentBet` with `target - lastFullBet < lastFullRaise`:
+- **Minimum full raise**: `currentBet + lastFullRaise`. A wager `target` is a **full bet or raise** iff `target >= currentBet + lastFullRaise` (equivalently `target - currentBet >= lastFullRaise`). Its raise size is measured from `currentBet` (`target - currentBet`), so `lastFullRaise` updates to `target - currentBet` and `currentBet` updates to `target`.
+- **Short all-in raise**: If a player goes all-in for `target > currentBet` with `target - currentBet < lastFullRaise`:
   - `currentBet` increases to `target`;
-  - `lastFullRaise` and `lastFullBet` do **not** change;
-  - Players who have **not** yet acted on this street may still fold, call `target`, or raise to at least `target + lastFullRaise` (or all-in);
-  - Players who have **already acted** on this street do **not** have raising reopened — they may only **call** `target` or **fold**.
-  - If two or more consecutive short all-in raises cumulatively increase the bet by at least `lastFullRaise` above `lastFullBet`, that cumulative increase constitutes a full raise and reopens action.
+  - `lastFullRaise` does **not** change;
+  - Players who have **not** yet voluntarily acted on this street may still fold, call `target`, or make a full raise to at least `target + lastFullRaise` (or go all-in). If they make a full raise to `target' >= target + lastFullRaise`, the new `lastFullRaise` is `target' - target` (measured from `currentBet`, not from any earlier bet). For example, with blinds 1/2: A raises to 6 (full raise of 4), B goes all-in for 8 (short), and C raises to 12; C's raise size is `12 - 8 = 4`, so the next minimum raise is to 16.
+  - **Per-player reopening**: A player `p` who has **already acted** on this street has raising reopened **only** if `currentBet - lastActedBet[p] >= lastFullRaise` when action returns to `p` (e.g., after a subsequent full raise, or after consecutive short all-ins that cumulatively reach at least `lastFullRaise` above `lastActedBet[p]`). Otherwise, `p` may only **call** `target` or **fold**.
 
 ### 4.3 Street close and uncalled-excess return
 
 - A betting street closes when either:
   - Only 1 non-folded contender remains (**fold win**), or
-  - Every non-folded contender with `stack > 0` has matched `currentBet` and (when 2+ contenders have chips) has voluntarily acted since the last full raise.
+  - Every non-folded contender with `stack > 0` has matched `currentBet` and (when 2+ contenders have chips) has voluntarily acted on the current street (`lastActedBet[p]` set).
 - **Uncalled excess**: At street close, if a single seat has a strictly higher `streetBet` than every other seat (e.g., an uncalled bet/raise after all opponents fold, or an over-bet against a shorter all-in call or short blind), the excess above the second-highest `streetBet` is returned immediately from hand escrow back to that seat's stack before advancing the street or settling the hand.
 
 ## 5. Fold wins, showdown, mucking, and settlement
@@ -113,13 +112,13 @@ Let `currentBet` be the highest `streetBet` on the current street, `lastFullBet`
 
 ## 6. Model-to-code mapping (`HoldemBetting.tla`)
 
-Each action in [HoldemBetting.tla](../../spec/HoldemBetting.tla) maps to a single atomic transaction (or reducer step inside the table's single-writer transaction):
+Each action in [HoldemBetting.tla](../../spec/HoldemBetting.tla) maps to a single atomic transaction (or reducer step inside the table's single-writer transaction). The `TurnCommand` Hold'em command variants below are **planned for #79** (`holdem.proto` and the `holdem` crate):
 
-| Model action | Command / Engine step | Atomic boundary and precondition |
+| Model action | Planned command / Engine step | Atomic boundary and precondition |
 | --- | --- | --- |
-| `Init` | `StartHand` (`holdem`) | Single transaction pins seats, button, and stacks; posts SB/BB (clamped to stack for short all-ins); moves blinds to escrow; sets `currentBet`, `lastFullRaise = big_blind`, and first preflop actor (or triggers street close if all-in). |
-| `Check(p)` | `ApplyCommand(TurnCommand::check)` | Single transaction verifies `p == turn`, `streetBet[p] == currentBet`, marks `p` acted, and advances `turn` (or closes street). |
-| `Call(p)` | `ApplyCommand(TurnCommand::call)` | Single transaction verifies `p == turn`, `streetBet[p] < currentBet`, moves `min(stack[p], currentBet - streetBet[p])` to escrow, marks `p` acted, and advances `turn`. |
-| `Fold(p)` | `ApplyCommand(TurnCommand::fold)` | Single transaction verifies `p == turn`, `streetBet[p] < currentBet`, adds `p` to `folded`, and advances `turn` (or closes street on fold win). |
-| `WagerTo(p, target)` | `ApplyCommand(TurnCommand::wager_to)` | Single transaction verifies `p == turn`, `p \notin acted`, another contender has chips, `target` is legal (`>= currentBet + lastFullRaise` or all-in), moves `target - streetBet[p]` to escrow, updates `currentBet`, and reopens action iff `target - lastFullBet >= lastFullRaise`. |
-| `CloseStreet` | Engine street-close / runout transition | Executed atomically at the end of the closing command transaction: returns any uncalled excess to its owner, then ends the hand (`fold_win` or `showdown`) or deals the next street (running out remaining streets when `<= 1` contender has chips). |
+| `Init` | `StartHand` (`holdem`, planned #79) | Single transaction pins seats, button, and stacks; posts SB/BB (clamped to stack for short all-ins); moves blinds to escrow; sets `currentBet`, `lastFullRaise = big_blind`, unset `lastActedBet`, and first preflop actor (or triggers street close if all-in). |
+| `Check(p)` | `ApplyCommand(TurnCommand::check)` *(planned #79)* | Single transaction verifies `p == turn`, `streetBet[p] == currentBet`, records `lastActedBet[p] = streetBet[p]`, and advances `turn` (or closes street). |
+| `Call(p)` | `ApplyCommand(TurnCommand::call)` *(planned #79)* | Single transaction verifies `p == turn`, `streetBet[p] < currentBet`, moves `min(stack[p], currentBet - streetBet[p])` to escrow, records `lastActedBet[p] = streetBet'[p]`, and advances `turn`. |
+| `Fold(p)` | `ApplyCommand(TurnCommand::fold)` *(planned #79)* | Single transaction verifies `p == turn`, `streetBet[p] < currentBet`, adds `p` to `folded`, records `lastActedBet[p]`, and advances `turn` (or closes street on fold win). |
+| `WagerTo(p, target)` | `ApplyCommand(TurnCommand::wager_to)` *(planned #79)* | Single transaction verifies `p == turn`, `MayRaise(p)` (`lastActedBet[p]` unset or `currentBet - lastActedBet[p] >= lastFullRaise`), another contender has chips, and `target` is legal (`>= currentBet + lastFullRaise` or all-in); moves `target - streetBet[p]` to escrow; updates `currentBet = target`, `lastActedBet[p] = target`, and (when `target >= currentBet + lastFullRaise`) `lastFullRaise = target - currentBet`. |
+| `CloseStreet` | Engine street-close / runout transition *(planned #79)* | Executed atomically at the end of the closing command transaction: returns any uncalled excess to its owner, then ends the hand (`fold_win` or `showdown`) or deals the next street (running out remaining streets when `<= 1` contender has chips). |

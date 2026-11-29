@@ -18,7 +18,7 @@ MODEL_STATE_BUDGET = {
     "CommandProtocol": 6_000,
     "GameFlow": 80,
     "Hearts": 40_000,
-    "HoldemBetting": 8_000,
+    "HoldemBetting": 16_000,
     "HoldemPots": 11_000,
     "LocalAuthority": 4_000,
     "SettlementIntegration": 24_000,

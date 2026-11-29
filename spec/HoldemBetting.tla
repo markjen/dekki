@@ -36,22 +36,23 @@ VARIABLES
   streetBet,              \* [1..nSeats -> Nat] (cumulative commitment on street)
   folded,                 \* SUBSET (1..nSeats)
   currentBet,             \* Nat (highest streetBet on current street)
-  lastFullBet,            \* Nat (streetBet level of last full bet/raise)
   lastFullRaise,          \* Nat (size of last full bet/raise; >= BigBlind)
-  acted,                  \* SUBSET (1..nSeats): acted since last reopen
-  lockedAfterAct,         \* ghost: acted since last genuine full raise
+  lastActedBet,           \* [1..nSeats -> Int]: streetBet when p last acted, or -1
+  trueLastActedBet,       \* ghost: genuine lastActedBet (never reset on short all-in)
+  streetHadShortAllIn,    \* coverage ghost: short all-in occurred on current street
   turn,                   \* 0 (street closing/done) or seat in 1..nSeats
-  lastActedInTurn,        \* ghost: TRUE iff last player action was by turn
   lastClosedValid,        \* ghost: TRUE iff last street close was valid
   sawShortAllIn,          \* coverage ghost: short all-in occurred
+  sawRaiseAfterShortAllIn,\* coverage ghost: full raise after short all-in on same street
   sawAllInRunout,         \* coverage ghost: all-in runout occurred
   sawUncalledReturn,      \* coverage ghost: uncalled excess returned
   sawFoldWin              \* coverage ghost: hand ended by fold
 
 Vars == <<nSeats, stage, outcome, stack, inPot, contribution, issued,
-          streetBet, folded, currentBet, lastFullBet, lastFullRaise,
-          acted, lockedAfterAct, turn, lastActedInTurn, lastClosedValid,
-          sawShortAllIn, sawAllInRunout, sawUncalledReturn, sawFoldWin>>
+          streetBet, folded, currentBet, lastFullRaise, lastActedBet,
+          trueLastActedBet, streetHadShortAllIn, turn, lastClosedValid,
+          sawShortAllIn, sawRaiseAfterShortAllIn, sawAllInRunout,
+          sawUncalledReturn, sawFoldWin>>
 
 Streets == {"preflop", "flop", "turn", "river"}
 ActiveSeats == 1..nSeats
@@ -78,19 +79,25 @@ MaxOf(S, f) ==
 Contenders(f) == ActiveSeats \ f
 CanAct(f, st) == {p \in Contenders(f) : st[p] > 0}
 
+\* Standard TDA per-player reopening: a player may bet or raise if they have not
+\* voluntarily acted yet on this street, or if currentBet has increased by at
+\* least lastFullRaise since they last acted.
+MayRaise(p, lab, cur, lfr) ==
+  lab[p] = -1 \/ (cur - lab[p]) >= lfr
+
 \* Seats that still need to act on the current street.
 \* If at most one contender has chips behind, only a player who still owes
 \* chips to match currentBet needs to act; otherwise every contender with
-\* chips who has not yet acted since the last reopen or owes chips must act.
-NeedsAction(f, st, sb, cur, act) ==
+\* chips who has not yet acted on this street or owes chips must act.
+NeedsAction(f, st, sb, cur, lab) ==
   LET active == CanAct(f, st)
   IN IF Cardinality(active) <= 1
      THEN {p \in active : sb[p] < cur}
-     ELSE {p \in active : p \notin act \/ sb[p] < cur}
+     ELSE {p \in active : lab[p] = -1 \/ sb[p] < cur}
 
-StreetReadyToClose(f, st, sb, cur, act) ==
+StreetReadyToClose(f, st, sb, cur, lab) ==
   \/ Cardinality(Contenders(f)) <= 1
-  \/ NeedsAction(f, st, sb, cur, act) = {}
+  \/ NeedsAction(f, st, sb, cur, lab) = {}
 
 \* Compute any uncalled excess on the current street (or total contributions).
 UncalledInfo(S, amounts) ==
@@ -123,7 +130,8 @@ Init ==
                     ELSE 0]
            st == [p \in 1..nSeats |-> initStack[p] - sb[p]]
            cur == MaxOf(1..nSeats, sb)
-           need == NeedsAction({}, st, sb, cur, {})
+           initLab == [p \in 1..nSeats |-> -1]
+           need == NeedsAction({}, st, sb, cur, initLab)
        IN /\ stage = "preflop"
           /\ outcome = "active"
           /\ stack = st
@@ -133,117 +141,121 @@ Init ==
           /\ streetBet = sb
           /\ folded = {}
           /\ currentBet = cur
-          /\ lastFullBet = cur
           /\ lastFullRaise = BigBlind
-          /\ acted = {}
-          /\ lockedAfterAct = {}
+          /\ lastActedBet = initLab
+          /\ trueLastActedBet = initLab
+          /\ streetHadShortAllIn = FALSE
           /\ turn = IF need = {} THEN 0
                     ELSE FirstCW(PreflopFirstStart(nSeats), need, nSeats)
-          /\ lastActedInTurn = TRUE
           /\ lastClosedValid = TRUE
           /\ sawShortAllIn = FALSE
+          /\ sawRaiseAfterShortAllIn = FALSE
           /\ sawAllInRunout = FALSE
           /\ sawUncalledReturn = FALSE
           /\ sawFoldWin = FALSE
 
-NextTurnAfter(p, f, st, sb, cur, act) ==
-  IF StreetReadyToClose(f, st, sb, cur, act)
+NextTurnAfter(p, f, st, sb, cur, lab) ==
+  IF StreetReadyToClose(f, st, sb, cur, lab)
   THEN 0
-  ELSE FirstCW(NextCW(p, nSeats), NeedsAction(f, st, sb, cur, act), nSeats)
+  ELSE FirstCW(NextCW(p, nSeats), NeedsAction(f, st, sb, cur, lab), nSeats)
 
 Check(p) ==
   /\ stage \in Streets
-  /\ ~StreetReadyToClose(folded, stack, streetBet, currentBet, acted)
+  /\ ~StreetReadyToClose(folded, stack, streetBet, currentBet, lastActedBet)
   /\ p = turn
   /\ streetBet[p] = currentBet
-  /\ LET newAct == acted \cup {p}
-     IN /\ acted' = newAct
-        /\ lockedAfterAct' = lockedAfterAct \cup {p}
-        /\ turn' = NextTurnAfter(p, folded, stack, streetBet, currentBet, newAct)
-        /\ lastActedInTurn' = (p = turn)
+  /\ LET newLab == [lastActedBet EXCEPT ![p] = streetBet[p]]
+         newTrueLab == [trueLastActedBet EXCEPT ![p] = streetBet[p]]
+     IN /\ lastActedBet' = newLab
+        /\ trueLastActedBet' = newTrueLab
+        /\ turn' = NextTurnAfter(p, folded, stack, streetBet, currentBet, newLab)
         /\ UNCHANGED <<nSeats, stage, outcome, stack, inPot, contribution,
-                       issued, streetBet, folded, currentBet, lastFullBet,
-                       lastFullRaise, lastClosedValid, sawShortAllIn,
-                       sawAllInRunout, sawUncalledReturn, sawFoldWin>>
+                       issued, streetBet, folded, currentBet, lastFullRaise,
+                       streetHadShortAllIn, lastClosedValid, sawShortAllIn,
+                       sawRaiseAfterShortAllIn, sawAllInRunout,
+                       sawUncalledReturn, sawFoldWin>>
 
 Call(p) ==
   /\ stage \in Streets
-  /\ ~StreetReadyToClose(folded, stack, streetBet, currentBet, acted)
+  /\ ~StreetReadyToClose(folded, stack, streetBet, currentBet, lastActedBet)
   /\ p = turn
   /\ streetBet[p] < currentBet
   /\ LET owed == currentBet - streetBet[p]
          paid == Min(stack[p], owed)
          newSt == [stack EXCEPT ![p] = @ - paid]
          newSb == [streetBet EXCEPT ![p] = @ + paid]
-         newAct == acted \cup {p}
+         newLab == [lastActedBet EXCEPT ![p] = newSb[p]]
+         newTrueLab == [trueLastActedBet EXCEPT ![p] = newSb[p]]
      IN /\ stack' = newSt
         /\ inPot' = [inPot EXCEPT ![p] = @ + paid]
         /\ contribution' = [contribution EXCEPT ![p] = @ + paid]
         /\ streetBet' = newSb
-        /\ acted' = newAct
-        /\ lockedAfterAct' = lockedAfterAct \cup {p}
-        /\ turn' = NextTurnAfter(p, folded, newSt, newSb, currentBet, newAct)
-        /\ lastActedInTurn' = (p = turn)
+        /\ lastActedBet' = newLab
+        /\ trueLastActedBet' = newTrueLab
+        /\ turn' = NextTurnAfter(p, folded, newSt, newSb, currentBet, newLab)
         /\ UNCHANGED <<nSeats, stage, outcome, issued, folded, currentBet,
-                       lastFullBet, lastFullRaise, lastClosedValid,
-                       sawShortAllIn, sawAllInRunout, sawUncalledReturn,
-                       sawFoldWin>>
+                       lastFullRaise, streetHadShortAllIn, lastClosedValid,
+                       sawShortAllIn, sawRaiseAfterShortAllIn, sawAllInRunout,
+                       sawUncalledReturn, sawFoldWin>>
 
 Fold(p) ==
   /\ stage \in Streets
-  /\ ~StreetReadyToClose(folded, stack, streetBet, currentBet, acted)
+  /\ ~StreetReadyToClose(folded, stack, streetBet, currentBet, lastActedBet)
   /\ p = turn
   /\ streetBet[p] < currentBet
   /\ LET newFolded == folded \cup {p}
-         newAct == acted \cup {p}
+         newLab == [lastActedBet EXCEPT ![p] = streetBet[p]]
+         newTrueLab == [trueLastActedBet EXCEPT ![p] = streetBet[p]]
      IN /\ folded' = newFolded
-        /\ acted' = newAct
-        /\ lockedAfterAct' = lockedAfterAct \cup {p}
-        /\ turn' = NextTurnAfter(p, newFolded, stack, streetBet, currentBet, newAct)
-        /\ lastActedInTurn' = (p = turn)
+        /\ lastActedBet' = newLab
+        /\ trueLastActedBet' = newTrueLab
+        /\ turn' = NextTurnAfter(p, newFolded, stack, streetBet, currentBet, newLab)
         /\ UNCHANGED <<nSeats, stage, outcome, stack, inPot, contribution,
-                       issued, streetBet, currentBet, lastFullBet,
-                       lastFullRaise, lastClosedValid, sawShortAllIn,
-                       sawAllInRunout, sawUncalledReturn, sawFoldWin>>
+                       issued, streetBet, currentBet, lastFullRaise,
+                       streetHadShortAllIn, lastClosedValid, sawShortAllIn,
+                       sawRaiseAfterShortAllIn, sawAllInRunout,
+                       sawUncalledReturn, sawFoldWin>>
 
 \* WagerTo(p, target): cumulative commitment on the current street.
-\* Legal when p has not acted since the last reopen, at least one other
-\* contender still has chips, target > currentBet, and either target meets
-\* the minimum full bet/raise (currentBet + lastFullRaise) or puts p all-in.
+\* Legal when MayRaise(p) holds, at least one other contender still has chips,
+\* target > currentBet, and either target meets the minimum full bet/raise
+\* (currentBet + lastFullRaise) or puts p all-in.
+\* Under standard TDA no-limit rules, a full raise size is measured from
+\* currentBet (target - currentBet >= lastFullRaise).
 WagerTo(p, target) ==
   /\ stage \in Streets
-  /\ ~StreetReadyToClose(folded, stack, streetBet, currentBet, acted)
+  /\ ~StreetReadyToClose(folded, stack, streetBet, currentBet, lastActedBet)
   /\ p = turn
-  /\ p \notin acted
+  /\ MayRaise(p, lastActedBet, currentBet, lastFullRaise)
   /\ \E q \in CanAct(folded, stack) : q # p
   /\ LET maxTarget == streetBet[p] + stack[p]
          minFullTarget == currentBet + lastFullRaise
          isAllIn == target = maxTarget
-         isFull == (target - lastFullBet) >= lastFullRaise
+         isFull == target >= minFullTarget
      IN /\ target > currentBet
         /\ target <= maxTarget
-        /\ (target >= minFullTarget \/ isAllIn)
+        /\ (isFull \/ isAllIn)
         /\ LET delta == target - streetBet[p]
                newSt == [stack EXCEPT ![p] = @ - delta]
                newSb == [streetBet EXCEPT ![p] = target]
-               newAct == IF isFull \/ AllowShortAllInReopen
-                         THEN {p}
-                         ELSE acted \cup {p}
-               newLocked == IF isFull THEN {p} ELSE lockedAfterAct \cup {p}
-               newFullRaise == IF isFull THEN target - lastFullBet ELSE lastFullRaise
-               newFullBet == IF isFull THEN target ELSE lastFullBet
+               newLab == IF ~isFull /\ AllowShortAllInReopen
+                         THEN [q \in ActiveSeats |-> IF q = p THEN target ELSE -1]
+                         ELSE [lastActedBet EXCEPT ![p] = target]
+               newTrueLab == [trueLastActedBet EXCEPT ![p] = target]
+               newFullRaise == IF isFull THEN target - currentBet ELSE lastFullRaise
+               newStreetShort == streetHadShortAllIn \/ (~isFull /\ isAllIn)
            IN /\ stack' = newSt
               /\ inPot' = [inPot EXCEPT ![p] = @ + delta]
               /\ contribution' = [contribution EXCEPT ![p] = @ + delta]
               /\ streetBet' = newSb
               /\ currentBet' = target
-              /\ lastFullBet' = newFullBet
               /\ lastFullRaise' = newFullRaise
-              /\ acted' = newAct
-              /\ lockedAfterAct' = newLocked
-              /\ turn' = NextTurnAfter(p, folded, newSt, newSb, target, newAct)
-              /\ lastActedInTurn' = (p = turn)
+              /\ lastActedBet' = newLab
+              /\ trueLastActedBet' = newTrueLab
+              /\ streetHadShortAllIn' = newStreetShort
+              /\ turn' = NextTurnAfter(p, folded, newSt, newSb, target, newLab)
               /\ sawShortAllIn' = (sawShortAllIn \/ (~isFull /\ isAllIn))
+              /\ sawRaiseAfterShortAllIn' = (sawRaiseAfterShortAllIn \/ (streetHadShortAllIn /\ isFull))
               /\ UNCHANGED <<nSeats, stage, outcome, issued, folded,
                              lastClosedValid, sawAllInRunout,
                              sawUncalledReturn, sawFoldWin>>
@@ -253,7 +265,7 @@ WagerTo(p, target) ==
 \* contender still has chips), or end at showdown after the river.
 CloseStreet ==
   /\ stage \in Streets
-  /\ StreetReadyToClose(folded, stack, streetBet, currentBet, acted)
+  /\ StreetReadyToClose(folded, stack, streetBet, currentBet, lastActedBet)
   /\ LET info == UncalledInfo(ActiveSeats, streetBet)
          doReturn == ReturnUncalledExcess /\ info.hasExcess
          newSt == IF doReturn
@@ -266,29 +278,30 @@ CloseStreet ==
                        THEN [contribution EXCEPT ![info.owner] = @ - info.excess]
                        ELSE contribution
          zeroSb == [p \in ActiveSeats |-> 0]
+         resetLab == [p \in ActiveSeats |-> -1]
          isFoldWin == Cardinality(Contenders(folded)) = 1
          nextStg == IF isFoldWin THEN "done" ELSE NextStreet(stage)
          nextOut == IF isFoldWin THEN "fold_win"
                     ELSE IF nextStg = "done" THEN "showdown"
                     ELSE "active"
          nextNeed == IF nextStg \in Streets
-                     THEN NeedsAction(folded, newSt, zeroSb, 0, {})
+                     THEN NeedsAction(folded, newSt, zeroSb, 0, resetLab)
                      ELSE {}
          isRunout == (~isFoldWin) /\ (nextStg \in Streets) /\ (nextNeed = {})
          validClose ==
            isFoldWin \/
            (\A p \in CanAct(folded, stack) :
-              (Cardinality(CanAct(folded, stack)) >= 2 => p \in acted) /\
+              (Cardinality(CanAct(folded, stack)) >= 2 => lastActedBet[p] >= 0) /\
               streetBet[p] = currentBet)
      IN /\ stack' = newSt
         /\ inPot' = newPot
         /\ contribution' = newContrib
         /\ streetBet' = zeroSb
         /\ currentBet' = 0
-        /\ lastFullBet' = 0
         /\ lastFullRaise' = BigBlind
-        /\ acted' = {}
-        /\ lockedAfterAct' = {}
+        /\ lastActedBet' = resetLab
+        /\ trueLastActedBet' = resetLab
+        /\ streetHadShortAllIn' = FALSE
         /\ stage' = nextStg
         /\ outcome' = nextOut
         /\ turn' = IF nextNeed = {} THEN 0
@@ -297,7 +310,8 @@ CloseStreet ==
         /\ sawUncalledReturn' = (sawUncalledReturn \/ doReturn)
         /\ sawAllInRunout' = (sawAllInRunout \/ isRunout)
         /\ sawFoldWin' = (sawFoldWin \/ isFoldWin)
-        /\ UNCHANGED <<nSeats, issued, folded, lastActedInTurn, sawShortAllIn>>
+        /\ UNCHANGED <<nSeats, issued, folded, sawShortAllIn,
+                       sawRaiseAfterShortAllIn>>
 
 Next ==
   \/ CloseStreet
@@ -323,12 +337,11 @@ TypeOK ==
   /\ issued \in Nat
   /\ folded \subseteq ActiveSeats
   /\ currentBet \in Nat
-  /\ lastFullBet \in Nat
   /\ lastFullRaise >= BigBlind
-  /\ acted \subseteq ActiveSeats
-  /\ lockedAfterAct \subseteq ActiveSeats
+  /\ lastActedBet \in [ActiveSeats -> Int]
+  /\ trueLastActedBet \in [ActiveSeats -> Int]
+  /\ streetHadShortAllIn \in BOOLEAN
   /\ turn \in 0..nSeats
-  /\ lastActedInTurn \in BOOLEAN
   /\ lastClosedValid \in BOOLEAN
 
 NoNegativeStacks ==
@@ -341,14 +354,17 @@ ContributionsMatchEscrow ==
   \A p \in ActiveSeats : contribution[p] = inPot[p]
 
 NoOutOfTurnAction ==
-  /\ lastActedInTurn
-  /\ (stage \in Streets /\ ~StreetReadyToClose(folded, stack, streetBet, currentBet, acted)) =>
-       turn \in NeedsAction(folded, stack, streetBet, currentBet, acted)
+  IF stage \in Streets /\ ~StreetReadyToClose(folded, stack, streetBet, currentBet, lastActedBet)
+  THEN turn \in NeedsAction(folded, stack, streetBet, currentBet, lastActedBet)
+  ELSE turn = 0
 
 \* A player who has already acted on the current street cannot have raising
-\* reopened unless a genuine full raise has occurred since they acted.
+\* reopened unless currentBet has increased by at least lastFullRaise since
+\* they last acted (standard TDA per-player reopening).
 ActionReopensOnlyOnFullRaise ==
-  \A p \in ActiveSeats : p \in lockedAfterAct => p \in acted
+  \A p \in ActiveSeats :
+    (trueLastActedBet[p] >= 0 /\ currentBet - trueLastActedBet[p] < lastFullRaise)
+      => ~MayRaise(p, lastActedBet, currentBet, lastFullRaise)
 
 StreetCloseValid ==
   /\ lastClosedValid
@@ -368,6 +384,7 @@ HandEnds == <>(stage = "done")
 \* ---- Coverage probes (each expected to FAIL under a temporary config) ----
 
 CoverNeverShortAllIn == ~sawShortAllIn
+CoverNeverRaiseAfterShortAllIn == ~sawRaiseAfterShortAllIn
 CoverNeverAllInRunout == ~sawAllInRunout
 CoverNeverUncalledReturn == ~sawUncalledReturn
 CoverNeverFoldWin == ~sawFoldWin
