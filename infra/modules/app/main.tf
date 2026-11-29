@@ -444,10 +444,21 @@ resource "google_cloud_tasks_queue" "timers" {
   }
 }
 
-resource "google_cloud_tasks_queue_iam_member" "timers_enqueuer" {
-  project  = var.project_id
-  location = google_cloud_tasks_queue.timers.location
-  name     = google_cloud_tasks_queue.timers.name
-  role     = "roles/cloudtasks.enqueuer"
-  member   = "serviceAccount:${google_service_account.runtime.email}"
+# Queue-level IAM is NOT used here: the provider's Cloud Tasks
+# getIamPolicy call carries an empty body, and the Google frontends
+# answer 411 (Length Required) for empty-body POSTs through this
+# VM's egress path (proven: curl with Content-Length 0 also 411s,
+# chunked encoding and a 2-byte body succeed). Same pattern as the
+# Firestore binding above — a project-level grant conditioned on
+# this one queue, which the provider can read and write normally.
+resource "google_project_iam_member" "timers_enqueuer" {
+  project = var.project_id
+  role    = "roles/cloudtasks.enqueuer"
+  member  = "serviceAccount:${google_service_account.runtime.email}"
+
+  condition {
+    title       = "dekki-runtime-${var.env} Cloud Tasks enqueue"
+    description = "Restrict dekki-runtime-${var.env} cloudtasks.enqueuer to the timers queue."
+    expression  = "resource.name == \"projects/${var.project_id}/locations/${var.region}/queues/${google_cloud_tasks_queue.timers.name}\""
+  }
 }
