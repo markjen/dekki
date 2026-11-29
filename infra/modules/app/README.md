@@ -37,28 +37,44 @@ The indexes are the query contract the store implementation must use
 - The `events.payload` field is exempt from indexing (large payloads
   are never queried).
 
-## Firestore database IAM — provider gap
+## Firestore database IAM — no database-level policy
 
 The google provider (8.12.0) has no
-`google_firestore_database_iam_*` resource. The `datastore.user`
-grant to the runtime identity is therefore applied by
-`scripts/set-firestore-db-iam.sh` (invoked by a `terraform_data`
-provisioner) through the Firestore Admin API, under the apply
-identity's `roles/datastore.owner`
-(`datastore.databases.setIamPolicy`). A project-level
-`google_project_iam_member` cannot do it: the apply identity's
-conditional `projectIamAdmin` only allows the three telemetry roles.
-The script is idempotent and re-runs only when its inputs change.
-Replace it with the native resource if the provider adds one. It needs
-`gcloud` on PATH for the access token unless
-`GOOGLE_OAUTH_ACCESS_TOKEN` is set — the #93 apply workflow must
-install it (setup-gcloud).
+`google_firestore_database_iam_*` resource, and there is no
+database-level IAM policy to call: the Firestore Admin API does not
+implement `getIamPolicy` / `setIamPolicy` / `testIamPermissions` on a
+database (verified live Nov 29, 2026: `GET ...:getIamPolicy` returns
+404, `POST ...:testIamPermissions` returns 501 UNIMPLEMENTED). The
+Firebase docs ("Manage databases", "Configure per-database access
+permissions") confirm the mechanism: per-database access is a
+PROJECT-level IAM binding with an IAM Condition on the database
+resource name.
+
+So `google_project_iam_member.runtime_firestore` grants
+`roles/datastore.user` to the runtime identity at project level,
+conditioned on `resource.name ==
+"projects/<project>/databases/(default)"`. That is the narrowest
+grant the platform offers for one database.
+
+One limitation: the apply identity's conditional `projectIamAdmin`
+only allows the three telemetry roles, so the #93 apply workflow
+(WIF apply identity) cannot create this binding. The operator apply
+(Owner credentials) can. Before #93 lands, decide one of: extend
+bootstrap's grantable roles with `roles/datastore.user` (note the
+#137 finding — the member clause of the condition does not work, so
+the apply identity could then grant `datastore.user` to any member),
+or move this binding to an operator-only root. Until then the
+binding is applied by the operator apply.
 
 Verify live with:
 
 ```sh
-gcloud firestore databases get-iam-policy --database='(default)' --project=dekki-staging
+gcloud projects get-iam-policy dekki-staging
 ```
+
+and look for the `roles/datastore.user` binding with the
+`resource.name == "projects/dekki-staging/databases/(default)"`
+condition on the runtime service account.
 
 ## Secrets
 

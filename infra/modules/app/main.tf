@@ -5,12 +5,16 @@
 # every grant to it is at RESOURCE level, using the admin roles the
 # apply identity already holds — except the three write-only telemetry
 # roles, which are project-level (the apply identity's conditional
-# projectIamAdmin allows exactly those). The one exception to pure
-# Terraform is the Firestore database IAM binding: the google provider
-# (8.12.0) has no google_firestore_database_iam_* resource, so the
-# binding is applied by scripts/set-firestore-db-iam.sh through the
-# Firestore Admin API, under the apply identity's datastore.owner
-# (datastore.databases.setIamPolicy). See that script and README.md.
+# projectIamAdmin allows exactly those). The one exception is the
+# Firestore database grant: there is no database-level IAM policy
+# (the Firestore Admin API does not implement get/setIamPolicy on a
+# database — it returns 404/501), so per-database access is a
+# PROJECT-level binding with an IAM condition on the database
+# resource name (see google_project_iam_member.runtime_firestore).
+# The apply identity's conditional projectIamAdmin cannot grant it
+# (only the three telemetry roles), so it needs Owner credentials:
+# the operator apply can create it, but the future #93 apply
+# workflow cannot until bootstrap is extended (see README.md).
 
 locals {
   common_labels = {
@@ -249,20 +253,26 @@ resource "google_firestore_field" "events_payload_exempt" {
   index_config {}
 }
 
-# Firestore data access for the runtime identity. See the header
-# comment: there is no google_firestore_database_iam_* resource, so
-# this binding is applied by script through the Firestore Admin API.
-# The script is idempotent and re-runs only when its inputs change.
-resource "terraform_data" "firestore_db_iam" {
-  triggers_replace = {
-    project  = var.project_id
-    database = google_firestore_database.default.name
-    role     = "roles/datastore.user"
-    member   = "serviceAccount:${google_service_account.runtime.email}"
-  }
+# Firestore data access for the runtime identity. There is no
+# database-level IAM policy (the Firestore Admin API does not
+# implement get/setIamPolicy on a database), so per-database access
+# is a PROJECT-level binding with an IAM condition on the database
+# resource name — the mechanism the Firebase docs specify
+# ("Manage databases", "Configure per-database access permissions").
+# This is the narrowest grant the platform offers for one database.
+# NOTE: the apply identity's conditional projectIamAdmin cannot
+# grant it (only the three telemetry roles), so the #93 apply
+# workflow cannot create this binding until bootstrap is extended;
+# the operator apply (Owner credentials) can. See README.md.
+resource "google_project_iam_member" "runtime_firestore" {
+  project = var.project_id
+  role    = "roles/datastore.user"
+  member  = "serviceAccount:${google_service_account.runtime.email}"
 
-  provisioner "local-exec" {
-    command = "${path.module}/scripts/set-firestore-db-iam.sh ${var.project_id} ${google_firestore_database.default.name} roles/datastore.user serviceAccount:${google_service_account.runtime.email}"
+  condition {
+    title       = "dekki-runtime-${var.env} Firestore access"
+    description = "Restrict dekki-runtime-${var.env} datastore.user to the (default) Firestore database."
+    expression  = "resource.name == \"projects/${var.project_id}/databases/${google_firestore_database.default.name}\""
   }
 }
 
