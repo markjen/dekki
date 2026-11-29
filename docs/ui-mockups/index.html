@@ -483,7 +483,7 @@ var SCREENS = [
 {id:'share', grp:'Start', name:'Share invite', who:'Priya · host', notes:[
   '<b>Share stays visible until seats fill.</b> System share sheet sends the table name, an HTTPS link and the code.',
   '<b>Nearby</b> tables show the QR first; the joining phone shows the host’s name to confirm the pairing.',
-  'Rotate and archive live in the ⋮ table menu, away from the everyday buttons.'],
+  'Only the owner can rotate the invite or archive the table. Both actions live in the ⋮ table menu.'],
   html:function(){ return chrome('Friday cards','Lobby · 1 of 6 seated', body(
       '<div class="codebox" aria-label="Invite code K7QX-4MND">K7QX-4MND</div>'
     + '<div class="btnrow"><button class="btn filled">Share link</button><button class="btn tonal">Copy code</button></div>'
@@ -493,7 +493,7 @@ var SCREENS = [
 
 {id:'join', grp:'Start', name:'Join with code', who:'Rowan', notes:[
   '<b>8 characters.</b> Crockford Base32, case-insensitive; paste works and separators are ignored.',
-  'The table preview (name and host) shows before you join. Joining never grants host rights or someone else’s seat: you land on the rail, and the host or the next open seat seats you.'],
+  'The table preview shows its name and owner. You join on the rail. Between hands, the leader can seat you or the table can draw you from the connected rail.'],
   html:function(){ return chrome('Join a table','Enter the invite code', body(
       '<div class="codebox">K7QX-4MND</div>'
     + '<div class="listrow"><span class="avatar a2">F</span><div><div class="nm">Friday cards</div><div class="meta">Hosted by Priya · Hold’em · 5 of 6 seated</div></div></div>'
@@ -521,40 +521,53 @@ var SCREENS = [
 
 {id:'lobby', grp:'Start', name:'Lobby', who:'Rowan', notes:[
   '<b>The table outlives the game.</b> Members and stacks stay; the host picks the next game between hands.',
-  '<b>The host seats players.</b> Rail members are shuffled into open seats between hands; the host can move anyone to an open seat. No tap-to-claim.',
+  '<b>The current leader seats players.</b> Between hands, the leader can move a member to an open seat and the table draws from the connected rail.',
   '<b>Host-only actions are not shown as buttons to players.</b> Rowan sees who will deal and can mark Ready.',
-  'If the host is away, a connected member leads until the host returns — see the ★ in the list.'],
+  'Priya owns the table and leads while connected. The ★ marks the current leader.'],
   html:function(){ return chrome('Friday cards','Lobby · between hands', body(
       '<div class="listrow"><div><div class="nm">Hold’em · 6 seats</div><div class="meta">Blinds 10/20 · start 1,000</div></div><div class="sp"><span class="chip">Host picks</span></div></div>'
-    + '<div class="listrow"><span class="avatar a2">P</span><div><div class="nm">Priya ★</div><div class="meta">Host · seat 1 · ready</div></div><div class="sp"><span class="chip">1,120</span></div></div>'
+    + '<div class="listrow"><span class="avatar a2">P</span><div><div class="nm">Priya ★</div><div class="meta">Owner and leader · seat 1</div></div><div class="sp"><span class="chip">1,120</span></div></div>'
     + '<div class="listrow"><span class="avatar a3">S</span><div><div class="nm">Sam · Leo · Mia · Jo</div><div class="meta">Seats 2, 3, 5, 6 · 3 ready</div></div></div>'
     + '<div class="listrow"><span class="avatar">R</span><div><div class="nm">You</div><div class="meta">Seat 4 · dealer next</div></div><div class="sp"><span class="chip on">1,150</span></div></div>'
-    + '<div class="listrow"><span class="avatar a7">A</span><div><div class="nm">Ana</div><div class="meta">Rail · next open seat</div></div><div class="sp"><span class="chip">#1</span></div></div>'
-    + '<div class="bottom"><div class="action-help"><button class="btn filled" aria-pressed="false">Ready</button>' + H('<b>Priya deals</b> hand 13', 'Who starts the hand', 'Only the host (or the acting leader while the host is away) starts a hand. Marking Ready tells them you are set. The table is full, so Ana waits on the rail for the next open seat.') + '</div></div>')); }},
+    + '<div class="listrow"><span class="avatar a7">A</span><div><div class="nm">Ana</div><div class="meta">Connected · on the rail</div></div></div>'
+    + '<div class="bottom"><div class="action-help"><button class="btn filled" aria-pressed="false">Ready</button>' + H('Priya starts hand 13', 'Who starts the hand', 'Only the current leader starts a hand. Marking Ready tells the leader you are set. The table is full, so Ana stays on the rail.') + '</div></div>')); }},
+
+{id:'acting-leader', grp:'Start', name:'Acting leader & seating', who:'Sam · acting leader', notes:[
+  'While Priya is away, the table chooses a connected member at random to lead. If Sam disconnects, the table chooses another connected member if one is available. Priya takes over immediately on reconnect.',
+  'A seated player can stand up between hands. Their seat opens and they return to the rail. The table can draw them again while they remain connected.',
+  'The table fills each open seat by drawing from connected rail members. The current leader can also move a member to an open seat. Start stays disabled while an open seat and a connected rail member remain.',
+  'At commit, the table rechecks who leads, whether the table is between hands, and whether the move or hand start is still allowed. Seats stay pinned during a hand.'],
+  html:function(){ return chrome('Friday cards','Lobby · between hands', body(
+      '<div class="listrow"><span class="avatar a2">P</span><div><div class="nm">Priya</div><div class="meta">Owner · away · seat 1</div></div></div>'
+    + '<div class="listrow"><span class="avatar a3">S</span><div><div class="nm">You ★</div><div class="meta">Acting leader · seat 2</div></div></div>'
+    + '<div class="listrow"><div><div class="nm">3 other players seated</div><div class="meta">Seats 3–5</div></div><div class="sp"><span class="chip">Seat 6 open</span></div></div>'
+    + '<div class="listrow"><div><div class="nm">Ana and Theo</div><div class="meta">Connected · on the rail</div></div></div>'
+    + '<div class="btnrow"><button class="btn tonal">Seat a member</button><button class="btn">Stand up</button></div>'
+    + '<div class="bottom"><div class="action-help"><button class="btn filled" disabled>Start hand</button>' + H('Waiting to fill seat 6', 'Why the hand is waiting', 'The table draws from the connected rail between hands. Start becomes available once no connected rail member is waiting for an open seat and the game’s other requirements are met.') + '</div></div>')); }},
 
 {id:'he-settings', grp:'Start', name:'Hold’em settings', who:'Priya · host', notes:[
   '<b>Seats are a Hold’em setting</b>, chosen when the host picks Hold’em — not at table creation, because the table outlives the game.',
   '<b>6, 9 or 10 seats.</b> 10 is the card-room maximum; past 10 a hand drags and a phone runs out of room. The deck is not the limit (10 players use 28 of 52 cards).',
-  'Overflow waits on the rail and is shuffled in as seats open. Hearts, Big Two and Euchre are always 4 seats.'],
+  'Overflow waits on the rail. The table draws from connected rail members between hands. Hearts, Big Two and Euchre are always 4 seats.'],
   html:function(){ return chrome('Hold’em','Friday cards · game settings', body(
       '<div class="lbl-sm">Seats</div>'
     + '<div class="seg"><span class="on">6 seats</span><span>9 seats</span><span>10 seats</span></div>'
     + '<div class="lbl-sm">Blinds</div>'
     + '<div class="seg"><span>5/10</span><span class="on">10/20</span><span>25/50</span></div>'
     + '<div class="field"><label>Starting stack for new players</label><div class="val">1,000</div></div>'
-    + '<div class="listrow"><div><div class="nm">7 members · 6 seats</div><div class="meta">1 waits on the rail · shuffled in as seats open</div></div></div>'
+    + '<div class="listrow"><div><div class="nm">7 members · 6 seats</div><div class="meta">1 on the rail · seat draws between hands</div></div></div>'
     + '<div class="bottom"><div class="action-help"><button class="btn filled">Use Hold’em</button>' + H('Applies from the next hand', 'When settings apply', 'Game settings change only between hands. A hand in progress keeps the settings it started with.') + '</div></div>'), {back:true, nav:false}); }},
 
 {id:'rail', grp:'Start', name:'On the rail', who:'Ana', notes:[
-  '<b>Joined mid-hand? You watch from the rail.</b> Counts only — no faces — until the hand ends.',
-  'The banner says what happens next: you are shuffled into the next open seat between hands.'],
+  '<b>Joined mid-hand? You watch from the rail.</b> The board is public and private hands show card counts.',
+  'Seats stay pinned until the hand ends. If seats open between hands, the table draws from the connected rail.'],
   html:function(){ return navless("Hold'em", 'Friday cards · hand 12 · watching',
     felt(HE.priya() + HE.sam({turn:true}) + HE.jo() + HE.mia() + HE.leo()
       + seat('you', 50, 84, 2, {tag:'🂠 2', kv:[['Stack','760'],['Bet this street','0']]}),
       '<b>POT 180</b><div class="board">' + C('7','♣') + C('K','♦') + C('2','♠') + '</div><span>Sam to act</span>')
-    + '<div class="youzone"><div class="youline"><b>You’re on the rail</b><span class="sp chip">#1 in line</span></div>'
-    + '<div class="action-help"><button class="btn" disabled>Seat after this hand</button>' + H('Table is full · 6 of 6', 'How seating works', 'Between hands, the table shuffles rail members into open seats. The host can also move you into a seat. You keep your place in line if you leave and come back.') + '</div></div>',
-    '<div class="banner">👁 Watching · you’ll be seated when a seat opens</div>'); }},
+    + '<div class="youzone"><div class="youline"><b>You’re on the rail</b><span class="sp chip">6 of 6 seated</span></div>'
+    + '<div class="action-help">' + H('How seating works', 'How seating works', 'Between hands, the table draws from connected rail members to fill open seats. The current leader can also move a member into an open seat. Reconnecting makes you eligible for the draw again.') + '</div></div>',
+    '<div class="banner">👁 Watching · seats stay fixed during the hand</div>'); }},
 
 /* ---- Hold'em ---- */
 {id:'he-table', grp:"Hold'em", name:'Table — felt', who:'Rowan', ctx:'holdem', notes:[
@@ -894,13 +907,13 @@ var SCREENS = [
 
 {id:'switch', grp:'Table & chips', name:'Switch game', who:'Rowan', notes:[
   '<b>Between hands only.</b> A switch starts a fresh run at hand 1.',
-  '<b>Read-only preview for players.</b> The host picks which four play a 4-seat game (default: the first four seats) and confirms.',
+  '<b>Read-only preview for players.</b> The preview names the four players who would be seated. How those seats are chosen is open.',
   '<b>Stacks survive</b> a switch to a score-only game and come back exactly as left.'],
   html:function(){ return chrome('Friday cards','Between hands', body(
       '<p class="note">Hand 12 settled. Priya (host) proposed Hearts — waiting on her to confirm.</p>'
     + '<div class="listrow"><span class="avatar a5">♥</span><div><div class="nm">Hearts</div><div class="meta">New run · 4 seats · scores only</div></div><div class="sp"><span class="chip">Proposed</span></div></div>'
     + '<p class="note box">Playing: Priya, Sam, Jo, You. Mia and Leo sit out this run. Your 1,150 chips stay in the table bank while Hearts runs.</p>'
-    + '<div class="bottom"><div class="action-help"><button class="btn filled" disabled>Waiting on Priya</button>' + H('Host confirms', 'Who decides', 'Only the host (or the acting leader while the host is away) can switch games, and only between hands.') + '</div></div>')); }},
+    + '<div class="bottom"><div class="action-help"><button class="btn filled" disabled>Waiting on Priya</button>' + H('Owner confirms', 'Who decides', 'Priya confirms between hands. Extending game changes to the acting leader is tracked in issue 18.') + '</div></div>')); }},
 
 {id:'settings', grp:'Table & chips', name:'Settings', who:'Rowan', notes:[
   '<b>Appearance</b> is Light / Auto / Dark; Auto follows the system.',

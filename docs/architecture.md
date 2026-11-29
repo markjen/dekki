@@ -108,7 +108,7 @@ TableSeating maps to code as follows. Each action is one conditional write under
 | --- | --- | --- |
 | `Join` | `JoinTable` | One transaction adds the member to the rail and recomputes the leader. |
 | `Connect`, `Disconnect` | presence update from the session layer | One transaction updates presence and recomputes the leader: the owner if connected, else the current leader if still connected, else a random connected member. |
-| `Draft` | client builds `MoveSeat` or `StartHand` from its view | No write; the command carries the expected state version. |
+| `Draft` | client builds `MoveSeat` or `StartHand` from its view | No authoritative write. The protocol carries the expected state version. TableSeating abstracts the version and checks current conditions at commit. |
 | `Commit` | `MoveSeat`, `StartHand` | One transaction re-checks that the caller is the current leader, the table is between hands and the target seat is open (or that two are seated and no connected rail member waits), then applies; otherwise it refuses. |
 | `Stand` | `StandUp` | One transaction between hands frees the caller's seat. |
 | `FillFromRail` | between-hands seating step | One transaction seats a random connected rail member in an open seat. |

@@ -6,16 +6,16 @@ implementation can follow them without re-deciding the look and flow per
 screen. The player-facing flows are in [user flows](user-flows.md).
 
 Open the [interactive mockups](ui-mockups/index.html) in a browser from a
-checkout. The deck is 36 phone screens covering the full flow of all four
+checkout. The deck is 37 phone screens covering the full flow of all four
 games, in Material 3 with a Light / Dark / Auto appearance switch. Each
-screen names whose phone it shows: mostly Rowan, a player; host screens are
-Priya's.
+screen names whose phone it shows, including Rowan as a player, Priya as
+the table owner, and Sam as acting leader while Priya is away.
 
 ## Screen inventory
 
 | Flow | Screens |
 | --- | --- |
-| Start | Home, Create table, Share invite, Join with code, Code not active, Sign in & account match, Lobby, Hold'em settings, On the rail |
+| Start | Home, Create table, Share invite, Join with code, Code not active, Sign in & account match, Lobby, Acting leader & seating, Hold'em settings, On the rail |
 | Hold'em | Table — felt, Full table — 10 seats, Your turn & hold to peek, Betting, Sending & reconnect, The table changed, All-in & side pots, Showdown & result |
 | Hearts | Pass cards, Your play — can't play that, Trick — felt, Score |
 | Big Two | Your 13, Group by pattern, Play — felt, All passed — your lead, Finish |
@@ -154,23 +154,22 @@ Modelled in [TableSeating](../spec/TableSeating.tla).
   leads. While the owner is away, a connected member chosen at random leads;
   if that leader drops, another is chosen; when the owner reconnects, the
   owner leads again at once. The lobby marks the leader with ★.
-- The leader seats players: it can move any member to an open seat. Between
-  hands, the table shuffles a connected rail member into each open seat. A
-  hand cannot start while a connected rail member waits for an open seat.
-  There is no tap-to-claim.
+- Between hands, the leader can move any member to an open seat. A seated
+  player can stand up to the rail. The table fills open seats by drawing
+  from connected rail members, with no queue position or tap-to-claim.
+  A hand cannot start while an open seat and a connected rail member remain.
 - Seats are pinned while a hand is in play.
-- The leader starts hands, picks and confirms games, and adjusts chips.
-  Invite rotation and archiving stay with the owner. TableSeating models
-  seating and hand start; [TableLifecycle](../spec/TableLifecycle.tla) and
-  [ChipLedger](../spec/ChipLedger.tla) still write game selection and chip
-  grants as owner-only, and extending them to the leader is follow-up work
-  on #18.
-- Every host command is checked against the current leader, phase and seats
-  in the same transaction that applies it, so a command drafted by a leader
-  who has since been replaced, or before a hand started, is refused.
+- The leader starts hands. [TableLifecycle](../spec/TableLifecycle.tla) and
+  [ChipLedger](../spec/ChipLedger.tla) reserve game selection and chip
+  grants for the owner. Delegating those actions is follow-up work on #18.
+  Invite rotation and archiving stay with the owner.
+- Seat moves and hand starts are checked against the current leader, phase
+  and seats in the same transaction that applies them. If the owner takes
+  over before an acting leader's command commits, the command is refused
+  while the owner leads.
 
-Only the leader confirms a game switch; members see a read-only preview
-naming who plays a 4-seat game.
+The owner confirms a game switch. Members see a read-only preview naming
+who would play a 4-seat game. The rule for choosing those seats is open.
 
 ### Accessibility in the mockup
 
@@ -201,8 +200,8 @@ button with an inert visual preview.
   Ending the hand when the first player goes out (ranking the rest by cards
   left) is the alternative; pin it with the ruleset.
 - **Which seats play a 4-seat game** after switching from a larger Hold'em
-  table. The mockup defaults to the first four seats with the leader able to
-  change it before confirming.
+  table. The mockup shows one example lineup while the selection rule is
+  still open.
 - **Leadership on a Nearby table.** The leader role is separate from the
   device that holds authority; moving authority between devices is out of
   scope until it is modelled.
