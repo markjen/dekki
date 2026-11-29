@@ -1,0 +1,10 @@
+[package]
+name = "dekki-table"
+description = "Table lifecycle, seating, command processor, game flow, and timers."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

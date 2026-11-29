@@ -50,6 +50,8 @@ GitHub counts approvals by account. When agents share one GitHub identity, an in
 
 The [CI workflow](../.github/workflows/ci.yml) runs on PRs and pushes to `main` and can run on demand. GitHub-hosted runners build and lint the protobuf schemas, check compatibility with the base when a schema exists, validate documentation links, exercise concurrent claim acquisition and stale release, and execute every checked-in TLC configuration. The workflow publishes per-check timings, model state counts and logs. Verify that the run matches the current PR head before relying on its results. If a check did not run, report why. Use `scripts/ci-brief.sh <PR>` for concise check links. Fetch a specific failure log only when needed.
 
+The [Rust workflow](../.github/workflows/rust.yml) runs `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --all-targets`, `cargo test --workspace --doc`, and `cargo deny check` on every PR and push to `main`, publishing per-step timings in the job summary. Its required status check name for `main` branch protection is `rust-checks`.
+
 When adding executable components, add their GitHub runner jobs in the same PR. Rust needs all workspace unit, integration, doc tests and target checks, with the verification job for any Verus proofs. Flutter needs static analysis and applicable unit, widget and integration tests. Cross-platform packaging and physical-device networking have their own release checks. Infrastructure PRs require Terraform formatting and validation, plus a plan when environment access is available. Attach any new required jobs to branch protection when they become part of the default suite.
 
 ## Performance

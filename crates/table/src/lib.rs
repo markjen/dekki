@@ -1,0 +1,21 @@
+//! Table lifecycle, seating, command processor, game flow, and timers.
+
+/// Returns the crate identifier for smoke verification.
+///
+/// ```
+/// assert_eq!(dekki_table::crate_name(), "dekki-table");
+/// ```
+#[must_use]
+pub const fn crate_name() -> &'static str {
+    "dekki-table"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::crate_name;
+
+    #[test]
+    fn placeholder_smoke() {
+        assert_eq!(crate_name(), "dekki-table");
+    }
+}
