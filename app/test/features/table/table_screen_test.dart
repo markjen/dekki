@@ -1,3 +1,4 @@
+import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart' as wire;
 import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
 import 'package:dekki/api/table_read_sync.dart';
@@ -55,6 +56,101 @@ void main() {
     });
   }
 
+  testWidgets('Nearby cards hide on release, cancel, and disconnect', (
+    tester,
+  ) async {
+    final transport = _Transport()
+      ..authority = wire.Authority.AUTHORITY_LOCAL
+      ..ownCards = [
+        wire.Card(rank: wire.Rank.RANK_ACE, suit: wire.Suit.SUIT_CLUBS),
+      ];
+    final sync = _sync(transport);
+    await _show(tester, sync, _Adapter(), TableSeatCount.four);
+    final card = find.byType(DekkiPlayingCard);
+    DekkiPlayingCard visibleCard() => tester.widget<DekkiPlayingCard>(card);
+    expect(visibleCard().faceDown, isTrue);
+    expect(visibleCard().card, isNull);
+
+    var gesture = await tester.startGesture(tester.getCenter(card));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(visibleCard().semanticLabel, 'Ace of clubs');
+    await gesture.up();
+    await tester.pump();
+    expect(visibleCard().card, isNull);
+
+    gesture = await tester.startGesture(tester.getCenter(card));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(visibleCard().faceDown, isFalse);
+    await gesture.cancel();
+    await tester.pump();
+    expect(visibleCard().card, isNull);
+
+    gesture = await tester.startGesture(tester.getCenter(card));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(visibleCard().faceDown, isFalse);
+    transport.waitingForHost = true;
+    await sync.refresh();
+    await tester.pump();
+    expect(visibleCard().card, isNull);
+    transport.waitingForHost = false;
+    await sync.refresh();
+    await tester.pump();
+    expect(visibleCard().card, isNull);
+    await gesture.up();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('peek preferences override the default by authority', (
+    tester,
+  ) async {
+    final transport = _Transport()
+      ..authority = wire.Authority.AUTHORITY_CLOUD
+      ..ownCards = [
+        wire.Card(rank: wire.Rank.RANK_TWO, suit: wire.Suit.SUIT_SPADES),
+        wire.Card(rank: wire.Rank.RANK_ACE, suit: wire.Suit.SUIT_CLUBS),
+      ];
+    final sync = _sync(transport);
+    final adapter = _Adapter();
+    final card = find.byType(DekkiPlayingCard);
+
+    await _show(tester, sync, adapter, TableSeatCount.four);
+    expect(
+      tester
+          .widgetList<DekkiPlayingCard>(card)
+          .map((card) => card.semanticLabel),
+      ['Ace of clubs', '2 of spades'],
+    );
+    await _show(
+      tester,
+      sync,
+      adapter,
+      TableSeatCount.four,
+      peekMode: TablePeekMode.always,
+    );
+    expect(
+      tester.widgetList<DekkiPlayingCard>(card).every((card) => card.faceDown),
+      isTrue,
+    );
+
+    transport.authority = wire.Authority.AUTHORITY_LOCAL;
+    await sync.refetchSnapshot();
+    await _show(
+      tester,
+      sync,
+      adapter,
+      TableSeatCount.four,
+      peekMode: TablePeekMode.never,
+    );
+    expect(
+      tester.widgetList<DekkiPlayingCard>(card).every((card) => !card.faceDown),
+      isTrue,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('gates actions on actor and connection state', (tester) async {
     final transport = _Transport();
     final sync = _sync(transport);
@@ -98,13 +194,19 @@ Future<void> _show(
   WidgetTester tester,
   TableReadSync sync,
   _Adapter adapter,
-  TableSeatCount capacity,
-) async {
+  TableSeatCount capacity, {
+  TablePeekMode peekMode = TablePeekMode.nearby,
+}) async {
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   await tester.pumpWidget(
     MaterialApp(
       theme: DekkiTheme.light(),
-      home: TableScreen(sync: sync, seatCount: capacity, adapter: adapter),
+      home: TableScreen(
+        sync: sync,
+        seatCount: capacity,
+        adapter: adapter,
+        peekMode: peekMode,
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -136,6 +238,8 @@ class _Tokens implements TableTokenProvider {
 
 class _Transport implements TableReadTransport {
   var actor = 'viewer';
+  var authority = wire.Authority.AUTHORITY_UNSPECIFIED;
+  var ownCards = <wire.Card>[];
   var snapshots = 0;
   var waitingForHost = false;
 
@@ -146,7 +250,8 @@ class _Transport implements TableReadTransport {
       sessionId: sessionId,
       title: 'Scripted table',
       viewerMemberId: 'viewer',
-      activeHand: HandView(actingMemberId: actor),
+      authority: authority,
+      activeHand: HandView(actingMemberId: actor, ownCards: ownCards),
       members: [
         MemberView(memberId: 'viewer', displayName: 'Jordan', seatNumber: 1),
         MemberView(memberId: 'other', displayName: 'Taylor', seatNumber: 2),

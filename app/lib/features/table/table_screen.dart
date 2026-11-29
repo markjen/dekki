@@ -3,9 +3,13 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../api/gen/dekki/card/v1/common.pbenum.dart';
 import '../../api/gen/dekki/card/v1/table.pb.dart';
 import '../../api/table_read_sync.dart';
 import '../../core/core.dart';
+import 'table_private_hand.dart';
+
+export 'table_private_hand.dart' show TablePeekMode;
 
 enum TableSeatCount {
   four(4),
@@ -49,12 +53,16 @@ class TableScreen extends StatefulWidget {
     required this.sync,
     required this.seatCount,
     required this.adapter,
+    this.peekMode = TablePeekMode.nearby,
+    this.handSortOrder = HandSortOrder.suitHighToLow,
     super.key,
   });
 
   final TableReadSync sync;
   final TableSeatCount seatCount;
   final GameTableAdapter adapter;
+  final TablePeekMode peekMode;
+  final HandSortOrder handSortOrder;
 
   @override
   State<TableScreen> createState() => _TableScreenState();
@@ -179,6 +187,13 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
         ],
       ),
     );
+    final hand = session.hasActiveHand() ? session.activeHand : null;
+    final ownCards = session.viewerMemberId.isEmpty ? null : hand?.ownCards;
+    final holdToPeek = switch (widget.peekMode) {
+      TablePeekMode.nearby => session.authority == Authority.AUTHORITY_LOCAL,
+      TablePeekMode.always => true,
+      TablePeekMode.never => false,
+    };
     final backRowSize = (widget.seatCount.value + 1) ~/ 2;
     final felt = DekkiFeltSurface(
       stale: !state.canAct,
@@ -231,7 +246,34 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                     direction: wide ? Axis.horizontal : Axis.vertical,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(child: felt),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: felt),
+                            if (ownCards != null && ownCards.isNotEmpty)
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: constraints.maxHeight / 3,
+                                ),
+                                child: SingleChildScrollView(
+                                  primary: false,
+                                  child: TablePrivateHand(
+                                    key: ValueKey((
+                                      session.sessionId,
+                                      session.viewerMemberId,
+                                      hand!.handId,
+                                    )),
+                                    cards: ownCards,
+                                    sortOrder: widget.handSortOrder,
+                                    holdToPeek: holdToPeek,
+                                    revealAllowed: state.canAct,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                       ConstrainedBox(
                         constraints: wide
                             ? const BoxConstraints.tightFor(width: 300)
