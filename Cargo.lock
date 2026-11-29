@@ -328,6 +328,10 @@ version = "0.1.0"
 [[package]]
 name = "dekki-ledger"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+ "thiserror",
+]
 
 [[package]]
 name = "dekki-proto"
