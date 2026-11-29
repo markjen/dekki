@@ -12,6 +12,9 @@ void main() {
       DekkiApp(config: AppConfig.forFlavor(AppFlavor.dev)),
     );
 
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+
     final galleryButton = find.text('Component gallery');
     expect(galleryButton, findsOneWidget);
 
@@ -28,6 +31,9 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(DekkiApp(config: AppConfig.forFlavor(flavor)));
+
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
 
       expect(find.text('Component gallery'), findsNothing);
       final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
