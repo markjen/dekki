@@ -30,6 +30,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # Cache Gradle dependencies so Maven Central rate-limiting (429)
+          # cannot fail unrelated PRs; see issue #163.
+          cache: gradle
+          cache-dependency-path: app/android/**/*.gradle*
 
       - name: Set up pinned Flutter SDK
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
@@ -81,12 +85,32 @@ jobs:
             fi
           }
 
+          # Re-run a command once when it fails fetching Gradle
+          # dependencies from Maven Central (HTTP 429 / "Could not GET").
+          # Any other failure fails immediately with no retry (issue #163).
+          run_with_network_retry() {
+            local log_file
+            log_file="$(mktemp)"
+            if "$@" 2>&1 | tee "$log_file"; then
+              rm -f "$log_file"
+              return 0
+            fi
+            if grep -Eq 'Could not GET|Received status code 429|429 Too Many Requests' "$log_file"; then
+              echo "Network failure fetching Gradle dependencies; retrying once."
+              rm -f "$log_file"
+              "$@"
+            else
+              rm -f "$log_file"
+              return 1
+            fi
+          }
+
           run_timed "flutter pub get" flutter pub get
           run_timed "dart format --check" dart format --output=none --set-exit-if-changed lib test
           run_timed "flutter analyze" flutter analyze --fatal-infos
           run_timed "flutter test" flutter test
           run_timed "flutter build web (dev)" flutter build web --dart-define=DEKKI_FLAVOR=dev -t lib/main_dev.dart
-          run_timed "flutter build apk --debug (dev)" flutter build apk --debug --flavor dev -t lib/main_dev.dart
+          run_timed "flutter build apk --debug (dev)" run_with_network_retry flutter build apk --debug --flavor dev -t lib/main_dev.dart
 
   flutter-ios:
     runs-on: macos-15
