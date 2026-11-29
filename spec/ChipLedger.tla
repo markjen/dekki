@@ -2,6 +2,12 @@
 \* Append-only chip ledger with acting-leader authority for host adjustments
 \* and hand starts.
 \*
+\* The per-table maximum caps only what a host adjustment may add
+\* (#149): a stack may rise above it from winnings, so a legal pot
+\* always settles. Settlement is capped only by the ceiling
+\* (`MaxChips`), which conservation already enforces: a stack plus its
+\* escrow never exceeds the total issued.
+\*
 \* Host commands (chip adjustments and hand starts) are drafted from the
 \* current leader's view and re-checked in the commit transaction
 \* (CheckAtCommit = TRUE). spec/alternatives/ChipLedgerNoRecheck.cfg skips the
@@ -14,7 +20,7 @@ EXTENDS Integers, Sequences, FiniteSets, TLC
 \* integration model checks.
 LC == INSTANCE LedgerCore
 
-CONSTANTS Players, Owner, MaxChips, MaxOps, MaxHands, CheckAtCommit, None, System
+CONSTANTS Players, Owner, MaxChips, TableMaximum, MaxOps, MaxHands, CheckAtCommit, None, System
 VARIABLES s, log, online, present, leader, pending, actor
 
 Modes == {"cloud", "local"}
@@ -70,19 +76,23 @@ Disconnect(p) ==
   /\ actor' = System
   /\ UNCHANGED <<s, log, online, pending>>
 
+\* A host adjustment may not take a stack above the table maximum, but
+\* may reduce a stack that winnings already took above it (#149). The
+\* ceiling still bounds the total issued.
+AdjustWithinBounds(r) ==
+  /\ s.stack[r.target] + r.delta \in Chips
+  /\ s.issued + r.delta \in Chips
+  /\ r.delta <= 0 \/ s.stack[r.target] + r.delta <= TableMaximum
+
 ValidHost(p, r) ==
   /\ p = leader /\ s.phase = "idle"
   /\ IF r.kind = "adjust"
        THEN /\ r.target \in Players
-            /\ s.stack[r.target] + r.delta \in Chips
-            /\ s.issued + r.delta \in Chips
+            /\ AdjustWithinBounds(r)
        ELSE s.hand < MaxHands
 
 HostWithinBounds(r) ==
-  IF r.kind = "adjust"
-    THEN /\ s.stack[r.target] + r.delta \in Chips
-         /\ s.issued + r.delta \in Chips
-    ELSE s.hand < MaxHands
+  IF r.kind = "adjust" THEN AdjustWithinBounds(r) ELSE s.hand < MaxHands
 
 DraftHost(p, r) ==
   /\ online /\ ValidHost(p, r) /\ pending[p] = None
@@ -164,6 +174,16 @@ SomeoneLeads == present # {} => leader # None
 ChipConservation ==
   /\ LC!Conserved(Players, s.stack, s.inPot, s.issued)
   /\ s.phase # "playing" => LC!Total(Players, s.inPot) = 0
+
+\* A legal hand can always settle (#149): some guard-satisfying awards
+\* vector keeps every stack within the ceiling. The awards equal to the
+\* escrow always work, because conservation bounds each stack plus its
+\* escrow by the total issued, which is within the ceiling.
+SettleAlwaysPossible ==
+  s.phase = "playing" =>
+    \E awards \in [Players -> Chips] :
+      /\ LC!SettleGuard(Players, awards, s.inPot)
+      /\ \A p \in Players : s.stack[p] + awards[p] \in Chips
 
 ReceiptCorrect ==
   \A p \in Players : s.receipts[p] # 0 =>

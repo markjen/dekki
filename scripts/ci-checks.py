@@ -14,7 +14,7 @@ MODEL_STATE_BUDGET = {
     "BigTwo": 80_000,
     "CardTable": 900_000,
     "CardHandling": 200_000,
-    "ChipLedger": 220_000,
+    "ChipLedger": 3_500_000,
     "CommandProtocol": 6_000,
     "GameFlow": 80,
     "Hearts": 40_000,
