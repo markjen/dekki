@@ -128,6 +128,7 @@ const $core.Map<$core.String, $core.Map<$core.String, $core.dynamic>>
   '.dekki.card.v1.HoldEmCommand': $1.HoldEmCommand$json,
   '.dekki.card.v1.BigTwoCommand': $3.BigTwoCommand$json,
   '.dekki.card.v1.EuchreCommand': $4.EuchreCommand$json,
+  '.dekki.card.v1.BulkAdjustStack': $6.BulkAdjustStack$json,
   '.dekki.card.v1.ApplyCommandResponse': $6.ApplyCommandResponse$json,
   '.dekki.card.v1.ReadEventsRequest': $7.ReadEventsRequest$json,
   '.dekki.card.v1.ReadEventsResponse': $7.ReadEventsResponse$json,

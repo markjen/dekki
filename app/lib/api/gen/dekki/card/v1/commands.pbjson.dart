@@ -13,6 +13,23 @@ import 'dart:convert' as $convert;
 import 'dart:core' as $core;
 import 'dart:typed_data' as $typed_data;
 
+@$core.Deprecated('Use adjustKindDescriptor instead')
+const AdjustKind$json = {
+  '1': 'AdjustKind',
+  '2': [
+    {'1': 'ADJUST_KIND_UNSPECIFIED', '2': 0},
+    {'1': 'ADJUST_KIND_GRANT', '2': 1},
+    {'1': 'ADJUST_KIND_CORRECTION', '2': 2},
+    {'1': 'ADJUST_KIND_REMOVAL', '2': 3},
+  ],
+};
+
+/// Descriptor for `AdjustKind`. Decode as a `google.protobuf.EnumDescriptorProto`.
+final $typed_data.Uint8List adjustKindDescriptor = $convert.base64Decode(
+    'CgpBZGp1c3RLaW5kEhsKF0FESlVTVF9LSU5EX1VOU1BFQ0lGSUVEEAASFQoRQURKVVNUX0tJTk'
+    'RfR1JBTlQQARIaChZBREpVU1RfS0lORF9DT1JSRUNUSU9OEAISFwoTQURKVVNUX0tJTkRfUkVN'
+    'T1ZBTBAD');
+
 @$core.Deprecated('Use applyCommandRequestDescriptor instead')
 const ApplyCommandRequest$json = {
   '1': 'ApplyCommandRequest',
@@ -132,6 +149,15 @@ const ApplyCommandRequest$json = {
       '9': 0,
       '10': 'leaveSession'
     },
+    {
+      '1': 'bulk_adjust_stack',
+      '3': 17,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.BulkAdjustStack',
+      '9': 0,
+      '10': 'bulkAdjustStack'
+    },
   ],
   '8': [
     {'1': 'command'},
@@ -155,7 +181,8 @@ final $typed_data.Uint8List applyCommandRequestDescriptor = $convert.base64Decod
     'eUgAUgdhcmNoaXZlEiwKEXNldF9kZWZhdWx0X3N0YWNrGA0gASgESABSD3NldERlZmF1bHRTdG'
     'FjaxIwCgdyZXN0b3JlGA4gASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAUgdyZXN0b3JlEjsK'
     'DWxlYXZlX3Nlc3Npb24YDyABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SABSDGxlYXZlU2Vzc2'
-    'lvbkIJCgdjb21tYW5k');
+    'lvbhJMChFidWxrX2FkanVzdF9zdGFjaxgRIAEoCzIeLmRla2tpLmNhcmQudjEuQnVsa0FkanVz'
+    'dFN0YWNrSABSD2J1bGtBZGp1c3RTdGFja0IJCgdjb21tYW5k');
 
 @$core.Deprecated('Use seatChangeDescriptor instead')
 const SeatChange$json = {
@@ -201,13 +228,42 @@ const AdjustStack$json = {
     {'1': 'member_id', '3': 1, '4': 1, '5': 9, '10': 'memberId'},
     {'1': 'delta', '3': 2, '4': 1, '5': 18, '10': 'delta'},
     {'1': 'reason', '3': 3, '4': 1, '5': 9, '10': 'reason'},
+    {
+      '1': 'kind',
+      '3': 4,
+      '4': 1,
+      '5': 14,
+      '6': '.dekki.card.v1.AdjustKind',
+      '10': 'kind'
+    },
   ],
 };
 
 /// Descriptor for `AdjustStack`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List adjustStackDescriptor = $convert.base64Decode(
     'CgtBZGp1c3RTdGFjaxIbCgltZW1iZXJfaWQYASABKAlSCG1lbWJlcklkEhQKBWRlbHRhGAIgAS'
-    'gSUgVkZWx0YRIWCgZyZWFzb24YAyABKAlSBnJlYXNvbg==');
+    'gSUgVkZWx0YRIWCgZyZWFzb24YAyABKAlSBnJlYXNvbhItCgRraW5kGAQgASgOMhkuZGVra2ku'
+    'Y2FyZC52MS5BZGp1c3RLaW5kUgRraW5k');
+
+@$core.Deprecated('Use bulkAdjustStackDescriptor instead')
+const BulkAdjustStack$json = {
+  '1': 'BulkAdjustStack',
+  '2': [
+    {
+      '1': 'adjustments',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.dekki.card.v1.AdjustStack',
+      '10': 'adjustments'
+    },
+  ],
+};
+
+/// Descriptor for `BulkAdjustStack`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List bulkAdjustStackDescriptor = $convert.base64Decode(
+    'Cg9CdWxrQWRqdXN0U3RhY2sSPAoLYWRqdXN0bWVudHMYASADKAsyGi5kZWtraS5jYXJkLnYxLk'
+    'FkanVzdFN0YWNrUgthZGp1c3RtZW50cw==');
 
 @$core.Deprecated('Use turnCommandDescriptor instead')
 const TurnCommand$json = {
