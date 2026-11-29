@@ -26,6 +26,10 @@ pub mod envelope {
         ConnectionError(super::RpcError),
     }
 }
+impl ::prost::Name for Envelope {
+const NAME: &'static str = "Envelope";
+const PACKAGE: &'static str = "dekki.nearby.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.nearby.v1.Envelope".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.nearby.v1.Envelope".into() }}
 /// Sent by the client after the transport authenticates the host.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -34,6 +38,10 @@ pub struct Hello {
     #[prost(uint32, repeated, tag="1")]
     pub versions: ::prost::alloc::vec::Vec<u32>,
 }
+impl ::prost::Name for Hello {
+const NAME: &'static str = "Hello";
+const PACKAGE: &'static str = "dekki.nearby.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.nearby.v1.Hello".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.nearby.v1.Hello".into() }}
 /// Sent by the host before accepting any application frames.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -42,6 +50,10 @@ pub struct HelloAck {
     #[prost(uint32, tag="1")]
     pub version: u32,
 }
+impl ::prost::Name for HelloAck {
+const NAME: &'static str = "HelloAck";
+const PACKAGE: &'static str = "dekki.nearby.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.nearby.v1.HelloAck".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.nearby.v1.HelloAck".into() }}
 /// Consecutive chunks with the same nonzero correlation ID and kind form a message.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -61,6 +73,10 @@ pub struct Chunk {
     #[prost(bytes="vec", tag="6")]
     pub payload: ::prost::alloc::vec::Vec<u8>,
 }
+impl ::prost::Name for Chunk {
+const NAME: &'static str = "Chunk";
+const PACKAGE: &'static str = "dekki.nearby.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.nearby.v1.Chunk".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.nearby.v1.Chunk".into() }}
 /// Canonical service error information. An envelope-level error has no correlation ID.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -72,6 +88,10 @@ pub struct RpcError {
     #[prost(bytes="vec", tag="2")]
     pub error_info: ::prost::alloc::vec::Vec<u8>,
 }
+impl ::prost::Name for RpcError {
+const NAME: &'static str = "RpcError";
+const PACKAGE: &'static str = "dekki.nearby.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.nearby.v1.RpcError".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.nearby.v1.RpcError".into() }}
 /// Keepalive request with a sender-selected nonzero nonce.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -79,6 +99,10 @@ pub struct Ping {
     #[prost(uint64, tag="1")]
     pub nonce: u64,
 }
+impl ::prost::Name for Ping {
+const NAME: &'static str = "Ping";
+const PACKAGE: &'static str = "dekki.nearby.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.nearby.v1.Ping".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.nearby.v1.Ping".into() }}
 /// Keepalive reply echoing the request nonce.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -86,6 +110,10 @@ pub struct Pong {
     #[prost(uint64, tag="1")]
     pub nonce: u64,
 }
+impl ::prost::Name for Pong {
+const NAME: &'static str = "Pong";
+const PACKAGE: &'static str = "dekki.nearby.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.nearby.v1.Pong".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.nearby.v1.Pong".into() }}
 /// Which unary application message the chunk belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
