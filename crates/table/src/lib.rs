@@ -1,5 +1,7 @@
 //! Table lifecycle, seating, command processor, game flow, and timers.
 
+pub mod lifecycle;
+
 /// Returns the crate identifier for smoke verification.
 ///
 /// ```
