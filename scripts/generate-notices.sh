@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import unquote, urljoin, urlsplit
 
 root = Path(sys.argv[1])
 out = Path(sys.argv[2])
@@ -61,9 +62,31 @@ if pubspec.is_file() and shutil.which("flutter"):
         key=lambda p: (p["name"].lower(), p.get("version", "")),
     )
     if pkgs:
-        lines.extend(["| Package | Version | Source |", "| --- | --- | --- |"])
+        config = root / "app" / ".dart_tool" / "package_config.json"
+        package_roots = {}
+        for package in json.loads(config.read_text(encoding="utf-8"))["packages"]:
+            uri = urlsplit(urljoin(config.as_uri(), package["rootUri"]))
+            if uri.scheme == "file" and uri.netloc in ("", "localhost"):
+                package_roots[package["name"]] = Path(unquote(uri.path))
+
+        license_texts = []
+        lines.extend(["| Package | Version | Source | License files |", "| --- | --- | --- | --- |"])
         for pkg in pkgs:
-            lines.append(f"| `{pkg['name']}` | `{pkg.get('version', '—')}` | {pkg.get('source', '—')} |")
+            name = pkg["name"]
+            package_root = package_roots.get(name)
+            files = []
+            if package_root is not None:
+                files = sorted(
+                    path for path in package_root.iterdir()
+                    if path.is_file() and path.stem.upper() in {"LICENSE", "LICENCE", "COPYING", "NOTICE"}
+                )
+            filenames = ", ".join(f"`{path.name}`" for path in files) or "unspecified"
+            lines.append(f"| `{name}` | `{pkg.get('version', '—')}` | {pkg.get('source', '—')} | {filenames} |")
+            for path in files:
+                license_texts.extend(["", f"### `{name}` {path.name}", ""])
+                content = path.read_text(encoding="utf-8", errors="replace")
+                license_texts.extend(f"    {line}" if line else "" for line in content.splitlines())
+        lines.extend(license_texts)
     else:
         lines.append("_No third-party Flutter/Dart packages are locked in this checkout yet._")
 elif pubspec.is_file():
@@ -73,6 +96,7 @@ else:
 
 lines.append("")
 out.parent.mkdir(parents=True, exist_ok=True)
-out.write_text("\n".join(lines))
-print(f"Wrote {out.relative_to(root)}")
+out.write_text("\n".join(lines), encoding="utf-8")
+output_path = out.resolve()
+print(f"Wrote {output_path.relative_to(root) if output_path.is_relative_to(root) else output_path}")
 PY

@@ -27,6 +27,7 @@ mod authority;
 
 use std::collections::BTreeSet;
 
+pub use crate::status::StatusClass;
 pub use authority::{Capability, authorize};
 
 /// Stable table-scoped member identity. Seats and display names live elsewhere.
@@ -187,21 +188,6 @@ pub enum LifecycleError {
     /// A counter would overflow. Unreachable in practice; checked arithmetic refuses it.
     #[error("a table counter would overflow")]
     Overflow,
-}
-
-/// Status class for the protobuf error mapping in `docs/architecture.md`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum StatusClass {
-    /// `FAILED_PRECONDITION`: not legal in the current phase or state.
-    FailedPrecondition,
-    /// `PERMISSION_DENIED`: non-member or missing capability.
-    PermissionDenied,
-    /// `ALREADY_EXISTS`: a duplicate membership or link.
-    AlreadyExists,
-    /// `UNAVAILABLE`: the table's authority cannot commit right now.
-    Unavailable,
-    /// `OUT_OF_RANGE`: a counter limit.
-    OutOfRange,
 }
 
 impl LifecycleError {

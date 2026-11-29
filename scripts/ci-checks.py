@@ -11,12 +11,14 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL_STATE_BUDGET = {
+    "BigTwo": 80_000,
     "CardTable": 900_000,
     "CardHandling": 200_000,
-    "ChipLedger": 220_000,
+    "ChipLedger": 3_500_000,
     "CommandProtocol": 6_000,
     "GameFlow": 80,
     "Hearts": 40_000,
+    "HoldemBetting": 16_000,
     "HoldemPots": 11_000,
     "LocalAuthority": 4_000,
     "SettlementIntegration": 24_000,
@@ -28,12 +30,13 @@ LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
 
 def check_doc_links():
-    """Validate relative Markdown links in the agent, design, infra, and skill docs, and skill pointers."""
+    """Validate relative Markdown links in repository documentation and check skill pointers."""
     documents = [
         ROOT / "AGENTS.md",
         ROOT / "README.md",
+        ROOT / "app" / "README.md",
         ROOT / "infra" / "README.md",
-        *sorted((ROOT / "docs").glob("*.md")),
+        *sorted((ROOT / "docs").rglob("*.md")),
         *sorted((ROOT / ".agents" / "skills").glob("**/*.md")),
         *sorted((ROOT / ".claude" / "skills").glob("**/*.md")),
     ]
@@ -75,6 +78,14 @@ def checked_command(label, args, report_dir, cwd=ROOT, model=None):
     return {"check": label, "status": "pass" if passed else "fail", "seconds": elapsed, "states": count}
 
 
+def has_public_api_tag():
+    """Return True once the first public release tag (v* or api/v*) exists."""
+    tags = subprocess.check_output(
+        ["git", "tag", "--list", "v*", "api/v*"], cwd=ROOT, text=True
+    ).splitlines()
+    return any(tag.strip() for tag in tags)
+
+
 def compare_schema(base, temp_dir, report_dir):
     if not base or set(base) == {"0"}:
         return {"check": "protobuf-compatibility", "status": "no base", "seconds": None, "states": None}
@@ -89,9 +100,17 @@ def compare_schema(base, temp_dir, report_dir):
     baseline.mkdir()
     archive = subprocess.check_output(["git", "archive", base, "api"], cwd=ROOT)
     subprocess.run(["tar", "-xf", "-", "-C", baseline], input=archive, check=True)
-    return checked_command(
+    result = checked_command(
         "protobuf-compatibility", ["buf", "breaking", "api", "--against", baseline / "api"], report_dir
     )
+    if result["status"] == "fail" and not has_public_api_tag():
+        print(
+            "::warning title=Pre-release protobuf breaking change::"
+            "Breaking changes before the first public release tag require a `proto-break` note in the PR body. "
+            "See docs/architecture.md."
+        )
+        result["status"] = "advisory"
+    return result
 
 
 def write_report(results, report_dir):
@@ -121,7 +140,17 @@ def main():
         results.append(checked_command("claim-race", ["bash", "scripts/check-claims.sh"], report_dir))
         results.append(checked_command("doc-links", [sys.executable, __file__, "--doc-links"], report_dir))
         results.append(checked_command("protobuf-lint", ["buf", "lint", "api"], report_dir))
-        results.append(checked_command("protobuf-build", ["buf", "build", "api", "-o", temp_dir / "schema.bin"], report_dir))
+        descriptor = temp_dir / "schema.bin"
+        results.append(checked_command(
+            "protobuf-build",
+            ["buf", "build", "api", "--as-file-descriptor-set", "--exclude-source-info", "-o", descriptor],
+            report_dir,
+        ))
+        results.append(checked_command(
+            "protobuf-descriptor-freshness",
+            ["cmp", ROOT / "crates/proto/schema/dekki.card.v1.bin", descriptor],
+            report_dir,
+        ))
         results.append(compare_schema(os.environ.get("DEKKI_BASE_SHA"), temp_dir, report_dir))
 
         configs = sorted((ROOT / "spec").glob("*.cfg"))

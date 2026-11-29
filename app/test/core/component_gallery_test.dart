@@ -1,0 +1,40 @@
+import 'package:dekki/app.dart';
+import 'package:dekki/app_config.dart';
+import 'package:dekki/core/core.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  testWidgets('Component gallery route is available in dev flavor only', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      DekkiApp(config: AppConfig.forFlavor(AppFlavor.dev)),
+    );
+
+    final galleryButton = find.text('Component gallery');
+    expect(galleryButton, findsOneWidget);
+
+    await tester.tap(galleryButton);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(ComponentGalleryPage), findsOneWidget);
+    expect(find.text('Dekki Component Gallery'), findsOneWidget);
+  });
+
+  for (final flavor in const [AppFlavor.staging, AppFlavor.prod]) {
+    testWidgets('Component gallery route is absent in ${flavor.name} flavor', (
+      tester,
+    ) async {
+      await tester.pumpWidget(DekkiApp(config: AppConfig.forFlavor(flavor)));
+
+      expect(find.text('Component gallery'), findsNothing);
+      final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+      expect(
+        app.routes?.containsKey(ComponentGalleryPage.routeName) ?? false,
+        isFalse,
+      );
+    });
+  }
+}

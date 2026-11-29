@@ -1,0 +1,132 @@
+syntax = "proto3";
+
+package dekki.card.v1;
+
+import "dekki/card/v1/big_two.proto";
+import "dekki/card/v1/common.proto";
+import "dekki/card/v1/euchre.proto";
+import "dekki/card/v1/hearts.proto";
+import "dekki/card/v1/holdem.proto";
+
+message GameRules {
+  Game game = 1;
+  string rules_version = 2;
+  oneof settings {
+    HoldEmRules hold_em = 3;
+    HeartsRules hearts = 4;
+    BigTwoRules big_two = 5;
+    EuchreRules euchre = 6;
+  }
+}
+
+message CreateSessionRequest {
+  string request_id = 1;
+  string title = 2;
+  string display_name = 3;
+}
+
+message CreateSessionResponse {
+  SessionView session = 1;
+  string join_code = 2;
+}
+
+message ResolveInviteRequest {
+  string join_code = 1;
+}
+
+message ResolveInviteResponse {
+  string title = 1;
+  Authority authority = 2;
+}
+
+message JoinSessionRequest {
+  string request_id = 1;
+  string join_code = 2;
+  string display_name = 3;
+}
+
+message JoinSessionResponse {
+  SessionView session = 1;
+}
+
+message GetRuleCatalogRequest {}
+
+message GetRuleCatalogResponse {
+  repeated RuleOption options = 1;
+}
+
+message RuleOption {
+  GameRules defaults = 1;
+  uint32 min_players = 2;
+  uint32 max_players = 3;
+  bool uses_betting = 4;
+}
+
+message GetSessionRequest {
+  string session_id = 1;
+}
+
+message GetSessionResponse {
+  SessionView session = 1;
+}
+
+message SessionView {
+  string session_id = 1;
+  string title = 2;
+  uint64 state_version = 3;
+  uint64 event_cursor = 4;
+  uint64 authority_epoch = 5;
+  Authority authority = 6;
+  Phase phase = 7;
+  string owner_member_id = 8;
+  string viewer_member_id = 9;
+  repeated MemberView members = 10;
+  GameRules selected_rules = 11;
+  HandView active_hand = 12;
+  // Available only to members with invite-management permission.
+  optional string join_code = 13;
+  uint64 default_stack = 14;
+  optional string game_run_id = 15;
+  repeated GameScore game_scores = 16;
+}
+
+message MemberView {
+  string member_id = 1;
+  string display_name = 2;
+  optional uint32 seat_number = 3;
+  uint64 stack = 4;
+  bool ready = 5;
+}
+
+message HandView {
+  string hand_id = 1;
+  GameRules rules = 2;
+  // Documented per rule version, e.g. preflop, flop, turn, river.
+  string stage = 3;
+  optional string acting_member_id = 4;
+  repeated Card own_cards = 5;
+  repeated Card board = 6;
+  repeated PlayedCards current_play = 7;
+  repeated LegalAction legal_actions = 8;
+  repeated Pot pots = 9;
+  bytes shuffle_commitment = 10;
+  // Current-street commitments by member, including paid blinds.
+  repeated MemberAmount street_commitments = 11;
+  repeated GameScore scores = 12;
+  string game_run_id = 13;
+}
+
+message LegalAction {
+  oneof action {
+    CardSelection play_cards = 1;
+    CardSelection pass_cards = 2;
+    Empty pass_turn = 3;
+    TrumpOptions choose_trump = 4;
+    CardSelection discard = 5;
+    Empty check = 6;
+    CallOption call = 7;
+    WagerOption wager = 8;
+    Empty fold = 9;
+    AllInOption all_in = 10;
+  }
+}

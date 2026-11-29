@@ -1,6 +1,13 @@
 # Inputs for the Dekki bootstrap root. Defaults are the projects created
 # by hand on 2026-11-28 (see ../README.md § Operator inputs); override
 # with -var or a tfvars file only if the projects are ever recreated.
+#
+# billing_account_id and operator_email have NO defaults on purpose:
+# they identify a person and a billing account, and do not belong as
+# committed defaults in a public repo (review note on PR #133). The
+# operator supplies them in an untracked terraform.tfvars (see
+# terraform.tfvars.example); the plan workflow reads them from the
+# repo variables TF_VAR_BILLING_ACCOUNT_ID / TF_VAR_OPERATOR_EMAIL.
 
 variable "project_ids" {
   description = "GCP project IDs per environment. These projects already exist and are imported, not created."
@@ -33,9 +40,8 @@ variable "project_names" {
 }
 
 variable "billing_account_id" {
-  description = "Billing account the projects are linked to (My Billing Account)."
+  description = "Billing account the projects are linked to. No default: supply via terraform.tfvars (operator) or TF_VAR_BILLING_ACCOUNT_ID (plan workflow)."
   type        = string
-  default     = "01A109-24E28A-C1DE6A"
 }
 
 variable "github_repo" {
@@ -57,7 +63,6 @@ variable "state_bucket_name" {
 }
 
 variable "operator_email" {
-  description = "Human operator who runs the first apply and holds state admin while bootstrap applies are operator-driven."
+  description = "Human operator who runs the first apply and holds state admin while bootstrap applies are operator-driven. No default: supply via terraform.tfvars (operator) or TF_VAR_OPERATOR_EMAIL (plan workflow)."
   type        = string
-  default     = "markjen@gmail.com"
 }
