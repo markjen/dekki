@@ -58,6 +58,8 @@ When adding executable components, add their GitHub runner jobs in the same PR. 
 
 ## Performance
 
+The [Benchmarks workflow](../.github/workflows/bench.yml) runs the Hold’em evaluator’s Criterion suite on relevant changes. The `holdem-eval-benchmark` artifact contains the measured throughput and Criterion estimates for batches of 10,000 hands. These measurements describe the checked revision. PR-to-base comparison and the broader benchmark suite are tracked in #109.
+
 Use CI to report test, build and model-check time, and publish measurements as artifacts. TLC also reports explored states and compares them with reviewed budgets in the check script. Check state growth and wall time when changing a model. A state increase may be acceptable when it covers an additional behavior. Record the justification and review any budget change alongside the model.
 
 Add runnable code benchmarks with the first executable engine, transport and storage paths. Start with deal/replay throughput, allocations, Hold’em settlement, response encoding, and read/write counts for a scripted hand. Add command and reconnect latency when the integration harness exists. Run representative workloads on GitHub-hosted runners. Compare changed and base revisions under the same runner and pinned toolchain. Use repeated samples and report the median and workload size. For live Cloud Run or Firestore measurements, use an infrastructure-managed staging environment and record its region and configuration. Use trend warnings for noisy timing data and hard gates only for reproducible budgets. Link results with performance-sensitive changes and file an issue for regressions that require follow-up.
