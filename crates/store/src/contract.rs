@@ -1,0 +1,384 @@
+//! The shared adapter contract. Every [`Store`] implementation runs
+//! [`run_all`] in its tests (memory here; SQLite in #72; Firestore against
+//! its emulator in #74), so all adapters honour the same command, cursor and
+//! crash/retry behaviour, as `spec/CommandProtocol.tla` requires.
+//!
+//! Adapters implement [`ContractStore`] to expose two test hooks: fault
+//! injection on the next commit, and trimming the hot log.
+
+use dekki_table::command::{
+    Applied, CommandError, Context, Machine, PayloadDigest, ReceiptKey, Request, RequestId,
+};
+use dekki_table::command::{Head, process};
+
+use crate::{Fault, MemoryStore, Outcome, Page, Store, StoreError, TableId, execute};
+
+/// The contract's event type: `(principal, running total)`.
+pub type Event = (u8, u64);
+
+/// Test hooks an adapter provides for the contract.
+pub trait ContractStore: Store<u64, Event, u8> {
+    /// Make the next commit fail as described by `fault`.
+    fn inject(&self, fault: Fault);
+    /// Drop events below `cursor` from the hot log.
+    fn trim_before(&self, table: &TableId, cursor: u64);
+}
+
+impl ContractStore for MemoryStore<u64, Event, u8> {
+    fn inject(&self, fault: Fault) {
+        Self::inject(self, fault);
+    }
+    fn trim_before(&self, table: &TableId, cursor: u64) {
+        Self::trim_before(self, table, cursor);
+    }
+}
+
+/// A counter machine: each command adds its amount; principal 9 is refused.
+pub struct Counter;
+
+/// Principal 9 is not a member.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotMember;
+
+impl Machine for Counter {
+    type State = u64;
+    type Principal = u8;
+    type Command = u64;
+    type Event = Event;
+    type Error = NotMember;
+
+    fn turn_token(&self, _: &u64) -> Option<u64> {
+        None
+    }
+
+    fn apply(
+        &self,
+        state: &u64,
+        who: &u8,
+        add: &u64,
+        _: &Context,
+    ) -> Result<Applied<u64, Event>, NotMember> {
+        if *who == 9 {
+            return Err(NotMember);
+        }
+        Ok(Applied {
+            state: state + add,
+            events: vec![(*who, state + add)],
+        })
+    }
+}
+
+const CTX: Context = Context {
+    now_ms: 1_000,
+    seed: [0; 32],
+};
+
+fn table() -> TableId {
+    TableId("contract-table".into())
+}
+
+/// A request from `who` with request ID `id`, adding `amount`, built from `expected`.
+#[must_use]
+pub fn request(who: u8, id: u128, amount: u64, expected: u64) -> Request<u8, u64> {
+    let mut digest = [0u8; 32];
+    digest[..8].copy_from_slice(&amount.to_be_bytes());
+    Request {
+        key: ReceiptKey {
+            principal: who,
+            request_id: RequestId(id),
+        },
+        digest: PayloadDigest(digest),
+        expected_version: expected,
+        expected_turn_token: 0,
+        authority_epoch: 1,
+        command: amount,
+    }
+}
+
+type Out = Outcome<u64, Event, u8, NotMember>;
+
+fn run<St: ContractStore>(store: &St, req: &Request<u8, u64>) -> Result<Out, StoreError> {
+    execute(store, &Counter, &table(), req, &CTX)
+}
+
+/// Run every contract check against fresh stores from `make`.
+///
+/// # Panics
+///
+/// On the first contract violation, naming the check.
+pub fn run_all<St: ContractStore>(make: impl Fn() -> St) {
+    tables_are_created_once(&make());
+    a_commit_writes_head_events_and_receipt_together(&make());
+    a_failure_before_commit_writes_nothing(&make());
+    a_lost_response_is_recovered_by_replay(&make());
+    competing_commands_cannot_both_commit(&make());
+    a_racing_duplicate_replays_after_its_conflict(&make());
+    contention_refuses_the_stale_command(&make());
+    refusals_write_nothing(&make());
+    pages_are_bounded_contiguous_and_resettable(&make());
+    seeded_walk(&make(), 0x00DE_CC1A);
+    seeded_walk(&make(), 0x5EED_0002);
+}
+
+fn setup<St: ContractStore>(store: &St) {
+    store.create(&table(), Head::new(0, 1)).expect("create");
+}
+
+fn tables_are_created_once<St: ContractStore>(store: &St) {
+    assert_eq!(
+        store.head(&table()),
+        Err(StoreError::NotFound),
+        "unknown table"
+    );
+    setup(store);
+    assert_eq!(
+        store.create(&table(), Head::new(0, 1)),
+        Err(StoreError::AlreadyExists)
+    );
+    let head = store.head(&table()).unwrap();
+    assert_eq!((head.version, head.next_cursor), (0, 1));
+}
+
+fn a_commit_writes_head_events_and_receipt_together<St: ContractStore>(store: &St) {
+    setup(store);
+    let req = request(1, 1, 5, 0);
+    let Ok(Outcome::Committed(c)) = run(store, &req) else {
+        panic!("commit expected")
+    };
+    let head = store.head(&table()).unwrap();
+    assert_eq!((head.state, head.version, head.next_cursor), (5, 1, 2));
+    assert_eq!(store.receipt(&table(), &req.key).unwrap(), Some(c.receipt));
+    let Page::Events { events, .. } = store.events_after(&table(), 0, 10).unwrap() else {
+        panic!("events")
+    };
+    assert_eq!(events.len(), 1);
+    assert_eq!((events[0].cursor, events[0].event), (1, (1, 5)));
+}
+
+fn a_failure_before_commit_writes_nothing<St: ContractStore>(store: &St) {
+    setup(store);
+    let req = request(1, 1, 5, 0);
+    store.inject(Fault::BeforeCommit);
+    assert!(matches!(run(store, &req), Err(StoreError::Unavailable(_))));
+    assert_eq!(
+        store.head(&table()).unwrap().version,
+        0,
+        "nothing committed"
+    );
+    assert_eq!(store.receipt(&table(), &req.key).unwrap(), None);
+    assert!(
+        matches!(run(store, &req), Ok(Outcome::Committed(_))),
+        "the retry commits once"
+    );
+}
+
+fn a_lost_response_is_recovered_by_replay<St: ContractStore>(store: &St) {
+    setup(store);
+    let req = request(1, 1, 5, 0);
+    store.inject(Fault::AfterCommit);
+    assert!(
+        matches!(run(store, &req), Err(StoreError::Unavailable(_))),
+        "response lost"
+    );
+    let Ok(Outcome::Replayed(r)) = run(store, &req) else {
+        panic!("the exact retry must replay")
+    };
+    assert_eq!(r.committed_version, 1);
+    assert_eq!(store.head(&table()).unwrap().version, 1, "one effect");
+}
+
+fn competing_commands_cannot_both_commit<St: ContractStore>(store: &St) {
+    setup(store);
+    assert!(matches!(
+        run(store, &request(1, 1, 1, 0)),
+        Ok(Outcome::Committed(_))
+    ));
+    assert_eq!(
+        run(store, &request(2, 1, 2, 0)),
+        Ok(Outcome::Refused(CommandError::StaleVersion { current: 1 }))
+    );
+    assert_eq!(store.head(&table()).unwrap().state, 1);
+}
+
+fn a_racing_duplicate_replays_after_its_conflict<St: ContractStore>(store: &St) {
+    setup(store);
+    let req = request(1, 1, 5, 0);
+    let head = store.head(&table()).unwrap();
+    // Two in-flight copies of the same request both decide from version 0.
+    let first = process(&Counter, &head, None, &req, &CTX);
+    let second = process(&Counter, &head, None, &req, &CTX);
+    let (dekki_table::command::Decision::Commit(a), dekki_table::command::Decision::Commit(b)) =
+        (first, second)
+    else {
+        panic!("both decide to commit")
+    };
+    store.commit(&table(), 0, &a).unwrap();
+    assert_eq!(
+        store.commit(&table(), 0, &b),
+        Err(StoreError::Conflict),
+        "the CAS loser"
+    );
+    assert!(
+        matches!(run(store, &req), Ok(Outcome::Replayed(_))),
+        "re-reading after the conflict finds the receipt"
+    );
+    assert_eq!(store.head(&table()).unwrap().version, 1);
+}
+
+fn contention_refuses_the_stale_command<St: ContractStore>(store: &St) {
+    setup(store);
+    store.inject(Fault::Contend);
+    assert_eq!(
+        run(store, &request(1, 1, 5, 0)),
+        Ok(Outcome::Refused(CommandError::StaleVersion { current: 1 })),
+        "after a conflict the re-read shows the command is stale"
+    );
+}
+
+fn refusals_write_nothing<St: ContractStore>(store: &St) {
+    setup(store);
+    let req = request(9, 1, 5, 0);
+    assert_eq!(
+        run(store, &req),
+        Ok(Outcome::Refused(CommandError::Domain(NotMember)))
+    );
+    assert_eq!(store.head(&table()).unwrap().version, 0);
+    assert_eq!(store.receipt(&table(), &req.key).unwrap(), None);
+}
+
+fn pages_are_bounded_contiguous_and_resettable<St: ContractStore>(store: &St) {
+    setup(store);
+    for i in 0..12u64 {
+        let id = u128::from(i) + 1;
+        assert!(matches!(
+            run(store, &request(1, id, 1, i)),
+            Ok(Outcome::Committed(_))
+        ));
+    }
+    let mut cursor = 0;
+    let mut seen = Vec::new();
+    loop {
+        let Page::Events {
+            events,
+            next_cursor,
+            more,
+        } = store.events_after(&table(), cursor, 5).unwrap()
+        else {
+            panic!("no reset expected")
+        };
+        assert!(events.len() <= 5, "page bound");
+        seen.extend(events.iter().map(|e| e.cursor));
+        cursor = next_cursor;
+        if !more {
+            break;
+        }
+    }
+    assert_eq!(
+        seen,
+        (1..=12).collect::<Vec<_>>(),
+        "contiguous, no gaps or repeats"
+    );
+    let Page::Events { events, .. } = store.events_after(&table(), 0, 0).unwrap() else {
+        panic!("events")
+    };
+    assert_eq!(events.len(), 12, "a zero limit uses the default");
+    store.trim_before(&table(), 8);
+    assert_eq!(
+        store.events_after(&table(), 3, 5).unwrap(),
+        Page::Reset { oldest_retained: 8 },
+        "a cursor behind the hot log resets to a snapshot"
+    );
+    let Page::Events { events, .. } = store.events_after(&table(), 7, 5).unwrap() else {
+        panic!("a cursor at the edge still reads")
+    };
+    assert_eq!(events.first().map(|e| e.cursor), Some(8));
+}
+
+/// A deterministic walk: two clients send commands built from their last
+/// observed version, with injected faults; a lost response is retried with
+/// the identical request. After every step the store must satisfy
+/// `AtomicHistory`: the version equals the number of distinct committed
+/// requests, the state is their sum, events are contiguous from cursor 1,
+/// and each committed request's receipt points at its own commit.
+fn seeded_walk<St: ContractStore>(store: &St, seed: u64) {
+    setup(store);
+    let mut rng = seed;
+    let mut next = || {
+        rng = rng
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        rng >> 33
+    };
+    let mut committed: Vec<(Request<u8, u64>, u64)> = Vec::new();
+    let mut pending: [Option<Request<u8, u64>>; 2] = [None, None];
+    let mut view = [0u64; 2];
+    let mut next_id = [1u128; 2];
+    for _ in 0..120 {
+        let c = usize::try_from(next() % 2).unwrap();
+        let who = u8::try_from(c).unwrap() + 1;
+        let req = pending[c].take().unwrap_or_else(|| {
+            let id = next_id[c];
+            next_id[c] += 1;
+            request(who, id, 1 + next() % 3, view[c])
+        });
+        match next() % 6 {
+            0 => store.inject(Fault::BeforeCommit),
+            1 => store.inject(Fault::AfterCommit),
+            _ => {}
+        }
+        match run(store, &req) {
+            Ok(Outcome::Committed(commit)) => {
+                committed.push((req.clone(), commit.receipt.committed_version));
+                view[c] = commit.head.version;
+            }
+            Ok(Outcome::Replayed(r)) => {
+                assert!(
+                    committed
+                        .iter()
+                        .any(|(q, v)| q.key == req.key && *v == r.committed_version)
+                );
+                view[c] = view[c].max(r.committed_version);
+            }
+            Ok(Outcome::Refused(CommandError::StaleVersion { current })) => view[c] = current,
+            Ok(Outcome::Refused(other)) => panic!("unexpected refusal {other:?}"),
+            Err(StoreError::Unavailable(_)) => {
+                // Outcome unknown: the client retries the identical request.
+                let found = store.receipt(&table(), &req.key).unwrap();
+                if let Some(r) = found.filter(|r| !committed.iter().any(|(q, _)| q.key == r.key)) {
+                    committed.push((req.clone(), r.committed_version));
+                }
+                pending[c] = Some(req);
+            }
+            Err(other) => panic!("unexpected store error {other:?}"),
+        }
+        let head = store.head(&table()).unwrap();
+        assert_eq!(
+            head.version,
+            committed.len() as u64,
+            "one commit per distinct request"
+        );
+        assert_eq!(
+            head.state,
+            committed.iter().map(|(q, _)| q.command).sum::<u64>()
+        );
+        let Page::Events { events, .. } = store.events_after(&table(), 0, 500).unwrap() else {
+            panic!("events")
+        };
+        let cursors: Vec<u64> = events.iter().map(|e| e.cursor).collect();
+        assert_eq!(
+            cursors,
+            (1..=head.version).collect::<Vec<_>>(),
+            "contiguous events"
+        );
+        for (q, v) in &committed {
+            let r = store
+                .receipt(&table(), &q.key)
+                .unwrap()
+                .expect("receipt stored");
+            assert_eq!(
+                r.committed_version, *v,
+                "the receipt points at its own commit"
+            );
+        }
+    }
+}

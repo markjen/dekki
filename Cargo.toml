@@ -62,7 +62,7 @@ dekki-service = { path = "crates/service" }
 dekki-store = { path = "crates/store" }
 dekki-store-firestore = { path = "crates/store-firestore" }
 dekki-store-sqlite = { path = "crates/store-sqlite" }
-dekki-table = { path = "crates/table" }
+dekki-table = { path = "crates/table", version = "0.1.0" }
 dekki-testkit = { path = "crates/testkit" }
 
 # Shared external dependencies (activated per crate when needed)

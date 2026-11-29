@@ -1,21 +1,216 @@
-//! Storage traits, contract tests, and in-memory adapter.
+//! The transactional storage interface every Dekki deployment implements,
+//! and the loop that runs the pure command processor against it.
+//!
+//! [`Store`] is the minimal contract the architecture asks of SQLite and
+//! Firestore (`docs/architecture.md`, portable backend and Google Cloud):
+//!
+//! * one head per table, written only by a **version-conditioned commit**
+//!   that stores the new head, its sequenced events and the request receipt
+//!   together, or nothing;
+//! * receipts looked up by principal-scoped request key;
+//! * bounded, ordered event pages after a cursor, and a reset to a fresh
+//!   snapshot when the cursor has fallen out of the hot log.
+//!
+//! [`execute`] is the transaction loop around
+//! [`dekki_table::command::process`]: read the head and the receipt, decide,
+//! commit conditioned on the head version read, and on a version conflict
+//! re-read and decide again with the **same** pre-drawn
+//! [`Context`](dekki_table::command::Context), so a retried transaction cannot
+//! produce a different result. A lost response is recovered by the client
+//! retrying the exact request, which then replays its receipt.
+//!
+//! [`MemoryStore`] passes the shared contract suite in [`contract`] (feature
+//! `contract`), which the SQLite and Firestore adapters run too (#72, #74).
+//! Secondary indexes (invite HMAC index, rate-limit counters, account table
+//! index) that must commit atomically with the head are #175.
 
-/// Returns the crate identifier for smoke verification.
-///
-/// ```
-/// assert_eq!(dekki_store::crate_name(), "dekki-store");
-/// ```
+#[cfg(feature = "contract")]
+pub mod contract;
+mod memory;
+
+use dekki_table::command::{
+    Commit, Context, Decision, Head, Machine, Receipt, ReceiptKey, Request, Sequenced, process,
+};
+
+pub use memory::{Fault, MemoryStore};
+
+/// Default number of events per page.
+pub const DEFAULT_PAGE_LIMIT: u32 = 100;
+/// Largest number of events per page; larger requests are clamped.
+pub const MAX_PAGE_LIMIT: u32 = 500;
+/// How many times [`execute`] re-reads after a version conflict before giving up.
+pub const MAX_CONFLICT_RETRIES: u32 = 8;
+
+/// An opaque table identifier.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TableId(pub String);
+
+/// Clamp a requested page size to `1..=MAX_PAGE_LIMIT`, defaulting to
+/// [`DEFAULT_PAGE_LIMIT`] when absent or zero.
 #[must_use]
-pub const fn crate_name() -> &'static str {
-    "dekki-store"
+pub fn clamp_limit(requested: Option<u32>) -> u32 {
+    match requested {
+        None | Some(0) => DEFAULT_PAGE_LIMIT,
+        Some(n) => n.min(MAX_PAGE_LIMIT),
+    }
+}
+
+/// A page of events after a cursor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Page<E> {
+    /// Events in cursor order, and the cursor to read after next time.
+    Events {
+        /// The events, contiguous and ascending.
+        events: Vec<Sequenced<E>>,
+        /// The last cursor delivered (or the requested cursor if none).
+        next_cursor: u64,
+        /// Whether more committed events exist after `next_cursor`.
+        more: bool,
+    },
+    /// The cursor is older than the retained log: fetch a fresh snapshot
+    /// and continue from its cursor.
+    Reset {
+        /// The oldest cursor still retained.
+        oldest_retained: u64,
+    },
+}
+
+/// Why a store operation failed.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum StoreError {
+    /// The table does not exist.
+    #[error("table not found")]
+    NotFound,
+    /// A table with this ID already exists.
+    #[error("table already exists")]
+    AlreadyExists,
+    /// The head moved since it was read; nothing was written.
+    #[error("version conflict")]
+    Conflict,
+    /// The adapter is unavailable or the write's outcome is unknown. The
+    /// write may or may not have committed; the client retries the exact
+    /// request to find out.
+    #[error("storage unavailable: {0}")]
+    Unavailable(String),
+}
+
+/// The storage contract. All methods are atomic per call.
+pub trait Store<S, E, P> {
+    /// Create a table with its initial head.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::AlreadyExists`] or [`StoreError::Unavailable`].
+    fn create(&self, table: &TableId, head: Head<S>) -> Result<(), StoreError>;
+
+    /// Read the current head.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::NotFound`] or [`StoreError::Unavailable`].
+    fn head(&self, table: &TableId) -> Result<Head<S>, StoreError>;
+
+    /// The receipt stored under `key`, if any.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`].
+    fn receipt(
+        &self,
+        table: &TableId,
+        key: &ReceiptKey<P>,
+    ) -> Result<Option<Receipt<P>>, StoreError>;
+
+    /// Atomically write `commit.head`, `commit.events` and `commit.receipt`
+    /// **only if** the stored head is still at `read_version`.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Conflict`] when the head moved (nothing written),
+    /// [`StoreError::NotFound`], or [`StoreError::Unavailable`] when the
+    /// outcome is unknown.
+    fn commit(
+        &self,
+        table: &TableId,
+        read_version: u64,
+        commit: &Commit<S, E, P>,
+    ) -> Result<(), StoreError>;
+
+    /// Up to `limit` events with cursors greater than `after`.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::NotFound`] or [`StoreError::Unavailable`].
+    fn events_after(&self, table: &TableId, after: u64, limit: u32) -> Result<Page<E>, StoreError>;
+}
+
+/// The result of [`execute`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome<S, E, P, Err> {
+    /// Committed: the new head, its events and receipt.
+    Committed(Commit<S, E, P>),
+    /// A retry of a committed request: its original receipt.
+    Replayed(Receipt<P>),
+    /// Refused by the processor; nothing written.
+    Refused(dekki_table::command::CommandError<Err>),
+}
+
+/// What [`execute`] returns for machine `M`.
+pub type ExecuteResult<M> = Result<
+    Outcome<
+        <M as Machine>::State,
+        <M as Machine>::Event,
+        <M as Machine>::Principal,
+        <M as Machine>::Error,
+    >,
+    StoreError,
+>;
+
+/// Run one request through [`process`] against `store`, as one logical
+/// transaction. See the crate docs for the retry rules.
+///
+/// # Errors
+///
+/// [`StoreError::NotFound`], [`StoreError::Unavailable`] (outcome unknown:
+/// the client retries the exact request), or [`StoreError::Conflict`] after
+/// [`MAX_CONFLICT_RETRIES`] contended attempts.
+pub fn execute<M, St>(
+    store: &St,
+    machine: &M,
+    table: &TableId,
+    request: &Request<M::Principal, M::Command>,
+    ctx: &Context,
+) -> ExecuteResult<M>
+where
+    M: Machine,
+    M::Principal: Clone + PartialEq,
+    St: Store<M::State, M::Event, M::Principal>,
+{
+    for _ in 0..=MAX_CONFLICT_RETRIES {
+        let head = store.head(table)?;
+        let existing = store.receipt(table, &request.key)?;
+        match process(machine, &head, existing.as_ref(), request, ctx) {
+            Decision::Replay(receipt) => return Ok(Outcome::Replayed(receipt)),
+            Decision::Refused(error) => return Ok(Outcome::Refused(error)),
+            Decision::Commit(commit) => match store.commit(table, head.version, &commit) {
+                Ok(()) => return Ok(Outcome::Committed(commit)),
+                Err(StoreError::Conflict) => {}
+                Err(other) => return Err(other),
+            },
+        }
+    }
+    Err(StoreError::Conflict)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::crate_name;
+    use super::*;
 
     #[test]
-    fn placeholder_smoke() {
-        assert_eq!(crate_name(), "dekki-store");
+    fn page_limits_default_and_clamp() {
+        assert_eq!(clamp_limit(None), 100);
+        assert_eq!(clamp_limit(Some(0)), 100);
+        assert_eq!(clamp_limit(Some(7)), 7);
+        assert_eq!(clamp_limit(Some(10_000)), 500);
     }
 }

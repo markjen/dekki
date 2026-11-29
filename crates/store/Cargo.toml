@@ -8,3 +8,15 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# The shared adapter contract suite (store::contract), for adapter crates' tests.
+contract = []
+
+[dependencies]
+dekki-table = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+dekki-store = { path = ".", version = "0.1.0", features = ["contract"] }
+proptest = { workspace = true }

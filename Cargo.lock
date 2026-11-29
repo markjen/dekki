@@ -472,6 +472,12 @@ dependencies = [
 [[package]]
 name = "dekki-store"
 version = "0.1.0"
+dependencies = [
+ "dekki-store",
+ "dekki-table",
+ "proptest",
+ "thiserror",
+]
 
 [[package]]
 name = "dekki-store-firestore"
