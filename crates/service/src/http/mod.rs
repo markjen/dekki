@@ -11,15 +11,18 @@ use axum::{
 use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
 use dekki_proto::{
     prost::Message,
+    protojson,
     v1::{
         ErrorInfo, Game, GameRules, GetRuleCatalogRequest, GetRuleCatalogResponse, HoldEmRules,
         RuleOption, game_rules::Settings,
     },
 };
-use serde_json::{Value, json};
+use serde_json::json;
 use tower_http::cors::CorsLayer;
 
 const PATH: &str = "/dekki.card.v1.CardTableService/GetRuleCatalog";
+const CATALOG_REQUEST: &str = "dekki.card.v1.GetRuleCatalogRequest";
+const CATALOG_RESPONSE: &str = "dekki.card.v1.GetRuleCatalogResponse";
 const PROTOCOL_VERSION: HeaderName = HeaderName::from_static("connect-protocol-version");
 
 /// The catalog-only Connect router with one explicitly allowed browser origin.
@@ -68,15 +71,21 @@ async fn catalog(headers: HeaderMap, body: Bytes) -> Response {
                 .into_response()
         }
         Some("application/json") => {
-            if !matches!(serde_json::from_slice::<Value>(&body), Ok(Value::Object(fields)) if fields.is_empty())
-            {
+            if protojson::decode::<GetRuleCatalogRequest>(CATALOG_REQUEST, &body).is_err() {
                 return error(
                     StatusCode::BAD_REQUEST,
                     "invalid_argument",
-                    "expected an empty JSON object",
+                    "invalid JSON request",
                 );
             }
-            Json(fixture_json()).into_response()
+            match protojson::encode(CATALOG_RESPONSE, &fixture()) {
+                Ok(body) => ([(CONTENT_TYPE, "application/json")], body).into_response(),
+                Err(_) => error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "could not encode catalog response",
+                ),
+            }
         }
         _ => error(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
@@ -102,31 +111,6 @@ fn fixture() -> GetRuleCatalogResponse {
             uses_betting: true,
         }],
     }
-}
-
-fn fixture_json() -> Value {
-    let catalog = fixture();
-    let option = &catalog.options[0];
-    let rules = option
-        .defaults
-        .as_ref()
-        .expect("catalog fixture has defaults");
-    let Some(Settings::HoldEm(blinds)) = &rules.settings else {
-        unreachable!("catalog fixture has Hold'em settings");
-    };
-    json!({"options": [{
-        "defaults": {
-            "game": Game::TexasHoldEm.as_str_name(),
-            "rulesVersion": rules.rules_version,
-            "holdEm": {
-                "smallBlind": blinds.small_blind.to_string(),
-                "bigBlind": blinds.big_blind.to_string(),
-            },
-        },
-        "minPlayers": option.min_players,
-        "maxPlayers": option.max_players,
-        "usesBetting": option.uses_betting,
-    }]})
 }
 
 fn error(status: StatusCode, code: &'static str, message: &'static str) -> Response {
