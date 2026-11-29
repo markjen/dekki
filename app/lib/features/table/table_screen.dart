@@ -7,6 +7,7 @@ import '../../api/gen/dekki/card/v1/common.pbenum.dart';
 import '../../api/gen/dekki/card/v1/table.pb.dart';
 import '../../api/table_read_sync.dart';
 import '../../core/core.dart';
+import 'table_action_summary.dart';
 import 'table_private_hand.dart';
 
 export 'table_private_hand.dart' show TablePeekMode;
@@ -69,9 +70,14 @@ class TableScreen extends StatefulWidget {
 }
 
 class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
+  late TableReadState _table;
+  late StreamSubscription<TableReadState> _subscription;
+  String? _recentAction;
+
   @override
   void initState() {
     super.initState();
+    _watchTable();
     WidgetsBinding.instance.addObserver(this);
     _updateVisibility(WidgetsBinding.instance.lifecycleState);
   }
@@ -80,7 +86,9 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
   void didUpdateWidget(TableScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.sync != widget.sync) {
+      unawaited(_subscription.cancel());
       oldWidget.sync.hide();
+      _watchTable();
       _updateVisibility(WidgetsBinding.instance.lifecycleState);
     }
   }
@@ -98,25 +106,39 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     }
   }
 
+  void _watchTable() {
+    _table = widget.sync.current;
+    _recentAction = null;
+    _subscription = widget.sync.updates.listen((next) {
+      final session = next.session;
+      final actions = session != null && _table.canAct && next.canAct
+          ? next.events
+                .map((event) => tableActionSummary(event, session))
+                .whereType<String>()
+                .toList()
+          : const <String>[];
+      setState(() {
+        _table = next;
+        if (!next.canAct) {
+          _recentAction = null;
+        } else if (actions.isNotEmpty) {
+          _recentAction = actions.join('. ');
+        }
+      });
+    });
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_subscription.cancel());
     widget.sync.hide();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<TableReadState>(
-      key: ObjectKey(widget.sync),
-      stream: widget.sync.updates,
-      initialData: widget.sync.current,
-      builder: (context, snapshot) =>
-          _buildTable(context, snapshot.requireData),
-    );
-  }
-
-  Widget _buildTable(BuildContext context, TableReadState state) {
+    final state = _table;
     final session = state.session;
     final banner = switch (state.connection) {
       TableConnection.waitingForHost =>
@@ -180,6 +202,10 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
               style: Theme.of(context).textTheme.titleMedium,
             ),
           ),
+          if (_recentAction case final recentAction?) ...[
+            const SizedBox(height: 8),
+            Semantics(liveRegion: true, child: Text(recentAction)),
+          ],
           if (actions.isNotEmpty) ...[
             const SizedBox(height: 12),
             DekkiActionBar(actions: actions),

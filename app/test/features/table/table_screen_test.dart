@@ -153,6 +153,60 @@ void main() {
     await sync.dispose();
   });
 
+  testWidgets('announces newly completed public actions in a live region', (
+    tester,
+  ) async {
+    final oldPlay = EventView(
+      cursor: Int64(1),
+      cardsPlayed: wire.PlayedCards(memberId: 'viewer'),
+    );
+    final transport = _Transport()..events = [oldPlay];
+    final sync = _sync(transport);
+    await _show(tester, sync, _Adapter(), TableSeatCount.four);
+    expect(find.text('Jordan played cards'), findsNothing);
+
+    transport.events = [
+      oldPlay,
+      EventView(
+        cursor: Int64(2),
+        privateCardMove: PrivateCardMove(
+          memberId: 'viewer',
+          visibleCards: [
+            wire.Card(rank: wire.Rank.RANK_ACE, suit: wire.Suit.SUIT_CLUBS),
+          ],
+        ),
+      ),
+      EventView(
+        cursor: Int64(3),
+        cardsPlayed: wire.PlayedCards(memberId: 'other'),
+      ),
+      EventView(cursor: Int64(4), handCompleted: HandCompleted()),
+    ];
+    await sync.refresh();
+    await tester.pumpAndSettle();
+    const summary = 'Taylor played cards. Hand completed';
+    final announcement = find.byWidgetPredicate(
+      (widget) =>
+          widget is Semantics &&
+          widget.properties.liveRegion == true &&
+          widget.child is Text &&
+          (widget.child! as Text).data == summary,
+    );
+    expect(announcement, findsOneWidget);
+    expect(find.text('Jordan played cards'), findsNothing);
+
+    transport.waitingForHost = true;
+    await sync.refresh();
+    await tester.pumpAndSettle();
+    expect(announcement, findsNothing);
+    transport.waitingForHost = false;
+    await sync.refetchSnapshot();
+    await tester.pumpAndSettle();
+    expect(announcement, findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('gates actions on actor and connection state', (tester) async {
     final transport = _Transport();
     final sync = _sync(transport);
@@ -243,6 +297,7 @@ class _Transport implements TableReadTransport {
   var authority = wire.Authority.AUTHORITY_UNSPECIFIED;
   var ownCards = <wire.Card>[];
   var snapshots = 0;
+  var events = <EventView>[];
   var waitingForHost = false;
 
   @override
@@ -267,7 +322,7 @@ class _Transport implements TableReadTransport {
     String? token,
   ) async {
     if (waitingForHost) throw TableReadFailure.hostUnavailable;
-    return ReadEventsResponse();
+    return ReadEventsResponse(events: events);
   }
 
   @override
