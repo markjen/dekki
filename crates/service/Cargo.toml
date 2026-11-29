@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+base64 = "0.22"
 dekki-proto = { workspace = true }
 serde_json = { workspace = true }
 tokio = { version = "1", features = ["macros", "net", "rt"] }

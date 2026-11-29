@@ -8,11 +8,12 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
+use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
 use dekki_proto::{
     prost::Message,
     v1::{
-        Game, GameRules, GetRuleCatalogRequest, GetRuleCatalogResponse, HoldEmRules, RuleOption,
-        game_rules::Settings,
+        ErrorInfo, Game, GameRules, GetRuleCatalogRequest, GetRuleCatalogResponse, HoldEmRules,
+        RuleOption, game_rules::Settings,
     },
 };
 use serde_json::{Value, json};
@@ -129,5 +130,18 @@ fn fixture_json() -> Value {
 }
 
 fn error(status: StatusCode, code: &'static str, message: &'static str) -> Response {
-    (status, Json(json!({"code": code, "message": message}))).into_response()
+    let info = ErrorInfo {
+        domain: "dekki.card.v1".into(),
+        metadata: [("method".into(), "GetRuleCatalog".into())].into(),
+        ..ErrorInfo::default()
+    };
+    let details = json!([{
+        "type": "dekki.card.v1.ErrorInfo",
+        "value": STANDARD_NO_PAD.encode(info.encode_to_vec()),
+    }]);
+    (
+        status,
+        Json(json!({"code": code, "message": message, "details": details})),
+    )
+        .into_response()
 }

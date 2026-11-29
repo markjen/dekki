@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { create, fromBinary, fromJsonString, toBinary } from '@bufbuild/protobuf';
+import { ErrorInfoSchema } from './gen/dekki/card/v1/common_pb';
 import {
   GetRuleCatalogRequestSchema,
   GetRuleCatalogResponseSchema,
@@ -41,7 +42,13 @@ assert.equal(decoded.options[0]?.defaults?.rulesVersion, 'interop-v1');
 
 const invalid = await post('application/json', '{');
 assert.equal(invalid.status, 400);
-assert.equal((await invalid.json()).code, 'invalid_argument');
+const error = await invalid.json();
+assert.equal(error.code, 'invalid_argument');
+assert.equal(error.details.length, 1);
+assert.equal(error.details[0].type, 'dekki.card.v1.ErrorInfo');
+const detail = fromBinary(ErrorInfoSchema, Buffer.from(error.details[0].value, 'base64'));
+assert.equal(detail.domain, 'dekki.card.v1');
+assert.equal(detail.metadata.method, 'GetRuleCatalog');
 
 for (const value of [origin, 'http://unconfigured.example']) {
   const preflight = await fetch(url, {
