@@ -195,13 +195,17 @@ button with an inert visual preview.
 
 - **Big Two opening card after hand 1.** The mockup has 3♦ open hand 1 only;
   whether later hands are led by the previous winner or again by 3♦ is to be
-  pinned with the Big Two ruleset.
+  pinned with the Big Two ruleset
+  ([#41](https://github.com/markjen/dekki/issues/41)).
 - **Big Two end of hand.** The mockup plays out to a full finishing order.
   Ending the hand when the first player goes out (ranking the rest by cards
-  left) is the alternative; pin it with the ruleset.
+  left) is the alternative; pin it with the ruleset
+  ([#41](https://github.com/markjen/dekki/issues/41)).
 - **Which seats play a 4-seat game** after switching from a larger Hold'em
   table. The mockup shows one example lineup while the selection rule is
-  still open.
+  still open ([#84](https://github.com/markjen/dekki/issues/84)).
 - **Leadership on a Nearby table.** The leader role is separate from the
   device that holds authority; moving authority between devices is out of
-  scope until it is modelled.
+  scope until it is modelled. The local authority model
+  ([#43](https://github.com/markjen/dekki/issues/43)) keeps one writer for
+  the table's lifetime, and migration stays outside the MVP.

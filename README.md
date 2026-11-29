@@ -2,6 +2,7 @@
 
 Dekki is a design for persistent online and nearby card tables. A shared link lets players join a table that can host Hearts, Texas Hold’em, Big Two and Euchre over many hands.
 
+- [MVP roadmap, issue map and ownership](docs/roadmap.md)
 - [Architecture and implementation order](docs/architecture.md)
 - [Player and host flows](docs/user-flows.md)
 - [Draft public protobuf API](api/dekki/card/v1/card_table.proto)
