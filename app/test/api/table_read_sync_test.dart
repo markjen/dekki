@@ -1,7 +1,10 @@
 import 'dart:async';
 
+import 'package:dekki/api/gen/dekki/card/v1/commands.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
+import 'package:dekki/api/table_command_sync.dart';
 import 'package:dekki/api/table_read_sync.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,13 +29,29 @@ SessionView _view(int cursor, {int? version}) => SessionView(
   stateVersion: Int64(version ?? cursor),
 );
 
-final class _Transport implements TableReadTransport {
+final class _Transport implements TableReadTransport, TableCommandTransport {
   final cursors = <Int64>[];
+  final commands = <List<int>>[];
   var snapshot = _view(4);
   var heads = 0;
   var expire = false;
+  TableCommandFailure? commandFailure;
   ReadEventsResponse response = ReadEventsResponse();
   Completer<ReadEventsResponse>? outstanding;
+
+  @override
+  Future<ApplyCommandResponse> applyCommand(
+    List<int> payload,
+    String? token,
+  ) async {
+    commands.add(List.of(payload));
+    final failure = commandFailure;
+    if (failure != null) {
+      commandFailure = null;
+      throw failure;
+    }
+    return ApplyCommandResponse(session: snapshot);
+  }
 
   @override
   Future<SessionView> getSession(String sessionId, String? token) async =>
@@ -63,6 +82,7 @@ void main() {
   late _Transport transport;
   late _Tokens tokens;
   late TableReadSync sync;
+  late TableCommandSync commands;
 
   setUp(() {
     transport = _Transport();
@@ -72,7 +92,74 @@ void main() {
       transport: transport,
       tokens: tokens,
     );
+    commands = TableCommandSync(
+      reads: sync,
+      transport: transport,
+      tokens: tokens,
+    );
     addTearDown(sync.dispose);
+  });
+
+  test(
+    'retries a lost response without changing the serialized request',
+    () async {
+      await sync.show(TablePollMode.playing);
+      transport.commandFailure = TableCommandFailure.responseLost;
+      final draft = ApplyCommandRequest(startHand: Empty());
+      final deferred = await commands.submit(draft);
+      expect(deferred.outcome, TableCommandOutcome.retryable);
+      expect(commands.hasPending, isTrue);
+      expect(() => commands.submit(draft), throwsStateError);
+
+      draft.clearStartHand();
+      transport.snapshot = _view(6);
+      await sync.refetchSnapshot();
+      final recovered = await commands.retryPending();
+      expect(recovered.outcome, TableCommandOutcome.committed);
+      expect(commands.hasPending, isFalse);
+      expect(transport.commands, hasLength(2));
+      expect(transport.commands.first, transport.commands.last);
+      final request = ApplyCommandRequest.fromBuffer(transport.commands.last);
+      expect(request.requestId, isNotEmpty);
+      expect(request.expectedStateVersion, Int64(4));
+      expect(request.hasStartHand(), isTrue);
+    },
+  );
+
+  test(
+    'a conflict preserves the intent and refreshes before a new command',
+    () async {
+      await sync.show(TablePollMode.playing);
+      transport.snapshot = _view(9);
+      transport.commandFailure = TableCommandFailure.aborted;
+      final result = await commands.submit(
+        ApplyCommandRequest(startHand: Empty()),
+      );
+      expect(result.outcome, TableCommandOutcome.conflict);
+      expect(result.message, 'The table changed');
+      expect(result.draft?.hasStartHand(), isTrue);
+      expect(commands.hasPending, isFalse);
+      expect(sync.current.cursor, Int64(9));
+      expect(() => commands.retryPending(), throwsStateError);
+
+      await commands.submit(result.draft!);
+      final first = ApplyCommandRequest.fromBuffer(transport.commands.first);
+      final next = ApplyCommandRequest.fromBuffer(transport.commands.last);
+      expect(next.requestId, isNot(first.requestId));
+      expect(next.expectedStateVersion, Int64(9));
+    },
+  );
+
+  test('renews a command token without changing the payload', () async {
+    await sync.show(TablePollMode.playing);
+    transport.commandFailure = TableCommandFailure.authExpired;
+    final result = await commands.submit(
+      ApplyCommandRequest(startHand: Empty()),
+    );
+    expect(result.outcome, TableCommandOutcome.committed);
+    expect(tokens.renewals, 1);
+    expect(transport.commands, hasLength(2));
+    expect(transport.commands.first, transport.commands.last);
   });
 
   test('starts from the snapshot cursor and accepts each event once', () async {

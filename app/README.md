@@ -26,6 +26,8 @@ See [`docs/roadmap.md`](../docs/roadmap.md#repository-layout-and-ownership) for 
 
 Use one `TableReadSync` per table. Read the latest value through `current` and subscribe to `updates` for subsequent immutable snapshots and accepted event batches. The view calls `show` with its polling mode, `hide` when the table leaves the foreground, and `dispose` when the stream is no longer needed. The client uses Dart streams and timers without a state-management package. The transport and token provider are injected so the table can use the same read state for cloud and local hosts.
 
+Pair the read stream with one `TableCommandSync` for writes. Submit the command intent and any expected turn token. The client assigns the request ID and stamps the current version and authority epoch. A retryable result leaves one unresolved command, and `retryPending` resends its original bytes. A conflict refreshes the snapshot and returns the draft with “The table changed.” Revalidate the returned draft against the fresh view before submitting it with a new request ID.
+
 ## Common commands
 
 Run from `app/`:

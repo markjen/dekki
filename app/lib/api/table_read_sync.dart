@@ -98,6 +98,7 @@ final class TableReadSync {
   Future<void>? _inFlight;
   var _generation = 0;
   var _disposed = false;
+  var _needsSnapshot = false;
 
   TableReadState get current => _current;
   Stream<TableReadState> get updates => _updates.stream;
@@ -130,6 +131,18 @@ final class TableReadSync {
       _inFlight = null;
       _schedule();
     });
+  }
+
+  /// Mark the current view stale and reload it before continuing event reads.
+  Future<void> refetchSnapshot() async {
+    if (_disposed) return;
+    _generation++;
+    _needsSnapshot = true;
+    _timer?.cancel();
+    _publishUnavailable(TableConnection.reconnecting);
+    final reading = _inFlight;
+    if (reading != null) await reading;
+    await refresh();
   }
 
   bool _active(int generation) => _mode != null && generation == _generation;
@@ -200,15 +213,17 @@ final class TableReadSync {
 
   Future<void> _read(int generation) async {
     try {
-      if (current.session == null) {
+      if (current.session == null || _needsSnapshot) {
         final initial = await _authorized(generation, (token) {
           return _transport.getSession(sessionId, token);
         });
         if (initial == null || !_active(generation)) return;
+        final snapshot = _snapshot(initial);
+        _needsSnapshot = false;
         _publish(
           TableReadState._(
             connection: TableConnection.reconnecting,
-            session: _snapshot(initial),
+            session: snapshot,
             cursor: initial.eventCursor,
           ),
         );
