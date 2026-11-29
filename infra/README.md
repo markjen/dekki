@@ -337,6 +337,106 @@ note on `timers_enqueuer` in `infra/modules/app/main.tf`.
   the blocker is removed by #196 (see Operator root below), and
   the run itself is a #93 step.
 
+## DNS (#53)
+
+Module `infra/modules/dns` + per-environment wiring
+(`infra/envs/<env>/dns.tf`): one public Cloud DNS managed zone per
+environment, CAA, SPF/DKIM/DMARC, and delegation of the child zones
+from the apex zone. Host records (A/AAAA for the apex info site,
+`play.`, `api.`) are NOT here — they come with Firebase Hosting
+(#61/#62) and the Cloud Run custom-domain wiring.
+
+### Registrar record — dekki.games
+
+| Item | Value | Source |
+| --- | --- | --- |
+| Registered | 2026-11-28, Squarespace, 1 year | Squarespace Order ID `10feff1f-730f-4d48-99fb-069f073b3b53` |
+| Auto-renew | ON (recorded at purchase; verify in the dashboard) | Renews 2027-11-13 at $40 + tax; virtual card left on the Squarespace account for renewal |
+| Transfer lock | 60-day registration lock expected until ~2027-01-27 (Squarespace places a 60-day lock on newly registered gTLDs; the Domain Lock toggle state itself is dashboard-only — confirm it in the same visit as the nameserver step) | Squarespace Help Center, "Domain locks" (updated 2026-04-23) |
+| DNSSEC at the registrar | Supported via DS records: Squarespace auto-enables DNSSEC on its own nameservers, but switching to custom nameservers disables it; third-party DNSSEC is then added as DS records in DNS > DNSSEC > Add record | Squarespace Help Center, "DNSSEC for Squarespace domains" (updated 2026-09-11) |
+| Live state before delegation | Squarespace "Coming Soon" page; nothing deployed | 2026-11-29 |
+
+No registrar setting is changed by Terraform. Do not change
+registrar settings from this repo.
+
+### Zone layout
+
+| Zone | Project | Root | Status |
+| --- | --- | --- | --- |
+| `dekki.games` (apex) | `dekki-prod` | `infra/envs/production/dns.tf` | Not yet: no production env root exists. Follow-up PR once it does (or with it). |
+| `staging.dekki.games` | `dekki-staging` | `infra/envs/staging/dns.tf` | This PR. |
+| `sandbox.dekki.games` | `dekki-sandbox` | `infra/envs/sandbox/dns.tf` | With the sandbox env root, when it exists. |
+
+The apex instantiation also carries the child delegations: NS
+records for `staging.` / `sandbox.` from the child roots'
+`dns_name_servers` outputs, plus the child zones' DS records (child
+roots' `dnssec_ds_records` outputs) as `delegation_ds_records`, so
+the DNSSEC chain reaches the child zones. The staging zone has
+DNSSEC on from this PR; that is safe before the parent publishes
+its DS — validators treat the zone as unsigned, not bogus.
+
+The DNS API (`dns.googleapis.com`) is enabled in all three projects
+by the bootstrap root, and each apply identity holds
+`roles/dns.admin` on its own project, so these roots are applied by
+the apply identity (or the operator until #93 exists) — no
+operator-only grant is needed, unlike #196.
+
+### Mail records: no provider chosen yet
+
+The support mailbox is still a placeholder
+(`docs/legal/support.md`) and no mail provider is chosen, so every
+zone publishes restrictive records from the module defaults: SPF
+`v=spf1 -all` (no host may send as the zone), DMARC `p=none` with
+no `rua` (monitoring only, no reporting mailbox), no MX, no DKIM.
+Identity Platform auth emails send from the Firebase sender domain,
+not from `dekki.games`, so they need no records here. Choosing a
+provider means setting `mx_records`, `spf_record`, `dkim_records`
+and `dmarc_rua` on the apex instantiation — a variable change, not
+a code change.
+
+### Remaining manual steps (owner / device browser — not Terraform)
+
+1. **Apex zone first.** Apply the production env root's DNS
+   instantiation (follow-up PR). Its `dns_name_servers` output is
+   the four nameservers the registrar must point at; its
+   `dnssec_ds_records` output is the DS record for step 3.
+2. **Apex delegation of staging.** In the same follow-up, pass the
+   staging root's `dns_name_servers` and `dnssec_ds_records`
+   outputs (recorded from this PR's apply) as the apex
+   instantiation's `delegations` / `delegation_ds_records` for
+   `staging`.
+3. **Registrar nameservers (Squarespace).** Domains > `dekki.games`
+   > DNS > Domain Nameservers > Use Custom Nameservers: replace the
+   Squarespace nameservers with the four apex-zone nameservers from
+   step 1. Do NOT put the staging zone's nameservers here — staging
+   is delegated inside the apex zone (step 2). Squarespace will
+   prompt to disable its own DNSSEC when custom nameservers are
+   set; that is expected — Cloud DNS signs the zone instead.
+4. **Registrar DS record (Squarespace).** After step 3, DNS > DNSSEC
+   > Add record: add the apex zone's DS record from step 1 (key tag,
+   algorithm, digest type, digest). Until the DS is in place the
+   apex zone resolves unsigned; adding it completes the chain.
+5. **Verify.** `dig NS dekki.games` shows the four Cloud DNS
+   nameservers; `dig NS staging.dekki.games` shows the staging
+   zone's nameservers; `dig DS dekki.games` returns the DS record.
+   Note: `dig` against public resolvers does not work from the
+   agent VM (8.8.8.8 answers REFUSED; the default resolver returns
+   proxy addresses), so this verification runs post-apply from a
+   normal network, not from the VM.
+
+### Open items
+
+- Production env root + apex zone instantiation (steps 1–2 above),
+  then the registrar steps 3–4. Until then `dig NS dekki.games`
+  still shows Squarespace and nothing under `dekki.games` resolves
+  from Cloud DNS.
+- Mail provider choice (support mailbox + auth-email sender): sets
+  the apex `mx_records` / `spf_record` / `dkim_records` /
+  `dmarc_rua`. Until then the restrictive defaults stand.
+- Confirm the Domain Lock toggle + auto-renew in the Squarespace
+  dashboard during the nameserver visit (see the registrar record
+  above).
+
 ## Operator root (`infra/operator/`)
 
 Holds the one grant the CI apply identity can never create: the

@@ -20,6 +20,12 @@ variable "env" {
   default     = "staging"
 }
 
+variable "domain" {
+  description = "Apex domain this environment's DNS zone belongs to (no trailing dot)."
+  type        = string
+  default     = "dekki.games"
+}
+
 variable "service_image" {
   description = "Container image for the Cloud Run table service."
   type        = string
