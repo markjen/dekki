@@ -989,7 +989,10 @@ const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.AdjustStack".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.AdjustStack".into() }}
 /// Several adjustments in one command. The client presents the whole batch
 /// for an explicit review step before submitting it; the engine applies the
-/// batch atomically or refuses it as a whole.
+/// batch atomically or refuses it as a whole. At most 100 adjustments per
+/// batch: larger batches are refused INVALID_ARGUMENT, since each adjustment
+/// is a ledger write in one commit and the commit store caps a transaction
+/// at 500 writes.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct BulkAdjustStack {

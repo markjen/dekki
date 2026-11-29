@@ -694,7 +694,10 @@ class AdjustStack extends $pb.GeneratedMessage {
 
 /// Several adjustments in one command. The client presents the whole batch
 /// for an explicit review step before submitting it; the engine applies the
-/// batch atomically or refuses it as a whole.
+/// batch atomically or refuses it as a whole. At most 100 adjustments per
+/// batch: larger batches are refused INVALID_ARGUMENT, since each adjustment
+/// is a ledger write in one commit and the commit store caps a transaction
+/// at 500 writes.
 class BulkAdjustStack extends $pb.GeneratedMessage {
   factory BulkAdjustStack({
     $core.Iterable<AdjustStack>? adjustments,
