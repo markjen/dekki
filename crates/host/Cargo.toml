@@ -9,6 +9,9 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[dev-dependencies]
+proptest = { workspace = true }
+
 [[bin]]
 name = "dekki-host"
 path = "src/bin/dekki-host.rs"
