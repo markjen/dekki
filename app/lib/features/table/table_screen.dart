@@ -1,0 +1,318 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../api/gen/dekki/card/v1/table.pb.dart';
+import '../../api/table_read_sync.dart';
+import '../../core/core.dart';
+
+enum TableSeatCount {
+  four(4),
+  six(6),
+  nine(9),
+  ten(10);
+
+  const TableSeatCount(this.value);
+
+  final int value;
+}
+
+/// Supplies game-specific content for the shared table layout.
+///
+/// The screen gates the returned actions on connection health and turn
+/// ownership. Adapters set additional per-action eligibility in each spec.
+abstract interface class GameTableAdapter {
+  Widget buildCenter(BuildContext context, SessionView session);
+
+  List<DekkiActionSpec> actions(SessionView session);
+
+  TablePlayerDetails playerDetails(SessionView session, MemberView player);
+}
+
+class TablePlayerDetails {
+  const TablePlayerDetails({
+    this.status = SeatStatus.normal,
+    this.tag,
+    this.rows = const [],
+  });
+
+  final SeatStatus status;
+  final String? tag;
+  final List<DekkiDetailRow> rows;
+}
+
+/// Presents a table and polls while mounted and the app is in the foreground.
+/// The caller owns the read sync and disposes it after this screen is removed.
+class TableScreen extends StatefulWidget {
+  const TableScreen({
+    required this.sync,
+    required this.seatCount,
+    required this.adapter,
+    super.key,
+  });
+
+  final TableReadSync sync;
+  final TableSeatCount seatCount;
+  final GameTableAdapter adapter;
+
+  @override
+  State<TableScreen> createState() => _TableScreenState();
+}
+
+class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _updateVisibility(WidgetsBinding.instance.lifecycleState);
+  }
+
+  @override
+  void didUpdateWidget(TableScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sync != widget.sync) {
+      oldWidget.sync.hide();
+      _updateVisibility(WidgetsBinding.instance.lifecycleState);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _updateVisibility(state);
+  }
+
+  void _updateVisibility(AppLifecycleState? state) {
+    if (state == null || state == AppLifecycleState.resumed) {
+      unawaited(widget.sync.show(TablePollMode.playing));
+    } else {
+      widget.sync.hide();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.sync.hide();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<TableReadState>(
+      key: ObjectKey(widget.sync),
+      stream: widget.sync.updates,
+      initialData: widget.sync.current,
+      builder: (context, snapshot) =>
+          _buildTable(context, snapshot.requireData),
+    );
+  }
+
+  Widget _buildTable(BuildContext context, TableReadState state) {
+    final session = state.session;
+    final banner = switch (state.connection) {
+      TableConnection.waitingForHost =>
+        const DekkiStatusBanner.waitingForHost(),
+      TableConnection.reconnecting =>
+        session == null
+            ? const DekkiStatusBanner(message: 'Connecting to table…')
+            : const DekkiStatusBanner.stale(),
+      TableConnection.connected =>
+        state.catchingUp
+            ? const DekkiStatusBanner(message: 'Updating table…')
+            : null,
+    };
+
+    if (session == null) {
+      return Scaffold(
+        body: SafeArea(child: Center(child: banner)),
+      );
+    }
+
+    final seats = {
+      for (final member in session.members)
+        if (member.hasSeatNumber()) member.seatNumber: member,
+    };
+    final actorId = session.hasActiveHand()
+        ? session.activeHand.actingMemberId
+        : '';
+    final yourTurn = actorId.isNotEmpty && actorId == session.viewerMemberId;
+    var turnLabel = 'Waiting for the next turn';
+    if (yourTurn) {
+      turnLabel = 'Your turn';
+    } else if (actorId.isNotEmpty) {
+      final actor = session.members.where(
+        (member) => member.memberId == actorId,
+      );
+      turnLabel = actor.isEmpty
+          ? 'Another player is to act'
+          : '${actor.first.displayName} is to act';
+    }
+
+    final canAct = yourTurn && state.canAct;
+    final actions = [
+      for (final action in widget.adapter.actions(session))
+        DekkiActionSpec(
+          label: action.label,
+          variant: action.variant,
+          flex: action.flex,
+          onPressed: canAct ? action.onPressed : null,
+        ),
+    ];
+    final controls = SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              turnLabel,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          if (actions.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            DekkiActionBar(actions: actions),
+          ],
+        ],
+      ),
+    );
+    final backRowSize = (widget.seatCount.value + 1) ~/ 2;
+    final felt = DekkiFeltSurface(
+      stale: !state.canAct,
+      child: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          padding: const EdgeInsets.all(12),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: math.max(0.0, constraints.maxHeight - 24),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _seatRow(session, seats, actorId, 1, backRowSize),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: Center(
+                    child: widget.adapter.buildCenter(context, session),
+                  ),
+                ),
+                _seatRow(
+                  session,
+                  seats,
+                  actorId,
+                  backRowSize + 1,
+                  widget.seatCount.value,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return Scaffold(
+      appBar: AppBar(title: Text(session.title)),
+      body: SafeArea(
+        top: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (banner != null) banner,
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 740;
+                  return Flex(
+                    direction: wide ? Axis.horizontal : Axis.vertical,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: felt),
+                      ConstrainedBox(
+                        constraints: wide
+                            ? const BoxConstraints.tightFor(width: 300)
+                            : BoxConstraints(
+                                maxHeight: constraints.maxHeight / 2,
+                              ),
+                        child: controls,
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _seatRow(
+    SessionView session,
+    Map<int, MemberView> seats,
+    String actorId,
+    int first,
+    int last,
+  ) {
+    return Wrap(
+      alignment: WrapAlignment.spaceEvenly,
+      spacing: 4,
+      runSpacing: 4,
+      children: [
+        for (var number = first; number <= last; number++)
+          _seat(session, seats[number], actorId, number),
+      ],
+    );
+  }
+
+  Widget _seat(
+    SessionView session,
+    MemberView? player,
+    String actorId,
+    int number,
+  ) {
+    final key = ValueKey('table-seat-$number');
+    if (player == null) {
+      return Semantics(
+        key: key,
+        label: 'Seat $number, empty',
+        child: const SizedBox(
+          width: 48,
+          height: 48,
+          child: Center(child: ExcludeSemantics(child: Text('·'))),
+        ),
+      );
+    }
+    final details = widget.adapter.playerDetails(session, player);
+    final status = actorId.isNotEmpty && player.memberId == actorId
+        ? SeatStatus.toAct
+        : details.status;
+    final initials = player.displayName
+        .trim()
+        .characters
+        .take(2)
+        .join()
+        .toUpperCase();
+    return DekkiSeat(
+      key: key,
+      playerName: player.displayName,
+      initials: initials,
+      avatarColorIndex: number - 1,
+      compact: widget.seatCount.value >= 9,
+      status: status,
+      customTag: status == SeatStatus.toAct ? null : details.tag,
+      onTap: () => unawaited(
+        showDekkiDetailsSheet(
+          context: context,
+          playerName: player.displayName,
+          initials: initials,
+          avatarColorIndex: number - 1,
+          statusSummary: status.spokenName,
+          rows: details.rows,
+        ),
+      ),
+    );
+  }
+}
