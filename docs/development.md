@@ -48,6 +48,8 @@ GitHub counts approvals by account. When agents share one GitHub identity, an in
 
 ## Verification on GitHub
 
+The `repository-checks` job regenerates Rust, Dart and TypeScript protobuf bindings with the pinned Buf CLI and remote plugin versions in `buf.gen.yaml`. It formats the Dart output with the SDK pinned in `app/.fvmrc` and fails on changes, deletions or new files in the generated directories. From the repository root, run `buf generate api` and `dart format app/lib/api/gen`, then commit the output. The generation step uses the repository's `BUF_TOKEN` Actions secret for authenticated BSR requests when available. Runs without the secret, including fork PRs, use the public BSR limits.
+
 The [CI workflow](../.github/workflows/ci.yml) runs on PRs and pushes to `main` and can run on demand. GitHub-hosted runners build and lint the protobuf schemas, check compatibility with the base when a schema exists, validate documentation links, exercise concurrent claim acquisition and stale release, and execute every checked-in TLC configuration. The workflow publishes per-check timings, model state counts and logs. Verify that the run matches the current PR head before relying on its results. If a check did not run, report why. Use `scripts/ci-brief.sh <PR>` for concise check links. Fetch a specific failure log only when needed.
 
 The [Rust workflow](../.github/workflows/rust.yml) runs `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --all-targets`, `cargo test --workspace --doc`, and `cargo deny check` on every PR and push to `main`, publishing per-step timings in the job summary. Its required status check name for `main` branch protection is `rust-checks`.
