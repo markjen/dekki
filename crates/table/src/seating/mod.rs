@@ -171,6 +171,7 @@ impl Seating {
 }
 
 fn require_idle(table: &TableLifecycle) -> Result<(), LifecycleError> {
+    // Deliberately stricter than spec/TableSeating.tla: the model has no authority concept, so this also refuses while the host is offline.
     if !table.authority_online() {
         return Err(LifecycleError::HostUnavailable);
     }
