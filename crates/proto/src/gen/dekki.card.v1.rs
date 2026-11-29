@@ -907,7 +907,7 @@ pub struct ApplyCommandRequest {
     /// sequence numbers starting at 1, so a real turn token is never 0.
     #[prost(uint64, tag="16")]
     pub expected_turn_token: u64,
-    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15")]
+    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17")]
     pub command: ::core::option::Option<apply_command_request::Command>,
 }
 /// Nested message and enum types in `ApplyCommandRequest`.
@@ -938,6 +938,8 @@ pub mod apply_command_request {
         Restore(super::Empty),
         #[prost(message, tag="15")]
         LeaveSession(super::Empty),
+        #[prost(message, tag="17")]
+        BulkAdjustStack(super::BulkAdjustStack),
     }
 }
 impl ::prost::Name for ApplyCommandRequest {
@@ -976,11 +978,31 @@ pub struct AdjustStack {
     pub delta: i64,
     #[prost(string, tag="3")]
     pub reason: ::prost::alloc::string::String,
+    /// The kind of adjustment; the sign of delta must match it. Required:
+    /// ADJUST_KIND_UNSPECIFIED is refused.
+    #[prost(enumeration="AdjustKind", tag="4")]
+    pub kind: i32,
 }
 impl ::prost::Name for AdjustStack {
 const NAME: &'static str = "AdjustStack";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.AdjustStack".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.AdjustStack".into() }}
+/// Several adjustments in one command. The client presents the whole batch
+/// for an explicit review step before submitting it; the engine applies the
+/// batch atomically or refuses it as a whole. At most 100 adjustments per
+/// batch: larger batches are refused INVALID_ARGUMENT, since each adjustment
+/// is a ledger write in one commit and the commit store caps a transaction
+/// at 500 writes.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct BulkAdjustStack {
+    #[prost(message, repeated, tag="1")]
+    pub adjustments: ::prost::alloc::vec::Vec<AdjustStack>,
+}
+impl ::prost::Name for BulkAdjustStack {
+const NAME: &'static str = "BulkAdjustStack";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.BulkAdjustStack".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.BulkAdjustStack".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TurnCommand {
@@ -1044,6 +1066,40 @@ impl ::prost::Name for ApplyCommandResponse {
 const NAME: &'static str = "ApplyCommandResponse";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ApplyCommandResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ApplyCommandResponse".into() }}
+/// The kind of a host stack adjustment (#63). Grant adds chips, correction
+/// fixes a mistake up or down, removal takes chips away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum AdjustKind {
+    Unspecified = 0,
+    Grant = 1,
+    Correction = 2,
+    Removal = 3,
+}
+impl AdjustKind {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            AdjustKind::Unspecified => "ADJUST_KIND_UNSPECIFIED",
+            AdjustKind::Grant => "ADJUST_KIND_GRANT",
+            AdjustKind::Correction => "ADJUST_KIND_CORRECTION",
+            AdjustKind::Removal => "ADJUST_KIND_REMOVAL",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "ADJUST_KIND_UNSPECIFIED" => Some(Self::Unspecified),
+            "ADJUST_KIND_GRANT" => Some(Self::Grant),
+            "ADJUST_KIND_CORRECTION" => Some(Self::Correction),
+            "ADJUST_KIND_REMOVAL" => Some(Self::Removal),
+            _ => None,
+        }
+    }
+}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ReadEventsRequest {
@@ -1271,6 +1327,10 @@ pub struct ChipEntry {
     pub kind: i32,
     #[prost(uint64, tag="9")]
     pub event_cursor: u64,
+    /// The member who acted: the acting leader for a host adjustment.
+    /// Absent for system entries (settlement awards), where no member acted.
+    #[prost(string, optional, tag="10")]
+    pub actor_member_id: ::core::option::Option<::prost::alloc::string::String>,
 }
 impl ::prost::Name for ChipEntry {
 const NAME: &'static str = "ChipEntry";

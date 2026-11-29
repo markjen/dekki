@@ -31,6 +31,7 @@ message ApplyCommandRequest {
     uint64 set_default_stack = 13;
     Empty restore = 14;
     Empty leave_session = 15;
+    BulkAdjustStack bulk_adjust_stack = 17;
   }
 }
 
@@ -48,6 +49,28 @@ message AdjustStack {
   string member_id = 1;
   sint64 delta = 2;
   string reason = 3;
+  // The kind of adjustment; the sign of delta must match it. Required:
+  // ADJUST_KIND_UNSPECIFIED is refused.
+  AdjustKind kind = 4;
+}
+
+// The kind of a host stack adjustment (#63). Grant adds chips, correction
+// fixes a mistake up or down, removal takes chips away.
+enum AdjustKind {
+  ADJUST_KIND_UNSPECIFIED = 0;
+  ADJUST_KIND_GRANT = 1;
+  ADJUST_KIND_CORRECTION = 2;
+  ADJUST_KIND_REMOVAL = 3;
+}
+
+// Several adjustments in one command. The client presents the whole batch
+// for an explicit review step before submitting it; the engine applies the
+// batch atomically or refuses it as a whole. At most 100 adjustments per
+// batch: larger batches are refused INVALID_ARGUMENT, since each adjustment
+// is a ledger write in one commit and the commit store caps a transaction
+// at 500 writes.
+message BulkAdjustStack {
+  repeated AdjustStack adjustments = 1;
 }
 
 message TurnCommand {

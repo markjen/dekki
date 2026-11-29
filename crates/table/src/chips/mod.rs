@@ -1,0 +1,776 @@
+//! Host chip management, ported from `spec/ChipLedger.tla` (#63).
+//!
+//! The table's chips live in a [`dekki_ledger::Ledger`]: each member's stack,
+//! the chips committed to the current hand, the total issued, and the
+//! append-only entry history. This module is the table-side half of that
+//! model: it owns the ledger plus the `default_stack` setting, and it applies
+//! the host chip commands [`ChipCommand`] against the [`TableLifecycle`]
+//! state that authorizes them.
+//!
+//! | TLA+ | Rust |
+//! | --- | --- |
+//! | `CommitHost` `adjust` | [`Chips::apply`] with [`ChipCommand::Adjust`] |
+//! | `CommitHost` `adjust`, several at once | [`ChipCommand::BulkAdjust`] |
+//! | `default_stack` (table setting) | [`ChipCommand::SetDefaultStack`] |
+//! | `log`, `ListChipEntries` | [`Chips::entries`] (the service reads it) |
+//!
+//! **Authority is re-checked here, at commit.** A host command is drafted
+//! from the client's view and this module re-checks, against the lifecycle
+//! state being committed, that the actor is the current leader
+//! ([`Capability::AdjustChips`] / [`Capability::SetDefaultStack`]), that the
+//! table is between hands, and that the target is a member. The ledger then
+//! checks phase, bounds and conservation itself, so either check refusing
+//! leaves everything unchanged. This is the `CheckAtCommit = TRUE` design in
+//! `spec/ChipLedger.tla`; `spec/alternatives/ChipLedgerNoRecheck.cfg` shows
+//! what breaks without it.
+//!
+//! **Model note.** No model change was needed for this module:
+//! single-adjustment behaviour is already `ChipLedger.tla` (checked by TLC
+//! in CI), a bulk adjustment is those same adjustments applied in one
+//! [`command::process`](crate::command::process) transaction — the processor
+//! commits a command in full or refuses it, so a bulk that fails any one
+//! adjustment applies none of them — and `default_stack` is a stored
+//! setting that moves no chips and changes no transition: setting it issues
+//! nothing, and a member is funded only by an explicit host grant. The
+//! model already requires the acting leader in the log: every `adjust`
+//! event carries `who = leader` (`OnlyLeaderHostActions`), so each ledger
+//! entry records its actor and the history still names the leader after a
+//! leadership transfer. The service must drive `Ledger::begin_hand` /
+//! `Ledger::settle` alongside the lifecycle's hand start/end so the
+//! ledger's hand flag stays in step with the lifecycle phase; that
+//! integration belongs to the table service (#73).
+//!
+//! **Bulk review.** A bulk adjustment is one request carrying every change
+//! with its own reason. The client presents the whole batch for an explicit
+//! review step before submitting it (see `docs/user-flows.md`, stack setup);
+//! the engine applies the batch atomically or refuses it as a whole, so a
+//! reviewed batch can never land half-applied.
+
+use dekki_ledger::{AdjustKind, Entry, Ledger, LedgerError, Limits};
+use thiserror::Error;
+
+use crate::StatusClass;
+use crate::lifecycle::{Capability, LifecycleError, MemberId, Phase, TableLifecycle, authorize};
+
+/// The most adjustments one bulk command may carry. Each adjustment appends
+/// a ledger entry in the same commit, and the commit store caps a
+/// transaction at 500 writes, so an oversized batch would pass validation
+/// here and then fail nondeterministically at commit. Refusing above this
+/// cap keeps the failure clean and deterministic.
+pub const MAX_BULK_ADJUSTMENTS: usize = 100;
+
+/// One adjustment inside a bulk command.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Adjustment {
+    /// Whose stack changes.
+    pub member: MemberId,
+    /// Grant, correction or removal.
+    pub kind: AdjustKind,
+    /// Signed change; the sign must match the kind.
+    pub amount: i64,
+    /// The host's note; required, non-empty.
+    pub note: String,
+}
+
+/// A host chip command. Each maps to one `CommitHost` in the model, except
+/// [`ChipCommand::BulkAdjust`], which is several adjustments in one commit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChipCommand {
+    /// Grant chips, correct a mistake, or remove chips, between hands.
+    Adjust {
+        /// Whose stack changes.
+        member: MemberId,
+        /// Grant, correction or removal.
+        kind: AdjustKind,
+        /// Signed change; the sign must match the kind.
+        amount: i64,
+        /// The host's note; required, non-empty.
+        note: String,
+    },
+    /// Set the default stack for newly funded players.
+    SetDefaultStack {
+        /// The new default, in chips. Must be non-zero and within the table
+        /// maximum and the ceiling.
+        amount: u64,
+    },
+    /// Apply several adjustments atomically, with an explicit client-side
+    /// review step before submission. Any one failing refuses the whole
+    /// batch. At most [`MAX_BULK_ADJUSTMENTS`] adjustments: larger batches
+    /// are refused outright, before any of them is applied.
+    BulkAdjust {
+        /// The adjustments, in order. Must be non-empty.
+        adjustments: Vec<Adjustment>,
+    },
+}
+
+/// An event a chip command appends to the table's history. Adjustments
+/// surface as `ChipEntry` history rows; the service maps
+/// [`ChipEvent::Adjusted`] to the proto `ChipEntry` message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChipEvent<S> {
+    /// One ledger entry was appended.
+    Adjusted(Entry<S, MemberId>),
+    /// The default stack changed.
+    DefaultStackSet {
+        /// The previous default (0 when none was set).
+        previous: u64,
+        /// The new default.
+        amount: u64,
+    },
+}
+
+/// Why a chip command was refused. A refused command has no effect.
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+pub enum ChipError {
+    /// The lifecycle refused the command: not the leader, not a member, the
+    /// table is archived, or a hand is in play.
+    #[error(transparent)]
+    Lifecycle(#[from] LifecycleError),
+    /// The ledger refused the command: a bound, a missing reason, a wrong
+    /// sign, or a conservation check.
+    #[error(transparent)]
+    Ledger(#[from] LedgerError),
+    /// A bulk adjustment with no adjustments.
+    #[error("a bulk adjustment needs at least one change")]
+    EmptyBulk,
+    /// A bulk adjustment with more than [`MAX_BULK_ADJUSTMENTS`]
+    /// adjustments. Refused before anything is applied: each adjustment is
+    /// a ledger write in one commit, and the commit store caps a
+    /// transaction at 500 writes.
+    #[error("a bulk adjustment holds at most {MAX_BULK_ADJUSTMENTS} changes, got {count}")]
+    BulkTooLarge {
+        /// How many adjustments the batch carried.
+        count: usize,
+    },
+}
+
+impl ChipError {
+    /// The status class this refusal maps to on the wire.
+    #[must_use]
+    pub const fn status(self) -> StatusClass {
+        match self {
+            Self::Lifecycle(e) => e.status(),
+            Self::Ledger(e) => ledger_status(e),
+            Self::EmptyBulk | Self::BulkTooLarge { .. } => StatusClass::InvalidArgument,
+        }
+    }
+}
+
+/// The wire status for a [`LedgerError`].
+#[must_use]
+pub const fn ledger_status(error: LedgerError) -> StatusClass {
+    match error {
+        LedgerError::HandInProgress
+        | LedgerError::NoHandInProgress
+        | LedgerError::InsufficientChips
+        | LedgerError::ExceedsTableMaximum
+        | LedgerError::ExceedsCeiling
+        | LedgerError::InvalidLimits
+        | LedgerError::SettleMismatch { .. } => StatusClass::FailedPrecondition,
+        LedgerError::ZeroAmount | LedgerError::MissingReason | LedgerError::WrongSign => {
+            StatusClass::InvalidArgument
+        }
+        LedgerError::UnknownMember => StatusClass::NotFound,
+        LedgerError::RequestReused => StatusClass::AlreadyExists,
+        LedgerError::Overflow => StatusClass::OutOfRange,
+    }
+}
+
+/// A table's chips: its [`Ledger`] plus the default stack for newly funded
+/// players. Generic over the session and member keys, like the ledger.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chips<S> {
+    ledger: Ledger<S, MemberId>,
+    default_stack: u64,
+}
+
+impl<S: Copy> Chips<S> {
+    /// An empty chip state for `session` with these limits. The default
+    /// stack starts unset (0): no member is funded until the host grants
+    /// chips or sets a default.
+    ///
+    /// # Errors
+    ///
+    /// [`LedgerError::InvalidLimits`] when the limits are inconsistent.
+    pub fn new(session: S, limits: Limits) -> Result<Self, LedgerError> {
+        Ok(Self {
+            ledger: Ledger::new(session, limits)?,
+            default_stack: 0,
+        })
+    }
+
+    /// The ledger: stacks, escrow, issued total and entry history.
+    #[must_use]
+    pub const fn ledger(&self) -> &Ledger<S, MemberId> {
+        &self.ledger
+    }
+
+    /// The default stack for newly funded players (0 when unset).
+    #[must_use]
+    pub const fn default_stack(&self) -> u64 {
+        self.default_stack
+    }
+
+    /// The table's limits.
+    #[must_use]
+    pub const fn limits(&self) -> Limits {
+        self.ledger.limits()
+    }
+
+    /// A member's stack (0 for members with no entries).
+    #[must_use]
+    pub fn stack(&self, member: MemberId) -> u64 {
+        self.ledger.stack(member)
+    }
+
+    /// Every ledger entry, oldest first. This is the history
+    /// `ListChipEntries` reads.
+    #[must_use]
+    pub fn entries(&self) -> &[Entry<S, MemberId>] {
+        self.ledger.entries()
+    }
+
+    /// Apply one host chip command, re-checking authority, phase and
+    /// membership against `table` at commit time. On success the result is
+    /// the next chip state and the events it appends; on refusal nothing
+    /// changes.
+    ///
+    /// # Errors
+    ///
+    /// [`ChipError::Lifecycle`] when the actor is not the current leader, is
+    /// not a member, the table is archived, or a hand is in play;
+    /// [`ChipError::Ledger`] when the ledger refuses (bounds, reason, sign,
+    /// conservation); [`ChipError::EmptyBulk`] for an empty bulk command;
+    /// [`ChipError::BulkTooLarge`] for a bulk command over
+    /// [`MAX_BULK_ADJUSTMENTS`] adjustments.
+    pub fn apply(
+        &self,
+        table: &TableLifecycle,
+        actor: MemberId,
+        command: &ChipCommand,
+    ) -> Result<(Self, Vec<ChipEvent<S>>), ChipError> {
+        if !table.authority_online() {
+            return Err(ChipError::Lifecycle(LifecycleError::HostUnavailable));
+        }
+        match command {
+            ChipCommand::Adjust {
+                member,
+                kind,
+                amount,
+                note,
+            } => {
+                authorize(table, actor, Capability::AdjustChips)?;
+                Self::require_idle(table)?;
+                Self::require_member(table, *member)?;
+                let mut next = self.clone();
+                let entry = next.ledger.adjust(actor, *member, *kind, *amount, note)?;
+                Ok((next, vec![ChipEvent::Adjusted(entry)]))
+            }
+            ChipCommand::SetDefaultStack { amount } => {
+                authorize(table, actor, Capability::SetDefaultStack)?;
+                Self::require_idle(table)?;
+                let amount = *amount;
+                if amount == 0 {
+                    return Err(ChipError::Ledger(LedgerError::ZeroAmount));
+                }
+                let limits = self.ledger.limits();
+                if amount > limits.table_maximum {
+                    return Err(ChipError::Ledger(LedgerError::ExceedsTableMaximum));
+                }
+                if amount > limits.ceiling {
+                    return Err(ChipError::Ledger(LedgerError::ExceedsCeiling));
+                }
+                let previous = self.default_stack;
+                let mut next = self.clone();
+                next.default_stack = amount;
+                Ok((next, vec![ChipEvent::DefaultStackSet { previous, amount }]))
+            }
+            ChipCommand::BulkAdjust { adjustments } => {
+                if adjustments.is_empty() {
+                    return Err(ChipError::EmptyBulk);
+                }
+                if adjustments.len() > MAX_BULK_ADJUSTMENTS {
+                    return Err(ChipError::BulkTooLarge {
+                        count: adjustments.len(),
+                    });
+                }
+                authorize(table, actor, Capability::AdjustChips)?;
+                Self::require_idle(table)?;
+                for adjustment in adjustments {
+                    Self::require_member(table, adjustment.member)?;
+                }
+                // Validate and apply against a clone: any one adjustment
+                // failing refuses the whole batch, with nothing applied.
+                let mut next = self.clone();
+                let mut events = Vec::with_capacity(adjustments.len());
+                for adjustment in adjustments {
+                    let entry = next.ledger.adjust(
+                        actor,
+                        adjustment.member,
+                        adjustment.kind,
+                        adjustment.amount,
+                        &adjustment.note,
+                    )?;
+                    events.push(ChipEvent::Adjusted(entry));
+                }
+                Ok((next, events))
+            }
+        }
+    }
+
+    fn require_member(table: &TableLifecycle, member: MemberId) -> Result<(), ChipError> {
+        if table.members().contains(&member) {
+            Ok(())
+        } else {
+            Err(ChipError::Lifecycle(LifecycleError::NotMember))
+        }
+    }
+
+    fn require_idle(table: &TableLifecycle) -> Result<(), ChipError> {
+        match table.phase() {
+            Phase::Idle => Ok(()),
+            Phase::Playing => Err(ChipError::Lifecycle(LifecycleError::HandInProgress)),
+            Phase::Archived => Err(ChipError::Lifecycle(LifecycleError::Archived)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lifecycle::{Game, LifecycleAction, Mode, TableLifecycle};
+    use dekki_ledger::{AMOUNT_CEILING, Limits};
+
+    // Member keys in these tests are the lifecycle's MemberId values.
+    type TestChips = Chips<u8>;
+
+    fn table_with_members() -> TableLifecycle {
+        let mut table = TableLifecycle::create(Mode::Cloud, MemberId(1));
+        table = table
+            .apply(LifecycleAction::Join {
+                member: MemberId(2),
+                invite_epoch: 1,
+            })
+            .unwrap();
+        table
+    }
+
+    fn playing_table() -> TableLifecycle {
+        let table = table_with_members();
+        let table = table
+            .apply(LifecycleAction::SelectGame {
+                actor: MemberId(1),
+                game: Game::Holdem,
+            })
+            .unwrap();
+        table
+            .apply(LifecycleAction::BeginHand { actor: MemberId(1) })
+            .unwrap()
+    }
+
+    fn chips() -> TestChips {
+        TestChips::new(7, Limits::default()).unwrap()
+    }
+
+    fn chips_with_max(table_maximum: u64) -> TestChips {
+        TestChips::new(
+            7,
+            Limits {
+                table_maximum,
+                ceiling: AMOUNT_CEILING,
+            },
+        )
+        .unwrap()
+    }
+
+    fn grant(member: MemberId, amount: i64) -> ChipCommand {
+        ChipCommand::Adjust {
+            member,
+            kind: AdjustKind::Grant,
+            amount,
+            note: "welcome chips".to_string(),
+        }
+    }
+
+    #[test]
+    fn leader_grant_appends_entry() {
+        let table = table_with_members();
+        let (next, events) = chips()
+            .apply(&table, MemberId(1), &grant(MemberId(2), 100))
+            .unwrap();
+        assert_eq!(next.stack(MemberId(2)), 100);
+        assert_eq!(next.ledger().issued(), 100);
+        assert!(next.ledger().is_conserved());
+        assert_eq!(events.len(), 1);
+        match &events[0] {
+            ChipEvent::Adjusted(entry) => {
+                assert_eq!(entry.member, MemberId(2));
+                assert_eq!(entry.amount, 100);
+                assert_eq!(entry.balance, 100);
+                assert_eq!(entry.seq, 1);
+                // The history names the acting leader, not just the target:
+                // after a leadership transfer the row still says who acted.
+                assert_eq!(entry.actor, Some(MemberId(1)));
+            }
+            ChipEvent::DefaultStackSet { .. } => panic!("unexpected event"),
+        }
+        assert_eq!(next.entries().len(), 1);
+        assert_eq!(next.entries()[0].actor, Some(MemberId(1)));
+    }
+
+    #[test]
+    fn non_leader_adjust_is_refused() {
+        let table = table_with_members();
+        let err = chips()
+            .apply(&table, MemberId(2), &grant(MemberId(2), 100))
+            .unwrap_err();
+        assert_eq!(err, ChipError::Lifecycle(LifecycleError::PermissionDenied));
+        assert_eq!(err.status(), StatusClass::PermissionDenied);
+    }
+
+    #[test]
+    fn adjust_refused_during_hand() {
+        let table = playing_table();
+        let err = chips()
+            .apply(&table, MemberId(1), &grant(MemberId(2), 100))
+            .unwrap_err();
+        assert_eq!(err, ChipError::Lifecycle(LifecycleError::HandInProgress));
+        assert_eq!(err.status(), StatusClass::FailedPrecondition);
+    }
+
+    #[test]
+    fn adjust_refused_for_non_member() {
+        let table = table_with_members();
+        let err = chips()
+            .apply(&table, MemberId(1), &grant(MemberId(9), 100))
+            .unwrap_err();
+        assert_eq!(err, ChipError::Lifecycle(LifecycleError::NotMember));
+        assert_eq!(err.status(), StatusClass::PermissionDenied);
+    }
+
+    #[test]
+    fn adjust_wrong_sign_missing_reason_and_zero_are_refused() {
+        let table = table_with_members();
+        let base = chips();
+        let removal_as_grant = ChipCommand::Adjust {
+            member: MemberId(2),
+            kind: AdjustKind::Grant,
+            amount: -10,
+            note: "oops".to_string(),
+        };
+        assert_eq!(
+            base.apply(&table, MemberId(1), &removal_as_grant)
+                .unwrap_err(),
+            ChipError::Ledger(LedgerError::WrongSign)
+        );
+        let no_reason = ChipCommand::Adjust {
+            member: MemberId(2),
+            kind: AdjustKind::Grant,
+            amount: 10,
+            note: "   ".to_string(),
+        };
+        assert_eq!(
+            base.apply(&table, MemberId(1), &no_reason).unwrap_err(),
+            ChipError::Ledger(LedgerError::MissingReason)
+        );
+        assert_eq!(
+            base.apply(&table, MemberId(1), &grant(MemberId(2), 0))
+                .unwrap_err(),
+            ChipError::Ledger(LedgerError::ZeroAmount)
+        );
+        // Nothing applied by any of the refusals.
+        assert_eq!(base.entries().len(), 0);
+        assert_eq!(base.ledger().issued(), 0);
+    }
+
+    #[test]
+    fn correction_and_removal() {
+        let table = table_with_members();
+        let (next, _) = chips()
+            .apply(&table, MemberId(1), &grant(MemberId(2), 100))
+            .unwrap();
+        let (next, _) = next
+            .apply(
+                &table,
+                MemberId(1),
+                &ChipCommand::Adjust {
+                    member: MemberId(2),
+                    kind: AdjustKind::Correction,
+                    amount: -20,
+                    note: "over-dealt".to_string(),
+                },
+            )
+            .unwrap();
+        assert_eq!(next.stack(MemberId(2)), 80);
+        let (next, _) = next
+            .apply(
+                &table,
+                MemberId(1),
+                &ChipCommand::Adjust {
+                    member: MemberId(2),
+                    kind: AdjustKind::Removal,
+                    amount: -80,
+                    note: "cash out".to_string(),
+                },
+            )
+            .unwrap();
+        assert_eq!(next.stack(MemberId(2)), 0);
+        assert_eq!(next.ledger().issued(), 0);
+        assert!(next.ledger().is_conserved());
+        assert_eq!(next.entries().len(), 3);
+    }
+
+    #[test]
+    fn grant_above_table_maximum_is_refused() {
+        let table = table_with_members();
+        let err = chips_with_max(50)
+            .apply(&table, MemberId(1), &grant(MemberId(2), 60))
+            .unwrap_err();
+        assert_eq!(err, ChipError::Ledger(LedgerError::ExceedsTableMaximum));
+    }
+
+    #[test]
+    fn set_default_stack() {
+        let table = table_with_members();
+        let (next, events) = chips()
+            .apply(
+                &table,
+                MemberId(1),
+                &ChipCommand::SetDefaultStack { amount: 500 },
+            )
+            .unwrap();
+        assert_eq!(next.default_stack(), 500);
+        assert_eq!(next.ledger().issued(), 0, "setting issues no chips");
+        assert_eq!(
+            events,
+            vec![ChipEvent::DefaultStackSet {
+                previous: 0,
+                amount: 500
+            }]
+        );
+    }
+
+    #[test]
+    fn set_default_stack_refusals() {
+        let table = table_with_members();
+        let base = chips_with_max(50);
+        assert_eq!(
+            base.apply(
+                &table,
+                MemberId(1),
+                &ChipCommand::SetDefaultStack { amount: 0 },
+            )
+            .unwrap_err(),
+            ChipError::Ledger(LedgerError::ZeroAmount)
+        );
+        assert_eq!(
+            base.apply(
+                &table,
+                MemberId(1),
+                &ChipCommand::SetDefaultStack { amount: 60 },
+            )
+            .unwrap_err(),
+            ChipError::Ledger(LedgerError::ExceedsTableMaximum)
+        );
+        assert_eq!(
+            base.apply(
+                &table,
+                MemberId(2),
+                &ChipCommand::SetDefaultStack { amount: 10 },
+            )
+            .unwrap_err(),
+            ChipError::Lifecycle(LifecycleError::PermissionDenied)
+        );
+        let playing = playing_table();
+        assert_eq!(
+            base.apply(
+                &playing,
+                MemberId(1),
+                &ChipCommand::SetDefaultStack { amount: 10 },
+            )
+            .unwrap_err(),
+            ChipError::Lifecycle(LifecycleError::HandInProgress)
+        );
+    }
+
+    #[test]
+    fn bulk_adjust_applies_all_atomically() {
+        let table = table_with_members();
+        let (next, events) = chips()
+            .apply(
+                &table,
+                MemberId(1),
+                &ChipCommand::BulkAdjust {
+                    adjustments: vec![
+                        Adjustment {
+                            member: MemberId(1),
+                            kind: AdjustKind::Grant,
+                            amount: 100,
+                            note: "host".to_string(),
+                        },
+                        Adjustment {
+                            member: MemberId(2),
+                            kind: AdjustKind::Grant,
+                            amount: 250,
+                            note: "host".to_string(),
+                        },
+                    ],
+                },
+            )
+            .unwrap();
+        assert_eq!(next.stack(MemberId(1)), 100);
+        assert_eq!(next.stack(MemberId(2)), 250);
+        assert_eq!(next.ledger().issued(), 350);
+        assert!(next.ledger().is_conserved());
+        assert_eq!(events.len(), 2);
+        // Both entries name the acting leader, even the one that funds the
+        // leader themself and the one that funds another member.
+        for event in &events {
+            match event {
+                ChipEvent::Adjusted(entry) => assert_eq!(entry.actor, Some(MemberId(1))),
+                ChipEvent::DefaultStackSet { .. } => panic!("unexpected event"),
+            }
+        }
+    }
+
+    #[test]
+    fn bulk_adjust_refuses_whole_batch_on_one_failure() {
+        let table = table_with_members();
+        let base = chips_with_max(50);
+        let err = base
+            .apply(
+                &table,
+                MemberId(1),
+                &ChipCommand::BulkAdjust {
+                    adjustments: vec![
+                        Adjustment {
+                            member: MemberId(1),
+                            kind: AdjustKind::Grant,
+                            amount: 40,
+                            note: "ok".to_string(),
+                        },
+                        Adjustment {
+                            member: MemberId(2),
+                            kind: AdjustKind::Grant,
+                            amount: 60,
+                            note: "over the maximum".to_string(),
+                        },
+                    ],
+                },
+            )
+            .unwrap_err();
+        assert_eq!(err, ChipError::Ledger(LedgerError::ExceedsTableMaximum));
+        // The first, valid adjustment did not land either.
+        assert_eq!(base.entries().len(), 0);
+        assert_eq!(base.stack(MemberId(1)), 0);
+        assert_eq!(base.ledger().issued(), 0);
+    }
+
+    #[test]
+    fn empty_bulk_is_refused() {
+        let table = table_with_members();
+        let err = chips()
+            .apply(
+                &table,
+                MemberId(1),
+                &ChipCommand::BulkAdjust {
+                    adjustments: vec![],
+                },
+            )
+            .unwrap_err();
+        assert_eq!(err, ChipError::EmptyBulk);
+        assert_eq!(err.status(), StatusClass::InvalidArgument);
+    }
+
+    #[test]
+    fn bulk_adjust_size_cap() {
+        let table = table_with_members();
+        // Exactly MAX_BULK_ADJUSTMENTS adjustments land.
+        let at_cap = ChipCommand::BulkAdjust {
+            adjustments: (0..MAX_BULK_ADJUSTMENTS)
+                .map(|i| Adjustment {
+                    member: if i % 2 == 0 { MemberId(1) } else { MemberId(2) },
+                    kind: AdjustKind::Grant,
+                    amount: 1,
+                    note: "bulk".to_string(),
+                })
+                .collect(),
+        };
+        let (next, events) = chips().apply(&table, MemberId(1), &at_cap).unwrap();
+        assert_eq!(events.len(), MAX_BULK_ADJUSTMENTS);
+        assert_eq!(next.entries().len(), MAX_BULK_ADJUSTMENTS);
+        assert_eq!(next.stack(MemberId(1)), (MAX_BULK_ADJUSTMENTS / 2) as u64);
+        assert_eq!(next.stack(MemberId(2)), (MAX_BULK_ADJUSTMENTS / 2) as u64);
+        // One more is refused outright, before anything is applied.
+        let over_cap = ChipCommand::BulkAdjust {
+            adjustments: (0..=MAX_BULK_ADJUSTMENTS)
+                .map(|i| Adjustment {
+                    member: if i % 2 == 0 { MemberId(1) } else { MemberId(2) },
+                    kind: AdjustKind::Grant,
+                    amount: 1,
+                    note: "bulk".to_string(),
+                })
+                .collect(),
+        };
+        let base = chips();
+        let err = base.apply(&table, MemberId(1), &over_cap).unwrap_err();
+        assert_eq!(
+            err,
+            ChipError::BulkTooLarge {
+                count: MAX_BULK_ADJUSTMENTS + 1
+            }
+        );
+        assert_eq!(err.status(), StatusClass::InvalidArgument);
+        assert_eq!(base.entries().len(), 0);
+        assert_eq!(base.ledger().issued(), 0);
+    }
+
+    #[test]
+    fn deposed_leader_cannot_commit_a_stale_adjust() {
+        // The re-check from ChipLedger's NoRecheck alternative: the owner
+        // leads while present; once the owner disconnects, a connected
+        // member leads, and the owner's draft is refused at commit.
+        let mut table = table_with_members();
+        table = table.disconnect(MemberId(1), 0).unwrap();
+        assert_eq!(table.leader(), Some(MemberId(2)));
+        let err = chips()
+            .apply(&table, MemberId(1), &grant(MemberId(2), 100))
+            .unwrap_err();
+        assert_eq!(err, ChipError::Lifecycle(LifecycleError::PermissionDenied));
+        // The acting leader can.
+        let (next, events) = chips()
+            .apply(&table, MemberId(2), &grant(MemberId(2), 100))
+            .unwrap();
+        assert_eq!(next.stack(MemberId(2)), 100);
+        // The new leader's grant is attributed to them, not the old leader.
+        assert_eq!(events.len(), 1);
+        match &events[0] {
+            ChipEvent::Adjusted(entry) => assert_eq!(entry.actor, Some(MemberId(2))),
+            ChipEvent::DefaultStackSet { .. } => panic!("unexpected event"),
+        }
+    }
+
+    #[test]
+    fn ledger_error_statuses() {
+        assert_eq!(
+            ChipError::Ledger(LedgerError::HandInProgress).status(),
+            StatusClass::FailedPrecondition
+        );
+        assert_eq!(
+            ChipError::Ledger(LedgerError::MissingReason).status(),
+            StatusClass::InvalidArgument
+        );
+        assert_eq!(
+            ChipError::Ledger(LedgerError::UnknownMember).status(),
+            StatusClass::NotFound
+        );
+        assert_eq!(
+            ChipError::Ledger(LedgerError::RequestReused).status(),
+            StatusClass::AlreadyExists
+        );
+        assert_eq!(
+            ChipError::Ledger(LedgerError::Overflow).status(),
+            StatusClass::OutOfRange
+        );
+    }
+}

@@ -3,8 +3,8 @@
 //! Every host action asks [`authorize`] for its [`Capability`], so who holds
 //! a capability is decided in one place. This follows
 //! `spec/TableLifecycle.tla`: invite rotation and archiving stay with the
-//! owner (`OnlyOwnerControlsTable`), and game selection and hand start/end
-//! belong to the current leader (`OnlyLeaderHostActions`). The check runs in
+//! owner (`OnlyOwnerControlsTable`), and game selection, hand start/end and
+//! host chip management belong to the current leader (`OnlyLeaderHostActions`). The check runs in
 //! [`super::TableLifecycle::apply`], at commit, against the leader at that
 //! moment, never against the leader the client saw when it drafted.
 
@@ -23,6 +23,10 @@ pub enum Capability {
     StartHand,
     /// End a hand (`end`). Current leader; in the service this is the settlement step.
     EndHand,
+    /// Adjust a member's stack between hands (`adjust`). Current leader (#63).
+    AdjustChips,
+    /// Set the default stack for newly funded players. Current leader (#63).
+    SetDefaultStack,
 }
 
 /// Whether `actor` holds `capability` on `table` right now.
@@ -37,9 +41,11 @@ pub fn authorize(
 ) -> Result<(), LifecycleError> {
     let allowed = match capability {
         Capability::RotateInvite | Capability::Archive => actor == table.owner(),
-        Capability::SelectGame | Capability::StartHand | Capability::EndHand => {
-            table.leader() == Some(actor)
-        }
+        Capability::SelectGame
+        | Capability::StartHand
+        | Capability::EndHand
+        | Capability::AdjustChips
+        | Capability::SetDefaultStack => table.leader() == Some(actor),
     };
     if allowed {
         Ok(())

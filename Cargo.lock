@@ -447,6 +447,7 @@ version = "0.1.0"
 name = "dekki-table"
 version = "0.1.0"
 dependencies = [
+ "dekki-ledger",
  "dekki-proto",
  "dekki-rules-core",
  "proptest",

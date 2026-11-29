@@ -16,6 +16,7 @@ workspace = true
 testgame = []
 
 [dependencies]
+dekki-ledger = { workspace = true }
 dekki-proto = { workspace = true }
 dekki-rules-core = { workspace = true }
 thiserror.workspace = true

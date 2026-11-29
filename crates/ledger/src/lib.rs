@@ -71,7 +71,10 @@ pub enum AdjustKind {
 }
 
 /// One append-only ledger record: session, member, optional hand, reason,
-/// signed change to the member's stack, and the resulting balance.
+/// signed change to the member's stack, and the resulting balance. The
+/// `actor` is who acted, as the model's `log` event `who`: the acting
+/// leader for a host adjustment, the member for their own commit or refund,
+/// and `None` for a system settlement award.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry<S, M> {
     /// 1-based position in the ledger.
@@ -81,6 +84,9 @@ pub struct Entry<S, M> {
     pub session: S,
     /// Whose stack changed.
     pub member: M,
+    /// Who acted: the acting leader for a host adjustment, the member for
+    /// their own commit or refund, `None` for a system settlement award.
+    pub actor: Option<M>,
     /// The hand, for commits, refunds and awards.
     pub hand: Option<u32>,
     /// Why.
@@ -225,7 +231,10 @@ impl<S: Copy, M: Ord + Copy> Ledger<S, M> {
     }
 
     /// `CommitHost` `adjust`: a host grant, correction or removal between hands.
-    /// The caller has already checked the actor's authority.
+    /// The caller has already checked the actor's authority. The actor is
+    /// recorded on the entry, as the model's `log` event `who`: after a
+    /// leadership transfer the stored row still says which leader acted
+    /// (`OnlyLeaderHostActions` in `spec/ChipLedger.tla`).
     ///
     /// # Errors
     ///
@@ -233,6 +242,7 @@ impl<S: Copy, M: Ord + Copy> Ledger<S, M> {
     /// wrong sign, or the result breaks a bound.
     pub fn adjust(
         &mut self,
+        actor: M,
         member: M,
         kind: AdjustKind,
         amount: i64,
@@ -273,7 +283,7 @@ impl<S: Copy, M: Ord + Copy> Ledger<S, M> {
         };
         self.issued = issued;
         self.stacks.insert(member, balance);
-        Ok(self.push(member, None, reason, amount, balance))
+        Ok(self.push(member, Some(actor), None, reason, amount, balance))
     }
 
     /// `CommitHost` `start`: open the next hand. Clears the per-hand receipts.
@@ -326,7 +336,14 @@ impl<S: Copy, M: Ord + Copy> Ledger<S, M> {
             .ok_or(LedgerError::Overflow)?;
         self.stacks.insert(member, balance);
         self.escrow.insert(member, held);
-        let entry = self.push(member, Some(hand), Reason::Commit(request), -delta, balance);
+        let entry = self.push(
+            member,
+            Some(member),
+            Some(hand),
+            Reason::Commit(request),
+            -delta,
+            balance,
+        );
         self.receipts.insert((member, request), (entry.seq, amount));
         Ok(entry)
     }
@@ -351,7 +368,14 @@ impl<S: Copy, M: Ord + Copy> Ledger<S, M> {
         let balance = checked_apply(self.stack(member), delta, self.limits.ceiling)?;
         self.escrow.insert(member, held);
         self.stacks.insert(member, balance);
-        Ok(self.push(member, Some(hand), Reason::Refund, delta, balance))
+        Ok(self.push(
+            member,
+            Some(member),
+            Some(hand),
+            Reason::Refund,
+            delta,
+            balance,
+        ))
     }
 
     /// `Settle(awards)`: pay each member's award from escrow, guarded by
@@ -393,7 +417,8 @@ impl<S: Copy, M: Ord + Copy> Ledger<S, M> {
             .into_iter()
             .map(|(member, delta, balance)| {
                 self.stacks.insert(member, balance);
-                self.push(member, Some(hand), Reason::Award, delta, balance)
+                // A settlement award is a system action: no member acted.
+                self.push(member, None, Some(hand), Reason::Award, delta, balance)
             })
             .collect())
     }
@@ -401,6 +426,7 @@ impl<S: Copy, M: Ord + Copy> Ledger<S, M> {
     fn push(
         &mut self,
         member: M,
+        actor: Option<M>,
         hand: Option<u32>,
         reason: Reason,
         amount: i64,
@@ -412,6 +438,7 @@ impl<S: Copy, M: Ord + Copy> Ledger<S, M> {
                 .saturating_add(1),
             session: self.session,
             member,
+            actor,
             hand,
             reason,
             amount,
