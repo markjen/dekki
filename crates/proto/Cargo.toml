@@ -1,0 +1,10 @@
+[package]
+name = "dekki-proto"
+description = "Generated protobuf types for dekki.card.v1."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

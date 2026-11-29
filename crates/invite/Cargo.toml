@@ -1,0 +1,10 @@
+[package]
+name = "dekki-invite"
+description = "Invite codes, HMAC index, rate limits, and KMS traits."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

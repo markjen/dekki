@@ -1,0 +1,99 @@
+name: Rust
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Cache Cargo registry and build artifacts
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Verify pinned Rust toolchain
+        shell: bash
+        run: |
+          rustc --version
+          cargo --version
+          rustfmt --version
+          cargo clippy --version
+
+      - name: Install pinned cargo-deny
+        shell: bash
+        run: |
+          tools="$(mktemp -d)"
+          archive="$tools/cargo-deny.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.2/cargo-deny-0.22.2-x86_64-unknown-linux-musl.tar.gz \
+            --output "$archive"
+          echo "9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$tools" --strip-components=1
+          echo "$tools" >> "$GITHUB_PATH"
+          "$tools/cargo-deny" --version
+
+      - name: Run Rust checks and record timings
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          summary_file="${GITHUB_STEP_SUMMARY:-/dev/null}"
+          {
+            echo "## Rust checks"
+            echo ""
+            echo "| Check | Status | Duration (s) |"
+            echo "| --- | --- | ---: |"
+          } >> "$summary_file"
+
+          run_timed() {
+            local label="$1"
+            shift
+            local start end elapsed
+            start="$(date +%s%3N)"
+            echo "::group::$label"
+            if "$@"; then
+              end="$(date +%s%3N)"
+              elapsed="$(awk -v s="$start" -v e="$end" 'BEGIN { printf "%.2f", (e - s) / 1000 }')"
+              echo "| $label | pass | $elapsed |" >> "$summary_file"
+              echo "::endgroup::"
+            else
+              local rc=$?
+              end="$(date +%s%3N)"
+              elapsed="$(awk -v s="$start" -v e="$end" 'BEGIN { printf "%.2f", (e - s) / 1000 }')"
+              echo "| $label | fail | $elapsed |" >> "$summary_file"
+              echo "::endgroup::"
+              return "$rc"
+            fi
+          }
+
+          run_timed "cargo fmt --check" cargo fmt --all -- --check
+          run_timed "cargo clippy" cargo clippy --workspace --all-targets -- -D warnings
+          run_timed "cargo test (unit + integration)" cargo test --workspace --all-targets
+          run_timed "cargo test (doc)" cargo test --workspace --doc
+          run_timed "cargo deny check" cargo deny check

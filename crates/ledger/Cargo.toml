@@ -1,0 +1,10 @@
+[package]
+name = "dekki-ledger"
+description = "Append-only chip ledger with checked arithmetic and receipts."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
