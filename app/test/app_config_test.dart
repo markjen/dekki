@@ -48,5 +48,68 @@ void main() {
       );
       expect(config.apiBaseUrl, override);
     });
+
+    test('rejects invalid API base URL override', () {
+      expect(
+        () => AppConfig.forFlavor(
+          AppFlavor.dev,
+          apiBaseUrlOverride: Uri.parse('api/path'),
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => AppConfig.forFlavor(
+          AppFlavor.dev,
+          apiBaseUrlOverride: Uri.parse('ftp://example.com'),
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => AppConfig.forFlavor(
+          AppFlavor.dev,
+          apiBaseUrlOverride: Uri.parse('https:///no-host'),
+        ),
+        throwsArgumentError,
+      );
+    });
+  });
+
+  group('AppConfig.parseApiBaseUrl', () {
+    test('accepts valid absolute http and https URIs', () {
+      expect(
+        AppConfig.parseApiBaseUrl('http://localhost:8080'),
+        Uri.parse('http://localhost:8080'),
+      );
+      expect(
+        AppConfig.parseApiBaseUrl('  https://api.dekki.example/v1  '),
+        Uri.parse('https://api.dekki.example/v1'),
+      );
+      expect(
+        AppConfig.parseApiBaseUrl('HTTPS://192.168.1.42:8443'),
+        Uri.parse('HTTPS://192.168.1.42:8443'),
+      );
+    });
+
+    test('rejects relative URIs, non-HTTP(S) schemes, missing host, and syntax errors', () {
+      for (final invalid in [
+        '',
+        '   ',
+        'api/path',
+        '/api/v1',
+        'localhost:8080',
+        'http://',
+        'https:///path',
+        'ftp://api.dekki.example',
+        'ws://api.dekki.example',
+        'javascript:alert(1)',
+        'http://[::1',
+      ]) {
+        expect(
+          () => AppConfig.parseApiBaseUrl(invalid),
+          throwsArgumentError,
+          reason: 'Expected ArgumentError for "$invalid"',
+        );
+      }
+    });
   });
 }

@@ -39,12 +39,15 @@ class AppConfig {
   /// Returns the default configuration for [flavor], optionally overriding
   /// [apiBaseUrlOverride] (for example, pointing dev at a LAN host).
   factory AppConfig.forFlavor(AppFlavor flavor, {Uri? apiBaseUrlOverride}) {
+    final validatedOverride = apiBaseUrlOverride == null
+        ? null
+        : validateApiBaseUrl(apiBaseUrlOverride);
     switch (flavor) {
       case AppFlavor.dev:
         return AppConfig(
           flavor: AppFlavor.dev,
           appName: 'Dekki Dev',
-          apiBaseUrl: apiBaseUrlOverride ?? Uri.parse('http://localhost:8080'),
+          apiBaseUrl: validatedOverride ?? Uri.parse('http://localhost:8080'),
           bundleId: 'app.dekki.dev',
         );
       case AppFlavor.staging:
@@ -52,7 +55,7 @@ class AppConfig {
           flavor: AppFlavor.staging,
           appName: 'Dekki Staging',
           apiBaseUrl:
-              apiBaseUrlOverride ??
+              validatedOverride ??
               Uri.parse('https://api.staging.dekki.example'),
           bundleId: 'app.dekki.staging',
         );
@@ -61,7 +64,7 @@ class AppConfig {
           flavor: AppFlavor.prod,
           appName: 'Dekki',
           apiBaseUrl:
-              apiBaseUrlOverride ?? Uri.parse('https://api.dekki.example'),
+              validatedOverride ?? Uri.parse('https://api.dekki.example'),
           bundleId: 'app.dekki',
         );
     }
@@ -69,7 +72,7 @@ class AppConfig {
 
   /// Resolves configuration from compile-time `--dart-define` values:
   /// - `DEKKI_FLAVOR` (`dev`, `staging`, `prod`; defaults to `dev`)
-  /// - `DEKKI_API_BASE_URL` (optional absolute URI override)
+  /// - `DEKKI_API_BASE_URL` (optional absolute `http`/`https` URI override)
   factory AppConfig.fromEnvironment() {
     const rawFlavor = String.fromEnvironment(
       'DEKKI_FLAVOR',
@@ -77,8 +80,44 @@ class AppConfig {
     );
     const rawApiBaseUrl = String.fromEnvironment('DEKKI_API_BASE_URL');
     final flavor = AppFlavor.parse(rawFlavor);
-    final override = rawApiBaseUrl.isEmpty ? null : Uri.parse(rawApiBaseUrl);
+    final override = rawApiBaseUrl.isEmpty
+        ? null
+        : parseApiBaseUrl(rawApiBaseUrl);
     return AppConfig.forFlavor(flavor, apiBaseUrlOverride: override);
+  }
+
+  /// Parses and validates an explicit `DEKKI_API_BASE_URL` override string.
+  ///
+  /// Requires an absolute `http` or `https` URI with a non-empty host.
+  static Uri parseApiBaseUrl(String raw) {
+    final trimmed = raw.trim();
+    final Uri parsed;
+    try {
+      parsed = Uri.parse(trimmed);
+    } on FormatException catch (error) {
+      throw ArgumentError.value(
+        raw,
+        'DEKKI_API_BASE_URL',
+        'Invalid API base URL: ${error.message}',
+      );
+    }
+    return validateApiBaseUrl(parsed, name: 'DEKKI_API_BASE_URL');
+  }
+
+  /// Validates that [uri] is an absolute `http` or `https` URI with a
+  /// non-empty host.
+  static Uri validateApiBaseUrl(Uri uri, {String name = 'apiBaseUrlOverride'}) {
+    final scheme = uri.scheme.toLowerCase();
+    if (!uri.isAbsolute ||
+        (scheme != 'http' && scheme != 'https') ||
+        uri.host.isEmpty) {
+      throw ArgumentError.value(
+        uri.toString(),
+        name,
+        'Expected an absolute http or https URI with a non-empty host.',
+      );
+    }
+    return uri;
   }
 
   final AppFlavor flavor;

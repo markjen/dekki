@@ -33,5 +33,5 @@ flutter analyze --fatal-infos
 flutter test
 flutter build web --dart-define=DEKKI_FLAVOR=dev -t lib/main_dev.dart
 flutter build apk --debug --flavor dev -t lib/main_dev.dart
-flutter build ios --no-codesign --dart-define=DEKKI_FLAVOR=dev -t lib/main_dev.dart
+flutter build ios --no-codesign --flavor dev -t lib/main_dev.dart
 ```
