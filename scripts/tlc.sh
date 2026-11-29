@@ -4,7 +4,7 @@
 #
 #   scripts/tlc.sh <Model>                      # spec/<Model>.cfg
 #   scripts/tlc.sh <Model> --config <path.cfg>  # e.g. spec/alternatives/<Model><Form>.cfg
-#   scripts/tlc.sh <Model> -- <extra TLC args>  # e.g. -- -dumpTrace json trace.json
+#   scripts/tlc.sh <Model> -- <extra TLC args>  # e.g. -- -depth 20
 set -euo pipefail
 
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
