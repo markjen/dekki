@@ -6,9 +6,9 @@ Players should reach a table from a shared link, understand who acts next, and r
 
 | Entry point | Primary path | Recovery |
 | --- | --- | --- |
-| Home | **Create table** and **Join table** are the primary actions. Returning players see **Recent tables** with the current game and **Resume**. Account access lives in the header. | On an offline device, offer **Nearby table** or resume a table hosted on this device. |
+| Home | **Create table** and **Join table** are the primary actions. Returning players see **Recent tables** with the current game and **Resume**; a table mid-hand shows **Rejoin**. Settings and account access live behind the ⚙ in the Home header. | On an offline device, offer **Nearby table** or resume a table hosted on this device. |
 | Shared link or code | Open the table preview, enter a display name if needed, then **Join table**. Signed-out players can continue as guests. The code entry accepts paste, removes separators and normalizes case. | For an invalid, rotated or archived invite, show **Ask the host for a new link** and keep the code editable. For approval or seat restrictions, explain whether the player can wait or watch. |
-| Create table | Enter a name or accept the default. Choose **Online** or **Nearby**, then **Create table**. Land in the lobby with **Share invite**, **Copy code** and, for nearby, **Show QR**. | For nearby permission denial, explain what permission is needed and show available fallback entry. For online failure, retain entered values for retry. |
+| Create table | Enter a name or accept the default. Choose **Online** or **Nearby**, then **Create table**. Land in the lobby with **Share invite**, **Copy code** and a QR code. The game and its settings are chosen in the lobby. | For nearby permission denial, explain what permission is needed and show available fallback entry. For online failure, retain entered values for retry. |
 | Sign in | From Home, History, or a quiet prompt after a hand, choose a supported provider. Return to the same screen on completion. A guest's current membership persists when the guest account is upgraded. | Cancellation returns to the current table. An existing-account collision opens a focused resolution screen with both member names and stack/history impact. Keep the hand and both memberships intact until resolved. |
 
 Online sharing uses the system share sheet with a short message, table name, HTTPS link, and manual code. Nearby sharing defaults to QR and local discovery. The receiving device shows the host name and pairing confirmation before joining. History offers three destinations under the account or table menu. **Tables** lists resumable and archived sessions, **Hands** lists results by game and date, and **Chips** shows a running balance with reason and linked hand when applicable.
@@ -16,10 +16,12 @@ Online sharing uses the system share sheet with a short message, table name, HTT
 ## Lobby, game selection and switching
 
 1. The lobby shows table name, connection status, selected game, seat list, and one primary button. **Share invite** remains visible until seats are filled. Invite rotation and archive live in the table menu.
-2. The host opens **Choose game** and sees each game's seating and scoring requirements. Show variant settings inline after selection. For Texas Hold’em, show blinds and default stack. For Hearts and Euchre, show the score target and, for Euchre, opposing teams. For Big Two, show the pinned variant and four-seat requirement.
-3. Players take a seat and optionally mark **Ready**. Joining an active hand puts a new player on the rail. Explain **Take a seat after this hand**. If a seat is unavailable, preserve the player's place in the lobby and let them watch where permitted.
-4. Show **Start hand** when the host can legally start. Otherwise show the missing prerequisite beside the control, for example **Euchre needs four seated players**. Peer screens display the same readiness and requirements.
-5. At hand end, show result, highlights and the host's **Next hand** action. **Change game** opens a preview that shows player count, incompatible seats, new game score tracking and chip behavior. After confirmation, publish the new game to everyone, clear readiness, and return to the lobby. During a hand, the host may browse games, with a message that selection is available when the hand ends. A concurrent start or switch refreshes the lobby before any second command.
+2. The host opens **Choose game** and sees each game's seating and scoring requirements. Show variant settings inline after selection. For Texas Hold’em, show seats (6, 9 or 10), blinds and default stack; seats are a Hold’em setting because the table outlives the game. For Hearts and Euchre, show the score target and, for Euchre, opposing teams. For Big Two, show the pinned variant and four-seat requirement.
+3. The host seats players: new members join the rail, the host can move any member to an open seat, and between hands the table shuffles connected rail members into open seats. There is no tap-to-claim. Players optionally mark **Ready**. Joining an active hand puts a new player on the rail with **Seat after this hand** and their place in line; they watch with card counts only.
+4. Show **Start hand** to the host when the hand can legally start. Otherwise show the missing prerequisite beside the control, for example **Euchre needs four seated players**. Players never see host actions as live buttons: they see **Ready** and who deals next, with the same readiness and requirements.
+5. At hand end, show result, highlights and, for the host, **Next hand**. **Change game** opens a preview that shows player count, incompatible seats, new game score tracking and chip behavior. After confirmation, publish the new game to everyone, clear readiness, and return to the lobby. During a hand, the host may browse games, with a message that selection is available when the hand ends. A concurrent start or switch refreshes the lobby before any second command.
+
+While the owner is away, a connected member chosen at random acts as host (marked ★ in the lobby) until the owner reconnects, when the owner leads again at once. The acting host seats players, starts hands, picks games and adjusts chips; invite rotation and archiving stay with the owner. Every host command is re-checked against the current host and phase when it commits, so a command from a replaced host is refused. See [TableSeating](../spec/TableSeating.tla).
 
 ```mermaid
 flowchart LR
@@ -49,34 +51,37 @@ flowchart LR
 
 ## Playing a hand
 
-The table shows one primary game area and a stable action area. On a phone, pin the player's cards and available actions above the bottom safe area. On larger screens, use a side panel for seats, standings or recent actions while keeping the board and controls centered.
+The table shows one primary game area and a stable action area. On a phone, a full-bleed felt holds the seats and the centre, and the player's cards and available actions are pinned below it above the bottom safe area; there is no bottom bar during a hand. On larger screens, use a side panel for seats, standings or recent actions while keeping the board and controls centered.
 
 ```text
 ┌──────────────────────────────────┐
-│ Friday cards      Online    ⋯    │
-│ Texas Hold’em · Hand 12          │
-│                                  │
-│ Rowan  870  •   Sam    940       │
-│                                  │
-│ Pot 180          Flop            │
-│         7♣      K♦      2♠       │
-│                                  │
-│ Your turn                        │
-│         A♣      A♦     Stack 760 │
-│                                  │
-│ Fold          Call 30     Raise  │
+│ ←  Hold’em                   ⋮   │
+│    Hand 12 · flop                │
+│░░░░░░░░░░░░░ (S) ░░░░░░░░░░░░░░░░│
+│░░ (P) ░░░░ ▶ To act ░░░░░░ (J) ░░│
+│░░ 🂠2 30 ░░ POT 180 ░░░ ✕ Folded ░│
+│░░░░░░░░ 7♣ K♦ 2♠ ░░░░░░░░░░░░░░░░│
+│░░░ (M) ░░░░░░░░░░░░░░░░░ (L)D ░░░│
+│ You · 760 · bet 0            🂠2  │
+│         A♣      A♦               │
+│ [Fold] [Call 30]  Waiting for Sam ⓘ│
 └──────────────────────────────────┘
 ```
 
-- **Texas Hold’em** centers the community board and main pot. Expand side pots to show amount and eligibility. Show contribution next to each active player, and identify folded, all-in and acting statuses with text.
-- **Hearts** uses a selection tray for the pass, a confirmation showing the count, and a central trick area. Explain why a card is unavailable when selected. Show cumulative points between hands.
-- **Big Two** lets players select a combination, review its type and submit it or pass. Keep the last combination and its owner visible until the lead resets.
-- **Euchre** uses a contextual trump prompt, visible upcard and a confirmation for going alone. Highlight the current trump suit and show teammate, trick counts and score.
+- **Seats** show an avatar and one row of tags. State is text plus shape, never colour alone: **▶ To act** with a solid ring, **✕ Folded** with a dashed, dimmed avatar, **All-in** with a double ring, **Away** with a dotted ring, and a D disc for the dealer. Seat labels for screen readers carry the same state, count and bet. Tapping a seat opens a game-aware details sheet.
+- **Out of turn**, action buttons are disabled and the help text names who is acting.
+- **Help text** beside a button stays small, and tapping it opens a sheet with the full explanation.
+- **Texas Hold’em** centers the community board and pot. Expand side pots to show amount and eligibility. Show each player's bet on the felt.
+- **Hearts** uses a selection fan for the pass and enables **Pass** at exactly three cards. Unplayable cards are dimmed and struck through, the playable ones outlined; tapping an unplayable card explains why. Show cumulative points between hands.
+- **Big Two** lets players select a combination, review its type and submit it or pass. Keep the last combination and its owner visible until the lead resets, and announce the reset.
+- **Euchre** uses a contextual trump prompt with the upcard, a dealer-discard step, a confirmation for going alone, and calls out the left bower where it is played. Show teammate, trick counts and score.
+- **13-card hands** stack into a fan. When an exposed strip is under 48dp, the fan uses drag-to-select: press and slide across, every card crossed takes the first card's new state, and a loupe shows the card under the finger. Each card is also a checkbox for keyboard and screen-reader users.
+- **Hold to peek** keeps your cards face down until pressed; it defaults on for Nearby tables.
 
 Show a compact turn indicator with a player name and optional timer only when the table enforces one. Screen-reader announcements include turn changes and completed actions. Card accessibility names include rank and suit. Keyboard users can select cards, edit amounts and submit from focused controls. Card selection, eligibility, trump, wager errors and connection states need text or symbols alongside color. Respect reduced motion and preserve visible state after rotation or resize.
 
 ## Visual direction
 
-Use light neutral surfaces, dark text, a slate or indigo accent and ample space. Give cards clear ranks and suit symbols and use consistent alignment for chip amounts. Use one sans-serif family with tabular numerals for stacks, bets and scores. Reserve strong emphasis for the current turn and the primary action. Keep animation brief and tied to a move, deal or confirmed settlement. Avoid felt textures, ornamental frames, casino imagery and celebratory effects that interrupt play.
+Follow [UI design](ui-design.md) and its [mockups](ui-mockups/index.html): Google Material 3 with Light, Dark and Auto appearance, tonal surfaces and a blue primary accent. The table is a full-bleed green felt with no border, rim or table outline, and minimal text on it. Give cards clear ranks and suit symbols and use consistent alignment for chip amounts. Use one sans-serif family with tabular numerals for stacks, bets and scores. Reserve strong emphasis for the current turn and the primary action. Keep animation brief and tied to a move, deal or confirmed settlement. Avoid casino imagery, ornamental frames and celebratory effects that interrupt play.
 
-Build the Flutter shell around **Home**, **Table** and **History**. Reuse common seat, card, action-sheet and status components. Keep game-specific choices in the table content and keep host configuration in sheets or a desktop side panel. Test the layout with long names, large text, one-handed touch, keyboard navigation and reduced motion.
+Build the Flutter shell around **Home**, **Table** and **History**, with Settings from the Home header. Reuse common seat, card, fan, action-sheet and status components. Keep game-specific choices in the table content and keep host configuration in sheets or a desktop side panel. Test the layout with long names, large text, one-handed touch, keyboard navigation and reduced motion.

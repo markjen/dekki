@@ -1,23 +1,26 @@
 # UI design: Material 3 mockups for the full game flow
 
-Status: proposal (see issue #16). The mockups are the design; this document
-records the decisions behind them and the rationale, so implementation can
-follow them without re-deciding the look and flow per screen.
+Status: proposal (issues #16 and #18). The mockups are the design; this
+document records the decisions behind them and the rationale, so
+implementation can follow them without re-deciding the look and flow per
+screen. The player-facing flows are in [user flows](user-flows.md).
 
 Open the [interactive mockups](ui-mockups/index.html) in a browser from a
-checkout. The deck is 21 phone screens covering the full flow of all four
-games, in Material 3 with a Light / Dark / Auto appearance switch.
+checkout. The deck is 36 phone screens covering the full flow of all four
+games, in Material 3 with a Light / Dark / Auto appearance switch. Each
+screen names whose phone it shows: mostly Rowan, a player; host screens are
+Priya's.
 
 ## Screen inventory
 
 | Flow | Screens |
 | --- | --- |
-| Entry | Home, Join with code, Lobby & game picker, Table size — up to 10 |
-| Hold'em | Your hand, Table — felt, Full table — 10 seats, Betting, Showdown & result |
-| Hearts | Pass cards, Trick — felt, Score |
-| Big Two | Your 13, Group by pattern, Play — felt, Finish |
-| Euchre | Call trump, Trick — felt, Score |
-| Shared | History & chips, Switch game |
+| Start | Home, Create table, Share invite, Join with code, Code not active, Sign in & account match, Lobby, Hold'em settings, On the rail |
+| Hold'em | Table — felt, Full table — 10 seats, Your turn & hold to peek, Betting, Sending & reconnect, The table changed, All-in & side pots, Showdown & result |
+| Hearts | Pass cards, Your play — can't play that, Trick — felt, Score |
+| Big Two | Your 13, Group by pattern, Play — felt, All passed — your lead, Finish |
+| Euchre | Call trump, Going alone — confirm, Dealer discard, Trick — felt, Score |
+| Table & chips | History & chips, Host: adjust chips, Out of chips, Switch game, Settings |
 
 A four-tables-at-a-glance strip jumps into each game's flow.
 
@@ -27,106 +30,179 @@ A four-tables-at-a-glance strip jumps into each game's flow.
 
 The deck uses Google Material 3 (Roboto, tonal surfaces, pill buttons,
 segmented controls, bottom sheets). The user picks Light, Dark, or Auto in
-the top bar; Auto follows the system setting, and the mock phone follows
-the page. An earlier five-way comparison (Material 3, Material 3 Expressive
-Dark, Apple HIG, Felt premium, Minimal) was reviewed and Material 3 was
-chosen; the comparison was removed when the deck was rebuilt mocks-only.
-The mockup loads Roboto from Google Fonts; offline it falls back to system
-fonts. The shipped app should bundle the font instead of depending on the
-CDN.
+Settings; Auto follows the system setting. An earlier five-way comparison
+(Material 3, Material 3 Expressive Dark, Apple HIG, Felt premium, Minimal)
+was reviewed and Material 3 was chosen. The mockup loads Roboto from Google
+Fonts; the shipped app should bundle the font.
+
+### Navigation
+
+The bottom bar is Home · Table · History. Settings and account are the ⚙ in
+the Home header. Screens during a hand are full screen with no bottom bar; a
+back arrow leaves the table view. Lobby, score and history screens between
+hands show the bar.
 
 ### Table: borderless green felt, tap a player for details
 
 The table view is a full-bleed green felt area with no border, outline, or
-circle/oval table. Text is minimized. Each seat shows only an avatar, a
-card-back count, and a bet chip when the player has bet; folded seats dim.
-You stay pinned below the felt with your own cards face-up. Tapping any
-player opens a Material 3 bottom sheet with their stack, status, and
-details. Earlier versions drew a circle table and crowded the felt with
-labels; both were removed after review.
+circle/oval table. Each seat shows an avatar, one row of tags (card-back
+count or a state tag), and a bet chip when the player has bet. You stay
+pinned below the felt with your own cards. Tapping a player opens a bottom
+sheet whose rows depend on the game: stack and bet this street in Hold'em,
+score and cards left in Hearts, cards left and last play in Big Two, team
+and cards left in Euchre, and the revealed cards at showdown. Every seat is
+a 48dp tap target even when the avatar shrinks at 9–10 seats.
+
+### Seat state is text and shape, not colour
+
+Each state has a text tag and a distinct ring, with colour only as a third
+cue. Seat accessibility labels carry the same state.
+
+| State | Tag | Avatar ring |
+| --- | --- | --- |
+| To act | ▶ To act | solid gold ring |
+| Folded | ✕ Folded (replaces the card count) | dashed border, dimmed |
+| All-in | All-in | double ring |
+| Away | Away | dotted border, dimmed |
+| Dealer | — | white D disc on the avatar |
+
+Unplayable cards in your hand are dimmed and struck through; the playable
+card gets a dashed outline. Selected cards lift, get a gold outline and a ✓.
 
 ### Your hand vs other players' cards
 
-Your dealt cards arrive as backs and flip face-up only on your device, shown
-in your hand at the bottom of the screen. Other players are always shown as
-card backs with a count — never their faces. At showdown, other players'
-cards reveal in the same table view, at their seat.
+Your dealt cards are sent only to your device. Other players are always
+shown as card backs with a count, never their faces. At showdown, other
+players' cards reveal at their seat; folded hands stay hidden.
+
+**Hold to peek.** With the setting on, your cards stay face down until you
+press and hold them. It defaults on for Nearby tables, where others can see
+your screen, and can be set to Always or Never.
 
 ### Hand: always one row, always sorted
 
 The hand always fits in one row and stays sorted, with no unsorted state.
 The canonical order is suits ♣ ♦ ♥ ♠, rank high to low within suit; Hearts
-and Euchre use it. Big Two sorts by rank instead (3s low, 2 high). In
-Euchre the left bower stays in its printed-suit position in the fan, and the
-trick display calls out that it counts as trump. Hands re-sort automatically
-after the deal, the pass, and every play. The manual By rank / By suit
-toggle was removed — the hand keeps itself sorted.
+and Euchre use it. Big Two sorts by rank (3 low, 2 high; ♦ ♣ ♥ ♠ within a
+rank). In Euchre the left bower stays in its printed-suit position in the
+fan, and the trick display calls out that it counts as trump. Hands re-sort
+after the deal, the pass, and every play.
 
 For big hands (Hearts and Big Two start with 13 cards), the cards stack as
-an overlapping fan: each card covers the last so only a narrow strip shows,
-with the rank over the suit in the corner of that strip and nothing drawn on
-the covered part. Selected cards lift with a gold outline.
+an overlapping fan with rank over suit in the corner of each exposed strip.
+
+### Fan selection: drag to select when strips are too thin
+
+A fan card is a checkbox: tap toggles it. When the exposed strip on a real
+phone would be under 48dp, the fan also switches to drag-to-select. With a
+328dp fan and 56dp cards the strip is `(328 − 56) / (n − 1)`, so 7 or more
+cards (Hearts, Big Two) use drag and Euchre's 5–6 do not. Press a card and
+slide across the fan: every card you cross takes the new state of the
+first card (select or deselect), up to the play's limit (3 for a Hearts
+pass). A loupe above the finger shows the card under it. Keyboard users
+toggle each card as a checkbox.
 
 ### Buttons and help text
 
-Button labels are short so they never crowd or clip (e.g. "Play 2s" at mini
-width, "Play pair of 2s" at full width). Help text is small (0.64rem) and
-sits beside its button in the same row, not as a paragraph stacked above it.
+Button labels are short so they never crowd or clip. Help text stays small
+(0.64rem) and sits beside its button in the same row, because it is a
+button: tapping it, or its ⓘ, opens a sheet with the full explanation. The
+tap target is the full height of the button row. Screen readers read the
+short text and the sheet title.
+
+### Turns and host actions
+
+Action buttons are disabled when it is not your turn, and the help text
+names who you are waiting for. Host-only actions (start a hand, deal the
+next hand, switch games, adjust chips) are never shown to players as live
+buttons: players see **Ready** and a note naming who deals.
 
 ### Big Two: group by rank pattern, not by legal play
 
 The hand screen calculates the rank-pattern groups in the 13 cards and
 offers them as groupings. For the depicted hand the groups are: pair of 3s,
-pair of 8s, straights 8–Q, 9–K, 10–A, plus singles (no flush, triple, or
-full house exists in that hand). The 8–Q pattern has two card combinations
-(8♥ or 8♠). These are patterns, not legal plays: the opener must include
-3♦, and any reply must beat the current play. A card sits in one group at a
-time — grouping a play that shares cards pulls those cards out of the
-earlier group. Picking a grouping re-sorts the fan around the picked
-groups — grouped cards lift with a gold outline, the rest stay sorted
-behind. A "Group by pattern · 5 groups" entry leads to the grouping screen.
+pair of 8s, straights 8–Q, 9–K, 10–A. The 8–Q pattern has two card
+combinations (8♥ or 8♠). These are patterns, not legal plays. A card sits in
+one group at a time: grouping a play that shares cards drops the earlier
+group. Grouping is only a view; nothing is played until you tap Play.
 
-### Betting: a compact sheet over the visible table
+### Betting: a compact panel over the visible table
 
-Picking a bet amount does not take the whole screen. It is a compact panel
-at the bottom with the felt still visible above it: every seat, their bet
-chips, the pot, and the board, plus your own two cards in the panel. The
-slider, quick amounts, legal range, and Raise button live in the panel. Slider, quick amounts, and the Raise button all read one wager value, and the panel previews your stack after the raise. All-in asks twice — tap All-in, then confirm.
+Picking a bet amount is a compact panel at the bottom with the felt still
+visible above it. The panel has a number field, a slider and quick amounts
+(Min, Pot, All-in), all editing one value; only legal amounts can submit.
+**Raise to** is the street total (`WagerTo`); the panel shows what it adds
+and your stack after. All-in always takes two taps on the main button
+("All-in 760", then "Confirm all-in 760"); picking All-in from the quick
+amounts only sets the amount. A wager in flight shows **Sending…** with
+buttons disabled. A wager refused because the table changed shows **The
+table changed**, refreshes the legal range, keeps the draft if still legal,
+and needs a fresh tap.
 
-### Table size: Hold'em seats 6 / 9 / 10
+### Table size is a Hold'em setting: 6 / 9 / 10 seats
 
-The host creates a Hold'em table at 6-max, 9 (WSOP), or 10 (card room)
-seats, with a rail/waitlist for overflow — rail members are shuffled in as seats open, and the owner can move players between seats. The practical max is 10: card
-rooms seat 9–10 per Hold'em table and the WSOP plays 9-handed (combining to
-a 10-player final table); 6-max is the short-handed format. The deck is not
-the limit — 10 players use only 28 of 52 cards (10×2 hole cards + 5 board +
-3 burns) — space and pace are. Eleven fits by card count but rooms avoid
-it because the game slows to a crawl, so tournaments split into a second
-table instead. Hearts, Big Two, and Euchre stay at their natural 4 seats.
+The host picks 6, 9 or 10 seats when choosing Hold'em, not at table
+creation, because the table outlives the game. 10 is the card-room maximum;
+the deck is not the limit (10 players use 28 of 52 cards), space and pace
+are. Hearts, Big Two and Euchre stay at their natural 4 seats.
 
-### Sessions and ownership
+### Sessions, leadership and seating
 
-One owner per session: the original creator. If the creator isn't there, a
-random member is picked as leader; when the creator shows up again they
-resume being leader. The owner seats players — rail members are shuffled in
-as seats open — and can move players between seats. Only the owner confirms
-a game switch; members see a read-only preview naming which seats carry
-over to a 4-seat game. The player-details sheet moves focus to Close, makes
-the phone content behind it inert, supports Escape, and returns focus to the
-opening seat. Each game preview is one accessible button with an inert
-visual preview.
+Modelled in [TableSeating](../spec/TableSeating.tla).
+
+- One owner per table: the creator. While the owner is connected, the owner
+  leads. While the owner is away, a connected member chosen at random leads;
+  if that leader drops, another is chosen; when the owner reconnects, the
+  owner leads again at once. The lobby marks the leader with ★.
+- The leader seats players: it can move any member to an open seat. Between
+  hands, the table shuffles a connected rail member into each open seat. A
+  hand cannot start while a connected rail member waits for an open seat.
+  There is no tap-to-claim.
+- Seats are pinned while a hand is in play.
+- The leader starts hands, picks and confirms games, and adjusts chips.
+  Invite rotation and archiving stay with the owner. TableSeating models
+  seating and hand start; [TableLifecycle](../spec/TableLifecycle.tla) and
+  [ChipLedger](../spec/ChipLedger.tla) still write game selection and chip
+  grants as owner-only, and extending them to the leader is follow-up work
+  on #18.
+- Every host command is checked against the current leader, phase and seats
+  in the same transaction that applies it, so a command drafted by a leader
+  who has since been replaced, or before a hand started, is refused.
+
+Only the leader confirms a game switch; members see a read-only preview
+naming who plays a 4-seat game.
+
+### Accessibility in the mockup
+
+The details and help sheets move focus to Close, make the phone content
+behind them inert, close on Escape, and return focus to the opener. Cards
+have names ("Ace of clubs, playable"). Each game preview is one accessible
+button with an inert visual preview.
 
 ## What this is not
 
-- No game-rule change and no shared- or durable-state change, so no TLA+
-  model change is needed. This issue is presentation only.
-- No API change. The mockups show the client flows in
-  [user flows](user-flows.md); they do not change the v1 RPCs.
+- No game-rule change.
+- The seating and leadership rules are shared, durable state, so they are
+  modelled first in [TableSeating](../spec/TableSeating.tla) and checked with
+  TLC. Code follows that model.
+- No API change yet. The mockups show the client flows in
+  [user flows](user-flows.md); the RPCs for seating and leadership come with
+  the engine work.
 - The mockups are a proposal, not a component library. Implementation may
   adapt spacing and tokens to the Flutter theme, but should keep the
-  decisions above: felt without a border, one sorted row, grouped Big Two
-  plays, betting over the visible table, and the 6 / 9 / 10 table sizes.
+  decisions above.
 
 ## Open questions
 
-- None recorded. If review surfaces one, add it here with the decision.
+- **Big Two opening card after hand 1.** The mockup has 3♦ open hand 1 only;
+  whether later hands are led by the previous winner or again by 3♦ is to be
+  pinned with the Big Two ruleset.
+- **Big Two end of hand.** The mockup plays out to a full finishing order.
+  Ending the hand when the first player goes out (ranking the rest by cards
+  left) is the alternative; pin it with the ruleset.
+- **Which seats play a 4-seat game** after switching from a larger Hold'em
+  table. The mockup defaults to the first four seats with the leader able to
+  change it before confirming.
+- **Leadership on a Nearby table.** The leader role is separate from the
+  device that holds authority; moving authority between devices is out of
+  scope until it is modelled.

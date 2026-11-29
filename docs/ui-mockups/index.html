@@ -17,10 +17,11 @@
   --tertiary-container:#c4eed0; --on-tertiary-container:#072711;
   --surface:#f8fafd; --surface-container-low:#f0f4f9; --surface-container:#e9eef6; --surface-container-high:#dde3ea;
   --on-surface:#1f1f1f; --on-surface-variant:#444746; --outline:#747775; --outline-variant:#c4c7c5;
-  --error:#b3261e; --error-container:#f9dedc;
+  --error:#b3261e; --error-container:#f9dedc; --on-error-container:#601410;
   --bg:#eef2f7; --phone-bezel:#1f1f1f;
   --felt:#2e7d46; --felt-deep:#17452c; --felt-ink:#eef7f0;
   --card-face:#fff; --card-ink:#1a1c1e; --card-red:#b3261e;
+  --gold:#e8b13c; --on-gold:#241a00;
   --shadow:0 1px 2px rgba(0,0,0,.08),0 4px 16px rgba(0,0,0,.08);
   --shadow-lg:0 8px 32px rgba(0,0,0,.16);
 }
@@ -30,7 +31,7 @@ html[data-effective="dark"]{
   --tertiary-container:#0f5223; --on-tertiary-container:#c4eed0;
   --surface:#131314; --surface-container-low:#1e1f20; --surface-container:#232426; --surface-container-high:#2e2f31;
   --on-surface:#e3e3e3; --on-surface-variant:#c4c7c5; --outline:#8e918f; --outline-variant:#444746;
-  --error:#f2b8b5; --error-container:#8c1d18;
+  --error:#f2b8b5; --error-container:#8c1d18; --on-error-container:#f9dedc;
   --bg:#0e0f10; --phone-bezel:#000;
   --felt:#256b3c; --felt-deep:#123622; --felt-ink:#eef7f0;
   --card-face:#f5f2ea; --card-ink:#1a1c1e; --card-red:#b3261e;
@@ -41,7 +42,7 @@ html[data-effective="dark"]{
 html{scroll-behavior:smooth}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
 body{margin:0;background:var(--bg);color:var(--on-surface);font-family:Roboto,system-ui,sans-serif;font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased}
-button{font:inherit;cursor:pointer}
+button{font:inherit;cursor:pointer;color:inherit}
 :focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:6px}
 h1,h2{font-family:"Roboto Flex",Roboto,sans-serif;letter-spacing:-.01em;margin:0}
 h1{font-size:1.45rem;font-weight:700;line-height:1.15}
@@ -56,7 +57,6 @@ h2{font-size:1.05rem;font-weight:700}
 .brand small{font-family:Roboto;font-weight:500;color:var(--on-surface-variant);font-size:.72rem}
 .mode{margin-left:auto;display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
 .mode .lbl{font-size:.74rem;font-weight:500;color:var(--on-surface-variant)}
-/* M3 segmented button */
 .segbtn{display:inline-flex;border:1px solid var(--outline);border-radius:999px;overflow:hidden;background:var(--surface)}
 .segbtn button{border:0;background:transparent;color:var(--on-surface);padding:.42rem .85rem;font-size:.8rem;font-weight:500;min-height:2.25rem;display:inline-flex;align-items:center;gap:.3rem}
 .segbtn button+button{border-left:1px solid var(--outline)}
@@ -64,26 +64,27 @@ h2{font-size:1.05rem;font-weight:700}
 .segbtn button[aria-pressed="true"]::before{content:"✓";font-size:.72rem}
 
 .wrap{max-width:1160px;margin:0 auto;padding:0 1rem 3rem}
-.intro{padding:1.3rem 0 .2rem;max-width:640px}
+.intro{padding:1.3rem 0 .2rem;max-width:680px}
 .intro p{margin:.35rem 0 0;color:var(--on-surface-variant);font-size:.88rem}
 
 /* ============ Explorer layout ============ */
 .explorer{display:grid;grid-template-columns:212px 1fr 264px;gap:1.1rem;align-items:start;margin-top:1.1rem}
 @media(max-width:1020px){.explorer{grid-template-columns:190px 1fr}.annot{grid-column:1/-1}}
-@media(max-width:680px){.explorer{grid-template-columns:1fr}}
+@media(max-width:680px){.explorer{grid-template-columns:1fr}.screen-list{max-height:260px;overflow:auto}}
 .screen-list{display:flex;flex-direction:column;gap:2px}
 .screen-list .grp{font-size:.68rem;letter-spacing:.09em;text-transform:uppercase;color:var(--on-surface-variant);font-weight:700;margin:.65rem .4rem .2rem}
 .screen-list button{text-align:left;background:transparent;border:0;border-radius:0 999px 999px 0;padding:.44rem .7rem;font-size:.83rem;font-weight:500;color:var(--on-surface-variant);min-height:2.3rem;display:flex;gap:.5rem;align-items:center}
 .screen-list button:hover{background:var(--surface-container)}
 .screen-list button[aria-selected="true"]{background:var(--secondary-container);color:var(--on-secondary-container);font-weight:700}
-.screen-list button .n{font-size:.68rem;opacity:.65;font-weight:500;width:1.1rem}
+.screen-list button .n{font-size:.68rem;opacity:.65;font-weight:500;width:1.2rem}
 .stage{display:flex;flex-direction:column;align-items:center;gap:.6rem;background:var(--surface-container-low);border:1px solid var(--outline-variant);border-radius:28px;padding:1.1rem .6rem}
-.stage .hint{font-size:.76rem;color:var(--on-surface-variant);text-align:center;max-width:300px}
+.stage .hint{font-size:.76rem;color:var(--on-surface-variant);text-align:center;max-width:300px;margin:0}
 .annot{background:var(--surface);border:1px solid var(--outline-variant);border-radius:20px;padding:.95rem 1rem;box-shadow:var(--shadow)}
 .annot h2{margin-bottom:.3rem}
 .annot ul{margin:.35rem 0 0;padding-left:1.05rem}
 .annot li{margin:.28rem 0;font-size:.83rem;color:var(--on-surface-variant)}
 .annot li b{color:var(--on-surface)}
+.annot .who{display:inline-block;margin:.1rem 0 .3rem;font-size:.72rem;font-weight:700;padding:.15rem .5rem;border-radius:8px;background:var(--surface-container-high);color:var(--on-surface)}
 .annot .flowline{display:flex;gap:.3rem;flex-wrap:wrap;margin-top:.7rem}
 .annot .flowline button{border:1px solid var(--outline);background:transparent;color:var(--on-surface);border-radius:999px;padding:.32rem .65rem;font-size:.74rem;font-weight:500;min-height:2rem}
 .annot .flowline button:hover{background:var(--surface-container)}
@@ -98,143 +99,180 @@ h2{font-size:1.05rem;font-weight:700}
 .p-appbar .t{font-family:"Roboto Flex";font-weight:700;font-size:.95rem}
 .p-appbar .sub{font-size:.66rem;color:var(--on-surface-variant);font-weight:500}
 .p-appbar .sp{margin-left:auto;display:flex;gap:.25rem}
-.iconbtn{width:34px;height:34px;border-radius:50%;border:0;background:transparent;color:var(--on-surface-variant);display:grid;place-items:center;font-size:.85rem}
+.iconbtn{width:34px;height:34px;border-radius:50%;border:0;background:transparent;color:var(--on-surface-variant);display:grid;place-items:center;font-size:.85rem;flex:none}
 .iconbtn:hover{background:var(--surface-container)}
-.p-body{flex:1;overflow:hidden;padding:.55rem .8rem;display:flex;flex-direction:column;gap:.5rem}
+.p-body{flex:1;overflow:hidden;padding:.55rem .8rem;display:flex;flex-direction:column;gap:.5rem;min-height:0}
 .p-body.flush{padding:0;gap:0}
 .p-nav{display:flex;border-top:1px solid var(--outline-variant);background:var(--surface-container-low);padding:.35rem .2rem .5rem}
 .p-nav span{flex:1;text-align:center;font-size:.6rem;font-weight:500;color:var(--on-surface-variant)}
 .p-nav span i{display:block;width:46px;margin:0 auto .12rem;padding:.14rem 0;border-radius:999px;font-style:normal;font-size:.78rem}
 .p-nav span.on{color:var(--on-surface);font-weight:700}
 .p-nav span.on i{background:var(--secondary-container);color:var(--on-secondary-container)}
+.bottom{margin-top:auto;display:flex;flex-direction:column;gap:.45rem}
 
 /* M3 components inside phone */
 .btn{display:flex;align-items:center;justify-content:center;gap:.3rem;border-radius:999px;padding:.55rem .5rem;font-weight:500;font-size:.79rem;border:1px solid var(--outline);background:transparent;color:var(--primary);text-align:center;min-height:2.5rem;width:100%;white-space:nowrap;min-width:0;line-height:1.1;overflow:hidden;text-overflow:ellipsis}
 .btn.filled{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
-.btn:disabled{opacity:.5}
 .btn.tonal{background:var(--secondary-container);border-color:transparent;color:var(--on-secondary-container)}
-.btn.gold{background:#e8b13c;border-color:#e8b13c;color:#241a00}
-.btn.off{opacity:.42}
-/* Short label swap, used only by the Big Two play button: full label on the full-size phone, short label inside mini phones so it fits without clipping */
-.btn .lbl-mini{display:none}
-.phone.mini .btn .lbl-full{display:none}
-.phone.mini .btn .lbl-mini{display:inline}
+.btn.danger{background:var(--error);border-color:var(--error);color:var(--surface)}
+.btn:disabled{opacity:.45;cursor:default}
 .btnrow{display:flex;gap:.45rem;flex-wrap:nowrap}.btnrow .btn{flex:1 1 0;min-width:0}
 .btnrow .btn.wide{flex:1.9 1 0}
 .btnrow .btn.narrow{flex:.62 1 0}
-/* Primary action + small help text sitting beside it, not stacked above it */
+/* Primary action + small help text beside it. The help text is a button:
+   small on screen, and a tap opens the full explanation in a sheet. */
 .action-help{display:flex;align-items:center;gap:.55rem;width:100%}
 .action-help .btn{flex:1.55 1 0;width:auto}
-.action-help .help{flex:1 1 0;font-size:.64rem;line-height:1.35;color:var(--on-surface-variant);font-weight:500;min-width:0}
-.action-help .help b{color:var(--on-surface)}
+.help{flex:1 1 0;font-size:.64rem;line-height:1.35;color:var(--on-surface-variant);font-weight:500;min-width:0;background:none;border:0;padding:.2rem .1rem;text-align:left;min-height:2.5rem;display:flex;align-items:center;gap:.25rem;border-radius:8px}
+.help:hover{background:var(--surface-container)}
+.help b{color:var(--on-surface)}
+.help .i{flex:none;width:1.05rem;height:1.05rem;border-radius:50%;border:1px solid var(--outline);display:grid;place-items:center;font-size:.58rem;font-style:normal;font-weight:700;color:var(--on-surface-variant)}
+.help.center{justify-content:center;text-align:center;flex:none;min-height:2rem;width:100%}
 .help-inline{font-size:.64rem;line-height:1.35;color:var(--on-surface-variant);font-weight:500}
-.fab{align-self:flex-end;background:var(--primary-container);color:var(--on-primary-container);border:0;border-radius:16px;padding:.6rem .9rem;font-weight:700;font-size:.8rem;box-shadow:var(--shadow);min-height:2.6rem}
-.chip{display:inline-flex;align-items:center;gap:.25rem;font-size:.66rem;font-weight:500;padding:.22rem .55rem;border-radius:8px;background:var(--surface-container-high);color:var(--on-surface-variant)}
+.chip{display:inline-flex;align-items:center;gap:.25rem;font-size:.66rem;font-weight:500;padding:.22rem .55rem;border-radius:8px;background:var(--surface-container-high);color:var(--on-surface-variant);white-space:nowrap}
 .chip.on{background:var(--secondary-container);color:var(--on-secondary-container);font-weight:700}
 .chip.win{background:var(--tertiary-container);color:var(--on-tertiary-container);font-weight:700}
-.assist{display:inline-flex;align-items:center;gap:.25rem;font-size:.66rem;font-weight:500;padding:.22rem .55rem;border-radius:999px;border:1px solid var(--outline-variant);color:var(--on-surface-variant)}
-.listrow{display:flex;align-items:center;gap:.6rem;padding:.55rem .6rem;border-radius:16px;background:var(--surface-container-low)}
+.assist{display:inline-flex;align-items:center;gap:.25rem;font-size:.66rem;font-weight:500;padding:.22rem .55rem;border-radius:999px;border:1px solid var(--outline-variant);color:var(--on-surface-variant);white-space:nowrap}
+.listrow{display:flex;align-items:center;gap:.6rem;padding:.5rem .6rem;border-radius:16px;background:var(--surface-container-low)}
 .listrow .nm{font-weight:700;font-size:.84rem}
 .listrow .meta{font-size:.68rem;color:var(--on-surface-variant);font-weight:500}
-.listrow .sp{margin-left:auto;text-align:right}
+.listrow .sp{margin-left:auto;text-align:right;display:flex;gap:.3rem;align-items:center}
 .avatar{width:34px;height:34px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;font-weight:700;font-size:.72rem;flex:none}
-.avatar.a2{background:#7a4a2e}.avatar.a3{background:#256b3c}.avatar.a4{background:#5b3a7a}.avatar.a5{background:#8c3a2b}.avatar.a6{background:#00696d}
-.avatar.a7{background:#205a7a}.avatar.a8{background:#7a2050}.avatar.a9{background:#3f6212}.avatar.a10{background:#8a6d1f}
-.field{background:var(--surface-container-low);border-radius:12px 12px 4px 4px;border-bottom:2px solid var(--outline);padding:.5rem .65rem}
+.avatar.a2{background:#7a4a2e;color:#fff}.avatar.a3{background:#00696d;color:#fff}.avatar.a4{background:#5b3a7a;color:#fff}.avatar.a5{background:#8c3a2b;color:#fff}.avatar.a6{background:#9a5b12;color:#fff}
+.avatar.a7{background:#205a7a;color:#fff}.avatar.a8{background:#7a2050;color:#fff}.avatar.a9{background:#3f6212;color:#fff}.avatar.a10{background:#8a6d1f;color:#fff}
+.field{background:var(--surface-container-low);border-radius:12px 12px 4px 4px;border-bottom:2px solid var(--outline);padding:.45rem .65rem}
 .field label{display:block;font-size:.62rem;font-weight:500;letter-spacing:.05em;text-transform:uppercase;color:var(--on-surface-variant)}
 .field .val{font-weight:700;font-size:.92rem}
+.field.err{border-bottom-color:var(--error)}
+.field.err label{color:var(--error)}
 .codebox{font-family:"Roboto Flex";font-size:1.35rem;letter-spacing:.22em;font-weight:700;text-align:center;padding:.55rem;border:1.5px dashed var(--outline);border-radius:16px;color:var(--on-surface)}
-.note{font-size:.72rem;color:var(--on-surface-variant);line-height:1.45}
+.codebox.err{border-color:var(--error)}
+.note{font-size:.72rem;color:var(--on-surface-variant);line-height:1.45;margin:0}
 .note.box{background:var(--surface-container);border-radius:12px;padding:.5rem .6rem;color:var(--on-surface)}
-.note.warn{background:#f9dedc;color:#601410;border-radius:12px;padding:.5rem .6rem;font-weight:500}
-html[data-effective="dark"] .note.warn{background:var(--error-container);color:var(--error)}
+.note.warn{background:var(--error-container);color:var(--on-error-container);border-radius:12px;padding:.5rem .6rem;font-weight:500}
+.banner{display:flex;gap:.45rem;align-items:center;padding:.45rem .8rem;font-size:.7rem;font-weight:500;background:var(--surface-container-high);color:var(--on-surface)}
+.banner.warn{background:var(--error-container);color:var(--on-error-container)}
+.banner .sp{margin-left:auto}
 .seg{display:flex;background:var(--surface-container);border-radius:999px;padding:3px;gap:2px}
 .seg span{flex:1;text-align:center;padding:.42rem .2rem;font-weight:500;font-size:.74rem;border-radius:999px;color:var(--on-surface-variant)}
 .seg span.on{background:var(--surface);color:var(--on-surface);font-weight:700;box-shadow:var(--shadow)}
-input[type=range].wager{width:100%;accent-color:var(--primary);min-height:1.8rem}
-.bigamt{font-family:"Roboto Flex";font-size:1.35rem;font-weight:800;text-align:center}
+.seg span.on::before{content:"✓ ";font-size:.66rem}
+.lbl-sm{font-size:.62rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--on-surface-variant);margin:.1rem 0 -.2rem}
+input[type=range].wager{width:100%;accent-color:var(--primary);min-height:1.8rem;margin:0}
+.amt{width:5.2rem;font-family:"Roboto Flex";font-size:1.15rem;font-weight:800;text-align:right;border:0;border-bottom:2px solid var(--primary);background:var(--surface-container-low);color:var(--on-surface);border-radius:8px 8px 2px 2px;padding:.15rem .35rem;font-variant-numeric:tabular-nums}
+.amt.bad{border-bottom-color:var(--error)}
 .ledger-row{display:flex;gap:.5rem;padding:.42rem 0;border-bottom:1px solid var(--outline-variant);font-size:.78rem;align-items:baseline}
-.ledger-row .amt{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}
+.ledger-row .amt2{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}
 .pos{color:#1d7a4e}html[data-effective="dark"] .pos{color:#7ddba3}
 .neg{color:var(--error)}
 .progress{height:6px;border-radius:99px;background:var(--surface-container-high);overflow:hidden}
 .progress i{display:block;height:100%;background:var(--primary);border-radius:99px}
+.toggle{width:36px;height:20px;border-radius:99px;background:var(--primary);position:relative;flex:none}
+.toggle::after{content:"";position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:var(--on-primary)}
+.toggle.off{background:var(--surface-container-high);border:1px solid var(--outline)}
+.toggle.off::after{left:3px;right:auto;top:2px;background:var(--outline)}
+.qr{width:112px;height:112px;margin:0 auto;display:grid;grid-template-columns:repeat(11,1fr);gap:1px;padding:6px;background:#fff;border-radius:10px}
+.qr i{background:#111;border-radius:1px}.qr i.o{background:transparent}
+.snack{position:absolute;left:10px;right:10px;bottom:118px;background:#303030;color:#f2f2f2;border-radius:10px;padding:.5rem .7rem;font-size:.7rem;font-weight:500;box-shadow:var(--shadow-lg);z-index:3}
+.snack b{color:var(--gold)}
 
 /* ============ Cards ============ */
-.pcard{width:42px;height:58px;background:var(--card-face);color:var(--card-ink);border-radius:7px;box-shadow:0 2px 5px rgba(0,0,0,.28);display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:700;line-height:1;flex:none;border:1px solid #d8d3c6}
+.pcard{width:42px;height:58px;background:var(--card-face);color:var(--card-ink);border-radius:7px;box-shadow:0 2px 5px rgba(0,0,0,.28);display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:700;line-height:1;flex:none;border:1px solid #d8d3c6;padding:0}
 .pcard .r{font-size:.95rem}.pcard .s{font-size:.9rem}
 .pcard.red{color:var(--card-red)}
 .pcard.sm{width:33px;height:46px}.pcard.sm .r{font-size:.76rem}.pcard.sm .s{font-size:.72rem}
 .pcard.lg{width:56px;height:78px}.pcard.lg .r{font-size:1.25rem}.pcard.lg .s{font-size:1.15rem}
 .pcard.back{background:repeating-linear-gradient(45deg,#0b57d0 0 5px,#0842a0 5px 10px);border-color:#c2e7ff}
-.pcard.dim{opacity:.35}
-.pcard.sel{outline:3px solid #e8b13c;outline-offset:1px;transform:translateY(-6px)}
+/* Unplayable: dimmed AND struck through, so it never relies on colour alone */
+.pcard.dim{opacity:.4;background-image:linear-gradient(to top right,transparent 47%,rgba(0,0,0,.45) 48%,rgba(0,0,0,.45) 52%,transparent 53%)}
+.pcard.sel{outline:3px solid var(--gold);outline-offset:1px;transform:translateY(-6px)}
+.pcard.legal{outline:2px dashed var(--primary);outline-offset:2px}
 .pcardrow{display:flex;gap:.32rem;justify-content:center;flex-wrap:nowrap;min-width:0}
 .pcardrow .pcard{flex-shrink:1;min-width:0}
-/* Your hand — ALWAYS one row: cards overlap instead of wrapping */
-.handrow{display:flex;flex-wrap:nowrap;justify-content:center;align-items:flex-start;padding:.15rem .1rem .05rem;overflow:visible}
-.handrow .pcard{width:36px;height:50px;margin-left:-18px;flex:none}
-.handrow .pcard .r{font-size:.82rem}.handrow .pcard .s{font-size:.78rem}
-.handrow .pcard:first-child{margin-left:0}
-.handrow .pcard.sel{transform:translateY(-6px)}
-.phone.mini .handrow .pcard{width:28px;height:39px;margin-left:-17px}
-.phone.mini .handrow .pcard .r{font-size:.62rem}.phone.mini .handrow .pcard .s{font-size:.58rem}
-/* Stacked fan for big hands (13 cards): cards overlap so only a strip of each shows,
-   and the rank + suit live in the corner of that strip — nothing else is drawn on the covered part */
-.fanrow{display:flex;flex-wrap:nowrap;justify-content:center;align-items:flex-start;padding:.55rem .1rem .05rem}
-.fcard{width:42px;height:60px;background:var(--card-face);color:var(--card-ink);border-radius:6px;box-shadow:0 2px 5px rgba(0,0,0,.28);border:1px solid #d8d3c6;flex:none;margin-left:-25px;position:relative}
+.handfan{display:flex;justify-content:center;padding:.35rem 0 .1rem;flex-wrap:nowrap;gap:.2rem}
+.handfan .pcard{width:58px;height:82px}.handfan .pcard .r{font-size:1.3rem}.handfan .pcard .s{font-size:1.15rem}
+.peek{border:0;background:none;padding:.3rem;border-radius:16px;touch-action:none;-webkit-user-select:none;user-select:none}
+.peek .face{display:none}.peek.on .face{display:flex}.peek.on .bk{display:none}
+/* Stacked fan for big hands */
+.fanrow{display:flex;flex-wrap:nowrap;justify-content:center;align-items:flex-start;padding:.55rem .1rem .05rem;position:relative;-webkit-user-select:none;user-select:none}
+.fanrow.drag{touch-action:none}
+.fcard{width:42px;height:60px;background:var(--card-face);color:var(--card-ink);border-radius:6px;box-shadow:0 2px 5px rgba(0,0,0,.28);border:1px solid #d8d3c6;flex:none;margin-left:-25px;position:relative;padding:0;font:inherit;cursor:pointer}
 .fcard:first-child{margin-left:0}
-.fcard .idx{position:absolute;top:3px;left:4px;display:flex;flex-direction:column;align-items:center;line-height:1.05;font-weight:700}
+.fcard .idx{position:absolute;top:3px;left:4px;display:flex;flex-direction:column;align-items:center;line-height:1.05;font-weight:700;pointer-events:none}
 .fcard .idx .r{font-size:.74rem}.fcard .idx .s{font-size:.7rem}
 .fcard.red{color:var(--card-red)}
-.fcard.sel{outline:3px solid #e8b13c;outline-offset:1px;transform:translateY(-8px);z-index:3}
+.fcard[aria-checked="true"]{outline:3px solid var(--gold);outline-offset:1px;transform:translateY(-8px)}
+.fcard[aria-checked="true"]::after{content:"✓";position:absolute;bottom:3px;left:4px;font-size:.62rem;font-weight:800;color:var(--on-gold);background:var(--gold);border-radius:50%;width:13px;height:13px;display:grid;place-items:center;pointer-events:none}
 .phone.mini .fcard{width:32px;height:46px;margin-left:-20px}
 .phone.mini .fcard:first-child{margin-left:0}
 .phone.mini .fcard .idx .r{font-size:.58rem}.phone.mini .fcard .idx .s{font-size:.55rem}
-.handfan{display:flex;justify-content:center;padding:.35rem 0 .1rem;flex-wrap:nowrap}
-.handfan .pcard{width:58px;height:82px}.handfan .pcard .r{font-size:1.3rem}.handfan .pcard .s{font-size:1.15rem}
-.handfan .pcard:nth-child(1){transform:rotate(-6deg) translateY(5px)}
-.handfan .pcard:nth-child(2){transform:translateY(-4px);z-index:2}
+.loupe{position:absolute;top:-62px;transform:translateX(-50%);width:46px;height:62px;border-radius:8px;background:var(--card-face);color:var(--card-ink);border:2px solid var(--gold);box-shadow:var(--shadow-lg);display:none;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:1.1rem;line-height:1;z-index:8;pointer-events:none}
+.loupe.red{color:var(--card-red)}
+.loupe.on{display:flex}
 .minibacks{display:flex;gap:2px;justify-content:center}
 .minibacks i{width:11px;height:15px;border-radius:2px;background:repeating-linear-gradient(45deg,#0b57d0 0 3px,#0842a0 3px 6px);border:1px solid rgba(255,255,255,.7);display:block}
 
 /* ============ FELT — full-bleed, no border, no outline ============ */
 .felt{flex:1;background:linear-gradient(168deg,var(--felt) 0%,var(--felt-deep) 100%);color:var(--felt-ink);position:relative;overflow:hidden;min-height:0}
-.felt .pot{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);text-align:center;width:150px}
+.felt.stale{filter:saturate(.35) brightness(.85)}
+.felt .pot{position:absolute;left:50%;top:47%;transform:translate(-50%,-50%);text-align:center;width:128px}
+/* short felt above the bet panel: no card-back strips, pot sits lower */
+.felt.compact .seat .minibacks{display:none}
+.felt.compact .pot{top:52%}
+.felt.compact .seat .tags{display:none}
+.felt.compact .seat.fold .tags,.felt.compact .seat .tags:has(.bet){display:flex}
+.felt.lowpot .pot{top:62%}
 .felt .pot b{font-family:"Roboto Flex";font-size:.8rem;letter-spacing:.05em;display:block}
-.felt .pot span{font-size:.62rem;opacity:.85;display:block;margin-top:.1rem}
-.felt .board{display:flex;gap:.28rem;justify-content:center;margin-top:.4rem}
+.felt .pot span{font-size:.62rem;opacity:.9;display:block;margin-top:.1rem}
+.felt .board{display:flex;gap:.28rem;justify-content:center;margin-top:.35rem}
 .felt .board .pcard{width:30px;height:42px}.felt .board .pcard .r{font-size:.68rem}.felt .board .pcard .s{font-size:.64rem}
-/* seats: avatar + count only — minimal text */
-.seat{position:absolute;transform:translate(-50%,-50%);background:none;border:0;padding:2px;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--felt-ink);min-height:0}
-.seat .av{width:36px;height:36px;border-radius:50%;background:var(--primary);color:#fff;display:grid;place-items:center;font-weight:700;font-size:.72rem;border:2px solid rgba(255,255,255,.9);box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.felt .pots{display:flex;flex-direction:column;gap:.2rem;margin-top:.35rem}
+.felt .pots div{background:rgba(0,0,0,.35);border-radius:8px;padding:.2rem .4rem;font-size:.6rem;font-weight:700}
+/* seats: avatar, then one row of status tags */
+.seat{position:absolute;transform:translate(-50%,-50%);background:none;border:0;padding:2px;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--felt-ink);min-width:48px;min-height:48px}
+.seat .av{width:36px;height:36px;border-radius:50%;background:var(--primary);color:#fff;display:grid;place-items:center;font-weight:700;font-size:.72rem;border:2px solid rgba(255,255,255,.9);box-shadow:0 2px 6px rgba(0,0,0,.35);position:relative}
 .seat.a2 .av{background:#7a4a2e}.seat.a3 .av{background:#00696d}.seat.a4 .av{background:#5b3a7a}.seat.a5 .av{background:#8c3a2b}.seat.a6 .av{background:#9a5b12}
 .seat.a7 .av{background:#205a7a}.seat.a8 .av{background:#7a2050}.seat.a9 .av{background:#3f6212}.seat.a10 .av{background:#8a6d1f}
+.seat .tags{display:flex;gap:2px;align-items:center}
+.seat .cnt,.seat .st,.seat .bet{font-size:.58rem;font-weight:700;padding:.08rem .38rem;border-radius:999px;white-space:nowrap;display:inline-flex;gap:.2rem;align-items:center}
+.seat .cnt{background:rgba(0,0,0,.45)}
+.seat .bet{background:var(--gold);color:var(--on-gold)}
+/* Seat state = text tag + ring shape; colour is only a third cue */
+.seat .st.turn{background:var(--gold);color:var(--on-gold)}
+.seat .st.fold{background:rgba(0,0,0,.6);color:#fff}
+.seat .st.allin{background:#fff;color:#8c1d18}
+.seat .st.away{background:rgba(0,0,0,.6);color:#fff}
+.seat.turn .av{outline:3px solid var(--gold);outline-offset:2px}
+.seat.fold .av{opacity:.5;border-style:dashed}
+.seat.allin .av{box-shadow:0 0 0 2px var(--felt-deep),0 0 0 4px #fff}
+.seat.away .av{opacity:.6;border-style:dotted}
+.seat .dl{position:absolute;right:-5px;bottom:-4px;width:15px;height:15px;border-radius:50%;background:#fff;color:#111;font-size:.5rem;font-weight:800;display:grid;place-items:center;border:1px solid #999}
 /* full ring (9–10 seats): smaller avatars, same information */
 .seat.sm .av{width:29px;height:29px;font-size:.6rem;border-width:1.5px}
-.seat.sm .cnt,.seat.sm .bet{font-size:.52rem;padding:.06rem .3rem}
+.seat.sm .cnt,.seat.sm .bet,.seat.sm .st{font-size:.52rem;padding:.06rem .3rem}
 .seat.sm .minibacks i{width:9px;height:12px}
-.seat .cnt{font-size:.58rem;font-weight:700;background:rgba(0,0,0,.45);padding:.08rem .38rem;border-radius:999px;display:inline-flex;gap:.2rem;align-items:center}
-.seat .bet{font-size:.58rem;font-weight:700;background:#e8b13c;color:#241a00;padding:.08rem .38rem;border-radius:999px}
-.seat.turn .av{outline:3px solid #e8b13c;outline-offset:1px}
-.seat.fold{opacity:.42}
 .seat:active .av{transform:scale(.94)}
 .seat .played{margin-top:1px}
-/* your area pinned under felt */
 .youzone{background:var(--surface);padding:.5rem .8rem .65rem;display:flex;flex-direction:column;gap:.45rem}
 .youzone .youline{display:flex;align-items:center;gap:.45rem;font-size:.7rem;font-weight:500;color:var(--on-surface-variant)}
 .youzone .youline b{color:var(--on-surface);font-size:.78rem}
+.youzone .youline .sp{margin-left:auto}
 
-/* ============ Bottom sheet (player details) ============ */
+/* ============ Bottom sheet (player details, help, confirmations) ============ */
 .sheet-scrim{position:absolute;inset:8px;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .2s;z-index:5;border-radius:33px}
-.sheet{position:absolute;left:8px;right:8px;bottom:8px;background:var(--surface);color:var(--on-surface);border-radius:28px 28px 33px 33px;padding:.4rem 1rem 1rem;transform:translateY(108%);transition:transform .25s ease;z-index:6;box-shadow:var(--shadow-lg)}
-.phone.open-sheet .sheet{transform:translateY(0)}
+.sheet{position:absolute;left:8px;right:8px;bottom:8px;background:var(--surface);color:var(--on-surface);border-radius:28px 28px 33px 33px;padding:.4rem 1rem 1rem;transform:translateY(108%);transition:transform .25s ease;z-index:6;box-shadow:var(--shadow-lg);visibility:hidden}
+.phone.open-sheet .sheet{transform:translateY(0);visibility:visible}
 .phone.open-sheet .sheet-scrim{opacity:1;pointer-events:auto}
 .sheet .grab{width:32px;height:4px;border-radius:99px;background:var(--outline-variant);margin:.2rem auto .7rem}
 .sheet h3{margin:0;font-family:"Roboto Flex";font-size:1rem}
+.sheet p{font-size:.8rem;margin:.5rem 0 0;color:var(--on-surface-variant)}
 .sheet .kv{display:grid;grid-template-columns:auto 1fr;gap:.3rem .9rem;font-size:.8rem;margin:.6rem 0}
 .sheet .kv dt{color:var(--on-surface-variant);font-weight:500}
 .sheet .kv dd{margin:0;font-weight:700;text-align:right}
+/* static sheet drawn inside a screen (confirmations) */
+.insheet{background:var(--surface);color:var(--on-surface);border-radius:24px 24px 0 0;padding:.4rem 1rem .9rem;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;gap:.5rem}
+.insheet .grab{width:32px;height:4px;border-radius:99px;background:var(--outline-variant);margin:.2rem auto .3rem}
+.insheet h3{margin:0;font-family:"Roboto Flex";font-size:.98rem}
 
 /* score table */
 .score{width:100%;border-collapse:collapse;font-size:.8rem}
@@ -247,10 +285,9 @@ input[type=range].wager{width:100%;accent-color:var(--primary);min-height:1.8rem
 section{padding:1.7rem 0 .2rem}
 .glance{display:grid;grid-template-columns:repeat(auto-fit,minmax(206px,1fr));gap:1.1rem;justify-items:center;margin-top:1rem}
 .g-item{display:flex;flex-direction:column;align-items:center;gap:.5rem;text-align:center}
-.g-item button{background:none;border:0;padding:0;border-radius:30px}
 .g-item h3{margin:0;font-size:.88rem;font-family:"Roboto Flex"}
 .g-item p{margin:0;font-size:.76rem;color:var(--on-surface-variant);max-width:26ch}
-.minifelt{height:170px;border-radius:0;position:relative}
+.g-item .btn{width:auto;padding:.55rem 1rem}
 footer{margin-top:2.6rem;border-top:1px solid var(--outline-variant);padding-top:1rem;color:var(--on-surface-variant);font-size:.78rem}
 </style>
 </head>
@@ -273,7 +310,7 @@ footer{margin-top:2.6rem;border-top:1px solid var(--outline-variant);padding-top
 <div class="wrap">
   <div class="intro">
     <h1>Mockups — every game, full flow</h1>
-    <p>Material 3 throughout. Pick a screen on the left; on any table screen, <b>tap a player</b> to see their details. The table is just felt — no rim, no outline, almost no text. Your hand is <b>always sorted</b>, and big hands stack into a fan showing only rank + suit on the exposed strip. Hold’em tables now seat <b>up to 10</b> — card-room size.</p>
+    <p>Material 3 throughout. Pick a screen on the left. On a table screen, <b>tap a player</b> for details. Small help text beside a button is <b>tappable</b> (ⓘ) for the full explanation. 13-card hands use <b>drag to select</b>: press a card and slide across the fan. Each screen says whose phone you are looking at — mostly Rowan, a player; host screens are Priya's.</p>
   </div>
 
   <div class="explorer">
@@ -282,7 +319,7 @@ footer{margin-top:2.6rem;border-top:1px solid var(--outline-variant);padding-top
       <div class="phone" id="stagePhone">
         <div class="scr" id="stageScr"></div>
         <div class="sheet-scrim" id="sheetScrim"></div>
-        <div class="sheet" id="sheet" role="dialog" aria-label="Player details"></div>
+        <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Details"></div>
       </div>
       <p class="hint" id="stageHint">Tap any player avatar on the felt to open their details.</p>
     </div>
@@ -291,7 +328,7 @@ footer{margin-top:2.6rem;border-top:1px solid var(--outline-variant);padding-top
 
   <section aria-labelledby="glanceH">
     <h2 id="glanceH">The four tables at a glance</h2>
-    <p class="small" style="margin:.25rem 0 0">Same felt, same seats, same tap-for-details — only the centre changes. Tap one to open its full flow above.</p>
+    <p class="small" style="margin:.25rem 0 0">Same felt, same seats, same tap-for-details — only the centre changes. Tap one to open its flow above.</p>
     <div class="glance" id="glance"></div>
   </section>
 
@@ -319,350 +356,561 @@ if (mq.addEventListener) mq.addEventListener('change', function(){
 });
 applyMode('auto');
 
-/* ================= Card helpers ================= */
+/* ================= Helpers ================= */
+function esc(t){ return String(t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
+var RANK = {A:'Ace',K:'King',Q:'Queen',J:'Jack'};
+var SUIT = {'♣':'clubs','♦':'diamonds','♥':'hearts','♠':'spades'};
+function cardName(r, s){ return (RANK[r] || r) + ' of ' + SUIT[s]; }
 function C(r, s, opts){
   opts = opts || {};
   var red = (s === '♥' || s === '♦') ? ' red' : '';
-  var cls = 'pcard' + (opts.size ? ' ' + opts.size : '') + red + (opts.dim ? ' dim' : '') + (opts.sel ? ' sel' : '');
-  return '<span class="' + cls + '"><span class="r">' + r + '</span><span class="s">' + s + '</span></span>';
+  var cls = 'pcard' + (opts.size ? ' ' + opts.size : '') + red + (opts.dim ? ' dim' : '') + (opts.sel ? ' sel' : '') + (opts.legal ? ' legal' : '');
+  var label = cardName(r, s) + (opts.dim ? ', not playable' : '') + (opts.legal ? ', playable' : '');
+  return '<span class="' + cls + '" role="img" aria-label="' + label + '"><span class="r" aria-hidden="true">' + r + '</span><span class="s" aria-hidden="true">' + s + '</span></span>';
 }
-function BACK(size){ return '<span class="pcard back' + (size ? ' ' + size : '') + '"></span>'; }
-/* Fan card for stacked hands: rank over suit in the top-left corner — the only part left visible */
+function BACK(size){ return '<span class="pcard back' + (size ? ' ' + size : '') + '" role="img" aria-label="Face-down card"></span>'; }
+/* Fan card: a checkbox. Rank over suit in the corner — the only part left visible. */
 function F(r, s, opts){
   opts = opts || {};
   var red = (s === '♥' || s === '♦') ? ' red' : '';
-  return '<span class="fcard' + red + (opts.sel ? ' sel' : '') + '"><span class="idx"><span class="r">' + r + '</span><span class="s">' + s + '</span></span></span>';
+  return '<button class="fcard' + red + '" role="checkbox" aria-checked="' + (opts.sel ? 'true' : 'false') + '" aria-label="' + cardName(r, s) + '" data-r="' + r + '" data-s="' + s + '"><span class="idx"><span class="r">' + r + '</span><span class="s">' + s + '</span></span></button>';
 }
-function backs(n){ var h = '<span class="minibacks">'; for (var i = 0; i < Math.min(n, 5); i++) h += '<i></i>'; return h + '</span>'; }
+function fan(cards, opts){
+  opts = opts || {};
+  return '<div class="fanrow" data-max="' + (opts.max || 13) + '"' + (opts.target ? ' data-target="' + opts.target + '"' : '') + ' role="group" aria-label="Your hand">'
+    + cards + '<span class="loupe" aria-hidden="true"></span></div>';
+}
+function backs(n){ var h = '<span class="minibacks" aria-hidden="true">'; for (var i = 0; i < Math.min(n, 5); i++) h += '<i></i>'; return h + '</span>'; }
+/* Small help text that opens the full explanation on tap */
+function H(short, title, more, cls){
+  return '<button class="help' + (cls ? ' ' + cls : '') + '" data-info-title="' + esc(title) + '" data-info="' + esc(more) + '"><span>' + short + '</span><i class="i" aria-hidden="true">i</i></button>';
+}
 
 /* ================= Players ================= */
 var PLAYERS = {
-  you:  {name:'Rowan (you)', av:'R', cls:'',  stack:'760', status:'In hand', note:'Dealer next hand.'},
-  priya:{name:'Priya', av:'P', cls:'a2', stack:'1,240', status:'In hand', note:'Host of Friday cards.'},
-  sam:  {name:'Sam', av:'S', cls:'a3', stack:'940', status:'To act', note:'Thinking — no timer in friendly games.'},
-  jo:   {name:'Jo', av:'J', cls:'a4', stack:'610', status:'Folded', note:'Sat out hand 11, back for 12.'},
-  mia:  {name:'Mia', av:'M', cls:'a5', stack:'880', status:'In hand', note:'Joined by invite, hand 4.'},
-  leo:  {name:'Leo', av:'L', cls:'a6', stack:'720', status:'In hand', note:'On the rail until a seat opened.'},
-  ana:  {name:'Ana', av:'A', cls:'a7', stack:'1,050', status:'In hand', note:'Regular from the Sunday game.'},
-  theo: {name:'Theo', av:'T', cls:'a8', stack:'830', status:'In hand', note:'Came off the waitlist at hand 9.'},
-  ben:  {name:'Ben', av:'B', cls:'a9', stack:'455', status:'In hand', note:'Short stack — under 25 big blinds.'},
-  cleo: {name:'Cleo', av:'C', cls:'a10', stack:'1,510', status:'In hand', note:'Big stack at this table.'}
+  you:  {name:'Rowan (you)', av:'R', cls:''},
+  priya:{name:'Priya', av:'P', cls:'a2'},
+  sam:  {name:'Sam', av:'S', cls:'a3'},
+  jo:   {name:'Jo', av:'J', cls:'a4'},
+  mia:  {name:'Mia', av:'M', cls:'a5'},
+  leo:  {name:'Leo', av:'L', cls:'a6'},
+  ana:  {name:'Ana', av:'A', cls:'a7'},
+  theo: {name:'Theo', av:'T', cls:'a8'},
+  ben:  {name:'Ben', av:'B', cls:'a9'},
+  cleo: {name:'Cleo', av:'C', cls:'a10'}
 };
-function seat(id, x, y, count, extra){
-  var p = PLAYERS[id];
-  extra = extra || {};
-  return '<button class="seat ' + p.cls + (extra.sm ? ' sm' : '') + (extra.turn ? ' turn' : '') + (extra.fold ? ' fold' : '') + '" style="left:' + x + '%;top:' + y + '%" data-player="' + id + '" aria-label="' + p.name + ', ' + count + ' cards">'
-    + '<span class="av">' + p.av + '</span>'
-    + (extra.played ? '<span class="played">' + extra.played + '</span>' : backs(count))
-    + '<span class="cnt">🂠 ' + count + (extra.bet ? '</span><span class="bet">' + extra.bet + '</span>' : '</span>')
+/* seat(id, x%, y%, cards, {sm, turn, fold, allin, away, dealer, bet, played, tag, kv})
+   kv: game-aware rows for the details sheet, e.g. [['Stack','1,240'],['Bet this street','30']] */
+function seat(id, x, y, count, e){
+  var p = PLAYERS[id]; e = e || {};
+  var state = e.fold ? 'fold' : e.allin ? 'allin' : e.away ? 'away' : e.turn ? 'turn' : '';
+  var stTxt = {fold:'✕ Folded', allin:'All-in', away:'Away', turn:'▶ To act'}[state];
+  var stSay = {fold:'folded', allin:'all-in', away:'away', turn:'to act'}[state];
+  var tag = e.tag ? '<span class="cnt">' + e.tag + '</span>'
+          : state ? '<span class="st ' + state + '">' + stTxt + '</span>'
+          : '<span class="cnt">🂠 ' + count + '</span>';
+  var label = p.name + (stSay ? ', ' + stSay : '') + (e.fold ? '' : ', ' + count + ' cards') + (e.bet ? ', bet ' + e.bet : '') + (e.dealer ? ', dealer' : '') + (e.say ? ', ' + e.say : '');
+  return '<button class="seat ' + p.cls + (e.sm ? ' sm' : '') + (state ? ' ' + state : '') + '" style="left:' + x + '%;top:' + y + '%" data-player="' + id + '" data-kv="' + esc(JSON.stringify(e.kv || [])) + '" aria-label="' + esc(label) + '">'
+    + '<span class="av">' + p.av + (e.dealer ? '<span class="dl" aria-hidden="true">D</span>' : '') + '</span>'
+    + (e.played ? '<span class="played">' + e.played + '</span>' : (e.fold ? '' : backs(count)))
+    + '<span class="tags">' + tag + (e.bet ? '<span class="bet">' + e.bet + '</span>' : '') + '</span>'
     + '</button>';
 }
 
 /* ================= Phone chrome ================= */
+var NAV = {home:0, table:1, history:2};
 function chrome(title, sub, body, opts){
   opts = opts || {};
+  var tabs = ['<i>⌂</i>Home', '<i>♠</i>Table', '<i>☰</i>History'];
+  var on = NAV[opts.tab || 'table'];
+  var lead = opts.back ? '<button class="iconbtn" aria-label="Back">←</button>' : '';
+  var trail = opts.gear ? '<button class="iconbtn" aria-label="Settings">⚙</button>' : '<button class="iconbtn" aria-label="Table menu">⋮</button>';
   return '<div class="p-status"><span>9:41</span><span>5G ▰▰▰</span></div>'
-    + '<div class="p-appbar"><div><div class="t">' + title + '</div>' + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div>'
-    + '<div class="sp"><button class="iconbtn" aria-label="More options">⋮</button></div></div>'
+    + '<div class="p-appbar">' + lead + '<div><div class="t">' + title + '</div>' + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div>'
+    + '<div class="sp">' + trail + '</div></div>'
+    + (opts.banner || '')
     + body
-    + (opts.nav === false ? '' : '<div class="p-nav"><span><i>⌂</i>Home</span><span class="on"><i>♠</i>Table</span><span><i>☰</i>History</span><span><i>⚙</i>Settings</span></div>');
+    + (opts.nav === false ? '' : '<div class="p-nav">' + tabs.map(function(t, i){ return '<span' + (i === on ? ' class="on"' : '') + '>' + t + '</span>'; }).join('') + '</div>');
 }
-function navless(title, sub, inner){ return chrome(title, sub, '<div class="p-body flush">' + inner + '</div>', {nav:false}); }
+/* In-hand screens are full screen: no bottom nav, a back arrow leaves the table view */
+function navless(title, sub, inner, banner){ return chrome(title, sub, '<div class="p-body flush">' + inner + '</div>', {nav:false, back:true, banner:banner}); }
+function body(inner){ return '<div class="p-body">' + inner + '</div>'; }
+function felt(seatsHtml, potHtml, cls){
+  return '<div class="felt' + (cls ? ' ' + cls : '') + '">' + seatsHtml + '<div class="pot">' + potHtml + '</div></div>';
+}
+function qr(){
+  var bits = '1111111011111000001010101110101110101011101011100000101010111111101110000000000110101101011100101101011101111000001101111111011010';
+  var h = '<div class="qr" role="img" aria-label="QR code for the invite">';
+  for (var i = 0; i < 121; i++) h += '<i' + (bits[i % bits.length] === '1' ? '' : ' class="o"') + '></i>';
+  return h + '</div>';
+}
 
-/* Felt table: full-bleed, no border — seats + centre only */
-function felt(seatsHtml, potHtml){
-  return '<div class="felt">' + seatsHtml + '<div class="pot">' + potHtml + '</div></div>';
-}
+/* Shared Hold'em hand 12 at Friday cards (blinds 10/20, 6 seats, Priya hosts, Leo deals).
+   Preflop pot 150. Flop: Priya bets 30 (pot 180), Sam calls (210), Rowan raises to 120. */
+var HE = {
+  priya: function(o){ return seat('priya', 13, 50, 2, Object.assign({bet:'30', kv:[['Stack','1,210'],['Bet this street','30'],['Role','Host']]}, o)); },
+  sam:   function(o){ return seat('sam', 50, (o && o.y) || 15, 2, Object.assign({kv:[['Stack','910'],['Bet this street','30']]}, o)); },
+  jo:    function(o){ return seat('jo', 87, (o && o.y) || 50, 0, Object.assign({fold:true, kv:[['Stack','610'],['Status','Folded preflop']]}, o)); },
+  mia:   function(o){ return seat('mia', 24, 84, 2, Object.assign({kv:[['Stack','850'],['Bet this street','0']]}, o)); },
+  leo:   function(o){ return seat('leo', 76, 84, 2, Object.assign({dealer:true, kv:[['Stack','700'],['Bet this street','0'],['Dealer','This hand']]}, o)); }
+};
 
 /* ================= Screens ================= */
 var SCREENS = [
-/* ---- Entry ---- */
-{id:'home', grp:'Start', name:'Home', title:'Home', notes:[
-  '<b>One table, persistent.</b> Your tables live here — chips, members and history carry across nights.',
-  '<b>Resume first.</b> A table mid-hand is pinned to the top with a filled “Rejoin” button.',
-  'Appearance (Light / Auto / Dark) lives in Settings — same control as the one at the top of this page.'],
-  html:function(){ return chrome('Dekki','', '<div class="p-body">'
-    + '<div class="listrow"><span class="avatar">F</span><div><div class="nm">Friday cards</div><div class="meta">Hold’em · Hand 12 in progress</div></div><div class="sp"><span class="chip on">760 chips</span></div></div>'
+/* ---- Start ---- */
+{id:'home', grp:'Start', name:'Home', who:'Rowan', notes:[
+  '<b>Your tables, resumable.</b> A table mid-hand is pinned to the top with a filled “Rejoin” button.',
+  '<b>Create table</b> and <b>Join table</b> are the two primary actions.',
+  'Settings (appearance, hold-to-peek, account) is the ⚙ in the header. The bottom bar is Home · Table · History.'],
+  html:function(){ return chrome('Dekki','', body(
+      '<div class="listrow"><span class="avatar">F</span><div><div class="nm">Friday cards</div><div class="meta">Hold’em · hand 12 in progress</div></div><div class="sp"><span class="chip on">760</span></div></div>'
     + '<button class="btn filled">Rejoin hand 12</button>'
-    + '<div class="listrow"><span class="avatar a3">S</span><div><div class="nm">Sunday Hearts</div><div class="meta">Hearts · waiting for host</div></div><div class="sp"><span class="chip">4 seats</span></div></div>'
-    + '<div class="listrow"><span class="avatar a4">F</span><div><div class="nm">Family Big Two</div><div class="meta">Big Two · finished Tue</div></div><div class="sp"><span class="chip">View</span></div></div>'
-    + '<div style="margin-top:auto" class="btnrow"><span class="btn tonal">Join code</span><span class="btn">＋ New table</span></div>'
-    + '</div>'); }},
+    + '<div class="listrow"><span class="avatar a3">S</span><div><div class="nm">Sunday Hearts</div><div class="meta">Hearts · waiting for host</div></div><div class="sp"><button class="btn" style="min-height:2rem;padding:.3rem .7rem">Resume</button></div></div>'
+    + '<div class="listrow"><span class="avatar a4">F</span><div><div class="nm">Family Big Two</div><div class="meta">Big Two · finished Tue</div></div><div class="sp"><button class="btn" style="min-height:2rem;padding:.3rem .7rem">View</button></div></div>'
+    + '<div class="bottom btnrow"><button class="btn tonal">Join table</button><button class="btn filled">＋ Create table</button></div>'), {tab:'home', gear:true}); }},
 
-{id:'join', grp:'Start', name:'Join with code', title:'Join a table', notes:[
-  '<b>8 characters, that’s it.</b> Crockford Base32, case-insensitive — read it aloud, type it in.',
-  'Joining never grants host rights or someone else’s seat; you land on the rail until seated.'],
-  html:function(){ return chrome('Join a table','Enter the invite code', '<div class="p-body">'
-    + '<div class="codebox">K7QX-4MND</div>'
+{id:'create', grp:'Start', name:'Create table', who:'Priya · host', notes:[
+  '<b>Name, then where.</b> Online tables share a link and code; Nearby tables pair over local discovery and QR.',
+  'The game and its settings are picked in the lobby, not here: the table outlives any one game.',
+  'If creation fails online, the entered values stay for a retry. If Nearby permission is denied, the screen says which permission and offers Online instead.'],
+  html:function(){ return chrome('Create table','', body(
+      '<div class="field"><label>Table name</label><div class="val">Friday cards</div></div>'
+    + '<div class="lbl-sm">Where</div>'
+    + '<div class="seg"><span class="on">Online</span><span>Nearby</span></div>'
+    + '<p class="note">Online: anyone with the link or code can join from anywhere. Nearby: phones in the same room, no internet needed.</p>'
+    + '<div class="bottom"><div class="action-help"><button class="btn filled">Create table</button>' + H('You host · invite next', 'After you create', 'You land in the lobby as host with Share invite and Copy code. You pick the game and its settings there.') + '</div></div>'), {back:true, nav:false}); }},
+
+{id:'share', grp:'Start', name:'Share invite', who:'Priya · host', notes:[
+  '<b>Share stays visible until seats fill.</b> System share sheet sends the table name, an HTTPS link and the code.',
+  '<b>Nearby</b> tables show the QR first; the joining phone shows the host’s name to confirm the pairing.',
+  'Rotate and archive live in the ⋮ table menu, away from the everyday buttons.'],
+  html:function(){ return chrome('Friday cards','Lobby · 1 of 6 seated', body(
+      '<div class="codebox" aria-label="Invite code K7QX-4MND">K7QX-4MND</div>'
+    + '<div class="btnrow"><button class="btn filled">Share link</button><button class="btn tonal">Copy code</button></div>'
+    + qr()
+    + '<p class="note" style="text-align:center">Scan to join · works for Nearby tables too</p>'
+    + '<div class="listrow"><span class="avatar a2">P</span><div><div class="nm">Priya (you)</div><div class="meta">Host · seat 1</div></div><div class="sp"><span class="chip">1,000</span></div></div>')); }},
+
+{id:'join', grp:'Start', name:'Join with code', who:'Rowan', notes:[
+  '<b>8 characters.</b> Crockford Base32, case-insensitive; paste works and separators are ignored.',
+  'The table preview (name and host) shows before you join. Joining never grants host rights or someone else’s seat: you land on the rail, and the host or the next open seat seats you.'],
+  html:function(){ return chrome('Join a table','Enter the invite code', body(
+      '<div class="codebox">K7QX-4MND</div>'
+    + '<div class="listrow"><span class="avatar a2">F</span><div><div class="nm">Friday cards</div><div class="meta">Hosted by Priya · Hold’em · 5 of 6 seated</div></div></div>'
     + '<div class="field"><label>Your name at this table</label><div class="val">Rowan</div></div>'
-    + '<p class="note">Codes can stay live for months. The host can rotate a code at any time — the old one stops working immediately.</p>'
-    + '<div style="margin-top:auto"><div class="action-help"><button class="btn filled">Join table</button><span class="help"><b>Friday cards</b> · hosted by Priya</span></div></div>'
-    + '</div>'); }},
+    + '<div class="bottom"><div class="action-help"><button class="btn filled">Join table</button>' + H('Join as guest · sign in later', 'Guest or account', 'You can play as a guest. Signing in later keeps this table, your seat and your chips.') + '</div></div>'), {back:true, nav:false}); }},
 
-{id:'lobby', grp:'Start', name:'Lobby & game picker', title:'Lobby', notes:[
-  '<b>The table outlives the game.</b> Host picks the next game between hands; stacks and members stay put.',
-  'Seats are tap-to-claim; rail members watch with card counts only.'],
-  html:function(){ return chrome('Friday cards','Lobby · between hands', '<div class="p-body">'
-    + '<div class="seg"><span class="on">Hold’em</span><span>Hearts</span><span>Big Two</span><span>Euchre</span></div>'
-    + '<div class="listrow"><span class="avatar">P</span><div><div class="nm">Priya</div><div class="meta">Host · Seat 1</div></div><div class="sp"><span class="chip">1,240</span></div></div>'
-    + '<div class="listrow"><span class="avatar a3">S</span><div><div class="nm">Sam</div><div class="meta">Seat 2</div></div><div class="sp"><span class="chip">940</span></div></div>'
-    + '<div class="listrow"><span class="avatar">R</span><div><div class="nm">You</div><div class="meta">Seat 3 · dealer next</div></div><div class="sp"><span class="chip on">760</span></div></div>'
-    + '<div class="listrow"><span class="avatar a4">J</span><div><div class="nm">Jo</div><div class="meta">Rail · watching</div></div><div class="sp"><span class="chip">Next up</span></div></div>'
-    + '<div style="margin-top:auto"><div class="action-help"><button class="btn filled">Start hand 13</button><span class="help">Host deals · 3 seated</span></div></div>'
-    + '</div>'); }},
+{id:'join-err', grp:'Start', name:'Code not active', who:'Rowan', notes:[
+  '<b>Say what to do next.</b> A rotated, expired or mistyped code shows “Ask the host for a new link”; the code stays editable.',
+  'The message is the same for wrong and rotated codes, so it does not tell a guesser which codes once existed.'],
+  html:function(){ return chrome('Join a table','Enter the invite code', body(
+      '<div class="codebox err" aria-invalid="true">K7QX-4MNB</div>'
+    + '<p class="note warn" role="alert">⚠ This code isn’t active. It may be mistyped, rotated or expired. Ask the host for a new link.</p>'
+    + '<div class="field"><label>Your name at this table</label><div class="val">Rowan</div></div>'
+    + '<div class="bottom"><div class="action-help"><button class="btn filled">Try again</button>' + H('Codes last up to 90 days', 'Why codes stop working', 'Codes expire 90 days after they are made, and the host can rotate a code at any time; the old one stops working at once. Too many wrong tries locks a code for an hour.') + '</div></div>'), {back:true, nav:false}); }},
 
-{id:'he-size', grp:'Start', name:'Table size — up to 10', title:'Table size', notes:[
-  '<b>The short answer: 10 max.</b> Card rooms seat 9–10 to a Hold’em table; the WSOP plays 9-handed. Dekki tables are created at <b>6, 9 or 10 seats</b>.',
-  '<b>The deck is not the limit.</b> 10 players × 2 hole cards + 5 board + 3 burns = 28 of 52 cards. Space and pace are — past 10 a hand drags and a phone runs out of space.',
-  '<b>Host picks at creation.</b> Overflow goes to the rail / waitlist — players are shuffled in as seats open, and the owner can move players between seats; nobody is ever squeezed into a full table.',
-  'Hearts, Big Two and Euchre stay at their natural 4 seats; table size is a Hold’em setting.'],
-  html:function(){ return chrome('New table','Friday cards · Hold’em', '<div class="p-body">'
-    + '<div class="seg"><span>6-max</span><span>9 · WSOP</span><span class="on">10 · Card room</span></div>'
-    + '<div class="listrow"><span class="avatar">P</span><div><div class="nm">Priya</div><div class="meta">Host · Seat 1</div></div><div class="sp"><span class="chip">1,240</span></div></div>'
-    + '<div class="listrow"><span class="avatar a7">＋</span><div><div class="nm">Seats 2–10</div><div class="meta">Open · claimed as players join</div></div><div class="sp"><span class="chip">9 open</span></div></div>'
-    + '<div class="listrow"><span class="avatar a9">◔</span><div><div class="nm">Rail · waitlist</div><div class="meta">Watch with card counts only · shuffled in as seats open</div></div><div class="sp"><span class="chip on">On</span></div></div>'
-    + '<p class="note box">At 9–10 seats the felt drops to a smaller avatar + count per seat — names, stacks and status stay one tap away, as always.</p>'
-    + '<div style="margin-top:auto"><div class="action-help"><button class="btn filled">Create table</button><span class="help">10 seats · blinds 10/20</span></div></div>'
-    + '</div>'); }},
+{id:'signin', grp:'Start', name:'Sign in & account match', who:'Rowan', notes:[
+  '<b>Sign-in returns you to the same screen.</b> A guest who signs in keeps their membership.',
+  '<b>Account already exists?</b> A focused screen names both identities and what moves. Nothing changes, and the hand in progress keeps going, until you choose.'],
+  html:function(){ return chrome('Use your account?','Sign in', body(
+      '<p class="note">This account already plays at other tables. Choose where Friday cards should live.</p>'
+    + '<div class="listrow"><span class="avatar">R</span><div><div class="nm">Rowan · guest on this phone</div><div class="meta">Friday cards · 1,150 chips · 12 hands</div></div></div>'
+    + '<div class="listrow"><span class="avatar a7">R</span><div><div class="nm">Rowan P. · signed-in account</div><div class="meta">Sunday Hearts, Family Big Two</div></div></div>'
+    + '<p class="note box">Moving keeps the same seat, chips and hand history at Friday cards. No balance is duplicated.</p>'
+    + '<div class="bottom"><button class="btn filled">Move Friday cards to my account</button><button class="btn">Stay a guest for now</button></div>'), {back:true, nav:false}); }},
+
+{id:'lobby', grp:'Start', name:'Lobby', who:'Rowan', notes:[
+  '<b>The table outlives the game.</b> Members and stacks stay; the host picks the next game between hands.',
+  '<b>The host seats players.</b> Rail members are shuffled into open seats between hands; the host can move anyone to an open seat. No tap-to-claim.',
+  '<b>Host-only actions are not shown as buttons to players.</b> Rowan sees who will deal and can mark Ready.',
+  'If the host is away, a connected member leads until the host returns — see the ★ in the list.'],
+  html:function(){ return chrome('Friday cards','Lobby · between hands', body(
+      '<div class="listrow"><div><div class="nm">Hold’em · 6 seats</div><div class="meta">Blinds 10/20 · start 1,000</div></div><div class="sp"><span class="chip">Host picks</span></div></div>'
+    + '<div class="listrow"><span class="avatar a2">P</span><div><div class="nm">Priya ★</div><div class="meta">Host · seat 1 · ready</div></div><div class="sp"><span class="chip">1,120</span></div></div>'
+    + '<div class="listrow"><span class="avatar a3">S</span><div><div class="nm">Sam · Leo · Mia · Jo</div><div class="meta">Seats 2, 3, 5, 6 · 3 ready</div></div></div>'
+    + '<div class="listrow"><span class="avatar">R</span><div><div class="nm">You</div><div class="meta">Seat 4 · dealer next</div></div><div class="sp"><span class="chip on">1,150</span></div></div>'
+    + '<div class="listrow"><span class="avatar a7">A</span><div><div class="nm">Ana</div><div class="meta">Rail · next open seat</div></div><div class="sp"><span class="chip">#1</span></div></div>'
+    + '<div class="bottom"><div class="action-help"><button class="btn filled" aria-pressed="false">Ready</button>' + H('<b>Priya deals</b> hand 13', 'Who starts the hand', 'Only the host (or the acting leader while the host is away) starts a hand. Marking Ready tells them you are set. The table is full, so Ana waits on the rail for the next open seat.') + '</div></div>')); }},
+
+{id:'he-settings', grp:'Start', name:'Hold’em settings', who:'Priya · host', notes:[
+  '<b>Seats are a Hold’em setting</b>, chosen when the host picks Hold’em — not at table creation, because the table outlives the game.',
+  '<b>6, 9 or 10 seats.</b> 10 is the card-room maximum; past 10 a hand drags and a phone runs out of room. The deck is not the limit (10 players use 28 of 52 cards).',
+  'Overflow waits on the rail and is shuffled in as seats open. Hearts, Big Two and Euchre are always 4 seats.'],
+  html:function(){ return chrome('Hold’em','Friday cards · game settings', body(
+      '<div class="lbl-sm">Seats</div>'
+    + '<div class="seg"><span class="on">6 seats</span><span>9 seats</span><span>10 seats</span></div>'
+    + '<div class="lbl-sm">Blinds</div>'
+    + '<div class="seg"><span>5/10</span><span class="on">10/20</span><span>25/50</span></div>'
+    + '<div class="field"><label>Starting stack for new players</label><div class="val">1,000</div></div>'
+    + '<div class="listrow"><div><div class="nm">7 members · 6 seats</div><div class="meta">1 waits on the rail · shuffled in as seats open</div></div></div>'
+    + '<div class="bottom"><div class="action-help"><button class="btn filled">Use Hold’em</button>' + H('Applies from the next hand', 'When settings apply', 'Game settings change only between hands. A hand in progress keeps the settings it started with.') + '</div></div>'), {back:true, nav:false}); }},
+
+{id:'rail', grp:'Start', name:'On the rail', who:'Ana', notes:[
+  '<b>Joined mid-hand? You watch from the rail.</b> Counts only — no faces — until the hand ends.',
+  'The banner says what happens next: you are shuffled into the next open seat between hands.'],
+  html:function(){ return navless("Hold'em", 'Friday cards · hand 12 · watching',
+    felt(HE.priya() + HE.sam({turn:true}) + HE.jo() + HE.mia() + HE.leo()
+      + seat('you', 50, 84, 2, {tag:'🂠 2', kv:[['Stack','760'],['Bet this street','0']]}),
+      '<b>POT 180</b><div class="board">' + C('7','♣') + C('K','♦') + C('2','♠') + '</div><span>Sam to act</span>')
+    + '<div class="youzone"><div class="youline"><b>You’re on the rail</b><span class="sp chip">#1 in line</span></div>'
+    + '<div class="action-help"><button class="btn" disabled>Seat after this hand</button>' + H('Table is full · 6 of 6', 'How seating works', 'Between hands, the table shuffles rail members into open seats. The host can also move you into a seat. You keep your place in line if you leave and come back.') + '</div></div>',
+    '<div class="banner">👁 Watching · you’ll be seated when a seat opens</div>'); }},
 
 /* ---- Hold'em ---- */
-{id:'he-hand', grp:"Hold'em", name:'Your hand', title:'Your hand', notes:[
-  '<b>Private by construction.</b> Your cards are sent only to your device; everyone else’s client receives a count, not faces.',
-  '<b>Your hand is always one row</b> — cards overlap to fit at any hand size, never wrap to a second line.',
-  '<b>Buttons don’t crowd:</b> short labels, and help text sits small beside the button instead of stacked above it.',
-  'Tap ◎ or pinch out for the table; tap a player there for details.'],
-  html:function(){ return navless("Hold'em",'Hand 12 · your deal',
-    '<div style="padding:.45rem .8rem 0"><div style="display:flex;gap:.3rem;flex-wrap:nowrap;overflow:hidden"><span class="assist">Sam 🂠2</span><span class="assist">Priya 🂠2 · 30</span><span class="assist">Jo out</span><span class="chip on">Pot 180</span></div></div>'
-    + '<div class="p-body"><div class="handfan">' + C('A','♣',{size:'lg'}) + C('A','♦',{size:'lg'}) + '</div>'
-    + '<div style="margin-top:auto;display:flex;flex-direction:column;gap:.45rem"><div class="action-help"><button class="btn tonal">◎ Table</button><span class="help">Face-down for others. Tap &amp; hold to hide yours.</span></div><div class="btnrow"><span class="btn narrow">Fold</span><span class="btn filled wide">Call 30</span><span class="btn">Raise</span></div></div></div>'); }},
-
-{id:'he-table', grp:"Hold'em", name:'Table — felt', title:'Table', notes:[
-  '<b>Just felt.</b> No rim, no outline, no paragraphs — avatar, card count, bet. That’s all.',
-  '<b>Tap any player</b> for their details sheet: stack, status, cards held.',
-  'Your cards stay face-up at the bottom; everyone else is backs + count until showdown.'],
-  html:function(){ return navless("Hold'em",'Hand 12 · Flop',
-    felt(
-      seat('priya', 50, 16, 2, {bet:'30'}) +
-      seat('jo', 13, 50, 0, {fold:true}) +
-      seat('sam', 87, 50, 2, {turn:true}) +
-      seat('mia', 24, 84, 2, {}) +
-      seat('leo', 76, 84, 2, {}),
+{id:'he-table', grp:"Hold'em", name:'Table — felt', who:'Rowan', ctx:'holdem', notes:[
+  '<b>Just felt.</b> No rim, no outline — avatar, one row of tags, bet chip.',
+  '<b>Seat state is text and shape,</b> not colour alone: “▶ To act” with a solid ring, “✕ Folded” with a dashed, dimmed avatar, “All-in” with a double ring, “Away” with a dotted ring. The D disc marks the dealer.',
+  '<b>Not your turn, so your buttons are disabled</b>, and the help text says who you are waiting for.',
+  'Tap any player for their stack, bet and status.'],
+  html:function(){ return navless("Hold'em",'Hand 12 · flop',
+    felt(HE.priya() + HE.sam({turn:true, kv:[['Stack','940'],['Bet this street','0'],['Status','To act']]}) + HE.jo() + HE.mia() + HE.leo(),
       '<b>POT 180</b><div class="board">' + C('7','♣') + C('K','♦') + C('2','♠') + BACK() + BACK() + '</div><span>Sam to act</span>')
-    + '<div class="youzone"><div class="youline"><b>You</b> · 760 · bet 0 <span style="margin-left:auto" class="chip">🂠 2</span></div>'
+    + '<div class="youzone"><div class="youline"><b>You</b> · 760 · bet 0<span class="sp chip">🂠 2</span></div>'
     + '<div class="pcardrow">' + C('A','♣') + C('A','♦') + '</div>'
-    + '<div class="btnrow"><span class="btn narrow">Fold</span><span class="btn filled wide">Call 30</span><span class="btn">Raise</span></div></div>'); }},
+    + '<div class="action-help"><button class="btn" disabled style="flex:.8">Fold</button><button class="btn" disabled>Call 30</button>' + H('Waiting for <b>Sam</b>', 'Not your turn', 'Your actions unlock when it is your turn. Sam is deciding; there is no timer at friendly tables.') + '</div></div>'); }},
 
-{id:'he-full', grp:"Hold'em", name:'Full table — 10 seats', title:'Table — 10-handed', notes:[
-  '<b>10-handed, same felt.</b> Nine opponents ring the felt; you stay pinned below with your cards face-up. It’s the 6-seat layout, scaled — nothing new to learn.',
-  '<b>Seats shrink, text doesn’t grow.</b> At 9–10 each seat is a smaller avatar + card count + bet chip. Names, stacks and status live in the tap-for-details sheet.',
-  '<b>Why 10 is the cap:</b> it’s the card-room standard and one up from the WSOP’s 9. A single deck could deal Hold’em to 22 — pace and screen space give out long before the cards do.',
-  'Folded seats dim in place, so the ring — and who is still in the hand — reads at a glance.'],
-  html:function(){ return navless("Hold'em",'Hand 12 · Flop · 10-handed',
+{id:'he-full', grp:"Hold'em", name:'Full table — 10 seats', who:'Rowan', ctx:'holdem', notes:[
+  '<b>10-handed, same felt.</b> Nine opponents ring the felt; you stay pinned below. Seats shrink; the tags stay.',
+  '<b>Every seat is still a 48dp target</b> — the avatar shrinks, the tap area does not.',
+  'Folded seats show “✕ Folded” in place, so who is still in reads at a glance.'],
+  html:function(){
+    var k = function(st){ return {kv:[['Stack',st]]}; };
+    return navless("Hold'em",'Big Friday · hand 4 · flop · 10 seats',
     felt(
-      seat('ana', 18, 13, 2, {sm:true}) +
-      seat('priya', 50, 11, 2, {sm:true, bet:'30'}) +
-      seat('theo', 82, 13, 2, {sm:true}) +
-      seat('jo', 8, 38, 0, {sm:true, fold:true}) +
-      seat('ben', 92, 38, 2, {sm:true}) +
-      seat('sam', 8, 64, 2, {sm:true, turn:true}) +
-      seat('cleo', 92, 64, 2, {sm:true, bet:'30'}) +
-      seat('mia', 25, 87, 2, {sm:true}) +
-      seat('leo', 75, 87, 2, {sm:true}),
-      '<b>POT 240</b><div class="board">' + C('7','♣') + C('K','♦') + C('2','♠') + '</div><span>Sam to act · 7 in</span>')
-    + '<div class="youzone"><div class="youline"><b>You</b> · seat 5 of 10 · 760 · bet 30 <span style="margin-left:auto" class="chip">🂠 2</span></div>'
+      seat('ana', 20, 13, 2, Object.assign({sm:true}, k('1,050'))) +
+      seat('priya', 50, 11, 2, Object.assign({sm:true, bet:'30'}, k('1,210'))) +
+      seat('theo', 80, 13, 2, Object.assign({sm:true}, k('830'))) +
+      seat('jo', 10, 38, 0, Object.assign({sm:true, fold:true}, k('610'))) +
+      seat('ben', 89, 38, 2, Object.assign({sm:true, dealer:true}, k('455'))) +
+      seat('sam', 10, 64, 2, Object.assign({sm:true, turn:true}, k('940'))) +
+      seat('cleo', 88, 64, 2, Object.assign({sm:true, bet:'30'}, k('1,480'))) +
+      seat('mia', 25, 87, 2, Object.assign({sm:true}, k('880'))) +
+      seat('leo', 75, 87, 2, Object.assign({sm:true}, k('720'))),
+      '<b>POT 240</b><div class="board">' + C('7','♣') + C('K','♦') + C('2','♠') + '</div><span>Sam to act · 9 in</span>')
+    + '<div class="youzone"><div class="youline"><b>You</b> · seat 5 of 10 · 760 · bet 0<span class="sp chip">🂠 2</span></div>'
     + '<div class="pcardrow">' + C('A','♣') + C('A','♦') + '</div>'
-    + '<div class="btnrow"><span class="btn narrow">Fold</span><span class="btn filled wide">Call 30</span><span class="btn">Raise</span></div></div>'); }},
+    + '<div class="action-help"><button class="btn" disabled style="flex:.8">Fold</button><button class="btn" disabled>Call 30</button>' + H('Waiting for <b>Sam</b>', 'Not your turn', 'Two players act before you: Sam, then the players between Sam and you.') + '</div></div>'); }},
 
-{id:'he-bet', grp:"Hold'em", name:'Betting', title:'Raise', notes:[
-  '<b>Betting is a panel, not a page.</b> Picking an amount takes only the bottom of the screen — it never needs the whole display.',
-  '<b>The table stays in view above it:</b> every seat, their bet chips (Priya 30), the pot and the board — so you decide with everyone’s bets in front of you. Seats still tap for details.',
-  '<b>The server states the legal range</b> — exact call, min and max raise, all-in. The slider can’t leave it.',
-  '<i>WagerTo</i> is always the cumulative total for the street, so there’s no maths to get wrong.',
-  '<b>One wager value.</b> Slider, quick amounts and the Raise button all read the same amount, and the panel previews your stack after the raise. All-in asks twice — tap All-in, then confirm.'],
-  html:function(){ return navless("Hold'em",'Hand 12 · Flop · your raise',
-    '<div style="height:248px;display:flex;flex-direction:column;flex:none">' + felt(
-      seat('priya', 50, 17, 2, {bet:'30'}) +
-      seat('jo', 12, 52, 0, {fold:true}) +
-      seat('sam', 88, 52, 2, {bet:'30'}) +
-      seat('mia', 25, 85, 2, {}) +
-      seat('leo', 75, 85, 2, {}),
-      '<b>POT 180</b><div class="board">' + C('7','♣') + C('K','♦') + C('2','♠') + '</div><span>Priya &amp; Sam in for 30</span>') + '</div>'
-    + '<div style="padding:.6rem .8rem .7rem;display:flex;flex-direction:column;gap:.45rem">'
-    + '<div style="display:flex;align-items:center;gap:.5rem"><b style="font-family:\'Roboto Flex\';font-size:.95rem">Raise</b><span class="help-inline">total for this street</span><span class="bigamt" style="margin-left:auto;font-size:1.2rem">120</span><button class="iconbtn" style="width:30px;height:30px" aria-label="Cancel raise">✕</button></div>'
-    + '<input type="range" class="wager" min="60" max="760" value="120" aria-label="Raise amount">'
-    + '<div class="btnrow"><button class="btn" data-wager="60">Min 60</button><button class="btn" data-wager="210">Pot 210</button><button class="btn" data-wager="760">All-in</button></div>'
-    + '<div class="pcardrow" style="justify-content:flex-start;align-items:center;gap:.4rem"><span class="help-inline">Your hand</span>' + C('A','♣',{size:'sm'}) + C('A','♦',{size:'sm'}) + '<span class="help-inline stack-after" style="margin-left:auto">Stack 760 → 640 after</span></div>'
-    + '<div class="action-help"><button class="btn filled" id="raiseBtn">Raise to 120</button><span class="help">Call 30 · min 60 · max 760</span></div>'
+{id:'he-hand', grp:"Hold'em", name:'Your turn & hold to peek', who:'Rowan', ctx:'holdem', notes:[
+  '<b>Private by construction.</b> Your cards are sent only to your device; everyone else receives a count.',
+  '<b>Hold to peek.</b> With the setting on (default for Nearby tables, where others can see your screen), your cards stay face down until you press and hold them. Try it.',
+  '<b>Your turn:</b> Fold, Call 30 and Raise unlock; Call is the extra you pay.'],
+  html:function(){ return navless("Hold'em",'Hand 12 · flop · your turn',
+    '<div style="padding:.45rem .8rem 0"><div style="display:flex;gap:.3rem;flex-wrap:nowrap;overflow:hidden"><span class="assist">Priya 30</span><span class="assist">Sam 30</span><span class="assist">Jo ✕ folded</span><span class="chip on">Pot 210</span></div></div>'
+    + '<div class="p-body"><div class="pcardrow" style="margin-top:.4rem">' + C('7','♣',{size:'sm'}) + C('K','♦',{size:'sm'}) + C('2','♠',{size:'sm'}) + '</div>'
+    + '<button class="peek handfan" aria-label="Your cards. Press and hold to peek.">'
+    + '<span class="bk" style="display:flex;gap:.2rem">' + BACK('lg') + BACK('lg') + '</span>'
+    + '<span class="face" style="gap:.2rem">' + C('A','♣',{size:'lg'}) + C('A','♦',{size:'lg'}) + '</span></button>'
+    + '<p class="help-inline" style="text-align:center;margin:0">Press and hold to peek · release to hide</p>'
+    + '<div class="bottom"><div class="btnrow"><button class="btn narrow">Fold</button><button class="btn filled wide">Call 30</button><button class="btn">Raise</button></div></div></div>'); }},
+
+{id:'he-bet', grp:"Hold'em", name:'Betting', who:'Rowan', ctx:'holdem', notes:[
+  '<b>Betting is a panel, not a page.</b> Every seat, bet chip, the pot and the board stay in view above it.',
+  '<b>Type it or slide it.</b> The number field, slider and quick amounts all edit one value; only legal amounts can submit.',
+  '<b>Raise to</b> is the total for this street (<i>WagerTo</i>). The panel previews what it adds and your stack after.',
+  '<b>All-in always asks twice:</b> pick All-in (or slide to max), tap “All-in 760”, then tap “Confirm all-in”.'],
+  html:function(){ return navless("Hold'em",'Hand 12 · flop · your raise',
+    '<div style="height:232px;display:flex;flex-direction:column;flex:none">' + felt(
+      HE.priya() + HE.sam({bet:'30', y:20}) + HE.jo() + HE.mia() + HE.leo(),
+      '<b>POT 210</b><div class="board">' + C('7','♣') + C('K','♦') + C('2','♠') + '</div><span>Priya &amp; Sam in for 30</span>', 'compact') + '</div>'
+    + '<div style="padding:.5rem .8rem .7rem;display:flex;flex-direction:column;gap:.4rem">'
+    + '<div style="display:flex;align-items:center;gap:.45rem"><b style="font-family:\'Roboto Flex\';font-size:.95rem">Raise to</b>'
+    + '<input class="amt" type="number" inputmode="numeric" min="60" max="760" value="120" aria-label="Raise to amount, 60 to 760">'
+    + '<span class="help-inline adds">adds 120</span><button class="iconbtn" style="margin-left:auto;width:30px;height:30px" aria-label="Cancel raise">✕</button></div>'
+    + '<input type="range" class="wager" min="60" max="760" value="120" aria-label="Raise amount slider">'
+    + '<div class="btnrow"><button class="btn" data-wager="60">Min 60</button><button class="btn" data-wager="270">Pot 270</button><button class="btn" data-wager="760">All-in</button></div>'
+    + '<div class="pcardrow" style="justify-content:flex-start;align-items:center;gap:.4rem"><span class="help-inline">Your hand</span>' + C('A','♣',{size:'sm'}) + C('A','♦',{size:'sm'}) + '<span class="help-inline stack-after" style="margin-left:auto">Stack 760 → 640</span></div>'
+    + '<div class="action-help"><button class="btn filled" id="raiseBtn">Raise to 120</button>' + H('Call 30 · min 60 · max 760', 'Legal range', 'The table states the legal range. Call is 30. The smallest raise is to 60 (a full raise of 30 over the bet). The most is your whole stack, 760, which is all-in. Pot 270 is a pot-sized raise: call 30, then raise the 240 that would be in the pot.') + '</div>'
     + '</div>'); }},
 
-{id:'he-show', grp:"Hold'em", name:'Showdown & result', title:'Showdown', notes:[
-  '<b>Reveals happen on the felt</b>, at the seat — folded cards stay hidden, always.',
-  'Result and chip movements follow on the same screen; the ledger entry is one tap away.'],
-  html:function(){ return navless("Hold'em",'Hand 12 · Showdown',
-    felt(
-      '<button class="seat a2" style="left:50%;top:16%" data-player="priya" aria-label="Priya, revealed"><span class="av">P</span><span class="played"><span class="pcardrow" style="gap:2px">' + C('K','♠',{size:'sm'}) + C('Q','♠',{size:'sm'}) + '</span></span><span class="cnt">Pair K</span></button>' +
-      seat('jo', 13, 50, 0, {fold:true}) +
-      '<button class="seat a3" style="left:87%;top:50%" data-player="sam" aria-label="Sam, revealed"><span class="av">S</span><span class="played"><span class="pcardrow" style="gap:2px">' + C('9','♥',{size:'sm'}) + C('9','♣',{size:'sm'}) + '</span></span><span class="cnt">Three 9s</span></button>' +
-      seat('mia', 24, 84, 2, {}) + seat('leo', 76, 84, 2, {}),
-      '<b>SHOWDOWN</b><div class="board">' + C('7','♣') + C('K','♦') + C('2','♠') + C('A','♥') + C('9','♦') + '</div>')
-    + '<div class="youzone"><div class="youline"><b>You win 180</b> · three Aces <span style="margin-left:auto" class="chip win">760 → 940</span></div>'
+{id:'he-sending', grp:"Hold'em", name:'Sending & reconnect', who:'Rowan', ctx:'holdem', notes:[
+  '<b>Sending…</b> while a wager is in flight: buttons disabled, so a double tap cannot send twice. The request keeps its ID for a safe retry.',
+  '<b>Reconnecting:</b> the last committed table stays visible, greyed and marked stale; every action is disabled until the table is back.',
+  'For a Nearby table whose host phone is unreachable the banner reads “Waiting for host”.'],
+  html:function(){ return navless("Hold'em",'Hand 12 · flop',
+    felt(HE.priya() + HE.sam({bet:'30'}) + HE.jo() + HE.mia() + HE.leo(),
+      '<b>POT 210</b><div class="board">' + C('7','♣') + C('K','♦') + C('2','♠') + '</div><span>As of 9:41 · may be out of date</span>', 'stale')
+    + '<div class="youzone"><div class="youline"><b>You</b> · 760 · bet 0<span class="sp chip">🂠 2</span></div>'
     + '<div class="pcardrow">' + C('A','♣') + C('A','♦') + '</div>'
-    + '<div class="action-help"><button class="btn filled">Next hand</button><span class="help">Hand 13 · you deal</span></div></div>'); }},
+    + '<div class="action-help"><button class="btn filled" disabled>Sending raise to 120…</button>' + H('Paused while offline', 'What happens to my raise', 'Your raise is kept with its request ID. When the connection is back it is sent once; if the table changed meanwhile you will be asked to confirm again.') + '</div></div>',
+    '<div class="banner warn" role="status">⟳ Reconnecting… actions paused<span class="sp">Stale</span></div>'); }},
+
+{id:'he-stale', grp:"Hold'em", name:'The table changed', who:'Rowan', ctx:'holdem', notes:[
+  '<b>A stale wager is never applied.</b> Mia raised before your raise arrived, so the table refused it.',
+  'The panel refreshes the pot, turn and legal range. Your draft 120 is still legal, so it is kept — but you must tap again.'],
+  html:function(){ return navless("Hold'em",'Hand 12 · flop · your turn',
+    '<div style="height:232px;display:flex;flex-direction:column;flex:none">' + felt(
+      HE.priya() + HE.sam({bet:'30', y:20}) + HE.jo() + HE.mia({bet:'60', kv:[['Stack','790'],['Bet this street','60']]}) + HE.leo(),
+      '<b>POT 270</b><div class="board">' + C('7','♣') + C('K','♦') + C('2','♠') + '</div><span>Mia raised to 60</span>', 'compact') + '</div>'
+    + '<div class="banner warn" role="alert">⚠ The table changed · Mia raised to 60</div>'
+    + '<div style="padding:.5rem .8rem .7rem;display:flex;flex-direction:column;gap:.45rem">'
+    + '<div style="display:flex;align-items:center;gap:.45rem"><b style="font-family:\'Roboto Flex\';font-size:.95rem">Raise to</b><input class="amt" type="number" value="120" min="90" max="760" aria-label="Raise to amount, 90 to 760" readonly><span class="help-inline">kept · still legal</span></div>'
+    + '<div class="btnrow"><button class="btn narrow">Fold</button><button class="btn">Call 60</button></div>'
+    + '<div class="action-help"><button class="btn filled">Raise to 120</button>' + H('Call 60 · min 90 · max 760', 'New legal range', 'Mia raised to 60, so calling now costs 60 and the smallest raise is to 90. Nothing was sent for you: tap again to raise.') + '</div>'
+    + '</div>'); }},
+
+{id:'he-side', grp:"Hold'em", name:'All-in & side pots', who:'Rowan', ctx:'holdem', notes:[
+  '<b>Side pots expand in the centre</b> with amount and who can win each.',
+  '<b>All-in is a tag, not a colour:</b> “All-in” on the seat, a double ring on the avatar.',
+  'No one can act, so the board runs out; buttons are replaced by a status line.'],
+  html:function(){ return navless("Hold'em",'Hand 14 · turn · all-in',
+    felt(
+      seat('priya', 13, 50, 2, {kv:[['Stack','545'],['In this hand','575']]}) +
+      seat('sam', 50, 15, 0, {fold:true, kv:[['Stack','910'],['Status','Folded']]}) +
+      seat('jo', 87, 50, 0, {fold:true, kv:[['Stack','610'],['Status','Folded']]}) +
+      seat('mia', 24, 84, 2, {allin:true, kv:[['Stack','0'],['In this hand','455'],['Can win','Main pot']]}) +
+      seat('leo', 76, 84, 0, {fold:true, dealer:true, kv:[['Stack','700'],['Status','Folded']]}),
+      '<b>POTS 1,605</b><div class="board">' + C('Q','♥') + C('8','♣') + C('3','♦') + C('Q','♠') + '</div>'
+      + '<div class="pots"><div>Main 1,365 · Mia, Priya, you</div><div>Side 240 · Priya, you</div></div>')
+    + '<div class="youzone"><div class="youline"><b>You</b> · 575 · in 575<span class="sp chip">🂠 2</span></div>'
+    + '<div class="pcardrow">' + C('J','♣') + C('J','♥') + '</div>'
+    + '<div class="action-help"><button class="btn" disabled>Running the river…</button>' + H('Mia is all-in', 'Why no actions', 'Mia is all-in and Priya and you have matched, so no one can bet. The last card is dealt and the pots are settled.') + '</div></div>'); }},
+
+{id:'he-show', grp:"Hold'em", name:'Showdown & result', who:'Rowan', ctx:'holdem-show', notes:[
+  '<b>Reveals happen on the felt</b>, at the seat — folded hands stay hidden, always.',
+  'You raised to 120 on the flop; Priya and Sam called; Mia and Leo folded; turn and river were checked.',
+  'Result and chip movement on the same screen; the ledger is one tap away. Only the host deals the next hand.'],
+  html:function(){ return navless("Hold'em",'Hand 12 · showdown',
+    felt(
+      seat('priya', 14, 30, 2, {played:'<span class="pcardrow" style="gap:2px">' + C('K','♠',{size:'sm'}) + C('Q','♠',{size:'sm'}) + '</span>', tag:'Pair of Ks', say:'shows King, Queen of spades, pair of Kings', kv:[['Stack','1,120'],['Showed','K♠ Q♠ · pair of Kings']]}) +
+      seat('sam', 50, 15, 2, {played:'<span class="pcardrow" style="gap:2px">' + C('9','♥',{size:'sm'}) + C('9','♣',{size:'sm'}) + '</span>', tag:'Three 9s', say:'shows nine of hearts, nine of clubs, three nines', kv:[['Stack','820'],['Showed','9♥ 9♣ · three 9s']]}) +
+      HE.jo({y:30}) +
+      seat('mia', 24, 84, 0, {fold:true, kv:[['Stack','850'],['Status','Folded on the flop']]}) +
+      seat('leo', 76, 84, 0, {fold:true, dealer:true, kv:[['Stack','700'],['Status','Folded on the flop']]}),
+      '<b>POT 510</b><div class="board">' + C('7','♣') + C('K','♦') + C('2','♠') + C('A','♥') + C('9','♦') + '</div><span>You win with three Aces</span>', 'lowpot')
+    + '<div class="youzone"><div class="youline"><b>You win 510</b> · three Aces<span class="sp chip win">640 → 1,150</span></div>'
+    + '<div class="pcardrow">' + C('A','♣') + C('A','♦') + '</div>'
+    + '<div class="action-help"><button class="btn filled">Ready</button>' + H('<b>Priya deals</b> hand 13 · you’re dealer', 'Next hand', 'The host starts the next hand. You are the dealer for hand 13. Open History for this hand’s ledger rows.') + '</div></div>'); }},
 
 /* ---- Hearts ---- */
-{id:'ht-pass', grp:'Hearts', name:'Pass cards', title:'Hearts — pass', notes:[
-  '<b>Pass rotates</b> left / right / across / hold — the direction is the only text on screen.',
-  '<b>Always sorted, always.</b> Your hand is kept in order — grouped by suit, high to low — and re-sorts itself after the deal, the pass, and every trick. There is no unsorted state.',
-  '<b>13 cards stack into a fan.</b> Each card overlaps the last so only a strip shows, and the rank + suit sit in the corner of that strip — the covered part of the card draws nothing. One row, never a wrap.',
-  'Tap 3 to select; they lift out of the stack. Confirm sits beside its help text: small type next to the button, not a paragraph above it.'],
-  html:function(){ return chrome('Hearts','Hand 5 · pass left', '<div class="p-body">'
-    + '<p class="note" style="text-align:center">Pass <b>3 cards</b> to <b>Priya</b> ←</p>'
-    + '<div class="fanrow">' + F('J','♣') + F('10','♣') + F('7','♣') + F('4','♣') + F('K','♦') + F('8','♦') + F('3','♦') + F('9','♥',{sel:true}) + F('5','♥') + F('2','♥') + F('A','♠',{sel:true}) + F('Q','♠',{sel:true}) + F('6','♠') + '</div>'
-    + '<p class="help-inline" style="text-align:center">13 stacked · sorted by suit · tap to select</p>'
-    + '<div style="margin-top:auto"><div class="action-help"><button class="btn filled">Pass 3 cards</button><span class="help"><b>3 selected</b> · Q♠ A♠ 9♥</span></div></div>'
-    + '</div>'); }},
+{id:'ht-pass', grp:'Hearts', name:'Pass cards', who:'Rowan', notes:[
+  '<b>Pass rotates</b> left / right / across / hold. Hand 5 passes left, to Priya.',
+  '<b>Always sorted</b> ♣ ♦ ♥ ♠, high to low, and re-sorted after the deal, the pass and every trick.',
+  '<b>Drag to select.</b> With 13 cards each exposed strip is under 48dp, too thin to tap reliably. Press a card and slide across: every card you cross takes the state of the first (select or deselect). A loupe above your finger shows the card under it. Tap still works for one card.',
+  'Pass is enabled once exactly 3 are picked.'],
+  html:function(){ return navless('Hearts','Hand 5 · pass left',
+    '<div class="p-body"><p class="note" style="text-align:center">Pass <b>3 cards</b> to <b>Priya</b> ← (on your left)</p>'
+    + fan(F('J','♣') + F('10','♣') + F('7','♣') + F('4','♣') + F('K','♦') + F('8','♦') + F('3','♦') + F('9','♥',{sel:true}) + F('5','♥') + F('2','♥') + F('A','♠',{sel:true}) + F('Q','♠',{sel:true}) + F('6','♠'), {max:3, target:'passBtn'})
+    + '<p class="help-inline" style="text-align:center;margin:0">Drag across to select · <span data-selcount>3 selected</span></p>'
+    + '<div class="bottom"><div class="action-help"><button class="btn filled" id="passBtn">Pass 3 cards</button>' + H('Pass left · hand 5', 'Pass direction', 'Passing rotates by hand: left, right, across, then a hold hand with no pass. Hand 5 starts the cycle again, so you pass left to Priya.') + '</div></div></div>'); }},
 
-{id:'ht-trick', grp:'Hearts', name:'Trick — felt', title:'Hearts — trick', notes:[
-  '<b>Played cards are public</b> — they appear face-up at the seat that played them, on the same borderless felt.',
-  '<b>Your remaining cards stay sorted</b> by suit under the felt, re-sorted after every trick — the same fan, just fewer cards.',
-  'Unplayed hands stay backs + count (13 → down). Tap a player for score-so-far and cards left.'],
+{id:'ht-play', grp:'Hearts', name:'Your play — can’t play that', who:'Rowan', ctx:'hearts', notes:[
+  '<b>Unplayable cards are dimmed and struck through;</b> the playable card has a dashed outline — three cues, not just colour.',
+  '<b>Tap an unplayable card and the reason appears</b> in a snackbar: clubs were led and you hold a club.',
+  'Trick order runs clockwise: Priya led, then Sam, Jo, and you.'],
+  html:function(){ return navless('Hearts','Trick 8 · your turn',
+    felt(
+      seat('priya', 13, 50, 5, {played:C('10','♣',{size:'sm'}), tag:'🂠 5', kv:[['Score','44'],['This hand','3'],['Cards left','5']]}) +
+      seat('sam', 50, 15, 5, {played:C('Q','♣',{size:'sm'}), tag:'🂠 5', kv:[['Score','26'],['This hand','0'],['Cards left','5']]}) +
+      seat('jo', 87, 50, 5, {played:C('6','♣',{size:'sm'}), tag:'🂠 5', kv:[['Score','29'],['This hand','4'],['Cards left','5']]}),
+      '<b>TRICK 8</b><span>♣ led by Priya</span>')
+    + '<div class="snack" role="alert">Can’t play K♥: <b>♣ was led</b> and you hold 3♣.</div>'
+    + '<div class="youzone"><div class="youline"><b>You</b> · must follow ♣<span class="sp chip">🂠 6</span></div>'
+    + '<div class="pcardrow">' + C('3','♣',{size:'sm', legal:true}) + C('9','♦',{size:'sm', dim:true}) + C('K','♥',{size:'sm', dim:true}) + C('5','♥',{size:'sm', dim:true}) + C('2','♥',{size:'sm', dim:true}) + C('7','♠',{size:'sm', dim:true}) + '</div>'
+    + '<div class="action-help"><button class="btn filled">Play 3♣</button>' + H('Only 3♣ follows suit', 'Follow suit', 'You must play a card of the suit that was led if you have one. You only become free to play anything when you have none of the led suit.') + '</div></div>'); }},
+
+{id:'ht-trick', grp:'Hearts', name:'Trick — felt', who:'Rowan', ctx:'hearts', notes:[
+  '<b>Played cards are public</b> — face-up at the seat that played them.',
+  'Seats match the pass: Priya on your left, Sam across, Jo on your right. Play runs clockwise.',
+  'Tap a player for score so far and cards left.'],
   html:function(){ return navless('Hearts','Trick 7 · hearts broken',
     felt(
-      '<button class="seat a2" style="left:50%;top:15%" data-player="priya" aria-label="Priya"><span class="av">P</span><span class="played">' + C('J','♥',{size:'sm'}) + '</span><span class="cnt">🂠 6</span></button>' +
-      '<button class="seat a4" style="left:13%;top:50%" data-player="jo" aria-label="Jo"><span class="av">J</span><span class="played">' + C('4','♥',{size:'sm'}) + '</span><span class="cnt">🂠 6</span></button>' +
-      '<button class="seat a3 turn" style="left:87%;top:50%" data-player="sam" aria-label="Sam, to play"><span class="av">S</span>' + backs(7) + '<span class="cnt">🂠 7</span></button>',
-      '<b>TRICK 7</b><span>♥ led · follow suit if you can</span>')
-    + '<div class="youzone"><div class="youline"><b>You</b> · played 8♥ <span style="margin-left:auto" class="chip">🂠 6 left</span></div>'
+      seat('priya', 13, 50, 6, {played:C('J','♥',{size:'sm'}), tag:'🂠 6', kv:[['Score','44'],['This hand','0'],['Cards left','6']]}) +
+      seat('sam', 50, 15, 7, {turn:true, kv:[['Score','26'],['This hand','0'],['Cards left','7']]}) +
+      seat('jo', 87, 50, 6, {played:C('4','♥',{size:'sm'}), tag:'🂠 6', kv:[['Score','29'],['This hand','4'],['Cards left','6']]}),
+      '<b>TRICK 7</b><span>♥ led by Jo · Sam to play</span>')
+    + '<div class="youzone"><div class="youline"><b>You</b> · played 8♥<span class="sp chip">🂠 6 left</span></div>'
     + '<div class="pcardrow">' + C('3','♣',{size:'sm'}) + C('9','♦',{size:'sm'}) + C('K','♥',{size:'sm'}) + C('5','♥',{size:'sm'}) + C('2','♥',{size:'sm'}) + C('7','♠',{size:'sm'}) + '</div></div>'); }},
 
-{id:'ht-score', grp:'Hearts', name:'Score', title:'Hearts — score', notes:[
-  '<b>Q♠ = 13, each heart = 1.</b> Shooting the moon (every point card) scores −26 / 0 in a full-deck hand — called out, not buried.',
-  'Scores belong to the game run and survive switching back later.'],
-  html:function(){ return chrome('Hearts','After hand 5', '<div class="p-body">'
-    + '<table class="score"><tr><th>Player</th><th class="n">Hand</th><th class="n">Total</th></tr>'
+{id:'ht-score', grp:'Hearts', name:'Score', who:'Rowan', notes:[
+  '<b>Q♠ = 13, each heart = 1;</b> 26 points a hand. Shooting the moon scores −26 for the shooter and 0 for everyone else (pinned variant).',
+  'Scores belong to the game run and survive switching back later. The host deals the next hand.'],
+  html:function(){ return chrome('Hearts','After hand 5', body(
+      '<table class="score"><tr><th>Player</th><th class="n">Hand</th><th class="n">Total</th></tr>'
     + '<tr><td><b>You</b></td><td class="n">6</td><td class="n"><b>31</b></td></tr>'
     + '<tr><td>Priya</td><td class="n">11</td><td class="n">44</td></tr>'
     + '<tr><td>Sam</td><td class="n">5</td><td class="n">26</td></tr>'
-    + '<tr><td>Jo</td><td class="n">4</td><td class="n">19</td></tr></table>'
-    + '<p class="note box">Lowest score wins · game to 100.</p>'
-    + '<div style="margin-top:auto"><div class="action-help"><button class="btn filled">Deal hand 6</button><span class="help">Low score wins · to 100</span></div></div>'
-    + '</div>'); }},
+    + '<tr><td>Jo</td><td class="n">4</td><td class="n">29</td></tr></table>'
+    + '<p class="note box">Lowest score wins · game to 100 · 5 hands × 26 = 130 points dealt.</p>'
+    + '<div class="bottom"><div class="action-help"><button class="btn filled">Ready</button>' + H('<b>Priya deals</b> hand 6', 'Next hand', 'The host starts hand 6, which passes right.') + '</div></div>')); }},
 
 /* ---- Big Two ---- */
-{id:'b2-hand', grp:'Big Two', name:'Your 13', title:'Big Two — your hand', notes:[
-  '<b>All 13 in one row — stacked, and always sorted.</b> No sort toggle: the hand keeps itself in rank order (3s low, 2s high, suits ♦ ♣ ♥ ♠ within a rank) and re-sorts after every play.',
-  '<b>Only the strip shows.</b> Cards overlap into a fan; rank + suit sit in the corner of the exposed strip and the covered part draws nothing. Combos highlight as you select.',
-  '<b>Rank-pattern groups are calculated for you.</b> “Group by pattern” lists the 5 groups in this hand — next screen — and lets you organise the fan around the ones you pick. Groups are patterns, not legal plays yet: the opener must include 3♦, and any reply must beat the current play.',
-  '3♦ opens the first hand; its reminder sits small beside the Play button, not above the hand.'],
-  html:function(){ return chrome('Big Two','Hand 3 · your 13', '<div class="p-body">'
-    + '<div style="display:flex;justify-content:center"><span class="chip on">Sorted by rank · always</span></div>'
-    + '<div class="fanrow">' + F('3','♦',{sel:true}) + F('3','♣',{sel:true}) + F('5','♠') + F('6','♠') + F('8','♥') + F('8','♠') + F('9','♦') + F('10','♥') + F('J','♦') + F('Q','♣') + F('K','♠') + F('A','♥') + F('2','♣') + '</div>'
-    + '<p class="help-inline" style="text-align:center">13 stacked · sorted by rank · tap to select</p>'
-    + '<div style="margin-top:auto;display:flex;flex-direction:column;gap:.45rem"><button class="btn tonal">Group by pattern · 5 groups</button><div class="action-help"><button class="btn filled">Play pair</button><span class="help"><b>Pair of 3s</b> · must include 3♦ to open</span></div></div>'
-    + '</div>'); }},
+{id:'b2-hand', grp:'Big Two', name:'Your 13', who:'Rowan', notes:[
+  '<b>All 13 in one row, stacked, always sorted</b> by rank (3 low, 2 high; ♦ ♣ ♥ ♠ within a rank).',
+  '<b>Drag to select,</b> as in Hearts: the strips are under 48dp.',
+  'Hand 1: you hold 3♦, so you open, and the opening play must include it.'],
+  html:function(){ return navless('Big Two','Hand 1 · your lead',
+    '<div class="p-body"><div style="display:flex;justify-content:center"><span class="chip on">Sorted by rank · always</span></div>'
+    + fan(F('3','♦',{sel:true}) + F('3','♣',{sel:true}) + F('5','♠') + F('6','♠') + F('8','♥') + F('8','♠') + F('9','♦') + F('10','♥') + F('J','♦') + F('Q','♣') + F('K','♠') + F('A','♥') + F('2','♣'), {max:5, target:'b2Play'})
+    + '<p class="help-inline" style="text-align:center;margin:0">Drag across to select · <span data-selcount>2 selected</span></p>'
+    + '<div class="bottom"><button class="btn tonal">Group by pattern · 5 groups</button><div class="action-help"><button class="btn filled" id="b2Play">Play pair</button>' + H('<b>Pair of 3s</b> · has 3♦', 'Opening play', 'In hand 1 the holder of 3♦ leads, and the first play must include 3♦. A single, pair, triple or five-card hand containing it is fine.') + '</div></div></div>'); }},
 
-{id:'b2-groups', grp:'Big Two', name:'Group by pattern', title:'Big Two — group by', notes:[
-  '<b>Groups by rank pattern, calculated.</b> Every rank-pattern group in your 13 is listed — both pairs, all three straights — no hunting through the fan for combos. These are patterns, not legal plays: the opener must include 3♦, and a reply must beat the current play.',
-  '<b>Pick which ones group your hand.</b> Tap Group on any play and the hand re-sorts around it: those cards sit together, lifted and gold-outlined. Pick more than one — groups line up in play order, the rest stay sorted behind them.',
-  '<b>One card, one group.</b> Groups that share cards can’t both be picked — grouping a play pulls its shared cards out of the earlier group.',
-  '<b>Grouping is only a view.</b> Nothing is played until you tap Play, and ungrouping drops the hand straight back to plain rank order — still always sorted.'],
-  html:function(){ return chrome('Big Two','Hand 3 · group your hand', '<div class="p-body">'
-    + '<p class="note" style="text-align:center;margin:0">Groups by rank pattern in your 13 · <b>5 groups</b></p>'
+{id:'b2-groups', grp:'Big Two', name:'Group by pattern', who:'Rowan', notes:[
+  '<b>Rank-pattern groups are calculated:</b> both pairs and all three straights in your 13. These are patterns, not legal plays.',
+  '<b>Pick which ones group your hand.</b> Grouped cards sit together, lifted with a gold outline and ✓.',
+  '<b>One card, one group.</b> Grouping a play that shares cards pulls those cards out of the earlier group — the earlier group is dropped, never split.',
+  '<b>Grouping is only a view.</b> Nothing is played until you tap Play.'],
+  html:function(){ return navless('Big Two','Hand 1 · group your hand',
+    '<div class="p-body"><p class="note" style="text-align:center">Groups by rank pattern in your 13 · <b>5 groups</b></p>'
     + '<div class="listrow"><div><div class="nm">Pair of 3s</div><div class="meta">3♦ 3♣</div></div><div class="sp"><span class="chip on">Grouped ✓</span></div></div>'
     + '<div class="listrow"><div><div class="nm">Pair of 8s</div><div class="meta">8♥ 8♠</div></div><div class="sp"><span class="chip">Group</span></div></div>'
-    + '<div class="listrow"><div><div class="nm">Straight · 8–Q</div><div class="meta">8♥ or 8♠ · 9♦ 10♥ J♦ Q♣ · 2 variants</div></div><div class="sp"><span class="chip">Group</span></div></div>'
+    + '<div class="listrow"><div><div class="nm">Straight · 8–Q</div><div class="meta">8♥ or 8♠ · 9♦ 10♥ J♦ Q♣</div></div><div class="sp"><span class="chip">Group</span></div></div>'
     + '<div class="listrow"><div><div class="nm">Straight · 9–K</div><div class="meta">9♦ 10♥ J♦ Q♣ K♠</div></div><div class="sp"><span class="chip">Group</span></div></div>'
     + '<div class="listrow"><div><div class="nm">Straight · 10–A</div><div class="meta">10♥ J♦ Q♣ K♠ A♥</div></div><div class="sp"><span class="chip on">Grouped ✓</span></div></div>'
-    + '<p class="help-inline" style="text-align:center">Singles: any of the 13 · always available</p>'
-    + '<div class="fanrow">' + F('3','♦',{sel:true}) + F('3','♣',{sel:true}) + F('5','♠') + F('6','♠') + F('8','♥') + F('8','♠') + F('9','♦') + F('10','♥',{sel:true}) + F('J','♦',{sel:true}) + F('Q','♣',{sel:true}) + F('K','♠',{sel:true}) + F('A','♥',{sel:true}) + F('2','♣') + '</div>'
-    + '<div style="margin-top:auto"><div class="action-help"><button class="btn filled">Play pair of 3s</button><span class="help"><b>2 groups set</b> · pair of 3s + straight 10–A</span></div></div>'
-    + '</div>'); }},
+    + fan(F('3','♦',{sel:true}) + F('3','♣',{sel:true}) + F('5','♠') + F('6','♠') + F('8','♥') + F('8','♠') + F('9','♦') + F('10','♥',{sel:true}) + F('J','♦',{sel:true}) + F('Q','♣',{sel:true}) + F('K','♠',{sel:true}) + F('A','♥',{sel:true}) + F('2','♣'))
+    + '<div class="bottom"><div class="action-help"><button class="btn filled">Play pair of 3s</button>' + H('<b>2 groups</b> set', 'Your groups', 'Pair of 3s and straight 10–A are grouped. Picking straight 9–K would pull 10♥ J♦ Q♣ K♠ out of 10–A and drop that group.') + '</div></div></div>'); }},
 
-{id:'b2-play', grp:'Big Two', name:'Play — felt', title:'Big Two — play', notes:[
-  '<b>Last play sits in the centre</b>, beaten or passed around the felt. Counts tick down at each seat.',
-  'Tap a player: cards left, finishes, and what they played last.'],
-  html:function(){ return navless('Big Two','Hand 3 · your turn to beat',
+{id:'b2-play', grp:'Big Two', name:'Play — felt', who:'Rowan', ctx:'big2', notes:[
+  '<b>Last play sits in the centre</b> with who played it, until the lead resets.',
+  'You have played your pair of 3s, straight 8–Q and K♠; 5 cards left from your 13.',
+  'Tap a player: cards left and their last play.'],
+  html:function(){ return navless('Big Two','Hand 1 · your turn to beat',
     felt(
-      seat('priya', 50, 15, 9, {}) +
-      seat('jo', 13, 50, 4, {}) +
-      seat('sam', 87, 50, 11, {}),
-      '<span style="font-size:.62rem;opacity:.85">LAST PLAY · PRIYA</span><div class="board">' + C('K','♠') + C('K','♥') + '</div><span>Pair of Kings to beat</span>')
+      seat('priya', 13, 50, 9, {kv:[['Cards left','9'],['Last play','K♣']]}) +
+      seat('sam', 50, 15, 11, {kv:[['Cards left','11'],['Last play','Passed']]}) +
+      seat('jo', 87, 50, 4, {kv:[['Cards left','4'],['Last play','Passed']]}),
+      '<span style="font-size:.62rem;opacity:.9">LAST PLAY · PRIYA</span><div class="board">' + C('K','♣') + '</div><span>Single K♣ to beat</span>')
     + '<div class="youzone"><div class="youline"><b>You</b> · 5 left</div>'
-    + '<div class="pcardrow">' + C('5','♠',{size:'sm'}) + C('8','♠',{size:'sm'}) + C('A','♥',{size:'sm'}) + C('2','♦',{size:'sm'}) + C('2','♣',{size:'sm'}) + '</div>'
-    + '<div class="action-help"><span class="btn narrow" style="flex:.6">Pass</span><span class="btn filled" style="flex:1.4"><span class="lbl-full">Play pair of 2s</span><span class="lbl-mini">Play 2s</span></span><span class="help">Beats pair of Ks</span></div></div>'); }},
+    + '<div class="pcardrow">' + C('5','♠',{size:'sm', dim:true}) + C('6','♠',{size:'sm', dim:true}) + C('8','♠',{size:'sm', dim:true}) + C('A','♥',{size:'sm', legal:true, sel:true}) + C('2','♣',{size:'sm', legal:true}) + '</div>'
+    + '<div class="action-help"><button class="btn narrow" style="flex:.6">Pass</button><button class="btn filled" style="flex:1.2">Play A♥</button>' + H('Beats K♣', 'What beats it', 'A single must be beaten by a higher single. A♥ and 2♣ both beat K♣; the others are too low.') + '</div></div>'); }},
 
-{id:'b2-end', grp:'Big Two', name:'Finish', title:'Big Two — finish', notes:[
-  '<b>Finishing order is the result</b> — 1st to 4th, with cards left for everyone still holding.',
-  'No chips move in a score-only run; stacks wait untouched for the next Hold’em hand.'],
-  html:function(){ return chrome('Big Two','Hand 3 · finished', '<div class="p-body">'
-    + '<table class="score"><tr><th>Finish</th><th>Player</th><th class="n">Cards left</th></tr>'
+{id:'b2-lead', grp:'Big Two', name:'All passed — your lead', who:'Rowan', ctx:'big2', notes:[
+  '<b>The lead reset is announced,</b> and the centre clears: everyone passed on your 2♣.',
+  'You can lead any legal combination; nothing has to be beaten.'],
+  html:function(){ return navless('Big Two','Hand 1 · your lead',
+    felt(
+      seat('priya', 13, 50, 9, {tag:'Passed', kv:[['Cards left','9'],['Last play','Passed']]}) +
+      seat('sam', 50, 15, 11, {tag:'Passed', kv:[['Cards left','11'],['Last play','Passed']]}) +
+      seat('jo', 87, 50, 4, {tag:'Passed', kv:[['Cards left','4'],['Last play','Passed']]}),
+      '<b>YOUR LEAD</b><span>All passed on your 2♣ · centre cleared</span>')
+    + '<div class="youzone"><div class="youline"><b>You</b> · 3 left</div>'
+    + '<div class="pcardrow">' + C('5','♠',{size:'sm', sel:true}) + C('6','♠',{size:'sm'}) + C('8','♠',{size:'sm'}) + '</div>'
+    + '<div class="action-help"><button class="btn filled">Play 5♠</button>' + H('Lead anything', 'New lead', 'Everyone passed, so the lead returns to you. Any single, pair, triple or five-card hand may start the new round.') + '</div></div>'); }},
+
+{id:'b2-end', grp:'Big Two', name:'Finish', who:'Rowan', notes:[
+  '<b>Finishing order is the result.</b> Mockup shows the play-out variant (everyone plays until one is left). Whether a hand ends at the first player out is an open question.',
+  'No chips move in a score-only run; stacks wait for the next Hold’em hand.'],
+  html:function(){ return chrome('Big Two','Hand 1 · finished', body(
+      '<table class="score"><tr><th>Finish</th><th>Player</th><th class="n">Cards left</th></tr>'
     + '<tr><td>1st</td><td><b>Jo</b></td><td class="n">0</td></tr>'
     + '<tr><td>2nd</td><td>You</td><td class="n">0</td></tr>'
-    + '<tr><td>3rd</td><td>Mia</td><td class="n">5</td></tr>'
-    + '<tr><td>4th</td><td>Sam</td><td class="n">9</td></tr></table>'
-    + '<p class="note box">Run standings: Jo 2 wins · You 1 · Mia 1 · Sam 0</p>'
-    + '<div style="margin-top:auto"><div class="action-help"><button class="btn filled">Deal hand 4</button><span class="help">Same seats · new deal</span></div></div>'
-    + '</div>'); }},
+    + '<tr><td>3rd</td><td>Priya</td><td class="n">0</td></tr>'
+    + '<tr><td>4th</td><td>Sam</td><td class="n">6</td></tr></table>'
+    + '<p class="note box">Run standings after hand 1: Jo 1 win.</p>'
+    + '<div class="bottom"><div class="action-help"><button class="btn filled">Ready</button>' + H('<b>Priya deals</b> hand 2', 'Next hand', 'Same seats, new deal. The host starts it.') + '</div></div>')); }},
 
 /* ---- Euchre ---- */
-{id:'eu-call', grp:'Euchre', name:'Call trump', title:'Euchre — call trump', notes:[
-  '<b>Two rounds:</b> order up the turned card, or pass; then call any other suit, or pass — dealer is stuck on the last pass.',
-  'Teams are fixed opposites and shown as one word: “You + Sam vs Priya + Jo”.'],
-  html:function(){ return chrome('Euchre','Hand 8 · round 1', '<div class="p-body">'
-    + '<p class="note" style="text-align:center">You + Sam <b>vs</b> Priya + Jo · turned up:</p>'
+{id:'eu-call', grp:'Euchre', name:'Call trump', who:'Rowan', notes:[
+  '<b>Two rounds:</b> order up the turned card or pass; then name another suit or pass. Dealer is stuck on the last pass.',
+  '<b>You are the dealer,</b> so “order it up” means you pick up J♦ and discard.',
+  '<b>Go alone</b> is a switch beside the call; turning it on asks for confirmation.'],
+  html:function(){ return navless('Euchre','Hand 8 · round 1 · you deal',
+    '<div class="p-body"><p class="note" style="text-align:center">You + Sam <b>vs</b> Priya + Jo · turned up:</p>'
     + '<div style="display:flex;justify-content:center">' + C('J','♦',{size:'lg'}) + '</div>'
+    + '<p class="help-inline" style="text-align:center;margin:0">Priya, Sam and Jo passed</p>'
     + '<div class="pcardrow">' + C('9','♣') + C('A','♦') + C('K','♦') + C('10','♥') + C('Q','♠') + '</div>'
-    + '<div style="margin-top:auto"><div class="action-help"><span class="btn narrow">Pass</span><span class="btn filled wide">Order it up</span><span class="help">Makes ♦ trump · J♦ = right bower</span></div></div>'
-    + '</div>'); }},
+    + '<div class="listrow"><div><div class="nm">Go alone</div><div class="meta">Sam sits out · all 5 alone scores 4</div></div><div class="sp"><span class="toggle off" role="switch" aria-checked="false" aria-label="Go alone"></span></div></div>'
+    + '<div class="bottom"><div class="action-help"><button class="btn narrow" style="flex:.6">Pass</button><button class="btn filled" style="flex:1.2">Pick it up</button>' + H('♦ trump · J♦ = right bower', 'Pick it up', 'As dealer you take J♦ into your hand and discard one card face down. Diamonds become trump; J♦ is the highest card and J♥ the second highest.') + '</div></div></div>'); }},
 
-{id:'eu-trick', grp:'Euchre', name:'Trick — felt', title:'Euchre — trick', notes:[
-  '<b>Same felt, teams at a glance:</b> partner sits opposite; the kitty and turned card stay in the centre.',
-  'Left bower counts as trump everywhere it appears — including the trick display.'],
-  html:function(){ return navless('Euchre','Trick 3 · ♦ trump',
+{id:'eu-alone', grp:'Euchre', name:'Going alone — confirm', who:'Rowan', notes:[
+  '<b>Going alone is a deliberate confirmation,</b> because it benches your partner for the hand.',
+  'The sheet states the scoring difference in one line. Here Rowan keeps Sam in, which the next screens follow.'],
+  html:function(){ return navless('Euchre','Hand 8 · round 1 · you deal',
+    '<div class="p-body" style="opacity:.35" aria-hidden="true"><div style="display:flex;justify-content:center;margin-top:1rem">' + C('J','♦',{size:'lg'}) + '</div>'
+    + '<div class="pcardrow">' + C('9','♣') + C('A','♦') + C('K','♦') + C('10','♥') + C('Q','♠') + '</div></div>'
+    + '<div class="insheet" role="dialog" aria-label="Go alone?"><div class="grab"></div><h3>Go alone this hand?</h3>'
+    + '<p class="note">Sam sits out. Take all 5 tricks alone for <b>4 points</b>; 3 or 4 tricks still score 1; fewer than 3 and Priya + Jo score 2.</p>'
+    + '<div class="btnrow"><button class="btn">Play with Sam</button><button class="btn filled">Go alone</button></div></div>'); }},
+
+{id:'eu-discard', grp:'Euchre', name:'Dealer discard', who:'Rowan', notes:[
+  '<b>Six cards, discard one.</b> Tap the card to discard; it drops face down to the kitty.',
+  'Trump cards are marked so the choice is clear; the hand stays sorted.'],
+  html:function(){ return navless('Euchre','Hand 8 · discard one',
+    '<div class="p-body"><p class="note" style="text-align:center">You picked up <b>J♦</b>. ♦ is trump.</p>'
+    + '<div class="pcardrow" style="margin-top:.6rem">' + C('9','♣',{sel:true}) + C('A','♦') + C('K','♦') + C('J','♦') + C('10','♥') + C('Q','♠') + '</div>'
+    + '<p class="help-inline" style="text-align:center;margin:0">Trump: A♦ K♦ J♦ · tap one card to discard</p>'
+    + '<div class="bottom"><div class="action-help"><button class="btn filled">Discard 9♣</button>' + H('Face down · nobody sees it', 'Discard', 'The discard goes to the kitty face down and is never shown, including in replays for other players.') + '</div></div></div>'); }},
+
+{id:'eu-trick', grp:'Euchre', name:'Trick — felt', who:'Rowan', ctx:'euchre', notes:[
+  '<b>Partner sits opposite.</b> Trump and the trick count stay in the centre.',
+  '<b>The left bower is called out where it is played:</b> Jo’s J♥ counts as ♦ trump.',
+  'You must follow the led suit, so only 10♥ is playable.'],
+  html:function(){ return navless('Euchre','Trick 3 · ♦ trump · your turn',
     felt(
-      '<button class="seat a3" style="left:50%;top:15%" data-player="sam" aria-label="Sam, partner"><span class="av">S</span><span class="played">' + C('A','♦',{size:'sm'}) + '</span><span class="cnt">Partner · 🂠 2</span></button>' +
-      '<button class="seat a2" style="left:13%;top:50%" data-player="priya" aria-label="Priya"><span class="av">P</span><span class="played">' + C('J','♣',{size:'sm'}) + '</span><span class="cnt">🂠 2</span></button>' +
-      '<button class="seat a4 turn" style="left:87%;top:50%" data-player="jo" aria-label="Jo, to play"><span class="av">J</span>' + backs(3) + '<span class="cnt">🂠 3</span></button>',
+      seat('sam', 50, 15, 2, {played:C('9','♥',{size:'sm'}), tag:'Partner · 🂠 2', kv:[['Team','You + Sam'],['Cards left','2']]}) +
+      seat('priya', 13, 50, 3, {kv:[['Team','Priya + Jo'],['Cards left','3']]}) +
+      seat('jo', 85, 50, 2, {played:C('J','♥',{size:'sm'}), tag:'Left bower', say:'played Jack of hearts, the left bower, trump', kv:[['Team','Priya + Jo'],['Cards left','2']]}),
       '<b>♦ TRUMP</b><span>You + Sam 2 · Priya + Jo 0 tricks</span>')
-    + '<div class="youzone"><div class="youline"><b>You</b> · dealer <span style="margin-left:auto" class="chip">🂠 2 left</span></div>'
-    + '<div style="display:flex;align-items:center;gap:.55rem;justify-content:center"><div class="pcardrow">' + C('J','♥',{size:'sm'}) + C('K','♦',{size:'sm'}) + '</div><span class="help-inline">J♥ is left bower<br>— counts as ♦</span></div></div>'); }},
+    + '<div class="youzone"><div class="youline"><b>You</b> · dealer · must follow ♥<span class="sp chip">🂠 3</span></div>'
+    + '<div class="pcardrow">' + C('A','♦',{size:'sm', dim:true}) + C('10','♥',{size:'sm', legal:true}) + C('Q','♠',{size:'sm', dim:true}) + '</div>'
+    + '<div class="action-help"><button class="btn filled">Play 10♥</button>' + H('Jo trumped with the left bower', 'Left bower', 'With diamonds trump, J♥ is the left bower: it counts as a diamond and is the second-highest trump. Jo is winning this trick.') + '</div></div>'); }},
 
-{id:'eu-score', grp:'Euchre', name:'Score', title:'Euchre — score', notes:[
-  '<b>Makers need 3 tricks</b> for 1 point, all 5 for 2; euchred makers and the defenders take 2. Going alone doubles the stakes of the call.',
+{id:'eu-score', grp:'Euchre', name:'Score', who:'Rowan', notes:[
+  '<b>Makers:</b> 3–4 tricks = 1 point, all 5 = 2, all 5 alone = 4. <b>Euchred</b> makers give the defenders 2.',
   'First team to 10 takes the run.'],
-  html:function(){ return chrome('Euchre','After hand 8', '<div class="p-body">'
-    + '<table class="score"><tr><th>Team</th><th class="n">Hand</th><th class="n">Total</th></tr>'
-    + '<tr><td><b>You + Sam</b></td><td class="n">+2 · all 5 tricks</td><td class="n"><b>7</b></td></tr>'
+  html:function(){ return chrome('Euchre','After hand 8', body(
+      '<table class="score"><tr><th>Team</th><th class="n">Hand</th><th class="n">Total</th></tr>'
+    + '<tr><td><b>You + Sam</b></td><td class="n">+1 · 4 tricks</td><td class="n"><b>7</b></td></tr>'
     + '<tr><td>Priya + Jo</td><td class="n">0</td><td class="n">5</td></tr></table>'
     + '<div class="progress" aria-hidden="true"><i style="width:70%"></i></div>'
     + '<p class="note">You + Sam need 3 more · first to 10</p>'
-    + '<p class="note box">Hand 8: You + Sam took all 5 — that’s the +2.</p>'
-    + '<div style="margin-top:auto"><div class="action-help"><button class="btn filled">Deal hand 9</button><span class="help">First to 10 wins</span></div></div>'
-    + '</div>'); }},
+    + '<p class="note box">Hand 8: you called ♦ and took 4 of 5 — that’s +1.</p>'
+    + '<div class="bottom"><div class="action-help"><button class="btn filled">Ready</button>' + H('<b>Priya deals</b> hand 9', 'Next hand', 'The deal moves to the next seat; the host starts the hand.') + '</div></div>')); }},
 
-/* ---- Wrap-up ---- */
-{id:'history', grp:'Wrap-up', name:'History & chips', title:'History', notes:[
-  '<b>One ledger for the table.</b> Every grant, contribution and award is an append-only entry with a reason.',
+/* ---- Table & chips ---- */
+{id:'history', grp:'Table & chips', name:'History & chips', who:'Rowan', notes:[
+  '<b>One ledger for the table.</b> Every grant, contribution and award is an append-only row with a reason; the balance is the sum.',
   'Any hand replays with the same visibility as live play — your cards only, counts for everyone else.'],
-  html:function(){ return chrome('Friday cards','History & chips', '<div class="p-body">'
-    + '<div class="ledger-row"><span>Hand 12 · pot award</span><span class="amt pos">+180</span></div>'
-    + '<div class="ledger-row"><span>Hand 12 · your contributions</span><span class="amt neg">−90</span></div>'
-    + '<div class="ledger-row"><span>Hand 11 · pot award — Priya</span><span class="amt">—</span></div>'
-    + '<div class="ledger-row"><span>Host grant · “top-up to 1,000”</span><span class="amt pos">+240</span></div>'
-    + '<div class="ledger-row"><span>Balance</span><span class="amt">940</span></div>'
-    + '<div style="margin-top:auto"><div class="action-help"><span class="btn">Replay 12</span><span class="btn tonal">Ledger</span><span class="help">Same view as live play</span></div></div>'
-    + '</div>'); }},
+  html:function(){ return chrome('Friday cards','History · your chips', body(
+      '<div class="ledger-row"><span>Hand 12 · pot award</span><span class="amt2 pos">+510</span></div>'
+    + '<div class="ledger-row"><span>Hand 12 · your contributions</span><span class="amt2 neg">−140</span></div>'
+    + '<div class="ledger-row"><span>Hand 11 · your contributions</span><span class="amt2 neg">−220</span></div>'
+    + '<div class="ledger-row"><span>Host grant · “top-up to 1,000”</span><span class="amt2 pos">+240</span></div>'
+    + '<div class="ledger-row"><span>Balance before · after hand 10</span><span class="amt2">760</span></div>'
+    + '<div class="ledger-row"><span><b>Balance</b></span><span class="amt2">1,150</span></div>'
+    + '<div class="bottom"><div class="action-help"><button class="btn">Replay 12</button><button class="btn tonal">Hands</button>' + H('Same view as live', 'Replays', 'Replays show what you could see during the hand: your cards, other players’ counts, and anything shown at showdown.') + '</div></div>'), {tab:'history'}); }},
 
-{id:'switch', grp:'Wrap-up', name:'Switch game', title:'Switch game', notes:[
-  '<b>Between hands only.</b> The run pins its rules version; a switch starts a fresh run at hand 1.',
-  '<b>Stacks survive</b> a switch to a score-only game and come back exactly as left.',
-  '<b>You see a read-only preview.</b> The host confirms the switch; the preview names which seats carry over to a 4-seat game.'],
-  html:function(){ return chrome('Friday cards','Between hands', '<div class="p-body">'
-    + '<p class="note">Hand 12 settled. Priya (host) proposed Hearts — waiting on her to confirm.</p>'
+{id:'chips', grp:'Table & chips', name:'Host: adjust chips', who:'Priya · host', notes:[
+  '<b>Every change shows before, change and after,</b> and needs a reason.',
+  'Bulk changes (top up everyone below a level) go through a review list first.',
+  'Disabled during a hand; the button says when it comes back.'],
+  html:function(){ return chrome('Chips','Friday cards · between hands', body(
+      '<div class="listrow"><span class="avatar a6">L</span><div><div class="nm">Leo</div><div class="meta">Seat 3</div></div><div class="sp"><span class="chip">0</span></div></div>'
+    + '<div class="field"><label>Change</label><div class="val">+1,000</div></div>'
+    + '<div class="ledger-row"><span>Before</span><span class="amt2">0</span></div>'
+    + '<div class="ledger-row"><span>After</span><span class="amt2 pos">1,000</span></div>'
+    + '<div class="field err"><label>Reason · required</label><div class="val" style="color:var(--on-surface-variant);font-weight:500">e.g. rebuy</div></div>'
+    + '<button class="btn">Top up everyone below 1,000 · review 2</button>'
+    + '<div class="bottom"><div class="action-help"><button class="btn filled" disabled>Apply</button>' + H('Add a reason first', 'Why a reason', 'Every manual chip change becomes a ledger row that players can see, so each one carries a reason.') + '</div></div>'), {back:true, nav:false}); }},
+
+{id:'zero', grp:'Table & chips', name:'Out of chips', who:'Leo', notes:[
+  '<b>A zero stack says what to do,</b> next to the balance: ask the host.',
+  'Leo stays seated and sits out until chips arrive; tapping the balance opens the ledger.'],
+  html:function(){ return chrome('Friday cards','Lobby · between hands', body(
+      '<div class="listrow"><span class="avatar a6">L</span><div><div class="nm">You · seat 3</div><div class="meta">Sitting out · no chips</div></div><div class="sp"><span class="chip">0</span></div></div>'
+    + '<p class="note box">You’re out of chips. Only the host can add chips, between hands.</p>'
+    + '<div class="ledger-row"><span>Hand 13 · your contributions</span><span class="amt2 neg">−700</span></div>'
+    + '<div class="bottom"><div class="action-help"><button class="btn filled">Ask Priya for chips</button>' + H('Sends a request', 'Asking for chips', 'Priya gets a request in her Chips screen. Nothing changes until she applies it.') + '</div></div>')); }},
+
+{id:'switch', grp:'Table & chips', name:'Switch game', who:'Rowan', notes:[
+  '<b>Between hands only.</b> A switch starts a fresh run at hand 1.',
+  '<b>Read-only preview for players.</b> The host picks which four play a 4-seat game (default: the first four seats) and confirms.',
+  '<b>Stacks survive</b> a switch to a score-only game and come back exactly as left.'],
+  html:function(){ return chrome('Friday cards','Between hands', body(
+      '<p class="note">Hand 12 settled. Priya (host) proposed Hearts — waiting on her to confirm.</p>'
     + '<div class="listrow"><span class="avatar a5">♥</span><div><div class="nm">Hearts</div><div class="meta">New run · 4 seats · scores only</div></div><div class="sp"><span class="chip">Proposed</span></div></div>'
-    + '<p class="note box">Seats for Hearts (4): Priya, Sam, You, Jo — Mia and Leo sit out this run. Your 940 chips stay in the table bank while Hearts runs — nothing is wagered, nothing is lost.</p>'
-    + '<div style="margin-top:auto;display:flex;flex-direction:column;gap:.45rem"><div class="action-help"><button class="btn filled" disabled>Waiting on Priya</button><span class="help">Host confirms the switch</span></div><button class="btn">Stay with Hold’em</button></div>'
-    + '</div>'); }}
+    + '<p class="note box">Playing: Priya, Sam, Jo, You. Mia and Leo sit out this run. Your 1,150 chips stay in the table bank while Hearts runs.</p>'
+    + '<div class="bottom"><div class="action-help"><button class="btn filled" disabled>Waiting on Priya</button>' + H('Host confirms', 'Who decides', 'Only the host (or the acting leader while the host is away) can switch games, and only between hands.') + '</div></div>')); }},
+
+{id:'settings', grp:'Table & chips', name:'Settings', who:'Rowan', notes:[
+  '<b>Appearance</b> is Light / Auto / Dark; Auto follows the system.',
+  '<b>Hold to peek</b> defaults on for Nearby tables, where others can see your screen.',
+  'Text size and reduced motion follow the system setting.'],
+  html:function(){ return chrome('Settings','', body(
+      '<div class="lbl-sm">Appearance</div><div class="seg"><span>Light</span><span class="on">Auto</span><span>Dark</span></div>'
+    + '<div class="lbl-sm">Hold to peek at my cards</div><div class="seg"><span class="on">Nearby</span><span>Always</span><span>Never</span></div>'
+    + '<div class="listrow"><div><div class="nm">Haptics on my turn</div></div><div class="sp"><span class="toggle" role="switch" aria-checked="true" aria-label="Haptics on my turn"></span></div></div>'
+    + '<div class="listrow"><div><div class="nm">Account</div><div class="meta">Guest on this phone</div></div><div class="sp"><button class="btn" style="min-height:2rem;padding:.3rem .7rem">Sign in</button></div></div>'), {back:true, nav:false}); }}
 ];
 
 /* ================= Explorer wiring ================= */
@@ -672,8 +920,7 @@ var annotEl = document.getElementById('annot');
 var phoneEl = document.getElementById('stagePhone');
 var sheetEl = document.getElementById('sheet');
 phoneEl.setAttribute('tabindex', '-1');
-var current = 0, lastGrp = '';
-var lastOpener = null;
+var lastGrp = '', lastOpener = null;
 
 SCREENS.forEach(function(s, i){
   if (s.grp !== lastGrp){ lastGrp = s.grp; var g = document.createElement('div'); g.className = 'grp'; g.textContent = s.grp; listEl.appendChild(g); }
@@ -692,87 +939,171 @@ function closeSheet(){
 }
 document.getElementById('sheetScrim').addEventListener('click', closeSheet);
 document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') closeSheet(); });
-
-function openPlayer(id, opener){
-  var p = PLAYERS[id]; if (!p) return;
-  sheetEl.innerHTML = '<div class="grab"></div>'
-    + '<div style="display:flex;align-items:center;gap:.6rem"><span class="avatar ' + p.cls + '" style="width:42px;height:42px;font-size:.9rem">' + p.av + '</span>'
-    + '<div><h3>' + p.name + '</h3><div class="small">' + p.status + '</div></div>'
-    + '<button class="iconbtn" style="margin-left:auto" id="sheetClose" aria-label="Close">✕</button></div>'
-    + '<dl class="kv"><dt>Stack</dt><dd>' + p.stack + ' chips</dd>'
-    + '<dt>Status</dt><dd>' + p.status + '</dd>'
-    + '<dt>Cards</dt><dd>Count only — faces are never shown</dd></dl>'
-    + '<p class="note">' + p.note + '</p>'
-    + '<div class="btnrow" style="margin-top:.6rem"><span class="btn">Hand history</span><span class="btn tonal">Ledger</span></div>';
+function openSheet(html, label, opener){
+  sheetEl.innerHTML = '<div class="grab"></div>' + html;
+  sheetEl.setAttribute('aria-label', label);
   phoneEl.classList.add('open-sheet');
   scrEl.inert = true;
   lastOpener = opener || null;
-  document.getElementById('sheetClose').addEventListener('click', closeSheet);
-  document.getElementById('sheetClose').focus();
+  var c = sheetEl.querySelector('#sheetClose');
+  c.addEventListener('click', closeSheet);
+  c.focus();
+}
+function openPlayer(el){
+  var p = PLAYERS[el.getAttribute('data-player')]; if (!p) return;
+  var kv = JSON.parse(el.getAttribute('data-kv') || '[]');
+  openSheet('<div style="display:flex;align-items:center;gap:.6rem"><span class="avatar ' + p.cls + '" style="width:42px;height:42px;font-size:.9rem">' + p.av + '</span>'
+    + '<div><h3>' + p.name + '</h3><div class="small">' + esc(el.getAttribute('aria-label').split(', ').slice(1).join(' · ')) + '</div></div>'
+    + '<button class="iconbtn" style="margin-left:auto" id="sheetClose" aria-label="Close">✕</button></div>'
+    + (kv.length ? '<dl class="kv">' + kv.map(function(r){ return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>'; }).join('') + '</dl>' : '')
+    + '<div class="btnrow" style="margin-top:.6rem"><button class="btn">Hand history</button><button class="btn tonal">Ledger</button></div>', p.name + ' details', el);
+}
+function openInfo(el){
+  openSheet('<div style="display:flex;align-items:center;gap:.6rem"><h3>' + el.getAttribute('data-info-title') + '</h3>'
+    + '<button class="iconbtn" style="margin-left:auto" id="sheetClose" aria-label="Close">✕</button></div>'
+    + '<p>' + el.getAttribute('data-info') + '</p>', el.getAttribute('data-info-title'), el);
 }
 
 function bindSeats(){
-  scrEl.querySelectorAll('[data-player]').forEach(function(el){
-    el.addEventListener('click', function(){ openPlayer(el.getAttribute('data-player'), el); });
+  scrEl.querySelectorAll('[data-player]').forEach(function(el){ el.addEventListener('click', function(){ openPlayer(el); }); });
+  scrEl.querySelectorAll('[data-info]').forEach(function(el){ el.addEventListener('click', function(){ openInfo(el); }); });
+  scrEl.querySelectorAll('.peek').forEach(function(el){
+    var on = function(e){ e.preventDefault(); el.classList.add('on'); }, off = function(){ el.classList.remove('on'); };
+    el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off); el.addEventListener('pointerleave', off); el.addEventListener('pointercancel', off);
+    el.addEventListener('keydown', function(e){ if (e.key === ' ' || e.key === 'Enter') on(e); });
+    el.addEventListener('keyup', off);
   });
 }
 
+/* Fan: tap toggles one card. When the exposed strip on a real phone is under 48dp,
+   the fan also switches to drag-to-select: press, slide, every card crossed takes
+   the new state of the first card; a loupe shows the card under the finger. */
+var PHONE_FAN_DP = 328, PHONE_CARD_DP = 56, MIN_TARGET_DP = 48;
+function stripDp(n){ return n < 2 ? PHONE_CARD_DP : (PHONE_FAN_DP - PHONE_CARD_DP) / (n - 1); }
+function bindFans(root){
+  root.querySelectorAll('.fanrow').forEach(function(row){
+    var cards = Array.prototype.slice.call(row.querySelectorAll('.fcard'));
+    var max = parseInt(row.getAttribute('data-max'), 10) || 13;
+    var loupe = row.querySelector('.loupe');
+    var drag = stripDp(cards.length) < MIN_TARGET_DP;
+    if (drag) row.classList.add('drag');
+    var counter = row.parentElement.querySelector('[data-selcount]');
+    var target = row.getAttribute('data-target') ? root.querySelector('#' + row.getAttribute('data-target')) : null;
+    function count(){ return cards.filter(function(c){ return c.getAttribute('aria-checked') === 'true'; }).length; }
+    function sync(){
+      var n = count();
+      if (counter) counter.textContent = n + ' selected';
+      if (target && row.getAttribute('data-target') === 'passBtn') { target.disabled = n !== 3; target.textContent = n === 3 ? 'Pass 3 cards' : 'Pick ' + (3 - n > 0 ? 3 - n + ' more' : 'only 3'); }
+      if (target && row.getAttribute('data-target') === 'b2Play') { target.disabled = n === 0; target.textContent = n === 0 ? 'Pick cards' : 'Play ' + n + (n === 1 ? ' card' : ' cards'); }
+    }
+    function set(c, on){
+      if (on && c.getAttribute('aria-checked') !== 'true' && count() >= max) return;
+      c.setAttribute('aria-checked', on ? 'true' : 'false');
+    }
+    function cardAt(x, y){
+      var el = document.elementFromPoint(x, y);
+      return el && el.closest ? el.closest('.fcard') : null;
+    }
+    function showLoupe(c){
+      if (!c) { loupe.classList.remove('on'); return; }
+      var rr = row.getBoundingClientRect(), cr = c.getBoundingClientRect();
+      loupe.style.left = (cr.left - rr.left + 12) + 'px';
+      loupe.className = 'loupe on' + (c.classList.contains('red') ? ' red' : '');
+      loupe.innerHTML = '<span>' + c.getAttribute('data-r') + '</span><span>' + c.getAttribute('data-s') + '</span>';
+    }
+    var mode = null, moved = false;
+    row.addEventListener('pointerdown', function(e){
+      var c = cardAt(e.clientX, e.clientY); if (!c) return;
+      e.preventDefault();
+      mode = c.getAttribute('aria-checked') !== 'true'; moved = false;
+      set(c, mode); sync();
+      if (drag) { row.setPointerCapture(e.pointerId); showLoupe(c); }
+    });
+    row.addEventListener('pointermove', function(e){
+      if (mode === null || !drag) return;
+      var c = cardAt(e.clientX, e.clientY);
+      if (c) { moved = true; set(c, mode); sync(); showLoupe(c); }
+    });
+    function end(){ mode = null; showLoupe(null); }
+    row.addEventListener('pointerup', end); row.addEventListener('pointercancel', end);
+    /* keyboard: each card is a checkbox */
+    cards.forEach(function(c){
+      c.addEventListener('click', function(e){ if (e.detail === 0) { set(c, c.getAttribute('aria-checked') !== 'true'); sync(); } });
+    });
+    sync();
+  });
+}
+
+/* Wager: field, slider and quick amounts edit one value. All-in always takes two taps on the
+   main button: the first arms it ("Confirm all-in"), the second commits. Picking All-in from the
+   quick amounts only sets the amount; it never arms. */
 function bindWager(){
-  var slider = scrEl.querySelector('.wager');
-  if (!slider) return;
-  var amt = scrEl.querySelector('.bigamt');
+  var slider = scrEl.querySelector('.wager'); if (!slider) return;
+  var field = scrEl.querySelector('.amt');
   var btn = scrEl.querySelector('#raiseBtn');
   var after = scrEl.querySelector('.stack-after');
-  var help = btn.parentElement.querySelector('.help');
-  var armed = false;
-  function render(v){
-    v = Math.max(60, Math.min(760, v));
-    slider.value = v;
-    amt.textContent = v;
-    after.textContent = 'Stack 760 → ' + (760 - v) + ' after';
-    if (v === 760 && armed) { btn.textContent = 'All-in 760 ✓'; help.textContent = 'All-in confirmed · stack 0 after'; }
-    else if (v === 760) { btn.textContent = 'Tap again to confirm all-in'; help.textContent = 'All-in 760 · tap Raise again to confirm'; }
-    else { btn.textContent = 'Raise to ' + v; help.textContent = 'Call 30 · min 60 · max 760'; }
+  var adds = scrEl.querySelector('.adds');
+  var MIN = 60, MAX = 760, STACK = 760, IN = 0;
+  var armed = false, done = false;
+  function render(v, fromField){
+    var ok = !isNaN(v) && v >= MIN && v <= MAX;
+    field.classList.toggle('bad', !ok);
+    field.setAttribute('aria-invalid', ok ? 'false' : 'true');
+    if (!fromField && ok) field.value = v;
+    if (ok) slider.value = v;
+    btn.disabled = !ok;
+    if (!ok) { btn.textContent = 'Between ' + MIN + ' and ' + MAX; adds.textContent = ''; after.textContent = ''; return; }
+    adds.textContent = 'adds ' + (v - IN);
+    after.textContent = 'Stack ' + STACK + ' → ' + (STACK - (v - IN));
+    if (v === MAX) btn.textContent = done ? 'All-in 760 sent' : armed ? 'Confirm all-in 760' : 'All-in 760';
+    else btn.textContent = 'Raise to ' + v;
   }
-  slider.addEventListener('input', function(){ armed = false; render(parseInt(slider.value, 10)); });
+  function change(v, fromField){ armed = false; done = false; render(v, fromField); }
+  slider.addEventListener('input', function(){ change(parseInt(slider.value, 10)); });
+  field.addEventListener('input', function(){ change(parseInt(field.value, 10), true); });
   scrEl.querySelectorAll('[data-wager]').forEach(function(b){
-    b.addEventListener('click', function(){ armed = (parseInt(b.getAttribute('data-wager'), 10) === 760); render(parseInt(b.getAttribute('data-wager'), 10)); });
+    b.addEventListener('click', function(){ change(parseInt(b.getAttribute('data-wager'), 10)); });
   });
   btn.addEventListener('click', function(){
-    var v = parseInt(slider.value, 10);
-    if (v === 760 && !armed) { armed = true; render(760); }
-    else if (v === 760 && armed) { render(760); }
+    var v = parseInt(field.value, 10);
+    if (v === MAX && !armed) { armed = true; }
+    else if (v === MAX && armed) { done = true; }
+    render(v);
   });
   render(120);
 }
 
 function show(i){
-  current = i; var s = SCREENS[i];
+  var s = SCREENS[i];
   SCREENS.forEach(function(x){ x._btn.setAttribute('aria-selected', 'false'); });
   s._btn.setAttribute('aria-selected', 'true');
   closeSheet();
   scrEl.innerHTML = s.html();
   bindSeats();
+  bindFans(scrEl);
   bindWager();
   var prev = SCREENS[(i + SCREENS.length - 1) % SCREENS.length];
   var next = SCREENS[(i + 1) % SCREENS.length];
   annotEl.innerHTML = '<p class="small" style="margin:0 0 .2rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase">' + s.grp + ' · screen ' + (i + 1) + ' of ' + SCREENS.length + '</p>'
-    + '<h2>' + s.name + '</h2><ul>' + s.notes.map(function(n){ return '<li>' + n + '</li>'; }).join('') + '</ul>'
+    + '<h2>' + s.name + '</h2><span class="who">Viewing as ' + s.who + '</span><ul>' + s.notes.map(function(n){ return '<li>' + n + '</li>'; }).join('') + '</ul>'
     + '<div class="flowline"><button data-go="' + ((i + SCREENS.length - 1) % SCREENS.length) + '">← ' + prev.name + '</button><button data-go="' + ((i + 1) % SCREENS.length) + '">' + next.name + ' →</button></div>';
   annotEl.querySelectorAll('[data-go]').forEach(function(b){
     b.addEventListener('click', function(){ show(parseInt(b.getAttribute('data-go'), 10)); });
   });
-  document.getElementById('stageHint').style.visibility =
-    scrEl.querySelector('[data-player]') ? 'visible' : 'hidden';
+  var hint = document.getElementById('stageHint');
+  var hasSeat = !!scrEl.querySelector('[data-player]'), hasInfo = !!scrEl.querySelector('[data-info]'), hasFan = !!scrEl.querySelector('.fanrow.drag');
+  hint.textContent = hasFan ? 'Press a card and drag across the fan to select.' : hasSeat ? 'Tap a player for details · tap ⓘ text for more.' : hasInfo ? 'Tap the small ⓘ text beside a button for more.' : '';
+  hint.style.visibility = hint.textContent ? 'visible' : 'hidden';
 }
-show(SCREENS.findIndex(function(s){ return s.id === 'he-table'; })); /* start on Hold'em — Table, the hero of this rebuild */
+window.showScreen = show;
+show(SCREENS.findIndex(function(s){ return s.id === 'he-table'; }));
 
 /* ================= At a glance ================= */
 var GLANCE = [
   {screen:'he-table', name:"Hold'em", desc:'Pot, board, bets — centre only.'},
   {screen:'ht-trick', name:'Hearts', desc:'Played cards face-up at each seat.'},
   {screen:'b2-play', name:'Big Two', desc:'Last play in the centre, counts around.'},
-  {screen:'eu-trick', name:'Euchre', desc:'Trump and team score in the centre.'}
+  {screen:'eu-trick', name:'Euchre', desc:'Trump and team tricks in the centre.'}
 ];
 var glanceEl = document.getElementById('glance');
 GLANCE.forEach(function(g){
