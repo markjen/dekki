@@ -26,6 +26,8 @@ MODEL_STATE_BUDGET = {
     "TableSeating": 160_000,
 }
 STATE_COUNT = re.compile(r"([\d,]+) distinct states found, 0 states left on queue")
+TLC_VIOLATION = re.compile(r"^Error: (?:Invariant|Action property|Temporal property) (\w+) is violated\.")
+EXPECTED_VIOLATIONS = r"\* CI expects: "
 LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
 
@@ -54,7 +56,7 @@ def check_doc_links():
     return bool(broken)
 
 
-def checked_command(label, args, report_dir, cwd=ROOT, model=None):
+def checked_command(label, args, report_dir, cwd=ROOT, model=None, expected_violations=None):
     started = time.monotonic()
     log = report_dir / f"{label}.log"
     with log.open("w") as output:
@@ -63,6 +65,12 @@ def checked_command(label, args, report_dir, cwd=ROOT, model=None):
     lines = log.read_text().splitlines()
     passed = result.returncode == 0
     count = None
+    if expected_violations is not None:
+        violations = {match[1] for line in lines if (match := TLC_VIOLATION.match(line))}
+        passed = result.returncode > 0 and bool(violations & expected_violations)
+        if not passed:
+            print(f"::error title=Unexpected TLC result::{label} expected one of "
+                  f"{', '.join(sorted(expected_violations))}.")
     if model and passed:
         match = STATE_COUNT.search("\n".join(lines))
         passed = match is not None
@@ -76,6 +84,31 @@ def checked_command(label, args, report_dir, cwd=ROOT, model=None):
     if not passed:
         print("\n".join(lines[-50:]))
     return {"check": label, "status": "pass" if passed else "fail", "seconds": elapsed, "states": count}
+
+
+def check_alternatives(report_dir, temp_dir):
+    spec_dir = ROOT / "spec"
+    models = sorted(
+        (path.stem for path in spec_dir.glob("*.cfg") if path.with_suffix(".tla").is_file()),
+        key=len, reverse=True,
+    )
+    results = []
+    for config in sorted((spec_dir / "alternatives").glob("*.cfg")):
+        label = f"tlc-alternative-{config.stem}"
+        model = next((name for name in models if config.stem.startswith(name)), None)
+        first_line = config.read_text().partition("\n")[0]
+        header, separator, names = first_line.partition(EXPECTED_VIOLATIONS)
+        expected = set(names.split()) if separator and not header else set()
+        if model is None or not expected:
+            print(f"::error title=Invalid TLC alternative::{config.name} needs a matching model and a CI expects header.")
+            results.append({"check": label, "status": "fail", "seconds": None, "states": None})
+            continue
+        args = [
+            os.environ["DEKKI_JAVA"], "-XX:+UseParallelGC", "-cp", os.environ["DEKKI_TLA_JAR"],
+            "tlc2.TLC", "-workers", "2", "-metadir", temp_dir / label, "-config", config, model,
+        ]
+        results.append(checked_command(label, args, report_dir, spec_dir, expected_violations=expected))
+    return results
 
 
 def has_public_api_tag():
@@ -168,6 +201,7 @@ def main():
                 "tlc2.TLC", "-workers", "2", "-metadir", temp_dir / model, model,
             ]
             results.append(checked_command(f"tlc-{model}", args, report_dir, config.parent, model))
+        results.extend(check_alternatives(report_dir, temp_dir))
     write_report(results, report_dir)
     return any(result["status"] == "fail" for result in results)
 
