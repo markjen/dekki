@@ -1,9 +1,11 @@
 //! The length-prefixed transport framing for the Nearby protobuf envelope.
 
+mod dispatch;
 mod reassembly;
 mod session;
 mod wire;
 
+pub use dispatch::{Dispatch, WireSession};
 pub use reassembly::{MAX_MESSAGE_BYTES, Reassembler, ReassemblyError};
 pub use session::{Session, SessionError};
 pub use wire::{DecodedEnvelope, WireError, decode_envelope, encode_envelope};
