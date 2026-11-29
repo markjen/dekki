@@ -72,6 +72,18 @@ jobs:
             exit 1
           fi
 
+      - name: Verify OSS notices are fresh
+        shell: bash
+        run: |
+          (cd app && flutter pub get --enforce-lockfile)
+          tmp="$(mktemp -d)"
+          bash scripts/generate-notices.sh "$tmp/notices.md"
+          if ! diff -u docs/legal/notices.md "$tmp/notices.md" > "$tmp/notices.diff"; then
+            cat "$tmp/notices.diff"
+            echo '::error::docs/legal/notices.md is stale. Run bash scripts/generate-notices.sh and commit the result.'
+            exit 1
+          fi
+
       - name: Upload logs and performance measurements
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
