@@ -9,7 +9,15 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# The scripted high-card mini-game (#64). Test and local flows only: the
+# testgame never appears in the production rule catalog (it has no proto
+# game), and CI runs its tests with this feature enabled.
+testgame = []
+
 [dependencies]
+dekki-proto = { workspace = true }
+dekki-rules-core = { workspace = true }
 thiserror.workspace = true
 
 [dev-dependencies]
