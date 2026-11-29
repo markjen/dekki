@@ -1,0 +1,179 @@
+syntax = "proto3";
+
+package dekki.card.v1;
+
+import "dekki/card/v1/common.proto";
+import "dekki/card/v1/holdem.proto";
+import "dekki/card/v1/table.proto";
+
+message ReadEventsRequest {
+  string session_id = 1;
+  uint64 after_cursor = 2;
+  // Default 100, maximum 500; larger values are clamped by the server.
+  uint32 limit = 3;
+}
+
+message ReadEventsResponse {
+  repeated EventView events = 1;
+  uint64 next_cursor = 2;
+  bool has_more = 3;
+  // When present, replace local state and resume from this snapshot's cursor.
+  SessionView reset_snapshot = 4;
+  // Present when an advancing page reaches the current head.
+  SessionView head_view = 5;
+}
+
+message EventView {
+  uint64 cursor = 1;
+  uint64 state_version = 2;
+  optional string hand_id = 3;
+  oneof event {
+    GameSelected game_selected = 4;
+    HandStarted hand_started = 5;
+    CardsDealt cards_dealt = 6;
+    PlayedCards cards_played = 7;
+    BettingEvent wager = 8;
+    HandCompleted hand_completed = 9;
+    ChipEntry chip_entry = 10;
+    SessionChanged session_changed = 11;
+    CardList board_revealed = 12;
+    RuleProgress rule_progress = 13;
+    CardsRevealed cards_revealed = 14;
+    PrivateCardMove private_card_move = 15;
+  }
+}
+
+message GameSelected {
+  GameRules rules = 1;
+  string game_run_id = 2;
+}
+
+message PrivateCardMove {
+  string member_id = 1;
+  optional string recipient_member_id = 2;
+  uint32 count = 3;
+  // Present only when the pinned rule projection authorizes these faces.
+  repeated Card visible_cards = 4;
+}
+
+message HandStarted {
+  GameRules rules = 1;
+  bytes shuffle_commitment = 2;
+}
+
+message CardsDealt {
+  string member_id = 1;
+  uint32 count = 2;
+  // Populated only for the receiving player.
+  repeated Card visible_cards = 3;
+}
+
+message CardsRevealed {
+  string member_id = 1;
+  repeated Card cards = 2;
+}
+
+message RuleProgress {
+  string stage = 1;
+  optional string acting_member_id = 2;
+  optional Suit trump = 3;
+}
+
+message SessionChanged {}
+
+message HandCompleted {
+  HandSummary summary = 1;
+}
+
+enum HandOutcome {
+  HAND_OUTCOME_UNSPECIFIED = 0;
+  HAND_OUTCOME_PLAYED = 1;
+  HAND_OUTCOME_VOID = 2;
+}
+
+message HandSummary {
+  string hand_id = 1;
+  uint64 hand_number = 2;
+  GameRules rules = 3;
+  HandOutcome outcome = 4;
+  repeated MemberAmount awards = 5;
+  repeated GameScore scores = 6;
+  string game_run_id = 7;
+  uint64 completed_at_unix_ms = 8;
+}
+
+enum ChipEntryKind {
+  CHIP_ENTRY_KIND_UNSPECIFIED = 0;
+  CHIP_ENTRY_KIND_HOST_ADJUSTMENT = 1;
+  CHIP_ENTRY_KIND_CONTRIBUTION = 2;
+  CHIP_ENTRY_KIND_AWARD = 3;
+  CHIP_ENTRY_KIND_REFUND = 4;
+}
+
+message ChipEntry {
+  string entry_id = 1;
+  string session_id = 2;
+  optional string hand_id = 3;
+  string member_id = 4;
+  sint64 delta = 5;
+  uint64 balance_after = 6;
+  string reason = 7;
+  ChipEntryKind kind = 8;
+  uint64 event_cursor = 9;
+}
+
+message ListMySessionsRequest {
+  string page_token = 1;
+  // Default 50, maximum 100; larger values are clamped by the server.
+  uint32 page_size = 2;
+}
+
+message ListMySessionsResponse {
+  repeated SessionSummary sessions = 1;
+  string next_page_token = 2;
+}
+
+message SessionSummary {
+  string session_id = 1;
+  string title = 2;
+  Phase phase = 3;
+  uint64 updated_at_unix_ms = 4;
+}
+
+message ListHandsRequest {
+  string session_id = 1;
+  string page_token = 2;
+  // Default 50, maximum 100; larger values are clamped by the server.
+  uint32 page_size = 3;
+}
+
+message ListHandsResponse {
+  repeated HandSummary hands = 1;
+  string next_page_token = 2;
+}
+
+message GetHandRequest {
+  string session_id = 1;
+  string hand_id = 2;
+  string page_token = 3;
+  // Default 50, maximum 100; larger values are clamped by the server.
+  uint32 page_size = 4;
+}
+
+message GetHandResponse {
+  HandSummary hand = 1;
+  repeated EventView events = 2;
+  string next_page_token = 3;
+}
+
+message ListChipEntriesRequest {
+  string session_id = 1;
+  string page_token = 2;
+  // Default 50, maximum 100; larger values are clamped by the server.
+  uint32 page_size = 3;
+}
+
+message ListChipEntriesResponse {
+  repeated ChipEntry entries = 1;
+  string next_page_token = 2;
+}

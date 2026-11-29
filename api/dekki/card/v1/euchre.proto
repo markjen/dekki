@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package dekki.card.v1;
+
+import "dekki/card/v1/common.proto";
+
+message EuchreRules {
+  uint32 target_score = 1;
+}
+
+message TrumpOptions {
+  repeated Suit eligible_suits = 1;
+  bool may_go_alone = 2;
+}
+
+message TrumpChoice {
+  Suit suit = 1;
+  bool go_alone = 2;
+}
+
+message EuchreCommand {
+  oneof action {
+    TrumpChoice choose_trump = 1;
+    Empty pass_turn = 2;
+    Card discard = 3;
+    Card play_card = 4;
+  }
+}

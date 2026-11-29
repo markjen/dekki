@@ -17,7 +17,7 @@ This document pins the MVP ruleset for No-Limit Texas Hold’em in Dekki. Bettin
 
 ### 2.1 Blind structure (proposed default)
 
-- The host sets fixed `small_blind` and `big_blind` in `HoldEmRules` ([card_table.proto](../../api/dekki/card/v1/card_table.proto)) when starting a game run.
+- The host sets fixed `small_blind` and `big_blind` in `HoldEmRules` ([holdem.proto](../../api/dekki/card/v1/holdem.proto)) when starting a game run.
 - Blinds do **not** escalate automatically on a timer or hand count in MVP.
 - Required invariant: `0 < small_blind <= big_blind`.
 - If a player posting a blind has fewer chips than the blind amount, they post their entire remaining stack and are **all-in**.
