@@ -1,2 +1,12 @@
 /.local/
 /target/
+
+# Terraform: never commit state, plans, provider installs, or variable
+# files carrying operator values (see infra/README.md).
+.terraform/
+*.tfstate
+*.tfstate.backup
+*.tfplan
+crash.log
+*.tfvars
+*.tfvars.json

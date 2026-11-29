@@ -2,9 +2,20 @@
 #
 # STUB until the application root exists: it plans the bootstrap root
 # only. It runs only from main (the WIF plan provider conditions on
-# ref == refs/heads/main), inside the production GitHub environment,
-# as the production plan identity — the only plan identity with read on
-# all three projects, because the bootstrap root spans them.
+# ref == refs/heads/main and workflow == this file), as the production
+# plan identity — the only plan identity with read on all three
+# projects, because the bootstrap root spans them.
+#
+# The plan job declares NO GitHub environment on purpose (#136): its
+# token carries no environment claim, and the plan identity is bound
+# to this workflow file, so a plan token cannot impersonate an apply
+# identity. Read-only plans do not go through the production
+# environment's required reviewers; the future apply workflow (#93)
+# will.
+#
+# billing_account_id and operator_email have no Terraform defaults
+# (see infra/bootstrap/variables.tf); the plan step reads them from
+# the repo variables TF_VAR_BILLING_ACCOUNT_ID / TF_VAR_OPERATOR_EMAIL.
 #
 # This workflow cannot be proven from a PR branch: a dispatch from any
 # other ref fails the WIF condition. Prove it after merge with
@@ -17,6 +28,11 @@ name: Terraform plan
 
 on:
   workflow_dispatch:
+    inputs:
+      negative_test_impersonation:
+        description: "Negative test: attempt to authenticate as the production apply service account (expected to FAIL — proves a plan token cannot impersonate an apply identity). Leave false for a normal plan."
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,7 +42,6 @@ jobs:
   plan-bootstrap:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    environment: production
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -51,6 +66,9 @@ jobs:
 
       - name: Plan bootstrap root
         working-directory: infra/bootstrap
+        env:
+          TF_VAR_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
+          TF_VAR_operator_email: ${{ vars.TF_VAR_OPERATOR_EMAIL }}
         run: |
           terraform init -input=false
           terraform plan -input=false -out=tfplan
@@ -62,3 +80,36 @@ jobs:
           path: infra/bootstrap/tfplan
           retention-days: 1
           if-no-files-found: error
+
+  # Negative test for #136. Dispatched only with the
+  # negative_test_impersonation input set to true. It attempts the
+  # exact impersonation the WIF bindings must block: authenticate as
+  # the production apply identity using this workflow's token. The
+  # auth step is EXPECTED TO FAIL (the apply provider requires
+  # workflow == terraform-apply.yml and the apply binding matches
+  # only that workflow's principal set), so it runs with
+  # continue-on-error and the assertion step after it decides the
+  # outcome: a GREEN run means the separation holds (auth failed as
+  # expected); a RED run means impersonation succeeded and the
+  # separation is broken. A red run must never be read as "the test
+  # passed by failing".
+  negative-test-impersonation:
+    if: inputs.negative_test_impersonation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Attempt apply-identity authentication (must fail)
+        id: impersonate
+        continue-on-error: true
+        uses: google-github-actions/auth@71fee32a0bb7e97b4d33d548e7d957010649d8fa # v2.1.3
+        with:
+          workload_identity_provider: projects/72223511323/locations/global/workloadIdentityPools/github/providers/github-apply
+          service_account: dekki-apply-production@dekki-prod.iam.gserviceaccount.com
+
+      - name: Assert impersonation was blocked
+        run: |
+          if [ "${{ steps.impersonate.outcome }}" = "success" ]; then
+            echo "::error::NEGATIVE TEST FAILED: a terraform-plan.yml token impersonated the apply identity"
+            exit 1
+          fi
+          echo "Impersonation blocked as expected (auth step outcome: ${{ steps.impersonate.outcome }})."
