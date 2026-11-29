@@ -16,10 +16,10 @@ terraform {
     }
   }
 
-  # Added after the first operator apply; the state is then migrated with
+  # Added after the first operator apply; the state was then migrated with
   # `terraform init -migrate-state`. The bucket is created by this root
-  # (google_storage_bucket.tfstate) and must exist before this block is
-  # uncommented.
+  # (google_storage_bucket.tfstate) and already existed when this block
+  # was activated.
   backend "gcs" {
     bucket = "dekki-tfstate"
     prefix = "bootstrap"
