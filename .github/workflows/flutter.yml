@@ -30,6 +30,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            app/android/**/*.gradle*
+            app/android/gradle.properties
+            app/android/gradle/wrapper/gradle-wrapper.properties
+            app/.fvmrc
 
       - name: Set up pinned Flutter SDK
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
@@ -86,7 +92,25 @@ jobs:
           run_timed "flutter analyze" flutter analyze --fatal-infos
           run_timed "flutter test" flutter test
           run_timed "flutter build web (dev)" flutter build web --dart-define=DEKKI_FLAVOR=dev -t lib/main_dev.dart
-          run_timed "flutter build apk --debug (dev)" flutter build apk --debug --flavor dev -t lib/main_dev.dart
+
+          build_android() (
+            local build_log rc
+            build_log="$(mktemp)" || return
+            trap 'rm -f "$build_log"' EXIT
+            if flutter build apk --debug --flavor dev -t lib/main_dev.dart 2>&1 | tee "$build_log"; then
+              return 0
+            else
+              rc=$?
+            fi
+            if ! grep -Eq "Could not (GET|HEAD) 'https?://|Received status code (429|502|503|504)" "$build_log"; then
+              return "$rc"
+            fi
+            echo "::warning::Gradle dependency download failed. Retrying the Android build once."
+            sleep 15
+            flutter build apk --debug --flavor dev -t lib/main_dev.dart
+          )
+
+          run_timed "flutter build apk --debug (dev)" build_android
 
   flutter-ios:
     runs-on: macos-15
