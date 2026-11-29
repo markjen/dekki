@@ -98,26 +98,45 @@ locals {
     "roles/logging.configWriter",
   ]
 
+  # Members the apply identities may grant to, via the conditional
+  # projectIamAdmin binding below. These are the service-account names
+  # the application roots will create: dekki-runtime-<env> (#52, Cloud
+  # Run runtime) and dekki-invoker-<env> (#94, Cloud Tasks invoker),
+  # plus the bootstrap identities themselves (harmless self-grants of
+  # data-plane roles). IAM Conditions CEL has no list macros (`.all()`
+  # does not compile — verified against the API), so the member
+  # restriction is an explicit hasOnly list, not a suffix pattern. If
+  # #52 or #94 needs another service account, extend this list in
+  # that PR (bootstrap change, operator apply).
+  grantable_member_names = [
+    "dekki-plan",
+    "dekki-apply",
+    "dekki-runtime",
+    "dekki-invoker",
+  ]
+
   # Roles the apply identities may grant, via the conditional
   # projectIamAdmin binding below. Data-plane roles only: no IAM admin,
   # no owner/editor, nothing that could hand out WIF or project IAM
-  # powers. #52 may extend this list in its own PR if the runtime
-  # identity needs another data-plane role.
+  # powers. The list is capped at 10 because IAM Conditions'
+  # hasOnly() rejects more than 10 elements (ListLengthCheck, verified
+  # against the API). Left out deliberately: datastore.viewer
+  # (subsumed by datastore.user), cloudtrace.agent, and the KMS
+  # encrypt roles (decrypt-only covers reading CMEK secrets; #52 can
+  # swap one in, or split the binding, if it truly needs an 11th).
+  # #52 may extend this list in its own PR if the runtime identity
+  # needs another data-plane role.
   grantable_roles = [
     "roles/secretmanager.secretAccessor",
     "roles/cloudkms.cryptoKeyDecrypter",
-    "roles/cloudkms.cryptoKeyEncrypter",
-    "roles/cloudkms.cryptoKeyEncrypterDecrypter",
     "roles/storage.objectViewer",
     "roles/storage.objectCreator",
     "roles/artifactregistry.reader",
     "roles/datastore.user",
-    "roles/datastore.viewer",
     "roles/run.invoker",
     "roles/cloudtasks.enqueuer",
     "roles/logging.logWriter",
     "roles/monitoring.metricWriter",
-    "roles/cloudtrace.agent",
   ]
 }
 
@@ -370,9 +389,10 @@ resource "google_project_iam_member" "apply_roles" {
 
 # IAM-adjacent grants, each with a condition (see #137). None of
 # them can change WIF, the state bucket, or the identities' own IAM:
-# projectIamAdmin can only grant data-plane roles to service accounts
-# in the same project; serviceAccountAdmin cannot touch the bootstrap
-# plan/apply identities; storage.admin cannot touch dekki-tfstate.
+# projectIamAdmin can only grant data-plane roles to the named service
+# accounts in local.grantable_member_names; serviceAccountAdmin cannot
+# touch the bootstrap plan/apply identities; storage.admin cannot
+# touch dekki-tfstate.
 resource "google_project_iam_member" "apply_project_iam_admin" {
   for_each = local.envs
 
@@ -383,12 +403,12 @@ resource "google_project_iam_member" "apply_project_iam_admin" {
   member = "serviceAccount:${google_service_account.apply[each.key].email}"
 
   condition {
-    title       = "Grant data-plane roles to in-project service accounts only"
-    description = "The apply identity may only grant the data-plane roles in local.grantable_roles, and only to service accounts in this project — never owner/editor/IAM roles, never WIF roles, never humans or service accounts from other projects."
+    title       = "Grant data-plane roles to named service accounts only"
+    description = "The apply identity may only grant the data-plane roles in local.grantable_roles, and only to the service accounts in local.grantable_member_names — never owner/editor/IAM roles, never WIF roles, never humans, groups, or service accounts from other projects."
     # jsonencode would emit double quotes that terminate this HCL
-    # string, so the role list is joined with single-quoted CEL
+    # string, so both lists are joined with single-quoted CEL
     # strings instead.
-    expression = "api.getAttribute('iam.googleapis.com/modifiedGrantsByRole', []).hasOnly([${join(", ", [for r in local.grantable_roles : "'${r}'"])}]) && api.getAttribute('iam.googleapis.com/modifiedGrantsByMember', []).all(m, m.startsWith('serviceAccount:') && m.endsWith('@${each.value.project_id}.iam.gserviceaccount.com'))"
+    expression = "api.getAttribute('iam.googleapis.com/modifiedGrantsByRole', []).hasOnly([${join(", ", [for r in local.grantable_roles : "'${r}'"])}]) && api.getAttribute('iam.googleapis.com/modifiedGrantsByMember', []).hasOnly([${join(", ", [for n in local.grantable_member_names : "'serviceAccount:${n}-${each.key}@${each.value.project_id}.iam.gserviceaccount.com'"])}])"
   }
 }
 

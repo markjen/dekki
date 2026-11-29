@@ -78,11 +78,14 @@ or folder.
   not only by environment (#136).
 - Conditional apply grants (#137), each with an IAM condition:
   `roles/resourcemanager.projectIamAdmin` (may only grant the
-  data-plane roles in `local.grantable_roles`, and only to service
-  accounts in the same project — for the #52 runtime identity's
-  project-level grants); `roles/iam.serviceAccountAdmin` (may manage
-  service accounts it creates, but never the bootstrap plan/apply
-  identities — for the #52 runtime and #94 invoker identities);
+  data-plane roles in `local.grantable_roles`, and only to the named
+  service accounts in `local.grantable_member_names` — for the #52
+  runtime identity's project-level grants; the member list is
+  explicit because IAM Conditions CEL has no list macros, and
+  `hasOnly()` caps at 10 elements, so `grantable_roles` holds 10);
+  `roles/iam.serviceAccountAdmin` (may manage service accounts it
+  creates, but never the bootstrap plan/apply identities — for the
+  #52 runtime and #94 invoker identities);
   `roles/storage.admin` (may administer any bucket except the
   `dekki-tfstate` state bucket — for the #52 audit bucket). Budgets
   stay operator-held: no billing roles are granted.
@@ -143,6 +146,27 @@ local `terraform.tfstate`, `terraform.tfstate.backup` and `tfplan`
 were deleted after verifying the remote copy. Never commit state
 files, plan files, `.terraform/` or `*.tfvars`; the repo `.gitignore`
 now lists them.
+
+Second apply, 2026-11-29 ~06:22 UTC, operator `markjen@gmail.com`
+(agent `rosie/dekki-bootstrap`, claims
+`880117d5c545c5f86707856fa9c46056d9297d8e` (#136) and
+`00b5f829076eb2cc28d7e01fb31945f3e4218f32` (#137), issues #136/#137,
+base main `ad9037e`, PR #150). Applied from branch
+`infra/wif-and-apply-roles` against the migrated remote state, with
+`terraform.tfvars` supplying the operator values. Plan: 36 to add,
+6 to change, 6 to destroy — 6 Firebase API enablements, 12 new
+apply-role bindings, 9 conditional bindings, 3 plan lock bindings,
+6 WIF provider updates, 6 WIF binding replacements; everything else
+no-op. The first apply attempt failed on the projectIamAdmin
+condition: IAM Conditions CEL has no list macros (`.all()` does not
+compile — verified with `gcloud alpha iam policies lint-condition`),
+and `hasOnly()` caps at 10 elements. Fixed in the same session: the
+member restriction is an explicit `hasOnly` list (the named service
+accounts in `local.grantable_member_names`, defining the
+`dekki-runtime-<env>` / `dekki-invoker-<env>` naming convention for
+#52/#94), and `grantable_roles` is trimmed to 10. Re-applied;
+post-apply plan reports no changes. Plan files deleted after the
+apply.
 
 ### Non-automatable steps
 
