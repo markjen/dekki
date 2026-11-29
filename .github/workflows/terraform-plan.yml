@@ -87,21 +87,29 @@ jobs:
   # the production apply identity using this workflow's token. The
   # auth step is EXPECTED TO FAIL (the apply provider requires
   # workflow == terraform-apply.yml and the apply binding matches
-  # only that workflow's principal set). If the auth step ever
-  # succeeds, the step after it fails the job loudly — a green run
-  # here means the separation is broken.
+  # only that workflow's principal set), so it runs with
+  # continue-on-error and the assertion step after it decides the
+  # outcome: a GREEN run means the separation holds (auth failed as
+  # expected); a RED run means impersonation succeeded and the
+  # separation is broken. A red run must never be read as "the test
+  # passed by failing".
   negative-test-impersonation:
     if: inputs.negative_test_impersonation
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Attempt apply-identity authentication (must fail)
+        id: impersonate
+        continue-on-error: true
         uses: google-github-actions/auth@71fee32a0bb7e97b4d33d548e7d957010649d8fa # v2.1.3
         with:
           workload_identity_provider: projects/72223511323/locations/global/workloadIdentityPools/github/providers/github-apply
           service_account: dekki-apply-production@dekki-prod.iam.gserviceaccount.com
 
-      - name: Impersonation succeeded — separation is broken
+      - name: Assert impersonation was blocked
         run: |
-          echo "::error::NEGATIVE TEST FAILED: a terraform-plan.yml token impersonated the apply identity"
-          exit 1
+          if [ "${{ steps.impersonate.outcome }}" = "success" ]; then
+            echo "::error::NEGATIVE TEST FAILED: a terraform-plan.yml token impersonated the apply identity"
+            exit 1
+          fi
+          echo "Impersonation blocked as expected (auth step outcome: ${{ steps.impersonate.outcome }})."

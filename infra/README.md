@@ -127,7 +127,7 @@ mid-apply).
 
 ### Apply record
 
-First apply, 2026-11-29 ~05:01 UTC, operator `markjen@gmail.com`
+First apply, 2026-11-29 ~05:01 UTC, operator (repository owner)
 (agent `rosie/dekki-bootstrap`, claim
 `e0bf8612fa274fe7600b617f66236e754bdb9fa9`, issue #39, base main
 `5d6cf0b`). Plan: 3 projects imported, 115 resources added, 3
@@ -147,7 +147,7 @@ were deleted after verifying the remote copy. Never commit state
 files, plan files, `.terraform/` or `*.tfvars`; the repo `.gitignore`
 now lists them.
 
-Second apply, 2026-11-29 ~06:22 UTC, operator `markjen@gmail.com`
+Second apply, 2026-11-29 ~06:22 UTC, operator (repository owner)
 (agent `rosie/dekki-bootstrap`, claims
 `880117d5c545c5f86707856fa9c46056d9297d8e` (#136) and
 `00b5f829076eb2cc28d7e01fb31945f3e4218f32` (#137), issues #136/#137,

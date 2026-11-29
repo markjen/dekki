@@ -99,18 +99,19 @@ locals {
   ]
 
   # Members the apply identities may grant to, via the conditional
-  # projectIamAdmin binding below. These are the service-account names
-  # the application roots will create: dekki-runtime-<env> (#52, Cloud
-  # Run runtime) and dekki-invoker-<env> (#94, Cloud Tasks invoker),
-  # plus the bootstrap identities themselves (harmless self-grants of
-  # data-plane roles). IAM Conditions CEL has no list macros (`.all()`
-  # does not compile — verified against the API), so the member
-  # restriction is an explicit hasOnly list, not a suffix pattern. If
-  # #52 or #94 needs another service account, extend this list in
-  # that PR (bootstrap change, operator apply).
+  # projectIamAdmin binding below. Only the service-account names the
+  # application roots will create: dekki-runtime-<env> (#52, Cloud Run
+  # runtime) and dekki-invoker-<env> (#94, Cloud Tasks invoker). The
+  # bootstrap identities themselves are deliberately NOT here: letting
+  # the apply identity grant itself secretAccessor or
+  # cryptoKeyDecrypter would break the architecture's separation (only
+  # the table-service identity may use the invite/audit keys).
+  # IAM Conditions CEL has no list macros (`.all()` does not compile —
+  # verified against the API), so the member restriction is an
+  # explicit hasOnly list, not a suffix pattern. If #52 or #94 needs
+  # another service account, extend this list in that PR (bootstrap
+  # change, operator apply).
   grantable_member_names = [
-    "dekki-plan",
-    "dekki-apply",
     "dekki-runtime",
     "dekki-invoker",
   ]
