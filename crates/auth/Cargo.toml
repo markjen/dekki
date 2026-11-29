@@ -8,3 +8,23 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# A trivial verifier for tests and local development. Never enable in a
+# production build: it accepts any well-formed test token.
+test-principal = []
+
+[dependencies]
+jsonwebtoken = "9"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+thiserror = { workspace = true }
+
+[dev-dependencies]
+# Tests exercise the test principal too.
+dekki-auth = { path = ".", features = ["test-principal"] }
+ring = "0.17"
+rsa = { version = "0.9", features = ["pem"] }
+rand = "0.8"
+proptest = { workspace = true }
