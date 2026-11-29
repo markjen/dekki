@@ -150,10 +150,36 @@ jobs:
             http://127.0.0.1:8080/dekki.card.v1.CardTableService/GetRuleCatalog
           cd "$GITHUB_WORKSPACE/app"
           device=$1
-          shift
-          flutter "$@" test --no-pub --flavor dev -d "$device" \
+          if [[ ${2:-} != ios ]]; then
+            flutter test --no-pub --flavor dev -d "$device" \
+              --dart-define=DEKKI_INTEROP_URL=http://127.0.0.1:8080 \
+              integration_test/connect_catalog_test.dart
+            exit
+          fi
+
+          # Launch the Flutter test app as a simulator process and read its result
+          # from stdout, without waiting for Flutter's Dart VM service discovery.
+          output=$3
+          flutter --verbose build ios --simulator --debug --no-pub --no-codesign \
+            --flavor dev --target integration_test/connect_catalog_test.dart \
             --dart-define=DEKKI_INTEROP_URL=http://127.0.0.1:8080 \
-            integration_test/connect_catalog_test.dart
+            --dart-define=INTEGRATION_TEST_SHOULD_REPORT_RESULTS_TO_NATIVE=false \
+            --dart-define=DEKKI_SIMULATOR_RESULT=true
+          xcrun simctl install "$device" build/ios/iphonesimulator/Runner.app
+          stdout="$output/app.stdout.log"
+          stderr="$output/app.stderr.log"
+          touch "$stdout" "$stderr"
+          xcrun simctl launch --terminate-running-process --stdout="$stdout" --stderr="$stderr" \
+            "$device" app.dekki.dev
+          echo 'Waiting for the Connect test result from the simulator app'
+          while ! grep -qx 'DEKKI_CONNECT_TEST_PASSED' "$stdout"; do
+            if grep -qx 'DEKKI_CONNECT_TEST_FAILED' "$stdout"; then
+              echo 'The simulator app reported a failing Connect test'
+              exit 1
+            fi
+            sleep 1
+          done
+          echo 'The simulator app passed the binary and ProtoJSON Connect checks'
           RUNNER
       - name: Enable KVM
         if: matrix.platform == 'Android'

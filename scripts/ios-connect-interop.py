@@ -73,10 +73,14 @@ def run(runner, output_dir):
     if status == 0:
         flutter_log = output_dir / "flutter.log"
         with flutter_log.open("w") as output:
-            status = run_bounded("Flutter device test", ["bash", runner, udid, "--verbose"], 720, output)
+            status = run_bounded("Flutter device test", ["bash", runner, udid, "ios", output_dir], 720, output)
         print_tail(flutter_log, "Flutter device test", 30 if status == 0 else 120)
 
     if status != 0:
+        for name in ("app.stdout.log", "app.stderr.log"):
+            app_log = output_dir / name
+            if app_log.exists():
+                print_tail(app_log, "Simulator app output", 120)
         simulator_log = output_dir / "simulator.log"
         with simulator_log.open("w") as output:
             run_bounded(
