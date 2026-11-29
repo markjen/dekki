@@ -149,12 +149,46 @@ jobs:
             -H 'Content-Type: application/json' --data '{}' --output /dev/null \
             http://127.0.0.1:8080/dekki.card.v1.CardTableService/GetRuleCatalog
           cd "$GITHUB_WORKSPACE/app"
+          # On an Android test failure, capture host and emulator state so a
+          # Dart Development Service startup failure is diagnosable (see #202):
+          # the flutter output alone shows only "Failed to start Dart
+          # Development Service" with zero tests run.
+          capture_android_diagnostics() {
+            local dir=$1 device=$2
+            echo "Capturing Android emulator diagnostics into $dir"
+            # Every command that queries the emulator or Flutter is bounded:
+            # a stalled adb (e.g. logcat on a wedged emulator) must not block
+            # the remaining captures or the artifact upload (see #202 review).
+            timeout 30 adb -s "$device" logcat -d > "$dir/adb-logcat.txt" 2>&1 || true
+            timeout 30 adb -s "$device" shell getprop > "$dir/adb-getprop.txt" 2>&1 || true
+            timeout 30 adb -s "$device" shell pm list packages > "$dir/adb-packages.txt" 2>&1 || true
+            timeout 30 adb -s "$device" shell dumpsys package > "$dir/adb-dumpsys-package.txt" 2>&1 || true
+            timeout 30 adb devices -l > "$dir/adb-devices.txt" 2>&1 || true
+            timeout 30 flutter devices > "$dir/flutter-devices.txt" 2>&1 || true
+            (ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true) > "$dir/listening-ports.txt" 2>&1 || true
+            ps aux | grep -i '[d]art' > "$dir/dart-processes.txt" 2>&1 || true
+          }
           device=$1
           if [[ ${2:-} != ios ]]; then
-            flutter test --no-pub --flavor dev -d "$device" \
+            diag_dir=${2:-"$RUNNER_TEMP/dekki-android-interop"}
+            mkdir -p "$diag_dir"
+            # Run verbose so the retained log shows the debugger/DDS startup
+            # trace: the non-verbose output only carries the top-level
+            # "Failed to start Dart Development Service" line (see #202).
+            # Verbose output goes to the artifact file only; on failure the
+            # tail is printed so the step log stays readable.
+            set +e
+            flutter test --verbose --no-pub --flavor dev -d "$device" \
               --dart-define=DEKKI_INTEROP_URL=http://127.0.0.1:8080 \
-              integration_test/connect_catalog_test.dart
-            exit
+              integration_test/connect_catalog_test.dart > "$diag_dir/flutter-test.log" 2>&1
+            status=$?
+            set -e
+            if [[ "$status" != 0 ]]; then
+              echo "Flutter test failed (exit $status); last 200 lines of verbose output:"
+              tail -n 200 "$diag_dir/flutter-test.log"
+              capture_android_diagnostics "$diag_dir" "$device" || true
+            fi
+            exit "$status"
           fi
 
           # Launch the Flutter test app as a simulator process and read its result
@@ -196,12 +230,19 @@ jobs:
           target: google_apis
           script: |
             adb reverse tcp:8080 tcp:8080
-            bash "$RUNNER_TEMP/dekki-mobile-interop.sh" "$ANDROID_SERIAL"
+            bash "$RUNNER_TEMP/dekki-mobile-interop.sh" "$ANDROID_SERIAL" "$RUNNER_TEMP/dekki-android-interop"
       - name: Exercise Connect from the iOS simulator
         if: matrix.platform == 'iOS'
         run: |
           python3 scripts/ios-connect-interop.py \
             "$RUNNER_TEMP/dekki-mobile-interop.sh" "$RUNNER_TEMP/dekki-ios-interop"
+      - name: Upload Android emulator diagnostics
+        if: failure() && matrix.platform == 'Android'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-connect-interop-diagnostics
+          path: ${{ runner.temp }}/dekki-android-interop
+          if-no-files-found: ignore
       - name: Upload iOS simulator diagnostics
         if: failure() && matrix.platform == 'iOS'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
