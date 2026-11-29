@@ -180,6 +180,45 @@ fn a_reused_request_id_with_another_payload_is_refused() {
     ));
 }
 
+/// The receipt compares every precondition, not just the digest: a reused
+/// request ID with a changed version, turn token or authority epoch is a
+/// different request, refused as reused rather than replayed.
+#[test]
+fn a_reused_request_id_with_changed_preconditions_is_refused() {
+    let mut store = Store::default();
+    let mut original = request(Client(1), 7, 1, 0);
+    original.expected_turn_token = 1;
+    let Decision::Commit(first) = store.handle(&original, &CTX) else {
+        panic!("expected a commit")
+    };
+    assert_eq!(
+        (
+            first.receipt.expected_turn_token,
+            first.receipt.authority_epoch
+        ),
+        (1, 1),
+        "the receipt records the preconditions"
+    );
+    let mut version = original.clone();
+    version.expected_version = 1;
+    let mut turn = original.clone();
+    turn.expected_turn_token = 2;
+    let mut epoch = original.clone();
+    epoch.authority_epoch = 2;
+    for changed in [version, turn, epoch] {
+        assert_eq!(
+            store.handle(&changed, &CTX),
+            Decision::Refused(CommandError::RequestReused),
+            "{changed:?}"
+        );
+    }
+    assert_eq!(
+        store.handle(&original, &CTX),
+        Decision::Replay(first.receipt),
+        "the exact retry still replays"
+    );
+}
+
 #[test]
 fn two_commands_from_one_version_cannot_both_commit() {
     let mut store = Store::default();

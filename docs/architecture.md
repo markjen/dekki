@@ -169,7 +169,7 @@ CommandProtocol maps to `dekki_table::command`. `process` is the pure decision f
 | CommandProtocol action | Rust | Atomic boundary and precondition |
 | --- | --- | --- |
 | `Begin(c, id, amount)` | the client builds a `Request`: principal and request ID, payload digest, `expected_version` from its view, `expected_turn_token` (0 for none), authority epoch | No authoritative write. |
-| `Handle(c, ack)` | `process`, then the store's conditional write | **Receipt first.** A committed key replays its receipt when the digest and expected version match. Otherwise the key is refused as reused. A receipt older than `RECEIPT_RETENTION_MS` (24 hours) is refused as expired. **Then** authority epoch, expected version and turn token, then the machine's rules. One commit advances the version by one and numbers its events from the head's next cursor. |
+| `Handle(c, ack)` | `process`, then the store's conditional write | **Receipt first.** A committed key replays its receipt only when the command digest and every precondition (expected version, expected turn token, authority epoch, all stored on the receipt) match. Otherwise the key is refused as reused. The digest covers the encoded command only. A receipt older than `RECEIPT_RETENTION_MS` (24 hours) is refused as expired. **Then** authority epoch, expected version and turn token, then the machine's rules. One commit advances the version by one and numbers its events from the head's next cursor. |
 | `Read`, `Snapshot` | cursor reads and snapshots | Store adapters ([#65](https://github.com/markjen/dekki/issues/65)). |
 | `Restart` | — | The processor keeps no state; committed heads, events and receipts are durable in the store. |
 

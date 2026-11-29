@@ -12,10 +12,10 @@
 //! (`docs/architecture.md`, commands):
 //!
 //! 1. **Receipt first.** A request ID already committed by this principal
-//!    returns its original receipt when the payload digest and expected
-//!    version match ([`Decision::Replay`], the model's `committed` on a
-//!    retry). A different payload under that ID is refused with
-//!    `ALREADY_EXISTS`. A receipt older than [`RECEIPT_RETENTION_MS`] is
+//!    returns its original receipt when the payload digest **and every
+//!    precondition** (expected version, expected turn token, authority
+//!    epoch) match ([`Decision::Replay`], the model's `committed` on a
+//!    retry). Any difference under that ID is refused with `ALREADY_EXISTS`. A receipt older than [`RECEIPT_RETENTION_MS`] is
 //!    refused so the client reconciles and sends a fresh intent.
 //! 2. **Authority epoch, state version and turn token.** A mismatch is
 //!    `ABORTED` with no effect (the model's `stale`). The client refetches,
@@ -44,8 +44,14 @@ pub const RECEIPT_RETENTION_MS: u64 = 24 * 60 * 60 * 1000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RequestId(pub u128);
 
-/// A digest of the request's canonical payload, computed by the caller over
-/// the encoded command and its `expected_state_version`.
+/// A digest of the request's canonical payload: the encoded command (the
+/// `oneof` inside `ApplyCommandRequest`) only.
+///
+/// The preconditions (`expected_state_version`, `expected_turn_token` and
+/// `authority_epoch`) are **not** part of the digest. They travel as
+/// [`Request`] fields, are stored on the [`Receipt`], and [`process`]
+/// compares each of them itself, so the replay contract does not depend on
+/// how a caller builds the digest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PayloadDigest(pub [u8; 32]);
 
@@ -120,6 +126,10 @@ pub struct Receipt<P> {
     pub digest: PayloadDigest,
     /// The expected version it committed with.
     pub expected_version: u64,
+    /// The expected turn token it committed with (0 for none).
+    pub expected_turn_token: u64,
+    /// The authority epoch it committed with.
+    pub authority_epoch: u64,
     /// The head version after the commit.
     pub committed_version: u64,
     /// Cursors of the events it produced: `first_cursor..end_cursor`.
@@ -264,6 +274,8 @@ where
         }
         return if receipt.digest == request.digest
             && receipt.expected_version == request.expected_version
+            && receipt.expected_turn_token == request.expected_turn_token
+            && receipt.authority_epoch == request.authority_epoch
         {
             Decision::Replay(receipt.clone())
         } else {
@@ -313,6 +325,8 @@ where
             key: request.key.clone(),
             digest: request.digest,
             expected_version: request.expected_version,
+            expected_turn_token: request.expected_turn_token,
+            authority_epoch: request.authority_epoch,
             committed_version: version,
             first_cursor,
             end_cursor: cursor,
