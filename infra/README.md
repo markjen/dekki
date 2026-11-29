@@ -182,6 +182,38 @@ accounts in `local.grantable_member_names`, defining the
 post-apply plan reports no changes. Plan files deleted after the
 apply.
 
+Third apply, 2026-11-29 ~06:30 UTC, same operator/agent/claims/PR:
+custom role `dekki_tfstate_reader` (`storage.buckets.get` +
+`getIamPolicy` only) plus 6 bucket bindings, after the plan-workflow
+proof (run 46233245203) failed refreshing the bucket IAM bindings —
+neither `roles/viewer` nor `roles/storage.objectAdmin` includes
+`getIamPolicy`. The first attempt failed because the role had not
+propagated yet ("does not exist in the resource's hierarchy");
+re-applied after the role existed: 6 added, post-apply plan reports
+no changes.
+
+Fourth apply, 2026-11-29 ~06:45 UTC, same operator/agent/claims/PR:
+the projectIamAdmin redesign after the live negative test proved
+the member clause vacuous (see below): `grantable_roles` is now
+only the three write-only telemetry roles, the member clause is
+gone. 3 added, 3 destroyed (condition replacements); post-apply
+plan reports no changes.
+
+Negative test of the condition (recorded on #137), run as
+`dekki-apply-staging` via a temporary operator TokenCreator grant
+(revoked afterwards; the SA policy is back to the WIF binding
+only): granting `roles/run.invoker` to `user:markjen@gmail.com`
+SUCCEEDED under the old member clause, proving
+`iam.googleapis.com/modifiedGrantsByMember` is not populated by IAM
+(`getAttribute` returns `[]`, `hasOnly([])` is true). After the
+redesign, granting `roles/secretmanager.secretAccessor` to the same
+user was denied (`setIamPolicy` access denied), while granting
+`roles/logging.logWriter` to `dekki-plan-staging` succeeded — so
+the role half of the condition is real and enforced. Both test
+bindings were removed again immediately; the staging project policy
+was verified clean afterwards, and a final operator plan reports
+no drift.
+
 ### Non-automatable steps
 
 - **Project creation and billing linkage.** The three projects were
