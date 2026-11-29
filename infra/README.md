@@ -26,10 +26,10 @@ shared state bucket; per-environment application roots follow later.
 | Input | Value | Source |
 | --- | --- | --- |
 | Projects | `dekki-prod` (72223511323), `dekki-staging` (633758633000), `dekki-sandbox` (1058726932536) | Created by hand by Mark, 2026-11-28 |
-| Billing account | `01A109-24E28A-C1DE6A` (My Billing Account) | Linked by hand, 2026-11-28 (see below) |
+| Billing account | (operator's `terraform.tfvars`; plan workflow: repo variable `TF_VAR_BILLING_ACCOUNT_ID`) | Linked by hand, 2026-11-28 (see below). The ID is deliberately not a committed Terraform default — see `infra/bootstrap/variables.tf`. |
 | State bucket | `dekki-tfstate`, `us-central1` | Created by this root |
 | GitHub repository | `markjen/dekki` | WIF condition |
-| Operator | `markjen@gmail.com` | First apply, via `gcloud auth` |
+| Operator | (operator's `terraform.tfvars`; plan workflow: repo variable `TF_VAR_OPERATOR_EMAIL`) | First apply, via `gcloud auth`. The email is deliberately not a committed Terraform default — see `infra/bootstrap/variables.tf`. |
 
 The operator runs Terraform with `GOOGLE_OAUTH_ACCESS_TOKEN` from
 `gcloud auth print-access-token` (there is no application-default
@@ -42,16 +42,19 @@ or folder.
   the apply only adds labels (`app=dekki`, `env`, `managed_by=terraform`)
   and sets `deletion_policy = "PREVENT"`. Billing linkage is declared
   in the resource and matches the hand-made linkage.
-- 17 APIs per project: Service Usage, Cloud Resource Manager, IAM,
+- 19 APIs per project: Service Usage, Cloud Resource Manager, IAM,
   IAM Credentials, STS, Storage, Cloud Run, Firestore, Artifact
   Registry, Secret Manager, KMS, Identity Platform, Cloud Tasks, Cloud
-  Scheduler, DNS, Monitoring, Logging. Enabling an API does not create
-  the resource (Firestore database, Identity Platform config, DNS zone);
-  the application roots do that.
+  Scheduler, DNS, Monitoring, Logging, Firebase, Firebase Hosting.
+  Enabling an API does not create the resource (Firestore database,
+  Identity Platform config, DNS zone); the application roots do that.
 - One WIF pool `github` per project, each with two providers:
-  `github-plan` (repository `markjen/dekki`, ref `refs/heads/main`, no
-  environment — the credentialed plan workflow) and `github-apply`
-  (same, plus `environment` equal to the matching GitHub environment).
+  `github-plan` (repository `markjen/dekki`, ref `refs/heads/main`,
+  workflow file `.github/workflows/terraform-plan.yml`, no environment
+  — the credentialed plan workflow) and `github-apply` (same, plus
+  `environment` equal to the matching GitHub environment, workflow
+  file `.github/workflows/terraform-apply.yml` — the file is added by
+  #93; the provider and binding are already correct for it).
 - One plan and one apply service account per environment
   (`dekki-plan-<env>`, `dekki-apply-<env>`). Plan is read-only
   (`roles/viewer` on its own project; the production plan identity
@@ -60,13 +63,29 @@ or folder.
   application roots need on its own project: Cloud Run admin, Artifact
   Registry admin, Firestore (`roles/datastore.owner`), Secret Manager
   admin, KMS admin, Identity Platform admin, Service Usage admin,
-  Cloud Scheduler admin, Cloud Tasks admin, Service Account User. The
-  apply accounts do **not** hold project IAM or WIF administration:
-  this root stays operator-applied (see below).
+  Cloud Scheduler admin, Cloud Tasks admin, Service Account User, DNS
+  admin, Firebase Hosting admin, Monitoring admin, Logging config
+  writer — plus three conditional grants (see below). The apply
+  accounts do **not** hold WIF administration, and their IAM-adjacent
+  grants are conditioned so they cannot change the state bucket or
+  their own IAM: this root stays operator-applied (see below).
 - WIF bindings: plan accounts accept `principalSet` on
-  `attribute.repository/markjen/dekki`; apply accounts accept
-  `principalSet` on `attribute.environment/<env>`. The provider
-  conditions gate token issue; the bindings gate impersonation.
+  `attribute.workflow_ref/markjen/dekki/.github/workflows/terraform-plan.yml@refs/heads/main`;
+  apply accounts accept `principalSet` on
+  `attribute.workflow_ref/markjen/dekki/.github/workflows/terraform-apply.yml@refs/heads/main`.
+  The provider conditions gate token issue; the bindings gate
+  impersonation. Plan and apply are separated by which workflow runs,
+  not only by environment (#136).
+- Conditional apply grants (#137), each with an IAM condition:
+  `roles/resourcemanager.projectIamAdmin` (may only grant the
+  data-plane roles in `local.grantable_roles`, and only to service
+  accounts in the same project — for the #52 runtime identity's
+  project-level grants); `roles/iam.serviceAccountAdmin` (may manage
+  service accounts it creates, but never the bootstrap plan/apply
+  identities — for the #52 runtime and #94 invoker identities);
+  `roles/storage.admin` (may administer any bucket except the
+  `dekki-tfstate` state bucket — for the #52 audit bucket). Budgets
+  stay operator-held: no billing roles are granted.
 
 ### State bucket
 
@@ -78,7 +97,11 @@ enforced; a 30-day retention policy applies to state versions
 "Locked" here means access-locked plus retention, not an irreversible
 retention lock. State IAM: the operator and all three apply accounts
 hold `roles/storage.objectAdmin`; all three plan accounts hold
-`roles/storage.objectViewer`.
+`roles/storage.objectViewer`, plus a `*.tflock`-scoped
+`roles/storage.objectAdmin` so `terraform plan` can write and delete
+the state lock object (the lock fix for proof run 46231961386;
+`-lock=false` was rejected because it would let a plan read state
+mid-apply).
 
 ### Workflows
 
@@ -87,10 +110,17 @@ hold `roles/storage.objectAdmin`; all three plan accounts hold
   hardcoded). No cloud credentials anywhere in this workflow, so
   untrusted PRs cannot reach Google Cloud.
 - `.github/workflows/terraform-plan.yml` — credentialed plan of the
-  bootstrap root as the production plan identity, inside the
-  `production` GitHub environment, on `workflow_dispatch` from main
-  only. It is a stub until the application root exists: it plans the
-  bootstrap root only, and the plan artifact is kept one day.
+  bootstrap root as the production plan identity, on
+  `workflow_dispatch` from main only, with NO GitHub environment (the
+  plan token carries no environment claim, #136). It reads
+  `billing_account_id` / `operator_email` from the repo variables
+  `TF_VAR_BILLING_ACCOUNT_ID` / `TF_VAR_OPERATOR_EMAIL`. It is a stub
+  until the application root exists: it plans the bootstrap root only,
+  and the plan artifact is kept one day. The same file has an opt-in
+  `negative_test_impersonation` input that attempts to authenticate as
+  the production apply identity — expected to fail, proving a plan
+  token cannot impersonate an apply identity (#136); run it with
+  `gh workflow run terraform-plan.yml --ref main -f negative_test_impersonation=true`.
 
 ### Apply record
 
@@ -111,17 +141,17 @@ against local state, then the `backend "gcs"` block in
 `gs://dekki-tfstate/bootstrap/default.tfstate` (104,812 bytes). The
 local `terraform.tfstate`, `terraform.tfstate.backup` and `tfplan`
 were deleted after verifying the remote copy. Never commit state
-files, plan files or `.terraform/`; note that the repo `.gitignore`
-does not yet list them (see Open items).
+files, plan files, `.terraform/` or `*.tfvars`; the repo `.gitignore`
+now lists them.
 
 ### Non-automatable steps
 
 - **Project creation and billing linkage.** The three projects were
-  created by hand and linked to billing account
-  `01A109-24E28A-C1DE6A` by Mark on 2026-11-28, before this root
-  existed. Terraform imports the projects and declares the linkage;
-  it cannot create the billing linkage itself without a billing
-  account the operator already controls.
+  created by hand and linked to the billing account (in the
+  operator's `terraform.tfvars`) by Mark on 2026-11-28, before this
+  root existed. Terraform imports the projects and declares the
+  linkage; it cannot create the billing linkage itself without a
+  billing account the operator already controls.
 - **GitHub environments.** `staging`, `production` and `sandbox`
   environments were created via the GitHub API on 2026-11-29. They
   have no protection rules yet (no required reviewers, no wait timer):
@@ -133,17 +163,26 @@ does not yet list them (see Open items).
 
 ### Open items
 
-- Add Terraform paths (`.terraform/`, `*.tfstate`, `*.tfstate.backup`,
-  `*.tfplan`, `crash.log`) to the repo `.gitignore` (out of scope for
-  #39; state files are currently kept out of Git by explicit `git add`
-  only).
-- Set protection rules on the `staging` and `production` GitHub
-  environments (required reviewers, and a wait timer if wanted).
-  Needs the repository owner.
-- Prove `.github/workflows/terraform-plan.yml` after merge: it can
-  only run from `main` (the WIF plan provider conditions on
-  `ref == refs/heads/main`), so dispatch it with
-  `gh workflow run terraform-plan.yml --ref main` once this PR lands.
+- Set protection rules on the GitHub environments (required reviewers,
+  and a wait timer if wanted). Needs the repository owner to name WHO
+  the required reviewers are — do not invent them. Prepared values
+  (apply once Mark names the reviewers):
+  - `production`: required reviewers = the named reviewer(s),
+    wait timer 0. Call: `gh api repos/markjen/dekki/environments/production -X PUT -f 'reviewers[][type]=User' -f 'reviewers[][id]=<user-id>'`
+    (reviewer user IDs via `gh api users/<login> --jq .id`).
+  - `staging` / `sandbox`: no required reviewers proposed (they are
+    non-production); Mark to confirm, or name reviewers for them too.
+  - Until this is set, the apply workflow (#93) is gated only by the
+    WIF workflow binding, not by a human approval.
+- Prove `.github/workflows/terraform-plan.yml` after the operator
+  re-apply: it can only run from `main` (the WIF plan provider
+  conditions on `ref == refs/heads/main`), so dispatch it with
+  `gh workflow run terraform-plan.yml --ref main` once this PR's
+  apply is done — the pre-merge dispatch exercises the old workflow
+  file on main against the new bindings and the state-lock fix. After
+  this PR merges, dispatch it again plus the negative test
+  (`-f negative_test_impersonation=true`, expected auth failure).
 - The application root (Artifact Registry, Cloud Run, Firestore,
-  Identity Platform) is a separate issue; the apply accounts already
-  hold its roles.
+  Identity Platform) is a separate issue (#52); the apply accounts
+  now hold its roles, and its first plan/apply must run with the
+  apply identity alone (#137 acceptance).

@@ -50,25 +50,74 @@ locals {
     "dns.googleapis.com",
     "monitoring.googleapis.com",
     "logging.googleapis.com",
+    # #61/#62: Firebase project management and Hosting APIs for the web
+    # hosting (play.dekki.games) and info site (dekki.games). Identity
+    # Platform (#69) already uses identitytoolkit.googleapis.com above;
+    # firebase.googleapis.com comes in with Hosting, not sign-in.
+    "firebase.googleapis.com",
+    "firebasehosting.googleapis.com",
   ]
 
   # Roles the per-environment apply service accounts hold on their own
-  # project. These are the roles the application roots need to manage
-  # Cloud Run, Artifact Registry, Firestore, Secret Manager, KMS,
-  # Identity Platform, timers and APIs. They do not include project IAM
-  # administration or WIF management: the bootstrap root stays
+  # project, unconditionally. One-line justification per role; the three
+  # IAM-adjacent grants (projectIamAdmin, serviceAccountAdmin,
+  # storage.admin) are NOT here — they live in the conditional bindings
+  # below, so the apply identities still cannot change WIF, the state
+  # bucket, or their own IAM. The bootstrap root itself stays
   # operator-applied.
   apply_roles = [
+    # #52: Cloud Run services and their IAM.
     "roles/run.admin",
+    # #52: Artifact Registry repositories and images.
     "roles/artifactregistry.admin",
+    # #52: Firestore database, indexes and documents.
     "roles/datastore.owner",
+    # #52: Secret Manager containers and access for the runtime identity.
     "roles/secretmanager.admin",
+    # #52: KMS keys and their IAM for the runtime identity.
     "roles/cloudkms.admin",
+    # #69: Identity Platform providers and authorized domains.
     "roles/identityplatform.admin",
+    # #52: enable/disable the APIs the application roots need.
     "roles/serviceusage.serviceUsageAdmin",
+    # #94: Cloud Scheduler jobs (timers).
     "roles/cloudscheduler.admin",
+    # #94: Cloud Tasks queues and their IAM (invoker identity creation
+    # itself is covered by the conditional serviceAccountAdmin below).
     "roles/cloudtasks.admin",
+    # #52: attach the Cloud Run runtime service account to services.
     "roles/iam.serviceAccountUser",
+    # #53: Cloud DNS zones and records for dekki.games.
+    "roles/dns.admin",
+    # #61/#62: Firebase Hosting sites, releases and custom domains.
+    "roles/firebasehosting.admin",
+    # #101: dashboards, alert policies and uptime checks.
+    "roles/monitoring.admin",
+    # #101: log sinks. Budgets stay operator-held: billing-account-level
+    # roles/billing.costsManager is deliberately NOT granted here.
+    "roles/logging.configWriter",
+  ]
+
+  # Roles the apply identities may grant, via the conditional
+  # projectIamAdmin binding below. Data-plane roles only: no IAM admin,
+  # no owner/editor, nothing that could hand out WIF or project IAM
+  # powers. #52 may extend this list in its own PR if the runtime
+  # identity needs another data-plane role.
+  grantable_roles = [
+    "roles/secretmanager.secretAccessor",
+    "roles/cloudkms.cryptoKeyDecrypter",
+    "roles/cloudkms.cryptoKeyEncrypter",
+    "roles/cloudkms.cryptoKeyEncrypterDecrypter",
+    "roles/storage.objectViewer",
+    "roles/storage.objectCreator",
+    "roles/artifactregistry.reader",
+    "roles/datastore.user",
+    "roles/datastore.viewer",
+    "roles/run.invoker",
+    "roles/cloudtasks.enqueuer",
+    "roles/logging.logWriter",
+    "roles/monitoring.metricWriter",
+    "roles/cloudtrace.agent",
   ]
 }
 
@@ -157,6 +206,27 @@ resource "google_storage_bucket_iam_member" "tfstate_plan" {
   member = "serviceAccount:${each.value.email}"
 }
 
+# Plan needs to write and delete the state lock object
+# (<prefix>/default.tflock) or `terraform plan` fails acquiring the
+# lock (403 storage.objects.create; proof run 46231961386). Chosen over
+# `-lock=false` in the plan workflow: dropping the lock would let a
+# plan read state mid-apply. Lock objects carry no sensitive data
+# (lock metadata only), so a *.tflock-scoped objectAdmin is the
+# minimal grant that keeps locking.
+resource "google_storage_bucket_iam_member" "tfstate_plan_lock" {
+  for_each = google_service_account.plan
+
+  bucket = google_storage_bucket.tfstate.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${each.value.email}"
+
+  condition {
+    title       = "Terraform state lock objects only"
+    description = "Plan identities may create/delete only *.tflock lock objects, never state objects or the bucket."
+    expression  = "resource.name.endsWith(\".tflock\")"
+  }
+}
+
 resource "google_storage_bucket_iam_member" "tfstate_apply" {
   for_each = google_service_account.apply
 
@@ -170,9 +240,16 @@ resource "google_storage_bucket_iam_member" "tfstate_apply" {
 #   github-plan  — plan workflow, runs on main, no GitHub environment
 #   github-apply — apply workflow, runs on main inside the matching
 #                   GitHub environment (staging / production / sandbox)
-# The provider conditions are the first gate; the service-account IAM
-# bindings below are the second. Plan tokens never carry an environment
-# claim, so they cannot match the apply bindings.
+# Plan and apply identities are separated by WHICH WORKFLOW runs, not
+# only by environment: both providers map attribute.workflow_ref from
+# the token, the provider conditions require the matching workflow
+# file, and the service-account IAM bindings below accept only that
+# workflow's principal set. A plan token therefore cannot match an
+# apply binding even though it runs on main. (An earlier comment
+# claimed plan tokens never carry an environment claim; that was
+# wrong — the plan workflow used to declare `environment: production`
+# and its token did carry it. The plan job now declares no
+# environment, so its token carries no environment claim either.)
 
 resource "google_iam_workload_identity_pool" "github" {
   for_each = local.envs
@@ -197,9 +274,13 @@ resource "google_iam_workload_identity_pool_provider" "github_plan" {
     "attribute.repository"  = "assertion.repository"
     "attribute.ref"         = "assertion.ref"
     "attribute.environment" = "assertion.environment"
+    # Top-level workflow file (assertion.workflow_ref), not
+    # assertion.job_workflow_ref: the binding must keep matching if
+    # the workflow is later refactored to call a reusable workflow.
+    "attribute.workflow_ref" = "assertion.workflow_ref"
   }
 
-  attribute_condition = "assertion.repository == \"${var.github_repo}\" && assertion.ref == \"refs/heads/main\""
+  attribute_condition = "assertion.repository == \"${var.github_repo}\" && assertion.ref == \"refs/heads/main\" && assertion.workflow_ref == \"${var.github_repo}/.github/workflows/terraform-plan.yml@refs/heads/main\""
 
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"
@@ -216,13 +297,17 @@ resource "google_iam_workload_identity_pool_provider" "github_apply" {
   description                        = "OIDC provider for the Terraform apply workflow (main, ${each.value.github_env} environment)."
 
   attribute_mapping = {
-    "google.subject"        = "assertion.sub"
-    "attribute.repository"  = "assertion.repository"
-    "attribute.ref"         = "assertion.ref"
-    "attribute.environment" = "assertion.environment"
+    "google.subject"         = "assertion.sub"
+    "attribute.repository"   = "assertion.repository"
+    "attribute.ref"          = "assertion.ref"
+    "attribute.environment"  = "assertion.environment"
+    "attribute.workflow_ref" = "assertion.workflow_ref"
   }
 
-  attribute_condition = "assertion.repository == \"${var.github_repo}\" && assertion.ref == \"refs/heads/main\" && assertion.environment == \"${each.value.github_env}\""
+  # The apply workflow file does not exist yet (added by #93); the
+  # condition and binding below are already correct for it, so no
+  # bootstrap change is needed when #93 lands.
+  attribute_condition = "assertion.repository == \"${var.github_repo}\" && assertion.ref == \"refs/heads/main\" && assertion.environment == \"${each.value.github_env}\" && assertion.workflow_ref == \"${var.github_repo}/.github/workflows/terraform-apply.yml@refs/heads/main\""
 
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"
@@ -283,16 +368,78 @@ resource "google_project_iam_member" "apply_roles" {
   member  = "serviceAccount:${google_service_account.apply[each.value.env].email}"
 }
 
-# Only tokens from this repository on main may assume the plan identity;
-# only tokens from this repository on main inside the matching GitHub
-# environment may assume the apply identity. The provider conditions
-# above enforce the same rules at token issue time.
+# IAM-adjacent grants, each with a condition (see #137). None of
+# them can change WIF, the state bucket, or the identities' own IAM:
+# projectIamAdmin can only grant data-plane roles to service accounts
+# in the same project; serviceAccountAdmin cannot touch the bootstrap
+# plan/apply identities; storage.admin cannot touch dekki-tfstate.
+resource "google_project_iam_member" "apply_project_iam_admin" {
+  for_each = local.envs
+
+  project = each.value.project_id
+  # #52: scoped IAM grants for the Cloud Run runtime service account,
+  # KMS key IAM and audit-bucket IAM — restricted by the condition.
+  role   = "roles/resourcemanager.projectIamAdmin"
+  member = "serviceAccount:${google_service_account.apply[each.key].email}"
+
+  condition {
+    title       = "Grant data-plane roles to in-project service accounts only"
+    description = "The apply identity may only grant the data-plane roles in local.grantable_roles, and only to service accounts in this project — never owner/editor/IAM roles, never WIF roles, never humans or service accounts from other projects."
+    # jsonencode would emit double quotes that terminate this HCL
+    # string, so the role list is joined with single-quoted CEL
+    # strings instead.
+    expression = "api.getAttribute('iam.googleapis.com/modifiedGrantsByRole', []).hasOnly([${join(", ", [for r in local.grantable_roles : "'${r}'"])}]) && api.getAttribute('iam.googleapis.com/modifiedGrantsByMember', []).all(m, m.startsWith('serviceAccount:') && m.endsWith('@${each.value.project_id}.iam.gserviceaccount.com'))"
+  }
+}
+
+resource "google_project_iam_member" "apply_service_account_admin" {
+  for_each = local.envs
+
+  project = each.value.project_id
+  # #52: create the Cloud Run runtime service account; #94: create the
+  # Cloud Tasks invoker identity. The condition keeps the bootstrap
+  # plan/apply identities out of reach (no setIamPolicy on them, so
+  # the apply identity cannot change its own IAM or persist access).
+  role   = "roles/iam.serviceAccountAdmin"
+  member = "serviceAccount:${google_service_account.apply[each.key].email}"
+
+  condition {
+    title       = "Never manage the bootstrap plan/apply identities"
+    description = "The apply identity may manage service accounts it creates, but never the bootstrap plan or apply service accounts (matched by email and by numeric unique ID, covering both resource-name forms)."
+    expression  = "!resource.name.endsWith(\"dekki-plan-${each.key}@${each.value.project_id}.iam.gserviceaccount.com\") && !resource.name.endsWith(\"dekki-apply-${each.key}@${each.value.project_id}.iam.gserviceaccount.com\") && !resource.name.endsWith(\"${google_service_account.plan[each.key].unique_id}\") && !resource.name.endsWith(\"${google_service_account.apply[each.key].unique_id}\")"
+  }
+}
+
+resource "google_project_iam_member" "apply_storage_admin" {
+  for_each = local.envs
+
+  project = each.value.project_id
+  # #52: create and manage the audit bucket (and any other application
+  # buckets). The condition excludes the Terraform state bucket, so
+  # the apply identity cannot delete it, change its IAM, or change
+  # its retention/versioning; state-object access stays governed by
+  # the separate tfstate_apply objectAdmin binding.
+  role   = "roles/storage.admin"
+  member = "serviceAccount:${google_service_account.apply[each.key].email}"
+
+  condition {
+    title       = "Never touch the Terraform state bucket"
+    description = "The apply identity may administer any bucket except dekki-tfstate (matched by resource name prefix, covering the bucket and its objects)."
+    expression  = "!resource.name.startsWith(\"projects/_/buckets/${var.state_bucket_name}\")"
+  }
+}
+
+# Only tokens from the plan workflow file on main may assume the plan
+# identity; only tokens from the apply workflow file on main inside
+# the matching GitHub environment may assume the apply identity. The
+# provider conditions above enforce the same rules at token issue
+# time; these bindings enforce them at impersonation time.
 resource "google_service_account_iam_member" "plan_wif" {
   for_each = local.envs
 
   service_account_id = google_service_account.plan[each.key].name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/projects/${each.value.project_number}/locations/global/workloadIdentityPools/github/attribute.repository/${var.github_repo}"
+  member             = "principalSet://iam.googleapis.com/projects/${each.value.project_number}/locations/global/workloadIdentityPools/github/attribute.workflow_ref/${var.github_repo}/.github/workflows/terraform-plan.yml@refs/heads/main"
 }
 
 resource "google_service_account_iam_member" "apply_wif" {
@@ -300,5 +447,5 @@ resource "google_service_account_iam_member" "apply_wif" {
 
   service_account_id = google_service_account.apply[each.key].name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/projects/${each.value.project_number}/locations/global/workloadIdentityPools/github/attribute.environment/${each.value.github_env}"
+  member             = "principalSet://iam.googleapis.com/projects/${each.value.project_number}/locations/global/workloadIdentityPools/github/attribute.workflow_ref/${var.github_repo}/.github/workflows/terraform-apply.yml@refs/heads/main"
 }
