@@ -1,8 +1,8 @@
 ------------------------------- MODULE BigTwo -------------------------------
 \* Bounded Big Two model: one 4-seat hand with a reduced 13-card deal
-\* (5 + 5 + 2 + 1) that keeps TLC tractable while exercising the full
-\* combination evaluator (singles, pairs, triples, and all five-card
-\* categories), opening-card enforcement, pass lockout, lead reset
+\* (5 + 5 + 2 + 1) that exercises singles, pairs, straights and flushes
+\* in play. Fixed examples also check triples and all five-card categories
+\* and their precedence. The hand explores opening-card enforcement, pass lockout, lead reset
 \* (including when the last player to play goes out), and full finishing
 \* order.
 \*
@@ -163,6 +163,25 @@ Beats(newPlay, prevPlay) ==
           \/ /\ FiveCardCategory(newPlay) = FiveCardCategory(prevPlay)
              /\ FiveCardKey(newPlay) > FiveCardKey(prevPlay)
      ELSE MaxVal(newPlay) > MaxVal(prevPlay)
+
+\* Check combinations outside the reduced deal without growing the state graph.
+ASSUME
+  LET LowTriple == {Card(1, s) : s \in 1..3}
+      HighTriple == {Card(2, s) : s \in 1..3}
+      LowHouse == LowTriple \cup {Card(9, s) : s \in 1..2}
+      HighHouse == HighTriple \cup {Card(8, s) : s \in 1..2}
+      LowFour == {Card(1, s) : s \in Suits} \cup {Card(13, 4)}
+      HighFour == {Card(2, s) : s \in Suits} \cup {Card(1, 1)}
+      LowStraightFlush == {Card(r, 4) : r \in 1..5}
+      HighStraightFlush == {Card(r, 1) : r \in 2..6}
+      Categories == <<Deal[1], Deal[2], LowHouse, LowFour, LowStraightFlush>>
+  IN /\ IsTriple(LowTriple) /\ IsTriple(HighTriple)
+     /\ Beats(HighTriple, LowTriple) /\ ~Beats(LowTriple, HighTriple)
+     /\ \A i \in 1..5 : FiveCardCategory(Categories[i]) = i
+     /\ \A i, j \in 1..5 : Beats(Categories[i], Categories[j]) = (i > j)
+     /\ Beats(HighHouse, LowHouse) /\ ~Beats(LowHouse, HighHouse)
+     /\ Beats(HighFour, LowFour) /\ ~Beats(LowFour, HighFour)
+     /\ Beats(HighStraightFlush, LowStraightFlush) /\ ~Beats(LowStraightFlush, HighStraightFlush)
 
 \* --- Initial state ---
 
