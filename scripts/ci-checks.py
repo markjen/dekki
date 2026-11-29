@@ -18,9 +18,10 @@ MODEL_STATE_BUDGET = {
     "CommandProtocol": 6_000,
     # GameFlow grew from 65 to 483 states when the run/hand phase layer
     # (lobby -> dealing -> playing -> settled, dealer rotation, run
-    # scores, pinned game) joined the stage machine (#64); the 1,000
-    # budget leaves headroom for the same layer at 3 hands.
-    "GameFlow": 1_000,
+    # scores, pinned game) joined the stage machine (#64); parameterizing
+    # the per-run seat count (2..4) and checking 4 hands took it to
+    # 6,074 states. The 10,000 budget leaves headroom for one more hand.
+    "GameFlow": 10_000,
     "Hearts": 40_000,
     "HoldemBetting": 16_000,
     "HoldemPots": 11_000,

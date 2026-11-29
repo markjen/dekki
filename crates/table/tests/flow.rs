@@ -59,10 +59,13 @@ fn play_hand(state: &GameFlow<TestGame>, seed: u64) -> (GameFlow<TestGame>, Seat
         )
         .expect("StartHand");
     assert_eq!(started.state.phase(), FlowPhase::Dealing);
-    let dealt = started
-        .state
-        .apply(&MODULE, A::Deal, &mut entropy)
-        .expect("Deal");
+    play_from_dealing(&started.state, seed)
+}
+
+/// Play the hand `started` already pinned, from the deal to the settle.
+fn play_from_dealing(started: &GameFlow<TestGame>, seed: u64) -> (GameFlow<TestGame>, Seat) {
+    let mut entropy = entropy(seed);
+    let dealt = started.apply(&MODULE, A::Deal, &mut entropy).expect("Deal");
     assert_eq!(dealt.state.phase(), FlowPhase::Playing);
     assert!(dealt.audit.is_some(), "a deal returns its audit record");
     let mut current = dealt.state;
@@ -170,6 +173,42 @@ fn settle_credits_the_winner_and_next_hand_rotates_the_dealer() {
     );
 }
 
+/// The dealer rotates one seat per hand *within the seats in play*: a
+/// 2-seat run deals hands 1..4 from seats 1, 2, 1, 2, never from a seat
+/// nobody holds (the bug in the first review of #195).
+#[test]
+fn dealer_rotates_within_the_seats_in_play() {
+    let mut state = flow();
+    let mut dealers = Vec::new();
+    for hand_no in 1..=4 {
+        let started = state
+            .apply(
+                &MODULE,
+                A::StartHand {
+                    seat_count: 2,
+                    starting_stacks: stacks(2),
+                },
+                &mut entropy(u64::from(hand_no)),
+            )
+            .expect("StartHand")
+            .state;
+        assert_eq!(started.hand_no(), hand_no);
+        let dealer = started.dealer();
+        assert!(
+            (1..=2).contains(&dealer.0),
+            "hand {hand_no} starts with a seated dealer"
+        );
+        assert_eq!(dealer, started.hand().expect("a hand is pinned").dealer());
+        dealers.push(dealer.0);
+        let (settled, _) = play_from_dealing(&started, u64::from(hand_no));
+        state = settled
+            .apply(&MODULE, A::NextHand, &mut entropy(u64::from(hand_no)))
+            .expect("NextHand")
+            .state;
+    }
+    assert_eq!(dealers, vec![1, 2, 1, 2]);
+}
+
 #[test]
 fn refusals_follow_the_phase() {
     let state = flow();
@@ -257,12 +296,26 @@ fn start_hand_validates_seats_and_stacks() {
         state.apply(
             &MODULE,
             A::StartHand {
-                seat_count: 5,
-                starting_stacks: stacks(5),
+                seat_count: 11,
+                starting_stacks: stacks(11),
             },
             &mut entropy,
         ),
         Err(E::TooManySeats)
+    );
+    // Ten seats start a hand: the flow hosts Hold'em tables, even
+    // though the mini-game only deals two.
+    assert!(
+        state
+            .apply(
+                &MODULE,
+                A::StartHand {
+                    seat_count: 10,
+                    starting_stacks: stacks(10),
+                },
+                &mut entropy,
+            )
+            .is_ok()
     );
     let mut missing = stacks(2);
     missing.remove(&Seat(2));
@@ -581,6 +634,8 @@ mod reference {
             let mut next = self.clone();
             next.phase = FlowPhase::Dealing;
             next.seat_count = seat_count;
+            // The run's dealer wraps into the new hand's seats.
+            next.dealer = ((self.dealer - 1) % seat_count) + 1;
             next.revealed = [false, false];
             Ok(next)
         }
@@ -633,7 +688,8 @@ mod reference {
             }
             let mut next = self.clone();
             next.hand_no += 1;
-            next.dealer = (self.dealer % MAX_SEATS as u8) + 1;
+            // Rotate within the seats the hand just played.
+            next.dealer = (self.dealer % self.seat_count) + 1;
             next.seat_count = 0;
             next.revealed = [false, false];
             next.phase = FlowPhase::Lobby;
@@ -646,11 +702,17 @@ mod reference {
 /// The model's invariants, checked on the engine after every walk step.
 fn check_invariants(state: &GameFlow<TestGame>) {
     assert!((1..=MAX_SEATS as u8).contains(&state.dealer().0));
-    assert_eq!(
-        state.dealer().0,
-        ((state.hand_no() - 1) % MAX_SEATS as u32) as u8 + 1,
-        "the dealer rotates one seat per hand"
-    );
+    if let Some(hand) = state.hand() {
+        assert!(
+            (1..=hand.seat_count()).contains(&state.dealer().0),
+            "the dealer is a seat in the hand"
+        );
+        assert_eq!(
+            state.dealer(),
+            hand.dealer(),
+            "run and hand agree on the dealer"
+        );
+    }
     let settled = u32::from(state.phase() == FlowPhase::Settled);
     assert_eq!(
         state.scores().iter().sum::<u32>(),
@@ -712,7 +774,7 @@ enum Step {
 }
 
 fn seat_count() -> impl Strategy<Value = u8> {
-    0u8..=5
+    0u8..=11
 }
 
 fn stacks_for(seat_count: u8) -> impl Strategy<Value = BTreeMap<Seat, u64>> {
@@ -732,8 +794,8 @@ fn step() -> impl Strategy<Value = Step> {
             stacks,
         })),
         Just(Step::Deal),
-        (1u8..=4).prop_map(|n| Step::Reveal(Seat(n))),
-        (1u8..=4).prop_map(|n| Step::Settle(Seat(n))),
+        (1u8..=MAX_SEATS as u8).prop_map(|n| Step::Reveal(Seat(n))),
+        (1u8..=MAX_SEATS as u8).prop_map(|n| Step::Settle(Seat(n))),
         Just(Step::NextHand),
     ]
 }
@@ -785,7 +847,7 @@ proptest! {
             check_invariants(&engine);
         }
         // Every hand the walk started can finish, when the module deals
-        // it: a hand with a seat count the mini-game refuses (3-4 seats)
+        // it: a hand with a seat count the mini-game refuses (3-10 seats)
         // stays in dealing, and the deal's refusal is the expected end.
         if engine.phase() == FlowPhase::Dealing
             && engine.hand().is_some_and(|hand| hand.seat_count() == 2)

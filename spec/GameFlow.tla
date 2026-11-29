@@ -3,16 +3,22 @@ EXTENDS Integers, FiniteSets
 
 CONSTANT Tricks, MaxHands, CheckPin
 VARIABLES game, stage, turn, remaining, trump, lone,
-          phase, dealer, hand, scores, pinned
+          phase, dealer, hand, scores, pinned, seats
 
 Games == {"holdem", "hearts", "big2", "euchre"}
+\* `Seats` is the capacity: the most seats a hand can hold. `seats` is
+\* the seat count this run plays with, fixed at `Init` (2..4 in the
+\* checked configurations). The engine allows a hand to start with a
+\* different seat count than the previous hand and wraps the dealer into
+\* the new hand's seats at `StartHand`; the model checks the
+\* fixed-seat-count case, and the engine's wrap is unit-tested.
 Seats == 1..4
 Street == {"preflop", "flop", "turn", "river"}
 TrickStages == {"tricks", "combination"}
 BidStages == {"orderUp", "nameTrump"}
 Phases == {"lobby", "dealing", "playing", "settled"}
 Vars == <<game, stage, turn, remaining, trump, lone,
-          phase, dealer, hand, scores, pinned>>
+          phase, dealer, hand, scores, pinned, seats>>
 
 First(g) ==
   CASE g = "holdem" -> "preflop"
@@ -31,16 +37,17 @@ Init ==
   /\ hand = 1
   /\ scores = [s \in Seats |-> 0]
   /\ pinned = "none"
+  /\ seats \in 2..4
 
 SetPhase(next) ==
   /\ stage' = next /\ turn' = 1
   /\ UNCHANGED <<game, remaining, trump, lone,
-                 phase, dealer, hand, scores, pinned>>
+                 phase, dealer, hand, scores, pinned, seats>>
 
 NextSeat ==
   /\ turn < 4 /\ turn' = turn + 1
   /\ UNCHANGED <<game, stage, remaining, trump, lone,
-                 phase, dealer, hand, scores, pinned>>
+                 phase, dealer, hand, scores, pinned, seats>>
 
 Holdem ==
   /\ stage \in Street
@@ -64,7 +71,7 @@ EuchreBid ==
           /\ stage' = IF stage = "orderUp" THEN "discard" ELSE "tricks"
           /\ trump' = TRUE /\ lone' = alone /\ turn' = 1
           /\ UNCHANGED <<game, remaining,
-                         phase, dealer, hand, scores, pinned>>
+                         phase, dealer, hand, scores, pinned, seats>>
 
 CompleteTrick ==
   /\ stage \in TrickStages
@@ -75,7 +82,7 @@ CompleteTrick ==
           /\ stage' = IF remaining = 1 THEN "done" ELSE stage
           /\ turn' = 1
           /\ UNCHANGED <<game, trump, lone,
-                         phase, dealer, hand, scores, pinned>>
+                         phase, dealer, hand, scores, pinned, seats>>
 
 \* One within-hand step. Only the playing phase advances the stage machine.
 PlayStep ==
@@ -97,7 +104,7 @@ SelectGame ==
        /\ turn' = 1
        /\ remaining' = Tricks
        /\ trump' = FALSE /\ lone' = FALSE
-  /\ UNCHANGED <<phase, dealer, hand, scores, pinned>>
+  /\ UNCHANGED <<phase, dealer, hand, scores, pinned, seats>>
 
 \* `StartHand`: pin the run's game and move lobby -> dealing.
 StartHand ==
@@ -105,14 +112,14 @@ StartHand ==
   /\ phase' = "dealing"
   /\ pinned' = game
   /\ UNCHANGED <<game, stage, turn, remaining, trump, lone,
-                 dealer, hand, scores>>
+                 dealer, hand, scores, seats>>
 
 \* `Deal`: the hand's cards are out; dealing -> playing.
 Deal ==
   /\ phase = "dealing"
   /\ phase' = "playing"
   /\ UNCHANGED <<game, stage, turn, remaining, trump, lone,
-                 dealer, hand, scores, pinned>>
+                 dealer, hand, scores, pinned, seats>>
 
 \* `Settle`: the stage machine finished the hand; credit one seat a point
 \* and move playing -> settled.
@@ -120,23 +127,24 @@ Settle ==
   /\ phase = "playing"
   /\ stage = "done"
   /\ phase' = "settled"
-  /\ \E winner \in Seats :
+  /\ \E winner \in 1..seats :
        scores' = [scores EXCEPT ![winner] = scores[winner] + 1]
   /\ UNCHANGED <<game, stage, turn, remaining, trump, lone,
-                 dealer, hand, pinned>>
+                 dealer, hand, pinned, seats>>
 
-\* `NextHand`: settled -> lobby for the next hand; the dealer rotates.
+\* `NextHand`: settled -> lobby for the next hand; the dealer rotates
+\* one seat clockwise within the seats in play.
 NextHand ==
   /\ phase = "settled"
   /\ hand < MaxHands
   /\ phase' = "lobby"
   /\ hand' = hand + 1
-  /\ dealer' = ((dealer % 4) + 1)
+  /\ dealer' = ((dealer % seats) + 1)
   /\ stage' = First(game)
   /\ turn' = 1
   /\ remaining' = Tricks
   /\ trump' = FALSE /\ lone' = FALSE
-  /\ UNCHANGED <<game, scores, pinned>>
+  /\ UNCHANGED <<game, scores, pinned, seats>>
 
 Next ==
   \/ SelectGame
@@ -162,6 +170,7 @@ Spec == Init /\ [][Next]_Vars /\ Fairness
 ControlTypes ==
   /\ turn \in Seats /\ remaining \in 0..Tricks
   /\ phase \in Phases /\ dealer \in Seats /\ hand \in 1..MaxHands
+  /\ seats \in 2..4
   /\ \A s \in Seats : scores[s] \in 0..MaxHands
   /\ pinned \in Games \cup {"none"}
   /\ CASE game = "holdem" -> stage \in Street \cup {"done"}
@@ -185,9 +194,15 @@ PhaseOrder ==
 GamePinned ==
   phase \in {"dealing", "playing", "settled"} => game = pinned
 
-\* The dealer rotates one seat clockwise each hand, starting at seat 1.
+\* The dealer rotates one seat clockwise each hand, starting at seat 1,
+\* within the seats in play.
 DealerRotates ==
-  dealer = (((hand - 1) % 4) + 1)
+  dealer = (((hand - 1) % seats) + 1)
+
+\* The dealer is always a seat in play: no hand starts with an unseated
+\* dealer, however many seats the run plays with.
+DealerSeated ==
+  dealer \in 1..seats
 
 \* Every settled hand credits exactly one point, so the run's total is the
 \* number of hands settled so far.

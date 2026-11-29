@@ -18,12 +18,23 @@
 //! | `phase` | [`FlowPhase`] |
 //! | `dealer`, `hand`, `scores` | [`GameFlow::dealer`], [`GameFlow::hand_no`], [`GameFlow::scores`] |
 //! | `pinned` | [`Hand::game`], [`Hand::rules_version`] |
+//! | `seats` | the hand's seat count ([`Hand::seat_count`]); the model
+//! | | fixes it per run, the engine lets it vary by hand and wraps the
+//! | | dealer into the new hand's seats at `StartHand` |
+//! | `DealerSeated` | the dealer is always one of the hand's seats |
+//! | `DealerRotates` | the dealer moves one seat clockwise each hand,
+//! | | within the seats in play |
 //! | `SelectGame` | lifecycle `SelectGame` (between hands only) |
 //! | `StartHand` | [`FlowAction::StartHand`] |
 //! | `Deal` | [`FlowAction::Deal`] |
 //! | `PlayStep` | [`FlowAction::Game`] via the module |
 //! | `Settle` | [`FlowAction::Settle`] |
 //! | `NextHand` | [`FlowAction::NextHand`] |
+//!
+//! The dealer rotates by seat number within the seats in play. That is
+//! enough for the scripted mini-game; Hold'em's dead-button rule (#161)
+//! needs the dealer to come from the seat map or module instead, which
+//! belongs to the Hold'em module wiring (#79).
 //!
 //! The machine is pure: [`GameFlow::apply`] takes the current state, the
 //! module, one [`FlowAction`] and the entropy the deal draws from, and
@@ -49,8 +60,18 @@ use dekki_rules_core::{DeckShuffled, Entropy, GameModule, HandCards, Seat};
 
 pub use crate::status::StatusClass;
 
-/// How many seats a hand can hold. Matches `Seats` in the model.
-pub const MAX_SEATS: usize = 4;
+/// How many seats a hand can hold: the seating capacity. Hold'em tables
+/// seat 6, 9 or 10, so the flow must host them; the model checks per-run
+/// seat counts of 2..4.
+pub const MAX_SEATS: usize = 10;
+
+/// Wrap `dealer` into `1..=seat_count`: the dealer of a hand is always
+/// one of the hand's seats. `StartHand` uses it when the next hand plays
+/// fewer seats than the previous one, so a stored dealer above the new
+/// seat count wraps instead of starting a hand nobody deals.
+const fn dealer_within(dealer: Seat, seat_count: u8) -> Seat {
+    Seat((dealer.0 - 1) % seat_count + 1)
+}
 
 /// A hand's phase. Matches `Phases` in the model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -77,7 +98,7 @@ pub enum FlowAction<M: GameModule> {
     /// `Seat(seat_count)`: the module deals by seat count, so a hand's
     /// seats are always contiguous from seat 1.
     StartHand {
-        /// How many seats play this hand: 2..=4.
+        /// How many seats play this hand: 2..=MAX_SEATS.
         seat_count: u8,
         /// The starting stack per seat. Every seat in the hand needs one.
         starting_stacks: BTreeMap<Seat, u64>,
@@ -402,8 +423,8 @@ pub enum FlowError<M: GameModule> {
     /// A hand needs at least two seats.
     #[error("at least two seats are needed to start a hand")]
     TooFewSeats,
-    /// A hand holds at most four seats.
-    #[error("a hand holds at most four seats")]
+    /// A hand holds at most ten seats.
+    #[error("a hand holds at most ten seats")]
     TooManySeats,
     /// Every seat in the hand needs exactly one starting stack.
     #[error("every seat needs a starting stack")]
@@ -748,14 +769,20 @@ where
                 {
                     return Err(FlowError::BadStartingStacks);
                 }
+                // The run's dealer may sit above this hand's seat count
+                // (the previous hand played more seats): wrap it into
+                // the new hand's seats so no hand starts with an
+                // unseated dealer.
+                let dealer = dealer_within(self.dealer, seat_count);
                 let mut next = self.clone();
+                next.dealer = dealer;
                 next.hand = Some(Hand {
                     game: M::NAME,
                     rules_version: M::RULES_VERSION,
                     seat_count,
                     teams: self.teams,
                     starting_stacks,
-                    dealer: self.dealer,
+                    dealer,
                     game_state: None,
                     cards: None,
                 });
@@ -765,7 +792,7 @@ where
                         hand_no: self.hand_no,
                         game: M::NAME,
                         rules_version: M::RULES_VERSION,
-                        dealer: self.dealer,
+                        dealer,
                         seat_count,
                     }],
                     state: next,
@@ -864,7 +891,14 @@ where
                 }
                 let mut next = self.clone();
                 next.hand_no = self.hand_no.checked_add(1).ok_or(FlowError::Overflow)?;
-                next.dealer = Seat((self.dealer.0 % MAX_SEATS as u8) + 1);
+                // Rotate one seat clockwise within the seats the hand
+                // just played: the dealer of the next hand is always a
+                // seat that was in play.
+                let seats = self
+                    .hand
+                    .as_ref()
+                    .map_or(MAX_SEATS as u8, |hand| hand.seat_count);
+                next.dealer = Seat(self.dealer.0 % seats + 1);
                 next.hand = None;
                 next.phase = FlowPhase::Lobby;
                 next.turn_token = 0;
@@ -941,4 +975,24 @@ where
     M::Config: Eq,
     M::State: Eq,
 {
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dealer_within;
+    use dekki_rules_core::Seat;
+
+    /// The wrap `StartHand` relies on when a hand plays fewer seats than
+    /// the previous one: a dealer above the new seat count wraps into it
+    /// instead of starting a hand nobody deals.
+    #[test]
+    fn dealer_wraps_into_the_seats_in_play() {
+        assert_eq!(dealer_within(Seat(1), 2), Seat(1));
+        assert_eq!(dealer_within(Seat(2), 2), Seat(2));
+        assert_eq!(dealer_within(Seat(3), 2), Seat(1));
+        assert_eq!(dealer_within(Seat(4), 2), Seat(2));
+        assert_eq!(dealer_within(Seat(4), 4), Seat(4));
+        assert_eq!(dealer_within(Seat(10), 10), Seat(10));
+        assert_eq!(dealer_within(Seat(10), 6), Seat(4));
+    }
 }
