@@ -1,6 +1,10 @@
 //! Table lifecycle, seating, command processor, game flow, and timers.
 
+pub mod command;
 pub mod lifecycle;
+pub mod status;
+
+pub use status::StatusClass;
 
 /// Returns the crate identifier for smoke verification.
 ///

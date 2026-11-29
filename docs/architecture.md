@@ -168,6 +168,25 @@ CardHandling's hand-level actions map to `dekki_rules_core::HandCards`, which ga
 
 `crates/rules-core/tests/card_handling.rs` walks `HandCards` against an independent reference over several hands, checking `CardConservation`, `DrawOrder`, one zone per card and the per-hand commitment. `tests/shuffle.rs` checks uniformity with chi-square tests that a naive shuffle fails. `Debug` output of the deck and its audit record never includes the order or salt.
 
+CommandProtocol maps to `dekki_table::command`. `process` is the pure decision for one request against one table head. The store wraps it in one transaction: read the head and the receipt for the request's key, call `process`, and for a `Commit` write the new head, its sequenced events and the receipt, conditioned on the head version it read. A `Replay` or `Refused` writes nothing. Time and entropy go in a `Context` drawn before the transaction and reused on its retries. Lifecycle, ledger and game commands all reach their state through the `Machine` trait.
+
+| CommandProtocol action | Rust | Atomic boundary and precondition |
+| --- | --- | --- |
+| `Begin(c, id, amount)` | the client builds a `Request`: principal and request ID, payload digest, `expected_version` from its view, `expected_turn_token` (0 for none), authority epoch | No authoritative write. |
+| `Handle(c, ack)` | `process`, then the store's conditional write | **Receipt first.** A committed key replays its receipt only when the command digest and every precondition (expected version, expected turn token, authority epoch, all stored on the receipt) match. Otherwise the key is refused as reused. The digest covers the encoded command only. A receipt older than `RECEIPT_RETENTION_MS` (24 hours) is refused as expired. **Then** authority epoch, expected version and turn token, then the machine's rules. One commit advances the version by one and numbers its events from the head's next cursor. |
+| `Read`, `Snapshot` | cursor reads and snapshots | Store adapters ([#65](https://github.com/markjen/dekki/issues/65)). |
+| `Restart` | — | The processor keeps no state; committed heads, events and receipts are durable in the store. |
+
+| Refusal | Status |
+| --- | --- |
+| `StaleVersion`, `StaleTurn`, `AuthorityChanged` | `ABORTED`: refetch, then retry the exact request or send a new intent under a new request ID. |
+| `RequestReused` | `ALREADY_EXISTS` |
+| `RequestExpired` | `FAILED_PRECONDITION`: reconcile and send a fresh request ID. |
+| `Overflow` | `OUT_OF_RANGE` |
+| `Domain(e)` | The machine's class (`dekki_table::StatusClass`): `PERMISSION_DENIED`, `FAILED_PRECONDITION`, `INVALID_ARGUMENT`, `NOT_FOUND`, `ALREADY_EXISTS` or `UNAVAILABLE`. |
+
+`crates/table/tests/command.rs` drives `process` through a minimal store. It covers each check alone, and a seeded random walk interleaves begin, handle with lost acknowledgements, reads, snapshots and restarts for two clients. After every step it checks `AtomicHistory`, `ClientCursors` and `ProtocolStep`, plus contiguous event cursors and immutable receipts. Skipping the receipt lookup makes it fail.
+
 Use **Rust + Verus** for the pure executable functions where proof obligations are concrete. Start with checked stack updates, card movement conservation, pot decomposition and payout arithmetic. Keep verified modules free of I/O and external dependencies. Use ordinary Rust for transport and persistence, and validate these adapters against the state model with transaction fault injection and trace replay. Lean 4 is an alternative executable reference if the proof team already uses it. Differential test Lean and Rust if taking that route and treat the two implementations as separate until a refinement argument connects them. The compiler checks types and memory safety. Verus checks specified functional properties in the verified subset. [Verus guide](https://verus-lang.github.io/verus/guide/overview.html) · [Lean 4 theorem proving](https://lean-lang.org/theorem_proving_in_lean4/)
 
 GitHub Actions runs every checked-in TLC configuration and publishes run time and explored state counts. See [verification on GitHub](development.md#verification-on-github).
