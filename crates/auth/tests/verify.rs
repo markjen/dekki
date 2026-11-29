@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use dekki_auth::{
     AuthError, IdentityPlatformVerifier, KeyCache, LocalCredentialIssuer, LocalHostVerifier,
-    PrincipalKind, TestVerifier, host_fingerprint,
+    PrincipalKind, TestVerifier, Verifier, host_fingerprint,
 };
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use proptest::prelude::*;
@@ -96,14 +96,14 @@ fn sign(claims: &serde_json::Value, kid: Option<&str>) -> String {
 }
 
 fn verifier() -> IdentityPlatformVerifier {
-    IdentityPlatformVerifier::new(PROJECT)
+    let mut v = IdentityPlatformVerifier::new(PROJECT);
+    *v.keys_mut() = cache();
+    v
 }
 
 #[test]
 fn a_valid_account_token_verifies() {
-    let p = verifier()
-        .verify(&sign(&claims(), Some(KID)), &cache(), NOW)
-        .unwrap();
+    let p = verifier().verify(&sign(&claims(), Some(KID)), NOW).unwrap();
     assert_eq!(p.subject, "uid-123");
     assert_eq!(
         p.issuer,
@@ -122,16 +122,13 @@ fn a_valid_account_token_verifies() {
 fn an_anonymous_token_is_a_guest() {
     let mut c = claims();
     c["firebase"]["sign_in_provider"] = json!("anonymous");
-    let p = verifier()
-        .verify(&sign(&c, Some(KID)), &cache(), NOW)
-        .unwrap();
+    let p = verifier().verify(&sign(&c, Some(KID)), NOW).unwrap();
     assert_eq!(p.kind, PrincipalKind::Guest);
 }
 
 #[test]
 fn each_claim_check_rejects() {
     let v = verifier();
-    let k = cache();
     let with = |key: &str, value: serde_json::Value| {
         let mut c = claims();
         c[key] = value;
@@ -153,10 +150,10 @@ fn each_claim_check_rejects() {
         ),
     ];
     for (token, want) in cases {
-        assert_eq!(v.verify(&token, &k, NOW), Err(want.clone()), "{want:?}");
+        assert_eq!(v.verify(&token, NOW), Err(want.clone()), "{want:?}");
     }
     assert!(
-        v.verify(&with("exp", json!(NOW - 59)), &k, NOW).is_ok(),
+        v.verify(&with("exp", json!(NOW - 59)), NOW).is_ok(),
         "within skew"
     );
 }
@@ -164,15 +161,14 @@ fn each_claim_check_rejects() {
 #[test]
 fn keys_algorithms_and_signatures_are_enforced() {
     let v = verifier();
-    let k = cache();
-    assert_eq!(v.verify("", &k, NOW), Err(AuthError::Missing));
-    assert_eq!(v.verify("not.a.jwt", &k, NOW), Err(AuthError::Malformed));
+    assert_eq!(v.verify("", NOW), Err(AuthError::Missing));
+    assert_eq!(v.verify("not.a.jwt", NOW), Err(AuthError::Malformed));
     assert_eq!(
-        v.verify(&sign(&claims(), Some("rotated-kid")), &k, NOW),
+        v.verify(&sign(&claims(), Some("rotated-kid")), NOW),
         Err(AuthError::UnknownKey)
     );
     assert_eq!(
-        v.verify(&sign(&claims(), None), &k, NOW),
+        v.verify(&sign(&claims(), None), NOW),
         Err(AuthError::UnknownKey)
     );
     let hs = encode(
@@ -181,12 +177,12 @@ fn keys_algorithms_and_signatures_are_enforced() {
         &EncodingKey::from_secret(b"guessable"),
     )
     .unwrap();
-    assert_eq!(v.verify(&hs, &k, NOW), Err(AuthError::WrongAlgorithm));
+    assert_eq!(v.verify(&hs, NOW), Err(AuthError::WrongAlgorithm));
     let token = sign(&claims(), Some(KID));
     let (head, sig) = token.rsplit_once('.').unwrap();
     let flipped = if sig.starts_with('A') { "B" } else { "A" };
     let tampered = format!("{head}.{flipped}{}", &sig[1..]);
-    assert_eq!(v.verify(&tampered, &k, NOW), Err(AuthError::BadSignature));
+    assert_eq!(v.verify(&tampered, NOW), Err(AuthError::BadSignature));
 }
 
 #[test]
@@ -203,8 +199,8 @@ fn the_key_cache_follows_max_age() {
 #[test]
 fn errors_never_echo_the_credential() {
     let token = sign(&claims(), Some("rotated-kid"));
-    let err = verifier().verify(&token, &cache(), NOW).unwrap_err();
-    let shown = format!("{err} {err:?} {:?}", cache());
+    let err = verifier().verify(&token, NOW).unwrap_err();
+    let shown = format!("{err} {err:?} {:?}", verifier());
     assert!(
         !shown.contains(&token) && !shown.contains("uid-123"),
         "{shown}"
@@ -257,15 +253,36 @@ fn local_credentials_round_trip_and_pin_the_host() {
 fn test_principals_parse() {
     let v = TestVerifier;
     assert_eq!(
-        v.verify("test-guest:g1").unwrap().kind,
+        v.verify("test-guest:g1", NOW).unwrap().kind,
         PrincipalKind::Guest
     );
     assert!(matches!(
-        v.verify("test:alice").unwrap().kind,
+        v.verify("test:alice", NOW).unwrap().kind,
         PrincipalKind::Account { .. }
     ));
-    assert_eq!(v.verify("bearer xyz"), Err(AuthError::Malformed));
-    assert_eq!(v.verify("test:"), Err(AuthError::InvalidSubject));
+    assert_eq!(v.verify("bearer xyz", NOW), Err(AuthError::Malformed));
+    assert_eq!(v.verify("test:", NOW), Err(AuthError::InvalidSubject));
+}
+
+#[test]
+fn every_verifier_is_usable_through_the_service_trait() {
+    let (private, public) = ed25519();
+    let local_token = LocalCredentialIssuer::new(&private, &public)
+        .issue("local-1", NOW, 600)
+        .unwrap();
+    let cloud_token = sign(&claims(), Some(KID));
+    let cases: Vec<(Box<dyn Verifier>, &str)> = vec![
+        (Box::new(verifier()), cloud_token.as_str()),
+        (
+            Box::new(LocalHostVerifier::new(&public)),
+            local_token.as_str(),
+        ),
+        (Box::new(TestVerifier), "test:svc"),
+    ];
+    for (v, token) in &cases {
+        assert!(v.verify(token, NOW).is_ok());
+        assert_eq!(v.verify("", NOW), Err(AuthError::Missing));
+    }
 }
 
 proptest! {
@@ -273,8 +290,7 @@ proptest! {
 
     #[test]
     fn arbitrary_input_never_panics_or_verifies(token in ".{0,300}") {
-        let k = cache();
-        prop_assert!(verifier().verify(&token, &k, NOW).is_err());
+        prop_assert!(verifier().verify(&token, NOW).is_err());
         let (_, public) = ed25519();
         prop_assert!(LocalHostVerifier::new(&public).verify(&token, NOW).is_err());
     }

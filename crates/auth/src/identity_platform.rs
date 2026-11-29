@@ -12,7 +12,9 @@ use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
 use serde::Deserialize;
 
-use crate::{AuthError, Principal, PrincipalKind, check_subject, check_times, map_jwt_error};
+use crate::{
+    AuthError, Principal, PrincipalKind, Verifier, check_subject, check_times, map_jwt_error,
+};
 
 /// Default lifetime for a key set fetched without a usable `max-age`.
 const DEFAULT_MAX_AGE_S: u64 = 60 * 60;
@@ -122,11 +124,13 @@ struct FirebaseClaims {
     sign_in_provider: Option<String>,
 }
 
-/// Verifies Identity Platform ID tokens for one Google Cloud project.
+/// Verifies Identity Platform ID tokens for one Google Cloud project,
+/// against the signing keys in its [`KeyCache`].
 #[derive(Clone, Debug)]
 pub struct IdentityPlatformVerifier {
     project_id: String,
     issuer: String,
+    keys: KeyCache,
 }
 
 impl IdentityPlatformVerifier {
@@ -136,7 +140,21 @@ impl IdentityPlatformVerifier {
         Self {
             project_id: project_id.to_owned(),
             issuer: format!("https://securetoken.google.com/{project_id}"),
+            keys: KeyCache::default(),
         }
+    }
+
+    /// The cached signing keys.
+    #[must_use]
+    pub const fn keys(&self) -> &KeyCache {
+        &self.keys
+    }
+
+    /// The cached signing keys, to refresh when stale or after
+    /// [`AuthError::UnknownKey`]. The service guards the verifier with a
+    /// lock and refetches outside it.
+    pub const fn keys_mut(&mut self) -> &mut KeyCache {
+        &mut self.keys
     }
 
     /// The `iss` value tokens must carry.
@@ -150,15 +168,13 @@ impl IdentityPlatformVerifier {
     pub fn audience(&self) -> &str {
         &self.project_id
     }
+}
 
-    /// Verify `token` against `keys` at time `now_s` (seconds since the Unix epoch).
-    ///
-    /// # Errors
-    ///
-    /// An [`AuthError`] for any failed check. On [`AuthError::UnknownKey`] the
-    /// caller may refresh `keys` once (see [`KeyCache::allow_forced_refresh`])
-    /// and retry.
-    pub fn verify(&self, token: &str, keys: &KeyCache, now_s: u64) -> Result<Principal, AuthError> {
+impl Verifier for IdentityPlatformVerifier {
+    /// Verify `token` against the cached keys at time `now_s`. On
+    /// [`AuthError::UnknownKey`] the caller may refresh the keys once (see
+    /// [`KeyCache::allow_forced_refresh`]) and retry.
+    fn verify(&self, token: &str, now_s: u64) -> Result<Principal, AuthError> {
         if token.is_empty() {
             return Err(AuthError::Missing);
         }
@@ -167,7 +183,7 @@ impl IdentityPlatformVerifier {
             return Err(AuthError::WrongAlgorithm);
         }
         let kid = header.kid.ok_or(AuthError::UnknownKey)?;
-        let key = keys.get(&kid).ok_or(AuthError::UnknownKey)?;
+        let key = self.keys.get(&kid).ok_or(AuthError::UnknownKey)?;
         let mut validation = Validation::new(Algorithm::RS256);
         validation.set_audience(&[&self.project_id]);
         validation.set_issuer(&[&self.issuer]);

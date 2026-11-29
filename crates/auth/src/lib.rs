@@ -4,8 +4,10 @@
 //! turns a bearer credential into a [`Principal`], which the command
 //! processor (`dekki_table::command`) scopes request IDs to. Verification is
 //! pure. Verifiers take the current time as an argument and never fetch
-//! anything; the caller supplies signing keys (see [`KeyCache`]) and owns
-//! network I/O.
+//! anything; the caller refreshes signing keys (see [`KeyCache`] and
+//! [`IdentityPlatformVerifier::keys_mut`]) and owns network I/O.
+//!
+//! Each verifier implements [`Verifier`], the interface the service calls.
 //!
 //! | Verifier | Credential | Issuer and audience |
 //! | --- | --- | --- |
@@ -29,6 +31,21 @@ pub use identity_platform::{IdentityPlatformVerifier, KeyCache, parse_max_age};
 pub use local::{LocalCredentialIssuer, LocalHostVerifier, host_fingerprint};
 #[cfg(feature = "test-principal")]
 pub use test_principal::TestVerifier;
+
+/// The service-facing interface: turn a bearer credential into a
+/// [`Principal`] at time `now_s` (seconds since the Unix epoch).
+///
+/// The service holds one `Box<dyn Verifier>` per deployment: Identity
+/// Platform in the cloud, the local-host verifier on a LAN host, and the
+/// test verifier in tests. Implementations are pure and never do I/O.
+pub trait Verifier {
+    /// Verify `credential`.
+    ///
+    /// # Errors
+    ///
+    /// An [`AuthError`]; every variant maps to `UNAUTHENTICATED`.
+    fn verify(&self, credential: &str, now_s: u64) -> Result<Principal, AuthError>;
+}
 
 /// Allowed clock skew, in seconds, for `exp`, `iat` and `auth_time`.
 pub const CLOCK_SKEW_S: u64 = 60;

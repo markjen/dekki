@@ -10,7 +10,9 @@ use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, deco
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{AuthError, Principal, PrincipalKind, check_subject, check_times, map_jwt_error};
+use crate::{
+    AuthError, Principal, PrincipalKind, Verifier, check_subject, check_times, map_jwt_error,
+};
 
 /// The audience every local credential carries.
 pub const LOCAL_AUDIENCE: &str = "dekki-local";
@@ -112,13 +114,10 @@ impl LocalHostVerifier {
     pub fn issuer(&self) -> &str {
         &self.issuer
     }
+}
 
-    /// Verify `token` at time `now_s`.
-    ///
-    /// # Errors
-    ///
-    /// An [`AuthError`] for any failed check.
-    pub fn verify(&self, token: &str, now_s: u64) -> Result<Principal, AuthError> {
+impl Verifier for LocalHostVerifier {
+    fn verify(&self, token: &str, now_s: u64) -> Result<Principal, AuthError> {
         if token.is_empty() {
             return Err(AuthError::Missing);
         }
