@@ -1,0 +1,536 @@
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../models/playing_card.dart';
+import '../theme/dekki_theme.dart';
+
+/// Single-row, always-sorted hand fan matching `docs/ui-design.md`:
+/// - Each card is a focusable checkbox (tap or keyboard Space/Enter toggles it).
+/// - Automatically enables drag-to-select with a floating loupe when the
+///   exposed strip per card is under 48dp (e.g. 7+ cards on a 328dp phone fan).
+/// - Enforces [maxSelection] when selecting cards.
+/// - Respects reduced motion preferences.
+class DekkiHandFan extends StatefulWidget {
+  const DekkiHandFan({
+    required this.cards,
+    required this.selectedCards,
+    required this.onSelectionChanged,
+    this.sortOrder = HandSortOrder.suitHighToLow,
+    this.maxSelection,
+    this.unplayableCards = const <PlayingCard>{},
+    this.cardWidth = defaultCardWidth,
+    this.cardHeight = defaultCardHeight,
+    this.semanticLabel = 'Your hand',
+    super.key,
+  });
+
+  /// Default phone card width from `docs/ui-design.md`.
+  static const double defaultCardWidth = 56.0;
+
+  /// Default phone card height.
+  static const double defaultCardHeight = 78.0;
+
+  /// Minimum exposed strip width (in dp) for tap-only selection.
+  static const double minTapStripWidth = 48.0;
+
+  /// Key assigned to the floating loupe while visible during drag-to-select.
+  static const Key loupeKey = ValueKey<String>('dekki_hand_fan_loupe');
+
+  final List<PlayingCard> cards;
+  final Set<PlayingCard> selectedCards;
+  final ValueChanged<Set<PlayingCard>> onSelectionChanged;
+  final HandSortOrder sortOrder;
+  final int? maxSelection;
+  final Set<PlayingCard> unplayableCards;
+  final double cardWidth;
+  final double cardHeight;
+  final String semanticLabel;
+
+  /// Computes the exposed strip width per card for a given [fanWidth].
+  static double exposedStripWidth({
+    required int cardCount,
+    required double fanWidth,
+    double cardWidth = defaultCardWidth,
+  }) {
+    if (cardCount < 2) {
+      return cardWidth;
+    }
+    return (fanWidth - cardWidth) / (cardCount - 1);
+  }
+
+  /// Returns whether drag-to-select is active for the given layout geometry.
+  static bool usesDragToSelect({
+    required int cardCount,
+    required double fanWidth,
+    double cardWidth = defaultCardWidth,
+  }) {
+    return cardCount >= 2 &&
+        exposedStripWidth(
+              cardCount: cardCount,
+              fanWidth: fanWidth,
+              cardWidth: cardWidth,
+            ) <
+            minTapStripWidth;
+  }
+
+  @override
+  State<DekkiHandFan> createState() => _DekkiHandFanState();
+}
+
+class _DekkiHandFanState extends State<DekkiHandFan> {
+  bool? _dragTargetSelected;
+  int? _loupeIndex;
+  late Set<PlayingCard> _workingSelection;
+
+  @override
+  void initState() {
+    super.initState();
+    _workingSelection = Set<PlayingCard>.of(widget.selectedCards);
+  }
+
+  @override
+  void didUpdateWidget(DekkiHandFan oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_dragTargetSelected == null) {
+      _workingSelection = Set<PlayingCard>.of(widget.selectedCards);
+    }
+  }
+
+  List<PlayingCard> get _sortedCards =>
+      PlayingCard.sortHand(widget.cards, widget.sortOrder);
+
+  void _applyCardState(PlayingCard card, bool select) {
+    if (widget.unplayableCards.contains(card)) {
+      return;
+    }
+    final next = Set<PlayingCard>.of(_workingSelection);
+    if (select) {
+      if (next.contains(card)) {
+        return;
+      }
+      if (widget.maxSelection != null && next.length >= widget.maxSelection!) {
+        return;
+      }
+      next.add(card);
+    } else {
+      if (!next.contains(card)) {
+        return;
+      }
+      next.remove(card);
+    }
+    _workingSelection = next;
+    widget.onSelectionChanged(Set<PlayingCard>.unmodifiable(next));
+  }
+
+  void _toggleCard(PlayingCard card) {
+    _workingSelection = Set<PlayingCard>.of(widget.selectedCards);
+    _applyCardState(card, !_workingSelection.contains(card));
+  }
+
+  int? _cardIndexAt({
+    required double localX,
+    required double startX,
+    required double stepX,
+    required double cardWidth,
+    required int count,
+  }) {
+    if (count == 0) {
+      return null;
+    }
+    // Check from rightmost (topmost in z-order) to leftmost.
+    for (var i = count - 1; i >= 0; i--) {
+      final left = startX + i * stepX;
+      if (localX >= left && localX <= left + cardWidth) {
+        return i;
+      }
+    }
+    return null;
+  }
+
+  void _endDrag() {
+    if (_dragTargetSelected != null || _loupeIndex != null) {
+      setState(() {
+        _dragTargetSelected = null;
+        _loupeIndex = null;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sorted = _sortedCards;
+    final colors = context.dekkiColors;
+    final reduceMotion = context.reduceMotion;
+
+    return Semantics(
+      container: true,
+      label: widget.semanticLabel,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final maxWidth = constraints.hasBoundedWidth
+              ? constraints.maxWidth
+              : 328.0;
+          final count = sorted.length;
+          final cardWidth = widget.cardWidth;
+          final cardHeight = widget.cardHeight;
+
+          final rawStrip = DekkiHandFan.exposedStripWidth(
+            cardCount: count,
+            fanWidth: maxWidth,
+            cardWidth: cardWidth,
+          );
+          final isDrag = DekkiHandFan.usesDragToSelect(
+            cardCount: count,
+            fanWidth: maxWidth,
+            cardWidth: cardWidth,
+          );
+
+          // Cap spacing to cardWidth + 4dp gap when cards fit comfortably.
+          final stepX = count < 2
+              ? 0.0
+              : math.max(8.0, math.min(rawStrip, cardWidth + 4.0));
+          final totalRowWidth = count == 0
+              ? 0.0
+              : cardWidth + (count - 1) * stepX;
+          final startX = math.max(0.0, (maxWidth - totalRowWidth) / 2);
+
+          final stack = SizedBox(
+            width: maxWidth,
+            height: cardHeight + 12,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                for (var i = 0; i < count; i++)
+                  Positioned(
+                    left: startX + i * stepX,
+                    top: 10,
+                    child: _FanCardTile(
+                      card: sorted[i],
+                      width: cardWidth,
+                      height: cardHeight,
+                      selected: widget.selectedCards.contains(sorted[i]),
+                      unplayable: widget.unplayableCards.contains(sorted[i]),
+                      reduceMotion: reduceMotion,
+                      enableTap: !isDrag,
+                      onToggle: () => _toggleCard(sorted[i]),
+                    ),
+                  ),
+                if (_loupeIndex != null &&
+                    _loupeIndex! >= 0 &&
+                    _loupeIndex! < count)
+                  Positioned(
+                    left: math.max(
+                      0,
+                      math.min(
+                        maxWidth - 48,
+                        startX + _loupeIndex! * stepX + 12 - 24,
+                      ),
+                    ),
+                    top: -58,
+                    child: IgnorePointer(
+                      child: ExcludeSemantics(
+                        child: _FanLoupe(
+                          key: DekkiHandFan.loupeKey,
+                          card: sorted[_loupeIndex!],
+                          colors: colors,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+
+          if (!isDrag) {
+            return stack;
+          }
+
+          return Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (event) {
+              final hit = _cardIndexAt(
+                localX: event.localPosition.dx,
+                startX: startX,
+                stepX: stepX,
+                cardWidth: cardWidth,
+                count: count,
+              );
+              if (hit == null) {
+                return;
+              }
+              _workingSelection = Set<PlayingCard>.of(widget.selectedCards);
+              final card = sorted[hit];
+              final targetState = !_workingSelection.contains(card);
+              setState(() {
+                _dragTargetSelected = targetState;
+                _loupeIndex = hit;
+              });
+              _applyCardState(card, targetState);
+            },
+            onPointerMove: (event) {
+              final targetState = _dragTargetSelected;
+              if (targetState == null) {
+                return;
+              }
+              final hit = _cardIndexAt(
+                localX: event.localPosition.dx,
+                startX: startX,
+                stepX: stepX,
+                cardWidth: cardWidth,
+                count: count,
+              );
+              if (hit == null) {
+                return;
+              }
+              if (_loupeIndex != hit) {
+                setState(() {
+                  _loupeIndex = hit;
+                });
+              }
+              _applyCardState(sorted[hit], targetState);
+            },
+            onPointerUp: (_) => _endDrag(),
+            onPointerCancel: (_) => _endDrag(),
+            child: stack,
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _FanCardTile extends StatefulWidget {
+  const _FanCardTile({
+    required this.card,
+    required this.width,
+    required this.height,
+    required this.selected,
+    required this.unplayable,
+    required this.reduceMotion,
+    required this.enableTap,
+    required this.onToggle,
+  });
+
+  final PlayingCard card;
+  final double width;
+  final double height;
+  final bool selected;
+  final bool unplayable;
+  final bool reduceMotion;
+  final bool enableTap;
+  final VoidCallback onToggle;
+
+  @override
+  State<_FanCardTile> createState() => _FanCardTileState();
+}
+
+class _FanCardTileState extends State<_FanCardTile> {
+  bool _focused = false;
+
+  static const Map<ShortcutActivator, Intent> _shortcuts =
+      <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.dekkiColors;
+    final scheme = Theme.of(context).colorScheme;
+    final inkColor = widget.card.suit.isRed ? colors.cardRed : colors.cardInk;
+
+    Widget cardBox = Container(
+      width: widget.width,
+      height: widget.height,
+      decoration: BoxDecoration(
+        color: colors.cardFace,
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(
+          color: widget.selected
+              ? colors.gold
+              : _focused
+              ? scheme.primary
+              : colors.cardBorder,
+          width: widget.selected
+              ? 3
+              : _focused
+              ? 2
+              : 1,
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x47000000),
+            blurRadius: 5,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            top: 4,
+            left: 5,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  widget.card.rank.label,
+                  style: TextStyle(
+                    fontFamily: DekkiTheme.fontFamily,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    height: 1.05,
+                    color: inkColor,
+                  ),
+                ),
+                Text(
+                  widget.card.suit.symbol,
+                  style: TextStyle(
+                    fontFamily: DekkiTheme.fontFamily,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    height: 1.05,
+                    color: inkColor,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (widget.selected)
+            Positioned(
+              left: 4,
+              bottom: 4,
+              child: Container(
+                width: 15,
+                height: 15,
+                decoration: BoxDecoration(
+                  color: colors.gold,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  '✓',
+                  style: TextStyle(
+                    fontFamily: DekkiTheme.fontFamily,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: colors.onGold,
+                    height: 1,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    if (widget.unplayable) {
+      cardBox = Opacity(opacity: 0.4, child: cardBox);
+    }
+
+    final lifted = AnimatedContainer(
+      duration: widget.reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 140),
+      curve: Curves.easeOut,
+      transform: Matrix4.translationValues(0, widget.selected ? -8.0 : 0.0, 0),
+      child: cardBox,
+    );
+
+    final semanticLabel = widget.unplayable
+        ? '${widget.card.accessibleName}, not playable'
+        : widget.card.accessibleName;
+
+    final semanticCard = Semantics(
+      checked: widget.selected,
+      enabled: !widget.unplayable,
+      label: semanticLabel,
+      excludeSemantics: true,
+      onTap: widget.unplayable ? null : widget.onToggle,
+      child: widget.enableTap
+          ? GestureDetector(
+              onTap: widget.unplayable ? null : widget.onToggle,
+              behavior: HitTestBehavior.opaque,
+              child: lifted,
+            )
+          : lifted,
+    );
+
+    return FocusableActionDetector(
+      enabled: !widget.unplayable,
+      shortcuts: _shortcuts,
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onToggle();
+            return null;
+          },
+        ),
+      },
+      onShowFocusHighlight: (value) {
+        if (_focused != value) {
+          setState(() {
+            _focused = value;
+          });
+        }
+      },
+      child: semanticCard,
+    );
+  }
+}
+
+class _FanLoupe extends StatelessWidget {
+  const _FanLoupe({required this.card, required this.colors, super.key});
+
+  final PlayingCard card;
+  final DekkiColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final inkColor = card.suit.isRed ? colors.cardRed : colors.cardInk;
+    return Container(
+      width: 48,
+      height: 64,
+      decoration: BoxDecoration(
+        color: colors.cardFace,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.gold, width: 2),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x40000000),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            card.rank.label,
+            style: TextStyle(
+              fontFamily: DekkiTheme.fontFamily,
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              height: 1,
+              color: inkColor,
+            ),
+          ),
+          Text(
+            card.suit.symbol,
+            style: TextStyle(
+              fontFamily: DekkiTheme.fontFamily,
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              height: 1,
+              color: inkColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
