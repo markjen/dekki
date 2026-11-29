@@ -6,7 +6,7 @@ Nearby carries the unary request and response messages defined by [CardTableServ
 
 The pairing layer must authenticate the host key against the expected fingerprint established by the [pairing flow](architecture.md#local-wi-fi-and-nearby-devices) before the envelope accepts any credentials or table traffic. The fingerprint comes from the paired key, never from a peer-supplied envelope field. If pairing fails or the fingerprint changes, close the connection and ask the player to pair again.
 
-The client sends `Hello` with its supported envelope versions. The host answers with `HelloAck` selecting the highest mutually supported version. Version 1 is the initial version. A host with no common version sends a connection-level `UNIMPLEMENTED` error and closes. Before `HelloAck`, either peer closes on application traffic. The envelope version identifies the framing contract and has no effect on the game's ruleset version.
+The client sends `Hello` with its supported nonzero 32-bit envelope versions. The host answers with `HelloAck` selecting the highest mutually supported version. Version 1 is the initial version. A host with no common version sends a connection-level `UNIMPLEMENTED` error and closes. The host accepts application traffic after sending `HelloAck`, and the client accepts it after validating `HelloAck`. Either peer closes on earlier application traffic. The envelope version identifies the framing contract and has no effect on the game's ruleset version.
 
 ## Frames and bounds
 
