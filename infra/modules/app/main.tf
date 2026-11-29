@@ -280,7 +280,10 @@ resource "google_project_iam_member" "runtime_firestore" {
 # Three keys, usable only by the table-service identity: the invite
 # HMAC key (MAC purpose — HMAC-SHA256 over the normalized code), the
 # invite-code envelope key, and the audit envelope key (deck order and
-# salt). All rotate every 90 days.
+# salt). The two envelope keys rotate every 90 days; the HMAC key
+# cannot auto-rotate (Cloud KMS forbids rotation schedules on MAC
+# keys), so it has no rotation_period — rotate it by creating a new
+# key version when the invite HMAC key is rotated (#60).
 
 resource "google_kms_key_ring" "app" {
   project  = var.project_id
@@ -289,11 +292,12 @@ resource "google_kms_key_ring" "app" {
 }
 
 resource "google_kms_crypto_key" "invite_hmac" {
-  name            = "invite-hmac"
-  key_ring        = google_kms_key_ring.app.id
-  purpose         = "MAC"
-  rotation_period = local.key_rotation_period
-  labels          = local.common_labels
+  name     = "invite-hmac"
+  key_ring = google_kms_key_ring.app.id
+  purpose  = "MAC"
+  # No rotation_period: Cloud KMS rejects rotation schedules on MAC
+  # keys (400). Rotate by creating a new key version instead.
+  labels = local.common_labels
 
   version_template {
     algorithm        = "HMAC_SHA256"
