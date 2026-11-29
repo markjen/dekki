@@ -120,6 +120,8 @@ GitHub Actions runs every checked-in TLC configuration and publishes run time an
 
 ## Implementation order and release gates
 
+The MVP release covers all phases below: four games, cloud, LAN and Nearby play, web plus App Store and Google Play apps, and the published public API. The optional history import and any live authority migration stay outside the MVP. The [roadmap](roadmap.md) maps each phase to its epic and tasks, with dependencies, write ownership, parallel lanes and the critical path.
+
 | Phase | Deliverable and exit condition |
 | --- | --- |
 | 0. Contract and spikes | Pin game variants and chip policy, make a Rust/Verus proof prototype, exercise app links and Firebase guest upgrade, and prove Flutter can call a Rust-hosted protobuf RPC. Run a small Android/iOS LAN and Nearby experiment early to uncover platform constraints. |
