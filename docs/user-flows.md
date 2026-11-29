@@ -37,6 +37,12 @@ flowchart LR
   Result --> History["Open hand or chip history"]
 ```
 
+### Leaving or removing a member
+
+Between hands, a player can leave and the owner can remove another member. The seat opens immediately and the retired membership loses access to live views. Its stack is frozen, and previous hand and ledger records stay attached to that membership. During a hand, removal is unavailable. A player who leaves goes Away and retires after settlement. An owner must keep their membership until the table has an ownership-transfer flow.
+
+A former member who returns needs an invite issued after their retirement and receives a new member ID. Any access to prior records follows the table’s history policy.
+
 ## Stack setup and betting
 
 | Moment | Player interface | Host interface |
