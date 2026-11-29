@@ -139,7 +139,17 @@ def main():
         results.append(checked_command("claim-race", ["bash", "scripts/check-claims.sh"], report_dir))
         results.append(checked_command("doc-links", [sys.executable, __file__, "--doc-links"], report_dir))
         results.append(checked_command("protobuf-lint", ["buf", "lint", "api"], report_dir))
-        results.append(checked_command("protobuf-build", ["buf", "build", "api", "-o", temp_dir / "schema.bin"], report_dir))
+        descriptor = temp_dir / "schema.bin"
+        results.append(checked_command(
+            "protobuf-build",
+            ["buf", "build", "api", "--as-file-descriptor-set", "--exclude-source-info", "-o", descriptor],
+            report_dir,
+        ))
+        results.append(checked_command(
+            "protobuf-descriptor-freshness",
+            ["cmp", ROOT / "crates/proto/schema/dekki.card.v1.bin", descriptor],
+            report_dir,
+        ))
         results.append(compare_schema(os.environ.get("DEKKI_BASE_SHA"), temp_dir, report_dir))
 
         configs = sorted((ROOT / "spec").glob("*.cfg"))

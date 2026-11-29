@@ -8,6 +8,12 @@ publish.workspace = true
 
 [dependencies]
 prost = "0.13"
+prost-reflect = { version = "=0.14.7", features = ["serde"] }
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
 
 [lints]
 workspace = true
