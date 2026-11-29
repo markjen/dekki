@@ -29,8 +29,9 @@
 //! architecture requires and the model abstracts away; it moves chips from
 //! escrow back to the same stack and so conserves them.
 //!
-//! Stack arithmetic is checked. The Verus proof of the checked stack update
-//! (#46) will replace [`checked_apply`] with the verified function.
+//! Stack arithmetic uses the checked addition proved by Verus.
+
+mod verified;
 
 use std::collections::BTreeMap;
 
@@ -169,7 +170,7 @@ pub enum LedgerError {
 
 /// `stack + delta`, refusing overflow, a negative result, or a result above `max`.
 ///
-/// This is the function the Verus spike (#46) proves; keep its contract:
+/// Verus proves the arithmetic in the underlying function:
 /// `Ok(r)` implies `r == stack + delta` and `r <= max`.
 ///
 /// # Errors
@@ -177,19 +178,11 @@ pub enum LedgerError {
 /// [`LedgerError::InsufficientChips`], [`LedgerError::ExceedsTableMaximum`] or
 /// [`LedgerError::Overflow`].
 pub fn checked_apply(stack: u64, delta: i64, max: u64) -> Result<u64, LedgerError> {
-    let next = if delta >= 0 {
-        stack
-            .checked_add(delta.unsigned_abs())
-            .ok_or(LedgerError::Overflow)?
-    } else {
-        stack
-            .checked_sub(delta.unsigned_abs())
-            .ok_or(LedgerError::InsufficientChips)?
-    };
-    if next > max {
-        return Err(LedgerError::ExceedsTableMaximum);
-    }
-    Ok(next)
+    verified::apply(stack, delta, max).map_err(|error| match error {
+        verified::StackError::BelowZero => LedgerError::InsufficientChips,
+        verified::StackError::Overflow => LedgerError::Overflow,
+        verified::StackError::AboveLimit => LedgerError::ExceedsTableMaximum,
+    })
 }
 
 /// One table session's chip ledger, generic over the session and member keys.

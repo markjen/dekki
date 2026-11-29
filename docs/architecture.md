@@ -210,6 +210,8 @@ Use **Rust + Verus** for the pure executable functions where proof obligations a
 
 GitHub Actions runs every checked-in TLC configuration and publishes run time and explored state counts. See [verification on GitHub](development.md#verification-on-github).
 
+The first Verus proof covers the ledger’s checked stack update. The same Rust function is compiled by Cargo and verified without an added runtime dependency. Its contract proves exact addition, the configured upper bound, and the three refusal cases. The prototype used a widened intermediate because the pinned verifier did not have a specification for `i64::unsigned_abs`. The local verifier run took about one second after installation. The `verus` job records the proof time on GitHub Actions. This proof covers the arithmetic and refusal classification. Ledger transaction and payout properties remain in their own models and tests.
+
 ## Implementation order and release gates
 
 The MVP release covers all phases below: four games, cloud, LAN and Nearby play, web plus App Store and Google Play apps, and the published public API. The optional history import and any live authority migration stay outside the MVP. The [roadmap](roadmap.md) maps each phase to its epic and tasks, with dependencies, write ownership, parallel lanes and the critical path.
