@@ -16,7 +16,11 @@ MODEL_STATE_BUDGET = {
     "CardHandling": 200_000,
     "ChipLedger": 3_500_000,
     "CommandProtocol": 6_000,
-    "GameFlow": 80,
+    # GameFlow grew from 65 to 483 states when the run/hand phase layer
+    # (lobby -> dealing -> playing -> settled, dealer rotation, run
+    # scores, pinned game) joined the stage machine (#64); the 1,000
+    # budget leaves headroom for the same layer at 3 hands.
+    "GameFlow": 1_000,
     "Hearts": 40_000,
     "HoldemBetting": 16_000,
     "HoldemPots": 11_000,

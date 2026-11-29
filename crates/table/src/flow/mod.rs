@@ -148,10 +148,7 @@ where
                 .field("seat", seat)
                 .field("action", action)
                 .finish(),
-            Self::Settle { winner } => f
-                .debug_struct("Settle")
-                .field("winner", winner)
-                .finish(),
+            Self::Settle { winner } => f.debug_struct("Settle").field("winner", winner).finish(),
             Self::NextHand => f.write_str("NextHand"),
         }
     }
@@ -196,6 +193,25 @@ where
             .field("audit", &self.audit)
             .finish_non_exhaustive()
     }
+}
+
+impl<M: GameModule> PartialEq for FlowOutcome<M>
+where
+    M::Config: PartialEq,
+    M::State: PartialEq,
+    M::Event: PartialEq,
+{
+    fn eq(&self, other: &Self) -> bool {
+        self.state == other.state && self.events == other.events && self.audit == other.audit
+    }
+}
+
+impl<M: GameModule> Eq for FlowOutcome<M>
+where
+    M::Config: Eq,
+    M::State: Eq,
+    M::Event: Eq,
+{
 }
 
 /// A typed flow event.
@@ -289,10 +305,7 @@ where
                 .field("dealer", dealer)
                 .field("seat_count", seat_count)
                 .finish(),
-            Self::Dealt { hand_no } => f
-                .debug_struct("Dealt")
-                .field("hand_no", hand_no)
-                .finish(),
+            Self::Dealt { hand_no } => f.debug_struct("Dealt").field("hand_no", hand_no).finish(),
             Self::Game(event) => f.debug_tuple("Game").field(event).finish(),
             Self::HandSettled { hand_no, winner } => f
                 .debug_struct("HandSettled")
@@ -807,16 +820,9 @@ where
                 next_hand.game_state = Some(transition.state);
                 next_hand.cards = Some(transition.cards);
                 next.hand = Some(next_hand);
-                next.turn_token = self
-                    .turn_token
-                    .checked_add(1)
-                    .ok_or(FlowError::Overflow)?;
+                next.turn_token = self.turn_token.checked_add(1).ok_or(FlowError::Overflow)?;
                 Ok(FlowOutcome {
-                    events: transition
-                        .events
-                        .into_iter()
-                        .map(FlowEvent::Game)
-                        .collect(),
+                    events: transition.events.into_iter().map(FlowEvent::Game).collect(),
                     state: next,
                     audit: None,
                 })
