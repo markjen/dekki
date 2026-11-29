@@ -22,6 +22,10 @@ You can also run `lib/main.dart` with `--dart-define=DEKKI_FLAVOR=<dev|staging|p
 
 See [`docs/roadmap.md`](../docs/roadmap.md#repository-layout-and-ownership) for issue-level write ownership across `lib/core/`, `lib/api/`, `lib/features/*`, `lib/games/*`, and `packages/`.
 
+## Table reads
+
+Use one `TableReadSync` per table. Read the latest value through `current` and subscribe to `updates` for subsequent immutable snapshots and accepted event batches. The view calls `show` with its polling mode, `hide` when the table leaves the foreground, and `dispose` when the stream is no longer needed. The client uses Dart streams and timers without a state-management package. The transport and token provider are injected so the table can use the same read state for cloud and local hosts.
+
 ## Common commands
 
 Run from `app/`:
