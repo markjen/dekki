@@ -95,7 +95,7 @@ final class TableReadSync {
   );
   TablePollMode? _mode;
   Timer? _timer;
-  Future<void>? _inFlight;
+  ({int generation, Future<void> done})? _inFlight;
   var _generation = 0;
   var _disposed = false;
   var _needsSnapshot = false;
@@ -116,6 +116,9 @@ final class TableReadSync {
     _mode = null;
     _generation++;
     _timer?.cancel();
+    if (current.connection == TableConnection.connected) {
+      _publishUnavailable(TableConnection.reconnecting);
+    }
   }
 
   Future<void> dispose() {
@@ -127,10 +130,20 @@ final class TableReadSync {
   Future<void> refresh() {
     if (_disposed || _mode == null) return Future.value();
     _timer?.cancel();
-    return _inFlight ??= _read(_generation).whenComplete(() {
+    final generation = _generation;
+    final reading = _inFlight;
+    if (reading != null) {
+      if (reading.generation == generation) return reading.done;
+      return reading.done.then((_) async {
+        if (_active(generation)) await refresh();
+      });
+    }
+    final done = _read(generation).whenComplete(() {
       _inFlight = null;
       _schedule();
     });
+    _inFlight = (generation: generation, done: done);
+    return done;
   }
 
   /// Mark the current view stale and reload it before continuing event reads.
@@ -140,8 +153,6 @@ final class TableReadSync {
     _needsSnapshot = true;
     _timer?.cancel();
     _publishUnavailable(TableConnection.reconnecting);
-    final reading = _inFlight;
-    if (reading != null) await reading;
     await refresh();
   }
 

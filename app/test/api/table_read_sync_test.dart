@@ -216,4 +216,37 @@ void main() {
     expect(transport.cursors, [Int64(4)]);
     expect(sync.current.cursor, Int64(4));
   });
+
+  test('show waits for a new read after discarding a previous read', () async {
+    final outstanding = transport.outstanding = Completer<ReadEventsResponse>();
+    final first = sync.show(TablePollMode.playing);
+    while (transport.cursors.isEmpty) {
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    sync.hide();
+    transport.outstanding = null;
+    transport.response = ReadEventsResponse(resetSnapshot: _view(8));
+    final reopened = sync.show(TablePollMode.playing);
+    outstanding.complete(ReadEventsResponse(resetSnapshot: _view(30)));
+    await first;
+    await reopened;
+
+    expect(transport.cursors, [Int64(4), Int64(4)]);
+    expect(sync.current.cursor, Int64(8));
+    expect(sync.current.canAct, isTrue);
+  });
+
+  test('hiding invalidates the view for command submission', () async {
+    await sync.show(TablePollMode.playing);
+    expect(sync.current.canAct, isTrue);
+
+    sync.hide();
+    expect(sync.current.canAct, isFalse);
+    expect(
+      () => commands.submit(ApplyCommandRequest(startHand: Empty())),
+      throwsStateError,
+    );
+    expect(transport.commands, isEmpty);
+  });
 }
