@@ -160,6 +160,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
         ),
     ];
     final controls = SingleChildScrollView(
+      primary: false,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -183,6 +184,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
       stale: !state.canAct,
       child: LayoutBuilder(
         builder: (context, constraints) => SingleChildScrollView(
+          primary: false,
           padding: const EdgeInsets.all(12),
           child: ConstrainedBox(
             constraints: BoxConstraints(
@@ -220,7 +222,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (banner != null) banner,
+            ?banner,
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
