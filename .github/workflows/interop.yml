@@ -14,6 +14,7 @@ on:
       - 'app/integration_test/connect_catalog_test.dart'
       - 'app/android/**'
       - 'app/ios/**'
+      - 'scripts/ios-connect-interop.py'
       - 'clients/ts/**'
       - 'crates/proto/**'
       - 'crates/service/**'
@@ -148,9 +149,37 @@ jobs:
             -H 'Content-Type: application/json' --data '{}' --output /dev/null \
             http://127.0.0.1:8080/dekki.card.v1.CardTableService/GetRuleCatalog
           cd "$GITHUB_WORKSPACE/app"
-          flutter test --no-pub --flavor dev -d "$1" \
+          device=$1
+          if [[ ${2:-} != ios ]]; then
+            flutter test --no-pub --flavor dev -d "$device" \
+              --dart-define=DEKKI_INTEROP_URL=http://127.0.0.1:8080 \
+              integration_test/connect_catalog_test.dart
+            exit
+          fi
+
+          # Launch the Flutter test app as a simulator process and read its result
+          # from stdout, without waiting for Flutter's Dart VM service discovery.
+          output=$3
+          flutter --verbose build ios --simulator --debug --no-pub --no-codesign \
+            --flavor dev --target integration_test/connect_catalog_test.dart \
             --dart-define=DEKKI_INTEROP_URL=http://127.0.0.1:8080 \
-            integration_test/connect_catalog_test.dart
+            --dart-define=INTEGRATION_TEST_SHOULD_REPORT_RESULTS_TO_NATIVE=false \
+            --dart-define=DEKKI_SIMULATOR_RESULT=true
+          xcrun simctl install "$device" build/ios/iphonesimulator/Runner.app
+          stdout="$output/app.stdout.log"
+          stderr="$output/app.stderr.log"
+          touch "$stdout" "$stderr"
+          xcrun simctl launch --terminate-running-process --stdout="$stdout" --stderr="$stderr" \
+            "$device" app.dekki.dev
+          echo 'Waiting for the Connect test result from the simulator app'
+          while ! grep -qx 'DEKKI_CONNECT_TEST_PASSED' "$stdout"; do
+            if grep -qx 'DEKKI_CONNECT_TEST_FAILED' "$stdout"; then
+              echo 'The simulator app reported a failing Connect test'
+              exit 1
+            fi
+            sleep 1
+          done
+          echo 'The simulator app passed the binary and ProtoJSON Connect checks'
           RUNNER
       - name: Enable KVM
         if: matrix.platform == 'Android'
@@ -170,10 +199,13 @@ jobs:
             bash "$RUNNER_TEMP/dekki-mobile-interop.sh" "$ANDROID_SERIAL"
       - name: Exercise Connect from the iOS simulator
         if: matrix.platform == 'iOS'
-        shell: bash
         run: |
-          set -euo pipefail
-          device=$(xcrun simctl list devices available -j | jq -er \
-            '[.devices[][] | select(.name | startswith("iPhone"))] | first | .udid')
-          xcrun simctl bootstatus "$device" -b
-          bash "$RUNNER_TEMP/dekki-mobile-interop.sh" "$device"
+          python3 scripts/ios-connect-interop.py \
+            "$RUNNER_TEMP/dekki-mobile-interop.sh" "$RUNNER_TEMP/dekki-ios-interop"
+      - name: Upload iOS simulator diagnostics
+        if: failure() && matrix.platform == 'iOS'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-connect-interop-diagnostics
+          path: ${{ runner.temp }}/dekki-ios-interop
+          if-no-files-found: ignore
