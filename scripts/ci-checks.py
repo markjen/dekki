@@ -36,12 +36,16 @@ EXPECTED_VIOLATIONS = r"\* CI expects: "
 LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
 
-def _strip_code_blocks(text):
-    """Drop fenced and indented code blocks: link-like text inside code is not a link.
+def _strip_code_blocks(text, strip_indented=False):
+    """Drop fenced code blocks (and, for generated files, indented code blocks).
 
-    Generated files (e.g. docs/legal/notices.md) inline verbatim license texts
-    as indented code, and those texts can contain bracket-paren patterns that
-    point at files inside the licensed package, not at repository docs.
+    Link-like text inside code is not a link. Indented code is stripped only
+    for generated files (e.g. docs/legal/notices.md), which inline verbatim
+    license texts as indented code; those texts can contain bracket-paren
+    patterns that point at files inside the licensed package, not at
+    repository docs. Stripping indented lines everywhere would also hide
+    nested list items and list-item continuation paragraphs, which CommonMark
+    writes the same way (#200 review).
     """
     kept = []
     in_fence = False
@@ -49,7 +53,7 @@ def _strip_code_blocks(text):
         if line.lstrip().startswith("```"):
             in_fence = not in_fence
             continue
-        if in_fence or line.startswith("    ") or line.startswith("\t"):
+        if in_fence or (strip_indented and (line.startswith("    ") or line.startswith("\t"))):
             continue
         kept.append(line)
     return "\n".join(kept)
@@ -72,7 +76,10 @@ def check_doc_links():
         if not pointer.is_file():
             broken.append(f"{skill.relative_to(ROOT)} has no Claude Code pointer at {pointer.relative_to(ROOT)}")
     for doc in documents:
-        for match in LINK.finditer(_strip_code_blocks(doc.read_text())):
+        # Only the generated notices file inlines third-party license text as
+        # indented code; every other document keeps its indented lines checked.
+        strip_indented = doc == ROOT / "docs" / "legal" / "notices.md"
+        for match in LINK.finditer(_strip_code_blocks(doc.read_text(), strip_indented=strip_indented)):
             target = match[1].split("#", 1)[0]
             if target and "://" not in target and not (doc.parent / target).exists():
                 broken.append(f"{doc.relative_to(ROOT)} -> {target}")
