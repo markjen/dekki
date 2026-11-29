@@ -41,7 +41,7 @@ jobs:
         working-directory: app
         run: flutter pub get --enforce-lockfile
       - run: cargo build --locked -p dekki-service
-      - name: Exercise binary and JSON Connect over HTTP
+      - name: Exercise Connect from Node and native Dart
         shell: bash
         run: |
           set -euo pipefail
@@ -54,4 +54,44 @@ jobs:
           npm --prefix clients/ts run interop
           cd app
           flutter test --no-pub --dart-define=DEKKI_INTEROP_URL=http://127.0.0.1:8080 \
+            test/connect_catalog_interop_test.dart
+      - name: Exercise Connect from Flutter in Chrome
+        working-directory: app
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d)
+          export CHROME_EXECUTABLE="$scratch/chrome"
+          export DEKKI_REAL_CHROME
+          DEKKI_REAL_CHROME=$(command -v google-chrome)
+          export DEKKI_INTEROP_SERVER="$PWD/../target/debug/dekki-server"
+          export DEKKI_INTEROP_PID="$scratch/server.pid"
+          cleanup() {
+            if [[ -f "$DEKKI_INTEROP_PID" ]]; then
+              kill "$(cat "$DEKKI_INTEROP_PID")" 2>/dev/null || true
+            fi
+            rm -rf "$scratch"
+          }
+          trap cleanup EXIT
+
+          # Flutter picks an ephemeral origin for its browser test harness.
+          # Read the launch URL so Rust can allow that exact origin with CORS.
+          cat > "$CHROME_EXECUTABLE" <<'CHROME'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          for argument in "$@"; do
+            if [[ "$argument" =~ ^(http://(localhost|127\.0\.0\.1|\[::1\]):[0-9]+)/ ]]; then
+              DEKKI_INTEROP_ORIGIN="${BASH_REMATCH[1]}" "$DEKKI_INTEROP_SERVER" &
+              echo "$!" > "$DEKKI_INTEROP_PID"
+              curl --fail --silent --show-error --retry 8 --retry-connrefused \
+                -H 'Content-Type: application/json' --data '{}' --output /dev/null \
+                http://127.0.0.1:8080/dekki.card.v1.CardTableService/GetRuleCatalog
+              break
+            fi
+          done
+          exec "$DEKKI_REAL_CHROME" "$@"
+          CHROME
+          chmod +x "$CHROME_EXECUTABLE"
+          flutter test --no-pub --platform chrome \
+            --dart-define=DEKKI_INTEROP_URL=http://127.0.0.1:8080 \
             test/connect_catalog_interop_test.dart
