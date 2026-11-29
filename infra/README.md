@@ -57,9 +57,13 @@ or folder.
   #93; the provider and binding are already correct for it).
 - One plan and one apply service account per environment
   (`dekki-plan-<env>`, `dekki-apply-<env>`). Plan is read-only
-  (`roles/viewer` on its own project; the production plan identity
-  additionally has `roles/viewer` on staging and sandbox, because the
-  bootstrap root spans all three projects). Apply holds the roles the
+  (`roles/viewer` plus `roles/serviceusage.serviceUsageConsumer` on
+  its own project — #198: `roles/viewer` lacks
+  `serviceusage.services.use`, so plan refreshes of API-backed
+  resources failed with 403; the consumer role only lets the
+  identity consume enabled APIs, not enable/disable them. The
+  production plan identity additionally holds both roles on staging
+  and sandbox, because the bootstrap root spans all three projects). Apply holds the roles the
   application roots need on its own project: Cloud Run admin, Artifact
   Registry admin, Firestore (`roles/datastore.owner`), Secret Manager
   admin, KMS admin, Identity Platform admin, Service Usage admin,
