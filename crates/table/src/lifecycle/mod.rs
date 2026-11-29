@@ -14,6 +14,14 @@
 //! | `s.game`, `s.phase`, `s.hand` | [`TableLifecycle::game`], [`TableLifecycle::phase`], [`TableLifecycle::hands_started`] |
 //! | `ops` | [`TableLifecycle::version`] |
 //! | `online` | [`TableLifecycle::authority_online`] |
+//! | `present`, `leader` | [`TableLifecycle::present`], [`TableLifecycle::leader`] |
+//! | `DraftHost` / `CommitHost` | a client drafts from its view; [`TableLifecycle::apply`] re-checks at commit |
+//!
+//! Host actions are drafted from a client's view and re-checked against the
+//! current leader and phase when they commit (`CheckAtCommit = TRUE`), so a
+//! draft from a deposed leader, or one that went stale when a hand started,
+//! is refused. `spec/alternatives/TableLifecycleNoRecheck.cfg` shows what
+//! breaks without that re-check.
 
 mod authority;
 
@@ -161,6 +169,12 @@ pub enum LifecycleError {
     /// The action needs a hand in progress.
     #[error("no hand is in progress")]
     NoHandInProgress,
+    /// The member is already connected.
+    #[error("the member is already connected")]
+    AlreadyPresent,
+    /// The member is not connected.
+    #[error("the member is not connected")]
+    NotPresent,
     /// The requested game is already selected.
     #[error("that game is already selected")]
     GameUnchanged,
@@ -206,7 +220,9 @@ impl LifecycleError {
             | Self::NoHandInProgress
             | Self::GameUnchanged
             | Self::NoGameSelected
-            | Self::NotEnoughMembers => StatusClass::FailedPrecondition,
+            | Self::NotEnoughMembers
+            | Self::AlreadyPresent
+            | Self::NotPresent => StatusClass::FailedPrecondition,
         }
     }
 }
@@ -224,6 +240,8 @@ pub struct TableLifecycle {
     hands_started: u32,
     version: u64,
     authority_online: bool,
+    present: BTreeSet<MemberId>,
+    leader: Option<MemberId>,
 }
 
 impl TableLifecycle {
@@ -241,6 +259,8 @@ impl TableLifecycle {
             hands_started: 0,
             version: 0,
             authority_online: true,
+            present: BTreeSet::from([owner]),
+            leader: Some(owner),
         }
     }
 
@@ -304,6 +324,71 @@ impl TableLifecycle {
         self.authority_online
     }
 
+    /// Connected members (`present`).
+    #[must_use]
+    pub const fn present(&self) -> &BTreeSet<MemberId> {
+        &self.present
+    }
+
+    /// The current leader: the owner while connected, otherwise a connected
+    /// member, or `None` when nobody is connected.
+    #[must_use]
+    pub const fn leader(&self) -> Option<MemberId> {
+        self.leader
+    }
+
+    /// `Connect(p)`: a member's session became active.
+    ///
+    /// Presence is not a committed operation, so the version is unchanged.
+    /// The owner takes the lead back at once.
+    ///
+    /// # Errors
+    ///
+    /// [`LifecycleError::NotMember`] or [`LifecycleError::AlreadyPresent`].
+    pub fn connect(&self, member: MemberId) -> Result<Self, LifecycleError> {
+        self.require_member(member)?;
+        if self.present.contains(&member) {
+            return Err(LifecycleError::AlreadyPresent);
+        }
+        let mut next = self.clone();
+        next.present.insert(member);
+        next.leader = next.next_leader(0);
+        Ok(next)
+    }
+
+    /// `Disconnect(p)`: a member's session went away.
+    ///
+    /// When the leader leaves and the owner is away, the new leader is the
+    /// connected member at index `entropy % count` in member order. The
+    /// caller passes entropy from the table's entropy source, and reuses it
+    /// on a transaction retry.
+    ///
+    /// # Errors
+    ///
+    /// [`LifecycleError::NotPresent`] when the member is not connected.
+    pub fn disconnect(&self, member: MemberId, entropy: u64) -> Result<Self, LifecycleError> {
+        if !self.present.contains(&member) {
+            return Err(LifecycleError::NotPresent);
+        }
+        let mut next = self.clone();
+        next.present.remove(&member);
+        next.leader = next.next_leader(entropy);
+        Ok(next)
+    }
+
+    /// `NextLeaders(present)`, resolving the model's choice with `entropy`.
+    fn next_leader(&self, entropy: u64) -> Option<MemberId> {
+        if self.present.contains(&self.owner) {
+            return Some(self.owner);
+        }
+        if let Some(leader) = self.leader.filter(|l| self.present.contains(l)) {
+            return Some(leader);
+        }
+        let count = u64::try_from(self.present.len()).ok()?;
+        let index = usize::try_from(entropy.checked_rem(count)?).ok()?;
+        self.present.iter().nth(index).copied()
+    }
+
     /// `HostAvailability`: a local host dropped out or came back.
     ///
     /// This is presence, not a committed operation, so the version is unchanged.
@@ -341,6 +426,8 @@ impl TableLifecycle {
                     return Err(LifecycleError::InviteInactive);
                 }
                 next.members.insert(member);
+                next.present.insert(member);
+                next.leader = next.next_leader(0);
             }
             LifecycleAction::Link { member } => {
                 self.require_member(member)?;

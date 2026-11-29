@@ -1,0 +1,118 @@
+//! The interface every versioned game module implements.
+//!
+//! A module supplies deck composition, the initial deal, legal actions, a
+//! pure reducer, scoring, and visibility rules (`docs/architecture.md`,
+//! portable backend). The table (`dekki-table`, #64) drives it: it pins the
+//! module and rules version for each hand, passes in entropy, the seats, and
+//! the authenticated seat for each action, and commits each [`Transition`]
+//! atomically. Modules do no I/O and read no clock.
+
+use crate::zones::{HandCards, Seat, Zone};
+use crate::{Card, Entropy};
+
+/// The result of a successful deal or action.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Transition<S, E> {
+    /// The game state after the step.
+    pub state: S,
+    /// The hand's cards after the step.
+    pub cards: HandCards,
+    /// Typed events in order.
+    pub events: Vec<E>,
+}
+
+/// A freshly dealt hand: the first transition plus the private shuffle
+/// record for audit storage.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dealt<S, E> {
+    /// State, cards and events after the deal.
+    pub transition: Transition<S, E>,
+    /// The `DeckShuffled` record. Audit storage only.
+    pub record: crate::DeckShuffled,
+}
+
+/// Who is looking at a hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Viewer {
+    /// A seated player.
+    Seat(Seat),
+    /// A member on the rail, or anyone else without a seat in this hand.
+    Rail,
+}
+
+/// A versioned game ruleset.
+pub trait GameModule {
+    /// Variant options chosen with the game run, such as a score target or blinds.
+    type Config;
+    /// Per-hand game state (turn, trick, bets…). Cards live in [`HandCards`].
+    type State;
+    /// A player command.
+    type Action;
+    /// A typed game event.
+    type Event;
+    /// Why an action was refused.
+    type Error: std::error::Error;
+
+    /// Stable module name, such as `"hearts"`.
+    const NAME: &'static str;
+    /// Rules version pinned by every hand. Bump it on any rule change.
+    const RULES_VERSION: u32;
+
+    /// The cards this game deals with.
+    fn composition(&self, config: &Self::Config) -> Vec<Card>;
+
+    /// Shuffle and deal a new hand for `seats` seats.
+    ///
+    /// # Errors
+    ///
+    /// The seat count or config is invalid for this game.
+    fn deal(
+        &self,
+        config: &Self::Config,
+        seats: u8,
+        entropy: &mut dyn Entropy,
+    ) -> Result<Dealt<Self::State, Self::Event>, Self::Error>;
+
+    /// The actions `seat` may take now. Empty when it is not their turn.
+    fn legal_actions(
+        &self,
+        state: &Self::State,
+        cards: &HandCards,
+        seat: Seat,
+    ) -> Vec<Self::Action>;
+
+    /// Apply `action` by `seat`.
+    ///
+    /// # Errors
+    ///
+    /// The action is not legal now; the state is unchanged.
+    fn apply(
+        &self,
+        state: &Self::State,
+        cards: &HandCards,
+        seat: Seat,
+        action: &Self::Action,
+    ) -> Result<Transition<Self::State, Self::Event>, Self::Error>;
+
+    /// Whether the hand is over.
+    fn is_complete(&self, state: &Self::State) -> bool;
+
+    /// Whether `viewer` may see `card`'s face right now. The default shows a
+    /// seat its own hand and everyone the face-up zones; burn, kitty and the
+    /// stock stay hidden. Modules override it for rule-authorized reveals,
+    /// such as a Hold'em showdown or Euchre's upcard. Projections and replays
+    /// (#55) use this one function.
+    fn card_visible(
+        &self,
+        _state: &Self::State,
+        cards: &HandCards,
+        card: Card,
+        viewer: Viewer,
+    ) -> bool {
+        match cards.zone_of(card) {
+            Some(Zone::Hand(owner)) => viewer == Viewer::Seat(owner),
+            Some(Zone::Board | Zone::Trick | Zone::Public) => true,
+            Some(Zone::Stock | Zone::Burn | Zone::Kitty | Zone::Discard) | None => false,
+        }
+    }
+}
