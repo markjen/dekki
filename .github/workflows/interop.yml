@@ -66,9 +66,14 @@ jobs:
           DEKKI_REAL_CHROME=$(command -v google-chrome)
           export DEKKI_INTEROP_SERVER="$PWD/../target/debug/dekki-server"
           export DEKKI_INTEROP_PID="$scratch/server.pid"
+          export DEKKI_INTEROP_LOG="$scratch/server.log"
           cleanup() {
+            local status=$?
             if [[ -f "$DEKKI_INTEROP_PID" ]]; then
               kill "$(cat "$DEKKI_INTEROP_PID")" 2>/dev/null || true
+            fi
+            if [[ "$status" != 0 && -s "$DEKKI_INTEROP_LOG" ]]; then
+              cat "$DEKKI_INTEROP_LOG"
             fi
             rm -rf "$scratch"
           }
@@ -81,7 +86,8 @@ jobs:
           set -euo pipefail
           for argument in "$@"; do
             if [[ "$argument" =~ ^(http://(localhost|127\.0\.0\.1|\[::1\]):[0-9]+)/ ]]; then
-              DEKKI_INTEROP_ORIGIN="${BASH_REMATCH[1]}" "$DEKKI_INTEROP_SERVER" &
+              DEKKI_INTEROP_ORIGIN="${BASH_REMATCH[1]}" "$DEKKI_INTEROP_SERVER" \
+                </dev/null >"$DEKKI_INTEROP_LOG" 2>&1 &
               echo "$!" > "$DEKKI_INTEROP_PID"
               curl --fail --silent --show-error --retry 8 --retry-connrefused \
                 -H 'Content-Type: application/json' --data '{}' --output /dev/null \
