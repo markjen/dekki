@@ -21,8 +21,6 @@ use serde_json::json;
 use tower_http::cors::CorsLayer;
 
 const PATH: &str = "/dekki.card.v1.CardTableService/GetRuleCatalog";
-const CATALOG_REQUEST: &str = "dekki.card.v1.GetRuleCatalogRequest";
-const CATALOG_RESPONSE: &str = "dekki.card.v1.GetRuleCatalogResponse";
 const PROTOCOL_VERSION: HeaderName = HeaderName::from_static("connect-protocol-version");
 
 /// The catalog-only Connect router with one explicitly allowed browser origin.
@@ -71,14 +69,14 @@ async fn catalog(headers: HeaderMap, body: Bytes) -> Response {
                 .into_response()
         }
         Some("application/json") => {
-            if protojson::decode::<GetRuleCatalogRequest>(CATALOG_REQUEST, &body).is_err() {
+            if protojson::decode::<GetRuleCatalogRequest>(&body).is_err() {
                 return error(
                     StatusCode::BAD_REQUEST,
                     "invalid_argument",
                     "invalid JSON request",
                 );
             }
-            match protojson::encode(CATALOG_RESPONSE, &fixture()) {
+            match protojson::encode(&fixture()) {
                 Ok(body) => ([(CONTENT_TYPE, "application/json")], body).into_response(),
                 Err(_) => error(
                     StatusCode::INTERNAL_SERVER_ERROR,
