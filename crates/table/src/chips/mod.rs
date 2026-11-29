@@ -52,6 +52,13 @@ use thiserror::Error;
 use crate::StatusClass;
 use crate::lifecycle::{Capability, LifecycleError, MemberId, Phase, TableLifecycle, authorize};
 
+/// The most adjustments one bulk command may carry. Each adjustment appends
+/// a ledger entry in the same commit, and the commit store caps a
+/// transaction at 500 writes, so an oversized batch would pass validation
+/// here and then fail nondeterministically at commit. Refusing above this
+/// cap keeps the failure clean and deterministic.
+pub const MAX_BULK_ADJUSTMENTS: usize = 100;
+
 /// One adjustment inside a bulk command.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Adjustment {
@@ -87,7 +94,9 @@ pub enum ChipCommand {
         amount: u64,
     },
     /// Apply several adjustments atomically, with an explicit client-side
-    /// review step before submission. Any one failing refuses the whole batch.
+    /// review step before submission. Any one failing refuses the whole
+    /// batch. At most [`MAX_BULK_ADJUSTMENTS`] adjustments: larger batches
+    /// are refused outright, before any of them is applied.
     BulkAdjust {
         /// The adjustments, in order. Must be non-empty.
         adjustments: Vec<Adjustment>,
@@ -124,6 +133,15 @@ pub enum ChipError {
     /// A bulk adjustment with no adjustments.
     #[error("a bulk adjustment needs at least one change")]
     EmptyBulk,
+    /// A bulk adjustment with more than [`MAX_BULK_ADJUSTMENTS`]
+    /// adjustments. Refused before anything is applied: each adjustment is
+    /// a ledger write in one commit, and the commit store caps a
+    /// transaction at 500 writes.
+    #[error("a bulk adjustment holds at most {MAX_BULK_ADJUSTMENTS} changes, got {count}")]
+    BulkTooLarge {
+        /// How many adjustments the batch carried.
+        count: usize,
+    },
 }
 
 impl ChipError {
@@ -133,7 +151,7 @@ impl ChipError {
         match self {
             Self::Lifecycle(e) => e.status(),
             Self::Ledger(e) => ledger_status(e),
-            Self::EmptyBulk => StatusClass::InvalidArgument,
+            Self::EmptyBulk | Self::BulkTooLarge { .. } => StatusClass::InvalidArgument,
         }
     }
 }
@@ -222,7 +240,9 @@ impl<S: Copy> Chips<S> {
     /// [`ChipError::Lifecycle`] when the actor is not the current leader, is
     /// not a member, the table is archived, or a hand is in play;
     /// [`ChipError::Ledger`] when the ledger refuses (bounds, reason, sign,
-    /// conservation); [`ChipError::EmptyBulk`] for an empty bulk command.
+    /// conservation); [`ChipError::EmptyBulk`] for an empty bulk command;
+    /// [`ChipError::BulkTooLarge`] for a bulk command over
+    /// [`MAX_BULK_ADJUSTMENTS`] adjustments.
     pub fn apply(
         &self,
         table: &TableLifecycle,
@@ -268,6 +288,11 @@ impl<S: Copy> Chips<S> {
             ChipCommand::BulkAdjust { adjustments } => {
                 if adjustments.is_empty() {
                     return Err(ChipError::EmptyBulk);
+                }
+                if adjustments.len() > MAX_BULK_ADJUSTMENTS {
+                    return Err(ChipError::BulkTooLarge {
+                        count: adjustments.len(),
+                    });
                 }
                 authorize(table, actor, Capability::AdjustChips)?;
                 Self::require_idle(table)?;
@@ -655,6 +680,49 @@ mod tests {
             .unwrap_err();
         assert_eq!(err, ChipError::EmptyBulk);
         assert_eq!(err.status(), StatusClass::InvalidArgument);
+    }
+
+    #[test]
+    fn bulk_adjust_size_cap() {
+        let table = table_with_members();
+        // Exactly MAX_BULK_ADJUSTMENTS adjustments land.
+        let at_cap = ChipCommand::BulkAdjust {
+            adjustments: (0..MAX_BULK_ADJUSTMENTS)
+                .map(|i| Adjustment {
+                    member: if i % 2 == 0 { MemberId(1) } else { MemberId(2) },
+                    kind: AdjustKind::Grant,
+                    amount: 1,
+                    note: "bulk".to_string(),
+                })
+                .collect(),
+        };
+        let (next, events) = chips().apply(&table, MemberId(1), &at_cap).unwrap();
+        assert_eq!(events.len(), MAX_BULK_ADJUSTMENTS);
+        assert_eq!(next.entries().len(), MAX_BULK_ADJUSTMENTS);
+        assert_eq!(next.stack(MemberId(1)), (MAX_BULK_ADJUSTMENTS / 2) as u64);
+        assert_eq!(next.stack(MemberId(2)), (MAX_BULK_ADJUSTMENTS / 2) as u64);
+        // One more is refused outright, before anything is applied.
+        let over_cap = ChipCommand::BulkAdjust {
+            adjustments: (0..=MAX_BULK_ADJUSTMENTS)
+                .map(|i| Adjustment {
+                    member: if i % 2 == 0 { MemberId(1) } else { MemberId(2) },
+                    kind: AdjustKind::Grant,
+                    amount: 1,
+                    note: "bulk".to_string(),
+                })
+                .collect(),
+        };
+        let base = chips();
+        let err = base.apply(&table, MemberId(1), &over_cap).unwrap_err();
+        assert_eq!(
+            err,
+            ChipError::BulkTooLarge {
+                count: MAX_BULK_ADJUSTMENTS + 1
+            }
+        );
+        assert_eq!(err.status(), StatusClass::InvalidArgument);
+        assert_eq!(base.entries().len(), 0);
+        assert_eq!(base.ledger().issued(), 0);
     }
 
     #[test]
