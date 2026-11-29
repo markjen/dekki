@@ -52,6 +52,8 @@ The [CI workflow](../.github/workflows/ci.yml) runs on PRs and pushes to `main` 
 
 The [Rust workflow](../.github/workflows/rust.yml) runs `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --all-targets`, `cargo test --workspace --doc`, and `cargo deny check` on every PR and push to `main`, publishing per-step timings in the job summary. Its required status check name for `main` branch protection is `rust-checks`.
 
+Each `spec/alternatives/<Model><Form>.cfg` runs against its base model. Add `\* CI expects: PropertyName` as the first line, with space-separated names if more than one violation may occur first. An alternative passes the CI check only if TLC exits unsuccessfully and reports one of those violations. Its wall time is listed alongside the primary models.
+
 When adding executable components, add their GitHub runner jobs in the same PR. Rust needs all workspace unit, integration, doc tests and target checks, with the verification job for any Verus proofs. Flutter needs static analysis and applicable unit, widget and integration tests. Cross-platform packaging and physical-device networking have their own release checks. Infrastructure PRs require Terraform formatting and validation, plus a plan when environment access is available. Attach any new required jobs to branch protection when they become part of the default suite.
 
 ## Performance
