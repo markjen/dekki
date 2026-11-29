@@ -49,7 +49,7 @@ final class CatalogConnectError implements Exception {
     final value = detail['value'];
     if (value is! String) return null;
     try {
-      return ErrorInfo.fromBuffer(base64Decode(value));
+      return ErrorInfo.fromBuffer(base64.decode(base64.normalize(value)));
     } on FormatException {
       return null;
     } on InvalidProtocolBufferException {
