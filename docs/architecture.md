@@ -114,6 +114,19 @@ TableSeating maps to code as follows. Each action is one conditional write under
 | `FillFromRail` | between-hands seating step | One transaction seats a random connected rail member in an open seat. |
 | `EndHand` | hand settlement | Ends the hand and unpins seats in the settlement transaction. |
 
+TableLifecycle maps to `dekki_table::lifecycle`. `TableLifecycle::apply` is the pure transition. Each successful action advances the state version by one and is committed as one conditional write of the head, event and receipt, conditioned on the expected version, under the table's single writer. Host-only actions ask one `authorize` function for their capability, so [#20](https://github.com/markjen/dekki/issues/20) changes who holds a capability in one place.
+
+| TableLifecycle action | Command or handler | Atomic boundary and precondition |
+| --- | --- | --- |
+| `Join` | `JoinSession` | One transaction adds the member. The table is not archived, the principal is not a member, and the presented code resolves to the active invite epoch. |
+| `Link` | account link (guest upgrade) | One transaction marks the member linked. Caller is a member without a linked account. |
+| `Rotate` | `RotateInvite` | One transaction advances the invite epoch, which retires the old code. Caller holds `RotateInvite` (owner) and the table is not archived. |
+| `SetArchived(TRUE)`, `SetArchived(FALSE)` | `ArchiveTable`, `RestoreTable` | One transaction changes the phase. Caller holds `Archive` (owner). Archive needs the table between hands; restore needs it archived. |
+| `SelectGame` | `SelectGame` | One transaction sets the game run. Caller holds `SelectGame`, the table is between hands, and the game differs. |
+| `BeginPlay` | `StartHand` | One transaction pins the game and starts the hand. Caller holds `StartHand`, a game is selected, and at least two members exist. |
+| `EndPlay` | hand settlement | Returns the table to the lobby in the settlement transaction. |
+| `HostAvailability` | local host presence | Not a committed operation: the version is unchanged, and every action is refused with `UNAVAILABLE` while a local host is offline. |
+
 Use **Rust + Verus** for the pure executable functions where proof obligations are concrete. Start with checked stack updates, card movement conservation, pot decomposition and payout arithmetic. Keep verified modules free of I/O and external dependencies. Use ordinary Rust for transport and persistence, and validate these adapters against the state model with transaction fault injection and trace replay. Lean 4 is an alternative executable reference if the proof team already uses it. Differential test Lean and Rust if taking that route and treat the two implementations as separate until a refinement argument connects them. The compiler checks types and memory safety. Verus checks specified functional properties in the verified subset. [Verus guide](https://verus-lang.github.io/verus/guide/overview.html) · [Lean 4 theorem proving](https://lean-lang.org/theorem_proving_in_lean4/)
 
 GitHub Actions runs every checked-in TLC configuration and publishes run time and explored state counts. See [verification on GitHub](development.md#verification-on-github).
