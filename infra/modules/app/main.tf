@@ -417,6 +417,17 @@ resource "google_identity_platform_config" "default" {
     anonymous {
       enabled = true
     }
+
+    # Declared explicitly (all disabled) because the API returns these
+    # blocks with enabled = false on every read; omitting them leaves
+    # a perpetual diff. Sign-in methods beyond anonymous are #61/#69.
+    email {
+      enabled = false
+    }
+
+    phone_number {
+      enabled = false
+    }
   }
 }
 
