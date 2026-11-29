@@ -52,7 +52,7 @@ dekki-holdem-eval = { path = "crates/games/holdem-eval" }
 dekki-host = { path = "crates/host" }
 dekki-invite = { path = "crates/invite" }
 dekki-ledger = { path = "crates/ledger" }
-dekki-proto = { path = "crates/proto" }
+dekki-proto = { path = "crates/proto", version = "0.1.0" }
 dekki-rules-core = { path = "crates/rules-core" }
 dekki-service = { path = "crates/service" }
 dekki-store = { path = "crates/store" }
