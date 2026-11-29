@@ -9,11 +9,11 @@ import subprocess
 import sys
 
 
-def run_bounded(stage, command, timeout_seconds, output=None):
+def run_bounded(stage, command, timeout_seconds, output=None, stderr=subprocess.STDOUT):
     """Stop the command group on timeout and return 124, like coreutils timeout."""
     print(f"{stage} (timeout: {timeout_seconds}s)", flush=True)
     with subprocess.Popen(
-        command, stdout=output, stderr=subprocess.STDOUT, start_new_session=True
+        command, stdout=output, stderr=stderr, start_new_session=True
     ) as process:
         try:
             return process.wait(timeout=timeout_seconds)
@@ -43,10 +43,20 @@ def print_tail(path, label, lines):
 
 def run(runner, output_dir):
     output_dir.mkdir(parents=True, exist_ok=True)
-    simulators = subprocess.check_output(
-        ["xcrun", "simctl", "list", "devices", "available", "-j"], timeout=30
-    )
-    devices = json.loads(simulators)["devices"]
+    simulator_list = output_dir / "devices.json"
+    discovery_log = output_dir / "discovery.log"
+    with simulator_list.open("w") as output, discovery_log.open("w") as errors:
+        status = run_bounded(
+            "Simulator discovery",
+            ["xcrun", "simctl", "list", "devices", "available", "-j"],
+            120,
+            output,
+            errors,
+        )
+    if status != 0:
+        print_tail(discovery_log, "Simulator discovery diagnostics", 120)
+        return status
+    devices = json.loads(simulator_list.read_text())["devices"]
     for runtime, available in devices.items():
         device = next((entry for entry in available if entry["name"].startswith("iPhone")), None)
         if device is not None:
