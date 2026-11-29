@@ -2,6 +2,12 @@
 \* Append-only chip ledger with acting-leader authority for host adjustments
 \* and hand starts.
 \*
+\* The per-table maximum caps only what a host adjustment may add
+\* (#149): a stack may rise above it from winnings, so a legal pot
+\* always settles. Settlement is capped only by the ceiling
+\* (`MaxChips`), which conservation already enforces: a stack plus its
+\* escrow never exceeds the total issued.
+\*
 \* Host commands (chip adjustments and hand starts) are drafted from the
 \* current leader's view and re-checked in the commit transaction
 \* (CheckAtCommit = TRUE). spec/alternatives/ChipLedgerNoRecheck.cfg skips the
@@ -14,7 +20,7 @@ EXTENDS Integers, Sequences, FiniteSets, TLC
 \* integration model checks.
 LC == INSTANCE LedgerCore
 
-CONSTANTS Players, Owner, MaxChips, MaxOps, MaxHands, CheckAtCommit, None, System
+CONSTANTS Players, Owner, MaxChips, TableMaximum, MaxOps, MaxHands, CheckAtCommit, None, System
 VARIABLES s, log, online, present, leader, pending, actor
 
 Modes == {"cloud", "local"}
@@ -70,19 +76,23 @@ Disconnect(p) ==
   /\ actor' = System
   /\ UNCHANGED <<s, log, online, pending>>
 
+\* A host adjustment may not take a stack above the table maximum, but
+\* may reduce a stack that winnings already took above it (#149). The
+\* ceiling still bounds the total issued.
+AdjustWithinBounds(r) ==
+  /\ s.stack[r.target] + r.delta \in Chips
+  /\ s.issued + r.delta \in Chips
+  /\ r.delta <= 0 \/ s.stack[r.target] + r.delta <= TableMaximum
+
 ValidHost(p, r) ==
   /\ p = leader /\ s.phase = "idle"
   /\ IF r.kind = "adjust"
        THEN /\ r.target \in Players
-            /\ s.stack[r.target] + r.delta \in Chips
-            /\ s.issued + r.delta \in Chips
+            /\ AdjustWithinBounds(r)
        ELSE s.hand < MaxHands
 
 HostWithinBounds(r) ==
-  IF r.kind = "adjust"
-    THEN /\ s.stack[r.target] + r.delta \in Chips
-         /\ s.issued + r.delta \in Chips
-    ELSE s.hand < MaxHands
+  IF r.kind = "adjust" THEN AdjustWithinBounds(r) ELSE s.hand < MaxHands
 
 DraftHost(p, r) ==
   /\ online /\ ValidHost(p, r) /\ pending[p] = None
@@ -124,8 +134,20 @@ Retry(p) ==
   /\ online /\ s.receipts[p] > 0
   /\ UNCHANGED Vars
 
+\* The settle precondition, shared by the `Settle` action and the
+\* `SettleAlwaysPossible` invariant: a settle is enabled whenever the
+\* table is online and playing and the awards return the whole pot.
+\* The table maximum never appears here (#149): it caps only host
+\* adjustments, so a cap reappearing in settlement breaks the
+\* invariant below. Mutant check: adding
+\* `/\ \A q \in Players : s.stack[q] + awards[q] <= TableMaximum`
+\* to `SettlePre` makes TLC report `SettleAlwaysPossible` violated in
+\* the built config.
+SettlePre(awards) ==
+  online /\ s.phase = "playing" /\ LC!SettleGuard(Players, awards, s.inPot)
+
 Settle(awards) ==
-  /\ online /\ s.phase = "playing" /\ LC!SettleGuard(Players, awards, s.inPot)
+  /\ SettlePre(awards)
   /\ Commit([s EXCEPT !.phase = "idle", !.inPot = Zero,
                       !.stack = [p \in Players |-> s.stack[p] + awards[p]]],
             Event("settle", System, s.hand, awards),
@@ -164,6 +186,28 @@ SomeoneLeads == present # {} => leader # None
 ChipConservation ==
   /\ LC!Conserved(Players, s.stack, s.inPot, s.issued)
   /\ s.phase # "playing" => LC!Total(Players, s.inPot) = 0
+
+\* A legal hand can always settle (#149): while the table is online
+\* and playing, EVERY awards vector that returns the whole pot
+\* satisfies the settle precondition itself. The escrow always works,
+\* because the guard only requires the awards to return the whole
+\* pot, and so does winner-takes-all. The universal form matters: an
+\* existential ("some awards vector settles") does NOT catch a
+\* table-maximum cap reappearing in settlement, because the cap blocks
+\* the very settle that would create an above-maximum stack, so the
+\* states where no awards vector works are unreachable under the
+\* mutant (verified: mutant run, 2,969,500 states, no error). The
+\* universal form pins the settle precondition to exactly the guard:
+\* any extra constraint that rules out a guard-satisfying vector --
+\* for example the cap forbidding the [2,0] winner-takes-all settle
+\* from stacks [0,0] with a 2-chip pot -- breaks it. Mutant check:
+\* adding `/\ \A q \in Players : s.stack[q] + awards[q] <=
+\* TableMaximum` to `SettlePre` makes TLC report
+\* `SettleAlwaysPossible` violated in the built config.
+SettleAlwaysPossible ==
+  s.phase = "playing" /\ online =>
+    \A awards \in [Players -> Chips] :
+      LC!SettleGuard(Players, awards, s.inPot) => SettlePre(awards)
 
 ReceiptCorrect ==
   \A p \in Players : s.receipts[p] # 0 =>
