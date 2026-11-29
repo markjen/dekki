@@ -14,6 +14,8 @@ A stream frame starts with an unsigned four-byte big-endian length, followed by 
 
 A request, response or associated error is one logical message. If it does not fit in one frame, the sender emits consecutive chunks for the same logical message, with the chunk index starting at zero and `final` set on the last chunk. A single-frame message uses index zero and `final = true`. A receiver accepts at most one incomplete logical message per direction, with a 1 MiB reassembled payload limit. Reject nonconsecutive chunks, changed correlation ID or message kind, and declared or accumulated sizes beyond the limit. Discard incomplete messages when the connection closes. Control frames are single-frame messages.
 
+An empty protobuf payload is valid in a single final frame. Each chunk of a multi-frame message carries at least one payload byte. This bounds both the reassembled byte count and the number of chunks the receiver can accept for a message.
+
 ## Requests and replies
 
 The client supplies a nonzero unsigned 64-bit correlation ID unique among its outstanding requests on that connection, the service method name, and the serialized request. The host replies with the same correlation ID, either with the method's protobuf response or an error. The envelope correlation ID tracks transport replies. The request ID inside the service payload retains its principal scope, retention, and deduplication semantics.

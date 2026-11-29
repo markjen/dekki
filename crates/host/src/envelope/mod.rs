@@ -1,5 +1,9 @@
 //! The length-prefixed transport framing for the Nearby protobuf envelope.
 
+mod reassembly;
+
+pub use reassembly::{MAX_MESSAGE_BYTES, Reassembler, ReassemblyError};
+
 /// Maximum envelope size, excluding the four-byte length prefix.
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 const PREFIX_BYTES: usize = 4;
