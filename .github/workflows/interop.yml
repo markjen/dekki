@@ -14,6 +14,7 @@ on:
       - 'app/integration_test/connect_catalog_test.dart'
       - 'app/android/**'
       - 'app/ios/**'
+      - 'scripts/ios-connect-interop.py'
       - 'clients/ts/**'
       - 'crates/proto/**'
       - 'crates/service/**'
@@ -148,7 +149,9 @@ jobs:
             -H 'Content-Type: application/json' --data '{}' --output /dev/null \
             http://127.0.0.1:8080/dekki.card.v1.CardTableService/GetRuleCatalog
           cd "$GITHUB_WORKSPACE/app"
-          flutter test --no-pub --flavor dev -d "$1" \
+          device=$1
+          shift
+          flutter "$@" test --no-pub --flavor dev -d "$device" \
             --dart-define=DEKKI_INTEROP_URL=http://127.0.0.1:8080 \
             integration_test/connect_catalog_test.dart
           RUNNER
@@ -170,10 +173,13 @@ jobs:
             bash "$RUNNER_TEMP/dekki-mobile-interop.sh" "$ANDROID_SERIAL"
       - name: Exercise Connect from the iOS simulator
         if: matrix.platform == 'iOS'
-        shell: bash
         run: |
-          set -euo pipefail
-          device=$(xcrun simctl list devices available -j | jq -er \
-            '[.devices[][] | select(.name | startswith("iPhone"))] | first | .udid')
-          xcrun simctl bootstatus "$device" -b
-          bash "$RUNNER_TEMP/dekki-mobile-interop.sh" "$device"
+          python3 scripts/ios-connect-interop.py \
+            "$RUNNER_TEMP/dekki-mobile-interop.sh" "$RUNNER_TEMP/dekki-ios-interop"
+      - name: Upload iOS simulator diagnostics
+        if: failure() && matrix.platform == 'iOS'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-connect-interop-diagnostics
+          path: ${{ runner.temp }}/dekki-ios-interop
+          if-no-files-found: ignore
