@@ -11,7 +11,7 @@ containers, Identity Platform, and the Cloud Tasks timer queue.
 | Resource | Identity that may use it |
 | --- | --- |
 | Cloud Run `dekki-table-service` | Publicly invocable (`allUsers` `run.invoker`) — correct for a public API: authentication happens in the app, where the #173 token verifiers check Identity Platform tokens on every request, so the public grant does not bypass auth. |
-| Runtime identity `dekki-runtime-<env>` | The service itself. Holds `datastore.user` on the Firestore database, `signerVerifier` on the invite-HMAC key, `cryptoKeyEncrypterDecrypter` on the two envelope keys, `objectCreator` on the audit bucket, `secretAccessor` per secret, `cloudtasks.enqueuer` on the timer queue, and the three write-only telemetry roles (`logWriter`, `metricWriter`, `cloudtrace.agent`) project-wide. |
+| Runtime identity `dekki-runtime-<env>` | The service itself. Holds `signerVerifier` on the invite-HMAC key, `cryptoKeyEncrypterDecrypter` on the two envelope keys, `objectCreator` on the audit bucket, `secretAccessor` per secret, `cloudtasks.enqueuer` on the timer queue, and the three write-only telemetry roles (`logWriter`, `metricWriter`, `cloudtrace.agent`) project-wide. Its `datastore.user` on the Firestore database is granted by the operator-only root (`infra/operator/`), not by this module — see the IAM note below. |
 | Firestore `(default)` | Only the runtime identity (see the IAM note below). |
 | KMS key ring `dekki-<env>` | Only the runtime identity, per key as above. |
 | Audit bucket `dekki-audit-<env>` | Runtime identity writes only; reads are via the project Owner for a controlled audit. No dedicated reader role yet (#97/#101). |
@@ -50,21 +50,23 @@ permissions") confirm the mechanism: per-database access is a
 PROJECT-level IAM binding with an IAM Condition on the database
 resource name.
 
-So `google_project_iam_member.runtime_firestore` grants
+So `google_project_iam_member.runtime_firestore` in the
+operator-only root (`infra/operator/`) grants
 `roles/datastore.user` to the runtime identity at project level,
 conditioned on `resource.name ==
 "projects/<project>/databases/(default)"`. That is the narrowest
 grant the platform offers for one database.
 
-One limitation: the apply identity's conditional `projectIamAdmin`
-only allows the three telemetry roles, so the #93 apply workflow
-(WIF apply identity) cannot create this binding. The operator apply
-(Owner credentials) can. Before #93 lands, decide one of: extend
-bootstrap's grantable roles with `roles/datastore.user` (note the
-#137 finding — the member clause of the condition does not work, so
-the apply identity could then grant `datastore.user` to any member),
-or move this binding to an operator-only root. Until then the
-binding is applied by the operator apply.
+The binding lives in the operator root, not this module (#196,
+owner decision Nov 29, 2026): the apply identity's conditional
+`projectIamAdmin` only allows the three telemetry roles, so the #93
+apply workflow (WIF apply identity) cannot create it — and
+extending bootstrap's grantable roles with `roles/datastore.user`
+was rejected, because the member clause of the condition does not
+work (#137: IAM never populates `modifiedGrantsByMember`), so the
+apply identity could then grant `datastore.user` to any member.
+The operator root is applied by an authorized operator with a user
+token only, never by CI.
 
 Verify live with:
 

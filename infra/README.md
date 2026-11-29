@@ -267,14 +267,16 @@ destroyed) and then failed on three resources:
 Final apply: all 27 resources in state; post-apply plan reports no
 changes. Plan files deleted after the apply.
 
-Open: #137's acceptance item "the first application root plans and
-applies with the apply identity alone" is NOT yet met — this root's
-first apply was operator-run (the conditional Firestore binding
-cannot be granted by the apply identity, and the operator path was
-needed for the 411 workarounds). It needs the #93 bootstrap
-decision (extend grantable roles with `roles/datastore.user` or move
-the binding to an operator-only root) plus a plan/apply run with
-`dekki-apply-staging` alone.
+Closed: #137's acceptance item "the first application root plans
+and applies with the apply identity alone" — the blocker is removed
+by #196 (see Operator root below): the conditional Firestore
+binding, the one grant the apply identity cannot create, moved out
+of this root into the operator-only root, so the app root now
+contains only grants the apply identity can create. The remaining
+proof — an actual plan/apply run with `dekki-apply-staging` alone
+— is a #93 step (the apply workflow does not exist yet). This
+root's first apply was operator-run (the operator path was also
+needed for the 411 workarounds above).
 
 Open: Claude's re-review of PR #178 asked for the timer-queue grant
 at resource level (`google_cloud_tasks_queue_iam_member`) instead of
@@ -327,5 +329,57 @@ note on `timers_enqueuer` in `infra/modules/app/main.tf`.
   (`-f negative_test_impersonation=true`, expected auth failure).
 - The application root (#52) is applied (operator-run; see the
   staging apply record above). Its first plan/apply with the apply
-  identity alone (#137 acceptance) is still owed — see the open
-  item in the staging section.
+  identity alone (#137 acceptance) is still owed as a proof run —
+  the blocker is removed by #196 (see Operator root below), and
+  the run itself is a #93 step.
+
+## Operator root (`infra/operator/`)
+
+Holds the one grant the CI apply identity can never create: the
+Firestore runtime binding (`google_project_iam_member.runtime_firestore`,
+`roles/datastore.user` for `dekki-runtime-<env>`, project-level with
+an IAM condition on the `(default)` database). State at
+`gs://dekki-tfstate/operator/default.tfstate`. Applied by an
+authorized operator with a user token only — never by CI, and never
+by the `terraform-plan.yml` workflow (it has no plan job for this
+root). Per-environment via variables; only staging is applied today
+(prod and sandbox app roots do not exist yet).
+
+Why operator-only (#196, owner decision Nov 29, 2026): there is no
+database-level IAM policy, so the binding is project-level, and the
+apply identity's conditional `projectIamAdmin` can grant only the
+three write-only telemetry roles. Extending its grantable roles
+with `roles/datastore.user` was rejected: the member restriction
+does not work (IAM never populates `modifiedGrantsByMember`, #137),
+so CI could then grant full Firestore read/write to any member.
+The binding is static (one per environment, for the runtime
+identity), so the cost of a separate root is small.
+
+Two-apply setup: bringing up an environment applies the operator
+root and the app root. Order is free — the operator root references
+the runtime service account by email (IAM allows a binding to a
+not-yet-created member), and the app root no longer contains the
+binding at all. Verify with a fresh `terraform plan` in each root:
+both must show no changes. Drift on the binding is this root's
+plan to catch, not the app root's.
+
+### Apply record (operator root)
+
+State move, 2026-11-29 ~17:58 UTC, operator (repository owner)
+(agent `rosie/dekki-operator-root`, claim
+`0b79cf26e5b1b0697c13d9920bad914a9a25b013`, issue #196, base main
+`ba7dd52`, PR to follow): the live binding was never
+destroyed/recreated. `terraform state rm
+module.app.google_project_iam_member.runtime_firestore` in the app
+root, then `terraform import` into this root — import ID format is
+`"<project> roles/datastore.user serviceAccount:<email> <condition
+title>"` (space-separated; the `projects/<id>/...` form stores
+`project` as `projects/<id>` verbatim and shows a diff, so use the
+bare project ID). A first config draft had `(${var.firestore_database})`
+in the condition description, which rendered `((default))` — fixed
+to `${var.firestore_database}` before the final import. The app
+root's plan also showed the merged-but-unapplied `deletion_policy`
+DELETE→ABANDON change from #178 (client-side only, no live change);
+applied it in the same session. Fresh plans in both roots after
+the move: no changes. Live binding confirmed via `gcloud projects
+get-iam-policy dekki-staging`.

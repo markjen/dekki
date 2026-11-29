@@ -5,16 +5,14 @@
 # every grant to it is at RESOURCE level, using the admin roles the
 # apply identity already holds — except the three write-only telemetry
 # roles, which are project-level (the apply identity's conditional
-# projectIamAdmin allows exactly those). The one exception is the
-# Firestore database grant: there is no database-level IAM policy
-# (the Firestore Admin API does not implement get/setIamPolicy on a
+# projectIamAdmin allows exactly those). The Firestore database grant
+# is NOT in this module: there is no database-level IAM policy (the
+# Firestore Admin API does not implement get/setIamPolicy on a
 # database — it returns 404/501), so per-database access is a
 # PROJECT-level binding with an IAM condition on the database
-# resource name (see google_project_iam_member.runtime_firestore).
-# The apply identity's conditional projectIamAdmin cannot grant it
-# (only the three telemetry roles), so it needs Owner credentials:
-# the operator apply can create it, but the future #93 apply
-# workflow cannot until bootstrap is extended (see README.md).
+# resource name, and the apply identity's conditional projectIamAdmin
+# cannot grant it. It lives in the operator-only root
+# (infra/operator/) instead — see README.md (#196).
 
 locals {
   common_labels = {
@@ -253,28 +251,13 @@ resource "google_firestore_field" "events_payload_exempt" {
   index_config {}
 }
 
-# Firestore data access for the runtime identity. There is no
-# database-level IAM policy (the Firestore Admin API does not
-# implement get/setIamPolicy on a database), so per-database access
-# is a PROJECT-level binding with an IAM condition on the database
-# resource name — the mechanism the Firebase docs specify
-# ("Manage databases", "Configure per-database access permissions").
-# This is the narrowest grant the platform offers for one database.
-# NOTE: the apply identity's conditional projectIamAdmin cannot
-# grant it (only the three telemetry roles), so the #93 apply
-# workflow cannot create this binding until bootstrap is extended;
-# the operator apply (Owner credentials) can. See README.md.
-resource "google_project_iam_member" "runtime_firestore" {
-  project = var.project_id
-  role    = "roles/datastore.user"
-  member  = "serviceAccount:${google_service_account.runtime.email}"
-
-  condition {
-    title       = "dekki-runtime-${var.env} Firestore access"
-    description = "Restrict dekki-runtime-${var.env} datastore.user to the (default) Firestore database."
-    expression  = "resource.name == \"projects/${var.project_id}/databases/${google_firestore_database.default.name}\""
-  }
-}
+# Firestore data access for the runtime identity is NOT granted
+# here: there is no database-level IAM policy (the Firestore Admin
+# API does not implement get/setIamPolicy on a database), so
+# per-database access is a PROJECT-level binding with an IAM
+# condition on the database resource name, and the apply identity's
+# conditional projectIamAdmin cannot grant it. The binding lives in
+# the operator-only root (infra/operator/) — see README.md (#196).
 
 # --------------------------------------------------------------------- KMS
 # Three keys, usable only by the table-service identity: the invite
