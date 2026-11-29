@@ -276,6 +276,17 @@ decision (extend grantable roles with `roles/datastore.user` or move
 the binding to an operator-only root) plus a plan/apply run with
 `dekki-apply-staging` alone.
 
+Open: Claude's re-review of PR #178 asked for the timer-queue grant
+at resource level (`google_cloud_tasks_queue_iam_member`) instead of
+the project-level conditional binding. NOT switched: the provider's
+queue `getIamPolicy` is an empty-body POST and 411s through this
+VM's egress path (evidence above), so the operator apply — the only
+apply path until #93 exists — cannot create or import the
+resource-level grant. The binding stays project-level conditional
+until the apply runs from an environment where the provider call
+succeeds (e.g. the #93 GitHub Actions apply); revisit then, per the
+note on `timers_enqueuer` in `infra/modules/app/main.tf`.
+
 ### Non-automatable steps
 
 - **Project creation and billing linkage.** The three projects were

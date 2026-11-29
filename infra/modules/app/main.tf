@@ -146,7 +146,7 @@ resource "google_firestore_database" "default" {
   concurrency_mode            = "OPTIMISTIC"
   app_engine_integration_mode = "DISABLED"
   delete_protection_state     = "DELETE_PROTECTION_ENABLED"
-  deletion_policy             = "DELETE"
+  deletion_policy             = "ABANDON"
 }
 
 # Per-table event reads: collection-group query on events, scoped by
@@ -466,6 +466,10 @@ resource "google_cloud_tasks_queue" "timers" {
 # chunked encoding and a 2-byte body succeed). Same pattern as the
 # Firestore binding above — a project-level grant conditioned on
 # this one queue, which the provider can read and write normally.
+# Revisit when the #93 apply runs from GitHub Actions (a different
+# egress path): if the provider's getIamPolicy no longer 411s there,
+# switch to google_cloud_tasks_queue_iam_member and delete this
+# binding, so the open owner decision covers only datastore.user.
 resource "google_project_iam_member" "timers_enqueuer" {
   project = var.project_id
   role    = "roles/cloudtasks.enqueuer"

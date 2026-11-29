@@ -10,7 +10,7 @@ containers, Identity Platform, and the Cloud Tasks timer queue.
 
 | Resource | Identity that may use it |
 | --- | --- |
-| Cloud Run `dekki-table-service` | Publicly invocable (`allUsers` `run.invoker`); authentication is at the application layer via Identity Platform tokens. |
+| Cloud Run `dekki-table-service` | Publicly invocable (`allUsers` `run.invoker`) — correct for a public API: authentication happens in the app, where the #173 token verifiers check Identity Platform tokens on every request, so the public grant does not bypass auth. |
 | Runtime identity `dekki-runtime-<env>` | The service itself. Holds `datastore.user` on the Firestore database, `signerVerifier` on the invite-HMAC key, `cryptoKeyEncrypterDecrypter` on the two envelope keys, `objectCreator` on the audit bucket, `secretAccessor` per secret, `cloudtasks.enqueuer` on the timer queue, and the three write-only telemetry roles (`logWriter`, `metricWriter`, `cloudtrace.agent`) project-wide. |
 | Firestore `(default)` | Only the runtime identity (see the IAM note below). |
 | KMS key ring `dekki-<env>` | Only the runtime identity, per key as above. |
