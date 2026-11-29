@@ -152,13 +152,16 @@ jobs:
           run_timed "flutter pub get" flutter pub get
           run_timed "flutter build ios --no-codesign --flavor dev" flutter build ios --no-codesign --flavor dev -t lib/main_dev.dart
 
+          run_timed "verify iOS dev release settings" python3 ../scripts/check-ios-flavor.py dev app.dekki.dev "Dekki Dev"
+          run_timed "verify iOS staging release settings" python3 ../scripts/check-ios-flavor.py staging app.dekki.staging "Dekki Staging"
+          run_timed "verify iOS prod release settings" python3 ../scripts/check-ios-flavor.py prod app.dekki Dekki
+
           verify_ios_flavor() {
             local plist="build/ios/iphoneos/Runner.app/Info.plist"
             local bundle_id display_name
             bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")"
             display_name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$plist")"
             echo "Resolved CFBundleIdentifier=$bundle_id CFBundleDisplayName=$display_name"
-            test "$bundle_id" = "app.dekki.dev"
-            test "$display_name" = "Dekki Dev"
+            test "$bundle_id" = "app.dekki.dev" && test "$display_name" = "Dekki Dev"
           }
           run_timed "verify iOS dev bundle ID and display name" verify_ios_flavor
