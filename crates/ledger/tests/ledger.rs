@@ -16,6 +16,7 @@ use dekki_ledger::{AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, 
 use proptest::prelude::*;
 
 const N: usize = 3;
+const SESSION: u32 = 77;
 const LIMITS: Limits = Limits {
     table_maximum: 12,
     ceiling: 20,
@@ -47,7 +48,8 @@ mod reference {
                 && has_note
                 && delta != 0
                 && sign_ok
-                && (0..=max()).contains(&s)
+                && s >= 0
+                && (delta < 0 || s <= max())
                 && (0..=i128::from(LIMITS.ceiling)).contains(&i);
             if ok {
                 self.stack[m] = s;
@@ -88,10 +90,7 @@ mod reference {
         }
 
         pub fn refund(&mut self, m: usize, amount: i128) -> bool {
-            let ok = self.playing
-                && amount != 0
-                && amount <= self.in_pot[m]
-                && self.stack[m] + amount <= max();
+            let ok = self.playing && amount != 0 && amount <= self.in_pot[m];
             if ok {
                 self.in_pot[m] -= amount;
                 self.stack[m] += amount;
@@ -103,9 +102,7 @@ mod reference {
             let pot: i128 = self.in_pot.iter().sum();
             let ok = self.playing
                 && awards.iter().sum::<i128>() == pot
-                && (0..N).all(|m| {
-                    awards[m] == 0 || (self.known[m] && self.stack[m] + awards[m] <= max())
-                });
+                && (0..N).all(|m| awards[m] == 0 || self.known[m]);
             if ok {
                 for m in 0..N {
                     self.stack[m] += awards[m];
@@ -118,11 +115,11 @@ mod reference {
     }
 }
 
-fn ledger() -> Ledger<usize> {
-    Ledger::new(LIMITS).unwrap()
+fn ledger() -> Ledger<u32, usize> {
+    Ledger::new(SESSION, LIMITS).unwrap()
 }
 
-fn funded() -> Ledger<usize> {
+fn funded() -> Ledger<u32, usize> {
     let mut l = ledger();
     l.adjust(0, AdjustKind::Grant, 10, "buy-in").unwrap();
     l.adjust(1, AdjustKind::Grant, 10, "buy-in").unwrap();
@@ -235,6 +232,61 @@ fn settlement_pays_exactly_the_pot_and_closes_the_hand() {
     assert!(l.is_conserved());
 }
 
+/// #149: with a table maximum below the ceiling, a legal winner-takes-pot
+/// award above the table maximum still settles; only host adjustments are capped.
+#[test]
+fn a_legal_pot_settles_even_above_the_table_maximum() {
+    let limits = Limits {
+        table_maximum: 100,
+        ceiling: 200,
+    };
+    let mut l: Ledger<u32, usize> = Ledger::new(SESSION, limits).unwrap();
+    l.adjust(0, AdjustKind::Grant, 100, "buy-in").unwrap();
+    l.adjust(1, AdjustKind::Grant, 100, "buy-in").unwrap();
+    l.begin_hand().unwrap();
+    l.commit(0, 100, RequestId(1)).unwrap();
+    l.commit(1, 100, RequestId(1)).unwrap();
+    let paid = l.settle(&BTreeMap::from([(0, 200)])).unwrap();
+    assert_eq!((paid[0].balance, l.stack(0), l.hand()), (200, 200, None));
+    assert!(l.is_conserved());
+    assert_eq!(
+        l.adjust(0, AdjustKind::Grant, 1, "more"),
+        Err(E::ExceedsTableMaximum),
+        "a host grant cannot push a stack further above the table maximum"
+    );
+    assert_eq!(
+        l.adjust(1, AdjustKind::Grant, 101, "top-up"),
+        Err(E::ExceedsTableMaximum),
+        "host adjustments stay capped"
+    );
+    let cut = l
+        .adjust(0, AdjustKind::Removal, -50, "settle a side bet")
+        .unwrap();
+    assert_eq!(
+        cut.balance, 150,
+        "a stack above the maximum can still be reduced"
+    );
+}
+
+#[test]
+fn a_wrong_award_total_reports_the_settle_guard_first() {
+    let mut l = funded();
+    l.begin_hand().unwrap();
+    l.commit(0, 2, RequestId(1)).unwrap();
+    // Paying an unknown member would also fail; the guard is checked first.
+    let bad = BTreeMap::from([(2, 9)]);
+    assert_eq!(l.settle(&bad), Err(E::SettleMismatch { awards: 9, pot: 2 }));
+}
+
+#[test]
+fn every_entry_carries_the_session() {
+    let mut l = funded();
+    l.begin_hand().unwrap();
+    l.commit(0, 1, RequestId(1)).unwrap();
+    assert_eq!(l.session(), SESSION);
+    assert!(l.entries().iter().all(|e| e.session == SESSION));
+}
+
 #[test]
 fn a_new_hand_clears_the_receipts() {
     let mut l = funded();
@@ -293,18 +345,21 @@ fn awards_for(weights: [u64; N], pot: u64, exact: bool) -> [u64; N] {
     out
 }
 
-fn same(l: &Ledger<usize>, r: &reference::Ref) -> bool {
+fn same(l: &Ledger<u32, usize>, r: &reference::Ref) -> bool {
     (0..N).all(|m| i128::from(l.stack(m)) == r.stack[m] && i128::from(l.escrow(m)) == r.in_pot[m])
         && i128::from(l.issued()) == r.issued
         && l.hand().is_some() == r.playing
 }
 
 /// The entries replay to the current stacks, and each balance follows from the last.
-fn replays(entries: &[Entry<usize>], l: &Ledger<usize>) -> bool {
+fn replays(entries: &[Entry<u32, usize>], l: &Ledger<u32, usize>) -> bool {
     let mut stacks = [0i128; N];
     for (i, e) in entries.iter().enumerate() {
         stacks[e.member] += i128::from(e.amount);
-        if e.seq != i as u64 + 1 || stacks[e.member] != i128::from(e.balance) {
+        if e.seq != i as u64 + 1
+            || e.session != SESSION
+            || stacks[e.member] != i128::from(e.balance)
+        {
             return false;
         }
     }
@@ -361,7 +416,7 @@ proptest! {
             }
             prop_assert!(same(&l, &r), "step {}: ledger and reference diverged", i);
             prop_assert!(l.is_conserved(), "ChipConservation after step {}", i);
-            prop_assert!(l.members().all(|m| l.stack(m) <= LIMITS.table_maximum), "table maximum");
+            prop_assert!(l.members().all(|m| l.stack(m) <= LIMITS.ceiling), "every stack within the ceiling");
             prop_assert!(l.issued() <= LIMITS.ceiling, "ceiling");
             prop_assert!(l.entries().starts_with(before.entries()), "entries are append-only");
             prop_assert!(replays(l.entries(), &l), "entries replay to the stacks");

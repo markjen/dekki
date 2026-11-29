@@ -70,12 +70,15 @@ pub enum AdjustKind {
     Removal,
 }
 
-/// One append-only ledger record: member, optional hand, reason, signed
-/// change to the member's stack, and the resulting balance.
+/// One append-only ledger record: session, member, optional hand, reason,
+/// signed change to the member's stack, and the resulting balance.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Entry<M> {
+pub struct Entry<S, M> {
     /// 1-based position in the ledger.
     pub seq: u64,
+    /// The table session this ledger belongs to, stamped on every entry so a
+    /// record attributes itself without its enclosing storage key.
+    pub session: S,
     /// Whose stack changed.
     pub member: M,
     /// The hand, for commits, refunds and awards.
@@ -91,9 +94,12 @@ pub struct Entry<M> {
 /// Bounds for one table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
-    /// The largest stack a member may hold on this table.
+    /// The largest stack a **host adjustment** may create. Winnings, refunds
+    /// and settlement are not capped by it: a legal pot must always settle
+    /// (#149), and conservation already bounds every stack by `ceiling`.
     pub table_maximum: u64,
-    /// The most chips that may be issued on this table in total.
+    /// The most chips that may be issued on this table in total. Every
+    /// stack stays within it, because stacks plus escrow equal `issued`.
     pub ceiling: u64,
 }
 
@@ -130,7 +136,7 @@ pub enum LedgerError {
     /// The stack (or escrow, for a refund) does not hold enough chips.
     #[error("not enough chips")]
     InsufficientChips,
-    /// The stack would exceed the table maximum.
+    /// A host adjustment would leave the stack above the table maximum.
     #[error("the stack would exceed the table maximum")]
     ExceedsTableMaximum,
     /// Total issued chips would exceed the ceiling.
@@ -180,9 +186,10 @@ pub fn checked_apply(stack: u64, delta: i64, max: u64) -> Result<u64, LedgerErro
     Ok(next)
 }
 
-/// One table's chip ledger, generic over the member key.
+/// One table session's chip ledger, generic over the session and member keys.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Ledger<M> {
+pub struct Ledger<S, M> {
+    session: S,
     limits: Limits,
     stacks: BTreeMap<M, u64>,
     escrow: BTreeMap<M, u64>,
@@ -190,21 +197,22 @@ pub struct Ledger<M> {
     hand: Option<u32>,
     hands: u32,
     receipts: BTreeMap<(M, RequestId), (u64, u64)>,
-    entries: Vec<Entry<M>>,
+    entries: Vec<Entry<S, M>>,
 }
 
-impl<M: Ord + Copy> Ledger<M> {
-    /// An empty ledger with these limits.
+impl<S: Copy, M: Ord + Copy> Ledger<S, M> {
+    /// An empty ledger for `session` with these limits.
     ///
     /// # Errors
     ///
     /// [`LedgerError::InvalidLimits`] when the table maximum exceeds the
     /// ceiling or the ceiling exceeds [`AMOUNT_CEILING`].
-    pub fn new(limits: Limits) -> Result<Self, LedgerError> {
+    pub fn new(session: S, limits: Limits) -> Result<Self, LedgerError> {
         if limits.table_maximum > limits.ceiling || limits.ceiling > AMOUNT_CEILING {
             return Err(LedgerError::InvalidLimits);
         }
         Ok(Self {
+            session,
             limits,
             stacks: BTreeMap::new(),
             escrow: BTreeMap::new(),
@@ -229,7 +237,7 @@ impl<M: Ord + Copy> Ledger<M> {
         kind: AdjustKind,
         amount: i64,
         note: &str,
-    ) -> Result<Entry<M>, LedgerError> {
+    ) -> Result<Entry<S, M>, LedgerError> {
         if self.hand.is_some() {
             return Err(LedgerError::HandInProgress);
         }
@@ -244,7 +252,14 @@ impl<M: Ord + Copy> Ledger<M> {
             return Err(LedgerError::WrongSign);
         }
         let stack = self.stack(member);
-        let balance = checked_apply(stack, amount, self.limits.table_maximum)?;
+        // The table maximum caps what an adjustment may add; a stack already
+        // above it from winnings can still be reduced.
+        let cap = if amount > 0 {
+            self.limits.table_maximum
+        } else {
+            self.limits.ceiling
+        };
+        let balance = checked_apply(stack, amount, cap)?;
         let issued =
             checked_apply(self.issued, amount, self.limits.ceiling).map_err(|e| match e {
                 LedgerError::ExceedsTableMaximum => LedgerError::ExceedsCeiling,
@@ -290,7 +305,7 @@ impl<M: Ord + Copy> Ledger<M> {
         member: M,
         amount: u64,
         request: RequestId,
-    ) -> Result<Entry<M>, LedgerError> {
+    ) -> Result<Entry<S, M>, LedgerError> {
         let hand = self.hand.ok_or(LedgerError::NoHandInProgress)?;
         if let Some(&(seq, original)) = self.receipts.get(&(member, request)) {
             return if original == amount {
@@ -304,7 +319,7 @@ impl<M: Ord + Copy> Ledger<M> {
         }
         let stack = *self.stacks.get(&member).ok_or(LedgerError::UnknownMember)?;
         let delta = i64::try_from(amount).map_err(|_| LedgerError::Overflow)?;
-        let balance = checked_apply(stack, -delta, self.limits.table_maximum)?;
+        let balance = checked_apply(stack, -delta, self.limits.ceiling)?;
         let held = self
             .escrow(member)
             .checked_add(amount)
@@ -320,9 +335,10 @@ impl<M: Ord + Copy> Ledger<M> {
     ///
     /// # Errors
     ///
-    /// No hand is in play, the amount is zero, more than the member has in
-    /// escrow, or the stack would exceed the table maximum.
-    pub fn refund(&mut self, member: M, amount: u64) -> Result<Entry<M>, LedgerError> {
+    /// No hand is in play, the amount is zero, or more than the member has
+    /// in escrow. The table maximum does not apply: the chips were the
+    /// member's own.
+    pub fn refund(&mut self, member: M, amount: u64) -> Result<Entry<S, M>, LedgerError> {
         let hand = self.hand.ok_or(LedgerError::NoHandInProgress)?;
         if amount == 0 {
             return Err(LedgerError::ZeroAmount);
@@ -332,7 +348,7 @@ impl<M: Ord + Copy> Ledger<M> {
             .checked_sub(amount)
             .ok_or(LedgerError::InsufficientChips)?;
         let delta = i64::try_from(amount).map_err(|_| LedgerError::Overflow)?;
-        let balance = checked_apply(self.stack(member), delta, self.limits.table_maximum)?;
+        let balance = checked_apply(self.stack(member), delta, self.limits.ceiling)?;
         self.escrow.insert(member, held);
         self.stacks.insert(member, balance);
         Ok(self.push(member, Some(hand), Reason::Refund, delta, balance))
@@ -342,30 +358,34 @@ impl<M: Ord + Copy> Ledger<M> {
     /// `SettleGuard` (the awards total exactly the chips in the pot), then
     /// close the hand. Returns one entry per non-zero award, in member order.
     ///
+    /// The guard is checked first, so a wrong total always reports
+    /// [`LedgerError::SettleMismatch`]. Awards are not capped by the table
+    /// maximum: any award that passes the guard keeps every stack within the
+    /// ceiling by conservation, so a legal hand can always settle (#149).
+    ///
     /// # Errors
     ///
-    /// No hand is in play, an award goes to an unknown member, the totals
-    /// differ, or a stack would exceed the table maximum.
-    pub fn settle(&mut self, awards: &BTreeMap<M, u64>) -> Result<Vec<Entry<M>>, LedgerError> {
+    /// No hand is in play, the totals differ, or an award goes to an
+    /// unknown member.
+    pub fn settle(&mut self, awards: &BTreeMap<M, u64>) -> Result<Vec<Entry<S, M>>, LedgerError> {
         let hand = self.hand.ok_or(LedgerError::NoHandInProgress)?;
         let pot = self.pot()?;
-        let mut total = 0u64;
+        let total = awards
+            .values()
+            .try_fold(0u64, |sum, a| sum.checked_add(*a))
+            .ok_or(LedgerError::Overflow)?;
+        if total != pot {
+            return Err(LedgerError::SettleMismatch { awards: total, pot });
+        }
         let mut next = Vec::new();
-        for (member, award) in awards {
-            total = total.checked_add(*award).ok_or(LedgerError::Overflow)?;
-            if *award == 0 {
-                continue;
-            }
+        for (member, award) in awards.iter().filter(|(_, a)| **a > 0) {
             let stack = *self.stacks.get(member).ok_or(LedgerError::UnknownMember)?;
             let delta = i64::try_from(*award).map_err(|_| LedgerError::Overflow)?;
             next.push((
                 *member,
                 delta,
-                checked_apply(stack, delta, self.limits.table_maximum)?,
+                checked_apply(stack, delta, self.limits.ceiling)?,
             ));
-        }
-        if total != pot {
-            return Err(LedgerError::SettleMismatch { awards: total, pot });
         }
         self.escrow.clear();
         self.hand = None;
@@ -385,11 +405,12 @@ impl<M: Ord + Copy> Ledger<M> {
         reason: Reason,
         amount: i64,
         balance: u64,
-    ) -> Entry<M> {
+    ) -> Entry<S, M> {
         let entry = Entry {
             seq: u64::try_from(self.entries.len())
                 .unwrap_or(u64::MAX)
                 .saturating_add(1),
+            session: self.session,
             member,
             hand,
             reason,
@@ -400,7 +421,7 @@ impl<M: Ord + Copy> Ledger<M> {
         entry
     }
 
-    fn entry(&self, seq: u64) -> &Entry<M> {
+    fn entry(&self, seq: u64) -> &Entry<S, M> {
         let index = usize::try_from(seq - 1).unwrap_or(usize::MAX);
         &self.entries[index]
     }
@@ -441,6 +462,12 @@ impl<M: Ord + Copy> Ledger<M> {
         self.hand
     }
 
+    /// The table session this ledger belongs to.
+    #[must_use]
+    pub const fn session(&self) -> S {
+        self.session
+    }
+
     /// The table's limits.
     #[must_use]
     pub const fn limits(&self) -> Limits {
@@ -449,7 +476,7 @@ impl<M: Ord + Copy> Ledger<M> {
 
     /// Every entry, oldest first.
     #[must_use]
-    pub fn entries(&self) -> &[Entry<M>] {
+    pub fn entries(&self) -> &[Entry<S, M>] {
         &self.entries
     }
 
@@ -500,12 +527,18 @@ mod tests {
             table_maximum: 11,
             ceiling: 10,
         };
-        assert_eq!(Ledger::<u8>::new(bad), Err(LedgerError::InvalidLimits));
+        assert_eq!(
+            Ledger::<u8, u8>::new(0, bad),
+            Err(LedgerError::InvalidLimits)
+        );
         let too_big = Limits {
             table_maximum: 1,
             ceiling: AMOUNT_CEILING + 1,
         };
-        assert_eq!(Ledger::<u8>::new(too_big), Err(LedgerError::InvalidLimits));
-        assert!(Ledger::<u8>::new(Limits::default()).is_ok());
+        assert_eq!(
+            Ledger::<u8, u8>::new(0, too_big),
+            Err(LedgerError::InvalidLimits)
+        );
+        assert!(Ledger::<u8, u8>::new(0, Limits::default()).is_ok());
     }
 }

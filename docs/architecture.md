@@ -115,15 +115,15 @@ TableSeating, TableLifecycle and ChipLedger host authority map to code as follow
 | `FillFromRail` | between-hands seating step | One transaction seats a random connected rail member in an open seat. |
 | `EndHand` / `Settle` | hand settlement | Ends the hand, settles pots with checked conservation, and unpins seats in the settlement transaction. |
 
-ChipLedger's chip actions map to `dekki_ledger::Ledger`. The leader re-check above happens in the table's `authorize` (`dekki_table`), in the same transaction that calls the ledger. The ledger checks phase, bounds and conservation, and either applies an operation in full or refuses it unchanged. Amounts are integers up to the published ceiling `AMOUNT_CEILING` (2⁵³ − 1, exact in JavaScript), with a lower per-table maximum stack.
+ChipLedger's chip actions map to `dekki_ledger::Ledger`. The leader re-check above happens in the table's `authorize` (`dekki_table`), in the same transaction that calls the ledger. The ledger checks phase, bounds and conservation, and either applies an operation in full or refuses it unchanged. Amounts are integers up to the published ceiling `AMOUNT_CEILING` (2⁵³ − 1, exact in JavaScript). Each ledger belongs to one table session and stamps it on every entry. The per-table ceiling bounds total chips issued, so by conservation it bounds every stack too, as `MaxChips` does in the model. A lower table maximum caps only what host adjustments may add. Winnings can take a stack above it, so a legal pot always settles ([#149](https://github.com/markjen/dekki/issues/149)).
 
 | ChipLedger action | Rust | Atomic boundary and precondition |
 | --- | --- | --- |
-| `CommitHost` `adjust` | `Ledger::adjust(member, kind, amount, note)` | Between hands only. Needs a non-empty reason and a non-zero amount whose sign matches the kind (grant, correction, removal). The stack stays within `0..=table_maximum` and the total issued within the ceiling. Appends one entry. |
+| `CommitHost` `adjust` | `Ledger::adjust(member, kind, amount, note)` | Between hands only. Needs a non-empty reason and a non-zero amount whose sign matches the kind (grant, correction, removal). A grant or upward correction may not take the stack above the table maximum. A stack never goes negative, and the total issued stays within the ceiling. Appends one entry. |
 | `CommitHost` `start` | `Ledger::begin_hand` | Between hands only; opens the hand and clears its request receipts. |
 | `Bet`, `Retry` | `Ledger::commit(member, amount, request)` | During a hand. Moves `amount` from the stack to escrow and records the receipt. A retry with the same request and amount returns the original entry and changes nothing; another amount under that request is refused (`ALREADY_EXISTS`). |
 | (uncalled excess) | `Ledger::refund(member, amount)` | During a hand. Moves escrow back to the same stack, so chips are conserved. The model abstracts this step. |
-| `Settle(awards)` | `Ledger::settle(awards)` | During a hand. `SettleGuard`: the awards total exactly the pot. Pays each award, clears escrow and closes the hand in one step, so a hand cannot be settled twice. |
+| `Settle(awards)` | `Ledger::settle(awards)` | During a hand. `SettleGuard` is checked first: the awards total exactly the pot. Pays each award (not capped by the table maximum), clears escrow and closes the hand in one step, so a hand cannot be settled twice. |
 
 `crates/ledger/tests/ledger.rs` walks the ledger against an independent reference. After every step it checks `ChipConservation`, the bounds, `ReceiptCorrect`, that entries are append-only and replay to the stacks, and that refusals change nothing. Removing the settle guard makes it fail.
 
