@@ -90,11 +90,13 @@ void main() {
     expect(visibleCard().faceDown, isFalse);
     transport.waitingForHost = true;
     await sync.refresh();
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('Waiting for host'), findsOneWidget);
     expect(visibleCard().card, isNull);
     transport.waitingForHost = false;
     await sync.refresh();
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('Waiting for host'), findsNothing);
     expect(visibleCard().card, isNull);
     await gesture.up();
     await tester.pumpWidget(const SizedBox.shrink());
