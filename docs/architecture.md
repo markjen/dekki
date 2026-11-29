@@ -141,6 +141,17 @@ TableLifecycle maps to `dekki_table::lifecycle`. `TableLifecycle::apply` is the 
 
 The tests in `crates/table/tests/lifecycle.rs` replay the `TableLifecycleNoRecheck` counterexamples (the owner commits after disconnecting, a deposed acting leader commits, a selection drafted before a hand started) and walk the engine against a reference model with stale drafts. TableSeating ([#56](https://github.com/markjen/dekki/issues/56)) reuses this presence and leader state rather than keeping a second copy.
 
+CardHandling's hand-level actions map to `dekki_rules_core::HandCards`, which game modules drive through the `GameModule` trait. `SelectGame`, hand pinning and `EndHand` are the lifecycle's (`dekki_table`). Every card step happens inside the game action's command transaction. It is never a separate write.
+
+| CardHandling action | Rust | Atomic boundary and precondition |
+| --- | --- | --- |
+| `Start(p, deck)` | `HandCards::shuffle` (Fisher–Yates over injected `Entropy`, rejection-sampled), `HandCards::from_order` for replay | Inside the `StartHand` transaction. The composition is non-empty with no repeats. The `DeckShuffled` record (order, salt, commitment) is written to restricted audit storage, and only the commitment may be published. Entropy is drawn before the transaction and reused on retry. |
+| `Draw(zone)` | `HandCards::draw` | Moves the next card in deck order. Refused when the stock is empty or the target is the stock. |
+| `Play(p, c)` and other card moves | `HandCards::move_card(card, from, to)` | Refused unless the card is in `from`, and never into the stock, so `CardConservation` holds. Each move yields a numbered `CardMoved` record. |
+| `Project`, `PrivateCards` | `GameModule::card_visible` (zone-based default) | The single visibility function for live views and replays; the projection itself is [#55](https://github.com/markjen/dekki/issues/55). |
+
+`crates/rules-core/tests/card_handling.rs` walks `HandCards` against an independent reference over several hands, checking `CardConservation`, `DrawOrder`, one zone per card and the per-hand commitment. `tests/shuffle.rs` checks uniformity with chi-square tests that a naive shuffle fails. `Debug` output of the deck and its audit record never includes the order or salt.
+
 Use **Rust + Verus** for the pure executable functions where proof obligations are concrete. Start with checked stack updates, card movement conservation, pot decomposition and payout arithmetic. Keep verified modules free of I/O and external dependencies. Use ordinary Rust for transport and persistence, and validate these adapters against the state model with transaction fault injection and trace replay. Lean 4 is an alternative executable reference if the proof team already uses it. Differential test Lean and Rust if taking that route and treat the two implementations as separate until a refinement argument connects them. The compiler checks types and memory safety. Verus checks specified functional properties in the verified subset. [Verus guide](https://verus-lang.github.io/verus/guide/overview.html) · [Lean 4 theorem proving](https://lean-lang.org/theorem_proving_in_lean4/)
 
 GitHub Actions runs every checked-in TLC configuration and publishes run time and explored state counts. See [verification on GitHub](development.md#verification-on-github).
