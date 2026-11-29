@@ -30,10 +30,11 @@ LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
 
 def check_doc_links():
-    """Validate relative Markdown links in the agent, design, infra, and skill docs, and skill pointers."""
+    """Validate relative Markdown links in repository documentation and check skill pointers."""
     documents = [
         ROOT / "AGENTS.md",
         ROOT / "README.md",
+        ROOT / "app" / "README.md",
         ROOT / "infra" / "README.md",
         *sorted((ROOT / "docs").rglob("*.md")),
         *sorted((ROOT / ".agents" / "skills").glob("**/*.md")),
