@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package dekki.card.v1;
+
+import "dekki/card/v1/common.proto";
+
+message HoldEmRules {
+  uint64 small_blind = 1;
+  uint64 big_blind = 2;
+}
+
+message Pot {
+  uint64 amount = 1;
+  repeated string eligible_member_ids = 2;
+}
+
+message CallOption {
+  uint64 additional_chips = 1;
+}
+
+message WagerOption {
+  uint64 min_street_total = 1;
+  uint64 max_street_total = 2;
+}
+
+message AllInOption {
+  uint64 street_total = 1;
+}
+
+message BettingEvent {
+  string member_id = 1;
+  BetKind kind = 2;
+  uint64 additional_chips = 3;
+  uint64 street_total = 4;
+}
+
+enum BetKind {
+  BET_KIND_UNSPECIFIED = 0;
+  BET_KIND_BLIND = 1;
+  BET_KIND_CHECK = 2;
+  BET_KIND_CALL = 3;
+  BET_KIND_BET = 4;
+  BET_KIND_RAISE = 5;
+  BET_KIND_FOLD = 6;
+  BET_KIND_ALL_IN = 7;
+}
+
+message HoldEmCommand {
+  oneof action {
+    Empty check = 1;
+    Empty call = 2;
+    // Total chips committed by this player on the current street.
+    uint64 wager_to = 3;
+    Empty fold = 4;
+    Empty all_in = 5;
+  }
+}

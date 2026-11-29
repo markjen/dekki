@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package dekki.card.v1;
+
+import "dekki/card/v1/common.proto";
+
+message BigTwoRules {}
+
+message BigTwoCommand {
+  oneof action {
+    CardList play_cards = 1;
+    Empty pass_turn = 2;
+  }
+}

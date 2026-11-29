@@ -1,0 +1,102 @@
+syntax = "proto3";
+
+package dekki.card.v1;
+
+enum Game {
+  GAME_UNSPECIFIED = 0;
+  GAME_TEXAS_HOLD_EM = 1;
+  GAME_HEARTS = 2;
+  GAME_BIG_TWO = 3;
+  GAME_EUCHRE = 4;
+}
+
+enum Rank {
+  RANK_UNSPECIFIED = 0;
+  RANK_TWO = 2;
+  RANK_THREE = 3;
+  RANK_FOUR = 4;
+  RANK_FIVE = 5;
+  RANK_SIX = 6;
+  RANK_SEVEN = 7;
+  RANK_EIGHT = 8;
+  RANK_NINE = 9;
+  RANK_TEN = 10;
+  RANK_JACK = 11;
+  RANK_QUEEN = 12;
+  RANK_KING = 13;
+  RANK_ACE = 14;
+}
+
+enum Suit {
+  SUIT_UNSPECIFIED = 0;
+  SUIT_CLUBS = 1;
+  SUIT_DIAMONDS = 2;
+  SUIT_HEARTS = 3;
+  SUIT_SPADES = 4;
+}
+
+message Card {
+  Rank rank = 1;
+  Suit suit = 2;
+}
+
+message CardList {
+  repeated Card cards = 1;
+}
+
+message Empty {}
+
+enum Authority {
+  AUTHORITY_UNSPECIFIED = 0;
+  AUTHORITY_CLOUD = 1;
+  AUTHORITY_LOCAL = 2;
+}
+
+enum Phase {
+  PHASE_UNSPECIFIED = 0;
+  PHASE_BETWEEN_HANDS = 1;
+  PHASE_PLAYING = 2;
+  PHASE_ARCHIVED = 3;
+}
+
+message MemberAmount {
+  string member_id = 1;
+  uint64 amount = 2;
+}
+
+message GameScore {
+  repeated string member_ids = 1;
+  sint64 points = 2;
+}
+
+message PlayedCards {
+  string member_id = 1;
+  repeated Card cards = 2;
+}
+
+message CardSelection {
+  repeated Card eligible_cards = 1;
+  uint32 min_cards = 2;
+  uint32 max_cards = 3;
+}
+
+enum ErrorReason {
+  ERROR_REASON_UNSPECIFIED = 0;
+  ERROR_REASON_STALE_VERSION = 1;
+  ERROR_REASON_NOT_YOUR_TURN = 2;
+  ERROR_REASON_ILLEGAL_CARD = 3;
+  ERROR_REASON_INVITE_INACTIVE = 4;
+  ERROR_REASON_RATE_LIMITED = 5;
+  ERROR_REASON_INVALID_PHASE = 6;
+  ERROR_REASON_NOT_AUTHORIZED = 7;
+  ERROR_REASON_IDEMPOTENCY_CONFLICT = 8;
+  ERROR_REASON_ILLEGAL_WAGER = 9;
+  ERROR_REASON_AUTHORITY_UNAVAILABLE = 10;
+}
+
+// Structured domain error detail attached to gRPC and Connect error responses.
+message ErrorInfo {
+  ErrorReason reason = 1;
+  string domain = 2;
+  map<string, string> metadata = 3;
+}

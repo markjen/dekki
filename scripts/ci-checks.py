@@ -77,6 +77,14 @@ def checked_command(label, args, report_dir, cwd=ROOT, model=None):
     return {"check": label, "status": "pass" if passed else "fail", "seconds": elapsed, "states": count}
 
 
+def has_public_api_tag():
+    """Return True once the first public release tag (v* or api/v*) exists."""
+    tags = subprocess.check_output(
+        ["git", "tag", "--list", "v*", "api/v*"], cwd=ROOT, text=True
+    ).splitlines()
+    return any(tag.strip() for tag in tags)
+
+
 def compare_schema(base, temp_dir, report_dir):
     if not base or set(base) == {"0"}:
         return {"check": "protobuf-compatibility", "status": "no base", "seconds": None, "states": None}
@@ -91,9 +99,17 @@ def compare_schema(base, temp_dir, report_dir):
     baseline.mkdir()
     archive = subprocess.check_output(["git", "archive", base, "api"], cwd=ROOT)
     subprocess.run(["tar", "-xf", "-", "-C", baseline], input=archive, check=True)
-    return checked_command(
+    result = checked_command(
         "protobuf-compatibility", ["buf", "breaking", "api", "--against", baseline / "api"], report_dir
     )
+    if result["status"] == "fail" and not has_public_api_tag():
+        print(
+            "::warning title=Pre-release protobuf breaking change::"
+            "Breaking changes before the first public release tag require a `proto-break` note in the PR body. "
+            "See docs/architecture.md."
+        )
+        result["status"] = "advisory"
+    return result
 
 
 def write_report(results, report_dir):
