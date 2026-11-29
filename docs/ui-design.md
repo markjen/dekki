@@ -159,16 +159,17 @@ Modelled in [TableSeating](../spec/TableSeating.tla).
   from connected rail members, with no queue position or tap-to-claim.
   A hand cannot start while an open seat and a connected rail member remain.
 - Seats are pinned while a hand is in play.
-- The leader starts hands. [TableLifecycle](../spec/TableLifecycle.tla) and
-  [ChipLedger](../spec/ChipLedger.tla) reserve game selection and chip
-  grants for the owner. Delegating those actions is follow-up work on #18.
-  Invite rotation and archiving stay with the owner.
-- Seat moves and hand starts are checked against the current leader, phase
-  and seats in the same transaction that applies them. If the owner takes
-  over before an acting leader's command commits, the command is refused
-  while the owner leads.
+- The current leader starts hands, selects or switches games, and grants or
+  adjusts chips between hands, as modelled in
+  [TableLifecycle](../spec/TableLifecycle.tla) and
+  [ChipLedger](../spec/ChipLedger.tla). Invite rotation and archiving stay
+  with the owner.
+- Seat moves, game changes, chip adjustments, and hand starts are checked
+  against the current leader, phase, and domain preconditions in the same
+  transaction that applies them. If the owner takes over before an acting
+  leader's command commits, the command is refused while the owner leads.
 
-The owner confirms a game switch. Members see a read-only preview naming
+The current leader confirms a game switch. Members see a read-only preview naming
 who would play a 4-seat game. The rule for choosing those seats is open.
 
 ### Accessibility in the mockup
