@@ -52,6 +52,8 @@ The [CI workflow](../.github/workflows/ci.yml) runs on PRs and pushes to `main` 
 
 The [Rust workflow](../.github/workflows/rust.yml) runs `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --all-targets`, `cargo test --workspace --doc`, and `cargo deny check` on every PR and push to `main`, publishing per-step timings in the job summary. Its required status check name for `main` branch protection is `rust-checks`.
 
+The [Flutter workflow](../.github/workflows/flutter.yml) pins the SDK from `app/.fvmrc` and runs `dart format --output=none --set-exit-if-changed lib test`, `flutter analyze --fatal-infos`, `flutter test`, `flutter build web`, and an Android debug build (`flutter build apk --debug --flavor dev`) on Linux (`flutter-checks`), plus an iOS no-codesign build (`flutter build ios --no-codesign`) on macOS (`flutter-ios`), publishing per-step timings in the job summaries. Its required status check names for `main` branch protection are `flutter-checks` and `flutter-ios`.
+
 When adding executable components, add their GitHub runner jobs in the same PR. Rust needs all workspace unit, integration, doc tests and target checks, with the verification job for any Verus proofs. Flutter needs static analysis and applicable unit, widget and integration tests. Cross-platform packaging and physical-device networking have their own release checks. Infrastructure PRs require Terraform formatting and validation, plus a plan when environment access is available. Attach any new required jobs to branch protection when they become part of the default suite.
 
 ## Performance
