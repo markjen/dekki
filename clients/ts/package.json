@@ -1,14 +1,22 @@
 {
-  "name": "dekki-connect-interop",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "interop": "tsx src/interop.ts"
-  },
   "dependencies": {
     "@bufbuild/protobuf": "2.2.3"
   },
+  "description": "Starter client for the Dekki table service: auth, request IDs, cursor polling and error details over the public Connect API.",
   "devDependencies": {
-    "tsx": "4.20.6"
-  }
+    "@types/node": "^22.20.7",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3"
+  },
+  "license": "MIT",
+  "name": "dekki",
+  "private": true,
+  "scripts": {
+    "check": "tsc --noEmit",
+    "example:hearts": "tsx examples/hearts-bot.ts",
+    "interop": "tsx src/interop.ts",
+    "test": "tsx --test test/hearts-bot.test.ts"
+  },
+  "type": "module",
+  "version": "0.1.0"
 }

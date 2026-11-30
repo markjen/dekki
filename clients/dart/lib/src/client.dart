@@ -1,0 +1,337 @@
+// A small public client for the Dekki table service (#96).
+//
+// It wraps the generated protobuf messages (lib/src/gen, produced by
+// `buf generate api` from api/dekki/card/v1/*.proto) with the three things
+// every caller needs: a Bearer token, request-ID retention for idempotent
+// retries, cursor polling over ReadEvents, and Connect error decoding that
+// surfaces the server's ErrorInfo detail instead of a bare HTTP status.
+//
+// Transport is Connect unary over HTTP with binary protobuf bodies, the same
+// shape the #54 interop fixture exercises. No generated service stub is
+// needed: each RPC is a POST to
+// /dekki.card.v1.CardTableService/<Method>.
+//
+// This client only depends on the public proto, never on app internals.
+
+// ignore_for_file: prefer_initializing_formals
+// The public parameter names (baseUrl, token) intentionally differ from the
+// private fields; initializing formals would rename the public API.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:fixnum/fixnum.dart';
+import 'package:http/http.dart' as http;
+import 'package:protobuf/protobuf.dart';
+
+import 'gen/dekki/card/v1/commands.pb.dart';
+import 'gen/dekki/card/v1/common.pb.dart';
+import 'gen/dekki/card/v1/history.pb.dart';
+import 'gen/dekki/card/v1/table.pb.dart';
+
+/// A failed Connect call, decoded from the server's JSON error envelope.
+///
+/// [code] is the Connect code (`invalid_argument`, `unimplemented`, ...);
+/// [details] carries the decoded `dekki.card.v1.ErrorInfo` entries, whose
+/// metadata names the RPC and the blocker (for example an unimplemented
+/// slice). Use [errorInfo] for the first detail, if any.
+class DekkiException implements Exception {
+  DekkiException(this.httpStatus, this.code, this.message, this.details);
+
+  final int httpStatus;
+  final String code;
+  final String message;
+  final List<ErrorInfo> details;
+
+  ErrorInfo? get errorInfo => details.isEmpty ? null : details.first;
+
+  @override
+  String toString() => 'DekkiException($httpStatus $code): $message';
+}
+
+/// Options for [DekkiClient.selectGame], [DekkiClient.startHand] and
+/// [DekkiClient.applyCommand].
+class ApplyOptions {
+  const ApplyOptions({
+    this.requestId,
+    this.expectedStateVersion,
+    this.authorityEpoch,
+  });
+
+  /// Idempotency key. Generated when omitted; pass your own to retry safely.
+  final String? requestId;
+
+  /// The state version the caller last saw, for optimistic concurrency: the
+  /// server refuses the command when the session has moved on, naming the
+  /// current version in the ErrorInfo detail. Defaults to 0, which is the
+  /// fresh-session version — pass the last committed version (from the
+  /// previous response or GetSession) for later commands.
+  final Int64? expectedStateVersion;
+
+  /// Authority epoch the session must be at (0 is the fresh-session epoch;
+  /// it advances when the authority moves, for example on restore). Pass
+  /// the epoch from the caller's latest view for later commands.
+  final Int64? authorityEpoch;
+}
+
+/// A random UUIDv4-shaped request ID (an idempotency key).
+String newRequestId() {
+  final random = Random.secure();
+  final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+  // A UUIDv4-shaped id: version and variant bits set, no dependency.
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+}
+
+ErrorInfo? _decodeErrorDetail(Object? detail) {
+  if (detail is! Map<String, Object?>) {
+    return null;
+  }
+  if (detail['type'] != 'dekki.card.v1.ErrorInfo' ||
+      detail['value'] is! String) {
+    return null;
+  }
+  try {
+    return ErrorInfo.fromBuffer(
+      base64.decode(base64.normalize(detail['value'] as String)),
+    );
+  } on FormatException {
+    return null;
+  } on InvalidProtocolBufferException {
+    return null;
+  }
+}
+
+DekkiException _dekkiExceptionFromResponse(http.Response response) {
+  var code = 'unknown';
+  var message = '';
+  final details = <ErrorInfo>[];
+  try {
+    final body = jsonDecode(utf8.decode(response.bodyBytes));
+    if (body is Map<String, Object?>) {
+      if (body['code'] is String) {
+        code = body['code'] as String;
+      }
+      if (body['message'] is String) {
+        message = body['message'] as String;
+      }
+      if (body['details'] is List<Object?>) {
+        for (final detail in body['details'] as List<Object?>) {
+          final decoded = _decodeErrorDetail(detail);
+          if (decoded != null) {
+            details.add(decoded);
+          }
+        }
+      }
+    }
+  } on FormatException {
+    // A malformed error body still exposes its HTTP status and code.
+  }
+  return DekkiException(response.statusCode, code, message, details);
+}
+
+/// The Dekki table-service client.
+///
+/// ```dart
+/// final dekki = DekkiClient(
+///   baseUrl: Uri.parse('http://127.0.0.1:8080'),
+///   token: 'test:alice',
+/// );
+/// final created = await dekki.createSession(
+///   title: 'Friday Hearts',
+///   displayName: 'Alice',
+/// );
+/// ```
+class DekkiClient {
+  DekkiClient({required Uri baseUrl, String? token, http.Client? httpClient})
+    : _baseUrl = baseUrl,
+      _token = token,
+      _httpClient = httpClient ?? http.Client();
+
+  final Uri _baseUrl;
+  String? _token;
+  final http.Client _httpClient;
+
+  /// Replace the Bearer token (for example after a re-login).
+  void setToken(String? token) {
+    _token = token;
+  }
+
+  /// Close the underlying HTTP client.
+  void close() {
+    _httpClient.close();
+  }
+
+  Future<T> _call<T extends GeneratedMessage>(
+    String method,
+    GeneratedMessage request,
+    T Function(List<int> bytes) decode,
+  ) async {
+    final url = _baseUrl.resolve('/dekki.card.v1.CardTableService/$method');
+    final headers = <String, String>{
+      'Content-Type': 'application/proto',
+      'Connect-Protocol-Version': '1',
+    };
+    if (_token != null) {
+      headers['Authorization'] = 'Bearer ${_token!}';
+    }
+    final response = await _httpClient.post(
+      url,
+      headers: headers,
+      body: request.writeToBuffer(),
+    );
+    if (response.statusCode != 200) {
+      throw _dekkiExceptionFromResponse(response);
+    }
+    return decode(response.bodyBytes);
+  }
+
+  /// The rule catalog: one option per game, with player counts and defaults.
+  Future<GetRuleCatalogResponse> getRuleCatalog() => _call(
+    'GetRuleCatalog',
+    GetRuleCatalogRequest(),
+    GetRuleCatalogResponse.fromBuffer,
+  );
+
+  /// Create a table as its owner. The returned `joinCode` is empty until
+  /// invites land (#60); the session ID is the stable handle either way.
+  ///
+  /// The request ID is the idempotency key: reusing it with the same command
+  /// replays the original receipt instead of creating a second table.
+  Future<CreateSessionResponse> createSession({
+    required String title,
+    required String displayName,
+    String? requestId,
+  }) => _call(
+    'CreateSession',
+    CreateSessionRequest(
+      requestId: requestId ?? newRequestId(),
+      title: title,
+      displayName: displayName,
+    ),
+    CreateSessionResponse.fromBuffer,
+  );
+
+  /// Resolve a join code to its table title without joining.
+  /// Blocked on the server until invites land (#60): today it answers
+  /// `unimplemented`.
+  Future<ResolveInviteResponse> resolveInvite(String joinCode) => _call(
+    'ResolveInvite',
+    ResolveInviteRequest(joinCode: joinCode),
+    ResolveInviteResponse.fromBuffer,
+  );
+
+  /// Join a table with a join code. Blocked on the server until invites land
+  /// (#60) and seating lands (#73): today it answers `unimplemented`.
+  Future<JoinSessionResponse> joinSession({
+    required String joinCode,
+    required String displayName,
+    String? requestId,
+  }) => _call(
+    'JoinSession',
+    JoinSessionRequest(
+      requestId: requestId ?? newRequestId(),
+      joinCode: joinCode,
+      displayName: displayName,
+    ),
+    JoinSessionResponse.fromBuffer,
+  );
+
+  /// The authorized view of a session for the caller's token.
+  Future<GetSessionResponse> getSession(String sessionId) => _call(
+    'GetSession',
+    GetSessionRequest(sessionId: sessionId),
+    GetSessionResponse.fromBuffer,
+  );
+
+  /// Apply one command; see [selectGame] and [startHand] for the common ones.
+  Future<ApplyCommandResponse> applyCommand(ApplyCommandRequest request) =>
+      _call('ApplyCommand', request, ApplyCommandResponse.fromBuffer);
+
+  /// Pin the game (and rules version) for the next run.
+  Future<ApplyCommandResponse> selectGame(
+    String sessionId,
+    GameRules rules, {
+    ApplyOptions options = const ApplyOptions(),
+  }) => applyCommand(
+    ApplyCommandRequest(
+      sessionId: sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
+      authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
+      expectedTurnToken: Int64.ZERO,
+      selectGame: rules,
+    ),
+  );
+
+  /// Start a hand under the selected game.
+  Future<ApplyCommandResponse> startHand(
+    String sessionId, {
+    ApplyOptions options = const ApplyOptions(),
+  }) => applyCommand(
+    ApplyCommandRequest(
+      sessionId: sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
+      authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
+      expectedTurnToken: Int64.ZERO,
+      startHand: Empty(),
+    ),
+  );
+
+  /// Page events after a cursor. `nextCursor` is the cursor to pass next;
+  /// `hasMore` says another page follows. When the cursor has fallen out of
+  /// the retained log the server answers with a `resetSnapshot` instead of
+  /// events: replace local state with it and resume from its cursor.
+  Future<ReadEventsResponse> readEvents(
+    String sessionId, {
+    Int64? afterCursor,
+    int limit = 100,
+  }) => _call(
+    'ReadEvents',
+    ReadEventsRequest(
+      sessionId: sessionId,
+      afterCursor: afterCursor ?? Int64.ZERO,
+      limit: limit,
+    ),
+    ReadEventsResponse.fromBuffer,
+  );
+
+  /// Poll ReadEvents (or until [onEvent] returns false, or [timeout]
+  /// elapses), invoking [onEvent] for each new event in cursor order.
+  /// Returns the last cursor seen, so a caller can resume with
+  /// `afterCursor` after a restart instead of replaying from zero.
+  Future<Int64> pollEvents(
+    String sessionId, {
+    Int64? afterCursor,
+    Duration pollInterval = const Duration(milliseconds: 500),
+    Duration? timeout,
+    required bool Function(EventView event) onEvent,
+  }) async {
+    var cursor = afterCursor ?? Int64.ZERO;
+    final deadline = timeout == null ? null : DateTime.now().add(timeout);
+    for (;;) {
+      final page = await readEvents(sessionId, afterCursor: cursor);
+      for (final event in page.events) {
+        if (!onEvent(event)) {
+          return page.nextCursor;
+        }
+      }
+      cursor = page.nextCursor;
+      if (page.hasMore) {
+        continue;
+      }
+      if (deadline != null && DateTime.now().isAfter(deadline)) {
+        return cursor;
+      }
+      final remaining = deadline?.difference(DateTime.now()) ?? pollInterval;
+      await Future<void>.delayed(
+        remaining < pollInterval ? remaining : pollInterval,
+      );
+    }
+  }
+}

@@ -1,0 +1,688 @@
+//
+//  Generated code. Do not modify.
+//  source: dekki/card/v1/table.proto
+//
+// @dart = 2.12
+
+// ignore_for_file: annotate_overrides, camel_case_types, comment_references
+// ignore_for_file: constant_identifier_names, library_prefixes
+// ignore_for_file: non_constant_identifier_names, prefer_final_fields
+// ignore_for_file: unnecessary_import, unnecessary_this, unused_import
+
+import 'dart:convert' as $convert;
+import 'dart:core' as $core;
+import 'dart:typed_data' as $typed_data;
+
+@$core.Deprecated('Use reportReasonDescriptor instead')
+const ReportReason$json = {
+  '1': 'ReportReason',
+  '2': [
+    {'1': 'REPORT_REASON_UNSPECIFIED', '2': 0},
+    {'1': 'REPORT_REASON_OFFENSIVE_NAME', '2': 1},
+    {'1': 'REPORT_REASON_IMPERSONATION', '2': 2},
+    {'1': 'REPORT_REASON_SPAM', '2': 3},
+    {'1': 'REPORT_REASON_OTHER', '2': 4},
+  ],
+};
+
+/// Descriptor for `ReportReason`. Decode as a `google.protobuf.EnumDescriptorProto`.
+final $typed_data.Uint8List reportReasonDescriptor = $convert.base64Decode(
+    'CgxSZXBvcnRSZWFzb24SHQoZUkVQT1JUX1JFQVNPTl9VTlNQRUNJRklFRBAAEiAKHFJFUE9SVF'
+    '9SRUFTT05fT0ZGRU5TSVZFX05BTUUQARIfChtSRVBPUlRfUkVBU09OX0lNUEVSU09OQVRJT04Q'
+    'AhIWChJSRVBPUlRfUkVBU09OX1NQQU0QAxIXChNSRVBPUlRfUkVBU09OX09USEVSEAQ=');
+
+@$core.Deprecated('Use gameRulesDescriptor instead')
+const GameRules$json = {
+  '1': 'GameRules',
+  '2': [
+    {
+      '1': 'game',
+      '3': 1,
+      '4': 1,
+      '5': 14,
+      '6': '.dekki.card.v1.Game',
+      '10': 'game'
+    },
+    {'1': 'rules_version', '3': 2, '4': 1, '5': 9, '10': 'rulesVersion'},
+    {
+      '1': 'hold_em',
+      '3': 3,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.HoldEmRules',
+      '9': 0,
+      '10': 'holdEm'
+    },
+    {
+      '1': 'hearts',
+      '3': 4,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.HeartsRules',
+      '9': 0,
+      '10': 'hearts'
+    },
+    {
+      '1': 'big_two',
+      '3': 5,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.BigTwoRules',
+      '9': 0,
+      '10': 'bigTwo'
+    },
+    {
+      '1': 'euchre',
+      '3': 6,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.EuchreRules',
+      '9': 0,
+      '10': 'euchre'
+    },
+  ],
+  '8': [
+    {'1': 'settings'},
+  ],
+};
+
+/// Descriptor for `GameRules`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List gameRulesDescriptor = $convert.base64Decode(
+    'CglHYW1lUnVsZXMSJwoEZ2FtZRgBIAEoDjITLmRla2tpLmNhcmQudjEuR2FtZVIEZ2FtZRIjCg'
+    '1ydWxlc192ZXJzaW9uGAIgASgJUgxydWxlc1ZlcnNpb24SNQoHaG9sZF9lbRgDIAEoCzIaLmRl'
+    'a2tpLmNhcmQudjEuSG9sZEVtUnVsZXNIAFIGaG9sZEVtEjQKBmhlYXJ0cxgEIAEoCzIaLmRla2'
+    'tpLmNhcmQudjEuSGVhcnRzUnVsZXNIAFIGaGVhcnRzEjUKB2JpZ190d28YBSABKAsyGi5kZWtr'
+    'aS5jYXJkLnYxLkJpZ1R3b1J1bGVzSABSBmJpZ1R3bxI0CgZldWNocmUYBiABKAsyGi5kZWtraS'
+    '5jYXJkLnYxLkV1Y2hyZVJ1bGVzSABSBmV1Y2hyZUIKCghzZXR0aW5ncw==');
+
+@$core.Deprecated('Use createSessionRequestDescriptor instead')
+const CreateSessionRequest$json = {
+  '1': 'CreateSessionRequest',
+  '2': [
+    {'1': 'request_id', '3': 1, '4': 1, '5': 9, '10': 'requestId'},
+    {'1': 'title', '3': 2, '4': 1, '5': 9, '10': 'title'},
+    {'1': 'display_name', '3': 3, '4': 1, '5': 9, '10': 'displayName'},
+  ],
+};
+
+/// Descriptor for `CreateSessionRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List createSessionRequestDescriptor = $convert.base64Decode(
+    'ChRDcmVhdGVTZXNzaW9uUmVxdWVzdBIdCgpyZXF1ZXN0X2lkGAEgASgJUglyZXF1ZXN0SWQSFA'
+    'oFdGl0bGUYAiABKAlSBXRpdGxlEiEKDGRpc3BsYXlfbmFtZRgDIAEoCVILZGlzcGxheU5hbWU=');
+
+@$core.Deprecated('Use createSessionResponseDescriptor instead')
+const CreateSessionResponse$json = {
+  '1': 'CreateSessionResponse',
+  '2': [
+    {
+      '1': 'session',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.SessionView',
+      '10': 'session'
+    },
+    {'1': 'join_code', '3': 2, '4': 1, '5': 9, '10': 'joinCode'},
+  ],
+};
+
+/// Descriptor for `CreateSessionResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List createSessionResponseDescriptor = $convert.base64Decode(
+    'ChVDcmVhdGVTZXNzaW9uUmVzcG9uc2USNAoHc2Vzc2lvbhgBIAEoCzIaLmRla2tpLmNhcmQudj'
+    'EuU2Vzc2lvblZpZXdSB3Nlc3Npb24SGwoJam9pbl9jb2RlGAIgASgJUghqb2luQ29kZQ==');
+
+@$core.Deprecated('Use resolveInviteRequestDescriptor instead')
+const ResolveInviteRequest$json = {
+  '1': 'ResolveInviteRequest',
+  '2': [
+    {'1': 'join_code', '3': 1, '4': 1, '5': 9, '10': 'joinCode'},
+  ],
+};
+
+/// Descriptor for `ResolveInviteRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List resolveInviteRequestDescriptor =
+    $convert.base64Decode(
+        'ChRSZXNvbHZlSW52aXRlUmVxdWVzdBIbCglqb2luX2NvZGUYASABKAlSCGpvaW5Db2Rl');
+
+@$core.Deprecated('Use resolveInviteResponseDescriptor instead')
+const ResolveInviteResponse$json = {
+  '1': 'ResolveInviteResponse',
+  '2': [
+    {'1': 'title', '3': 1, '4': 1, '5': 9, '10': 'title'},
+    {
+      '1': 'authority',
+      '3': 2,
+      '4': 1,
+      '5': 14,
+      '6': '.dekki.card.v1.Authority',
+      '10': 'authority'
+    },
+  ],
+};
+
+/// Descriptor for `ResolveInviteResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List resolveInviteResponseDescriptor = $convert.base64Decode(
+    'ChVSZXNvbHZlSW52aXRlUmVzcG9uc2USFAoFdGl0bGUYASABKAlSBXRpdGxlEjYKCWF1dGhvcm'
+    'l0eRgCIAEoDjIYLmRla2tpLmNhcmQudjEuQXV0aG9yaXR5UglhdXRob3JpdHk=');
+
+@$core.Deprecated('Use joinSessionRequestDescriptor instead')
+const JoinSessionRequest$json = {
+  '1': 'JoinSessionRequest',
+  '2': [
+    {'1': 'request_id', '3': 1, '4': 1, '5': 9, '10': 'requestId'},
+    {'1': 'join_code', '3': 2, '4': 1, '5': 9, '10': 'joinCode'},
+    {'1': 'display_name', '3': 3, '4': 1, '5': 9, '10': 'displayName'},
+  ],
+};
+
+/// Descriptor for `JoinSessionRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List joinSessionRequestDescriptor = $convert.base64Decode(
+    'ChJKb2luU2Vzc2lvblJlcXVlc3QSHQoKcmVxdWVzdF9pZBgBIAEoCVIJcmVxdWVzdElkEhsKCW'
+    'pvaW5fY29kZRgCIAEoCVIIam9pbkNvZGUSIQoMZGlzcGxheV9uYW1lGAMgASgJUgtkaXNwbGF5'
+    'TmFtZQ==');
+
+@$core.Deprecated('Use joinSessionResponseDescriptor instead')
+const JoinSessionResponse$json = {
+  '1': 'JoinSessionResponse',
+  '2': [
+    {
+      '1': 'session',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.SessionView',
+      '10': 'session'
+    },
+  ],
+};
+
+/// Descriptor for `JoinSessionResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List joinSessionResponseDescriptor = $convert.base64Decode(
+    'ChNKb2luU2Vzc2lvblJlc3BvbnNlEjQKB3Nlc3Npb24YASABKAsyGi5kZWtraS5jYXJkLnYxLl'
+    'Nlc3Npb25WaWV3UgdzZXNzaW9u');
+
+@$core.Deprecated('Use getRuleCatalogRequestDescriptor instead')
+const GetRuleCatalogRequest$json = {
+  '1': 'GetRuleCatalogRequest',
+};
+
+/// Descriptor for `GetRuleCatalogRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List getRuleCatalogRequestDescriptor =
+    $convert.base64Decode('ChVHZXRSdWxlQ2F0YWxvZ1JlcXVlc3Q=');
+
+@$core.Deprecated('Use getRuleCatalogResponseDescriptor instead')
+const GetRuleCatalogResponse$json = {
+  '1': 'GetRuleCatalogResponse',
+  '2': [
+    {
+      '1': 'options',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.dekki.card.v1.RuleOption',
+      '10': 'options'
+    },
+  ],
+};
+
+/// Descriptor for `GetRuleCatalogResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List getRuleCatalogResponseDescriptor =
+    $convert.base64Decode(
+        'ChZHZXRSdWxlQ2F0YWxvZ1Jlc3BvbnNlEjMKB29wdGlvbnMYASADKAsyGS5kZWtraS5jYXJkLn'
+        'YxLlJ1bGVPcHRpb25SB29wdGlvbnM=');
+
+@$core.Deprecated('Use ruleOptionDescriptor instead')
+const RuleOption$json = {
+  '1': 'RuleOption',
+  '2': [
+    {
+      '1': 'defaults',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.GameRules',
+      '10': 'defaults'
+    },
+    {'1': 'min_players', '3': 2, '4': 1, '5': 13, '10': 'minPlayers'},
+    {'1': 'max_players', '3': 3, '4': 1, '5': 13, '10': 'maxPlayers'},
+    {'1': 'uses_betting', '3': 4, '4': 1, '5': 8, '10': 'usesBetting'},
+  ],
+};
+
+/// Descriptor for `RuleOption`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List ruleOptionDescriptor = $convert.base64Decode(
+    'CgpSdWxlT3B0aW9uEjQKCGRlZmF1bHRzGAEgASgLMhguZGVra2kuY2FyZC52MS5HYW1lUnVsZX'
+    'NSCGRlZmF1bHRzEh8KC21pbl9wbGF5ZXJzGAIgASgNUgptaW5QbGF5ZXJzEh8KC21heF9wbGF5'
+    'ZXJzGAMgASgNUgptYXhQbGF5ZXJzEiEKDHVzZXNfYmV0dGluZxgEIAEoCFILdXNlc0JldHRpbm'
+    'c=');
+
+@$core.Deprecated('Use getSessionRequestDescriptor instead')
+const GetSessionRequest$json = {
+  '1': 'GetSessionRequest',
+  '2': [
+    {'1': 'session_id', '3': 1, '4': 1, '5': 9, '10': 'sessionId'},
+  ],
+};
+
+/// Descriptor for `GetSessionRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List getSessionRequestDescriptor = $convert.base64Decode(
+    'ChFHZXRTZXNzaW9uUmVxdWVzdBIdCgpzZXNzaW9uX2lkGAEgASgJUglzZXNzaW9uSWQ=');
+
+@$core.Deprecated('Use reportNameRequestDescriptor instead')
+const ReportNameRequest$json = {
+  '1': 'ReportNameRequest',
+  '2': [
+    {'1': 'request_id', '3': 1, '4': 1, '5': 9, '10': 'requestId'},
+    {'1': 'session_id', '3': 2, '4': 1, '5': 9, '10': 'sessionId'},
+    {
+      '1': 'reported_member_id',
+      '3': 3,
+      '4': 1,
+      '5': 9,
+      '10': 'reportedMemberId'
+    },
+    {
+      '1': 'reason',
+      '3': 4,
+      '4': 1,
+      '5': 14,
+      '6': '.dekki.card.v1.ReportReason',
+      '10': 'reason'
+    },
+    {'1': 'detail', '3': 5, '4': 1, '5': 9, '10': 'detail'},
+  ],
+};
+
+/// Descriptor for `ReportNameRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List reportNameRequestDescriptor = $convert.base64Decode(
+    'ChFSZXBvcnROYW1lUmVxdWVzdBIdCgpyZXF1ZXN0X2lkGAEgASgJUglyZXF1ZXN0SWQSHQoKc2'
+    'Vzc2lvbl9pZBgCIAEoCVIJc2Vzc2lvbklkEiwKEnJlcG9ydGVkX21lbWJlcl9pZBgDIAEoCVIQ'
+    'cmVwb3J0ZWRNZW1iZXJJZBIzCgZyZWFzb24YBCABKA4yGy5kZWtraS5jYXJkLnYxLlJlcG9ydF'
+    'JlYXNvblIGcmVhc29uEhYKBmRldGFpbBgFIAEoCVIGZGV0YWls');
+
+@$core.Deprecated('Use reportNameResponseDescriptor instead')
+const ReportNameResponse$json = {
+  '1': 'ReportNameResponse',
+  '2': [
+    {'1': 'report_id', '3': 1, '4': 1, '5': 9, '10': 'reportId'},
+  ],
+};
+
+/// Descriptor for `ReportNameResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List reportNameResponseDescriptor =
+    $convert.base64Decode(
+        'ChJSZXBvcnROYW1lUmVzcG9uc2USGwoJcmVwb3J0X2lkGAEgASgJUghyZXBvcnRJZA==');
+
+@$core.Deprecated('Use getSessionResponseDescriptor instead')
+const GetSessionResponse$json = {
+  '1': 'GetSessionResponse',
+  '2': [
+    {
+      '1': 'session',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.SessionView',
+      '10': 'session'
+    },
+  ],
+};
+
+/// Descriptor for `GetSessionResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List getSessionResponseDescriptor = $convert.base64Decode(
+    'ChJHZXRTZXNzaW9uUmVzcG9uc2USNAoHc2Vzc2lvbhgBIAEoCzIaLmRla2tpLmNhcmQudjEuU2'
+    'Vzc2lvblZpZXdSB3Nlc3Npb24=');
+
+@$core.Deprecated('Use sessionViewDescriptor instead')
+const SessionView$json = {
+  '1': 'SessionView',
+  '2': [
+    {'1': 'session_id', '3': 1, '4': 1, '5': 9, '10': 'sessionId'},
+    {'1': 'title', '3': 2, '4': 1, '5': 9, '10': 'title'},
+    {'1': 'state_version', '3': 3, '4': 1, '5': 4, '10': 'stateVersion'},
+    {'1': 'event_cursor', '3': 4, '4': 1, '5': 4, '10': 'eventCursor'},
+    {'1': 'authority_epoch', '3': 5, '4': 1, '5': 4, '10': 'authorityEpoch'},
+    {
+      '1': 'authority',
+      '3': 6,
+      '4': 1,
+      '5': 14,
+      '6': '.dekki.card.v1.Authority',
+      '10': 'authority'
+    },
+    {
+      '1': 'phase',
+      '3': 7,
+      '4': 1,
+      '5': 14,
+      '6': '.dekki.card.v1.Phase',
+      '10': 'phase'
+    },
+    {'1': 'owner_member_id', '3': 8, '4': 1, '5': 9, '10': 'ownerMemberId'},
+    {'1': 'viewer_member_id', '3': 9, '4': 1, '5': 9, '10': 'viewerMemberId'},
+    {
+      '1': 'members',
+      '3': 10,
+      '4': 3,
+      '5': 11,
+      '6': '.dekki.card.v1.MemberView',
+      '10': 'members'
+    },
+    {
+      '1': 'selected_rules',
+      '3': 11,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.GameRules',
+      '10': 'selectedRules'
+    },
+    {
+      '1': 'active_hand',
+      '3': 12,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.HandView',
+      '10': 'activeHand'
+    },
+    {
+      '1': 'join_code',
+      '3': 13,
+      '4': 1,
+      '5': 9,
+      '9': 0,
+      '10': 'joinCode',
+      '17': true
+    },
+    {'1': 'default_stack', '3': 14, '4': 1, '5': 4, '10': 'defaultStack'},
+    {
+      '1': 'game_run_id',
+      '3': 15,
+      '4': 1,
+      '5': 9,
+      '9': 1,
+      '10': 'gameRunId',
+      '17': true
+    },
+    {
+      '1': 'game_scores',
+      '3': 16,
+      '4': 3,
+      '5': 11,
+      '6': '.dekki.card.v1.GameScore',
+      '10': 'gameScores'
+    },
+  ],
+  '8': [
+    {'1': '_join_code'},
+    {'1': '_game_run_id'},
+  ],
+};
+
+/// Descriptor for `SessionView`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List sessionViewDescriptor = $convert.base64Decode(
+    'CgtTZXNzaW9uVmlldxIdCgpzZXNzaW9uX2lkGAEgASgJUglzZXNzaW9uSWQSFAoFdGl0bGUYAi'
+    'ABKAlSBXRpdGxlEiMKDXN0YXRlX3ZlcnNpb24YAyABKARSDHN0YXRlVmVyc2lvbhIhCgxldmVu'
+    'dF9jdXJzb3IYBCABKARSC2V2ZW50Q3Vyc29yEicKD2F1dGhvcml0eV9lcG9jaBgFIAEoBFIOYX'
+    'V0aG9yaXR5RXBvY2gSNgoJYXV0aG9yaXR5GAYgASgOMhguZGVra2kuY2FyZC52MS5BdXRob3Jp'
+    'dHlSCWF1dGhvcml0eRIqCgVwaGFzZRgHIAEoDjIULmRla2tpLmNhcmQudjEuUGhhc2VSBXBoYX'
+    'NlEiYKD293bmVyX21lbWJlcl9pZBgIIAEoCVINb3duZXJNZW1iZXJJZBIoChB2aWV3ZXJfbWVt'
+    'YmVyX2lkGAkgASgJUg52aWV3ZXJNZW1iZXJJZBIzCgdtZW1iZXJzGAogAygLMhkuZGVra2kuY2'
+    'FyZC52MS5NZW1iZXJWaWV3UgdtZW1iZXJzEj8KDnNlbGVjdGVkX3J1bGVzGAsgASgLMhguZGVr'
+    'a2kuY2FyZC52MS5HYW1lUnVsZXNSDXNlbGVjdGVkUnVsZXMSOAoLYWN0aXZlX2hhbmQYDCABKA'
+    'syFy5kZWtraS5jYXJkLnYxLkhhbmRWaWV3UgphY3RpdmVIYW5kEiAKCWpvaW5fY29kZRgNIAEo'
+    'CUgAUghqb2luQ29kZYgBARIjCg1kZWZhdWx0X3N0YWNrGA4gASgEUgxkZWZhdWx0U3RhY2sSIw'
+    'oLZ2FtZV9ydW5faWQYDyABKAlIAVIJZ2FtZVJ1bklkiAEBEjkKC2dhbWVfc2NvcmVzGBAgAygL'
+    'MhguZGVra2kuY2FyZC52MS5HYW1lU2NvcmVSCmdhbWVTY29yZXNCDAoKX2pvaW5fY29kZUIOCg'
+    'xfZ2FtZV9ydW5faWQ=');
+
+@$core.Deprecated('Use memberViewDescriptor instead')
+const MemberView$json = {
+  '1': 'MemberView',
+  '2': [
+    {'1': 'member_id', '3': 1, '4': 1, '5': 9, '10': 'memberId'},
+    {'1': 'display_name', '3': 2, '4': 1, '5': 9, '10': 'displayName'},
+    {
+      '1': 'seat_number',
+      '3': 3,
+      '4': 1,
+      '5': 13,
+      '9': 0,
+      '10': 'seatNumber',
+      '17': true
+    },
+    {'1': 'stack', '3': 4, '4': 1, '5': 4, '10': 'stack'},
+    {'1': 'ready', '3': 5, '4': 1, '5': 8, '10': 'ready'},
+  ],
+  '8': [
+    {'1': '_seat_number'},
+  ],
+};
+
+/// Descriptor for `MemberView`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List memberViewDescriptor = $convert.base64Decode(
+    'CgpNZW1iZXJWaWV3EhsKCW1lbWJlcl9pZBgBIAEoCVIIbWVtYmVySWQSIQoMZGlzcGxheV9uYW'
+    '1lGAIgASgJUgtkaXNwbGF5TmFtZRIkCgtzZWF0X251bWJlchgDIAEoDUgAUgpzZWF0TnVtYmVy'
+    'iAEBEhQKBXN0YWNrGAQgASgEUgVzdGFjaxIUCgVyZWFkeRgFIAEoCFIFcmVhZHlCDgoMX3NlYX'
+    'RfbnVtYmVy');
+
+@$core.Deprecated('Use handViewDescriptor instead')
+const HandView$json = {
+  '1': 'HandView',
+  '2': [
+    {'1': 'hand_id', '3': 1, '4': 1, '5': 9, '10': 'handId'},
+    {
+      '1': 'rules',
+      '3': 2,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.GameRules',
+      '10': 'rules'
+    },
+    {'1': 'stage', '3': 3, '4': 1, '5': 9, '10': 'stage'},
+    {
+      '1': 'acting_member_id',
+      '3': 4,
+      '4': 1,
+      '5': 9,
+      '9': 0,
+      '10': 'actingMemberId',
+      '17': true
+    },
+    {
+      '1': 'own_cards',
+      '3': 5,
+      '4': 3,
+      '5': 11,
+      '6': '.dekki.card.v1.Card',
+      '10': 'ownCards'
+    },
+    {
+      '1': 'board',
+      '3': 6,
+      '4': 3,
+      '5': 11,
+      '6': '.dekki.card.v1.Card',
+      '10': 'board'
+    },
+    {
+      '1': 'current_play',
+      '3': 7,
+      '4': 3,
+      '5': 11,
+      '6': '.dekki.card.v1.PlayedCards',
+      '10': 'currentPlay'
+    },
+    {
+      '1': 'legal_actions',
+      '3': 8,
+      '4': 3,
+      '5': 11,
+      '6': '.dekki.card.v1.LegalAction',
+      '10': 'legalActions'
+    },
+    {
+      '1': 'pots',
+      '3': 9,
+      '4': 3,
+      '5': 11,
+      '6': '.dekki.card.v1.Pot',
+      '10': 'pots'
+    },
+    {
+      '1': 'shuffle_commitment',
+      '3': 10,
+      '4': 1,
+      '5': 12,
+      '10': 'shuffleCommitment'
+    },
+    {
+      '1': 'street_commitments',
+      '3': 11,
+      '4': 3,
+      '5': 11,
+      '6': '.dekki.card.v1.MemberAmount',
+      '10': 'streetCommitments'
+    },
+    {
+      '1': 'scores',
+      '3': 12,
+      '4': 3,
+      '5': 11,
+      '6': '.dekki.card.v1.GameScore',
+      '10': 'scores'
+    },
+    {'1': 'game_run_id', '3': 13, '4': 1, '5': 9, '10': 'gameRunId'},
+  ],
+  '8': [
+    {'1': '_acting_member_id'},
+  ],
+};
+
+/// Descriptor for `HandView`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List handViewDescriptor = $convert.base64Decode(
+    'CghIYW5kVmlldxIXCgdoYW5kX2lkGAEgASgJUgZoYW5kSWQSLgoFcnVsZXMYAiABKAsyGC5kZW'
+    'traS5jYXJkLnYxLkdhbWVSdWxlc1IFcnVsZXMSFAoFc3RhZ2UYAyABKAlSBXN0YWdlEi0KEGFj'
+    'dGluZ19tZW1iZXJfaWQYBCABKAlIAFIOYWN0aW5nTWVtYmVySWSIAQESMAoJb3duX2NhcmRzGA'
+    'UgAygLMhMuZGVra2kuY2FyZC52MS5DYXJkUghvd25DYXJkcxIpCgVib2FyZBgGIAMoCzITLmRl'
+    'a2tpLmNhcmQudjEuQ2FyZFIFYm9hcmQSPQoMY3VycmVudF9wbGF5GAcgAygLMhouZGVra2kuY2'
+    'FyZC52MS5QbGF5ZWRDYXJkc1ILY3VycmVudFBsYXkSPwoNbGVnYWxfYWN0aW9ucxgIIAMoCzIa'
+    'LmRla2tpLmNhcmQudjEuTGVnYWxBY3Rpb25SDGxlZ2FsQWN0aW9ucxImCgRwb3RzGAkgAygLMh'
+    'IuZGVra2kuY2FyZC52MS5Qb3RSBHBvdHMSLQoSc2h1ZmZsZV9jb21taXRtZW50GAogASgMUhFz'
+    'aHVmZmxlQ29tbWl0bWVudBJKChJzdHJlZXRfY29tbWl0bWVudHMYCyADKAsyGy5kZWtraS5jYX'
+    'JkLnYxLk1lbWJlckFtb3VudFIRc3RyZWV0Q29tbWl0bWVudHMSMAoGc2NvcmVzGAwgAygLMhgu'
+    'ZGVra2kuY2FyZC52MS5HYW1lU2NvcmVSBnNjb3JlcxIeCgtnYW1lX3J1bl9pZBgNIAEoCVIJZ2'
+    'FtZVJ1bklkQhMKEV9hY3RpbmdfbWVtYmVyX2lk');
+
+@$core.Deprecated('Use legalActionDescriptor instead')
+const LegalAction$json = {
+  '1': 'LegalAction',
+  '2': [
+    {
+      '1': 'play_cards',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.CardSelection',
+      '9': 0,
+      '10': 'playCards'
+    },
+    {
+      '1': 'pass_cards',
+      '3': 2,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.CardSelection',
+      '9': 0,
+      '10': 'passCards'
+    },
+    {
+      '1': 'pass_turn',
+      '3': 3,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.Empty',
+      '9': 0,
+      '10': 'passTurn'
+    },
+    {
+      '1': 'choose_trump',
+      '3': 4,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.TrumpOptions',
+      '9': 0,
+      '10': 'chooseTrump'
+    },
+    {
+      '1': 'discard',
+      '3': 5,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.CardSelection',
+      '9': 0,
+      '10': 'discard'
+    },
+    {
+      '1': 'check',
+      '3': 6,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.Empty',
+      '9': 0,
+      '10': 'check'
+    },
+    {
+      '1': 'call',
+      '3': 7,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.CallOption',
+      '9': 0,
+      '10': 'call'
+    },
+    {
+      '1': 'wager',
+      '3': 8,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.WagerOption',
+      '9': 0,
+      '10': 'wager'
+    },
+    {
+      '1': 'fold',
+      '3': 9,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.Empty',
+      '9': 0,
+      '10': 'fold'
+    },
+    {
+      '1': 'all_in',
+      '3': 10,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.AllInOption',
+      '9': 0,
+      '10': 'allIn'
+    },
+  ],
+  '8': [
+    {'1': 'action'},
+  ],
+};
+
+/// Descriptor for `LegalAction`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List legalActionDescriptor = $convert.base64Decode(
+    'CgtMZWdhbEFjdGlvbhI9CgpwbGF5X2NhcmRzGAEgASgLMhwuZGVra2kuY2FyZC52MS5DYXJkU2'
+    'VsZWN0aW9uSABSCXBsYXlDYXJkcxI9CgpwYXNzX2NhcmRzGAIgASgLMhwuZGVra2kuY2FyZC52'
+    'MS5DYXJkU2VsZWN0aW9uSABSCXBhc3NDYXJkcxIzCglwYXNzX3R1cm4YAyABKAsyFC5kZWtraS'
+    '5jYXJkLnYxLkVtcHR5SABSCHBhc3NUdXJuEkAKDGNob29zZV90cnVtcBgEIAEoCzIbLmRla2tp'
+    'LmNhcmQudjEuVHJ1bXBPcHRpb25zSABSC2Nob29zZVRydW1wEjgKB2Rpc2NhcmQYBSABKAsyHC'
+    '5kZWtraS5jYXJkLnYxLkNhcmRTZWxlY3Rpb25IAFIHZGlzY2FyZBIsCgVjaGVjaxgGIAEoCzIU'
+    'LmRla2tpLmNhcmQudjEuRW1wdHlIAFIFY2hlY2sSLwoEY2FsbBgHIAEoCzIZLmRla2tpLmNhcm'
+    'QudjEuQ2FsbE9wdGlvbkgAUgRjYWxsEjIKBXdhZ2VyGAggASgLMhouZGVra2kuY2FyZC52MS5X'
+    'YWdlck9wdGlvbkgAUgV3YWdlchIqCgRmb2xkGAkgASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eU'
+    'gAUgRmb2xkEjMKBmFsbF9pbhgKIAEoCzIaLmRla2tpLmNhcmQudjEuQWxsSW5PcHRpb25IAFIF'
+    'YWxsSW5CCAoGYWN0aW9u');
