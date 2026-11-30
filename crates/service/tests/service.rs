@@ -1,0 +1,291 @@
+//! End-to-end HTTP tests for the table service: Connect unary calls over
+//! the real router with the test verifier and the memory store.
+
+use axum::{
+    Router,
+    body::Body,
+    http::{HeaderValue, Request, StatusCode, header::CONTENT_TYPE},
+};
+use dekki_auth::TestVerifier;
+use dekki_proto::{
+    prost::Message,
+    v1::{
+        ApplyCommandRequest, ApplyCommandResponse, CreateSessionRequest, CreateSessionResponse,
+        Game, GameRules, GetSessionRequest, GetSessionResponse, ReadEventsRequest,
+        ReadEventsResponse, apply_command_request,
+    },
+};
+use dekki_service::{
+    Service,
+    http::{catalog_router, health_router, service_router},
+};
+use dekki_store::MemoryStore;
+use serde_json::Value;
+use tower::ServiceExt;
+
+const ORIGIN: &str = "http://localhost:8081";
+const OWNER: &str = "test:owner";
+const GUEST: &str = "test:guest";
+
+fn router() -> Router {
+    let service = Service::new(MemoryStore::default(), TestVerifier);
+    catalog_router(HeaderValue::from_static(ORIGIN))
+        .merge(service_router(service, HeaderValue::from_static(ORIGIN)))
+        .merge(health_router())
+}
+
+async fn call(
+    router: Router,
+    path: &str,
+    token: Option<&str>,
+    content_type: &str,
+    body: Vec<u8>,
+) -> (StatusCode, Vec<u8>) {
+    let mut request = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header(CONTENT_TYPE, content_type)
+        .header("connect-protocol-version", "1")
+        .body(Body::from(body))
+        .expect("request builds");
+    if let Some(token) = token {
+        request.headers_mut().insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {token}").parse().expect("token header"),
+        );
+    }
+    let response = router.oneshot(request).await.expect("router responds");
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body reads")
+        .to_vec();
+    (status, bytes)
+}
+
+async fn proto<Req: Message, Resp: Message + Default>(
+    router: Router,
+    path: &str,
+    token: Option<&str>,
+    request: &Req,
+) -> (StatusCode, Resp) {
+    let (status, bytes) = call(
+        router,
+        path,
+        token,
+        "application/proto",
+        request.encode_to_vec(),
+    )
+    .await;
+    (status, Resp::decode(bytes.as_slice()).unwrap_or_default())
+}
+
+fn create_request(request_id: &str) -> CreateSessionRequest {
+    CreateSessionRequest {
+        request_id: request_id.to_owned(),
+        title: "Friday game".to_owned(),
+        display_name: "Owner".to_owned(),
+    }
+}
+
+#[tokio::test]
+async fn create_get_select_read_round_trip() {
+    let app = router();
+    let (status, created) = proto::<CreateSessionRequest, CreateSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/CreateSession",
+        Some(OWNER),
+        &create_request("123e4567-e89b-12d3-a456-426614174000"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let session = created.session.expect("create returns a session");
+    assert_eq!(session.title, "Friday game");
+    assert_eq!(session.owner_member_id, "1");
+    assert_eq!(session.viewer_member_id, "1");
+    assert_eq!(session.state_version, 0);
+    let session_id = session.session_id.clone();
+
+    // Retrying the same create returns the same session.
+    let (_, retried) = proto::<CreateSessionRequest, CreateSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/CreateSession",
+        Some(OWNER),
+        &create_request("123e4567-e89b-12d3-a456-426614174000"),
+    )
+    .await;
+    assert_eq!(
+        retried.session.expect("retry returns a session").session_id,
+        session_id
+    );
+
+    // A non-member cannot read the session.
+    let (status, _) = proto::<GetSessionRequest, GetSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/GetSession",
+        Some(GUEST),
+        &GetSessionRequest {
+            session_id: session_id.clone(),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // The owner selects Hold'em.
+    let (status, applied) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(OWNER),
+        &ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174001".to_owned(),
+            expected_state_version: 0,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::SelectGame(GameRules {
+                game: Game::TexasHoldEm as i32,
+                rules_version: "1".to_owned(),
+                settings: None,
+            })),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(applied.committed_state_version, 1);
+    let session = applied.session.expect("apply returns a session");
+    assert_eq!(session.state_version, 1);
+    assert!(session.selected_rules.is_some());
+
+    // Replaying the same apply returns the original receipt, no new version.
+    let (status, replayed) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(OWNER),
+        &ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174001".to_owned(),
+            expected_state_version: 0,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::SelectGame(GameRules {
+                game: Game::TexasHoldEm as i32,
+                rules_version: "1".to_owned(),
+                settings: None,
+            })),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(replayed.committed_state_version, 1);
+
+    // A stale expected version is refused with ABORTED.
+    let (status, body) = call(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(OWNER),
+        "application/proto",
+        ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174002".to_owned(),
+            expected_state_version: 0,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::RotateInvite(
+                dekki_proto::v1::Empty {},
+            )),
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let error: Value = serde_json::from_slice(&body).expect("error is JSON");
+    assert_eq!(error["code"], "aborted");
+
+    // Read the events back; the page reaches the head.
+    let (status, events) = proto::<ReadEventsRequest, ReadEventsResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ReadEvents",
+        Some(OWNER),
+        &ReadEventsRequest {
+            session_id: session_id.clone(),
+            after_cursor: 0,
+            limit: 100,
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(events.events.len(), 1);
+    assert!(!events.has_more);
+    assert!(events.head_view.is_some());
+}
+
+#[tokio::test]
+async fn missing_credentials_are_unauthenticated() {
+    let app = router();
+    let (status, body) = call(
+        app,
+        "/dekki.card.v1.CardTableService/CreateSession",
+        None,
+        "application/proto",
+        create_request("123e4567-e89b-12d3-a456-426614174000").encode_to_vec(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let error: Value = serde_json::from_slice(&body).expect("error is JSON");
+    assert_eq!(error["code"], "unauthenticated");
+}
+
+#[tokio::test]
+async fn json_round_trip_and_health() {
+    let app = router();
+    let (status, body) = call(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/CreateSession",
+        Some(OWNER),
+        "application/json",
+        serde_json::to_vec(&serde_json::json!({
+            "requestId": "123e4567-e89b-12d3-a456-426614174000",
+            "title": "JSON table",
+            "displayName": "Owner",
+        }))
+        .expect("json encodes"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let response: Value = serde_json::from_slice(&body).expect("response is JSON");
+    assert_eq!(response["session"]["title"], "JSON table");
+
+    let health = Request::builder()
+        .method("GET")
+        .uri("/health")
+        .body(Body::empty())
+        .expect("request builds");
+    let response = app.clone().oneshot(health).await.expect("router responds");
+    assert_eq!(response.status(), StatusCode::OK);
+    let ready = Request::builder()
+        .method("GET")
+        .uri("/healthz")
+        .body(Body::empty())
+        .expect("request builds");
+    let response = app.oneshot(ready).await.expect("router responds");
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn unimplemented_rpcs_answer_501() {
+    let app = router();
+    let (status, body) = call(
+        app,
+        "/dekki.card.v1.CardTableService/ResolveInvite",
+        Some(OWNER),
+        "application/proto",
+        dekki_proto::v1::ResolveInviteRequest {
+            join_code: "ABCD-EFGH".to_owned(),
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+    let error: Value = serde_json::from_slice(&body).expect("error is JSON");
+    assert_eq!(error["code"], "unimplemented");
+}

@@ -1,15 +1,118 @@
 //! Binary entrypoint for `dekki-server`.
+//!
+//! Configuration via environment:
+//!
+//! * `DEKKI_INTEROP_ADDR` — bind address (default `127.0.0.1:8080`).
+//! * `DEKKI_INTEROP_ORIGIN` — the one allowed browser origin for CORS
+//!   (default `http://localhost:8081`).
+//! * `DEKKI_AUTH_MODE` — `identity-platform` (default) or `test`.
+//!   `test` needs the `test-principal` cargo feature and must never be
+//!   enabled in a production build: it accepts any well-formed test token.
+//! * `DEKKI_IDENTITY_PLATFORM_PROJECT` — the Identity Platform project ID
+//!   (default `dekki-prod`).
+//! * `DEKKI_IDP_JWKS_PATH` or `DEKKI_IDP_JWKS_JSON` — the signing-key set
+//!   for the Identity Platform verifier. Without keys every verification
+//!   fails; the in-process key refresh lands with the deploy pipeline
+//!   (#93). Either value may be given; the file wins when both are set.
+//!
+//! The server keeps the `#54` interop catalog fixture on
+//! `GetRuleCatalog`, serves the table-service RPCs, and answers health
+//! probes on `/health` and `/healthz`.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use axum::http::HeaderValue;
+use dekki_auth::{AuthError, IdentityPlatformVerifier, Principal, Verifier};
+use dekki_service::{
+    Service,
+    http::{catalog_router, health_router, service_router},
+};
+use dekki_store::MemoryStore;
+
+/// The verifier the binary runs with: Identity Platform in the cloud, the
+/// test verifier for local development (feature-gated, never in production).
+enum AnyVerifier {
+    #[cfg(feature = "test-principal")]
+    Test(dekki_auth::TestVerifier),
+    IdentityPlatform(IdentityPlatformVerifier),
+}
+
+impl Verifier for AnyVerifier {
+    fn verify(&self, credential: &str, now_s: u64) -> Result<Principal, AuthError> {
+        match self {
+            #[cfg(feature = "test-principal")]
+            Self::Test(verifier) => verifier.verify(credential, now_s),
+            Self::IdentityPlatform(verifier) => verifier.verify(credential, now_s),
+        }
+    }
+}
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let address = std::env::var("DEKKI_INTEROP_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let origin =
         std::env::var("DEKKI_INTEROP_ORIGIN").unwrap_or_else(|_| "http://localhost:8081".into());
+    let origin: HeaderValue = origin.parse()?;
+    let auth_mode = std::env::var("DEKKI_AUTH_MODE").unwrap_or_else(|_| "identity-platform".into());
+
+    let verifier = match auth_mode.as_str() {
+        "test" => {
+            #[cfg(feature = "test-principal")]
+            {
+                eprintln!(
+                    "WARNING: dekki-server is running with the test verifier; never use this in production"
+                );
+                AnyVerifier::Test(dekki_auth::TestVerifier)
+            }
+            #[cfg(not(feature = "test-principal"))]
+            {
+                return Err("DEKKI_AUTH_MODE=test needs the test-principal cargo feature".into());
+            }
+        }
+        "identity-platform" => {
+            let project = std::env::var("DEKKI_IDENTITY_PLATFORM_PROJECT")
+                .unwrap_or_else(|_| "dekki-prod".into());
+            let mut verifier = IdentityPlatformVerifier::new(&project);
+            load_keys(&mut verifier)?;
+            AnyVerifier::IdentityPlatform(verifier)
+        }
+        other => {
+            return Err(format!("unknown DEKKI_AUTH_MODE: {other}").into());
+        }
+    };
+    let service = Service::new(MemoryStore::default(), verifier);
+
+    let app = catalog_router(origin.clone())
+        .merge(service_router(service, origin))
+        .merge(health_router());
     let listener = tokio::net::TcpListener::bind(address).await?;
-    axum::serve(
-        listener,
-        dekki_service::http::catalog_router(origin.parse()?),
-    )
-    .await?;
+    axum::serve(listener, app).await?;
     Ok(())
+}
+
+/// Load the Identity Platform signing keys from a JWKS file or inline JSON.
+/// Without keys the verifier starts empty and every credential fails with
+/// `UnknownKey`; the deploy pipeline (#93) will add the refresh loop.
+fn load_keys(verifier: &mut IdentityPlatformVerifier) -> Result<(), Box<dyn std::error::Error>> {
+    let now_s = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let jwks = match std::env::var("DEKKI_IDP_JWKS_PATH") {
+        Ok(path) => Some(std::fs::read_to_string(path)?),
+        Err(_) => std::env::var("DEKKI_IDP_JWKS_JSON").ok(),
+    };
+    match jwks {
+        Some(json) => {
+            verifier.keys_mut().replace(&json, None, now_s)?;
+            Ok(())
+        }
+        None => {
+            eprintln!(
+                "WARNING: no Identity Platform signing keys configured \
+                 (DEKKI_IDP_JWKS_PATH or DEKKI_IDP_JWKS_JSON); all credentials will fail verification"
+            );
+            Ok(())
+        }
+    }
 }

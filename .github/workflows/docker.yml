@@ -1,0 +1,65 @@
+name: Docker
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - crates/service/**
+      - crates/auth/**
+      - crates/store/**
+      - crates/table/**
+      - crates/proto/**
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - crates/service/**
+      - crates/auth/**
+      - crates/store/**
+      - crates/table/**
+      - crates/proto/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Build dekki-server image
+        run: docker build -t dekki-server:ci .
+
+      - name: Smoke-test the image
+        run: |
+          docker run -d --name dekki-server-ci -p 18099:8080 \
+            -e DEKKI_INTEROP_ADDR=0.0.0.0:8080 \
+            dekki-server:ci
+          # The image runs in identity-platform mode with no keys loaded,
+          # so auth fails; the server still answers health probes and the
+          # catalog fixture.
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS http://127.0.0.1:18099/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18099/health
+          curl -fsS -X POST http://127.0.0.1:18099/dekki.card.v1.CardTableService/GetRuleCatalog \
+            -H 'Content-Type: application/json' -H 'connect-protocol-version: 1' -d '{}' \
+            | grep -q interop-v1
+          docker logs dekki-server-ci
+          docker stop dekki-server-ci
