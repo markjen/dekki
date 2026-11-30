@@ -87,7 +87,9 @@ Rotate(p) ==
 SetArchived(p, value) ==
   /\ online /\ p = Owner
   /\ s.phase = IF value THEN "idle" ELSE "archived"
-  /\ Commit([s EXCEPT !.phase = IF value THEN "archived" ELSE "idle"], p)
+  /\ value \/ s.invite < MaxInvite
+  /\ Commit([s EXCEPT !.phase = IF value THEN "archived" ELSE "idle",
+                      !.invite = IF value THEN @ ELSE @ + 1], p)
   /\ UNCHANGED <<present, leader, pending>>
 
 \* Acting-leader host actions: game selection and abstract hand boundaries.
@@ -163,6 +165,12 @@ Lifecycle == [][LifecycleStep]_Vars
 
 \* Membership is never revoked by a lifecycle operation.
 MembershipMonotone == [][s.members \subseteq s'.members]_Vars
+
+\* Join accepts only the current epoch. An advancing restore followed by
+\* nondecreasing epochs keeps all pre-restore invites invalid.
+RestoreInviteFresh ==
+  [][/\ s'.invite >= s.invite
+     /\ (s.phase = "archived" /\ s'.phase # "archived" => s'.invite = s.invite + 1)]_Vars
 
 \* Only the current leader changes the selected game or starts/ends a hand.
 OnlyLeaderHostActions ==

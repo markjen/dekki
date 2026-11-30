@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'app/router.dart';
 import 'app_config.dart';
 import 'core/core.dart';
+import 'features/home/home_shell.dart';
 
 /// Root widget for the Dekki Flutter client.
 ///
 /// Uses the Material 3 design system (#51) and exposes the component gallery
-/// route in the `dev` flavor only. Navigation shell comes in #68.
+/// route in the `dev` flavor only.
 class DekkiApp extends StatefulWidget {
   const DekkiApp({
     required this.config,
@@ -45,45 +47,75 @@ class _DekkiAppState extends State<DekkiApp> {
             onThemeModeChanged: (mode) => setState(() => _themeMode = mode),
           ),
       },
-      home: _ScaffoldHomePage(config: widget.config),
+      onGenerateRoute: buildInviteRoute,
+      home: HomeShell(
+        appName: widget.config.appName,
+        recentTables: isDev ? _exampleRecentTables : const [],
+        settingsBuilder: (context) => StatefulBuilder(builder: _buildSettings),
+      ),
     );
   }
-}
 
-class _ScaffoldHomePage extends StatelessWidget {
-  const _ScaffoldHomePage({required this.config});
-
-  final AppConfig config;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+  Widget _buildSettings(BuildContext context, StateSetter refresh) {
+    final isDev = widget.config.flavor == AppFlavor.dev;
     return Scaffold(
-      appBar: AppBar(title: Text(config.appName)),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('Dekki', style: textTheme.headlineMedium),
-              const SizedBox(height: 12),
-              Text('Flavor: ${config.flavor.name}'),
-              const SizedBox(height: 4),
-              Text('API: ${config.apiBaseUrl}'),
-              if (config.flavor == AppFlavor.dev) ...[
-                const SizedBox(height: 20),
-                FilledButton.tonal(
-                  onPressed: () =>
-                      Navigator.of(context)
-                          .pushNamed(ComponentGalleryPage.routeName),
-                  child: const Text('Component gallery'),
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.brightness_6_outlined),
+            title: const Text('Appearance'),
+            trailing: DropdownButton<DekkiThemeMode>(
+              value: _themeMode,
+              items: const [
+                DropdownMenuItem(
+                  value: DekkiThemeMode.light,
+                  child: Text('Light'),
+                ),
+                DropdownMenuItem(
+                  value: DekkiThemeMode.dark,
+                  child: Text('Dark'),
+                ),
+                DropdownMenuItem(
+                  value: DekkiThemeMode.auto,
+                  child: Text('Auto'),
                 ),
               ],
-            ],
+              onChanged: (mode) {
+                if (mode == null) return;
+                setState(() => _themeMode = mode);
+                refresh(() {});
+              },
+            ),
           ),
-        ),
+          if (isDev)
+            ListTile(
+              leading: const Icon(Icons.widgets_outlined),
+              title: const Text('Component gallery'),
+              onTap: () {
+                Navigator.of(context).pushNamed(ComponentGalleryPage.routeName);
+              },
+            ),
+        ],
       ),
     );
   }
 }
+
+const _exampleRecentTables = [
+  RecentTable(
+    name: 'Friday cards',
+    summary: 'Hold’em · hand 12 in progress',
+    status: RecentTableStatus.inHand,
+  ),
+  RecentTable(
+    name: 'Sunday Hearts',
+    summary: 'Hearts · waiting for host',
+    status: RecentTableStatus.waiting,
+  ),
+  RecentTable(
+    name: 'Family Big Two',
+    summary: 'Big Two · finished',
+    status: RecentTableStatus.finished,
+  ),
+];

@@ -534,9 +534,19 @@ const ChipEntry$json = {
       '10': 'kind'
     },
     {'1': 'event_cursor', '3': 9, '4': 1, '5': 4, '10': 'eventCursor'},
+    {
+      '1': 'actor_member_id',
+      '3': 10,
+      '4': 1,
+      '5': 9,
+      '9': 1,
+      '10': 'actorMemberId',
+      '17': true
+    },
   ],
   '8': [
     {'1': '_hand_id'},
+    {'1': '_actor_member_id'},
   ],
 };
 
@@ -547,7 +557,8 @@ final $typed_data.Uint8List chipEntryDescriptor = $convert.base64Decode(
     'ZBgEIAEoCVIIbWVtYmVySWQSFAoFZGVsdGEYBSABKBJSBWRlbHRhEiMKDWJhbGFuY2VfYWZ0ZX'
     'IYBiABKARSDGJhbGFuY2VBZnRlchIWCgZyZWFzb24YByABKAlSBnJlYXNvbhIwCgRraW5kGAgg'
     'ASgOMhwuZGVra2kuY2FyZC52MS5DaGlwRW50cnlLaW5kUgRraW5kEiEKDGV2ZW50X2N1cnNvch'
-    'gJIAEoBFILZXZlbnRDdXJzb3JCCgoIX2hhbmRfaWQ=');
+    'gJIAEoBFILZXZlbnRDdXJzb3ISKwoPYWN0b3JfbWVtYmVyX2lkGAogASgJSAFSDWFjdG9yTWVt'
+    'YmVySWSIAQFCCgoIX2hhbmRfaWRCEgoQX2FjdG9yX21lbWJlcl9pZA==');
 
 @$core.Deprecated('Use listMySessionsRequestDescriptor instead')
 const ListMySessionsRequest$json = {

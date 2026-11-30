@@ -27,7 +27,7 @@ Extend the model the behavior belongs to. The model map is in [architecture](../
 
 - Write one action per command, event, timer or failure: player and host commands, retry, restart, disconnect, reconnect.
 - Split an action at every point where another actor could interleave. A read followed by a separate write is two steps. One transaction or one compare-and-set is one step. Persist and broadcast are separate steps unless the code makes them one.
-- When more than one design is possible, add a design-choice constant. Keep the configuration for the design you will build in `spec/<Name>.cfg`. Put a configuration for each alternative in `spec/alternatives/<Name><Form>.cfg`, starting with a comment that names the invariant it is expected to break. CI runs only `spec/*.cfg`.
+- When more than one design is possible, add a design-choice constant. Keep the configuration for the design you will build in `spec/<Name>.cfg`. Put each alternative in `spec/alternatives/<Name><Form>.cfg`. Start it with `\* CI expects: PropertyName`, listing space-separated names if any of several violations can be reported first. CI requires each alternative to report one of its listed violations.
 
 ## 4. Check with TLC
 
@@ -49,7 +49,13 @@ Add these with the engine code, before or alongside it:
 
 - **Reference model.** A Rust port of the built design. Use one method per action that returns the expected result or refusal. Keep it small and free of I/O.
 - **Transition tests.** Each action on its own, refusals included.
-- **Counterexample replays.** Save each trace TLC found against an alternative form (`scripts/tlc.sh <Name> --config … -- -dumpTrace json <file>`) and replay it against the engine through fault injection or a pause point. Check once that the replay fails without the fix.
+- **Counterexample replays.** Capture the counterexample as text with the pinned TLC:
+
+  ```sh
+  scripts/tlc.sh TableLifecycle --config spec/alternatives/TableLifecycleNoRecheck.cfg > trace.txt 2>&1
+  ```
+
+  Expect a nonzero exit. Check that `trace.txt` names the expected violated property and contains the numbered trace states. Encode those states as an engine test with a comment identifying the alternative config and the TLC state numbers. Replay them through fault injection or a pause point, and check that the replay fails without the fix.
 - **Seeded random walk.** Generate action sequences, for example with proptest. Apply each one to the engine and the reference model together. Compare the stored state and check every invariant after each step. Print the seed on failure.
 
 ## 7. Build, then finish

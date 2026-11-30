@@ -121,38 +121,51 @@ fn ledger() -> Ledger<u32, usize> {
 
 fn funded() -> Ledger<u32, usize> {
     let mut l = ledger();
-    l.adjust(0, AdjustKind::Grant, 10, "buy-in").unwrap();
-    l.adjust(1, AdjustKind::Grant, 10, "buy-in").unwrap();
+    l.adjust(0, 0, AdjustKind::Grant, 10, "buy-in").unwrap();
+    l.adjust(1, 1, AdjustKind::Grant, 10, "buy-in").unwrap();
     l
 }
 
 #[test]
 fn grants_corrections_and_removals_between_hands() {
     let mut l = ledger();
-    let e = l.adjust(0, AdjustKind::Grant, 8, "starting stack").unwrap();
+    let e = l
+        .adjust(1, 0, AdjustKind::Grant, 8, "starting stack")
+        .unwrap();
     assert_eq!((e.seq, e.amount, e.balance, e.hand), (1, 8, 8, None));
+    assert_eq!(e.member, 0, "the entry is about the target member");
+    assert_eq!(e.actor, Some(1), "the entry records the acting leader");
     assert_eq!(e.reason, Reason::Grant("starting stack".into()));
-    l.adjust(0, AdjustKind::Correction, -3, "typo").unwrap();
-    l.adjust(0, AdjustKind::Removal, -5, "left").unwrap();
+    l.adjust(0, 0, AdjustKind::Correction, -3, "typo").unwrap();
+    l.adjust(0, 0, AdjustKind::Removal, -5, "left").unwrap();
     assert_eq!((l.stack(0), l.issued()), (0, 0));
     assert_eq!(
-        l.adjust(0, AdjustKind::Removal, -1, "x"),
+        l.adjust(0, 0, AdjustKind::Removal, -1, "x"),
         Err(E::InsufficientChips)
     );
-    assert_eq!(l.adjust(0, AdjustKind::Grant, 0, "x"), Err(E::ZeroAmount));
     assert_eq!(
-        l.adjust(0, AdjustKind::Grant, 1, "  "),
+        l.adjust(0, 0, AdjustKind::Grant, 0, "x"),
+        Err(E::ZeroAmount)
+    );
+    assert_eq!(
+        l.adjust(0, 0, AdjustKind::Grant, 1, "  "),
         Err(E::MissingReason)
     );
-    assert_eq!(l.adjust(0, AdjustKind::Grant, -1, "x"), Err(E::WrongSign));
-    assert_eq!(l.adjust(0, AdjustKind::Removal, 1, "x"), Err(E::WrongSign));
     assert_eq!(
-        l.adjust(0, AdjustKind::Grant, 13, "x"),
+        l.adjust(0, 0, AdjustKind::Grant, -1, "x"),
+        Err(E::WrongSign)
+    );
+    assert_eq!(
+        l.adjust(0, 0, AdjustKind::Removal, 1, "x"),
+        Err(E::WrongSign)
+    );
+    assert_eq!(
+        l.adjust(0, 0, AdjustKind::Grant, 13, "x"),
         Err(E::ExceedsTableMaximum)
     );
-    l.adjust(0, AdjustKind::Grant, 12, "x").unwrap();
+    l.adjust(0, 0, AdjustKind::Grant, 12, "x").unwrap();
     assert_eq!(
-        l.adjust(1, AdjustKind::Grant, 9, "x"),
+        l.adjust(1, 1, AdjustKind::Grant, 9, "x"),
         Err(E::ExceedsCeiling)
     );
     assert!(l.is_conserved());
@@ -164,7 +177,7 @@ fn adjustments_wait_for_the_hand_to_end() {
     assert_eq!(l.begin_hand(), Ok(1));
     assert_eq!(l.begin_hand(), Err(E::HandInProgress));
     assert_eq!(
-        l.adjust(0, AdjustKind::Grant, 1, "x"),
+        l.adjust(0, 0, AdjustKind::Grant, 1, "x"),
         Err(E::HandInProgress)
     );
 }
@@ -241,8 +254,8 @@ fn a_legal_pot_settles_even_above_the_table_maximum() {
         ceiling: 200,
     };
     let mut l: Ledger<u32, usize> = Ledger::new(SESSION, limits).unwrap();
-    l.adjust(0, AdjustKind::Grant, 100, "buy-in").unwrap();
-    l.adjust(1, AdjustKind::Grant, 100, "buy-in").unwrap();
+    l.adjust(0, 0, AdjustKind::Grant, 100, "buy-in").unwrap();
+    l.adjust(1, 1, AdjustKind::Grant, 100, "buy-in").unwrap();
     l.begin_hand().unwrap();
     l.commit(0, 100, RequestId(1)).unwrap();
     l.commit(1, 100, RequestId(1)).unwrap();
@@ -250,17 +263,17 @@ fn a_legal_pot_settles_even_above_the_table_maximum() {
     assert_eq!((paid[0].balance, l.stack(0), l.hand()), (200, 200, None));
     assert!(l.is_conserved());
     assert_eq!(
-        l.adjust(0, AdjustKind::Grant, 1, "more"),
+        l.adjust(0, 0, AdjustKind::Grant, 1, "more"),
         Err(E::ExceedsTableMaximum),
         "a host grant cannot push a stack further above the table maximum"
     );
     assert_eq!(
-        l.adjust(1, AdjustKind::Grant, 101, "top-up"),
+        l.adjust(1, 1, AdjustKind::Grant, 101, "top-up"),
         Err(E::ExceedsTableMaximum),
         "host adjustments stay capped"
     );
     let cut = l
-        .adjust(0, AdjustKind::Removal, -50, "settle a side bet")
+        .adjust(0, 0, AdjustKind::Removal, -50, "settle a side bet")
         .unwrap();
     assert_eq!(
         cut.balance, 150,
@@ -378,7 +391,7 @@ proptest! {
             let applied = match s {
                 Step::Adjust(m, k, a, note) => {
                     let sign_ok = !(k == AdjustKind::Grant && a < 0) && !(k == AdjustKind::Removal && a > 0);
-                    let got = l.adjust(m, k, a, if note { "note" } else { "" });
+                    let got = l.adjust(m, m, k, a, if note { "note" } else { "" });
                     let want = r.adjust(m, i128::from(a), sign_ok, note);
                     prop_assert_eq!(got.is_ok(), want, "step {} {:?}: {:?}", i, s, got);
                     want

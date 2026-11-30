@@ -1,5 +1,7 @@
 //! HTTP service library and dekki-server binary.
 
+pub mod http;
+
 /// Returns the crate identifier for smoke verification.
 ///
 /// ```

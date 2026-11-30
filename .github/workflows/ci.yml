@@ -51,6 +51,39 @@ jobs:
           DEKKI_REPORT_DIR: ${{ runner.temp }}/dekki-ci-report
         run: python3 scripts/ci-checks.py
 
+      - name: Set up pinned Dart formatter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version-file: app/.fvmrc
+          cache: true
+
+      - name: Verify generated protobuf bindings
+        shell: bash
+        env:
+          BUF_TOKEN: ${{ secrets.BUF_TOKEN }}
+        run: |
+          buf generate api
+          dart format app/lib/api/gen
+          paths=(crates/proto/src/gen app/lib/api/gen clients/ts/src/gen)
+          changes=$(git status --porcelain --untracked-files=all -- "${paths[@]}")
+          if [[ -n "$changes" ]]; then
+            printf '%s\n' "$changes"
+            echo '::error::Generated protobuf bindings are stale. Run buf generate api and dart format app/lib/api/gen, then commit all three output directories.'
+            exit 1
+          fi
+
+      - name: Verify OSS notices are fresh
+        shell: bash
+        run: |
+          (cd app && flutter pub get --enforce-lockfile)
+          tmp="$(mktemp -d)"
+          bash scripts/generate-notices.sh "$tmp/notices.md"
+          if ! diff -u docs/legal/notices.md "$tmp/notices.md" > "$tmp/notices.diff"; then
+            cat "$tmp/notices.diff"
+            echo '::error::docs/legal/notices.md is stale. Run bash scripts/generate-notices.sh and commit the result.'
+            exit 1
+          fi
+
       - name: Upload logs and performance measurements
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

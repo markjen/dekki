@@ -15,11 +15,14 @@ import 'package:fixnum/fixnum.dart' as $fixnum;
 import 'package:protobuf/protobuf.dart' as $pb;
 
 import 'big_two.pb.dart' as $3;
+import 'commands.pbenum.dart';
 import 'common.pb.dart' as $0;
 import 'euchre.pb.dart' as $4;
 import 'hearts.pb.dart' as $2;
 import 'holdem.pb.dart' as $1;
 import 'table.pb.dart' as $5;
+
+export 'commands.pbenum.dart';
 
 enum ApplyCommandRequest_Command {
   selectGame,
@@ -33,6 +36,7 @@ enum ApplyCommandRequest_Command {
   setDefaultStack,
   restore,
   leaveSession,
+  bulkAdjustStack,
   notSet
 }
 
@@ -54,6 +58,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     $0.Empty? restore,
     $0.Empty? leaveSession,
     $fixnum.Int64? expectedTurnToken,
+    BulkAdjustStack? bulkAdjustStack,
   }) {
     final $result = create();
     if (sessionId != null) {
@@ -104,6 +109,9 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     if (expectedTurnToken != null) {
       $result.expectedTurnToken = expectedTurnToken;
     }
+    if (bulkAdjustStack != null) {
+      $result.bulkAdjustStack = bulkAdjustStack;
+    }
     return $result;
   }
   ApplyCommandRequest._() : super();
@@ -127,13 +135,14 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     13: ApplyCommandRequest_Command.setDefaultStack,
     14: ApplyCommandRequest_Command.restore,
     15: ApplyCommandRequest_Command.leaveSession,
+    17: ApplyCommandRequest_Command.bulkAdjustStack,
     0: ApplyCommandRequest_Command.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'ApplyCommandRequest',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
-    ..oo(0, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
+    ..oo(0, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17])
     ..aOS(1, _omitFieldNames ? '' : 'sessionId')
     ..aOS(2, _omitFieldNames ? '' : 'requestId')
     ..a<$fixnum.Int64>(
@@ -168,6 +177,8 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(
         16, _omitFieldNames ? '' : 'expectedTurnToken', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
+    ..aOM<BulkAdjustStack>(17, _omitFieldNames ? '' : 'bulkAdjustStack',
+        subBuilder: BulkAdjustStack.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -412,6 +423,20 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   $core.bool hasExpectedTurnToken() => $_has(15);
   @$pb.TagNumber(16)
   void clearExpectedTurnToken() => clearField(16);
+
+  @$pb.TagNumber(17)
+  BulkAdjustStack get bulkAdjustStack => $_getN(16);
+  @$pb.TagNumber(17)
+  set bulkAdjustStack(BulkAdjustStack v) {
+    setField(17, v);
+  }
+
+  @$pb.TagNumber(17)
+  $core.bool hasBulkAdjustStack() => $_has(16);
+  @$pb.TagNumber(17)
+  void clearBulkAdjustStack() => clearField(17);
+  @$pb.TagNumber(17)
+  BulkAdjustStack ensureBulkAdjustStack() => $_ensure(16);
 }
 
 class SeatChange extends $pb.GeneratedMessage {
@@ -555,6 +580,7 @@ class AdjustStack extends $pb.GeneratedMessage {
     $core.String? memberId,
     $fixnum.Int64? delta,
     $core.String? reason,
+    AdjustKind? kind,
   }) {
     final $result = create();
     if (memberId != null) {
@@ -565,6 +591,9 @@ class AdjustStack extends $pb.GeneratedMessage {
     }
     if (reason != null) {
       $result.reason = reason;
+    }
+    if (kind != null) {
+      $result.kind = kind;
     }
     return $result;
   }
@@ -584,6 +613,10 @@ class AdjustStack extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(2, _omitFieldNames ? '' : 'delta', $pb.PbFieldType.OS6,
         defaultOrMaker: $fixnum.Int64.ZERO)
     ..aOS(3, _omitFieldNames ? '' : 'reason')
+    ..e<AdjustKind>(4, _omitFieldNames ? '' : 'kind', $pb.PbFieldType.OE,
+        defaultOrMaker: AdjustKind.ADJUST_KIND_UNSPECIFIED,
+        valueOf: AdjustKind.valueOf,
+        enumValues: AdjustKind.values)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -643,6 +676,80 @@ class AdjustStack extends $pb.GeneratedMessage {
   $core.bool hasReason() => $_has(2);
   @$pb.TagNumber(3)
   void clearReason() => clearField(3);
+
+  /// The kind of adjustment; the sign of delta must match it. Required:
+  /// ADJUST_KIND_UNSPECIFIED is refused.
+  @$pb.TagNumber(4)
+  AdjustKind get kind => $_getN(3);
+  @$pb.TagNumber(4)
+  set kind(AdjustKind v) {
+    setField(4, v);
+  }
+
+  @$pb.TagNumber(4)
+  $core.bool hasKind() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearKind() => clearField(4);
+}
+
+/// Several adjustments in one command. The client presents the whole batch
+/// for an explicit review step before submitting it; the engine applies the
+/// batch atomically or refuses it as a whole. At most 100 adjustments per
+/// batch: larger batches are refused INVALID_ARGUMENT, since each adjustment
+/// is a ledger write in one commit and the commit store caps a transaction
+/// at 500 writes.
+class BulkAdjustStack extends $pb.GeneratedMessage {
+  factory BulkAdjustStack({
+    $core.Iterable<AdjustStack>? adjustments,
+  }) {
+    final $result = create();
+    if (adjustments != null) {
+      $result.adjustments.addAll(adjustments);
+    }
+    return $result;
+  }
+  BulkAdjustStack._() : super();
+  factory BulkAdjustStack.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory BulkAdjustStack.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'BulkAdjustStack',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..pc<AdjustStack>(
+        1, _omitFieldNames ? '' : 'adjustments', $pb.PbFieldType.PM,
+        subBuilder: AdjustStack.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  BulkAdjustStack clone() => BulkAdjustStack()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  BulkAdjustStack copyWith(void Function(BulkAdjustStack) updates) =>
+      super.copyWith((message) => updates(message as BulkAdjustStack))
+          as BulkAdjustStack;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static BulkAdjustStack create() => BulkAdjustStack._();
+  BulkAdjustStack createEmptyInstance() => create();
+  static $pb.PbList<BulkAdjustStack> createRepeated() =>
+      $pb.PbList<BulkAdjustStack>();
+  @$core.pragma('dart2js:noInline')
+  static BulkAdjustStack getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<BulkAdjustStack>(create);
+  static BulkAdjustStack? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.List<AdjustStack> get adjustments => $_getList(0);
 }
 
 enum TurnCommand_Action {

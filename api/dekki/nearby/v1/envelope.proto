@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+package dekki.nearby.v1;
+
+// One payload inside the Nearby length-prefixed frame.
+message Envelope {
+  oneof body {
+    Hello hello = 1;
+    HelloAck hello_ack = 2;
+    Chunk chunk = 3;
+    Ping ping = 4;
+    Pong pong = 5;
+    RpcError connection_error = 6;
+  }
+}
+
+// Sent by the client after the transport authenticates the host.
+message Hello {
+  // Supported nonzero envelope versions.
+  repeated uint32 versions = 1;
+}
+
+// Sent by the host before accepting any application frames.
+message HelloAck {
+  // Highest mutually supported nonzero version.
+  uint32 version = 1;
+}
+
+// Which unary application message the chunk belongs to.
+enum ChunkKind {
+  CHUNK_KIND_UNSPECIFIED = 0;
+  CHUNK_KIND_REQUEST = 1;
+  CHUNK_KIND_RESPONSE = 2;
+  CHUNK_KIND_ERROR = 3;
+}
+
+// Consecutive chunks with the same nonzero correlation ID and kind form a message.
+message Chunk {
+  uint64 correlation_id = 1;
+  ChunkKind kind = 2;
+  uint32 index = 3;
+  bool final_chunk = 4;
+
+  // CardTableService method name. Present only in the first request chunk.
+  string method = 5;
+  // Binary RPC payload, or a serialized RpcError for CHUNK_KIND_ERROR.
+  bytes payload = 6;
+}
+
+// Canonical service error information. An envelope-level error has no correlation ID.
+message RpcError {
+  // Canonical gRPC status number. OK (0) is not an error.
+  uint32 code = 1;
+  // Optional serialized dekki.card.v1.ErrorInfo.
+  bytes error_info = 2;
+}
+
+// Keepalive request with a sender-selected nonzero nonce.
+message Ping {
+  uint64 nonce = 1;
+}
+
+// Keepalive reply echoing the request nonce.
+message Pong {
+  uint64 nonce = 1;
+}

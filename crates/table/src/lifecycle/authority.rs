@@ -3,8 +3,8 @@
 //! Every host action asks [`authorize`] for its [`Capability`], so who holds
 //! a capability is decided in one place. This follows
 //! `spec/TableLifecycle.tla`: invite rotation and archiving stay with the
-//! owner (`OnlyOwnerControlsTable`), and game selection and hand start/end
-//! belong to the current leader (`OnlyLeaderHostActions`). The check runs in
+//! owner (`OnlyOwnerControlsTable`), and game selection, hand start/end and
+//! host chip management belong to the current leader (`OnlyLeaderHostActions`). The check runs in
 //! [`super::TableLifecycle::apply`], at commit, against the leader at that
 //! moment, never against the leader the client saw when it drafted.
 
@@ -17,12 +17,20 @@ pub enum Capability {
     RotateInvite,
     /// Archive or restore the table (`SetArchived`). Owner only.
     Archive,
+    /// Remove another member between hands. Owner only.
+    RemoveMember,
     /// Select or switch the game run between hands (`select`). Current leader.
     SelectGame,
     /// Start a hand (`begin`). Current leader.
     StartHand,
+    /// Assign or move a table seat. Current leader.
+    MoveSeat,
     /// End a hand (`end`). Current leader; in the service this is the settlement step.
     EndHand,
+    /// Adjust a member's stack between hands (`adjust`). Current leader (#63).
+    AdjustChips,
+    /// Set the default stack for newly funded players. Current leader (#63).
+    SetDefaultStack,
 }
 
 /// Whether `actor` holds `capability` on `table` right now.
@@ -36,10 +44,15 @@ pub fn authorize(
     capability: Capability,
 ) -> Result<(), LifecycleError> {
     let allowed = match capability {
-        Capability::RotateInvite | Capability::Archive => actor == table.owner(),
-        Capability::SelectGame | Capability::StartHand | Capability::EndHand => {
-            table.leader() == Some(actor)
+        Capability::RotateInvite | Capability::Archive | Capability::RemoveMember => {
+            actor == table.owner()
         }
+        Capability::SelectGame
+        | Capability::StartHand
+        | Capability::MoveSeat
+        | Capability::EndHand
+        | Capability::AdjustChips
+        | Capability::SetDefaultStack => table.leader() == Some(actor),
     };
     if allowed {
         Ok(())

@@ -8,16 +8,28 @@ pub struct Card {
     #[prost(enumeration="Suit", tag="2")]
     pub suit: i32,
 }
+impl ::prost::Name for Card {
+const NAME: &'static str = "Card";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.Card".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.Card".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CardList {
     #[prost(message, repeated, tag="1")]
     pub cards: ::prost::alloc::vec::Vec<Card>,
 }
+impl ::prost::Name for CardList {
+const NAME: &'static str = "CardList";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.CardList".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.CardList".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct Empty {
 }
+impl ::prost::Name for Empty {
+const NAME: &'static str = "Empty";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.Empty".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.Empty".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct MemberAmount {
@@ -26,6 +38,10 @@ pub struct MemberAmount {
     #[prost(uint64, tag="2")]
     pub amount: u64,
 }
+impl ::prost::Name for MemberAmount {
+const NAME: &'static str = "MemberAmount";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.MemberAmount".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.MemberAmount".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GameScore {
@@ -34,6 +50,10 @@ pub struct GameScore {
     #[prost(sint64, tag="2")]
     pub points: i64,
 }
+impl ::prost::Name for GameScore {
+const NAME: &'static str = "GameScore";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GameScore".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GameScore".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PlayedCards {
@@ -42,6 +62,10 @@ pub struct PlayedCards {
     #[prost(message, repeated, tag="2")]
     pub cards: ::prost::alloc::vec::Vec<Card>,
 }
+impl ::prost::Name for PlayedCards {
+const NAME: &'static str = "PlayedCards";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.PlayedCards".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.PlayedCards".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CardSelection {
@@ -52,6 +76,10 @@ pub struct CardSelection {
     #[prost(uint32, tag="3")]
     pub max_cards: u32,
 }
+impl ::prost::Name for CardSelection {
+const NAME: &'static str = "CardSelection";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.CardSelection".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.CardSelection".into() }}
 /// Structured domain error detail attached to gRPC and Connect error responses.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -63,6 +91,10 @@ pub struct ErrorInfo {
     #[prost(map="string, string", tag="3")]
     pub metadata: ::std::collections::HashMap<::prost::alloc::string::String, ::prost::alloc::string::String>,
 }
+impl ::prost::Name for ErrorInfo {
+const NAME: &'static str = "ErrorInfo";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ErrorInfo".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ErrorInfo".into() }}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum Game {
@@ -313,6 +345,10 @@ impl ErrorReason {
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct BigTwoRules {
 }
+impl ::prost::Name for BigTwoRules {
+const NAME: &'static str = "BigTwoRules";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.BigTwoRules".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.BigTwoRules".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct BigTwoCommand {
@@ -330,12 +366,20 @@ pub mod big_two_command {
         PassTurn(super::Empty),
     }
 }
+impl ::prost::Name for BigTwoCommand {
+const NAME: &'static str = "BigTwoCommand";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.BigTwoCommand".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.BigTwoCommand".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct EuchreRules {
     #[prost(uint32, tag="1")]
     pub target_score: u32,
 }
+impl ::prost::Name for EuchreRules {
+const NAME: &'static str = "EuchreRules";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.EuchreRules".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.EuchreRules".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TrumpOptions {
@@ -344,6 +388,10 @@ pub struct TrumpOptions {
     #[prost(bool, tag="2")]
     pub may_go_alone: bool,
 }
+impl ::prost::Name for TrumpOptions {
+const NAME: &'static str = "TrumpOptions";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.TrumpOptions".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.TrumpOptions".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct TrumpChoice {
@@ -352,6 +400,10 @@ pub struct TrumpChoice {
     #[prost(bool, tag="2")]
     pub go_alone: bool,
 }
+impl ::prost::Name for TrumpChoice {
+const NAME: &'static str = "TrumpChoice";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.TrumpChoice".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.TrumpChoice".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct EuchreCommand {
@@ -373,12 +425,20 @@ pub mod euchre_command {
         PlayCard(super::Card),
     }
 }
+impl ::prost::Name for EuchreCommand {
+const NAME: &'static str = "EuchreCommand";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.EuchreCommand".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.EuchreCommand".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct HeartsRules {
     #[prost(uint32, tag="1")]
     pub target_score: u32,
 }
+impl ::prost::Name for HeartsRules {
+const NAME: &'static str = "HeartsRules";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HeartsRules".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HeartsRules".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HeartsCommand {
@@ -396,6 +456,10 @@ pub mod hearts_command {
         PlayCard(super::Card),
     }
 }
+impl ::prost::Name for HeartsCommand {
+const NAME: &'static str = "HeartsCommand";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HeartsCommand".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HeartsCommand".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct HoldEmRules {
@@ -404,6 +468,10 @@ pub struct HoldEmRules {
     #[prost(uint64, tag="2")]
     pub big_blind: u64,
 }
+impl ::prost::Name for HoldEmRules {
+const NAME: &'static str = "HoldEmRules";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HoldEmRules".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HoldEmRules".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Pot {
@@ -412,12 +480,20 @@ pub struct Pot {
     #[prost(string, repeated, tag="2")]
     pub eligible_member_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
+impl ::prost::Name for Pot {
+const NAME: &'static str = "Pot";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.Pot".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.Pot".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct CallOption {
     #[prost(uint64, tag="1")]
     pub additional_chips: u64,
 }
+impl ::prost::Name for CallOption {
+const NAME: &'static str = "CallOption";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.CallOption".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.CallOption".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct WagerOption {
@@ -426,12 +502,20 @@ pub struct WagerOption {
     #[prost(uint64, tag="2")]
     pub max_street_total: u64,
 }
+impl ::prost::Name for WagerOption {
+const NAME: &'static str = "WagerOption";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.WagerOption".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.WagerOption".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct AllInOption {
     #[prost(uint64, tag="1")]
     pub street_total: u64,
 }
+impl ::prost::Name for AllInOption {
+const NAME: &'static str = "AllInOption";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.AllInOption".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.AllInOption".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct BettingEvent {
@@ -444,6 +528,10 @@ pub struct BettingEvent {
     #[prost(uint64, tag="4")]
     pub street_total: u64,
 }
+impl ::prost::Name for BettingEvent {
+const NAME: &'static str = "BettingEvent";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.BettingEvent".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.BettingEvent".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct HoldEmCommand {
@@ -468,6 +556,10 @@ pub mod hold_em_command {
         AllIn(super::Empty),
     }
 }
+impl ::prost::Name for HoldEmCommand {
+const NAME: &'static str = "HoldEmCommand";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HoldEmCommand".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HoldEmCommand".into() }}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum BetKind {
@@ -537,6 +629,10 @@ pub mod game_rules {
         Euchre(super::EuchreRules),
     }
 }
+impl ::prost::Name for GameRules {
+const NAME: &'static str = "GameRules";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GameRules".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GameRules".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CreateSessionRequest {
@@ -547,6 +643,10 @@ pub struct CreateSessionRequest {
     #[prost(string, tag="3")]
     pub display_name: ::prost::alloc::string::String,
 }
+impl ::prost::Name for CreateSessionRequest {
+const NAME: &'static str = "CreateSessionRequest";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.CreateSessionRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.CreateSessionRequest".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CreateSessionResponse {
@@ -555,12 +655,20 @@ pub struct CreateSessionResponse {
     #[prost(string, tag="2")]
     pub join_code: ::prost::alloc::string::String,
 }
+impl ::prost::Name for CreateSessionResponse {
+const NAME: &'static str = "CreateSessionResponse";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.CreateSessionResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.CreateSessionResponse".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ResolveInviteRequest {
     #[prost(string, tag="1")]
     pub join_code: ::prost::alloc::string::String,
 }
+impl ::prost::Name for ResolveInviteRequest {
+const NAME: &'static str = "ResolveInviteRequest";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ResolveInviteRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ResolveInviteRequest".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ResolveInviteResponse {
@@ -569,6 +677,10 @@ pub struct ResolveInviteResponse {
     #[prost(enumeration="Authority", tag="2")]
     pub authority: i32,
 }
+impl ::prost::Name for ResolveInviteResponse {
+const NAME: &'static str = "ResolveInviteResponse";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ResolveInviteResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ResolveInviteResponse".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct JoinSessionRequest {
@@ -579,22 +691,38 @@ pub struct JoinSessionRequest {
     #[prost(string, tag="3")]
     pub display_name: ::prost::alloc::string::String,
 }
+impl ::prost::Name for JoinSessionRequest {
+const NAME: &'static str = "JoinSessionRequest";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.JoinSessionRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.JoinSessionRequest".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct JoinSessionResponse {
     #[prost(message, optional, tag="1")]
     pub session: ::core::option::Option<SessionView>,
 }
+impl ::prost::Name for JoinSessionResponse {
+const NAME: &'static str = "JoinSessionResponse";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.JoinSessionResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.JoinSessionResponse".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct GetRuleCatalogRequest {
 }
+impl ::prost::Name for GetRuleCatalogRequest {
+const NAME: &'static str = "GetRuleCatalogRequest";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GetRuleCatalogRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GetRuleCatalogRequest".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetRuleCatalogResponse {
     #[prost(message, repeated, tag="1")]
     pub options: ::prost::alloc::vec::Vec<RuleOption>,
 }
+impl ::prost::Name for GetRuleCatalogResponse {
+const NAME: &'static str = "GetRuleCatalogResponse";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GetRuleCatalogResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GetRuleCatalogResponse".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RuleOption {
@@ -607,18 +735,30 @@ pub struct RuleOption {
     #[prost(bool, tag="4")]
     pub uses_betting: bool,
 }
+impl ::prost::Name for RuleOption {
+const NAME: &'static str = "RuleOption";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.RuleOption".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.RuleOption".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetSessionRequest {
     #[prost(string, tag="1")]
     pub session_id: ::prost::alloc::string::String,
 }
+impl ::prost::Name for GetSessionRequest {
+const NAME: &'static str = "GetSessionRequest";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GetSessionRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GetSessionRequest".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetSessionResponse {
     #[prost(message, optional, tag="1")]
     pub session: ::core::option::Option<SessionView>,
 }
+impl ::prost::Name for GetSessionResponse {
+const NAME: &'static str = "GetSessionResponse";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GetSessionResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GetSessionResponse".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SessionView {
@@ -656,6 +796,10 @@ pub struct SessionView {
     #[prost(message, repeated, tag="16")]
     pub game_scores: ::prost::alloc::vec::Vec<GameScore>,
 }
+impl ::prost::Name for SessionView {
+const NAME: &'static str = "SessionView";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SessionView".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SessionView".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct MemberView {
@@ -670,6 +814,10 @@ pub struct MemberView {
     #[prost(bool, tag="5")]
     pub ready: bool,
 }
+impl ::prost::Name for MemberView {
+const NAME: &'static str = "MemberView";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.MemberView".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.MemberView".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HandView {
@@ -702,6 +850,10 @@ pub struct HandView {
     #[prost(string, tag="13")]
     pub game_run_id: ::prost::alloc::string::String,
 }
+impl ::prost::Name for HandView {
+const NAME: &'static str = "HandView";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HandView".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HandView".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct LegalAction {
@@ -735,6 +887,10 @@ pub mod legal_action {
         AllIn(super::AllInOption),
     }
 }
+impl ::prost::Name for LegalAction {
+const NAME: &'static str = "LegalAction";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.LegalAction".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.LegalAction".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ApplyCommandRequest {
@@ -751,7 +907,7 @@ pub struct ApplyCommandRequest {
     /// sequence numbers starting at 1, so a real turn token is never 0.
     #[prost(uint64, tag="16")]
     pub expected_turn_token: u64,
-    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15")]
+    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17")]
     pub command: ::core::option::Option<apply_command_request::Command>,
 }
 /// Nested message and enum types in `ApplyCommandRequest`.
@@ -782,8 +938,14 @@ pub mod apply_command_request {
         Restore(super::Empty),
         #[prost(message, tag="15")]
         LeaveSession(super::Empty),
+        #[prost(message, tag="17")]
+        BulkAdjustStack(super::BulkAdjustStack),
     }
 }
+impl ::prost::Name for ApplyCommandRequest {
+const NAME: &'static str = "ApplyCommandRequest";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ApplyCommandRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ApplyCommandRequest".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SeatChange {
@@ -793,12 +955,20 @@ pub struct SeatChange {
     #[prost(uint32, optional, tag="2")]
     pub seat_number: ::core::option::Option<u32>,
 }
+impl ::prost::Name for SeatChange {
+const NAME: &'static str = "SeatChange";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SeatChange".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SeatChange".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct SetReady {
     #[prost(bool, tag="1")]
     pub ready: bool,
 }
+impl ::prost::Name for SetReady {
+const NAME: &'static str = "SetReady";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SetReady".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SetReady".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AdjustStack {
@@ -808,7 +978,31 @@ pub struct AdjustStack {
     pub delta: i64,
     #[prost(string, tag="3")]
     pub reason: ::prost::alloc::string::String,
+    /// The kind of adjustment; the sign of delta must match it. Required:
+    /// ADJUST_KIND_UNSPECIFIED is refused.
+    #[prost(enumeration="AdjustKind", tag="4")]
+    pub kind: i32,
 }
+impl ::prost::Name for AdjustStack {
+const NAME: &'static str = "AdjustStack";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.AdjustStack".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.AdjustStack".into() }}
+/// Several adjustments in one command. The client presents the whole batch
+/// for an explicit review step before submitting it; the engine applies the
+/// batch atomically or refuses it as a whole. At most 100 adjustments per
+/// batch: larger batches are refused INVALID_ARGUMENT, since each adjustment
+/// is a ledger write in one commit and the commit store caps a transaction
+/// at 500 writes.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct BulkAdjustStack {
+    #[prost(message, repeated, tag="1")]
+    pub adjustments: ::prost::alloc::vec::Vec<AdjustStack>,
+}
+impl ::prost::Name for BulkAdjustStack {
+const NAME: &'static str = "BulkAdjustStack";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.BulkAdjustStack".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.BulkAdjustStack".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TurnCommand {
@@ -853,6 +1047,10 @@ pub mod turn_command {
         Euchre(super::EuchreCommand),
     }
 }
+impl ::prost::Name for TurnCommand {
+const NAME: &'static str = "TurnCommand";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.TurnCommand".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.TurnCommand".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ApplyCommandResponse {
@@ -863,6 +1061,44 @@ pub struct ApplyCommandResponse {
     pub committed_event_cursor: u64,
     #[prost(message, optional, tag="3")]
     pub session: ::core::option::Option<SessionView>,
+}
+impl ::prost::Name for ApplyCommandResponse {
+const NAME: &'static str = "ApplyCommandResponse";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ApplyCommandResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ApplyCommandResponse".into() }}
+/// The kind of a host stack adjustment (#63). Grant adds chips, correction
+/// fixes a mistake up or down, removal takes chips away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum AdjustKind {
+    Unspecified = 0,
+    Grant = 1,
+    Correction = 2,
+    Removal = 3,
+}
+impl AdjustKind {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            AdjustKind::Unspecified => "ADJUST_KIND_UNSPECIFIED",
+            AdjustKind::Grant => "ADJUST_KIND_GRANT",
+            AdjustKind::Correction => "ADJUST_KIND_CORRECTION",
+            AdjustKind::Removal => "ADJUST_KIND_REMOVAL",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "ADJUST_KIND_UNSPECIFIED" => Some(Self::Unspecified),
+            "ADJUST_KIND_GRANT" => Some(Self::Grant),
+            "ADJUST_KIND_CORRECTION" => Some(Self::Correction),
+            "ADJUST_KIND_REMOVAL" => Some(Self::Removal),
+            _ => None,
+        }
+    }
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -875,6 +1111,10 @@ pub struct ReadEventsRequest {
     #[prost(uint32, tag="3")]
     pub limit: u32,
 }
+impl ::prost::Name for ReadEventsRequest {
+const NAME: &'static str = "ReadEventsRequest";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ReadEventsRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ReadEventsRequest".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ReadEventsResponse {
@@ -891,6 +1131,10 @@ pub struct ReadEventsResponse {
     #[prost(message, optional, tag="5")]
     pub head_view: ::core::option::Option<SessionView>,
 }
+impl ::prost::Name for ReadEventsResponse {
+const NAME: &'static str = "ReadEventsResponse";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ReadEventsResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ReadEventsResponse".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EventView {
@@ -934,6 +1178,10 @@ pub mod event_view {
         PrivateCardMove(super::PrivateCardMove),
     }
 }
+impl ::prost::Name for EventView {
+const NAME: &'static str = "EventView";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.EventView".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.EventView".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GameSelected {
@@ -942,6 +1190,10 @@ pub struct GameSelected {
     #[prost(string, tag="2")]
     pub game_run_id: ::prost::alloc::string::String,
 }
+impl ::prost::Name for GameSelected {
+const NAME: &'static str = "GameSelected";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GameSelected".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GameSelected".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PrivateCardMove {
@@ -955,6 +1207,10 @@ pub struct PrivateCardMove {
     #[prost(message, repeated, tag="4")]
     pub visible_cards: ::prost::alloc::vec::Vec<Card>,
 }
+impl ::prost::Name for PrivateCardMove {
+const NAME: &'static str = "PrivateCardMove";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.PrivateCardMove".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.PrivateCardMove".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HandStarted {
@@ -963,6 +1219,10 @@ pub struct HandStarted {
     #[prost(bytes="vec", tag="2")]
     pub shuffle_commitment: ::prost::alloc::vec::Vec<u8>,
 }
+impl ::prost::Name for HandStarted {
+const NAME: &'static str = "HandStarted";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HandStarted".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HandStarted".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CardsDealt {
@@ -974,6 +1234,10 @@ pub struct CardsDealt {
     #[prost(message, repeated, tag="3")]
     pub visible_cards: ::prost::alloc::vec::Vec<Card>,
 }
+impl ::prost::Name for CardsDealt {
+const NAME: &'static str = "CardsDealt";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.CardsDealt".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.CardsDealt".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CardsRevealed {
@@ -982,6 +1246,10 @@ pub struct CardsRevealed {
     #[prost(message, repeated, tag="2")]
     pub cards: ::prost::alloc::vec::Vec<Card>,
 }
+impl ::prost::Name for CardsRevealed {
+const NAME: &'static str = "CardsRevealed";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.CardsRevealed".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.CardsRevealed".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RuleProgress {
@@ -992,16 +1260,28 @@ pub struct RuleProgress {
     #[prost(enumeration="Suit", optional, tag="3")]
     pub trump: ::core::option::Option<i32>,
 }
+impl ::prost::Name for RuleProgress {
+const NAME: &'static str = "RuleProgress";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.RuleProgress".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.RuleProgress".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct SessionChanged {
 }
+impl ::prost::Name for SessionChanged {
+const NAME: &'static str = "SessionChanged";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SessionChanged".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SessionChanged".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HandCompleted {
     #[prost(message, optional, tag="1")]
     pub summary: ::core::option::Option<HandSummary>,
 }
+impl ::prost::Name for HandCompleted {
+const NAME: &'static str = "HandCompleted";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HandCompleted".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HandCompleted".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HandSummary {
@@ -1022,6 +1302,10 @@ pub struct HandSummary {
     #[prost(uint64, tag="8")]
     pub completed_at_unix_ms: u64,
 }
+impl ::prost::Name for HandSummary {
+const NAME: &'static str = "HandSummary";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HandSummary".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HandSummary".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ChipEntry {
@@ -1043,7 +1327,15 @@ pub struct ChipEntry {
     pub kind: i32,
     #[prost(uint64, tag="9")]
     pub event_cursor: u64,
+    /// The member who acted: the acting leader for a host adjustment.
+    /// Absent for system entries (settlement awards), where no member acted.
+    #[prost(string, optional, tag="10")]
+    pub actor_member_id: ::core::option::Option<::prost::alloc::string::String>,
 }
+impl ::prost::Name for ChipEntry {
+const NAME: &'static str = "ChipEntry";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ChipEntry".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ChipEntry".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListMySessionsRequest {
@@ -1053,6 +1345,10 @@ pub struct ListMySessionsRequest {
     #[prost(uint32, tag="2")]
     pub page_size: u32,
 }
+impl ::prost::Name for ListMySessionsRequest {
+const NAME: &'static str = "ListMySessionsRequest";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ListMySessionsRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ListMySessionsRequest".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListMySessionsResponse {
@@ -1061,6 +1357,10 @@ pub struct ListMySessionsResponse {
     #[prost(string, tag="2")]
     pub next_page_token: ::prost::alloc::string::String,
 }
+impl ::prost::Name for ListMySessionsResponse {
+const NAME: &'static str = "ListMySessionsResponse";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ListMySessionsResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ListMySessionsResponse".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SessionSummary {
@@ -1073,6 +1373,10 @@ pub struct SessionSummary {
     #[prost(uint64, tag="4")]
     pub updated_at_unix_ms: u64,
 }
+impl ::prost::Name for SessionSummary {
+const NAME: &'static str = "SessionSummary";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SessionSummary".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SessionSummary".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListHandsRequest {
@@ -1084,6 +1388,10 @@ pub struct ListHandsRequest {
     #[prost(uint32, tag="3")]
     pub page_size: u32,
 }
+impl ::prost::Name for ListHandsRequest {
+const NAME: &'static str = "ListHandsRequest";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ListHandsRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ListHandsRequest".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListHandsResponse {
@@ -1092,6 +1400,10 @@ pub struct ListHandsResponse {
     #[prost(string, tag="2")]
     pub next_page_token: ::prost::alloc::string::String,
 }
+impl ::prost::Name for ListHandsResponse {
+const NAME: &'static str = "ListHandsResponse";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ListHandsResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ListHandsResponse".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetHandRequest {
@@ -1105,6 +1417,10 @@ pub struct GetHandRequest {
     #[prost(uint32, tag="4")]
     pub page_size: u32,
 }
+impl ::prost::Name for GetHandRequest {
+const NAME: &'static str = "GetHandRequest";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GetHandRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GetHandRequest".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetHandResponse {
@@ -1115,6 +1431,10 @@ pub struct GetHandResponse {
     #[prost(string, tag="3")]
     pub next_page_token: ::prost::alloc::string::String,
 }
+impl ::prost::Name for GetHandResponse {
+const NAME: &'static str = "GetHandResponse";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GetHandResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GetHandResponse".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListChipEntriesRequest {
@@ -1126,6 +1446,10 @@ pub struct ListChipEntriesRequest {
     #[prost(uint32, tag="3")]
     pub page_size: u32,
 }
+impl ::prost::Name for ListChipEntriesRequest {
+const NAME: &'static str = "ListChipEntriesRequest";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ListChipEntriesRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ListChipEntriesRequest".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListChipEntriesResponse {
@@ -1134,6 +1458,10 @@ pub struct ListChipEntriesResponse {
     #[prost(string, tag="2")]
     pub next_page_token: ::prost::alloc::string::String,
 }
+impl ::prost::Name for ListChipEntriesResponse {
+const NAME: &'static str = "ListChipEntriesResponse";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ListChipEntriesResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ListChipEntriesResponse".into() }}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum HandOutcome {

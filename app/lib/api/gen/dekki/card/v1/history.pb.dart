@@ -1432,6 +1432,7 @@ class ChipEntry extends $pb.GeneratedMessage {
     $core.String? reason,
     ChipEntryKind? kind,
     $fixnum.Int64? eventCursor,
+    $core.String? actorMemberId,
   }) {
     final $result = create();
     if (entryId != null) {
@@ -1460,6 +1461,9 @@ class ChipEntry extends $pb.GeneratedMessage {
     }
     if (eventCursor != null) {
       $result.eventCursor = eventCursor;
+    }
+    if (actorMemberId != null) {
+      $result.actorMemberId = actorMemberId;
     }
     return $result;
   }
@@ -1492,6 +1496,7 @@ class ChipEntry extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(
         9, _omitFieldNames ? '' : 'eventCursor', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
+    ..aOS(10, _omitFieldNames ? '' : 'actorMemberId')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -1622,6 +1627,20 @@ class ChipEntry extends $pb.GeneratedMessage {
   $core.bool hasEventCursor() => $_has(8);
   @$pb.TagNumber(9)
   void clearEventCursor() => clearField(9);
+
+  /// The member who acted: the acting leader for a host adjustment.
+  /// Absent for system entries (settlement awards), where no member acted.
+  @$pb.TagNumber(10)
+  $core.String get actorMemberId => $_getSZ(9);
+  @$pb.TagNumber(10)
+  set actorMemberId($core.String v) {
+    $_setString(9, v);
+  }
+
+  @$pb.TagNumber(10)
+  $core.bool hasActorMemberId() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearActorMemberId() => clearField(10);
 }
 
 class ListMySessionsRequest extends $pb.GeneratedMessage {

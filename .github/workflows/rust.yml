@@ -96,4 +96,24 @@ jobs:
           run_timed "cargo clippy" cargo clippy --workspace --all-targets -- -D warnings
           run_timed "cargo test (unit + integration)" cargo test --workspace --all-targets
           run_timed "cargo test (doc)" cargo test --workspace --doc
+          # The scripted mini-game (#64) lives behind the `testgame`
+          # feature, so it needs its own runs: the default `cargo test`
+          # above never compiles it.
+          run_timed "cargo clippy (testgame)" cargo clippy -p dekki-table --all-targets --features testgame -- -D warnings
+          run_timed "cargo test (testgame)" cargo test -p dekki-table --all-targets --features testgame
           run_timed "cargo deny check" cargo deny check
+
+  verus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Verify checked ledger arithmetic
+        shell: bash
+        run: |
+          rustc --version
+          verifier="$(bash scripts/install-verus.sh "$RUNNER_TEMP/verus")"
+          time "$verifier" --cfg dekki_verus --crate-type lib crates/ledger/src/verified/mod.rs

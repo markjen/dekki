@@ -1,5 +1,7 @@
 //! Local LAN host daemon, pairing, and Nearby envelope.
 
+pub mod envelope;
+
 /// Returns the crate identifier for smoke verification.
 ///
 /// ```

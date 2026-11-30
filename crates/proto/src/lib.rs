@@ -6,10 +6,18 @@
 
 pub use prost;
 
+pub mod protojson;
+
 /// Generated Rust (`prost`) types for the `dekki.card.v1` protobuf package.
 #[allow(clippy::all, missing_docs)]
 pub mod v1 {
     include!("gen/dekki.card.v1.rs");
+}
+
+/// Generated protobuf types for the local Nearby wire envelope.
+#[allow(clippy::all, missing_docs)]
+pub mod nearby {
+    include!("gen/dekki.nearby.v1.rs");
 }
 
 /// Returns the crate identifier for smoke verification.

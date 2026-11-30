@@ -18,8 +18,8 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('Flavor: ${flavor.name}'), findsOneWidget);
-      expect(find.text('API: ${config.apiBaseUrl}'), findsOneWidget);
+      expect(find.text('Create table'), findsOneWidget);
+      expect(find.text('Join table'), findsOneWidget);
     });
   }
 }

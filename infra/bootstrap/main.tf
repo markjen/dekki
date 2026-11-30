@@ -401,6 +401,32 @@ resource "google_project_iam_member" "plan_production_cross_project_viewer" {
   member  = "serviceAccount:${google_service_account.plan["production"].email}"
 }
 
+# #198: roles/viewer does not include serviceusage.services.use, so a
+# plan refresh of any resource that consumes a Google API fails with a
+# 403 (plan-staging proof run 46294624760 failed reading the audit
+# bucket). serviceUsageConsumer is read-only in effect — it lets the
+# identity consume enabled APIs, not enable or disable them (that
+# stays with the apply identities' serviceUsageAdmin) — so plan stays
+# read-only.
+resource "google_project_iam_member" "plan_service_usage_consumer" {
+  for_each = local.envs
+
+  project = each.value.project_id
+  role    = "roles/serviceusage.serviceUsageConsumer"
+  member  = "serviceAccount:${google_service_account.plan[each.key].email}"
+}
+
+# The bootstrap root plan runs as the production plan identity and
+# refreshes resources in all three projects, so it needs the same
+# grant cross-project (mirrors plan_production_cross_project_viewer).
+resource "google_project_iam_member" "plan_production_cross_project_service_usage_consumer" {
+  for_each = { for k, v in local.envs : k => v if k != "production" }
+
+  project = each.value.project_id
+  role    = "roles/serviceusage.serviceUsageConsumer"
+  member  = "serviceAccount:${google_service_account.plan["production"].email}"
+}
+
 resource "google_project_iam_member" "apply_roles" {
   for_each = {
     for pair in setproduct(keys(local.envs), local.apply_roles) :
