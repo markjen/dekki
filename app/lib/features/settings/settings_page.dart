@@ -1,0 +1,212 @@
+import 'package:dekki/app_config.dart';
+import 'package:dekki/core/core.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'info_site_links.dart';
+import 'settings_controller.dart';
+import 'settings_preferences.dart';
+
+/// Opens [url] in the external browser.
+///
+/// Returns normally when the platform accepts the launch; throws a
+/// [StateError] when it refuses, so callers can tell the user.
+Future<void> openLinkExternally(Uri url) async {
+  final launched = await launchUrl(url, mode: LaunchMode.externalApplication);
+  if (!launched) throw StateError('Could not open $url');
+}
+
+/// Loads the app version shown in Settings, as `version+buildNumber`
+/// (for example `1.0.0+1`, from `app/pubspec.yaml`).
+Future<String> loadAppVersion() async {
+  final info = await PackageInfo.fromPlatform();
+  return '${info.version}+${info.buildNumber}';
+}
+
+/// Settings screen (#82), reached from the Home ⚙.
+///
+/// Sections, following `docs/ui-mockups/index.html` (Settings) and the
+/// issue: appearance (Light / Auto / Dark), hold to peek (Nearby only /
+/// Always / Never), account status with an entry to the accounts flow
+/// (#88 owns that flow; this screen only links to it), and About links to
+/// the info site (#62) plus the app version.
+///
+/// Preferences live in [controller] and persist locally. The screen
+/// rebuilds when the controller notifies, so the appearance change applies
+/// immediately.
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({
+    required this.controller,
+    required this.config,
+    required this.onAccountTap,
+    this.accountStatus = 'Guest on this phone',
+    this.openLink,
+    this.loadAppVersion,
+    super.key,
+  });
+
+  /// Holds the current preferences; owned by the app, not this page.
+  final SettingsController controller;
+
+  /// Flavor configuration: picks the info-site URLs and the dev-only
+  /// component-gallery entry.
+  final AppConfig config;
+
+  /// Account status line, for example `Guest on this phone` or a signed-in
+  /// name. Guest until sign-in lands (#69); the accounts UI owns the real
+  /// status (#88).
+  final String accountStatus;
+
+  /// Called when the user taps the account row or the Sign in button.
+  final VoidCallback onAccountTap;
+
+  /// Opens an info-site link. Defaults to [openLinkExternally]; tests
+  /// inject a recorder.
+  final Future<void> Function(Uri url)? openLink;
+
+  /// Loads the version string. Defaults to [loadAppVersion]; tests inject
+  /// a fixed value.
+  final Future<String> Function()? loadAppVersion;
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  late final Future<String> _versionFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _versionFuture = (widget.loadAppVersion ?? loadAppVersion)();
+  }
+
+  Future<void> _openLink(Uri url) async {
+    try {
+      await (widget.openLink ?? openLinkExternally)(url);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't open the link.")),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListenableBuilder(
+        listenable: widget.controller,
+        builder: (context, _) {
+          final preferences = widget.controller.preferences;
+          return Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  _sectionLabel(context, 'Appearance'),
+                  SegmentedButton<DekkiThemeMode>(
+                    segments: const [
+                      ButtonSegment(
+                        value: DekkiThemeMode.light,
+                        label: Text('Light'),
+                      ),
+                      ButtonSegment(
+                        value: DekkiThemeMode.auto,
+                        label: Text('Auto'),
+                      ),
+                      ButtonSegment(
+                        value: DekkiThemeMode.dark,
+                        label: Text('Dark'),
+                      ),
+                    ],
+                    selected: {preferences.appearance},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (selected) {
+                      widget.controller.setAppearance(selected.first);
+                    },
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Auto follows the system theme.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 24),
+                  _sectionLabel(context, 'Hold to peek at my cards'),
+                  SegmentedButton<HoldToPeek>(
+                    segments: [
+                      for (final mode in HoldToPeek.values)
+                        ButtonSegment(value: mode, label: Text(mode.label)),
+                    ],
+                    selected: {preferences.holdToPeek},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (selected) {
+                      widget.controller.setHoldToPeek(selected.first);
+                    },
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Your cards stay face down until you press and hold '
+                    'them.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 24),
+                  _sectionLabel(context, 'Account'),
+                  ListTile(
+                    leading: const Icon(Icons.account_circle_outlined),
+                    title: const Text('Account'),
+                    subtitle: Text(widget.accountStatus),
+                    trailing: FilledButton.tonal(
+                      onPressed: widget.onAccountTap,
+                      child: const Text('Sign in'),
+                    ),
+                    onTap: widget.onAccountTap,
+                  ),
+                  const SizedBox(height: 24),
+                  _sectionLabel(context, 'About'),
+                  for (final page in InfoSitePage.values)
+                    ListTile(
+                      leading: const Icon(Icons.open_in_new),
+                      title: Text(page.label),
+                      onTap: () => _openLink(
+                        InfoSiteLinks.url(widget.config.flavor, page),
+                      ),
+                    ),
+                  if (widget.config.flavor == AppFlavor.dev)
+                    ListTile(
+                      leading: const Icon(Icons.widgets_outlined),
+                      title: const Text('Component gallery'),
+                      onTap: () {
+                        Navigator.of(context)
+                            .pushNamed(ComponentGalleryPage.routeName);
+                      },
+                    ),
+                  FutureBuilder<String>(
+                    future: _versionFuture,
+                    builder: (context, snapshot) => ListTile(
+                      leading: const Icon(Icons.info_outlined),
+                      title: const Text('Version'),
+                      subtitle: Text(snapshot.data ?? '…'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _sectionLabel(BuildContext context, String label) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(label, style: Theme.of(context).textTheme.titleMedium),
+    );
+  }
+}

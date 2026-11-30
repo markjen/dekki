@@ -15,6 +15,13 @@ void main() {
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
 
+    // The gallery entry sits in the About section, below the fold on the
+    // default test surface. scrollUntilVisible builds it (it stops once
+    // the tile's top edge enters the viewport), then ensureVisible brings
+    // the whole tile on screen so the tap lands on it.
+    await tester.scrollUntilVisible(find.text('Component gallery'), 100);
+    await tester.ensureVisible(find.text('Component gallery'));
+    await tester.pumpAndSettle();
     final galleryButton = find.text('Component gallery');
     expect(galleryButton, findsOneWidget);
 
