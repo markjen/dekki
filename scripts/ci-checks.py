@@ -24,6 +24,9 @@ MODEL_STATE_BUDGET = {
     # 6,074 states. The 10,000 budget leaves headroom for one more hand.
     "GameFlow": 10_000,
     "Hearts": 40_000,
+    # Euchre: one hand, reduced 16-card deck, 14,003 states. The 20,000
+    # budget leaves headroom for a wider deal or an extra trick.
+    "Euchre": 20_000,
     "HoldemBetting": 16_000,
     "HoldemPots": 11_000,
     "InviteLimits": 15_000,  # Rolling windows and join rotation, 10,300 states.

@@ -552,21 +552,41 @@ impl ::prost::Name for BigTwoCommand {
 const NAME: &'static str = "BigTwoCommand";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.BigTwoCommand".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.BigTwoCommand".into() }}
+/// Euchre rules for one game run (euchre v1). The fixed opposite teams
+/// (seats 1 and 3 vs 2 and 4), 24-card deck, two trump rounds, dealer
+/// pick-up and discard, bowers, going alone, and the scoring table are
+/// pinned in docs/rules/euchre.md and modeled in spec/Euchre.tla.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct EuchreRules {
+    /// Match target in team points; the first team to reach it wins the
+    /// run. Default 10.
     #[prost(uint32, tag="1")]
     pub target_score: u32,
+    /// When the second trump round passes out, the dealer must name trump.
+    /// When false, the hand is thrown in and redealt instead. Provisional
+    /// default pending the owner decision in #42; the module implements
+    /// both behaviours.
+    #[prost(bool, tag="2")]
+    pub stick_the_dealer: bool,
+    /// Whether a defending player may also go alone. Pinned default in
+    /// #42: false — only the maker may go alone. The v1 module refuses
+    /// runs that set this: no defend-alone flow is pinned yet.
+    #[prost(bool, tag="3")]
+    pub allow_defend_alone: bool,
 }
 impl ::prost::Name for EuchreRules {
 const NAME: &'static str = "EuchreRules";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.EuchreRules".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.EuchreRules".into() }}
+/// The suits a player may name as trump in the second trump round:
+/// every suit except the upcard's suit.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TrumpOptions {
     #[prost(enumeration="Suit", repeated, tag="1")]
     pub eligible_suits: ::prost::alloc::vec::Vec<i32>,
+    /// The maker may go alone once trump is named.
     #[prost(bool, tag="2")]
     pub may_go_alone: bool,
 }
@@ -574,13 +594,12 @@ impl ::prost::Name for TrumpOptions {
 const NAME: &'static str = "TrumpOptions";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.TrumpOptions".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.TrumpOptions".into() }}
+/// Name a trump suit in the second trump round.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct TrumpChoice {
     #[prost(enumeration="Suit", tag="1")]
     pub suit: i32,
-    #[prost(bool, tag="2")]
-    pub go_alone: bool,
 }
 impl ::prost::Name for TrumpChoice {
 const NAME: &'static str = "TrumpChoice";
@@ -589,7 +608,7 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.TrumpChoice".i
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct EuchreCommand {
-    #[prost(oneof="euchre_command::Action", tags="1, 2, 3, 4")]
+    #[prost(oneof="euchre_command::Action", tags="1, 2, 3, 4, 5, 6")]
     pub action: ::core::option::Option<euchre_command::Action>,
 }
 /// Nested message and enum types in `EuchreCommand`.
@@ -597,20 +616,163 @@ pub mod euchre_command {
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Oneof)]
     pub enum Action {
+        /// Round 1: accept the upcard's suit as trump. The dealer then
+        /// picks up the upcard and discards.
         #[prost(message, tag="1")]
-        ChooseTrump(super::TrumpChoice),
+        OrderUp(super::Empty),
+        /// Pass in either trump round, or decline to go alone.
         #[prost(message, tag="2")]
-        PassTurn(super::Empty),
+        Pass(super::Empty),
+        /// Dealer only: discard one card after picking up the upcard.
         #[prost(message, tag="3")]
         Discard(super::Card),
+        /// Play a card to the current trick.
         #[prost(message, tag="4")]
         PlayCard(super::Card),
+        /// Round 2: name a suit other than the upcard's suit as trump.
+        #[prost(message, tag="5")]
+        NameTrump(super::TrumpChoice),
+        /// Maker only, before the first lead: play this hand without your
+        /// partner. The partner sits out.
+        #[prost(message, tag="6")]
+        GoAlone(super::Empty),
     }
 }
 impl ::prost::Name for EuchreCommand {
 const NAME: &'static str = "EuchreCommand";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.EuchreCommand".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.EuchreCommand".into() }}
+/// One card in the viewer's hand, with the flags the UI needs to show
+/// the bowers: the left bower is the jack of the suit of the same
+/// colour as trump, and it counts as trump.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct EuchreHandCard {
+    #[prost(message, optional, tag="1")]
+    pub card: ::core::option::Option<Card>,
+    /// The jack of the suit of the same colour as trump.
+    #[prost(bool, tag="2")]
+    pub is_left_bower: bool,
+    /// The card's effective suit is trump (either bower, or a card of the
+    /// trump suit).
+    #[prost(bool, tag="3")]
+    pub counts_as_trump: bool,
+}
+impl ::prost::Name for EuchreHandCard {
+const NAME: &'static str = "EuchreHandCard";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.EuchreHandCard".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.EuchreHandCard".into() }}
+/// A legal move for the viewing seat, with the explanation the UI
+/// shows for it.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct EuchreLegalMove {
+    #[prost(message, optional, tag="1")]
+    pub command: ::core::option::Option<EuchreCommand>,
+    /// Why this move is legal, in UI copy.
+    #[prost(string, tag="2")]
+    pub explanation: ::prost::alloc::string::String,
+}
+impl ::prost::Name for EuchreLegalMove {
+const NAME: &'static str = "EuchreLegalMove";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.EuchreLegalMove".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.EuchreLegalMove".into() }}
+/// The Euchre view for one seat: its own hand (with bower flags), the
+/// public state, and its legal moves. The kitty stays hidden; the
+/// upcard shows while it is still on the table.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct EuchreView {
+    #[prost(enumeration="EuchrePhase", tag="1")]
+    pub phase: i32,
+    /// Trump once named; SUIT_UNSPECIFIED while bidding.
+    #[prost(enumeration="Suit", tag="2")]
+    pub trump: i32,
+    /// The turned-up card, while it is still on the table.
+    #[prost(message, optional, tag="3")]
+    pub upcard: ::core::option::Option<Card>,
+    /// Seats are 1-based; 0 means no seat (maker/alone while bidding).
+    #[prost(uint32, tag="4")]
+    pub dealer_seat: u32,
+    #[prost(uint32, tag="5")]
+    pub turn_seat: u32,
+    #[prost(uint32, tag="6")]
+    pub maker_seat: u32,
+    #[prost(uint32, tag="7")]
+    pub alone_seat: u32,
+    /// The viewer's own hand, with bower flags.
+    #[prost(message, repeated, tag="8")]
+    pub hand: ::prost::alloc::vec::Vec<EuchreHandCard>,
+    /// Cards played to the current trick, in play order.
+    #[prost(message, repeated, tag="9")]
+    pub current_trick: ::prost::alloc::vec::Vec<Card>,
+    /// Tricks won by each team this hand: index 0 is seats 1 and 3.
+    #[prost(uint32, repeated, tag="10")]
+    pub team_tricks: ::prost::alloc::vec::Vec<u32>,
+    /// Team points from this hand once complete; empty while playing.
+    #[prost(uint32, repeated, tag="11")]
+    pub hand_points: ::prost::alloc::vec::Vec<u32>,
+    /// The match target from EuchreRules.
+    #[prost(uint32, tag="12")]
+    pub target_score: u32,
+    /// Legal moves for the viewing seat, with explanations.
+    #[prost(message, repeated, tag="13")]
+    pub legal_moves: ::prost::alloc::vec::Vec<EuchreLegalMove>,
+    /// True when the hand was thrown in (second round passed out, redeal).
+    #[prost(bool, tag="14")]
+    pub thrown_in: bool,
+}
+impl ::prost::Name for EuchreView {
+const NAME: &'static str = "EuchreView";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.EuchreView".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.EuchreView".into() }}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum EuchrePhase {
+    Unspecified = 0,
+    /// First trump round: order up the upcard's suit, or pass.
+    BidRoundOne = 1,
+    /// Second trump round: name another suit, or pass.
+    BidRoundTwo = 2,
+    /// The dealer picked up the upcard and must discard one card.
+    DealerDiscard = 3,
+    /// The maker decides whether to play alone.
+    DeclareAlone = 4,
+    /// Trick play.
+    Play = 5,
+    /// Scored, or thrown in.
+    Complete = 6,
+}
+impl EuchrePhase {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            EuchrePhase::Unspecified => "EUCHRE_PHASE_UNSPECIFIED",
+            EuchrePhase::BidRoundOne => "EUCHRE_PHASE_BID_ROUND_ONE",
+            EuchrePhase::BidRoundTwo => "EUCHRE_PHASE_BID_ROUND_TWO",
+            EuchrePhase::DealerDiscard => "EUCHRE_PHASE_DEALER_DISCARD",
+            EuchrePhase::DeclareAlone => "EUCHRE_PHASE_DECLARE_ALONE",
+            EuchrePhase::Play => "EUCHRE_PHASE_PLAY",
+            EuchrePhase::Complete => "EUCHRE_PHASE_COMPLETE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "EUCHRE_PHASE_UNSPECIFIED" => Some(Self::Unspecified),
+            "EUCHRE_PHASE_BID_ROUND_ONE" => Some(Self::BidRoundOne),
+            "EUCHRE_PHASE_BID_ROUND_TWO" => Some(Self::BidRoundTwo),
+            "EUCHRE_PHASE_DEALER_DISCARD" => Some(Self::DealerDiscard),
+            "EUCHRE_PHASE_DECLARE_ALONE" => Some(Self::DeclareAlone),
+            "EUCHRE_PHASE_PLAY" => Some(Self::Play),
+            "EUCHRE_PHASE_COMPLETE" => Some(Self::Complete),
+            _ => None,
+        }
+    }
+}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct HeartsRules {

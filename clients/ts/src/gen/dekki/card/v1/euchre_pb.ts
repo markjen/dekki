@@ -2,8 +2,8 @@
 // @generated from file dekki/card/v1/euchre.proto (package dekki.card.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv1";
-import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv1";
+import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv1";
+import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv1";
 import type { Card, Empty, Suit } from "./common_pb";
 import { file_dekki_card_v1_common } from "./common_pb";
 import type { Message } from "@bufbuild/protobuf";
@@ -12,16 +12,43 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file dekki/card/v1/euchre.proto.
  */
 export const file_dekki_card_v1_euchre: GenFile = /*@__PURE__*/
-  fileDesc("ChpkZWtraS9jYXJkL3YxL2V1Y2hyZS5wcm90bxINZGVra2kuY2FyZC52MSIjCgtFdWNocmVSdWxlcxIUCgx0YXJnZXRfc2NvcmUYASABKA0iUQoMVHJ1bXBPcHRpb25zEisKDmVsaWdpYmxlX3N1aXRzGAEgAygOMhMuZGVra2kuY2FyZC52MS5TdWl0EhQKDG1heV9nb19hbG9uZRgCIAEoCCJCCgtUcnVtcENob2ljZRIhCgRzdWl0GAEgASgOMhMuZGVra2kuY2FyZC52MS5TdWl0EhAKCGdvX2Fsb25lGAIgASgIIsoBCg1FdWNocmVDb21tYW5kEjIKDGNob29zZV90cnVtcBgBIAEoCzIaLmRla2tpLmNhcmQudjEuVHJ1bXBDaG9pY2VIABIpCglwYXNzX3R1cm4YAiABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASJgoHZGlzY2FyZBgDIAEoCzITLmRla2tpLmNhcmQudjEuQ2FyZEgAEigKCXBsYXlfY2FyZBgEIAEoCzITLmRla2tpLmNhcmQudjEuQ2FyZEgAQggKBmFjdGlvbmIGcHJvdG8z", [file_dekki_card_v1_common]);
+  fileDesc("ChpkZWtraS9jYXJkL3YxL2V1Y2hyZS5wcm90bxINZGVra2kuY2FyZC52MSJZCgtFdWNocmVSdWxlcxIUCgx0YXJnZXRfc2NvcmUYASABKA0SGAoQc3RpY2tfdGhlX2RlYWxlchgCIAEoCBIaChJhbGxvd19kZWZlbmRfYWxvbmUYAyABKAgiUQoMVHJ1bXBPcHRpb25zEisKDmVsaWdpYmxlX3N1aXRzGAEgAygOMhMuZGVra2kuY2FyZC52MS5TdWl0EhQKDG1heV9nb19hbG9uZRgCIAEoCCIwCgtUcnVtcENob2ljZRIhCgRzdWl0GAEgASgOMhMuZGVra2kuY2FyZC52MS5TdWl0IpcCCg1FdWNocmVDb21tYW5kEigKCG9yZGVyX3VwGAEgASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEiQKBHBhc3MYAiABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASJgoHZGlzY2FyZBgDIAEoCzITLmRla2tpLmNhcmQudjEuQ2FyZEgAEigKCXBsYXlfY2FyZBgEIAEoCzITLmRla2tpLmNhcmQudjEuQ2FyZEgAEjAKCm5hbWVfdHJ1bXAYBSABKAsyGi5kZWtraS5jYXJkLnYxLlRydW1wQ2hvaWNlSAASKAoIZ29fYWxvbmUYBiABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SABCCAoGYWN0aW9uImMKDkV1Y2hyZUhhbmRDYXJkEiEKBGNhcmQYASABKAsyEy5kZWtraS5jYXJkLnYxLkNhcmQSFQoNaXNfbGVmdF9ib3dlchgCIAEoCBIXCg9jb3VudHNfYXNfdHJ1bXAYAyABKAgiVQoPRXVjaHJlTGVnYWxNb3ZlEi0KB2NvbW1hbmQYASABKAsyHC5kZWtraS5jYXJkLnYxLkV1Y2hyZUNvbW1hbmQSEwoLZXhwbGFuYXRpb24YAiABKAkiwQMKCkV1Y2hyZVZpZXcSKQoFcGhhc2UYASABKA4yGi5kZWtraS5jYXJkLnYxLkV1Y2hyZVBoYXNlEiIKBXRydW1wGAIgASgOMhMuZGVra2kuY2FyZC52MS5TdWl0EigKBnVwY2FyZBgDIAEoCzITLmRla2tpLmNhcmQudjEuQ2FyZEgAiAEBEhMKC2RlYWxlcl9zZWF0GAQgASgNEhEKCXR1cm5fc2VhdBgFIAEoDRISCgptYWtlcl9zZWF0GAYgASgNEhIKCmFsb25lX3NlYXQYByABKA0SKwoEaGFuZBgIIAMoCzIdLmRla2tpLmNhcmQudjEuRXVjaHJlSGFuZENhcmQSKgoNY3VycmVudF90cmljaxgJIAMoCzITLmRla2tpLmNhcmQudjEuQ2FyZBITCgt0ZWFtX3RyaWNrcxgKIAMoDRITCgtoYW5kX3BvaW50cxgLIAMoDRIUCgx0YXJnZXRfc2NvcmUYDCABKA0SMwoLbGVnYWxfbW92ZXMYDSADKAsyHi5kZWtraS5jYXJkLnYxLkV1Y2hyZUxlZ2FsTW92ZRIRCgl0aHJvd25faW4YDiABKAhCCQoHX3VwY2FyZCreAQoLRXVjaHJlUGhhc2USHAoYRVVDSFJFX1BIQVNFX1VOU1BFQ0lGSUVEEAASHgoaRVVDSFJFX1BIQVNFX0JJRF9ST1VORF9PTkUQARIeChpFVUNIUkVfUEhBU0VfQklEX1JPVU5EX1RXTxACEh8KG0VVQ0hSRV9QSEFTRV9ERUFMRVJfRElTQ0FSRBADEh4KGkVVQ0hSRV9QSEFTRV9ERUNMQVJFX0FMT05FEAQSFQoRRVVDSFJFX1BIQVNFX1BMQVkQBRIZChVFVUNIUkVfUEhBU0VfQ09NUExFVEUQBmIGcHJvdG8z", [file_dekki_card_v1_common]);
 
 /**
+ * Euchre rules for one game run (euchre v1). The fixed opposite teams
+ * (seats 1 and 3 vs 2 and 4), 24-card deck, two trump rounds, dealer
+ * pick-up and discard, bowers, going alone, and the scoring table are
+ * pinned in docs/rules/euchre.md and modeled in spec/Euchre.tla.
+ *
  * @generated from message dekki.card.v1.EuchreRules
  */
 export type EuchreRules = Message<"dekki.card.v1.EuchreRules"> & {
   /**
+   * Match target in team points; the first team to reach it wins the
+   * run. Default 10.
+   *
    * @generated from field: uint32 target_score = 1;
    */
   targetScore: number;
+
+  /**
+   * When the second trump round passes out, the dealer must name trump.
+   * When false, the hand is thrown in and redealt instead. Provisional
+   * default pending the owner decision in #42; the module implements
+   * both behaviours.
+   *
+   * @generated from field: bool stick_the_dealer = 2;
+   */
+  stickTheDealer: boolean;
+
+  /**
+   * Whether a defending player may also go alone. Pinned default in
+   * #42: false — only the maker may go alone. The v1 module refuses
+   * runs that set this: no defend-alone flow is pinned yet.
+   *
+   * @generated from field: bool allow_defend_alone = 3;
+   */
+  allowDefendAlone: boolean;
 };
 
 /**
@@ -32,6 +59,9 @@ export const EuchreRulesSchema: GenMessage<EuchreRules> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_euchre, 0);
 
 /**
+ * The suits a player may name as trump in the second trump round:
+ * every suit except the upcard's suit.
+ *
  * @generated from message dekki.card.v1.TrumpOptions
  */
 export type TrumpOptions = Message<"dekki.card.v1.TrumpOptions"> & {
@@ -41,6 +71,8 @@ export type TrumpOptions = Message<"dekki.card.v1.TrumpOptions"> & {
   eligibleSuits: Suit[];
 
   /**
+   * The maker may go alone once trump is named.
+   *
    * @generated from field: bool may_go_alone = 2;
    */
   mayGoAlone: boolean;
@@ -54,6 +86,8 @@ export const TrumpOptionsSchema: GenMessage<TrumpOptions> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_euchre, 1);
 
 /**
+ * Name a trump suit in the second trump round.
+ *
  * @generated from message dekki.card.v1.TrumpChoice
  */
 export type TrumpChoice = Message<"dekki.card.v1.TrumpChoice"> & {
@@ -61,11 +95,6 @@ export type TrumpChoice = Message<"dekki.card.v1.TrumpChoice"> & {
    * @generated from field: dekki.card.v1.Suit suit = 1;
    */
   suit: Suit;
-
-  /**
-   * @generated from field: bool go_alone = 2;
-   */
-  goAlone: boolean;
 };
 
 /**
@@ -84,28 +113,54 @@ export type EuchreCommand = Message<"dekki.card.v1.EuchreCommand"> & {
    */
   action: {
     /**
-     * @generated from field: dekki.card.v1.TrumpChoice choose_trump = 1;
-     */
-    value: TrumpChoice;
-    case: "chooseTrump";
-  } | {
-    /**
-     * @generated from field: dekki.card.v1.Empty pass_turn = 2;
+     * Round 1: accept the upcard's suit as trump. The dealer then
+     * picks up the upcard and discards.
+     *
+     * @generated from field: dekki.card.v1.Empty order_up = 1;
      */
     value: Empty;
-    case: "passTurn";
+    case: "orderUp";
   } | {
     /**
+     * Pass in either trump round, or decline to go alone.
+     *
+     * @generated from field: dekki.card.v1.Empty pass = 2;
+     */
+    value: Empty;
+    case: "pass";
+  } | {
+    /**
+     * Dealer only: discard one card after picking up the upcard.
+     *
      * @generated from field: dekki.card.v1.Card discard = 3;
      */
     value: Card;
     case: "discard";
   } | {
     /**
+     * Play a card to the current trick.
+     *
      * @generated from field: dekki.card.v1.Card play_card = 4;
      */
     value: Card;
     case: "playCard";
+  } | {
+    /**
+     * Round 2: name a suit other than the upcard's suit as trump.
+     *
+     * @generated from field: dekki.card.v1.TrumpChoice name_trump = 5;
+     */
+    value: TrumpChoice;
+    case: "nameTrump";
+  } | {
+    /**
+     * Maker only, before the first lead: play this hand without your
+     * partner. The partner sits out.
+     *
+     * @generated from field: dekki.card.v1.Empty go_alone = 6;
+     */
+    value: Empty;
+    case: "goAlone";
   } | { case: undefined; value?: undefined };
 };
 
@@ -115,4 +170,231 @@ export type EuchreCommand = Message<"dekki.card.v1.EuchreCommand"> & {
  */
 export const EuchreCommandSchema: GenMessage<EuchreCommand> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_euchre, 3);
+
+/**
+ * One card in the viewer's hand, with the flags the UI needs to show
+ * the bowers: the left bower is the jack of the suit of the same
+ * colour as trump, and it counts as trump.
+ *
+ * @generated from message dekki.card.v1.EuchreHandCard
+ */
+export type EuchreHandCard = Message<"dekki.card.v1.EuchreHandCard"> & {
+  /**
+   * @generated from field: dekki.card.v1.Card card = 1;
+   */
+  card?: Card;
+
+  /**
+   * The jack of the suit of the same colour as trump.
+   *
+   * @generated from field: bool is_left_bower = 2;
+   */
+  isLeftBower: boolean;
+
+  /**
+   * The card's effective suit is trump (either bower, or a card of the
+   * trump suit).
+   *
+   * @generated from field: bool counts_as_trump = 3;
+   */
+  countsAsTrump: boolean;
+};
+
+/**
+ * Describes the message dekki.card.v1.EuchreHandCard.
+ * Use `create(EuchreHandCardSchema)` to create a new message.
+ */
+export const EuchreHandCardSchema: GenMessage<EuchreHandCard> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_euchre, 4);
+
+/**
+ * A legal move for the viewing seat, with the explanation the UI
+ * shows for it.
+ *
+ * @generated from message dekki.card.v1.EuchreLegalMove
+ */
+export type EuchreLegalMove = Message<"dekki.card.v1.EuchreLegalMove"> & {
+  /**
+   * @generated from field: dekki.card.v1.EuchreCommand command = 1;
+   */
+  command?: EuchreCommand;
+
+  /**
+   * Why this move is legal, in UI copy.
+   *
+   * @generated from field: string explanation = 2;
+   */
+  explanation: string;
+};
+
+/**
+ * Describes the message dekki.card.v1.EuchreLegalMove.
+ * Use `create(EuchreLegalMoveSchema)` to create a new message.
+ */
+export const EuchreLegalMoveSchema: GenMessage<EuchreLegalMove> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_euchre, 5);
+
+/**
+ * The Euchre view for one seat: its own hand (with bower flags), the
+ * public state, and its legal moves. The kitty stays hidden; the
+ * upcard shows while it is still on the table.
+ *
+ * @generated from message dekki.card.v1.EuchreView
+ */
+export type EuchreView = Message<"dekki.card.v1.EuchreView"> & {
+  /**
+   * @generated from field: dekki.card.v1.EuchrePhase phase = 1;
+   */
+  phase: EuchrePhase;
+
+  /**
+   * Trump once named; SUIT_UNSPECIFIED while bidding.
+   *
+   * @generated from field: dekki.card.v1.Suit trump = 2;
+   */
+  trump: Suit;
+
+  /**
+   * The turned-up card, while it is still on the table.
+   *
+   * @generated from field: optional dekki.card.v1.Card upcard = 3;
+   */
+  upcard?: Card;
+
+  /**
+   * Seats are 1-based; 0 means no seat (maker/alone while bidding).
+   *
+   * @generated from field: uint32 dealer_seat = 4;
+   */
+  dealerSeat: number;
+
+  /**
+   * @generated from field: uint32 turn_seat = 5;
+   */
+  turnSeat: number;
+
+  /**
+   * @generated from field: uint32 maker_seat = 6;
+   */
+  makerSeat: number;
+
+  /**
+   * @generated from field: uint32 alone_seat = 7;
+   */
+  aloneSeat: number;
+
+  /**
+   * The viewer's own hand, with bower flags.
+   *
+   * @generated from field: repeated dekki.card.v1.EuchreHandCard hand = 8;
+   */
+  hand: EuchreHandCard[];
+
+  /**
+   * Cards played to the current trick, in play order.
+   *
+   * @generated from field: repeated dekki.card.v1.Card current_trick = 9;
+   */
+  currentTrick: Card[];
+
+  /**
+   * Tricks won by each team this hand: index 0 is seats 1 and 3.
+   *
+   * @generated from field: repeated uint32 team_tricks = 10;
+   */
+  teamTricks: number[];
+
+  /**
+   * Team points from this hand once complete; empty while playing.
+   *
+   * @generated from field: repeated uint32 hand_points = 11;
+   */
+  handPoints: number[];
+
+  /**
+   * The match target from EuchreRules.
+   *
+   * @generated from field: uint32 target_score = 12;
+   */
+  targetScore: number;
+
+  /**
+   * Legal moves for the viewing seat, with explanations.
+   *
+   * @generated from field: repeated dekki.card.v1.EuchreLegalMove legal_moves = 13;
+   */
+  legalMoves: EuchreLegalMove[];
+
+  /**
+   * True when the hand was thrown in (second round passed out, redeal).
+   *
+   * @generated from field: bool thrown_in = 14;
+   */
+  thrownIn: boolean;
+};
+
+/**
+ * Describes the message dekki.card.v1.EuchreView.
+ * Use `create(EuchreViewSchema)` to create a new message.
+ */
+export const EuchreViewSchema: GenMessage<EuchreView> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_euchre, 6);
+
+/**
+ * @generated from enum dekki.card.v1.EuchrePhase
+ */
+export enum EuchrePhase {
+  /**
+   * @generated from enum value: EUCHRE_PHASE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * First trump round: order up the upcard's suit, or pass.
+   *
+   * @generated from enum value: EUCHRE_PHASE_BID_ROUND_ONE = 1;
+   */
+  BID_ROUND_ONE = 1,
+
+  /**
+   * Second trump round: name another suit, or pass.
+   *
+   * @generated from enum value: EUCHRE_PHASE_BID_ROUND_TWO = 2;
+   */
+  BID_ROUND_TWO = 2,
+
+  /**
+   * The dealer picked up the upcard and must discard one card.
+   *
+   * @generated from enum value: EUCHRE_PHASE_DEALER_DISCARD = 3;
+   */
+  DEALER_DISCARD = 3,
+
+  /**
+   * The maker decides whether to play alone.
+   *
+   * @generated from enum value: EUCHRE_PHASE_DECLARE_ALONE = 4;
+   */
+  DECLARE_ALONE = 4,
+
+  /**
+   * Trick play.
+   *
+   * @generated from enum value: EUCHRE_PHASE_PLAY = 5;
+   */
+  PLAY = 5,
+
+  /**
+   * Scored, or thrown in.
+   *
+   * @generated from enum value: EUCHRE_PHASE_COMPLETE = 6;
+   */
+  COMPLETE = 6,
+}
+
+/**
+ * Describes the enum dekki.card.v1.EuchrePhase.
+ */
+export const EuchrePhaseSchema: GenEnum<EuchrePhase> = /*@__PURE__*/
+  enumDesc(file_dekki_card_v1_euchre, 0);
 
