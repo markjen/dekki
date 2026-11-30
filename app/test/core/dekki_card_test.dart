@@ -66,7 +66,8 @@ void main() {
         findsOneWidget,
       );
       expect(find.bySemanticsLabel('Face-down card'), findsOneWidget);
-      expect(find.text('✓'), findsOneWidget);
+      expect(find.byType(DrawnCheck), findsOneWidget);
+      expect(find.byType(SuitPip), findsNWidgets(3));
     } finally {
       handle.dispose();
     }

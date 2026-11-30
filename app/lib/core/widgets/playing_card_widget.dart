@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/playing_card.dart';
 import '../theme/dekki_theme.dart';
+import 'drawn_marks.dart';
+import 'suit_pip.dart';
 
 /// Visual size presets matching `docs/ui-mockups/index.html`.
 enum PlayingCardSize {
@@ -146,15 +148,12 @@ class DekkiPlayingCard extends StatelessWidget {
                           color: inkColor,
                         ),
                       ),
-                      Text(
-                        resolvedCard.suit.symbol,
-                        style: TextStyle(
-                          fontFamily: DekkiTheme.fontFamily,
-                          fontSize: size.suitFontSize,
-                          fontWeight: FontWeight.w700,
-                          height: 1,
-                          color: inkColor,
-                        ),
+                      // Drawn pip: the bundled Roboto lacks the suit glyphs
+                      // (see #230), so a text pip renders as tofu.
+                      SuitPip(
+                        suit: resolvedCard.suit,
+                        size: size.suitFontSize,
+                        color: inkColor,
                       ),
                     ],
                   ),
@@ -181,16 +180,7 @@ class DekkiPlayingCard extends StatelessWidget {
                     shape: BoxShape.circle,
                   ),
                   alignment: Alignment.center,
-                  child: Text(
-                    '✓',
-                    style: TextStyle(
-                      fontFamily: DekkiTheme.fontFamily,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w800,
-                      color: colors.onGold,
-                      height: 1,
-                    ),
-                  ),
+                  child: DrawnCheck(size: 9, color: colors.onGold),
                 ),
               ),
           ],
