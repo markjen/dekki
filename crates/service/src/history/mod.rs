@@ -14,17 +14,17 @@
 //! come from `HandStarted` events; a hand with no settlement event is in
 //! progress (outcome unspecified, `completed_at_unix_ms` 0) until the
 //! service machine runs game flow and emits settlements (#73). Chip rows
-//! come from chip-bearing events; none exists yet — the machine does not
-//! run chips (#63 service slice) — so `ListChipEntries` returns an empty
-//! page for members until then, and the mapping itself
-//! (`projection::chip_entry`) is tested against ledger entries.
+//! come from chip-bearing events, mapped by `projection::chip_entry`.
 //!
 //! `GetHand` replays through a deny-by-default per-viewer projection:
 //! only whitelisted event kinds are emitted, and no card faces are ever
 //! constructed here. No stored event carries hidden cards today, so
 //! folded and burn cards cannot appear in a replay. The visibility
 //! function in #55 replaces this whitelist when it lands; this module
-//! invents no visibility rules.
+//! invents no visibility rules. Chip rows come from chip-bearing events
+//! (`TableEvent::ChipAdjusted`, landed with #63 in #73 slice 3); host
+//! adjustments are refused during a hand, so a hand replay never
+//! contains one.
 
 use dekki_auth::{Principal, Verifier};
 use dekki_proto::v1::{
@@ -37,7 +37,8 @@ use dekki_table::{
     command::{CommandError, Head, Sequenced},
     lifecycle::MemberId,
     projection::{
-        HandStart, clamp_page_size, decode_cursor_token, hand_id_for, page, summarize_hand,
+        HandStart, chip_entry, clamp_page_size, decode_cursor_token, hand_id_for, page,
+        summarize_hand,
     },
 };
 
@@ -137,9 +138,9 @@ where
 
     /// List the viewer's own chip ledger rows on one table, newest first.
     ///
-    /// No chip-bearing event exists in the log yet (#63 service slice), so
-    /// this returns an empty page for members today; the rows themselves
-    /// are mapped by `dekki_table::projection::chip_entry` once they do.
+    /// Rows come from the committed `TableEvent::ChipAdjusted` events,
+    /// mapped by `dekki_table::projection::chip_entry`. Host adjustments
+    /// happen between hands, so no row carries a hand.
     ///
     /// # Errors
     ///
@@ -154,17 +155,23 @@ where
         let table = TableId(request.session_id.clone());
         let head = self.store().head(&table)?;
         let viewer = self.history_member(&head, principal)?;
-        let _events = self.read_all_events(&table)?;
-        // No chip-bearing TableEvent variant exists yet: the service
-        // machine does not run chips (#63 service slice), so the ledger
-        // has no committed entries to project. When #63 lands a
-        // `TableEvent` chip variant, map it here through
-        // `projection::chip_entry` and keep the viewer-only filter below.
-        let entries: Vec<ChipEntry> = Vec::new();
-        let entries: Vec<&ChipEntry> = entries
+        let events = self.read_all_events(&table)?;
+        let entries: Vec<ChipEntry> = events
+            .iter()
+            .filter_map(|sequenced| match &sequenced.event {
+                TableEvent::ChipAdjusted { entry } => {
+                    Some(chip_entry(&table.0, entry, None, sequenced.cursor))
+                }
+                _ => None,
+            })
+            .collect();
+        let mut entries: Vec<&ChipEntry> = entries
             .iter()
             .filter(|entry| entry.member_id == viewer.0.to_string())
             .collect();
+        // Newest first: `page` takes descending pages from the front, so
+        // the rows must already be in delivery order (see `list_hands`).
+        entries.reverse();
         let page_size = clamp_page_size(request.page_size);
         let after = decode_page_token(&request.page_token)?;
         let (items, next_page_token) =
@@ -271,6 +278,8 @@ fn hand_starts(events: &[Sequenced<TableEvent>]) -> Vec<HandStart> {
                 });
             }
             TableEvent::SessionChanged => {}
+            // Chip events carry no hand: they never start one.
+            TableEvent::ChipAdjusted { .. } | TableEvent::DefaultStackSet { .. } => {}
         }
     }
     starts
@@ -294,6 +303,11 @@ fn decode_page_token(token: &str) -> Result<Option<u64>, ServiceError> {
 /// into replays until #55 authorizes its projection. The shuffle
 /// commitment is never exposed: replay carries an empty commitment, as in
 /// the live event read.
+/// Project one committed event into its hand-replay view, or `None` for
+/// event kinds a hand replay never carries. Chip events are not hand
+/// events: host adjustments are refused during a hand, so a replay range
+/// never contains one; the deny-by-default rule drops them if one ever
+/// appears.
 fn project_event(
     sequenced: &Sequenced<TableEvent>,
     head_version: u64,
@@ -310,6 +324,7 @@ fn project_event(
             rules: Some(rules.clone()),
             shuffle_commitment: vec![],
         }),
+        TableEvent::ChipAdjusted { .. } | TableEvent::DefaultStackSet { .. } => return None,
     };
     Some(EventView {
         cursor: sequenced.cursor,
@@ -323,7 +338,8 @@ fn project_event(
 mod tests {
     use super::*;
     use dekki_auth::PrincipalKind;
-    use dekki_proto::v1::{CreateSessionRequest, Game as ProtoGame, GameRules};
+    use dekki_ledger::AdjustKind;
+    use dekki_proto::v1::{ChipEntryKind, CreateSessionRequest, Game as ProtoGame, GameRules};
     use dekki_store::{MemoryStore, execute};
     use dekki_table::command::{Context, PayloadDigest, ReceiptKey, Request, RequestId};
     use event_view::Event as WireEvent;
@@ -914,12 +930,88 @@ mod tests {
     }
 
     #[test]
-    fn list_chip_entries_is_empty_until_chips_land() {
+    fn list_chip_entries_returns_the_viewers_own_rows() {
         let service = service();
-        let session_id = session_with_hand(&service);
-        let listed = service
+        let owner = principal("owner");
+        let guest = principal("guest-one");
+        let created = service
+            .create_session(
+                &owner,
+                &CreateSessionRequest {
+                    request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+                    title: "Friday".to_owned(),
+                    display_name: "Owner".to_owned(),
+                },
+            )
+            .expect("create succeeds");
+        let session_id = created.session.expect("view").session_id;
+        let table = TableId(session_id.clone());
+        execute_command(
+            &service,
+            &table,
+            &guest,
+            TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest One".to_owned(),
+            },
+            1,
+        );
+        execute_command(
+            &service,
+            &table,
+            &owner,
+            TableCommand::AdjustStack {
+                member: MemberId(2),
+                kind: AdjustKind::Grant,
+                amount: 500,
+                note: "starting stack".to_owned(),
+            },
+            2,
+        );
+        execute_command(
+            &service,
+            &table,
+            &owner,
+            TableCommand::AdjustStack {
+                member: MemberId(1),
+                kind: AdjustKind::Grant,
+                amount: 1_000,
+                note: "owner stack".to_owned(),
+            },
+            3,
+        );
+        // Setting the default stack moves no chips: it adds no row.
+        execute_command(
+            &service,
+            &table,
+            &owner,
+            TableCommand::SetDefaultStack { amount: 1_000 },
+            4,
+        );
+        let guest_rows = service
             .list_chip_entries(
-                &principal("owner"),
+                &guest,
+                &ListChipEntriesRequest {
+                    session_id: session_id.clone(),
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("list succeeds");
+        assert_eq!(guest_rows.entries.len(), 1);
+        let row = &guest_rows.entries[0];
+        assert_eq!(row.session_id, session_id);
+        assert_eq!(row.member_id, "2");
+        assert_eq!(row.delta, 500);
+        assert_eq!(row.balance_after, 500);
+        assert_eq!(row.reason, "starting stack");
+        assert_eq!(row.kind, ChipEntryKind::HostAdjustment as i32);
+        assert_eq!(row.actor_member_id.as_deref(), Some("1"));
+        assert_eq!(guest_rows.next_page_token, "");
+        // The owner sees only their own row, not the guest's.
+        let owner_rows = service
+            .list_chip_entries(
+                &owner,
                 &ListChipEntriesRequest {
                     session_id,
                     page_token: String::new(),
@@ -927,8 +1019,87 @@ mod tests {
                 },
             )
             .expect("list succeeds");
-        assert!(listed.entries.is_empty());
-        assert_eq!(listed.next_page_token, "");
+        assert_eq!(owner_rows.entries.len(), 1);
+        assert_eq!(owner_rows.entries[0].member_id, "1");
+        assert_eq!(owner_rows.entries[0].delta, 1_000);
+    }
+
+    #[test]
+    fn list_chip_entries_pages_newest_first_across_pages() {
+        let service = service();
+        let owner = principal("owner");
+        let guest = principal("guest-one");
+        let created = service
+            .create_session(
+                &owner,
+                &CreateSessionRequest {
+                    request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+                    title: "Friday".to_owned(),
+                    display_name: "Owner".to_owned(),
+                },
+            )
+            .expect("create succeeds");
+        let session_id = created.session.expect("view").session_id;
+        let table = TableId(session_id.clone());
+        execute_command(
+            &service,
+            &table,
+            &guest,
+            TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest One".to_owned(),
+            },
+            1,
+        );
+        // Three grants to the same viewer: balances 100, 300, 600.
+        for (request_number, amount) in [(2, 100), (3, 200), (4, 300)] {
+            execute_command(
+                &service,
+                &table,
+                &owner,
+                TableCommand::AdjustStack {
+                    member: MemberId(2),
+                    kind: AdjustKind::Grant,
+                    amount,
+                    note: format!("grant {amount}"),
+                },
+                request_number,
+            );
+        }
+        // Two per page: the first page holds the two newest rows.
+        let first = service
+            .list_chip_entries(
+                &guest,
+                &ListChipEntriesRequest {
+                    session_id: session_id.clone(),
+                    page_token: String::new(),
+                    page_size: 2,
+                },
+            )
+            .expect("list succeeds");
+        assert_eq!(first.entries.len(), 2);
+        assert_eq!(first.entries[0].delta, 300, "newest first");
+        assert_eq!(first.entries[0].balance_after, 600);
+        assert_eq!(first.entries[1].delta, 200);
+        assert_eq!(first.entries[1].balance_after, 300);
+        assert!(!first.next_page_token.is_empty());
+        // The second page holds only the oldest row: no duplicates, and
+        // the walk reaches the oldest row instead of re-returning the
+        // first page.
+        let second = service
+            .list_chip_entries(
+                &guest,
+                &ListChipEntriesRequest {
+                    session_id,
+                    page_token: first.next_page_token.clone(),
+                    page_size: 2,
+                },
+            )
+            .expect("list succeeds");
+        assert_eq!(second.entries.len(), 1);
+        assert_eq!(second.entries[0].delta, 100);
+        assert_eq!(second.entries[0].balance_after, 100);
+        assert_eq!(second.next_page_token, "");
     }
 
     #[test]

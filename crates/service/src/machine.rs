@@ -4,10 +4,10 @@
 //! The state is the lifecycle ([`TableLifecycle`] via [`Membership`], which
 //! binds authenticated principals to stable member IDs) plus the
 //! service-owned session data: title, display names, the selected rules and
-//! game-run ID, the seat map and per-member ready flags, and the default
-//! stack. Game flow (hands, turn actions) and chips wire in as later slices;
-//! the machine refuses those commands until they land, and
-//! [`TableMachine::turn_token`] stays `None` until a hand is in progress.
+//! game-run ID, the seat map and per-member ready flags, and the chip ledger
+//! ([`Chips`]) with its default stack. Game flow (hands, turn actions) wires
+//! in as a later slice; the machine refuses those commands until they land,
+//! and [`TableMachine::turn_token`] stays `None` until a hand is in progress.
 //!
 //! Member IDs are allocated by the service: the creator is [`OWNER_ID`];
 //! joins take the next ID from [`SessionState::next_member_id`].
@@ -15,9 +15,11 @@
 use std::collections::BTreeMap;
 
 use dekki_auth::Principal;
+use dekki_ledger::{AdjustKind, Entry, Limits};
 use dekki_proto::v1::GameRules;
 use dekki_table::{
     StatusClass,
+    chips::{Adjustment, ChipCommand, ChipError, ChipEvent, Chips},
     command::{Applied, Context, Machine},
     lifecycle::{
         Game, LifecycleAction, LifecycleError, MemberId, Membership, Mode, Phase, TableLifecycle,
@@ -51,14 +53,24 @@ pub struct SessionState {
     /// flag is a lobby signal shown in the member view and never gates a
     /// hand start. Cleared on game selection and on hand start.
     pub ready: BTreeMap<MemberId, bool>,
-    /// The default stack for newly funded players (#63; 0 until set).
-    pub default_stack: u64,
+    /// The table's chips: member stacks, the default stack for newly funded
+    /// players, and the append-only ledger history (#63). Keyed by the
+    /// table ID, which the ledger stamps on every entry.
+    pub chips: Chips<String>,
 }
 
 impl SessionState {
     /// A new session with `creator` as owner and only member.
+    ///
+    /// The chip ledger starts empty with the default limits and no default
+    /// stack: no member is funded until the host grants chips or sets one.
     #[must_use]
-    pub fn create(title: String, creator: Principal, display_name: String) -> Self {
+    pub fn create(
+        title: String,
+        creator: Principal,
+        display_name: String,
+        session_id: String,
+    ) -> Self {
         Self {
             membership: Membership::create(Mode::Cloud, OWNER_ID, creator),
             title,
@@ -68,7 +80,9 @@ impl SessionState {
             game_run_id: None,
             seating: None,
             ready: BTreeMap::new(),
-            default_stack: 0,
+            // The default limits never fail validation.
+            chips: Chips::new(session_id, Limits::default())
+                .expect("default chip limits are valid"),
         }
     }
 
@@ -117,6 +131,31 @@ pub enum TableCommand {
         /// The actor's new ready flag.
         ready: bool,
     },
+    /// Grant chips, correct a mistake, or remove chips from one member
+    /// (#63). Leader only, between hands; the note is the ledger reason.
+    AdjustStack {
+        /// The member whose stack changes.
+        member: MemberId,
+        /// Grant, correction or removal; the sign of `amount` must match.
+        kind: AdjustKind,
+        /// Signed change in chips.
+        amount: i64,
+        /// The host's note; required, non-empty.
+        note: String,
+    },
+    /// Set the default stack for newly funded players (#63). Leader only,
+    /// between hands; moves no chips.
+    SetDefaultStack {
+        /// The new default, in chips. Must be non-zero and within the
+        /// table maximum and the ceiling.
+        amount: u64,
+    },
+    /// Apply several host adjustments atomically (#63). Leader only,
+    /// between hands; any one failing refuses the whole batch.
+    BulkAdjustStack {
+        /// The adjustments, in order. Must be non-empty.
+        adjustments: Vec<Adjustment>,
+    },
     /// Start a hand, pinning the selected game.
     BeginHand,
     /// Invalidate the active invite and issue the next epoch (owner only).
@@ -148,6 +187,21 @@ pub enum TableEvent {
         /// The run ID.
         game_run_id: String,
     },
+    /// One chip ledger entry was appended (#63). One event per entry, so a
+    /// bulk adjustment commits one event per adjustment and each entry
+    /// keeps its own cursor for the history projection.
+    ChipAdjusted {
+        /// The ledger entry, stamped with the table ID.
+        entry: Entry<String, MemberId>,
+    },
+    /// The default stack changed (#63). Moves no chips; the session view
+    /// carries the new default.
+    DefaultStackSet {
+        /// The previous default (0 when none was set).
+        previous: u64,
+        /// The new default.
+        amount: u64,
+    },
 }
 
 /// Why the machine refused a command.
@@ -159,6 +213,10 @@ pub enum TableError {
     /// A seating refusal.
     #[error(transparent)]
     Seating(#[from] SeatingError),
+    /// A chip command refusal (#63): authority, phase, bounds, reason or
+    /// sign. A refused command changes nothing.
+    #[error(transparent)]
+    Chips(#[from] ChipError),
     /// The selected rules are not a known game or have no version.
     #[error("unknown or versionless game rules")]
     InvalidRules,
@@ -169,8 +227,10 @@ pub enum TableError {
 
 impl TableError {
     /// The wire status class for this refusal.
+    ///
+    /// Not `const`: the chip refusal clones its [`ChipError`] to map it.
     #[must_use]
-    pub const fn status(&self) -> StatusClass {
+    pub fn status(&self) -> StatusClass {
         match self {
             Self::Lifecycle(error) => error.status(),
             Self::Seating(error) => match error {
@@ -186,6 +246,7 @@ impl TableError {
             },
             Self::InvalidRules => StatusClass::InvalidArgument,
             Self::NotMember => StatusClass::PermissionDenied,
+            Self::Chips(error) => error.clone().status(),
         }
     }
 }
@@ -317,6 +378,66 @@ impl Machine for TableMachine {
                     events: vec![TableEvent::SessionChanged],
                 })
             }
+            TableCommand::AdjustStack {
+                member,
+                kind,
+                amount,
+                note,
+            } => {
+                let actor = state
+                    .active_member(principal)
+                    .ok_or(TableError::NotMember)?;
+                let (chips, events) = state.chips.apply(
+                    state.lifecycle(),
+                    actor,
+                    &ChipCommand::Adjust {
+                        member: *member,
+                        kind: *kind,
+                        amount: *amount,
+                        note: note.clone(),
+                    },
+                )?;
+                let mut next = state.clone();
+                next.chips = chips;
+                Ok(Applied {
+                    state: next,
+                    events: chip_events(events),
+                })
+            }
+            TableCommand::SetDefaultStack { amount } => {
+                let actor = state
+                    .active_member(principal)
+                    .ok_or(TableError::NotMember)?;
+                let (chips, events) = state.chips.apply(
+                    state.lifecycle(),
+                    actor,
+                    &ChipCommand::SetDefaultStack { amount: *amount },
+                )?;
+                let mut next = state.clone();
+                next.chips = chips;
+                Ok(Applied {
+                    state: next,
+                    events: chip_events(events),
+                })
+            }
+            TableCommand::BulkAdjustStack { adjustments } => {
+                let actor = state
+                    .active_member(principal)
+                    .ok_or(TableError::NotMember)?;
+                let (chips, events) = state.chips.apply(
+                    state.lifecycle(),
+                    actor,
+                    &ChipCommand::BulkAdjust {
+                        adjustments: adjustments.clone(),
+                    },
+                )?;
+                let mut next = state.clone();
+                next.chips = chips;
+                Ok(Applied {
+                    state: next,
+                    events: chip_events(events),
+                })
+            }
             TableCommand::BeginHand => {
                 let actor = state
                     .active_member(principal)
@@ -408,6 +529,20 @@ impl Machine for TableMachine {
     }
 }
 
+/// Map chip-command events onto table events: one event per ledger entry,
+/// so each entry keeps its own cursor for the history projection.
+fn chip_events(events: Vec<ChipEvent<String>>) -> Vec<TableEvent> {
+    events
+        .into_iter()
+        .map(|event| match event {
+            ChipEvent::Adjusted(entry) => TableEvent::ChipAdjusted { entry },
+            ChipEvent::DefaultStackSet { previous, amount } => {
+                TableEvent::DefaultStackSet { previous, amount }
+            }
+        })
+        .collect()
+}
+
 /// Leader-selection entropy from the request context.
 fn entropy(ctx: &Context) -> u64 {
     u64::from_le_bytes(ctx.seed[..8].try_into().expect("seed is 32 bytes"))
@@ -468,8 +603,12 @@ mod tests {
     fn create_join_select_begin() {
         let machine = TableMachine;
         let owner = principal("owner");
-        let mut state =
-            SessionState::create("Friday game".to_owned(), owner.clone(), "Owner".to_owned());
+        let mut state = SessionState::create(
+            "Friday game".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
         let joined = apply(
             &machine,
             &state,
@@ -526,7 +665,12 @@ mod tests {
     fn begin_hand_needs_two_members() {
         let machine = TableMachine;
         let owner = principal("owner");
-        let mut state = SessionState::create("Solo".to_owned(), owner.clone(), "Owner".to_owned());
+        let mut state = SessionState::create(
+            "Solo".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
         let selected = apply(
             &machine,
             &state,
@@ -546,7 +690,12 @@ mod tests {
     fn select_creates_seating_with_owner_in_seat_one() {
         let machine = TableMachine;
         let owner = principal("owner");
-        let state = SessionState::create("Table".to_owned(), owner.clone(), "Owner".to_owned());
+        let state = SessionState::create(
+            "Table".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
         let selected = apply(
             &machine,
             &state,
@@ -582,7 +731,12 @@ mod tests {
         let machine = TableMachine;
         let owner = principal("owner");
         let guest = principal("guest");
-        let mut state = SessionState::create("Table".to_owned(), owner.clone(), "Owner".to_owned());
+        let mut state = SessionState::create(
+            "Table".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
         let joined = apply(
             &machine,
             &state,
@@ -696,7 +850,12 @@ mod tests {
         let machine = TableMachine;
         let owner = principal("owner");
         let guest = principal("guest");
-        let mut state = SessionState::create("Table".to_owned(), owner.clone(), "Owner".to_owned());
+        let mut state = SessionState::create(
+            "Table".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
         let joined = apply(
             &machine,
             &state,
@@ -760,7 +919,12 @@ mod tests {
         let owner = principal("owner");
         let guest = principal("guest");
         let third = principal("third");
-        let mut state = SessionState::create("Table".to_owned(), owner.clone(), "Owner".to_owned());
+        let mut state = SessionState::create(
+            "Table".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
         for (who, name) in [(&guest, "Guest"), (&third, "Third")] {
             let joined = apply(
                 &machine,
@@ -823,7 +987,12 @@ mod tests {
         let machine = TableMachine;
         let owner = principal("owner");
         let guest = principal("guest");
-        let mut state = SessionState::create("Table".to_owned(), owner.clone(), "Owner".to_owned());
+        let mut state = SessionState::create(
+            "Table".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
         let joined = apply(
             &machine,
             &state,
@@ -881,7 +1050,12 @@ mod tests {
         let machine = TableMachine;
         let owner = principal("owner");
         let guest = principal("guest");
-        let mut state = SessionState::create("Table".to_owned(), owner.clone(), "Owner".to_owned());
+        let mut state = SessionState::create(
+            "Table".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
         let joined = apply(
             &machine,
             &state,
@@ -939,7 +1113,12 @@ mod tests {
     fn non_member_cannot_act() {
         let machine = TableMachine;
         let owner = principal("owner");
-        let state = SessionState::create("Table".to_owned(), owner, "Owner".to_owned());
+        let state = SessionState::create(
+            "Table".to_owned(),
+            owner,
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
         let refused = apply(
             &machine,
             &state,
@@ -955,7 +1134,12 @@ mod tests {
     fn select_game_rejects_unknown_rules() {
         let machine = TableMachine;
         let owner = principal("owner");
-        let state = SessionState::create("Table".to_owned(), owner.clone(), "Owner".to_owned());
+        let state = SessionState::create(
+            "Table".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
         let bad = GameRules {
             game: ProtoGame::Unspecified as i32,
             rules_version: "1".to_owned(),
@@ -988,7 +1172,12 @@ mod tests {
     fn archive_restore_rotate() {
         let machine = TableMachine;
         let owner = principal("owner");
-        let mut state = SessionState::create("Table".to_owned(), owner.clone(), "Owner".to_owned());
+        let mut state = SessionState::create(
+            "Table".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
         let rotated =
             apply(&machine, &state, &owner, &TableCommand::RotateInvite).expect("owner rotates");
         state = rotated.state;
@@ -1009,7 +1198,12 @@ mod tests {
         let machine = TableMachine;
         let owner = principal("owner");
         let guest = principal("guest");
-        let mut state = SessionState::create("Table".to_owned(), owner.clone(), "Owner".to_owned());
+        let mut state = SessionState::create(
+            "Table".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
         let joined = apply(
             &machine,
             &state,
@@ -1025,5 +1219,242 @@ mod tests {
         state = left.state;
         assert_eq!(state.lifecycle().members().len(), 1);
         assert!(!state.display_names.contains_key(&MemberId(2)));
+    }
+
+    fn two_member_state() -> (TableMachine, Principal, Principal, SessionState) {
+        let machine = TableMachine;
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let state = SessionState::create(
+            "Table".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        let joined = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest".to_owned(),
+            },
+        )
+        .expect("join succeeds");
+        (machine, owner, guest, joined.state)
+    }
+
+    #[test]
+    fn host_adjust_grants_chips_and_emits_entry() {
+        let (machine, owner, _guest, state) = two_member_state();
+        let granted = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::AdjustStack {
+                member: MemberId(2),
+                kind: AdjustKind::Grant,
+                amount: 500,
+                note: "starting stack".to_owned(),
+            },
+        )
+        .expect("leader grants chips");
+        assert_eq!(granted.state.chips.stack(MemberId(2)), 500);
+        assert_eq!(granted.state.chips.stack(MemberId(1)), 0);
+        assert_eq!(granted.events.len(), 1);
+        match &granted.events[0] {
+            TableEvent::ChipAdjusted { entry } => {
+                assert_eq!(entry.session, "table-1");
+                assert_eq!(entry.member, MemberId(2));
+                assert_eq!(entry.actor, Some(MemberId(1)));
+                assert_eq!(entry.amount, 500);
+                assert_eq!(entry.balance, 500);
+            }
+            other => panic!("expected a chip entry, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn non_leader_cannot_adjust_chips() {
+        let (machine, _owner, guest, state) = two_member_state();
+        let refused = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::AdjustStack {
+                member: MemberId(2),
+                kind: AdjustKind::Grant,
+                amount: 500,
+                note: "starting stack".to_owned(),
+            },
+        )
+        .expect_err("a non-leader cannot grant chips");
+        assert_eq!(refused.status(), StatusClass::PermissionDenied);
+    }
+
+    #[test]
+    fn adjust_refuses_bad_sign_and_missing_reason() {
+        let (machine, owner, _guest, state) = two_member_state();
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::AdjustStack {
+                member: MemberId(2),
+                kind: AdjustKind::Grant,
+                amount: -100,
+                note: "starting stack".to_owned(),
+            },
+        )
+        .expect_err("a grant with a negative amount is refused");
+        assert_eq!(refused.status(), StatusClass::InvalidArgument);
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::AdjustStack {
+                member: MemberId(2),
+                kind: AdjustKind::Grant,
+                amount: 100,
+                note: "   ".to_owned(),
+            },
+        )
+        .expect_err("an adjustment without a reason is refused");
+        assert_eq!(refused.status(), StatusClass::InvalidArgument);
+        // Nothing was applied.
+        assert_eq!(state.chips.stack(MemberId(2)), 0);
+    }
+
+    #[test]
+    fn set_default_stack_moves_no_chips() {
+        let (machine, owner, _guest, state) = two_member_state();
+        let set = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetDefaultStack { amount: 1_000 },
+        )
+        .expect("leader sets the default stack");
+        assert_eq!(set.state.chips.default_stack(), 1_000);
+        assert_eq!(set.state.chips.stack(MemberId(1)), 0);
+        assert_eq!(set.state.chips.stack(MemberId(2)), 0);
+        assert_eq!(
+            set.events,
+            vec![TableEvent::DefaultStackSet {
+                previous: 0,
+                amount: 1_000,
+            }]
+        );
+        let refused = apply(
+            &machine,
+            &set.state,
+            &owner,
+            &TableCommand::SetDefaultStack { amount: 0 },
+        )
+        .expect_err("a zero default stack is refused");
+        assert_eq!(refused.status(), StatusClass::InvalidArgument);
+    }
+
+    #[test]
+    fn bulk_adjust_applies_atomically() {
+        let (machine, owner, _guest, state) = two_member_state();
+        let bulk = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BulkAdjustStack {
+                adjustments: vec![
+                    Adjustment {
+                        member: MemberId(1),
+                        kind: AdjustKind::Grant,
+                        amount: 1_000,
+                        note: "owner stack".to_owned(),
+                    },
+                    Adjustment {
+                        member: MemberId(2),
+                        kind: AdjustKind::Grant,
+                        amount: 500,
+                        note: "guest stack".to_owned(),
+                    },
+                ],
+            },
+        )
+        .expect("leader bulk-grants chips");
+        assert_eq!(bulk.state.chips.stack(MemberId(1)), 1_000);
+        assert_eq!(bulk.state.chips.stack(MemberId(2)), 500);
+        assert_eq!(bulk.events.len(), 2);
+        assert!(
+            bulk.events
+                .iter()
+                .all(|event| matches!(event, TableEvent::ChipAdjusted { .. }))
+        );
+        // One bad adjustment refuses the whole batch, with nothing applied.
+        let refused = apply(
+            &machine,
+            &bulk.state,
+            &owner,
+            &TableCommand::BulkAdjustStack {
+                adjustments: vec![
+                    Adjustment {
+                        member: MemberId(1),
+                        kind: AdjustKind::Grant,
+                        amount: 100,
+                        note: "top up".to_owned(),
+                    },
+                    Adjustment {
+                        member: MemberId(99),
+                        kind: AdjustKind::Grant,
+                        amount: 100,
+                        note: "not a member".to_owned(),
+                    },
+                ],
+            },
+        )
+        .expect_err("a batch naming a non-member is refused");
+        assert_eq!(refused.status(), StatusClass::PermissionDenied);
+        assert_eq!(bulk.state.chips.stack(MemberId(1)), 1_000);
+    }
+
+    #[test]
+    fn adjust_refused_during_hand() {
+        let (machine, owner, _guest, mut state) = two_member_state();
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let seated = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = seated.state;
+        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
+            .expect("leader begins the hand");
+        state = begun.state;
+        assert_eq!(state.lifecycle().phase(), Phase::Playing);
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::AdjustStack {
+                member: MemberId(2),
+                kind: AdjustKind::Grant,
+                amount: 500,
+                note: "too late".to_owned(),
+            },
+        )
+        .expect_err("grants are refused during a hand");
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
     }
 }

@@ -199,7 +199,7 @@ pub struct Ledger<S, M> {
     entries: Vec<Entry<S, M>>,
 }
 
-impl<S: Copy, M: Ord + Copy> Ledger<S, M> {
+impl<S: Clone, M: Ord + Copy> Ledger<S, M> {
     /// An empty ledger for `session` with these limits.
     ///
     /// # Errors
@@ -429,7 +429,7 @@ impl<S: Copy, M: Ord + Copy> Ledger<S, M> {
             seq: u64::try_from(self.entries.len())
                 .unwrap_or(u64::MAX)
                 .saturating_add(1),
-            session: self.session,
+            session: self.session.clone(),
             member,
             actor,
             hand,
@@ -484,8 +484,8 @@ impl<S: Copy, M: Ord + Copy> Ledger<S, M> {
 
     /// The table session this ledger belongs to.
     #[must_use]
-    pub const fn session(&self) -> S {
-        self.session
+    pub fn session(&self) -> S {
+        self.session.clone()
     }
 
     /// The table's limits.

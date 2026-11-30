@@ -8,11 +8,11 @@
 //! their request ID, so retrying `CreateSession` with the same request ID
 //! returns the same session instead of creating a duplicate.
 //!
-//! Slices still to land in #73: chips (`adjust_stack`,
-//! `set_default_stack`, `bulk_adjust_stack`, #63), game flow (`act`, hand
-//! views), and invites (`ResolveInvite`, `JoinSession`, blocked on
-//! #60/#175). Those RPCs answer `UNIMPLEMENTED` until then. Seating
-//! (`set_seat`, `set_ready`) landed in slice 2.
+//! Slices still to land in #73: game flow (`act`, hand views) and invites
+//! (`ResolveInvite`, `JoinSession`, blocked on #60/#175). Those RPCs answer
+//! `UNIMPLEMENTED` until then. Seating (`set_seat`, `set_ready`) landed in
+//! slice 2; chips (`adjust_stack`, `set_default_stack`, `bulk_adjust_stack`,
+//! #63) landed in slice 3.
 //!
 //! [`CardTableService`]: dekki_proto::v1
 
@@ -21,20 +21,24 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dekki_auth::{AuthError, Principal, Verifier};
+use dekki_ledger::AdjustKind as LedgerAdjustKind;
 use dekki_proto::{
     prost::Message,
     v1::{
-        ApplyCommandRequest, ApplyCommandResponse, CreateSessionRequest, CreateSessionResponse,
-        ErrorInfo, ErrorReason, EventView, GameSelected, GetSessionRequest, GetSessionResponse,
-        HandStarted, MemberView, ReadEventsRequest, ReadEventsResponse, ReportNameRequest,
-        ReportNameResponse, ReportReason, SessionView, apply_command_request, event_view,
+        AdjustKind as ProtoAdjustKind, AdjustStack, ApplyCommandRequest, ApplyCommandResponse,
+        CreateSessionRequest, CreateSessionResponse, ErrorInfo, ErrorReason, EventView,
+        GameSelected, GetSessionRequest, GetSessionResponse, HandStarted, MemberView,
+        ReadEventsRequest, ReadEventsResponse, ReportNameRequest, ReportNameResponse, ReportReason,
+        SessionView, apply_command_request, event_view,
     },
 };
 use dekki_store::{Outcome, Page, Store, StoreError, TableId, clamp_limit, execute};
 use dekki_table::{
     StatusClass,
+    chips::Adjustment,
     command::{CommandError, Context, Head, PayloadDigest, ReceiptKey, Request, RequestId},
     lifecycle::MemberId,
+    projection::chip_entry,
 };
 use rand::RngCore;
 use serde_json::json;
@@ -306,7 +310,7 @@ where
                 }
             })?;
         let table = session_id_for(principal, &request.request_id);
-        let state = SessionState::create(title, principal.clone(), display_name);
+        let state = SessionState::create(title, principal.clone(), display_name, table.0.clone());
         let head = Head::new(state, 0);
         match self.store.create(&table, head) {
             Ok(()) => {}
@@ -500,7 +504,7 @@ where
                 Ok(ReadEventsResponse {
                     events: events
                         .iter()
-                        .map(|sequenced| event_view(sequenced, head_version))
+                        .map(|sequenced| event_view(sequenced, head_version, &table.0))
                         .collect(),
                     next_cursor,
                     has_more: more,
@@ -548,8 +552,8 @@ where
                         .position(|seat| seat == &Some(*member))
                         .map(|index| index as u32 + 1)
                 }),
-                // Stacks land with chips (#63); every member starts at 0.
-                stack: 0,
+                // Stacks land with chips (#63): the ledger holds them.
+                stack: state.chips.stack(*member),
                 ready: state.ready.get(member).copied().unwrap_or(false),
             })
             .collect();
@@ -567,7 +571,7 @@ where
             selected_rules: state.selected_rules.clone(),
             active_hand: None,
             join_code: None,
-            default_stack: state.default_stack,
+            default_stack: state.chips.default_stack(),
             game_run_id: state.game_run_id.clone(),
             game_scores: vec![],
         })
@@ -678,16 +682,52 @@ fn command_for(request: &ApplyCommandRequest) -> Result<TableCommand, ServiceErr
             Ok(TableCommand::SetSeat { member, seat })
         }
         Some(Wire::SetReady(ready)) => Ok(TableCommand::SetReady { ready: ready.ready }),
-        Some(Wire::AdjustStack(_)) => Err(unimplemented("adjust_stack: chips land with #63")),
-        Some(Wire::Act(_)) => Err(unimplemented("act: game flow lands in the next #73 slice")),
-        Some(Wire::SetDefaultStack(_)) => {
-            Err(unimplemented("set_default_stack: chips land with #63"))
+        Some(Wire::AdjustStack(change)) => {
+            let adjustment = chip_adjustment(change)?;
+            Ok(TableCommand::AdjustStack {
+                member: adjustment.member,
+                kind: adjustment.kind,
+                amount: adjustment.amount,
+                note: adjustment.note,
+            })
         }
-        Some(Wire::BulkAdjustStack(_)) => {
-            Err(unimplemented("bulk_adjust_stack: chips land with #63"))
+        Some(Wire::Act(_)) => Err(unimplemented("act: game flow lands in the next #73 slice")),
+        Some(Wire::SetDefaultStack(amount)) => {
+            Ok(TableCommand::SetDefaultStack { amount: *amount })
+        }
+        Some(Wire::BulkAdjustStack(batch)) => {
+            let mut adjustments = Vec::with_capacity(batch.adjustments.len());
+            for change in &batch.adjustments {
+                adjustments.push(chip_adjustment(change)?);
+            }
+            Ok(TableCommand::BulkAdjustStack { adjustments })
         }
         None => Err(ServiceError::InvalidArgument("missing command".to_owned())),
     }
+}
+
+/// Map one wire stack adjustment onto the table crate's form: a numeric
+/// member ID, a known kind, and the signed delta with the host's reason.
+fn chip_adjustment(change: &AdjustStack) -> Result<Adjustment, ServiceError> {
+    let member = change.member_id.parse::<u64>().map(MemberId).map_err(|_| {
+        ServiceError::InvalidArgument("member_id must be a numeric member ID".to_owned())
+    })?;
+    let kind = match ProtoAdjustKind::try_from(change.kind) {
+        Ok(ProtoAdjustKind::Grant) => LedgerAdjustKind::Grant,
+        Ok(ProtoAdjustKind::Correction) => LedgerAdjustKind::Correction,
+        Ok(ProtoAdjustKind::Removal) => LedgerAdjustKind::Removal,
+        _ => {
+            return Err(ServiceError::InvalidArgument(
+                "kind must be grant, correction or removal".to_owned(),
+            ));
+        }
+    };
+    Ok(Adjustment {
+        member,
+        kind,
+        amount: change.delta,
+        note: change.reason.clone(),
+    })
 }
 
 /// The wire event for one stored event.
@@ -699,6 +739,7 @@ fn command_for(request: &ApplyCommandRequest) -> Result<TableCommand, ServiceErr
 fn event_view(
     sequenced: &dekki_table::command::Sequenced<TableEvent>,
     head_version: u64,
+    session_id: &str,
 ) -> EventView {
     use event_view::Event as Wire;
     let event = match &sequenced.event {
@@ -711,6 +752,15 @@ fn event_view(
             rules: Some(rules.clone()),
             shuffle_commitment: vec![],
         }),
+        // A host adjustment between hands carries no hand: the ledger's
+        // hand flag is unset until game flow drives it.
+        TableEvent::ChipAdjusted { entry } => {
+            Wire::ChipEntry(chip_entry(session_id, entry, None, sequenced.cursor))
+        }
+        // The default stack moves no chips; the session view carries it.
+        TableEvent::DefaultStackSet { .. } => {
+            Wire::SessionChanged(dekki_proto::v1::SessionChanged {})
+        }
     };
     EventView {
         cursor: sequenced.cursor,
