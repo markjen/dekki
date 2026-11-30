@@ -441,7 +441,31 @@ mod tests {
             },
             3,
         );
-        execute_command(service, &table, &owner, TableCommand::BeginHand, 4);
+        // #218 seats the owner in seat one when the game is selected; the
+        // two guests join on the rail, so seat them before the hand starts
+        // (#86 follow-up): BeginHand refuses with NotEnoughSeated below two
+        // seated, and RailWaiting while anyone present is unseated.
+        execute_command(
+            service,
+            &table,
+            &owner,
+            TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+            4,
+        );
+        execute_command(
+            service,
+            &table,
+            &owner,
+            TableCommand::SetSeat {
+                member: MemberId(3),
+                seat: Some(3),
+            },
+            5,
+        );
+        execute_command(service, &table, &owner, TableCommand::BeginHand, 6);
         session_id
     }
 
@@ -836,7 +860,20 @@ mod tests {
             },
             4,
         );
-        execute_command(&service, &table, &owner, TableCommand::BeginHand, 5);
+        // Seat guest two (MemberId(3); guest one retired as MemberId(2)):
+        // #218 seats only the owner at game selection, and BeginHand
+        // refuses while a present member is on the rail.
+        execute_command(
+            &service,
+            &table,
+            &owner,
+            TableCommand::SetSeat {
+                member: MemberId(3),
+                seat: Some(2),
+            },
+            5,
+        );
+        execute_command(&service, &table, &owner, TableCommand::BeginHand, 6);
         // The retired member reads history...
         let hands = service
             .list_hands(
