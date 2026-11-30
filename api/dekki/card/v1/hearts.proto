@@ -4,7 +4,9 @@ package dekki.card.v1;
 
 import "dekki/card/v1/common.proto";
 
+// Hearts rules, version 1 (see docs/rules/hearts.md).
 message HeartsRules {
+  // The match target score. 0 means the default of 100.
   uint32 target_score = 1;
 }
 
@@ -13,4 +15,92 @@ message HeartsCommand {
     CardList pass_cards = 1;
     Card play_card = 2;
   }
+}
+
+// The pass direction for a hand.
+enum HeartsPassDirection {
+  HEARTS_PASS_DIRECTION_UNSPECIFIED = 0;
+  HEARTS_PASS_DIRECTION_LEFT = 1;
+  HEARTS_PASS_DIRECTION_RIGHT = 2;
+  HEARTS_PASS_DIRECTION_ACROSS = 3;
+  HEARTS_PASS_DIRECTION_HOLD = 4;
+}
+
+// The hand phase.
+enum HeartsPhase {
+  HEARTS_PHASE_UNSPECIFIED = 0;
+  HEARTS_PHASE_PASSING = 1;
+  HEARTS_PHASE_PLAYING = 2;
+  HEARTS_PHASE_COMPLETE = 3;
+}
+
+// Why a card may not be played (or a pass may not be submitted).
+// Machine-readable; clients render the human-readable explanation from
+// HeartsCardLegality.explanation, which the engine fills in.
+enum HeartsIllegalReason {
+  HEARTS_ILLEGAL_REASON_UNSPECIFIED = 0;
+  HEARTS_ILLEGAL_REASON_NOT_YOUR_TURN = 1;
+  HEARTS_ILLEGAL_REASON_NOT_IN_HAND = 2;
+  HEARTS_ILLEGAL_REASON_MUST_FOLLOW_SUIT = 3;
+  HEARTS_ILLEGAL_REASON_MUST_LEAD_TWO_OF_CLUBS = 4;
+  HEARTS_ILLEGAL_REASON_HEARTS_NOT_BROKEN = 5;
+  HEARTS_ILLEGAL_REASON_NO_POINTS_ON_FIRST_TRICK = 6;
+  HEARTS_ILLEGAL_REASON_WRONG_PHASE = 7;
+  HEARTS_ILLEGAL_REASON_ALREADY_PASSED = 8;
+  HEARTS_ILLEGAL_REASON_DUPLICATE_PASS_CARD = 9;
+}
+
+// Per-card legality for the viewer's hand.
+message HeartsCardLegality {
+  Card card = 1;
+  bool legal = 2;
+  // UNSPECIFIED when legal.
+  HeartsIllegalReason illegal_reason = 3;
+  // The suit to follow; set only when illegal_reason is MUST_FOLLOW_SUIT.
+  Suit led_suit = 4;
+  // Human-readable explanation, e.g. "Must follow ♦".
+  string explanation = 5;
+}
+
+// One play in the current trick.
+message HeartsTrickCard {
+  // Seat number, 1 through 4.
+  uint32 seat = 1;
+  Card card = 2;
+}
+
+// The Hearts view for one viewer: their own hand, the public trick,
+// scores, and per-card legality. Other seats' hands and the faces of
+// won tricks are never included.
+message HeartsView {
+  HeartsPhase phase = 1;
+  HeartsPassDirection pass_direction = 2;
+  uint32 hand_number = 3;
+  // Cumulative match scores, in seat order (including this hand once
+  // it completes).
+  repeated sint32 match_scores = 4;
+  uint32 target_score = 5;
+  uint32 leader_seat = 6;
+  uint32 turn_seat = 7;
+  repeated HeartsTrickCard trick = 8;
+  uint32 trick_number = 9;
+  bool hearts_broken = 10;
+  // The viewer's own hand, sorted lowest first. Empty for the rail.
+  repeated Card hand = 11;
+  repeated HeartsCardLegality card_legality = 12;
+  // Cards held per seat, in seat order. Counts only, never faces.
+  repeated uint32 hand_sizes = 13;
+  // Points taken so far this hand, per seat.
+  repeated sint32 taken_points = 14;
+  // Cards taken so far this hand, per seat.
+  repeated uint32 taken_counts = 15;
+  // Whether each seat has submitted its pass, in seat order.
+  repeated bool passed = 16;
+  // The hand scores once the hand completes, per seat.
+  repeated sint32 hand_scores = 17;
+  bool match_over = 18;
+  // The winners once the match is over: every seat tied for the lowest.
+  repeated uint32 winners = 19;
+  // The moon shooter this hand, 0 when no one shot the moon.
+  uint32 moon_shooter_seat = 20;
 }

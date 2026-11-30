@@ -773,9 +773,11 @@ impl EuchrePhase {
         }
     }
 }
+/// Hearts rules, version 1 (see docs/rules/hearts.md).
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct HeartsRules {
+    /// The match target score. 0 means the default of 100.
     #[prost(uint32, tag="1")]
     pub target_score: u32,
 }
@@ -804,6 +806,225 @@ impl ::prost::Name for HeartsCommand {
 const NAME: &'static str = "HeartsCommand";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HeartsCommand".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HeartsCommand".into() }}
+/// Per-card legality for the viewer's hand.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct HeartsCardLegality {
+    #[prost(message, optional, tag="1")]
+    pub card: ::core::option::Option<Card>,
+    #[prost(bool, tag="2")]
+    pub legal: bool,
+    /// UNSPECIFIED when legal.
+    #[prost(enumeration="HeartsIllegalReason", tag="3")]
+    pub illegal_reason: i32,
+    /// The suit to follow; set only when illegal_reason is MUST_FOLLOW_SUIT.
+    #[prost(enumeration="Suit", tag="4")]
+    pub led_suit: i32,
+    /// Human-readable explanation, e.g. "Must follow ♦".
+    #[prost(string, tag="5")]
+    pub explanation: ::prost::alloc::string::String,
+}
+impl ::prost::Name for HeartsCardLegality {
+const NAME: &'static str = "HeartsCardLegality";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HeartsCardLegality".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HeartsCardLegality".into() }}
+/// One play in the current trick.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct HeartsTrickCard {
+    /// Seat number, 1 through 4.
+    #[prost(uint32, tag="1")]
+    pub seat: u32,
+    #[prost(message, optional, tag="2")]
+    pub card: ::core::option::Option<Card>,
+}
+impl ::prost::Name for HeartsTrickCard {
+const NAME: &'static str = "HeartsTrickCard";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HeartsTrickCard".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HeartsTrickCard".into() }}
+/// The Hearts view for one viewer: their own hand, the public trick,
+/// scores, and per-card legality. Other seats' hands and the faces of
+/// won tricks are never included.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct HeartsView {
+    #[prost(enumeration="HeartsPhase", tag="1")]
+    pub phase: i32,
+    #[prost(enumeration="HeartsPassDirection", tag="2")]
+    pub pass_direction: i32,
+    #[prost(uint32, tag="3")]
+    pub hand_number: u32,
+    /// Cumulative match scores, in seat order (including this hand once
+    /// it completes).
+    #[prost(sint32, repeated, tag="4")]
+    pub match_scores: ::prost::alloc::vec::Vec<i32>,
+    #[prost(uint32, tag="5")]
+    pub target_score: u32,
+    #[prost(uint32, tag="6")]
+    pub leader_seat: u32,
+    #[prost(uint32, tag="7")]
+    pub turn_seat: u32,
+    #[prost(message, repeated, tag="8")]
+    pub trick: ::prost::alloc::vec::Vec<HeartsTrickCard>,
+    #[prost(uint32, tag="9")]
+    pub trick_number: u32,
+    #[prost(bool, tag="10")]
+    pub hearts_broken: bool,
+    /// The viewer's own hand, sorted lowest first. Empty for the rail.
+    #[prost(message, repeated, tag="11")]
+    pub hand: ::prost::alloc::vec::Vec<Card>,
+    #[prost(message, repeated, tag="12")]
+    pub card_legality: ::prost::alloc::vec::Vec<HeartsCardLegality>,
+    /// Cards held per seat, in seat order. Counts only, never faces.
+    #[prost(uint32, repeated, tag="13")]
+    pub hand_sizes: ::prost::alloc::vec::Vec<u32>,
+    /// Points taken so far this hand, per seat.
+    #[prost(sint32, repeated, tag="14")]
+    pub taken_points: ::prost::alloc::vec::Vec<i32>,
+    /// Cards taken so far this hand, per seat.
+    #[prost(uint32, repeated, tag="15")]
+    pub taken_counts: ::prost::alloc::vec::Vec<u32>,
+    /// Whether each seat has submitted its pass, in seat order.
+    #[prost(bool, repeated, tag="16")]
+    pub passed: ::prost::alloc::vec::Vec<bool>,
+    /// The hand scores once the hand completes, per seat.
+    #[prost(sint32, repeated, tag="17")]
+    pub hand_scores: ::prost::alloc::vec::Vec<i32>,
+    #[prost(bool, tag="18")]
+    pub match_over: bool,
+    /// The winners once the match is over: every seat tied for the lowest.
+    #[prost(uint32, repeated, tag="19")]
+    pub winners: ::prost::alloc::vec::Vec<u32>,
+    /// The moon shooter this hand, 0 when no one shot the moon.
+    #[prost(uint32, tag="20")]
+    pub moon_shooter_seat: u32,
+}
+impl ::prost::Name for HeartsView {
+const NAME: &'static str = "HeartsView";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HeartsView".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HeartsView".into() }}
+/// The pass direction for a hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum HeartsPassDirection {
+    Unspecified = 0,
+    Left = 1,
+    Right = 2,
+    Across = 3,
+    Hold = 4,
+}
+impl HeartsPassDirection {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            HeartsPassDirection::Unspecified => "HEARTS_PASS_DIRECTION_UNSPECIFIED",
+            HeartsPassDirection::Left => "HEARTS_PASS_DIRECTION_LEFT",
+            HeartsPassDirection::Right => "HEARTS_PASS_DIRECTION_RIGHT",
+            HeartsPassDirection::Across => "HEARTS_PASS_DIRECTION_ACROSS",
+            HeartsPassDirection::Hold => "HEARTS_PASS_DIRECTION_HOLD",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "HEARTS_PASS_DIRECTION_UNSPECIFIED" => Some(Self::Unspecified),
+            "HEARTS_PASS_DIRECTION_LEFT" => Some(Self::Left),
+            "HEARTS_PASS_DIRECTION_RIGHT" => Some(Self::Right),
+            "HEARTS_PASS_DIRECTION_ACROSS" => Some(Self::Across),
+            "HEARTS_PASS_DIRECTION_HOLD" => Some(Self::Hold),
+            _ => None,
+        }
+    }
+}
+/// The hand phase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum HeartsPhase {
+    Unspecified = 0,
+    Passing = 1,
+    Playing = 2,
+    Complete = 3,
+}
+impl HeartsPhase {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            HeartsPhase::Unspecified => "HEARTS_PHASE_UNSPECIFIED",
+            HeartsPhase::Passing => "HEARTS_PHASE_PASSING",
+            HeartsPhase::Playing => "HEARTS_PHASE_PLAYING",
+            HeartsPhase::Complete => "HEARTS_PHASE_COMPLETE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "HEARTS_PHASE_UNSPECIFIED" => Some(Self::Unspecified),
+            "HEARTS_PHASE_PASSING" => Some(Self::Passing),
+            "HEARTS_PHASE_PLAYING" => Some(Self::Playing),
+            "HEARTS_PHASE_COMPLETE" => Some(Self::Complete),
+            _ => None,
+        }
+    }
+}
+/// Why a card may not be played (or a pass may not be submitted).
+/// Machine-readable; clients render the human-readable explanation from
+/// HeartsCardLegality.explanation, which the engine fills in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum HeartsIllegalReason {
+    Unspecified = 0,
+    NotYourTurn = 1,
+    NotInHand = 2,
+    MustFollowSuit = 3,
+    MustLeadTwoOfClubs = 4,
+    HeartsNotBroken = 5,
+    NoPointsOnFirstTrick = 6,
+    WrongPhase = 7,
+    AlreadyPassed = 8,
+    DuplicatePassCard = 9,
+}
+impl HeartsIllegalReason {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            HeartsIllegalReason::Unspecified => "HEARTS_ILLEGAL_REASON_UNSPECIFIED",
+            HeartsIllegalReason::NotYourTurn => "HEARTS_ILLEGAL_REASON_NOT_YOUR_TURN",
+            HeartsIllegalReason::NotInHand => "HEARTS_ILLEGAL_REASON_NOT_IN_HAND",
+            HeartsIllegalReason::MustFollowSuit => "HEARTS_ILLEGAL_REASON_MUST_FOLLOW_SUIT",
+            HeartsIllegalReason::MustLeadTwoOfClubs => "HEARTS_ILLEGAL_REASON_MUST_LEAD_TWO_OF_CLUBS",
+            HeartsIllegalReason::HeartsNotBroken => "HEARTS_ILLEGAL_REASON_HEARTS_NOT_BROKEN",
+            HeartsIllegalReason::NoPointsOnFirstTrick => "HEARTS_ILLEGAL_REASON_NO_POINTS_ON_FIRST_TRICK",
+            HeartsIllegalReason::WrongPhase => "HEARTS_ILLEGAL_REASON_WRONG_PHASE",
+            HeartsIllegalReason::AlreadyPassed => "HEARTS_ILLEGAL_REASON_ALREADY_PASSED",
+            HeartsIllegalReason::DuplicatePassCard => "HEARTS_ILLEGAL_REASON_DUPLICATE_PASS_CARD",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "HEARTS_ILLEGAL_REASON_UNSPECIFIED" => Some(Self::Unspecified),
+            "HEARTS_ILLEGAL_REASON_NOT_YOUR_TURN" => Some(Self::NotYourTurn),
+            "HEARTS_ILLEGAL_REASON_NOT_IN_HAND" => Some(Self::NotInHand),
+            "HEARTS_ILLEGAL_REASON_MUST_FOLLOW_SUIT" => Some(Self::MustFollowSuit),
+            "HEARTS_ILLEGAL_REASON_MUST_LEAD_TWO_OF_CLUBS" => Some(Self::MustLeadTwoOfClubs),
+            "HEARTS_ILLEGAL_REASON_HEARTS_NOT_BROKEN" => Some(Self::HeartsNotBroken),
+            "HEARTS_ILLEGAL_REASON_NO_POINTS_ON_FIRST_TRICK" => Some(Self::NoPointsOnFirstTrick),
+            "HEARTS_ILLEGAL_REASON_WRONG_PHASE" => Some(Self::WrongPhase),
+            "HEARTS_ILLEGAL_REASON_ALREADY_PASSED" => Some(Self::AlreadyPassed),
+            "HEARTS_ILLEGAL_REASON_DUPLICATE_PASS_CARD" => Some(Self::DuplicatePassCard),
+            _ => None,
+        }
+    }
+}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct HoldEmRules {
