@@ -21,8 +21,16 @@
 //!
 //! [`MemoryStore`] passes the shared contract suite in [`contract`] (feature
 //! `contract`), which the SQLite and Firestore adapters run too (#72, #74).
-//! Secondary indexes (invite HMAC index, rate-limit counters, account table
-//! index) that must commit atomically with the head are #175.
+//!
+//! **Secondary indexes** (#175, `spec/StoreIndexes.tla`) commit in the same
+//! atomic step as a head: the invite HMAC index, the rate-limit counters and
+//! the account table index. Each table has its own head, so the head CAS
+//! orders commits within a table but not across tables, while these indexes
+//! are shared. [`Store::commit_indexed`] therefore checks uniqueness and
+//! counter limits against the live index inside the commit, and writes the
+//! head, its events, its receipt and every [`IndexOp`] together, or nothing.
+//! [`execute_indexed`] derives the operations from each decided commit, so a
+//! retry after a conflict recomputes them with no side effects.
 
 #[cfg(feature = "contract")]
 pub mod contract;
@@ -92,6 +100,77 @@ pub enum StoreError {
     /// request to find out.
     #[error("storage unavailable: {0}")]
     Unavailable(String),
+    /// A unique index key (or one of its aliases) is held by another
+    /// table; nothing was written.
+    #[error("index {index} key {key} is held by another table")]
+    IndexConflict {
+        /// The unique index.
+        index: String,
+        /// The key that clashed.
+        key: String,
+    },
+    /// A counter's window is already at its limit; nothing was written.
+    #[error("counter {counter} is at its limit")]
+    LimitExceeded {
+        /// The counter.
+        counter: String,
+    },
+}
+
+/// One secondary-index operation, applied atomically with a head commit
+/// (#175). Operations in one commit apply in order, so a reindex is a
+/// [`IndexOp::Release`] followed by an [`IndexOp::Reserve`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IndexOp {
+    /// Hold `key` in unique index `index` for `owner`. Refused with
+    /// [`StoreError::IndexConflict`] if `key` or any of `aliases` is held by
+    /// another table. Use `aliases` for the same invite code under the other
+    /// HMAC key version during rotation. Re-reserving one's own key is allowed.
+    Reserve {
+        /// The unique index.
+        index: String,
+        /// The key to hold.
+        key: String,
+        /// Keys that must also be free or already held by `owner`.
+        aliases: Vec<String>,
+        /// The holding table.
+        owner: TableId,
+    },
+    /// Release `key` if `owner` holds it (otherwise a no-op).
+    Release {
+        /// The unique index.
+        index: String,
+        /// The key to release.
+        key: String,
+        /// The table releasing it.
+        owner: TableId,
+    },
+    /// Count one occurrence in `counter` for the window `window`. Refused with
+    /// [`StoreError::LimitExceeded`] if that window already holds `limit`.
+    Count {
+        /// The counter (for example, failed guesses for one code or one IP).
+        counter: String,
+        /// The window identifier (for example, the window's start hour).
+        window: u64,
+        /// The most occurrences the window may hold.
+        limit: u32,
+    },
+    /// Set `key` in keyed index `index` (for example, the account table index).
+    Put {
+        /// The keyed index.
+        index: String,
+        /// The key.
+        key: String,
+        /// The value.
+        value: Vec<u8>,
+    },
+    /// Delete `key` from keyed index `index` (a no-op if absent).
+    Delete {
+        /// The keyed index.
+        index: String,
+        /// The key.
+        key: String,
+    },
 }
 
 /// The storage contract. All methods are atomic per call.
@@ -134,7 +213,47 @@ pub trait Store<S, E, P> {
         table: &TableId,
         read_version: u64,
         commit: &Commit<S, E, P>,
+    ) -> Result<(), StoreError> {
+        self.commit_indexed(table, read_version, commit, &[])
+    }
+
+    /// [`Store::commit`] plus `ops`, all in one atomic step. Uniqueness and
+    /// counter limits are checked against the live indexes at commit, in
+    /// order. If the head moved or any operation is refused, nothing is
+    /// written: not the head, its events, its receipt, nor any index.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::commit`], plus [`StoreError::IndexConflict`] and
+    /// [`StoreError::LimitExceeded`] (both write nothing).
+    fn commit_indexed(
+        &self,
+        table: &TableId,
+        read_version: u64,
+        commit: &Commit<S, E, P>,
+        ops: &[IndexOp],
     ) -> Result<(), StoreError>;
+
+    /// The table holding `key` in unique index `index`, if any.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`].
+    fn index_owner(&self, index: &str, key: &str) -> Result<Option<TableId>, StoreError>;
+
+    /// How many occurrences `counter` holds for `window`.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`].
+    fn count(&self, counter: &str, window: u64) -> Result<u32, StoreError>;
+
+    /// The value of `key` in keyed index `index`, if any.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`].
+    fn entry(&self, index: &str, key: &str) -> Result<Option<Vec<u8>>, StoreError>;
 
     /// Up to `limit` events with cursors greater than `after`.
     ///
@@ -186,17 +305,44 @@ where
     M::Principal: Clone + PartialEq,
     St: Store<M::State, M::Event, M::Principal>,
 {
+    execute_indexed(store, machine, table, request, ctx, |_| Vec::new())
+}
+
+/// [`execute`] with secondary-index operations derived from each decided
+/// commit by `ops`. `ops` must be pure: it runs again on every conflict
+/// retry, and a replayed request commits nothing, so it applies no ops.
+///
+/// # Errors
+///
+/// As [`execute`], plus [`StoreError::IndexConflict`] and
+/// [`StoreError::LimitExceeded`], which write nothing.
+pub fn execute_indexed<M, St, F>(
+    store: &St,
+    machine: &M,
+    table: &TableId,
+    request: &Request<M::Principal, M::Command>,
+    ctx: &Context,
+    ops: F,
+) -> ExecuteResult<M>
+where
+    M: Machine,
+    M::Principal: Clone + PartialEq,
+    St: Store<M::State, M::Event, M::Principal>,
+    F: Fn(&Commit<M::State, M::Event, M::Principal>) -> Vec<IndexOp>,
+{
     for _ in 0..=MAX_CONFLICT_RETRIES {
         let head = store.head(table)?;
         let existing = store.receipt(table, &request.key)?;
         match process(machine, &head, existing.as_ref(), request, ctx) {
             Decision::Replay(receipt) => return Ok(Outcome::Replayed(receipt)),
             Decision::Refused(error) => return Ok(Outcome::Refused(error)),
-            Decision::Commit(commit) => match store.commit(table, head.version, &commit) {
-                Ok(()) => return Ok(Outcome::Committed(commit)),
-                Err(StoreError::Conflict) => {}
-                Err(other) => return Err(other),
-            },
+            Decision::Commit(commit) => {
+                match store.commit_indexed(table, head.version, &commit, &ops(&commit)) {
+                    Ok(()) => return Ok(Outcome::Committed(commit)),
+                    Err(StoreError::Conflict) => {}
+                    Err(other) => return Err(other),
+                }
+            }
         }
     }
     Err(StoreError::Conflict)
