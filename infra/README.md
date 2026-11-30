@@ -337,6 +337,28 @@ note on `timers_enqueuer` in `infra/modules/app/main.tf`.
   the blocker is removed by #196 (see Operator root below), and
   the run itself is a #93 step.
 
+## Production environment root (`infra/envs/production/`)
+
+DNS only for now (#53): the apex `dekki.games` zone + the
+`staging.` delegation (NS + DS from the staging root's outputs,
+pinned in `dns.tf`). State at
+`gs://dekki-tfstate/envs/production/default.tfstate`. Applied by an
+authorized operator until the apply workflow (#93) exists; the
+apply identity (`dekki-apply-production`) holds `roles/dns.admin`
+on `dekki-prod` (bootstrap), so no operator-only grant is needed
+for this root. The app module instantiation comes with the
+production app root (the #52 rollout).
+
+### Apply record (production DNS)
+
+Not applied yet — this PR only adds the root. Once it merges, apply
+it (operator, or the apply identity once #93 exists) and record the
+run here: the apex zone's `dns_name_servers` output (four
+nameservers for the registrar step) and `dnssec_ds_records` output
+(the DS record for the registrar step). Then the owner does the
+Squarespace nameserver + DS steps (DNS section above, steps 3–4)
+and the `dig` verification (step 5).
+
 ## DNS (#53)
 
 Module `infra/modules/dns` + per-environment wiring
@@ -363,7 +385,7 @@ registrar settings from this repo.
 
 | Zone | Project | Root | Status |
 | --- | --- | --- | --- |
-| `dekki.games` (apex) | `dekki-prod` | `infra/envs/production/dns.tf` | Not yet: no production env root exists. Follow-up PR once it does (or with it). |
+| `dekki.games` (apex) | `dekki-prod` | `infra/envs/production/dns.tf` | This PR. |
 | `staging.dekki.games` | `dekki-staging` | `infra/envs/staging/dns.tf` | This PR. |
 | `sandbox.dekki.games` | `dekki-sandbox` | `infra/envs/sandbox/dns.tf` | With the sandbox env root, when it exists. |
 
@@ -397,13 +419,17 @@ a code change.
 ### Remaining manual steps (owner / device browser — not Terraform)
 
 1. **Apex zone first.** Apply the production env root's DNS
-   instantiation (follow-up PR). Its `dns_name_servers` output is
+   instantiation (this PR adds the root; the apply runs once it
+   merges — see the production apply record above). Its
+   `dns_name_servers` output is
    the four nameservers the registrar must point at; its
    `dnssec_ds_records` output is the DS record for step 3.
-2. **Apex delegation of staging.** In the same follow-up, pass the
+2. **Apex delegation of staging.** In this PR, the apex
+   instantiation passes the
    staging root's `dns_name_servers` and `dnssec_ds_records`
-   outputs (recorded from this PR's apply) as the apex
-   instantiation's `delegations` / `delegation_ds_records` for
+   outputs (recorded from the staging apply, #206, and verified
+   live against Cloud DNS) as its `delegations` /
+   `delegation_ds_records` for
    `staging`.
 3. **Registrar nameservers (Squarespace).** Domains > `dekki.games`
    > DNS > Domain Nameservers > Use Custom Nameservers: replace the
@@ -426,8 +452,8 @@ a code change.
 
 ### Open items
 
-- Production env root + apex zone instantiation (steps 1–2 above),
-  then the registrar steps 3–4. Until then `dig NS dekki.games`
+- Registrar steps 3–4 (nameservers + DS at Squarespace) once the
+  production root is applied. Until then `dig NS dekki.games`
   still shows Squarespace and nothing under `dekki.games` resolves
   from Cloud DNS.
 - Mail provider choice (support mailbox + auth-email sender): sets
