@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 02c055c77f7349a503685f088d5371a6aceeb568e13aba89a2ab13fbab4c2fcf # shrinks to (contributions, folded, ranks, button, seat_count) = ([(Seat(1), 0), (Seat(2), 1)], [Seat(2)], [(Seat(1), HandRank(834199)), (Seat(2), HandRank(834199))], Seat(1), 2)

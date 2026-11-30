@@ -23,6 +23,7 @@ class HoldEmRules extends $pb.GeneratedMessage {
   factory HoldEmRules({
     $fixnum.Int64? smallBlind,
     $fixnum.Int64? bigBlind,
+    $fixnum.Int64? startingStack,
   }) {
     final $result = create();
     if (smallBlind != null) {
@@ -30,6 +31,9 @@ class HoldEmRules extends $pb.GeneratedMessage {
     }
     if (bigBlind != null) {
       $result.bigBlind = bigBlind;
+    }
+    if (startingStack != null) {
+      $result.startingStack = startingStack;
     }
     return $result;
   }
@@ -50,6 +54,9 @@ class HoldEmRules extends $pb.GeneratedMessage {
         defaultOrMaker: $fixnum.Int64.ZERO)
     ..a<$fixnum.Int64>(
         2, _omitFieldNames ? '' : 'bigBlind', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(
+        3, _omitFieldNames ? '' : 'startingStack', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
     ..hasRequiredFields = false;
 
@@ -98,6 +105,21 @@ class HoldEmRules extends $pb.GeneratedMessage {
   $core.bool hasBigBlind() => $_has(1);
   @$pb.TagNumber(2)
   void clearBigBlind() => clearField(2);
+
+  /// Default per-seat stack for a hand dealt without explicit stacks.
+  /// Not yet wired to the module config (see #64): the run layer passes
+  /// real per-seat stacks when it deals with them.
+  @$pb.TagNumber(3)
+  $fixnum.Int64 get startingStack => $_getI64(2);
+  @$pb.TagNumber(3)
+  set startingStack($fixnum.Int64 v) {
+    $_setInt64(2, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasStartingStack() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearStartingStack() => clearField(3);
 }
 
 class Pot extends $pb.GeneratedMessage {
@@ -489,6 +511,665 @@ class BettingEvent extends $pb.GeneratedMessage {
   $core.bool hasStreetTotal() => $_has(3);
   @$pb.TagNumber(4)
   void clearStreetTotal() => clearField(4);
+}
+
+enum HoldEmLegalAction_Action { check_1, call, wager, fold, allIn, notSet }
+
+/// A legal action for the viewing seat, with the ranges the engine
+/// computes (`LegalOptions`): the wager carries the minimum and maximum
+/// cumulative street totals, the all-in carries its street total.
+class HoldEmLegalAction extends $pb.GeneratedMessage {
+  factory HoldEmLegalAction({
+    $1.Empty? check_1,
+    CallOption? call,
+    WagerOption? wager,
+    $1.Empty? fold,
+    AllInOption? allIn,
+  }) {
+    final $result = create();
+    if (check_1 != null) {
+      $result.check_1 = check_1;
+    }
+    if (call != null) {
+      $result.call = call;
+    }
+    if (wager != null) {
+      $result.wager = wager;
+    }
+    if (fold != null) {
+      $result.fold = fold;
+    }
+    if (allIn != null) {
+      $result.allIn = allIn;
+    }
+    return $result;
+  }
+  HoldEmLegalAction._() : super();
+  factory HoldEmLegalAction.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory HoldEmLegalAction.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static const $core.Map<$core.int, HoldEmLegalAction_Action>
+      _HoldEmLegalAction_ActionByTag = {
+    1: HoldEmLegalAction_Action.check_1,
+    2: HoldEmLegalAction_Action.call,
+    3: HoldEmLegalAction_Action.wager,
+    4: HoldEmLegalAction_Action.fold,
+    5: HoldEmLegalAction_Action.allIn,
+    0: HoldEmLegalAction_Action.notSet
+  };
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'HoldEmLegalAction',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..oo(0, [1, 2, 3, 4, 5])
+    ..aOM<$1.Empty>(1, _omitFieldNames ? '' : 'check',
+        subBuilder: $1.Empty.create)
+    ..aOM<CallOption>(2, _omitFieldNames ? '' : 'call',
+        subBuilder: CallOption.create)
+    ..aOM<WagerOption>(3, _omitFieldNames ? '' : 'wager',
+        subBuilder: WagerOption.create)
+    ..aOM<$1.Empty>(4, _omitFieldNames ? '' : 'fold',
+        subBuilder: $1.Empty.create)
+    ..aOM<AllInOption>(5, _omitFieldNames ? '' : 'allIn',
+        subBuilder: AllInOption.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  HoldEmLegalAction clone() => HoldEmLegalAction()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  HoldEmLegalAction copyWith(void Function(HoldEmLegalAction) updates) =>
+      super.copyWith((message) => updates(message as HoldEmLegalAction))
+          as HoldEmLegalAction;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static HoldEmLegalAction create() => HoldEmLegalAction._();
+  HoldEmLegalAction createEmptyInstance() => create();
+  static $pb.PbList<HoldEmLegalAction> createRepeated() =>
+      $pb.PbList<HoldEmLegalAction>();
+  @$core.pragma('dart2js:noInline')
+  static HoldEmLegalAction getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<HoldEmLegalAction>(create);
+  static HoldEmLegalAction? _defaultInstance;
+
+  HoldEmLegalAction_Action whichAction() =>
+      _HoldEmLegalAction_ActionByTag[$_whichOneof(0)]!;
+  void clearAction() => clearField($_whichOneof(0));
+
+  @$pb.TagNumber(1)
+  $1.Empty get check_1 => $_getN(0);
+  @$pb.TagNumber(1)
+  set check_1($1.Empty v) {
+    setField(1, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasCheck_1() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearCheck_1() => clearField(1);
+  @$pb.TagNumber(1)
+  $1.Empty ensureCheck_1() => $_ensure(0);
+
+  @$pb.TagNumber(2)
+  CallOption get call => $_getN(1);
+  @$pb.TagNumber(2)
+  set call(CallOption v) {
+    setField(2, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasCall() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearCall() => clearField(2);
+  @$pb.TagNumber(2)
+  CallOption ensureCall() => $_ensure(1);
+
+  @$pb.TagNumber(3)
+  WagerOption get wager => $_getN(2);
+  @$pb.TagNumber(3)
+  set wager(WagerOption v) {
+    setField(3, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasWager() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearWager() => clearField(3);
+  @$pb.TagNumber(3)
+  WagerOption ensureWager() => $_ensure(2);
+
+  @$pb.TagNumber(4)
+  $1.Empty get fold => $_getN(3);
+  @$pb.TagNumber(4)
+  set fold($1.Empty v) {
+    setField(4, v);
+  }
+
+  @$pb.TagNumber(4)
+  $core.bool hasFold() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearFold() => clearField(4);
+  @$pb.TagNumber(4)
+  $1.Empty ensureFold() => $_ensure(3);
+
+  @$pb.TagNumber(5)
+  AllInOption get allIn => $_getN(4);
+  @$pb.TagNumber(5)
+  set allIn(AllInOption v) {
+    setField(5, v);
+  }
+
+  @$pb.TagNumber(5)
+  $core.bool hasAllIn() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearAllIn() => clearField(5);
+  @$pb.TagNumber(5)
+  AllInOption ensureAllIn() => $_ensure(4);
+}
+
+/// One contender's hand at showdown.
+class HoldEmReveal extends $pb.GeneratedMessage {
+  factory HoldEmReveal({
+    $core.int? seat,
+    $core.Iterable<$1.Card>? holeCards,
+    $core.String? handName,
+    $core.bool? shown,
+  }) {
+    final $result = create();
+    if (seat != null) {
+      $result.seat = seat;
+    }
+    if (holeCards != null) {
+      $result.holeCards.addAll(holeCards);
+    }
+    if (handName != null) {
+      $result.handName = handName;
+    }
+    if (shown != null) {
+      $result.shown = shown;
+    }
+    return $result;
+  }
+  HoldEmReveal._() : super();
+  factory HoldEmReveal.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory HoldEmReveal.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'HoldEmReveal',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..a<$core.int>(1, _omitFieldNames ? '' : 'seat', $pb.PbFieldType.OU3)
+    ..pc<$1.Card>(2, _omitFieldNames ? '' : 'holeCards', $pb.PbFieldType.PM,
+        subBuilder: $1.Card.create)
+    ..aOS(3, _omitFieldNames ? '' : 'handName')
+    ..aOB(4, _omitFieldNames ? '' : 'shown')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  HoldEmReveal clone() => HoldEmReveal()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  HoldEmReveal copyWith(void Function(HoldEmReveal) updates) =>
+      super.copyWith((message) => updates(message as HoldEmReveal))
+          as HoldEmReveal;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static HoldEmReveal create() => HoldEmReveal._();
+  HoldEmReveal createEmptyInstance() => create();
+  static $pb.PbList<HoldEmReveal> createRepeated() =>
+      $pb.PbList<HoldEmReveal>();
+  @$core.pragma('dart2js:noInline')
+  static HoldEmReveal getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<HoldEmReveal>(create);
+  static HoldEmReveal? _defaultInstance;
+
+  /// Seats are 1-based.
+  @$pb.TagNumber(1)
+  $core.int get seat => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set seat($core.int v) {
+    $_setUnsignedInt32(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasSeat() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSeat() => clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.List<$1.Card> get holeCards => $_getList(1);
+
+  /// Best-hand label, e.g. "Royal Flush"; empty when the hand is mucked.
+  @$pb.TagNumber(3)
+  $core.String get handName => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set handName($core.String v) {
+    $_setString(2, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasHandName() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearHandName() => clearField(3);
+
+  /// True when the hole cards are revealed to everyone; false when the
+  /// hand was mucked and stays hidden from other players.
+  @$pb.TagNumber(4)
+  $core.bool get shown => $_getBF(3);
+  @$pb.TagNumber(4)
+  set shown($core.bool v) {
+    $_setBool(3, v);
+  }
+
+  @$pb.TagNumber(4)
+  $core.bool hasShown() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearShown() => clearField(4);
+}
+
+/// Chips awarded to one seat at settlement (pot credits, odd chips
+/// included). Integral chips; the awards sum to the pot.
+class HoldEmAward extends $pb.GeneratedMessage {
+  factory HoldEmAward({
+    $core.int? seat,
+    $fixnum.Int64? amount,
+  }) {
+    final $result = create();
+    if (seat != null) {
+      $result.seat = seat;
+    }
+    if (amount != null) {
+      $result.amount = amount;
+    }
+    return $result;
+  }
+  HoldEmAward._() : super();
+  factory HoldEmAward.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory HoldEmAward.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'HoldEmAward',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..a<$core.int>(1, _omitFieldNames ? '' : 'seat', $pb.PbFieldType.OU3)
+    ..a<$fixnum.Int64>(2, _omitFieldNames ? '' : 'amount', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  HoldEmAward clone() => HoldEmAward()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  HoldEmAward copyWith(void Function(HoldEmAward) updates) =>
+      super.copyWith((message) => updates(message as HoldEmAward))
+          as HoldEmAward;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static HoldEmAward create() => HoldEmAward._();
+  HoldEmAward createEmptyInstance() => create();
+  static $pb.PbList<HoldEmAward> createRepeated() => $pb.PbList<HoldEmAward>();
+  @$core.pragma('dart2js:noInline')
+  static HoldEmAward getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<HoldEmAward>(create);
+  static HoldEmAward? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get seat => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set seat($core.int v) {
+    $_setUnsignedInt32(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasSeat() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSeat() => clearField(1);
+
+  @$pb.TagNumber(2)
+  $fixnum.Int64 get amount => $_getI64(1);
+  @$pb.TagNumber(2)
+  set amount($fixnum.Int64 v) {
+    $_setInt64(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasAmount() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearAmount() => clearField(2);
+}
+
+/// The Hold'em view for one seat: its own hand, the public state, the
+/// legal actions with their ranges, and the showdown result once the hand
+/// is complete. Burn cards stay hidden; folded and mucked hands show only
+/// to their owner. All chip fields are integral (`uint64`); ProtoJSON
+/// encodes 64-bit numbers as strings.
+class HoldEmView extends $pb.GeneratedMessage {
+  factory HoldEmView({
+    HoldEmPhase? phase,
+    $core.int? buttonSeat,
+    $core.int? smallBlindSeat,
+    $core.int? bigBlindSeat,
+    $core.int? turnSeat,
+    $fixnum.Int64? currentBet,
+    $fixnum.Int64? lastFullRaise,
+    $fixnum.Int64? smallBlind,
+    $fixnum.Int64? bigBlind,
+    $core.Iterable<$1.Card>? board,
+    $core.Iterable<$1.Card>? ownCards,
+    $core.Iterable<Pot>? pots,
+    $core.Iterable<HoldEmLegalAction>? legalActions,
+    $core.Iterable<$1.MemberAmount>? streetCommitments,
+    $core.Iterable<HoldEmReveal>? reveals,
+    $core.Iterable<HoldEmAward>? awards,
+    $core.int? foldWinSeat,
+  }) {
+    final $result = create();
+    if (phase != null) {
+      $result.phase = phase;
+    }
+    if (buttonSeat != null) {
+      $result.buttonSeat = buttonSeat;
+    }
+    if (smallBlindSeat != null) {
+      $result.smallBlindSeat = smallBlindSeat;
+    }
+    if (bigBlindSeat != null) {
+      $result.bigBlindSeat = bigBlindSeat;
+    }
+    if (turnSeat != null) {
+      $result.turnSeat = turnSeat;
+    }
+    if (currentBet != null) {
+      $result.currentBet = currentBet;
+    }
+    if (lastFullRaise != null) {
+      $result.lastFullRaise = lastFullRaise;
+    }
+    if (smallBlind != null) {
+      $result.smallBlind = smallBlind;
+    }
+    if (bigBlind != null) {
+      $result.bigBlind = bigBlind;
+    }
+    if (board != null) {
+      $result.board.addAll(board);
+    }
+    if (ownCards != null) {
+      $result.ownCards.addAll(ownCards);
+    }
+    if (pots != null) {
+      $result.pots.addAll(pots);
+    }
+    if (legalActions != null) {
+      $result.legalActions.addAll(legalActions);
+    }
+    if (streetCommitments != null) {
+      $result.streetCommitments.addAll(streetCommitments);
+    }
+    if (reveals != null) {
+      $result.reveals.addAll(reveals);
+    }
+    if (awards != null) {
+      $result.awards.addAll(awards);
+    }
+    if (foldWinSeat != null) {
+      $result.foldWinSeat = foldWinSeat;
+    }
+    return $result;
+  }
+  HoldEmView._() : super();
+  factory HoldEmView.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory HoldEmView.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'HoldEmView',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..e<HoldEmPhase>(1, _omitFieldNames ? '' : 'phase', $pb.PbFieldType.OE,
+        defaultOrMaker: HoldEmPhase.HOLD_EM_PHASE_UNSPECIFIED,
+        valueOf: HoldEmPhase.valueOf,
+        enumValues: HoldEmPhase.values)
+    ..a<$core.int>(2, _omitFieldNames ? '' : 'buttonSeat', $pb.PbFieldType.OU3)
+    ..a<$core.int>(
+        3, _omitFieldNames ? '' : 'smallBlindSeat', $pb.PbFieldType.OU3)
+    ..a<$core.int>(
+        4, _omitFieldNames ? '' : 'bigBlindSeat', $pb.PbFieldType.OU3)
+    ..a<$core.int>(5, _omitFieldNames ? '' : 'turnSeat', $pb.PbFieldType.OU3)
+    ..a<$fixnum.Int64>(
+        6, _omitFieldNames ? '' : 'currentBet', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(
+        7, _omitFieldNames ? '' : 'lastFullRaise', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(
+        8, _omitFieldNames ? '' : 'smallBlind', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(
+        9, _omitFieldNames ? '' : 'bigBlind', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..pc<$1.Card>(10, _omitFieldNames ? '' : 'board', $pb.PbFieldType.PM,
+        subBuilder: $1.Card.create)
+    ..pc<$1.Card>(11, _omitFieldNames ? '' : 'ownCards', $pb.PbFieldType.PM,
+        subBuilder: $1.Card.create)
+    ..pc<Pot>(12, _omitFieldNames ? '' : 'pots', $pb.PbFieldType.PM,
+        subBuilder: Pot.create)
+    ..pc<HoldEmLegalAction>(
+        13, _omitFieldNames ? '' : 'legalActions', $pb.PbFieldType.PM,
+        subBuilder: HoldEmLegalAction.create)
+    ..pc<$1.MemberAmount>(
+        14, _omitFieldNames ? '' : 'streetCommitments', $pb.PbFieldType.PM,
+        subBuilder: $1.MemberAmount.create)
+    ..pc<HoldEmReveal>(15, _omitFieldNames ? '' : 'reveals', $pb.PbFieldType.PM,
+        subBuilder: HoldEmReveal.create)
+    ..pc<HoldEmAward>(16, _omitFieldNames ? '' : 'awards', $pb.PbFieldType.PM,
+        subBuilder: HoldEmAward.create)
+    ..a<$core.int>(
+        17, _omitFieldNames ? '' : 'foldWinSeat', $pb.PbFieldType.OU3)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  HoldEmView clone() => HoldEmView()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  HoldEmView copyWith(void Function(HoldEmView) updates) =>
+      super.copyWith((message) => updates(message as HoldEmView)) as HoldEmView;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static HoldEmView create() => HoldEmView._();
+  HoldEmView createEmptyInstance() => create();
+  static $pb.PbList<HoldEmView> createRepeated() => $pb.PbList<HoldEmView>();
+  @$core.pragma('dart2js:noInline')
+  static HoldEmView getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<HoldEmView>(create);
+  static HoldEmView? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  HoldEmPhase get phase => $_getN(0);
+  @$pb.TagNumber(1)
+  set phase(HoldEmPhase v) {
+    setField(1, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasPhase() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPhase() => clearField(1);
+
+  /// Seats are 1-based; 0 means no seat (turn while a street closes or
+  /// the hand is complete; fold-win winner at showdown).
+  @$pb.TagNumber(2)
+  $core.int get buttonSeat => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set buttonSeat($core.int v) {
+    $_setUnsignedInt32(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasButtonSeat() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearButtonSeat() => clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.int get smallBlindSeat => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set smallBlindSeat($core.int v) {
+    $_setUnsignedInt32(2, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasSmallBlindSeat() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearSmallBlindSeat() => clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.int get bigBlindSeat => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set bigBlindSeat($core.int v) {
+    $_setUnsignedInt32(3, v);
+  }
+
+  @$pb.TagNumber(4)
+  $core.bool hasBigBlindSeat() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearBigBlindSeat() => clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.int get turnSeat => $_getIZ(4);
+  @$pb.TagNumber(5)
+  set turnSeat($core.int v) {
+    $_setUnsignedInt32(4, v);
+  }
+
+  @$pb.TagNumber(5)
+  $core.bool hasTurnSeat() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearTurnSeat() => clearField(5);
+
+  @$pb.TagNumber(6)
+  $fixnum.Int64 get currentBet => $_getI64(5);
+  @$pb.TagNumber(6)
+  set currentBet($fixnum.Int64 v) {
+    $_setInt64(5, v);
+  }
+
+  @$pb.TagNumber(6)
+  $core.bool hasCurrentBet() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearCurrentBet() => clearField(6);
+
+  @$pb.TagNumber(7)
+  $fixnum.Int64 get lastFullRaise => $_getI64(6);
+  @$pb.TagNumber(7)
+  set lastFullRaise($fixnum.Int64 v) {
+    $_setInt64(6, v);
+  }
+
+  @$pb.TagNumber(7)
+  $core.bool hasLastFullRaise() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearLastFullRaise() => clearField(7);
+
+  @$pb.TagNumber(8)
+  $fixnum.Int64 get smallBlind => $_getI64(7);
+  @$pb.TagNumber(8)
+  set smallBlind($fixnum.Int64 v) {
+    $_setInt64(7, v);
+  }
+
+  @$pb.TagNumber(8)
+  $core.bool hasSmallBlind() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearSmallBlind() => clearField(8);
+
+  @$pb.TagNumber(9)
+  $fixnum.Int64 get bigBlind => $_getI64(8);
+  @$pb.TagNumber(9)
+  set bigBlind($fixnum.Int64 v) {
+    $_setInt64(8, v);
+  }
+
+  @$pb.TagNumber(9)
+  $core.bool hasBigBlind() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearBigBlind() => clearField(9);
+
+  /// Community cards, in deal order.
+  @$pb.TagNumber(10)
+  $core.List<$1.Card> get board => $_getList(9);
+
+  /// The viewer's own hole cards.
+  @$pb.TagNumber(11)
+  $core.List<$1.Card> get ownCards => $_getList(10);
+
+  /// Main and side pots as they stand (amounts and eligible seats only
+  /// mid-hand; the uncalled excess is not in any pot).
+  @$pb.TagNumber(12)
+  $core.List<Pot> get pots => $_getList(11);
+
+  /// Legal actions for the viewing seat, with their ranges.
+  @$pb.TagNumber(13)
+  $core.List<HoldEmLegalAction> get legalActions => $_getList(12);
+
+  /// Current-street commitments by member, including paid blinds.
+  @$pb.TagNumber(14)
+  $core.List<$1.MemberAmount> get streetCommitments => $_getList(13);
+
+  /// Showdown reveals, in show order; empty while the hand is in play.
+  @$pb.TagNumber(15)
+  $core.List<HoldEmReveal> get reveals => $_getList(14);
+
+  /// Settlement awards; empty while the hand is in play.
+  @$pb.TagNumber(16)
+  $core.List<HoldEmAward> get awards => $_getList(15);
+
+  /// The fold-win winner, when the hand ended by fold win; 0 otherwise.
+  @$pb.TagNumber(17)
+  $core.int get foldWinSeat => $_getIZ(16);
+  @$pb.TagNumber(17)
+  set foldWinSeat($core.int v) {
+    $_setUnsignedInt32(16, v);
+  }
+
+  @$pb.TagNumber(17)
+  $core.bool hasFoldWinSeat() => $_has(16);
+  @$pb.TagNumber(17)
+  void clearFoldWinSeat() => clearField(17);
 }
 
 enum HoldEmCommand_Action { check_1, call, wagerTo, fold, allIn, notSet }

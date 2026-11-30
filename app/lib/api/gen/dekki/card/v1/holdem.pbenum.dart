@@ -49,4 +49,37 @@ class BetKind extends $pb.ProtobufEnum {
   const BetKind._($core.int v, $core.String n) : super(v, n);
 }
 
+class HoldEmPhase extends $pb.ProtobufEnum {
+  static const HoldEmPhase HOLD_EM_PHASE_UNSPECIFIED =
+      HoldEmPhase._(0, _omitEnumNames ? '' : 'HOLD_EM_PHASE_UNSPECIFIED');
+  static const HoldEmPhase HOLD_EM_PHASE_PREFLOP =
+      HoldEmPhase._(1, _omitEnumNames ? '' : 'HOLD_EM_PHASE_PREFLOP');
+  static const HoldEmPhase HOLD_EM_PHASE_FLOP =
+      HoldEmPhase._(2, _omitEnumNames ? '' : 'HOLD_EM_PHASE_FLOP');
+  static const HoldEmPhase HOLD_EM_PHASE_TURN =
+      HoldEmPhase._(3, _omitEnumNames ? '' : 'HOLD_EM_PHASE_TURN');
+  static const HoldEmPhase HOLD_EM_PHASE_RIVER =
+      HoldEmPhase._(4, _omitEnumNames ? '' : 'HOLD_EM_PHASE_RIVER');
+  static const HoldEmPhase HOLD_EM_PHASE_SHOWDOWN =
+      HoldEmPhase._(5, _omitEnumNames ? '' : 'HOLD_EM_PHASE_SHOWDOWN');
+  static const HoldEmPhase HOLD_EM_PHASE_COMPLETE =
+      HoldEmPhase._(6, _omitEnumNames ? '' : 'HOLD_EM_PHASE_COMPLETE');
+
+  static const $core.List<HoldEmPhase> values = <HoldEmPhase>[
+    HOLD_EM_PHASE_UNSPECIFIED,
+    HOLD_EM_PHASE_PREFLOP,
+    HOLD_EM_PHASE_FLOP,
+    HOLD_EM_PHASE_TURN,
+    HOLD_EM_PHASE_RIVER,
+    HOLD_EM_PHASE_SHOWDOWN,
+    HOLD_EM_PHASE_COMPLETE,
+  ];
+
+  static final $core.Map<$core.int, HoldEmPhase> _byValue =
+      $pb.ProtobufEnum.initByValue(values);
+  static HoldEmPhase? valueOf($core.int value) => _byValue[value];
+
+  const HoldEmPhase._($core.int v, $core.String n) : super(v, n);
+}
+
 const _omitEnumNames = $core.bool.fromEnvironment('protobuf.omit_enum_names');

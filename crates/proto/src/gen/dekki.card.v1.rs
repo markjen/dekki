@@ -1032,6 +1032,11 @@ pub struct HoldEmRules {
     pub small_blind: u64,
     #[prost(uint64, tag="2")]
     pub big_blind: u64,
+    /// Default per-seat stack for a hand dealt without explicit stacks.
+    /// Not yet wired to the module config (see #64): the run layer passes
+    /// real per-seat stacks when it deals with them.
+    #[prost(uint64, tag="3")]
+    pub starting_stack: u64,
 }
 impl ::prost::Name for HoldEmRules {
 const NAME: &'static str = "HoldEmRules";
@@ -1097,6 +1102,129 @@ impl ::prost::Name for BettingEvent {
 const NAME: &'static str = "BettingEvent";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.BettingEvent".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.BettingEvent".into() }}
+/// A legal action for the viewing seat, with the ranges the engine
+/// computes (`LegalOptions`): the wager carries the minimum and maximum
+/// cumulative street totals, the all-in carries its street total.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct HoldEmLegalAction {
+    #[prost(oneof="hold_em_legal_action::Action", tags="1, 2, 3, 4, 5")]
+    pub action: ::core::option::Option<hold_em_legal_action::Action>,
+}
+/// Nested message and enum types in `HoldEmLegalAction`.
+pub mod hold_em_legal_action {
+    #[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, Copy, PartialEq, ::prost::Oneof)]
+    pub enum Action {
+        #[prost(message, tag="1")]
+        Check(super::Empty),
+        #[prost(message, tag="2")]
+        Call(super::CallOption),
+        #[prost(message, tag="3")]
+        Wager(super::WagerOption),
+        #[prost(message, tag="4")]
+        Fold(super::Empty),
+        #[prost(message, tag="5")]
+        AllIn(super::AllInOption),
+    }
+}
+impl ::prost::Name for HoldEmLegalAction {
+const NAME: &'static str = "HoldEmLegalAction";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HoldEmLegalAction".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HoldEmLegalAction".into() }}
+/// One contender's hand at showdown.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct HoldEmReveal {
+    /// Seats are 1-based.
+    #[prost(uint32, tag="1")]
+    pub seat: u32,
+    #[prost(message, repeated, tag="2")]
+    pub hole_cards: ::prost::alloc::vec::Vec<Card>,
+    /// Best-hand label, e.g. "Royal Flush"; empty when the hand is mucked.
+    #[prost(string, tag="3")]
+    pub hand_name: ::prost::alloc::string::String,
+    /// True when the hole cards are revealed to everyone; false when the
+    /// hand was mucked and stays hidden from other players.
+    #[prost(bool, tag="4")]
+    pub shown: bool,
+}
+impl ::prost::Name for HoldEmReveal {
+const NAME: &'static str = "HoldEmReveal";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HoldEmReveal".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HoldEmReveal".into() }}
+/// Chips awarded to one seat at settlement (pot credits, odd chips
+/// included). Integral chips; the awards sum to the pot.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct HoldEmAward {
+    #[prost(uint32, tag="1")]
+    pub seat: u32,
+    #[prost(uint64, tag="2")]
+    pub amount: u64,
+}
+impl ::prost::Name for HoldEmAward {
+const NAME: &'static str = "HoldEmAward";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HoldEmAward".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HoldEmAward".into() }}
+/// The Hold'em view for one seat: its own hand, the public state, the
+/// legal actions with their ranges, and the showdown result once the hand
+/// is complete. Burn cards stay hidden; folded and mucked hands show only
+/// to their owner. All chip fields are integral (`uint64`); ProtoJSON
+/// encodes 64-bit numbers as strings.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct HoldEmView {
+    #[prost(enumeration="HoldEmPhase", tag="1")]
+    pub phase: i32,
+    /// Seats are 1-based; 0 means no seat (turn while a street closes or
+    /// the hand is complete; fold-win winner at showdown).
+    #[prost(uint32, tag="2")]
+    pub button_seat: u32,
+    #[prost(uint32, tag="3")]
+    pub small_blind_seat: u32,
+    #[prost(uint32, tag="4")]
+    pub big_blind_seat: u32,
+    #[prost(uint32, tag="5")]
+    pub turn_seat: u32,
+    #[prost(uint64, tag="6")]
+    pub current_bet: u64,
+    #[prost(uint64, tag="7")]
+    pub last_full_raise: u64,
+    #[prost(uint64, tag="8")]
+    pub small_blind: u64,
+    #[prost(uint64, tag="9")]
+    pub big_blind: u64,
+    /// Community cards, in deal order.
+    #[prost(message, repeated, tag="10")]
+    pub board: ::prost::alloc::vec::Vec<Card>,
+    /// The viewer's own hole cards.
+    #[prost(message, repeated, tag="11")]
+    pub own_cards: ::prost::alloc::vec::Vec<Card>,
+    /// Main and side pots as they stand (amounts and eligible seats only
+    /// mid-hand; the uncalled excess is not in any pot).
+    #[prost(message, repeated, tag="12")]
+    pub pots: ::prost::alloc::vec::Vec<Pot>,
+    /// Legal actions for the viewing seat, with their ranges.
+    #[prost(message, repeated, tag="13")]
+    pub legal_actions: ::prost::alloc::vec::Vec<HoldEmLegalAction>,
+    /// Current-street commitments by member, including paid blinds.
+    #[prost(message, repeated, tag="14")]
+    pub street_commitments: ::prost::alloc::vec::Vec<MemberAmount>,
+    /// Showdown reveals, in show order; empty while the hand is in play.
+    #[prost(message, repeated, tag="15")]
+    pub reveals: ::prost::alloc::vec::Vec<HoldEmReveal>,
+    /// Settlement awards; empty while the hand is in play.
+    #[prost(message, repeated, tag="16")]
+    pub awards: ::prost::alloc::vec::Vec<HoldEmAward>,
+    /// The fold-win winner, when the hand ended by fold win; 0 otherwise.
+    #[prost(uint32, tag="17")]
+    pub fold_win_seat: u32,
+}
+impl ::prost::Name for HoldEmView {
+const NAME: &'static str = "HoldEmView";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HoldEmView".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HoldEmView".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct HoldEmCommand {
@@ -1165,6 +1293,47 @@ impl BetKind {
             "BET_KIND_RAISE" => Some(Self::Raise),
             "BET_KIND_FOLD" => Some(Self::Fold),
             "BET_KIND_ALL_IN" => Some(Self::AllIn),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum HoldEmPhase {
+    Unspecified = 0,
+    Preflop = 1,
+    Flop = 2,
+    Turn = 3,
+    River = 4,
+    Showdown = 5,
+    Complete = 6,
+}
+impl HoldEmPhase {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            HoldEmPhase::Unspecified => "HOLD_EM_PHASE_UNSPECIFIED",
+            HoldEmPhase::Preflop => "HOLD_EM_PHASE_PREFLOP",
+            HoldEmPhase::Flop => "HOLD_EM_PHASE_FLOP",
+            HoldEmPhase::Turn => "HOLD_EM_PHASE_TURN",
+            HoldEmPhase::River => "HOLD_EM_PHASE_RIVER",
+            HoldEmPhase::Showdown => "HOLD_EM_PHASE_SHOWDOWN",
+            HoldEmPhase::Complete => "HOLD_EM_PHASE_COMPLETE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "HOLD_EM_PHASE_UNSPECIFIED" => Some(Self::Unspecified),
+            "HOLD_EM_PHASE_PREFLOP" => Some(Self::Preflop),
+            "HOLD_EM_PHASE_FLOP" => Some(Self::Flop),
+            "HOLD_EM_PHASE_TURN" => Some(Self::Turn),
+            "HOLD_EM_PHASE_RIVER" => Some(Self::River),
+            "HOLD_EM_PHASE_SHOWDOWN" => Some(Self::Showdown),
+            "HOLD_EM_PHASE_COMPLETE" => Some(Self::Complete),
             _ => None,
         }
     }

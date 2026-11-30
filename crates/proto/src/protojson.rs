@@ -187,13 +187,18 @@ mod tests {
         fn rules_round_trip_through_protojson(
             small_blind in 1..=u64::MAX,
             big_blind in any::<u64>(),
+            starting_stack in any::<u64>(),
             game in prop_oneof![Just(Game::TexasHoldEm as i32), any::<i32>()],
             rules_version in any::<String>(),
         ) {
             let message = GameRules {
                 game,
                 rules_version,
-                settings: Some(Settings::HoldEm(HoldEmRules { small_blind, big_blind })),
+                settings: Some(Settings::HoldEm(HoldEmRules {
+                    small_blind,
+                    big_blind,
+                    starting_stack,
+                })),
             };
             let binary = message.encode_to_vec();
             let from_binary = GameRules::decode(binary.as_slice()).unwrap();
@@ -201,6 +206,14 @@ mod tests {
             let fields: serde_json::Value = serde_json::from_slice(&json).unwrap();
             let decimal_small_blind = small_blind.to_string();
             prop_assert_eq!(fields["holdEm"]["smallBlind"].as_str(), Some(decimal_small_blind.as_str()));
+            // A zero starting stack is the proto3 default and is omitted
+            // from the JSON; any other value encodes as a decimal string.
+            if starting_stack == 0 {
+                prop_assert!(fields["holdEm"]["startingStack"].is_null());
+            } else {
+                let decimal_starting_stack = starting_stack.to_string();
+                prop_assert_eq!(fields["holdEm"]["startingStack"].as_str(), Some(decimal_starting_stack.as_str()));
+            }
             if game == Game::TexasHoldEm as i32 {
                 prop_assert_eq!(fields["game"].as_str(), Some(Game::TexasHoldEm.as_str_name()));
             } else if Game::try_from(game).is_err() {

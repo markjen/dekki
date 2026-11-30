@@ -657,6 +657,13 @@ dependencies = [
 [[package]]
 name = "dekki-game-holdem"
 version = "0.1.0"
+dependencies = [
+ "criterion",
+ "dekki-holdem-eval",
+ "dekki-rules-core",
+ "proptest",
+ "thiserror",
+]
 
 [[package]]
 name = "dekki-holdem-eval"

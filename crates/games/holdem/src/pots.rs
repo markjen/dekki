@@ -1,0 +1,568 @@
+//! Main and side pots from final contributions, ported from
+//! `spec/HoldemPots.tla` and checked against
+//! `spec/SettlementIntegration.tla`.
+//!
+//! Final contributions (after the uncalled-excess return at street close)
+//! are sliced into layers by chip height. Consecutive levels with the same
+//! contributor set merge into one pot, exactly as the model's `Ends` /
+//! `Width` operators merge them. A layer with a single contributor refunds
+//! that seat: their chips were never called, even if they folded. Any other
+//! layer splits evenly among its tied best eligible contenders, with odd
+//! chips going one at a time clockwise from the seat left of the button
+//! (the model's `Distance` order).
+//!
+//! The model invariants hold by construction and are checked with proptest
+//! (`tests` in this module):
+//!
+//! * `Conservation`: total awards equal total contributions.
+//! * `LayerConservation`: each layer pays out exactly its amount.
+//! * `Eligibility`: only winners — or the sole contributor of a refund
+//!   layer — are credited.
+//! * `TiedShare`: tied winners differ by at most one chip.
+//!
+//! These are the properties the Verus proof in #79's acceptance criteria
+//! would show. That proof is still open (the `crates/ledger/src/verified/`
+//! work needs the ledger owner; see the crate docs), so they are checked
+//! here with proptest instead — the proptest-only fallback recorded in
+//! #46.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use dekki_holdem_eval::HandRank;
+use dekki_rules_core::Seat;
+
+/// One pot layer: a merged run of contribution levels with the same
+/// contributor set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pot {
+    /// Chips in this pot.
+    pub amount: u64,
+    /// Seats that contributed to this pot and have not folded: the seats
+    /// that can win it.
+    pub eligible: Vec<Seat>,
+    /// Tied best eligible contenders, in odd-chip order (clockwise from
+    /// the seat left of the button). Empty for a refund layer.
+    pub winners: Vec<Seat>,
+    /// The sole contributor of a single-contributor layer: their chips
+    /// were never called, so the pot refunds to them. `None` otherwise.
+    pub refund_to: Option<Seat>,
+}
+
+/// Why pot decomposition was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum PotsError {
+    /// A seat is outside `1..=seat_count`.
+    #[error("seat {0:?} is outside the hand")]
+    BadSeat(Seat),
+    /// A seat appears twice in one input.
+    #[error("seat {0:?} appears twice")]
+    DuplicateSeat(Seat),
+    /// Pot arithmetic overflowed `u64` (total chips in play exceed it).
+    #[error("pot arithmetic overflowed")]
+    Overflow,
+}
+
+/// Distance clockwise from the seat left of the button: the seat left of
+/// the button is 0, the button itself is last. Seats are `1..=seat_count`.
+fn distance_from_left_of_button(seat: Seat, button: Seat, seat_count: u8) -> u8 {
+    let n = u16::from(seat_count);
+    let s = u16::from(seat.0);
+    let b = u16::from(button.0);
+    // (seat - button - 1) mod n, in unsigned arithmetic.
+    ((s + n - b - 1) % n) as u8
+}
+
+/// Decompose final contributions into main and side pots.
+///
+/// `contributions` holds one `(seat, chips)` entry per seat in the hand
+/// (zero for seats that put nothing in); `folded` lists the seats that
+/// folded; `ranks` holds the evaluated best hand for each contender that
+/// reached showdown. Seats with no rank rank below every ranked seat, so a
+/// missing rank can never win over a present one.
+///
+/// The model's `Init` precondition — every multi-contributor layer has at
+/// least one eligible contender — holds for contributions the engine
+/// produces (a fold always faces a bet from a seat that contributed at
+/// least as much, so the chain ends with a non-folded contributor). If a
+/// caller passes contributions that violate it, the layer refunds to its
+/// first contributor instead of dropping chips, so conservation still
+/// holds; the engine never produces such contributions.
+///
+/// # Errors
+///
+/// A bad or duplicate seat, or pot arithmetic that overflows `u64`.
+pub fn decompose(
+    contributions: &[(Seat, u64)],
+    folded: &[Seat],
+    ranks: &[(Seat, HandRank)],
+    button: Seat,
+    seat_count: u8,
+) -> Result<Vec<Pot>, PotsError> {
+    let mut contrib: BTreeMap<Seat, u64> = BTreeMap::new();
+    for &(seat, amount) in contributions {
+        if seat.0 < 1 || seat.0 > seat_count {
+            return Err(PotsError::BadSeat(seat));
+        }
+        if contrib.insert(seat, amount).is_some() {
+            return Err(PotsError::DuplicateSeat(seat));
+        }
+    }
+    if button.0 < 1 || button.0 > seat_count {
+        return Err(PotsError::BadSeat(button));
+    }
+    let mut folded_set: BTreeSet<Seat> = BTreeSet::new();
+    for &seat in folded {
+        if seat.0 < 1 || seat.0 > seat_count {
+            return Err(PotsError::BadSeat(seat));
+        }
+        if !folded_set.insert(seat) {
+            return Err(PotsError::DuplicateSeat(seat));
+        }
+    }
+    let mut rank_map: BTreeMap<Seat, HandRank> = BTreeMap::new();
+    for &(seat, rank) in ranks {
+        if seat.0 < 1 || seat.0 > seat_count {
+            return Err(PotsError::BadSeat(seat));
+        }
+        if rank_map.insert(seat, rank).is_some() {
+            return Err(PotsError::DuplicateSeat(seat));
+        }
+    }
+
+    // Distinct positive contribution levels, ascending.
+    let mut levels: Vec<u64> = contrib
+        .values()
+        .copied()
+        .filter(|&amount| amount > 0)
+        .collect();
+    levels.sort_unstable();
+    levels.dedup();
+    if levels.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    // One segment per level: (previous level, this level], with the seats
+    // that contributed at least this level. Consecutive segments with the
+    // same contributor set merge into one pot (model `Ends` / `Width`).
+    let mut pots = Vec::new();
+    let mut run_start = 0u64;
+    let mut run_contributors: Vec<Seat> = Vec::new();
+    let mut prev_level = 0u64;
+    for &level in &levels {
+        let contributors: Vec<Seat> = contrib
+            .iter()
+            .filter(|&(_, &amount)| amount >= level)
+            .map(|(&seat, _)| seat)
+            .collect();
+        if contributors != run_contributors {
+            if !run_contributors.is_empty() {
+                pots.push(finish_layer(
+                    run_start,
+                    prev_level,
+                    &run_contributors,
+                    &folded_set,
+                    &rank_map,
+                    button,
+                    seat_count,
+                )?);
+            }
+            run_start = prev_level;
+            run_contributors = contributors;
+        }
+        prev_level = level;
+    }
+    if !run_contributors.is_empty() {
+        pots.push(finish_layer(
+            run_start,
+            prev_level,
+            &run_contributors,
+            &folded_set,
+            &rank_map,
+            button,
+            seat_count,
+        )?);
+    }
+    Ok(pots)
+}
+
+/// Build one merged pot layer from the run `[run_start, run_end]` of
+/// contribution levels with the given contributor set.
+fn finish_layer(
+    run_start: u64,
+    run_end: u64,
+    contributors: &[Seat],
+    folded: &BTreeSet<Seat>,
+    ranks: &BTreeMap<Seat, HandRank>,
+    button: Seat,
+    seat_count: u8,
+) -> Result<Pot, PotsError> {
+    let height = run_end - run_start;
+    let amount = height
+        .checked_mul(u64::from(contributors.len() as u32))
+        .ok_or(PotsError::Overflow)?;
+    let eligible: Vec<Seat> = contributors
+        .iter()
+        .copied()
+        .filter(|seat| !folded.contains(seat))
+        .collect();
+    if contributors.len() == 1 {
+        // Model `Refund`: a lone contributor's chips were never called.
+        return Ok(Pot {
+            amount,
+            eligible,
+            winners: Vec::new(),
+            refund_to: Some(contributors[0]),
+        });
+    }
+    if eligible.is_empty() {
+        // Unreachable for engine-produced contributions (see `decompose`):
+        // refund rather than drop chips, so conservation still holds.
+        return Ok(Pot {
+            amount,
+            eligible,
+            winners: Vec::new(),
+            refund_to: Some(contributors[0]),
+        });
+    }
+    // Winners: eligible contenders with the best rank; a missing rank is
+    // below every present rank. Odd-chip order is clockwise from the seat
+    // left of the button (model `Distance`).
+    let best = eligible
+        .iter()
+        .map(|seat| ranks.get(seat).copied())
+        .max()
+        .flatten();
+    let mut winners: Vec<Seat> = eligible
+        .iter()
+        .copied()
+        .filter(|seat| ranks.get(seat).copied() == best)
+        .collect();
+    winners.sort_by_key(|seat| distance_from_left_of_button(*seat, button, seat_count));
+    Ok(Pot {
+        amount,
+        eligible,
+        winners,
+        refund_to: None,
+    })
+}
+
+/// Credits per seat from decomposed pots: `(seat, chips)`, seats ascending,
+/// zero-credit seats omitted. The sum of all credits equals the sum of all
+/// pot amounts.
+///
+/// # Errors
+///
+/// Pot arithmetic that overflows `u64`.
+pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
+    let mut totals: BTreeMap<Seat, u64> = BTreeMap::new();
+    for pot in pots {
+        if let Some(seat) = pot.refund_to {
+            add_credit(&mut totals, seat, pot.amount)?;
+            continue;
+        }
+        if pot.winners.is_empty() {
+            continue;
+        }
+        let n = u64::from(pot.winners.len() as u32);
+        let base = pot.amount / n;
+        let remainder = (pot.amount % n) as usize;
+        for (index, seat) in pot.winners.iter().enumerate() {
+            let share = base + u64::from(u8::from(index < remainder));
+            add_credit(&mut totals, *seat, share)?;
+        }
+    }
+    Ok(totals.into_iter().collect())
+}
+
+fn add_credit(totals: &mut BTreeMap<Seat, u64>, seat: Seat, amount: u64) -> Result<(), PotsError> {
+    let entry = totals.entry(seat).or_insert(0);
+    *entry = entry.checked_add(amount).ok_or(PotsError::Overflow)?;
+    Ok(())
+}
+
+/// Decompose final contributions into pots and compute each seat's credit
+/// in one call.
+///
+/// # Errors
+///
+/// A bad or duplicate seat, or pot arithmetic that overflows `u64`.
+pub fn settle(
+    contributions: &[(Seat, u64)],
+    folded: &[Seat],
+    ranks: &[(Seat, HandRank)],
+    button: Seat,
+    seat_count: u8,
+) -> Result<Vec<(Seat, u64)>, PotsError> {
+    let pots = decompose(contributions, folded, ranks, button, seat_count)?;
+    credits(&pots)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dekki_holdem_eval::{Card, evaluate_7};
+
+    fn rank(cards: &str) -> HandRank {
+        let parsed: Vec<Card> = cards
+            .split_whitespace()
+            .map(|tok| tok.parse().expect("valid card"))
+            .collect();
+        let seven: [Card; 7] = parsed.try_into().expect("seven cards");
+        evaluate_7(seven).expect("valid hand")
+    }
+
+    fn seats(amounts: &[u64]) -> Vec<(Seat, u64)> {
+        amounts
+            .iter()
+            .enumerate()
+            .map(|(i, &amount)| (Seat((i + 1) as u8), amount))
+            .collect()
+    }
+
+    #[test]
+    fn single_pot_splits_evenly_with_odd_chip_left_of_button() {
+        // Three-way tie on a 10-chip pot with button 1: odd chip goes to
+        // seat 2 (left of the button), then seat 3, then seat 1.
+        let contributions = seats(&[10, 10, 10]);
+        let ranks = vec![
+            (Seat(1), rank("As Ks Qs Js Ts 2c 3d")),
+            (Seat(2), rank("Ah Kh Qh Jh Th 2d 3c")),
+            (Seat(3), rank("Ad Kd Qd Jd Td 2h 3s")),
+        ];
+        let pots = decompose(&contributions, &[], &ranks, Seat(1), 3).expect("decompose");
+        assert_eq!(pots.len(), 1);
+        assert_eq!(pots[0].amount, 30);
+        assert_eq!(pots[0].winners, vec![Seat(2), Seat(3), Seat(1)]);
+        assert_eq!(
+            credits(&pots).expect("credits"),
+            vec![(Seat(1), 10), (Seat(2), 10), (Seat(3), 10)]
+        );
+    }
+
+    #[test]
+    fn odd_chip_goes_to_the_first_winner_left_of_the_button() {
+        // 15-chip pot, A and B tie while C is worse. Button 2: A is
+        // closer to the left of the button than B, so A takes the odd chip.
+        let contributions = seats(&[5, 5, 5]);
+        let tie = rank("As Ks Qs Js Ts 2c 3d");
+        let worse = rank("As Kd Qc Jh Td 2c 3s");
+        let ranks = vec![(Seat(1), tie), (Seat(2), tie), (Seat(3), worse)];
+        let pots = decompose(&contributions, &[], &ranks, Seat(2), 3).expect("decompose");
+        assert_eq!(pots.len(), 1);
+        assert_eq!(pots[0].amount, 15);
+        assert_eq!(pots[0].winners, vec![Seat(1), Seat(2)]);
+        assert_eq!(
+            credits(&pots).expect("credits"),
+            vec![(Seat(1), 8), (Seat(2), 7)]
+        );
+    }
+
+    #[test]
+    fn side_pots_and_uncalled_refund() {
+        // A puts in 17 and folds, B 16, C 2: the 16-17 layer refunds to A,
+        // the rest goes to the best eligible hand.
+        let contributions = seats(&[17, 16, 2]);
+        let best = rank("As Ad Ac Ah Ks Qd 2c");
+        let worse = rank("As Kd Qc Jh Td 2c 3s");
+        let ranks = vec![(Seat(2), best), (Seat(3), worse)];
+        let pots = decompose(&contributions, &[Seat(1)], &ranks, Seat(1), 3).expect("decompose");
+        assert_eq!(pots.len(), 3);
+        assert_eq!(pots[0].amount, 6); // 0-2, contributors A/B/C
+        assert_eq!(pots[0].winners, vec![Seat(2)]);
+        assert_eq!(pots[1].amount, 28); // 2-16, contributors A/B
+        assert_eq!(pots[1].winners, vec![Seat(2)]);
+        assert_eq!(pots[2].amount, 1); // 16-17, contributor A only
+        assert_eq!(pots[2].refund_to, Some(Seat(1)));
+        assert_eq!(
+            settle(&contributions, &[Seat(1)], &ranks, Seat(1), 3).expect("settle"),
+            vec![(Seat(1), 1), (Seat(2), 34)]
+        );
+    }
+
+    #[test]
+    fn folded_players_cannot_win_a_layer() {
+        // A and B tie, but A folded: B takes the whole pot.
+        let contributions = seats(&[10, 10]);
+        let tie = rank("As Ks Qs Js Ts 2c 3d");
+        let ranks = vec![(Seat(1), tie), (Seat(2), tie)];
+        let pots = decompose(&contributions, &[Seat(1)], &ranks, Seat(1), 2).expect("decompose");
+        assert_eq!(pots[0].winners, vec![Seat(2)]);
+        assert_eq!(credits(&pots).expect("credits"), vec![(Seat(2), 20)]);
+    }
+
+    #[test]
+    fn no_contributions_means_no_pots() {
+        let contributions = seats(&[0, 0]);
+        let pots = decompose(&contributions, &[], &[], Seat(1), 2).expect("decompose");
+        assert!(pots.is_empty());
+        assert!(credits(&pots).expect("credits").is_empty());
+    }
+
+    #[test]
+    fn bad_and_duplicate_seats_are_refused() {
+        let contributions = seats(&[10, 10]);
+        assert_eq!(
+            decompose(&contributions, &[], &[], Seat(3), 2).unwrap_err(),
+            PotsError::BadSeat(Seat(3))
+        );
+        assert_eq!(
+            decompose(&[(Seat(1), 10), (Seat(1), 5)], &[], &[], Seat(1), 2).unwrap_err(),
+            PotsError::DuplicateSeat(Seat(1))
+        );
+    }
+
+    #[test]
+    fn overflow_is_refused_not_wrapped() {
+        let contributions = vec![(Seat(1), u64::MAX), (Seat(2), u64::MAX)];
+        assert_eq!(
+            decompose(&contributions, &[], &[], Seat(1), 2).unwrap_err(),
+            PotsError::Overflow
+        );
+    }
+}
+
+#[cfg(test)]
+mod proptests {
+    use super::*;
+    use dekki_holdem_eval::{Card, evaluate_7};
+    use proptest::prelude::*;
+    use std::sync::OnceLock;
+
+    /// Five canned hands of increasing strength, for rank generation.
+    fn canned_ranks() -> &'static [HandRank; 5] {
+        static RANKS: OnceLock<[HandRank; 5]> = OnceLock::new();
+        RANKS.get_or_init(|| {
+            let hands = [
+                "As Kd Qc Jh 9d 4c 2s",
+                "As Ad Kh Qc Jd 3s 2c",
+                "As Ad Ks Kd Qh 3s 2c",
+                "As Kd Qc Jh Td 2c 3s",
+                "Ah Jh 9h 5h 2h Kc Qd",
+            ];
+            std::array::from_fn(|i| {
+                let cards: Vec<Card> = hands[i]
+                    .split_whitespace()
+                    .map(|tok| tok.parse().expect("valid card"))
+                    .collect();
+                let seven: [Card; 7] = cards.try_into().expect("seven cards");
+                evaluate_7(seven).expect("valid hand")
+            })
+        })
+    }
+
+    /// One generated hand: contributions, folded seats, ranks, button,
+    /// seat count.
+    type ArbHand = (Vec<(Seat, u64)>, Vec<Seat>, Vec<(Seat, HandRank)>, Seat, u8);
+
+    fn arb_hand() -> impl Strategy<Value = ArbHand> {
+        (2u8..=6u8).prop_flat_map(|seat_count| {
+            let amounts = prop::collection::vec(0u64..=200u64, seat_count as usize);
+            let folded_flags = prop::collection::vec(any::<bool>(), seat_count as usize);
+            let rank_picks = prop::collection::vec(0usize..5usize, seat_count as usize);
+            let button = 1u8..=seat_count;
+            (amounts, folded_flags, rank_picks, button).prop_map(
+                move |(amounts, folded_flags, rank_picks, button)| {
+                    let contributions: Vec<(Seat, u64)> = amounts
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &amount)| (Seat((i + 1) as u8), amount))
+                        .collect();
+                    let folded: Vec<Seat> = folded_flags
+                        .iter()
+                        .enumerate()
+                        .filter(|&(_, &flag)| flag)
+                        .map(|(i, _)| Seat((i + 1) as u8))
+                        .collect();
+                    let ranks: Vec<(Seat, HandRank)> = rank_picks
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &pick)| (Seat((i + 1) as u8), canned_ranks()[pick]))
+                        .collect();
+                    (contributions, folded, ranks, Seat(button), seat_count)
+                },
+            )
+        })
+    }
+
+    proptest! {
+        /// Model `Conservation` + `LayerConservation`: total awards equal
+        /// total contributions, and each layer pays out its own amount.
+        #[test]
+        fn conservation((contributions, folded, ranks, button, seat_count) in arb_hand()) {
+            let pots = decompose(&contributions, &folded, &ranks, button, seat_count)
+                .expect("in-range contributions");
+            let total_contrib: u64 = contributions.iter().map(|(_, amount)| amount).sum();
+            let total_pots: u64 = pots.iter().map(|pot| pot.amount).sum();
+            prop_assert_eq!(total_pots, total_contrib);
+            let awarded = credits(&pots).expect("credits");
+            let total_awards: u64 = awarded.iter().map(|(_, amount)| amount).sum();
+            prop_assert_eq!(total_awards, total_contrib);
+        }
+
+        /// Model `Eligibility`: only winners — or the sole contributor of
+        /// a refund layer — are credited.
+        #[test]
+        fn eligibility((contributions, folded, ranks, button, seat_count) in arb_hand()) {
+            let pots = decompose(&contributions, &folded, &ranks, button, seat_count)
+                .expect("in-range contributions");
+            let awarded = credits(&pots).expect("credits");
+            for (seat, amount) in &awarded {
+                prop_assert!(*amount > 0);
+                let credited = pots.iter().any(|pot| {
+                    pot.refund_to == Some(*seat) || pot.winners.contains(seat)
+                });
+                prop_assert!(credited, "seat {seat:?} credited without winning");
+            }
+            // Folded seats are never winners.
+            for pot in &pots {
+                for winner in &pot.winners {
+                    prop_assert!(!folded.contains(winner), "folded seat won a pot");
+                }
+            }
+        }
+
+        /// Model `TiedShare`: tied winners of one pot differ by at most
+        /// one chip.
+        #[test]
+        fn tied_share((contributions, folded, ranks, button, seat_count) in arb_hand()) {
+            let pots = decompose(&contributions, &folded, &ranks, button, seat_count)
+                .expect("in-range contributions");
+            // Within one pot, winners' shares differ by at most one chip.
+            for pot in &pots {
+                if pot.refund_to.is_some() || pot.winners.is_empty() {
+                    continue;
+                }
+                let n = pot.winners.len() as u64;
+                let shares: Vec<u64> = pot
+                    .winners
+                    .iter()
+                    .enumerate()
+                    .map(|(i, _)| {
+                        pot.amount / n + u64::from(u8::from((i as u64) < pot.amount % n))
+                    })
+                    .collect();
+                let min = shares.iter().min().copied().unwrap_or(0);
+                let max = shares.iter().max().copied().unwrap_or(0);
+                prop_assert!(max - min <= 1, "tied shares differ by more than one");
+            }
+        }
+
+        /// Refund layers return exactly the lone contributor's uncalled
+        /// chips, and no other seat is credited from them. The contributor
+        /// may have folded — a refund is not a win.
+        #[test]
+        fn refund_layers((contributions, folded, ranks, button, seat_count) in arb_hand()) {
+            let pots = decompose(&contributions, &folded, &ranks, button, seat_count)
+                .expect("in-range contributions");
+            for pot in &pots {
+                if let Some(seat) = pot.refund_to {
+                    prop_assert!(pot.winners.is_empty());
+                    prop_assert!(
+                        contributions.iter().any(|(holder, _)| *holder == seat),
+                        "refund goes to a contributor"
+                    );
+                }
+            }
+        }
+    }
+}

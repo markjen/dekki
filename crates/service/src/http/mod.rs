@@ -209,6 +209,7 @@ fn fixture() -> GetRuleCatalogResponse {
                 settings: Some(Settings::HoldEm(HoldEmRules {
                     small_blind: 1,
                     big_blind: 2,
+                    starting_stack: 100,
                 })),
             }),
             min_players: 2,
