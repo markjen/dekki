@@ -32,3 +32,23 @@ output "tasks_queue" {
   description = "Cloud Tasks timer queue name."
   value       = module.app.tasks_queue
 }
+
+output "dns_zone_name" {
+  description = "Cloud DNS managed zone name for staging.dekki.games."
+  value       = module.dns.zone_name
+}
+
+output "dns_name" {
+  description = "DNS name the staging zone is authoritative for."
+  value       = module.dns.dns_name
+}
+
+output "dns_name_servers" {
+  description = "Nameservers of the staging zone. These go into the apex zone as the staging. delegation (production root), not to the registrar."
+  value       = module.dns.name_servers
+}
+
+output "dnssec_ds_records" {
+  description = "DS records for the staging zone's key-signing key. These go into the apex zone as delegation_ds_records for staging. (production root)."
+  value       = module.dns.dnssec_ds_records
+}
