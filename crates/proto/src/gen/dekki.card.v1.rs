@@ -1032,9 +1032,9 @@ pub struct HoldEmRules {
     pub small_blind: u64,
     #[prost(uint64, tag="2")]
     pub big_blind: u64,
-    /// Default per-seat stack for a hand dealt without explicit stacks;
-    /// 0 uses the module default of 100. The run layer passes real
-    /// per-seat stacks when it deals with them.
+    /// Default per-seat stack for a hand dealt without explicit stacks.
+    /// Not yet wired to the module config (see #64): the run layer passes
+    /// real per-seat stacks when it deals with them.
     #[prost(uint64, tag="3")]
     pub starting_stack: u64,
 }

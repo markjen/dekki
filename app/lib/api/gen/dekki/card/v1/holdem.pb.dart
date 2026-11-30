@@ -106,9 +106,9 @@ class HoldEmRules extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearBigBlind() => clearField(2);
 
-  /// Default per-seat stack for a hand dealt without explicit stacks;
-  /// 0 uses the module default of 100. The run layer passes real
-  /// per-seat stacks when it deals with them.
+  /// Default per-seat stack for a hand dealt without explicit stacks.
+  /// Not yet wired to the module config (see #64): the run layer passes
+  /// real per-seat stacks when it deals with them.
   @$pb.TagNumber(3)
   $fixnum.Int64 get startingStack => $_getI64(2);
   @$pb.TagNumber(3)

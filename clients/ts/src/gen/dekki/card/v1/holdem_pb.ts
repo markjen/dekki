@@ -29,9 +29,9 @@ export type HoldEmRules = Message<"dekki.card.v1.HoldEmRules"> & {
   bigBlind: bigint;
 
   /**
-   * Default per-seat stack for a hand dealt without explicit stacks;
-   * 0 uses the module default of 100. The run layer passes real
-   * per-seat stacks when it deals with them.
+   * Default per-seat stack for a hand dealt without explicit stacks.
+   * Not yet wired to the module config (see #64): the run layer passes
+   * real per-seat stacks when it deals with them.
    *
    * @generated from field: uint64 starting_stack = 3;
    */

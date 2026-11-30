@@ -207,7 +207,8 @@ pub struct State {
     /// Seat that made the last bet or raise on the current street, if any.
     pub last_aggressor: Option<Seat>,
     /// Seat that made the last bet or raise on the river, if any (drives
-    /// showdown order; reset at every street close).
+    /// showdown order). Survives the river street close so showdown can
+    /// read it; reset when the next street starts, and at every deal.
     pub river_aggressor: Option<Seat>,
     /// The seat whose action the hand waits for, or `None` while a street
     /// is closing or the hand is complete.
@@ -851,17 +852,21 @@ impl Holdem {
                 self.fold_win(state, events)?;
                 return Ok(());
             }
-            // Reset the street.
+            // Reset the street. The river aggressor is NOT reset here:
+            // showdown (below) reads it to order the reveal, so it
+            // survives the river close and is cleared when the next
+            // street starts instead (it is only ever set during river
+            // betting, and the next hand's deal resets it too).
             state.street_bet = [0; MAX_SEATS];
             state.current_bet = 0;
             state.last_full_raise = state.config.big_blind;
             state.last_acted_bet = [None; MAX_SEATS];
             state.last_aggressor = None;
-            state.river_aggressor = None;
             if state.street == Street::River {
                 self.showdown(state, cards, events)?;
                 return Ok(());
             }
+            state.river_aggressor = None;
             state.street = match state.street {
                 Street::Preflop => Street::Flop,
                 Street::Flop => Street::Turn,
@@ -1747,6 +1752,51 @@ mod tests {
         let awarded: u64 = showdown.awards.iter().map(|(_, amount)| amount).sum();
         let pot: u64 = showdown.pots.iter().map(|pot| pot.amount).sum();
         assert_eq!(awarded, pot);
+        assert_conservation(&state);
+    }
+
+    #[test]
+    fn river_aggressor_shows_first_at_engine_showdown() {
+        // Regression test: the river aggressor must survive the river
+        // street close so the engine showdown orders the reveal from
+        // them (docs/rules/holdem.md §5), not clockwise from the
+        // button. Button Seat(2), three-handed: Seat(3) is the small
+        // blind, Seat(1) the big blind. Check through to the river,
+        // Seat(1) bets, everyone calls.
+        let (state, cards) = dealt(53, 3, &[100, 100, 100], Seat(2));
+        // Preflop: button calls, small blind calls, big blind checks.
+        let (state, cards, _) = apply(&state, &cards, Seat(2), Action::Call);
+        let (state, cards, _) = apply(&state, &cards, Seat(3), Action::Call);
+        let (state, cards, _) = apply(&state, &cards, Seat(1), Action::Check);
+        assert_eq!(state.street, Street::Flop);
+        // Flop and turn: check through (action starts Seat(3)).
+        let (mut state, mut cards) = (state, cards);
+        for _ in 0..2 {
+            assert_eq!(state.turn, Some(Seat(3)));
+            let (next_state, next_cards, _) = apply(&state, &cards, Seat(3), Action::Check);
+            let (next_state, next_cards, _) =
+                apply(&next_state, &next_cards, Seat(1), Action::Check);
+            let (next_state, next_cards, _) =
+                apply(&next_state, &next_cards, Seat(2), Action::Check);
+            state = next_state;
+            cards = next_cards;
+        }
+        assert_eq!(state.street, Street::River);
+        // River: Seat(3) checks, Seat(1) bets the minimum, both call.
+        assert_eq!(state.turn, Some(Seat(3)));
+        let (state, cards, _) = apply(&state, &cards, Seat(3), Action::Check);
+        assert_eq!(state.turn, Some(Seat(1)));
+        let options = Holdem.legal_options(&state, Seat(1));
+        let (min_wager, _) = options.wager.expect("river bet is offered");
+        let (state, cards, _) = apply(&state, &cards, Seat(1), Action::WagerTo(min_wager));
+        let (state, cards, _) = apply(&state, &cards, Seat(2), Action::Call);
+        let (state, _cards, _) = apply(&state, &cards, Seat(3), Action::Call);
+        assert_eq!(state.phase, Phase::Complete);
+        let Some(Outcome::Showdown(showdown)) = &state.outcome else {
+            panic!("expected a showdown, got {:?}", state.outcome);
+        };
+        assert_eq!(showdown.order, vec![Seat(1), Seat(2), Seat(3)]);
+        assert_eq!(showdown.order[0], Seat(1), "river aggressor shows first");
         assert_conservation(&state);
     }
 
