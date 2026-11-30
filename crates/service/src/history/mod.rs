@@ -165,10 +165,13 @@ where
                 _ => None,
             })
             .collect();
-        let entries: Vec<&ChipEntry> = entries
+        let mut entries: Vec<&ChipEntry> = entries
             .iter()
             .filter(|entry| entry.member_id == viewer.0.to_string())
             .collect();
+        // Newest first: `page` takes descending pages from the front, so
+        // the rows must already be in delivery order (see `list_hands`).
+        entries.reverse();
         let page_size = clamp_page_size(request.page_size);
         let after = decode_page_token(&request.page_token)?;
         let (items, next_page_token) =
@@ -1019,6 +1022,84 @@ mod tests {
         assert_eq!(owner_rows.entries.len(), 1);
         assert_eq!(owner_rows.entries[0].member_id, "1");
         assert_eq!(owner_rows.entries[0].delta, 1_000);
+    }
+
+    #[test]
+    fn list_chip_entries_pages_newest_first_across_pages() {
+        let service = service();
+        let owner = principal("owner");
+        let guest = principal("guest-one");
+        let created = service
+            .create_session(
+                &owner,
+                &CreateSessionRequest {
+                    request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+                    title: "Friday".to_owned(),
+                    display_name: "Owner".to_owned(),
+                },
+            )
+            .expect("create succeeds");
+        let session_id = created.session.expect("view").session_id;
+        let table = TableId(session_id.clone());
+        execute_command(
+            &service,
+            &table,
+            &guest,
+            TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest One".to_owned(),
+            },
+            1,
+        );
+        // Three grants to the same viewer: balances 100, 300, 600.
+        for (request_number, amount) in [(2, 100), (3, 200), (4, 300)] {
+            execute_command(
+                &service,
+                &table,
+                &owner,
+                TableCommand::AdjustStack {
+                    member: MemberId(2),
+                    kind: AdjustKind::Grant,
+                    amount,
+                    note: format!("grant {amount}"),
+                },
+                request_number,
+            );
+        }
+        // Two per page: the first page holds the two newest rows.
+        let first = service
+            .list_chip_entries(
+                &guest,
+                &ListChipEntriesRequest {
+                    session_id: session_id.clone(),
+                    page_token: String::new(),
+                    page_size: 2,
+                },
+            )
+            .expect("list succeeds");
+        assert_eq!(first.entries.len(), 2);
+        assert_eq!(first.entries[0].delta, 300, "newest first");
+        assert_eq!(first.entries[0].balance_after, 600);
+        assert_eq!(first.entries[1].delta, 200);
+        assert_eq!(first.entries[1].balance_after, 300);
+        assert!(!first.next_page_token.is_empty());
+        // The second page holds only the oldest row: no duplicates, and
+        // the walk reaches the oldest row instead of re-returning the
+        // first page.
+        let second = service
+            .list_chip_entries(
+                &guest,
+                &ListChipEntriesRequest {
+                    session_id,
+                    page_token: first.next_page_token.clone(),
+                    page_size: 2,
+                },
+            )
+            .expect("list succeeds");
+        assert_eq!(second.entries.len(), 1);
+        assert_eq!(second.entries[0].delta, 100);
+        assert_eq!(second.entries[0].balance_after, 100);
+        assert_eq!(second.next_page_token, "");
     }
 
     #[test]
