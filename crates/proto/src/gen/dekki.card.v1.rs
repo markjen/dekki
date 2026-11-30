@@ -1914,7 +1914,7 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.BulkAdjustStac
 pub struct TurnCommand {
     #[prost(string, tag="1")]
     pub hand_id: ::prost::alloc::string::String,
-    #[prost(oneof="turn_command::Action", tags="2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15")]
+    #[prost(oneof="turn_command::Action", tags="12, 13, 14, 15")]
     pub action: ::core::option::Option<turn_command::Action>,
 }
 /// Nested message and enum types in `TurnCommand`.
@@ -1922,27 +1922,6 @@ pub mod turn_command {
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Action {
-        #[prost(message, tag="2")]
-        PlayCards(super::CardList),
-        #[prost(message, tag="3")]
-        PassCards(super::CardList),
-        #[prost(message, tag="4")]
-        PassTurn(super::Empty),
-        #[prost(message, tag="5")]
-        ChooseTrump(super::TrumpChoice),
-        #[prost(message, tag="6")]
-        Discard(super::Card),
-        #[prost(message, tag="7")]
-        Check(super::Empty),
-        #[prost(message, tag="8")]
-        Call(super::Empty),
-        /// Total chips committed by this player on the current street.
-        #[prost(uint64, tag="9")]
-        WagerTo(u64),
-        #[prost(message, tag="10")]
-        Fold(super::Empty),
-        #[prost(message, tag="11")]
-        AllIn(super::Empty),
         #[prost(message, tag="12")]
         Hearts(super::HeartsCommand),
         #[prost(message, tag="13")]

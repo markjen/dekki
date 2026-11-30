@@ -271,88 +271,6 @@ const TurnCommand$json = {
   '2': [
     {'1': 'hand_id', '3': 1, '4': 1, '5': 9, '10': 'handId'},
     {
-      '1': 'play_cards',
-      '3': 2,
-      '4': 1,
-      '5': 11,
-      '6': '.dekki.card.v1.CardList',
-      '9': 0,
-      '10': 'playCards'
-    },
-    {
-      '1': 'pass_cards',
-      '3': 3,
-      '4': 1,
-      '5': 11,
-      '6': '.dekki.card.v1.CardList',
-      '9': 0,
-      '10': 'passCards'
-    },
-    {
-      '1': 'pass_turn',
-      '3': 4,
-      '4': 1,
-      '5': 11,
-      '6': '.dekki.card.v1.Empty',
-      '9': 0,
-      '10': 'passTurn'
-    },
-    {
-      '1': 'choose_trump',
-      '3': 5,
-      '4': 1,
-      '5': 11,
-      '6': '.dekki.card.v1.TrumpChoice',
-      '9': 0,
-      '10': 'chooseTrump'
-    },
-    {
-      '1': 'discard',
-      '3': 6,
-      '4': 1,
-      '5': 11,
-      '6': '.dekki.card.v1.Card',
-      '9': 0,
-      '10': 'discard'
-    },
-    {
-      '1': 'check',
-      '3': 7,
-      '4': 1,
-      '5': 11,
-      '6': '.dekki.card.v1.Empty',
-      '9': 0,
-      '10': 'check'
-    },
-    {
-      '1': 'call',
-      '3': 8,
-      '4': 1,
-      '5': 11,
-      '6': '.dekki.card.v1.Empty',
-      '9': 0,
-      '10': 'call'
-    },
-    {'1': 'wager_to', '3': 9, '4': 1, '5': 4, '9': 0, '10': 'wagerTo'},
-    {
-      '1': 'fold',
-      '3': 10,
-      '4': 1,
-      '5': 11,
-      '6': '.dekki.card.v1.Empty',
-      '9': 0,
-      '10': 'fold'
-    },
-    {
-      '1': 'all_in',
-      '3': 11,
-      '4': 1,
-      '5': 11,
-      '6': '.dekki.card.v1.Empty',
-      '9': 0,
-      '10': 'allIn'
-    },
-    {
       '1': 'hearts',
       '3': 12,
       '4': 1,
@@ -392,24 +310,32 @@ const TurnCommand$json = {
   '8': [
     {'1': 'action'},
   ],
+  '9': [
+    {'1': 2, '2': 12},
+  ],
+  '10': [
+    'play_cards',
+    'pass_cards',
+    'pass_turn',
+    'choose_trump',
+    'discard',
+    'check',
+    'call',
+    'wager_to',
+    'fold',
+    'all_in'
+  ],
 };
 
 /// Descriptor for `TurnCommand`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List turnCommandDescriptor = $convert.base64Decode(
-    'CgtUdXJuQ29tbWFuZBIXCgdoYW5kX2lkGAEgASgJUgZoYW5kSWQSOAoKcGxheV9jYXJkcxgCIA'
-    'EoCzIXLmRla2tpLmNhcmQudjEuQ2FyZExpc3RIAFIJcGxheUNhcmRzEjgKCnBhc3NfY2FyZHMY'
-    'AyABKAsyFy5kZWtraS5jYXJkLnYxLkNhcmRMaXN0SABSCXBhc3NDYXJkcxIzCglwYXNzX3R1cm'
-    '4YBCABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SABSCHBhc3NUdXJuEj8KDGNob29zZV90cnVt'
-    'cBgFIAEoCzIaLmRla2tpLmNhcmQudjEuVHJ1bXBDaG9pY2VIAFILY2hvb3NlVHJ1bXASLwoHZG'
-    'lzY2FyZBgGIAEoCzITLmRla2tpLmNhcmQudjEuQ2FyZEgAUgdkaXNjYXJkEiwKBWNoZWNrGAcg'
-    'ASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAUgVjaGVjaxIqCgRjYWxsGAggASgLMhQuZGVra2'
-    'kuY2FyZC52MS5FbXB0eUgAUgRjYWxsEhsKCHdhZ2VyX3RvGAkgASgESABSB3dhZ2VyVG8SKgoE'
-    'Zm9sZBgKIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIAFIEZm9sZBItCgZhbGxfaW4YCyABKA'
-    'syFC5kZWtraS5jYXJkLnYxLkVtcHR5SABSBWFsbEluEjYKBmhlYXJ0cxgMIAEoCzIcLmRla2tp'
-    'LmNhcmQudjEuSGVhcnRzQ29tbWFuZEgAUgZoZWFydHMSNwoHaG9sZF9lbRgNIAEoCzIcLmRla2'
-    'tpLmNhcmQudjEuSG9sZEVtQ29tbWFuZEgAUgZob2xkRW0SNwoHYmlnX3R3bxgOIAEoCzIcLmRl'
-    'a2tpLmNhcmQudjEuQmlnVHdvQ29tbWFuZEgAUgZiaWdUd28SNgoGZXVjaHJlGA8gASgLMhwuZG'
-    'Vra2kuY2FyZC52MS5FdWNocmVDb21tYW5kSABSBmV1Y2hyZUIICgZhY3Rpb24=');
+    'CgtUdXJuQ29tbWFuZBIXCgdoYW5kX2lkGAEgASgJUgZoYW5kSWQSNgoGaGVhcnRzGAwgASgLMh'
+    'wuZGVra2kuY2FyZC52MS5IZWFydHNDb21tYW5kSABSBmhlYXJ0cxI3Cgdob2xkX2VtGA0gASgL'
+    'MhwuZGVra2kuY2FyZC52MS5Ib2xkRW1Db21tYW5kSABSBmhvbGRFbRI3CgdiaWdfdHdvGA4gAS'
+    'gLMhwuZGVra2kuY2FyZC52MS5CaWdUd29Db21tYW5kSABSBmJpZ1R3bxI2CgZldWNocmUYDyAB'
+    'KAsyHC5kZWtraS5jYXJkLnYxLkV1Y2hyZUNvbW1hbmRIAFIGZXVjaHJlQggKBmFjdGlvbkoECA'
+    'IQDFIKcGxheV9jYXJkc1IKcGFzc19jYXJkc1IJcGFzc190dXJuUgxjaG9vc2VfdHJ1bXBSB2Rp'
+    'c2NhcmRSBWNoZWNrUgRjYWxsUgh3YWdlcl90b1IEZm9sZFIGYWxsX2lu');
 
 @$core.Deprecated('Use applyCommandResponseDescriptor instead')
 const ApplyCommandResponse$json = {
