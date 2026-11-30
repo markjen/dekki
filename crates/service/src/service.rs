@@ -682,7 +682,9 @@ fn command_for(request: &ApplyCommandRequest) -> Result<TableCommand, ServiceErr
                 .parse::<u64>()
                 .map(MemberId)
                 .map_err(|_| {
-                    ServiceError::InvalidArgument("member_id must be a table member ID".to_owned())
+                    ServiceError::InvalidArgument(
+                        "member_id must be a numeric member ID".to_owned(),
+                    )
                 })?;
             Ok(TableCommand::RemoveMember { member })
         }

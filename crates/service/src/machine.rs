@@ -1447,7 +1447,8 @@ mod tests {
     #[test]
     fn non_leader_cannot_adjust_chips() {
         let (machine, _owner, guest, state) = two_member_state();
-        let refused = apply(            &machine,
+        let refused = apply(
+            &machine,
             &state,
             &guest,
             &TableCommand::AdjustStack {
