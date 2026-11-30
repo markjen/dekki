@@ -1,6 +1,11 @@
 //! HTTP service library and dekki-server binary.
 
 pub mod http;
+pub mod machine;
+pub mod service;
+
+pub use machine::{SessionState, TableCommand, TableError, TableEvent, TableMachine};
+pub use service::{Service, ServiceError};
 
 /// Returns the crate identifier for smoke verification.
 ///

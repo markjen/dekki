@@ -9,13 +9,30 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# A trivial verifier for tests and local development, forwarded to
+# dekki-auth. Never enable in a production build: it accepts any
+# well-formed test token.
+test-principal = ["dekki-auth/test-principal"]
+
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 base64 = "0.22"
+dekki-auth = { workspace = true }
 dekki-proto = { workspace = true }
+dekki-store = { workspace = true }
+dekki-table = { workspace = true }
+rand = "0.8"
 serde_json = { workspace = true }
+sha2 = "0.10"
+thiserror = { workspace = true }
 tokio = { version = "1", features = ["macros", "net", "rt"] }
 tower-http = { version = "0.6", features = ["cors"] }
+
+[dev-dependencies]
+base64 = "0.22"
+dekki-auth = { workspace = true, features = ["test-principal"] }
+tower = { version = "0.5", features = ["util"] }
 
 [[bin]]
 name = "dekki-server"

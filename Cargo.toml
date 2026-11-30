@@ -45,7 +45,7 @@ unused_workspace_dependencies = "allow"
 
 [workspace.dependencies]
 # Internal workspace crates
-dekki-auth = { path = "crates/auth" }
+dekki-auth = { path = "crates/auth", version = "0.1.0" }
 dekki-cli = { path = "crates/cli" }
 dekki-ffi = { path = "crates/ffi" }
 dekki-game-bigtwo = { path = "crates/games/bigtwo" }
@@ -59,7 +59,7 @@ dekki-ledger = { path = "crates/ledger", version = "0.1.0" }
 dekki-proto = { path = "crates/proto", version = "0.1.0" }
 dekki-rules-core = { path = "crates/rules-core", version = "0.1.0" }
 dekki-service = { path = "crates/service" }
-dekki-store = { path = "crates/store" }
+dekki-store = { path = "crates/store", version = "0.1.0" }
 dekki-store-firestore = { path = "crates/store-firestore" }
 dekki-store-sqlite = { path = "crates/store-sqlite" }
 dekki-table = { path = "crates/table", version = "0.1.0" }

@@ -1,39 +1,137 @@
-//! Connect unary interoperability spike for the rules catalog.
+//! Connect unary interoperability spike for the rules catalog, and the
+//! table-service HTTP routes (`#73`).
+//!
+//! The catalog route keeps the `#54` interop fixture exactly: the Connect
+//! interop CI asserts on its `interop-v1` Hold'em entry, so it stays until
+//! the game modules land (`#76`–`#79`) and the catalog switches to
+//! [`dekki_table::flow::Catalog::production`].
+//!
+//! Service routes authenticate every request first (`Authorization:
+//! Bearer <token>`), then run the RPC against the store through
+//! [`crate::Service`]. Errors carry a Connect JSON envelope with an
+//! `ErrorInfo` detail. Structured access logs go to stdout; table IDs are
+//! hashed, and tokens, codes and cards are never logged.
+
+use std::time::Instant;
 
 use axum::{
     Json, Router,
     body::Bytes,
-    extract::DefaultBodyLimit,
-    http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header::CONTENT_TYPE},
+    extract::{DefaultBodyLimit, State},
+    http::{
+        HeaderMap, HeaderName, HeaderValue, Method, StatusCode,
+        header::{AUTHORIZATION, CONTENT_TYPE},
+    },
     response::{IntoResponse, Response},
-    routing::post,
+    routing::{get, post},
 };
 use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
+use dekki_auth::{Principal, Verifier};
 use dekki_proto::{
     prost::Message,
     protojson,
     v1::{
-        ErrorInfo, Game, GameRules, GetRuleCatalogRequest, GetRuleCatalogResponse, HoldEmRules,
+        ApplyCommandRequest, ApplyCommandResponse, CreateSessionRequest, CreateSessionResponse,
+        ErrorInfo, ErrorReason, Game, GameRules, GetRuleCatalogRequest, GetRuleCatalogResponse,
+        GetSessionRequest, GetSessionResponse, HoldEmRules, ReadEventsRequest, ReadEventsResponse,
         RuleOption, game_rules::Settings,
     },
 };
+use dekki_store::Store;
 use serde_json::json;
 use tower_http::cors::CorsLayer;
 
-const PATH: &str = "/dekki.card.v1.CardTableService/GetRuleCatalog";
+use crate::{
+    Service, ServiceError,
+    machine::{SessionState, TableEvent},
+};
+
+const PATH_PREFIX: &str = "/dekki.card.v1.CardTableService";
+const CATALOG_PATH: &str = "/dekki.card.v1.CardTableService/GetRuleCatalog";
 const PROTOCOL_VERSION: HeaderName = HeaderName::from_static("connect-protocol-version");
 
 /// The catalog-only Connect router with one explicitly allowed browser origin.
+///
+/// Kept for the `#54` interop spike; the binary serves it alongside the
+/// service routes.
 pub fn catalog_router(origin: HeaderValue) -> Router {
     Router::new()
-        .route(PATH, post(catalog))
+        .route(CATALOG_PATH, post(catalog))
         .layer(DefaultBodyLimit::max(1024))
         .layer(
             CorsLayer::new()
                 .allow_origin(origin)
                 .allow_methods([Method::POST])
-                .allow_headers([CONTENT_TYPE, PROTOCOL_VERSION]),
+                .allow_headers([AUTHORIZATION, CONTENT_TYPE, PROTOCOL_VERSION]),
         )
+}
+
+/// The table-service routes: every `CardTableService` RPC except
+/// `GetRuleCatalog`, which stays on the interop fixture above.
+pub fn service_router<St, V>(service: Service<St, V>, origin: HeaderValue) -> Router
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+    Service<St, V>: Clone + Send + Sync + 'static,
+{
+    Router::new()
+        .route(
+            &format!("{PATH_PREFIX}/CreateSession"),
+            post(create_session::<St, V>),
+        )
+        .route(
+            &format!("{PATH_PREFIX}/ResolveInvite"),
+            post(unimplemented_rpc::<St, V>),
+        )
+        .route(
+            &format!("{PATH_PREFIX}/JoinSession"),
+            post(unimplemented_rpc::<St, V>),
+        )
+        .route(
+            &format!("{PATH_PREFIX}/GetSession"),
+            post(get_session::<St, V>),
+        )
+        .route(
+            &format!("{PATH_PREFIX}/ApplyCommand"),
+            post(apply_command::<St, V>),
+        )
+        .route(
+            &format!("{PATH_PREFIX}/ReadEvents"),
+            post(read_events::<St, V>),
+        )
+        .route(
+            &format!("{PATH_PREFIX}/ListMySessions"),
+            post(unimplemented_rpc::<St, V>),
+        )
+        .route(
+            &format!("{PATH_PREFIX}/ListHands"),
+            post(unimplemented_rpc::<St, V>),
+        )
+        .route(
+            &format!("{PATH_PREFIX}/GetHand"),
+            post(unimplemented_rpc::<St, V>),
+        )
+        .route(
+            &format!("{PATH_PREFIX}/ListChipEntries"),
+            post(unimplemented_rpc::<St, V>),
+        )
+        .layer(DefaultBodyLimit::max(64 * 1024))
+        .layer(
+            CorsLayer::new()
+                .allow_origin(origin)
+                .allow_methods([Method::POST])
+                .allow_headers([AUTHORIZATION, CONTENT_TYPE, PROTOCOL_VERSION]),
+        )
+        .with_state(service)
+}
+
+/// Liveness and readiness probes. Readiness is the store answering; the
+/// memory store always answers, and the SQLite/Firestore adapters will
+/// fail it when they cannot reach their backend.
+pub fn health_router() -> Router {
+    Router::new()
+        .route("/health", get(|| async { Json(json!({"status": "ok"})) }))
+        .route("/healthz", get(|| async { Json(json!({"status": "ok"})) }))
 }
 
 async fn catalog(headers: HeaderMap, body: Bytes) -> Response {
@@ -45,6 +143,7 @@ async fn catalog(headers: HeaderMap, body: Bytes) -> Response {
             StatusCode::BAD_REQUEST,
             "invalid_argument",
             "expected Connect protocol version 1",
+            Some(error_info("GetRuleCatalog")),
         );
     }
     let content_type = headers
@@ -60,6 +159,7 @@ async fn catalog(headers: HeaderMap, body: Bytes) -> Response {
                     StatusCode::BAD_REQUEST,
                     "invalid_argument",
                     "invalid binary request",
+                    Some(error_info("GetRuleCatalog")),
                 );
             }
             (
@@ -74,6 +174,7 @@ async fn catalog(headers: HeaderMap, body: Bytes) -> Response {
                     StatusCode::BAD_REQUEST,
                     "invalid_argument",
                     "invalid JSON request",
+                    Some(error_info("GetRuleCatalog")),
                 );
             }
             match protojson::encode(&fixture()) {
@@ -82,6 +183,7 @@ async fn catalog(headers: HeaderMap, body: Bytes) -> Response {
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "internal",
                     "could not encode catalog response",
+                    Some(error_info("GetRuleCatalog")),
                 ),
             }
         }
@@ -89,6 +191,7 @@ async fn catalog(headers: HeaderMap, body: Bytes) -> Response {
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "invalid_argument",
             "expected application/proto or application/json",
+            Some(error_info("GetRuleCatalog")),
         ),
     }
 }
@@ -111,16 +214,302 @@ fn fixture() -> GetRuleCatalogResponse {
     }
 }
 
-fn error(status: StatusCode, code: &'static str, message: &'static str) -> Response {
-    let info = ErrorInfo {
-        domain: "dekki.card.v1".into(),
-        metadata: [("method".into(), "GetRuleCatalog".into())].into(),
-        ..ErrorInfo::default()
+/// One Connect unary call: protocol-version and content-type checks, decode,
+/// auth, the RPC, encode. `call` runs the service method and returns the
+/// response or a [`ServiceError`]. `table_id` names the request's table for
+/// the access log, if it has one.
+async fn unary<St, V, Req, Resp>(
+    State(service): State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+    method: &'static str,
+    table_id: impl FnOnce(&Req) -> Option<String>,
+    call: impl FnOnce(&Service<St, V>, &Principal, &Req) -> Result<Resp, ServiceError>,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+    Req: Message + Default + dekki_proto::prost::Name,
+    Resp: Message + dekki_proto::prost::Name,
+{
+    let started = Instant::now();
+    let respond = |result: Result<Resp, ServiceError>, table_id: Option<&str>| {
+        let response = match &result {
+            Ok(message) => encode_response(&headers, message, method),
+            Err(error) => service_error_response(error, method),
+        };
+        let code = match &result {
+            Ok(_) => "ok",
+            Err(error) => error.wire().code,
+        };
+        crate::service::log_rpc(method, table_id, code, started.elapsed().as_millis());
+        response
     };
-    let details = json!([{
-        "type": "dekki.card.v1.ErrorInfo",
-        "value": STANDARD_NO_PAD.encode(info.encode_to_vec()),
-    }]);
+
+    if headers
+        .get(PROTOCOL_VERSION)
+        .is_some_and(|version| version != "1")
+    {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "invalid_argument",
+            "expected Connect protocol version 1",
+            Some(error_info(method)),
+        );
+    }
+    let content_type = headers
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok());
+    let request: Req = match content_type
+        .and_then(|value| value.split(';').next())
+        .map(str::trim)
+    {
+        Some("application/proto") => match Req::decode(body) {
+            Ok(request) => request,
+            Err(_) => {
+                return error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_argument",
+                    "invalid binary request",
+                    Some(error_info(method)),
+                );
+            }
+        },
+        Some("application/json") => match protojson::decode::<Req>(&body) {
+            Ok(request) => request,
+            Err(_) => {
+                return error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_argument",
+                    "invalid JSON request",
+                    Some(error_info(method)),
+                );
+            }
+        },
+        _ => {
+            return error(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "invalid_argument",
+                "expected application/proto or application/json",
+                Some(error_info(method)),
+            );
+        }
+    };
+    let id = table_id(&request);
+    let credential = bearer(&headers);
+    let principal = match service.authenticate(credential) {
+        Ok(principal) => principal,
+        Err(error) => {
+            return respond(Err(error), id.as_deref());
+        }
+    };
+    let result = call(&service, &principal, &request);
+    respond(result, id.as_deref())
+}
+
+async fn create_session<St, V>(
+    state: State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    unary::<St, V, CreateSessionRequest, CreateSessionResponse>(
+        state,
+        headers,
+        body,
+        "CreateSession",
+        |_| None,
+        |service, principal, request| service.create_session(principal, request),
+    )
+    .await
+}
+
+async fn get_session<St, V>(
+    state: State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    unary::<St, V, GetSessionRequest, GetSessionResponse>(
+        state,
+        headers,
+        body,
+        "GetSession",
+        |request| Some(request.session_id.clone()),
+        |service, principal, request| service.get_session(principal, request),
+    )
+    .await
+}
+
+async fn apply_command<St, V>(
+    state: State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    unary::<St, V, ApplyCommandRequest, ApplyCommandResponse>(
+        state,
+        headers,
+        body,
+        "ApplyCommand",
+        |request| Some(request.session_id.clone()),
+        |service, principal, request| service.apply_command(principal, request),
+    )
+    .await
+}
+
+async fn read_events<St, V>(
+    state: State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    unary::<St, V, ReadEventsRequest, ReadEventsResponse>(
+        state,
+        headers,
+        body,
+        "ReadEvents",
+        |request| Some(request.session_id.clone()),
+        |service, principal, request| service.read_events(principal, request),
+    )
+    .await
+}
+
+/// RPCs that wait on other issues: invites on #60/#175, history on #24's
+/// history issue. They still decode and authenticate, then answer
+/// `UNIMPLEMENTED` naming the blocker.
+async fn unimplemented_rpc<St, V>(
+    State(service): State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    let started = Instant::now();
+    if headers
+        .get(PROTOCOL_VERSION)
+        .is_some_and(|version| version != "1")
+    {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "invalid_argument",
+            "expected Connect protocol version 1",
+            Some(error_info("Unimplemented")),
+        );
+    }
+    match service.authenticate(bearer(&headers)) {
+        Ok(_) => {}
+        Err(error) => {
+            crate::service::log_rpc(
+                "Unimplemented",
+                None,
+                error.wire().code,
+                started.elapsed().as_millis(),
+            );
+            return service_error_response(&error, "Unimplemented");
+        }
+    }
+    let _ = body;
+    let error =
+        ServiceError::Unimplemented("this RPC waits on #60/#175 (invites) or #24 (history)");
+    crate::service::log_rpc(
+        "Unimplemented",
+        None,
+        error.wire().code,
+        started.elapsed().as_millis(),
+    );
+    service_error_response(&error, "Unimplemented")
+}
+
+/// The `Authorization: Bearer <token>` credential, if present and well-formed.
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get(AUTHORIZATION)?.to_str().ok()?;
+    value.strip_prefix("Bearer ")
+}
+
+/// Encode a response in the request's content type.
+fn encode_response<Resp: Message + dekki_proto::prost::Name>(
+    headers: &HeaderMap,
+    message: &Resp,
+    method: &'static str,
+) -> Response {
+    let content_type = headers
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .map(str::trim);
+    match content_type {
+        Some("application/json") => match protojson::encode(message) {
+            Ok(body) => ([(CONTENT_TYPE, "application/json")], body).into_response(),
+            Err(_) => error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "could not encode response",
+                Some(error_info(method)),
+            ),
+        },
+        _ => (
+            [(CONTENT_TYPE, "application/proto")],
+            message.encode_to_vec(),
+        )
+            .into_response(),
+    }
+}
+
+/// The Connect JSON error envelope for a service failure.
+fn service_error_response(service_error: &ServiceError, method: &'static str) -> Response {
+    let wire = service_error.wire();
+    let status =
+        StatusCode::from_u16(wire.http_status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    error(
+        status,
+        wire.code,
+        &service_error.to_string(),
+        Some(service_error.error_info(method)),
+    )
+}
+
+/// The `ErrorInfo` detail for a request-level failure on `method` (bad
+/// protocol version, undecodable body, unsupported media type, unencodable
+/// response). Same shape as [`ServiceError::error_info`]: domain
+/// `dekki.card.v1`, reason unspecified, `method` in the metadata — this is
+/// what the catalog route attached before the service routes generalized
+/// `error` to take an optional detail.
+fn error_info(method: &'static str) -> ErrorInfo {
+    ErrorInfo {
+        reason: ErrorReason::Unspecified as i32,
+        domain: "dekki.card.v1".to_owned(),
+        metadata: [("method".to_owned(), method.to_owned())].into(),
+    }
+}
+
+fn error(
+    status: StatusCode,
+    code: &'static str,
+    message: &str,
+    info: Option<ErrorInfo>,
+) -> Response {
+    let mut details = vec![];
+    if let Some(info) = info {
+        details.push(json!({
+            "type": "dekki.card.v1.ErrorInfo",
+            "value": STANDARD_NO_PAD.encode(info.encode_to_vec()),
+        }));
+    }
     (
         status,
         Json(json!({"code": code, "message": message, "details": details})),
