@@ -53,6 +53,7 @@
 //! the entropy source for deals.
 
 pub mod catalog;
+pub mod switch;
 
 use std::collections::BTreeMap;
 

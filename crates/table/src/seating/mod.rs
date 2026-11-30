@@ -17,6 +17,9 @@ pub enum SeatingError {
     /// The selected game does not support the requested seat count.
     #[error("invalid seat count for the selected game")]
     InvalidSeatCount,
+    /// A seat map lists one member twice.
+    #[error("a member is listed twice in the seat selection")]
+    DuplicateMember,
     /// The seat map belongs to a different game run.
     #[error("seat map does not match the selected game")]
     WrongGame,
@@ -63,6 +66,48 @@ impl Seating {
         }
         let mut seats = vec![None; usize::from(count)];
         seats[0] = Some(table.owner());
+        Ok(Self { game, seats })
+    }
+
+    /// Build a seat map for `game` with exactly these members, in seat
+    /// order; the remaining seats stay open. Used by game switching
+    /// (`crate::flow::switch`): the new run seats the confirmed
+    /// selection rather than the owner alone.
+    /// # Errors
+    /// Returns an error if the table is unavailable, the game is not
+    /// selected, `count` does not fit the game, a member is not on the
+    /// table, a member is listed twice, or the selection is larger
+    /// than the seat map.
+    pub fn from_selection(
+        table: &TableLifecycle,
+        game: Game,
+        count: u8,
+        members: &[MemberId],
+    ) -> Result<Self, SeatingError> {
+        require_idle(table)?;
+        if table.game() != Some(game) {
+            return Err(SeatingError::WrongGame);
+        }
+        let valid = match game {
+            Game::Holdem => matches!(count, 6 | 9 | 10),
+            Game::Hearts | Game::BigTwo | Game::Euchre => count == 4,
+        };
+        if !valid || members.len() > usize::from(count) {
+            return Err(SeatingError::InvalidSeatCount);
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for member in members {
+            if !table.members().contains(member) {
+                return Err(LifecycleError::NotMember.into());
+            }
+            if !seen.insert(member) {
+                return Err(SeatingError::DuplicateMember);
+            }
+        }
+        let mut seats = vec![None; usize::from(count)];
+        for (index, member) in members.iter().enumerate() {
+            seats[index] = Some(*member);
+        }
         Ok(Self { game, seats })
     }
 
