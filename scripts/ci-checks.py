@@ -11,6 +11,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL_STATE_BUDGET = {
+    "AccountLink": 150,  # 92 reachable states across two tables.
     "BigTwo": 80_000,
     "CardTable": 900_000,
     "CardHandling": 200_000,
