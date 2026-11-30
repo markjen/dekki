@@ -1813,7 +1813,7 @@ pub struct ApplyCommandRequest {
     /// sequence numbers starting at 1, so a real turn token is never 0.
     #[prost(uint64, tag="16")]
     pub expected_turn_token: u64,
-    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17")]
+    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18")]
     pub command: ::core::option::Option<apply_command_request::Command>,
 }
 /// Nested message and enum types in `ApplyCommandRequest`.
@@ -1846,6 +1846,11 @@ pub mod apply_command_request {
         LeaveSession(super::Empty),
         #[prost(message, tag="17")]
         BulkAdjustStack(super::BulkAdjustStack),
+        /// Removes another member between hands (owner only, #58). The
+        /// removed member becomes retired: no seat, no live views, and its
+        /// stack is frozen; rejoining needs a fresh invite and a new ID.
+        #[prost(message, tag="18")]
+        RemoveMember(super::RemoveMember),
     }
 }
 impl ::prost::Name for ApplyCommandRequest {
@@ -1875,6 +1880,16 @@ impl ::prost::Name for SetReady {
 const NAME: &'static str = "SetReady";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SetReady".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SetReady".into() }}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct RemoveMember {
+    #[prost(string, tag="1")]
+    pub member_id: ::prost::alloc::string::String,
+}
+impl ::prost::Name for RemoveMember {
+const NAME: &'static str = "RemoveMember";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.RemoveMember".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.RemoveMember".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AdjustStack {

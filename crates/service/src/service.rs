@@ -676,6 +676,16 @@ fn command_for(request: &ApplyCommandRequest) -> Result<TableCommand, ServiceErr
         Some(Wire::Archive(_)) => Ok(TableCommand::Archive),
         Some(Wire::Restore(_)) => Ok(TableCommand::Restore),
         Some(Wire::LeaveSession(_)) => Ok(TableCommand::Leave),
+        Some(Wire::RemoveMember(request)) => {
+            let member = request
+                .member_id
+                .parse::<u64>()
+                .map(MemberId)
+                .map_err(|_| {
+                    ServiceError::InvalidArgument("member_id must be a table member ID".to_owned())
+                })?;
+            Ok(TableCommand::RemoveMember { member })
+        }
         Some(Wire::SetSeat(change)) => {
             let member = change.member_id.parse::<u64>().map(MemberId).map_err(|_| {
                 ServiceError::InvalidArgument("member_id must be a numeric member ID".to_owned())
@@ -894,6 +904,40 @@ mod tests {
             ..select.clone()
         };
         assert_ne!(command_digest(&select), command_digest(&different));
+    }
+
+    #[test]
+    fn remove_member_wire_command_maps_to_machine_command() {
+        let request = ApplyCommandRequest {
+            session_id: "session".to_owned(),
+            request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+            expected_state_version: 3,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::RemoveMember(
+                dekki_proto::v1::RemoveMember {
+                    member_id: "2".to_owned(),
+                },
+            )),
+        };
+        assert_eq!(
+            command_for(&request).expect("remove_member maps"),
+            TableCommand::RemoveMember {
+                member: MemberId(2),
+            }
+        );
+        let bad = ApplyCommandRequest {
+            command: Some(apply_command_request::Command::RemoveMember(
+                dekki_proto::v1::RemoveMember {
+                    member_id: "guest".to_owned(),
+                },
+            )),
+            ..request.clone()
+        };
+        assert!(matches!(
+            command_for(&bad),
+            Err(ServiceError::InvalidArgument(_))
+        ));
     }
 
     #[test]
