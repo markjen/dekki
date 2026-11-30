@@ -12,6 +12,3 @@ workspace = true
 [dependencies]
 dekki-rules-core.workspace = true
 thiserror.workspace = true
-
-[dev-dependencies]
-proptest.workspace = true
