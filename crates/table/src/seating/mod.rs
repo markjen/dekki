@@ -1,0 +1,183 @@
+//! Seat assignments for one game run, following `spec/TableSeating.tla`.
+//!
+//! Join, presence and leadership belong to the lifecycle. Pass the current
+//! lifecycle from the same version-conditioned transaction to each operation.
+//! The caller stores seating changes under that transaction's head version.
+
+use crate::lifecycle::{
+    Capability, Game, LifecycleAction, LifecycleError, MemberId, Phase, TableLifecycle, authorize,
+};
+
+/// Why a seat action was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum SeatingError {
+    /// Lifecycle or authority check failed.
+    #[error(transparent)]
+    Lifecycle(#[from] LifecycleError),
+    /// The selected game does not support the requested seat count.
+    #[error("invalid seat count for the selected game")]
+    InvalidSeatCount,
+    /// The seat map belongs to a different game run.
+    #[error("seat map does not match the selected game")]
+    WrongGame,
+    /// Seat numbers are one-based and bounded by the game run.
+    #[error("seat is out of range")]
+    InvalidSeat,
+    /// A seat move requires an empty destination.
+    #[error("seat is occupied")]
+    SeatOccupied,
+    /// The member is on the rail.
+    #[error("member is not seated")]
+    NotSeated,
+    /// No connected rail member can fill a seat.
+    #[error("no connected rail member can fill an open seat")]
+    NoFillAvailable,
+    /// Connected rail members must fill open seats before the hand starts.
+    #[error("a connected rail member is waiting for an open seat")]
+    RailWaiting,
+    /// The hand needs at least two seated members.
+    #[error("not enough seated members")]
+    NotEnoughSeated,
+}
+
+/// The ordered, one-based seat map of a game run. Unseated members form the rail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seating {
+    game: Game,
+    seats: Vec<Option<MemberId>>,
+}
+
+impl Seating {
+    /// Create a seat map for the selected game, with the owner in seat one.
+    /// # Errors
+    /// Returns an error if the table is unavailable or the game cannot use `count` seats.
+    pub fn new(table: &TableLifecycle, count: u8) -> Result<Self, SeatingError> {
+        require_idle(table)?;
+        let game = table.game().ok_or(LifecycleError::NoGameSelected)?;
+        let valid = match game {
+            Game::Holdem => matches!(count, 6 | 9 | 10),
+            Game::Hearts | Game::BigTwo | Game::Euchre => count == 4,
+        };
+        if !valid {
+            return Err(SeatingError::InvalidSeatCount);
+        }
+        let mut seats = vec![None; usize::from(count)];
+        seats[0] = Some(table.owner());
+        Ok(Self { game, seats })
+    }
+
+    /// Seat occupancy in seat-number order.
+    #[must_use]
+    pub fn seats(&self) -> &[Option<MemberId>] {
+        &self.seats
+    }
+
+    /// `Commit(move)`: move a member to a currently empty seat.
+    /// # Errors
+    /// Refuses stale leaders, nonmembers, non-idle phases and invalid or occupied seats.
+    pub fn move_seat(
+        &mut self,
+        table: &TableLifecycle,
+        actor: MemberId,
+        member: MemberId,
+        to: u8,
+    ) -> Result<(), SeatingError> {
+        self.require_run_idle(table)?;
+        authorize(table, actor, Capability::MoveSeat)?;
+        if !table.members().contains(&member) {
+            return Err(LifecycleError::NotMember.into());
+        }
+        let index = usize::from(to.checked_sub(1).ok_or(SeatingError::InvalidSeat)?);
+        if self
+            .seats
+            .get(index)
+            .ok_or(SeatingError::InvalidSeat)?
+            .is_some()
+        {
+            return Err(SeatingError::SeatOccupied);
+        }
+        if let Some(previous) = self.seats.iter_mut().find(|seat| **seat == Some(member)) {
+            *previous = None;
+        }
+        self.seats[index] = Some(member);
+        Ok(())
+    }
+
+    /// `Stand`: return the seated actor to the rail between hands.
+    /// # Errors
+    /// Refuses a non-idle table or an actor with no seat.
+    pub fn stand_up(
+        &mut self,
+        table: &TableLifecycle,
+        actor: MemberId,
+    ) -> Result<(), SeatingError> {
+        self.require_run_idle(table)?;
+        let seat = self.seats.iter_mut().find(|seat| **seat == Some(actor));
+        *seat.ok_or(SeatingError::NotSeated)? = None;
+        Ok(())
+    }
+
+    /// `FillFromRail`: fill the first open seat from the connected rail in member order.
+    /// # Errors
+    /// Refuses a non-idle table or a table without a valid member/seat pair.
+    pub fn fill_from_rail(&mut self, table: &TableLifecycle) -> Result<MemberId, SeatingError> {
+        self.require_run_idle(table)?;
+        let member = self
+            .connected_rail(table)
+            .next()
+            .ok_or(SeatingError::NoFillAvailable)?;
+        let seat = self.seats.iter_mut().find(|seat| seat.is_none());
+        *seat.ok_or(SeatingError::NoFillAvailable)? = Some(member);
+        Ok(member)
+    }
+
+    /// `Commit(start)`: apply lifecycle hand start after checking the seat map.
+    /// # Errors
+    /// Refuses stale leaders, non-idle tables and seats that are not ready.
+    pub fn begin_hand(
+        &self,
+        table: &TableLifecycle,
+        actor: MemberId,
+    ) -> Result<TableLifecycle, SeatingError> {
+        self.require_run_idle(table)?;
+        authorize(table, actor, Capability::StartHand)?;
+        if self.seats.iter().flatten().count() < 2 {
+            return Err(SeatingError::NotEnoughSeated);
+        }
+        if self.seats.contains(&None) && self.connected_rail(table).next().is_some() {
+            return Err(SeatingError::RailWaiting);
+        }
+        Ok(table.apply(LifecycleAction::BeginHand { actor })?)
+    }
+
+    fn connected_rail<'a>(
+        &'a self,
+        table: &'a TableLifecycle,
+    ) -> impl Iterator<Item = MemberId> + 'a {
+        table
+            .present()
+            .iter()
+            .copied()
+            .filter(|member| !self.seats.contains(&Some(*member)))
+    }
+
+    fn require_run_idle(&self, table: &TableLifecycle) -> Result<(), SeatingError> {
+        require_idle(table)?;
+        if table.game() != Some(self.game) {
+            return Err(SeatingError::WrongGame);
+        }
+        Ok(())
+    }
+}
+
+fn require_idle(table: &TableLifecycle) -> Result<(), LifecycleError> {
+    // Deliberately stricter than spec/TableSeating.tla: the model has no authority concept, so this also refuses while the host is offline.
+    if !table.authority_online() {
+        return Err(LifecycleError::HostUnavailable);
+    }
+    match table.phase() {
+        Phase::Idle => Ok(()),
+        Phase::Playing => Err(LifecycleError::HandInProgress),
+        Phase::Archived => Err(LifecycleError::Archived),
+    }
+}

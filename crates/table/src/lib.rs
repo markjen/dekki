@@ -4,6 +4,7 @@ pub mod chips;
 pub mod command;
 pub mod flow;
 pub mod lifecycle;
+pub mod seating;
 pub mod status;
 
 #[cfg(feature = "testgame")]

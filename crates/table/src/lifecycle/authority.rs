@@ -23,6 +23,8 @@ pub enum Capability {
     SelectGame,
     /// Start a hand (`begin`). Current leader.
     StartHand,
+    /// Assign or move a table seat. Current leader.
+    MoveSeat,
     /// End a hand (`end`). Current leader; in the service this is the settlement step.
     EndHand,
     /// Adjust a member's stack between hands (`adjust`). Current leader (#63).
@@ -47,6 +49,7 @@ pub fn authorize(
         }
         Capability::SelectGame
         | Capability::StartHand
+        | Capability::MoveSeat
         | Capability::EndHand
         | Capability::AdjustChips
         | Capability::SetDefaultStack => table.leader() == Some(actor),
