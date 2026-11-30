@@ -10,5 +10,10 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+dekki-store = { workspace = true }
 ring = "0.17"
 zeroize = "1"
+
+[dev-dependencies]
+dekki-proto = { workspace = true }
+dekki-table = { workspace = true }
