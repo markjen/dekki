@@ -101,6 +101,10 @@ jobs:
           # above never compiles it.
           run_timed "cargo clippy (testgame)" cargo clippy -p dekki-table --all-targets --features testgame -- -D warnings
           run_timed "cargo test (testgame)" cargo test -p dekki-table --all-targets --features testgame
+          # The Cloud KMS implementation (#74) lives behind the `gcp`
+          # feature for the same reason: the default run never compiles it.
+          run_timed "cargo clippy (invite-gcp)" cargo clippy -p dekki-invite --all-targets --features gcp -- -D warnings
+          run_timed "cargo test (invite-gcp)" cargo test -p dekki-invite --all-targets --features gcp
           run_timed "cargo deny check" cargo deny check
 
   verus:

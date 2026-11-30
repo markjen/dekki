@@ -1,4 +1,1005 @@
 //! Firestore storage adapter.
+//!
+//! [`FirestoreStore`] implements [`dekki_store::Store`] on a regional
+//! Firestore database, with the document layout in `docs/architecture.md`
+//! (Google Cloud storage table):
+//!
+//! | Firestore document | Contents |
+//! | --- | --- |
+//! | `tables/{table}` | One transactional head per table: version, next cursor, oldest retained cursor, authority epoch and the compact state snapshot. |
+//! | `tables/{table}/events/{cursor}` | Ordered, bounded event batches: the denormalized table ID (for the `events_by_cursor` collection-group index), the cursor and the payload. |
+//! | `tables/{table}/receipts/{principal}.{request}` | Deduplication receipts, with an `expiresAt` timestamp: TTL applies to receipts only, as Terraform declares. |
+//! | `unique_indexes/{index}.{key}` | The invite HMAC index: which table holds a code (and its rotation aliases, checked under the same key). |
+//! | `counters/{counter}.{window}` | Rate-limit counters: occurrences of one counter in one window. |
+//! | `keyed_entries/{index}.{key}` | The account table index: keyed membership references. |
+//!
+//! Hand and chip history are the event log: the `hands` and `ledger`
+//! collection-group indexes Terraform declares (`#52`) are for the
+//! projection writers that build hand summaries and ledger entries from
+//! these events, not for this adapter, which has no projection methods on
+//! the [`dekki_store::Store`] trait.
+//!
+//! A commit is one Firestore transaction: the head, its events, its
+//! receipt and every [`dekki_store::IndexOp`] are written together, or
+//! nothing is. The head version is checked inside the transaction, so a
+//! moved head refuses with [`dekki_store::StoreError::Conflict`] and the
+//! transaction is not retried for it; a Firestore `ABORTED` commit is
+//! retried by the client (up to four retries), re-reading the head each
+//! time. Document IDs are base64url encodings of the raw keys, so keys
+//! containing `/` (for example account keys) stay valid IDs.
+//!
+//! Numbers that Firestore cannot order as integers are stored as
+//! zero-padded twenty-digit decimal strings, so lexicographic order is
+//! numeric order over the full `u64` range and the `cursor` field keeps
+//! the ordering the `events_by_cursor` index declares. Payloads are
+//! JSON bytes in Firestore `bytes` fields; the `payload` field is
+//! exempt from indexing in Terraform, as is the head's `state` field.
+//!
+//! ## Client choice
+//!
+//! There is no official Google Firestore Rust SDK: Google publishes only
+//! the Admin API client (`google-cloud-firestore-admin-v1`). This adapter
+//! uses the community `firestore` crate (`firestore-rs`, pinned to
+//! exactly `0.67.0`), the maintained client built on the official gRPC
+//! API, with its own serde serializer for Firestore values. It supports
+//! transactions with automatic retry and the Firestore emulator through
+//! the `FIRESTORE_EMULATOR_HOST` environment variable, which the contract
+//! suite (feature `emulator`) runs against.
+//!
+//! ## Sync trait, async client
+//!
+//! The [`dekki_store::Store`] trait is synchronous and the Firestore
+//! client is async, so each call is driven on one process-wide Tokio
+//! runtime owned by a dedicated thread. A call made from inside another
+//! runtime runs on a plain thread instead, so it never blocks a runtime
+//! worker. Callers therefore need no runtime of their own.
+
+use std::marker::PhantomData;
+#[cfg(test)]
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime};
+
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use bytes::Bytes;
+use dekki_store::{IndexOp, Page, Store, StoreError, TableId, clamp_limit};
+use dekki_table::command::{
+    Commit, Head, PayloadDigest, RECEIPT_RETENTION_MS, Receipt, ReceiptKey, Sequenced,
+};
+use firestore::{
+    FirestoreDb, FirestoreDbOptions, FirestoreTimestamp,
+    errors::{FirestoreError, FirestoreSerializationError},
+};
+use futures::FutureExt;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+/// The Firestore collections this adapter reads and writes.
+const HEADS: &str = "tables";
+const EVENTS: &str = "events";
+const RECEIPTS: &str = "receipts";
+const UNIQUE: &str = "unique_indexes";
+const COUNTERS: &str = "counters";
+const KEYED: &str = "keyed_entries";
+
+/// Largest number of documents one transaction may write (Firestore allows
+/// 500). A commit is one head, one receipt, its events and its index
+/// operations; a command never produces that many events, but refuse
+/// clearly rather than failing the transaction midway.
+const MAX_COMMIT_WRITES: usize = 500;
+
+/// How many old events one trim pass deletes. A pass is one transaction,
+/// so it stays well under the write limit.
+const TRIM_BATCH: u32 = 400;
+
+/// One process-wide Tokio runtime, owned by a dedicated thread, shared by
+/// every store in the process. Created lazily on first use.
+fn runtime_handle() -> tokio::runtime::Handle {
+    static HANDLE: std::sync::OnceLock<tokio::runtime::Handle> = std::sync::OnceLock::new();
+    HANDLE
+        .get_or_init(|| {
+            let (sender, receiver) = std::sync::mpsc::channel();
+            std::thread::Builder::new()
+                .name("dekki-firestore-runtime".to_string())
+                .spawn(move || {
+                    let runtime = tokio::runtime::Builder::new_multi_thread()
+                        .enable_all()
+                        .build()
+                        .expect("Firestore runtime");
+                    let handle = runtime.handle().clone();
+                    if sender.send(handle).is_err() {
+                        return;
+                    }
+                    // Keep the runtime alive for the process: its workers
+                    // serve every store call through the handle.
+                    loop {
+                        std::thread::park();
+                    }
+                })
+                .expect("Firestore runtime thread");
+            receiver.recv().expect("Firestore runtime handle")
+        })
+        .clone()
+}
+
+/// Drive `future` on `handle`, from any calling context. Blocking a
+/// runtime worker would stall its executor and `Handle::block_on`
+/// refuses it, so a call made from inside a runtime runs on a plain
+/// thread instead.
+fn block_on<F>(handle: &tokio::runtime::Handle, future: F) -> F::Output
+where
+    F: std::future::Future + Send,
+    F::Output: Send,
+{
+    if tokio::runtime::Handle::try_current().is_ok() {
+        std::thread::scope(|scope| {
+            let joined = scope.spawn(|| handle.block_on(future)).join();
+            match joined {
+                Ok(output) => output,
+                Err(_) => panic!("Firestore worker thread failed"),
+            }
+        })
+    } else {
+        handle.block_on(future)
+    }
+}
+
+/// A Firestore error is an unknown outcome for the caller: the write may
+/// or may not have committed, so the client retries the exact request.
+fn unavailable(error: FirestoreError) -> StoreError {
+    StoreError::Unavailable(format!("Firestore operation failed: {error}"))
+}
+
+/// A stored record is corrupt or not what this adapter wrote.
+fn corrupt(message: &str) -> FirestoreError {
+    FirestoreError::DeserializeError(FirestoreSerializationError::from_message(message))
+}
+
+/// Zero-pad a `u64` to twenty digits, so Firestore's lexicographic
+/// string order is numeric order over the full range.
+fn enc_u64(value: u64) -> String {
+    format!("{value:020}")
+}
+
+fn dec_u64(value: &str) -> Result<u64, FirestoreError> {
+    value
+        .parse()
+        .map_err(|_| corrupt("corrupt Firestore record: bad integer"))
+}
+
+/// Encode raw key bytes into a Firestore document ID. Document IDs may
+/// not contain `/`, which account keys and principals do.
+fn encode_id(raw: &[u8]) -> String {
+    URL_SAFE_NO_PAD.encode(raw)
+}
+
+fn table_doc(table: &TableId) -> String {
+    encode_id(table.0.as_bytes())
+}
+
+/// The parent path of a table's `events` and `receipts` subcollections.
+/// The full documents path of a table's head document: the parent every
+/// `events` / `receipts` sub-collection call resolves against. The fluent
+/// builders use the parent verbatim as the documents-path prefix, so it
+/// must be the full `projects/{project}/databases/{db}/documents/...`
+/// path — a relative `tables/{id}` is rejected by the server as a
+/// document name that "lacks `projects` at index 0".
+fn table_parent(db: &FirestoreDb, table: &TableId) -> String {
+    format!("{}/tables/{}", db.get_documents_path(), table_doc(table))
+}
+
+/// JSON-encode a state, event or principal value into Firestore bytes.
+fn encode(value: &impl Serialize) -> Result<Bytes, StoreError> {
+    serde_json::to_vec(value)
+        .map(Bytes::from)
+        .map_err(|_| StoreError::Unavailable("Firestore record encoding failed".into()))
+}
+
+/// JSON-decode a value stored by [`encode`].
+fn decode<T: DeserializeOwned>(bytes: &Bytes) -> Result<T, StoreError> {
+    serde_json::from_slice(bytes)
+        .map_err(|_| StoreError::Unavailable("Firestore record decoding failed".into()))
+}
+
+/// The head document: `tables/{table}`.
+#[derive(Serialize, Deserialize)]
+struct HeadDoc {
+    version: String,
+    next_cursor: String,
+    oldest_retained: String,
+    authority_epoch: String,
+    state: Bytes,
+}
+
+impl HeadDoc {
+    /// A new head document. The retained boundary starts at the initial
+    /// cursor: a fresh table retains its whole (empty) log. A commit
+    /// carries the stored boundary over instead; see
+    /// [`FirestoreStore::commit_transaction`].
+    fn from_head<S: Serialize>(head: &Head<S>) -> Result<Self, StoreError> {
+        Ok(Self {
+            version: enc_u64(head.version),
+            next_cursor: enc_u64(head.next_cursor),
+            oldest_retained: enc_u64(head.next_cursor),
+            authority_epoch: enc_u64(head.authority_epoch),
+            state: encode(&head.state)?,
+        })
+    }
+
+    fn into_head<S: DeserializeOwned>(self) -> Result<Head<S>, StoreError> {
+        Ok(Head {
+            state: decode(&self.state)?,
+            version: dec_u64(&self.version).map_err(unavailable)?,
+            next_cursor: dec_u64(&self.next_cursor).map_err(unavailable)?,
+            authority_epoch: dec_u64(&self.authority_epoch).map_err(unavailable)?,
+        })
+    }
+}
+
+/// An event document: `tables/{table}/events/{cursor}`. `table_id` is
+/// denormalized so the `events_by_cursor` collection-group index Terraform
+/// declares can order events across tables.
+#[derive(Clone, Serialize, Deserialize)]
+struct EventDoc {
+    table_id: String,
+    cursor: String,
+    payload: Bytes,
+}
+
+/// A receipt document: `tables/{table}/receipts/{principal}.{request}`.
+/// `expires_at` is the TTL field: a receipt expires
+/// [`RECEIPT_RETENTION_MS`] after it commits, and no other collection
+/// carries a TTL.
+#[derive(Clone, Serialize, Deserialize)]
+struct ReceiptDoc {
+    digest: Bytes,
+    expected_version: String,
+    expected_turn_token: String,
+    authority_epoch: String,
+    committed_version: String,
+    first_cursor: String,
+    end_cursor: String,
+    committed_at_ms: String,
+    expires_at: FirestoreTimestamp,
+}
+
+impl ReceiptDoc {
+    fn from_receipt<P: Serialize>(receipt: &Receipt<P>) -> Result<Self, StoreError> {
+        let expires = SystemTime::UNIX_EPOCH
+            + Duration::from_millis(receipt.committed_at_ms.saturating_add(RECEIPT_RETENTION_MS));
+        Ok(Self {
+            digest: Bytes::copy_from_slice(&receipt.digest.0),
+            expected_version: enc_u64(receipt.expected_version),
+            expected_turn_token: enc_u64(receipt.expected_turn_token),
+            authority_epoch: enc_u64(receipt.authority_epoch),
+            committed_version: enc_u64(receipt.committed_version),
+            first_cursor: enc_u64(receipt.first_cursor),
+            end_cursor: enc_u64(receipt.end_cursor),
+            committed_at_ms: enc_u64(receipt.committed_at_ms),
+            expires_at: FirestoreTimestamp::try_from(expires)
+                .map_err(|_| StoreError::Unavailable("receipt expiry out of range".into()))?,
+        })
+    }
+
+    fn into_receipt<P>(self, key: ReceiptKey<P>) -> Result<Receipt<P>, StoreError> {
+        let digest: [u8; 32] = self
+            .digest
+            .as_ref()
+            .try_into()
+            .map_err(|_| StoreError::Unavailable("corrupt Firestore receipt".into()))?;
+        Ok(Receipt {
+            key,
+            digest: PayloadDigest(digest),
+            expected_version: dec_u64(&self.expected_version).map_err(unavailable)?,
+            expected_turn_token: dec_u64(&self.expected_turn_token).map_err(unavailable)?,
+            authority_epoch: dec_u64(&self.authority_epoch).map_err(unavailable)?,
+            committed_version: dec_u64(&self.committed_version).map_err(unavailable)?,
+            first_cursor: dec_u64(&self.first_cursor).map_err(unavailable)?,
+            end_cursor: dec_u64(&self.end_cursor).map_err(unavailable)?,
+            committed_at_ms: dec_u64(&self.committed_at_ms).map_err(unavailable)?,
+        })
+    }
+}
+
+/// A unique-index entry: `unique_indexes/{index}.{key}`.
+#[derive(Serialize, Deserialize)]
+struct UniqueDoc {
+    index: String,
+    key: String,
+    owner: String,
+}
+
+/// A rate-limit counter: `counters/{counter}.{window}`.
+#[derive(Serialize, Deserialize)]
+struct CounterDoc {
+    counter: String,
+    window: String,
+    count: i64,
+}
+
+/// A keyed-index entry: `keyed_entries/{index}.{key}`.
+#[derive(Serialize, Deserialize)]
+struct KeyedDoc {
+    index: String,
+    key: String,
+    value: Bytes,
+}
+
+fn unique_doc(index: &str, key: &str) -> String {
+    format!(
+        "{}.{}",
+        encode_id(index.as_bytes()),
+        encode_id(key.as_bytes())
+    )
+}
+
+fn counter_doc(counter: &str, window: u64) -> String {
+    format!("{}.{}", encode_id(counter.as_bytes()), enc_u64(window))
+}
+
+fn keyed_doc(index: &str, key: &str) -> String {
+    format!(
+        "{}.{}",
+        encode_id(index.as_bytes()),
+        encode_id(key.as_bytes())
+    )
+}
+
+fn receipt_doc_id<P: Serialize>(key: &ReceiptKey<P>) -> Result<String, StoreError> {
+    let principal = encode(&key.principal)?;
+    Ok(format!(
+        "{}.{:032x}",
+        encode_id(&principal),
+        key.request_id.0
+    ))
+}
+
+async fn read_head(db: &FirestoreDb, table: &TableId) -> Result<Option<HeadDoc>, FirestoreError> {
+    db.fluent()
+        .select()
+        .by_id_in(HEADS)
+        .obj()
+        .one(table_doc(table))
+        .await
+}
+
+async fn read_receipt(
+    db: &FirestoreDb,
+    table: &TableId,
+    id: &str,
+) -> Result<Option<ReceiptDoc>, FirestoreError> {
+    db.fluent()
+        .select()
+        .by_id_in(RECEIPTS)
+        .parent(table_parent(db, table))
+        .obj()
+        .one(id)
+        .await
+}
+
+async fn read_unique(
+    db: &FirestoreDb,
+    index: &str,
+    key: &str,
+) -> Result<Option<UniqueDoc>, FirestoreError> {
+    db.fluent()
+        .select()
+        .by_id_in(UNIQUE)
+        .obj()
+        .one(unique_doc(index, key))
+        .await
+}
+
+async fn read_counter(
+    db: &FirestoreDb,
+    counter: &str,
+    window: u64,
+) -> Result<Option<CounterDoc>, FirestoreError> {
+    db.fluent()
+        .select()
+        .by_id_in(COUNTERS)
+        .obj()
+        .one(counter_doc(counter, window))
+        .await
+}
+
+async fn read_entry(
+    db: &FirestoreDb,
+    index: &str,
+    key: &str,
+) -> Result<Option<KeyedDoc>, FirestoreError> {
+    db.fluent()
+        .select()
+        .by_id_in(KEYED)
+        .obj()
+        .one(keyed_doc(index, key))
+        .await
+}
+
+/// What one [`FirestoreStore::trim_pass`] transaction decided.
+enum TrimOutcome {
+    /// It deleted events; another pass may still be needed.
+    Deleted,
+    /// Nothing is left below the boundary.
+    Done,
+    /// The table does not exist.
+    Missing,
+    /// A stored record is corrupt.
+    Corrupt(StoreError),
+}
+
+/// Stores serializable state, event and principal values in Firestore.
+/// The principal encoding must be canonical so its bytes remain a stable
+/// receipt key.
+pub struct FirestoreStore<S, E, P> {
+    db: FirestoreDb,
+    handle: tokio::runtime::Handle,
+    types: PhantomData<(S, E, P)>,
+    #[cfg(test)]
+    faults: Mutex<std::collections::VecDeque<dekki_store::Fault>>,
+}
+
+impl<S, E, P> FirestoreStore<S, E, P> {
+    /// Open the `(default)` database in `project_id`. Against the
+    /// emulator, `FIRESTORE_EMULATOR_HOST` must name it and no credentials
+    /// are looked up; otherwise Application Default Credentials are used.
+    ///
+    /// # Errors
+    ///
+    /// The client cannot be built (no credentials, emulator unreachable).
+    pub fn open(project_id: impl Into<String>) -> Result<Self, StoreError> {
+        let handle = runtime_handle();
+        let options = FirestoreDbOptions::new(project_id.into());
+        let db = block_on(&handle, FirestoreDb::with_options(options)).map_err(unavailable)?;
+        Ok(Self {
+            db,
+            handle,
+            types: PhantomData,
+            #[cfg(test)]
+            faults: Mutex::default(),
+        })
+    }
+}
+
+// The async helpers move table data into `run_transaction` futures,
+// which must be `Send` and own `'static` data, so this block carries
+// the full bounds; `open` above stays usable without them.
+impl<S, E, P> FirestoreStore<S, E, P>
+where
+    S: Serialize + DeserializeOwned + Clone + Send + Sync + 'static,
+    E: Serialize + DeserializeOwned + Clone + Send + Sync + 'static,
+    P: Serialize + Clone + Send + Sync + 'static,
+{
+    /// Remove hot events before a cursor without moving the retention
+    /// boundary past the current head.
+    ///
+    /// # Errors
+    ///
+    /// The table is unknown or the database is unavailable.
+    pub fn trim_before(&self, table: &TableId, requested: u64) -> Result<(), StoreError> {
+        loop {
+            let deleted = block_on(&self.handle, self.trim_pass(table, requested))?;
+            if !deleted {
+                return Ok(());
+            }
+        }
+    }
+
+    /// One trim pass: delete up to [`TRIM_BATCH`] events below the
+    /// boundary and advance the retained boundary past them, in one
+    /// transaction. Returns whether it deleted anything.
+    async fn trim_pass(&self, table: &TableId, requested: u64) -> Result<bool, StoreError> {
+        let outcome = self
+            .db
+            .run_transaction(|tx_db, txn| {
+                // `run_transaction` may call this closure again on retry,
+                // so the future it returns must own its data: clone the
+                // table in instead of borrowing it.
+                let table = table.clone();
+                async move {
+                    let Some(head) = read_head(&tx_db, &table).await? else {
+                        return Ok(TrimOutcome::Missing);
+                    };
+                    let next = match dec_u64(&head.next_cursor) {
+                        Ok(next) => next,
+                        Err(error) => return Ok(TrimOutcome::Corrupt(unavailable(error))),
+                    };
+                    let oldest = match dec_u64(&head.oldest_retained) {
+                        Ok(oldest) => oldest,
+                        Err(error) => return Ok(TrimOutcome::Corrupt(unavailable(error))),
+                    };
+                    let boundary = requested.min(next).max(oldest);
+                    if boundary == oldest {
+                        return Ok(TrimOutcome::Done);
+                    }
+                    let docs: Vec<EventDoc> = tx_db
+                        .fluent()
+                        .select()
+                        .from(EVENTS)
+                        .parent(table_parent(&tx_db, &table))
+                        .filter(|f| f.field("cursor").less_than(enc_u64(boundary)))
+                        .order(|o| o.fields([o.field("cursor").asc()]))
+                        .limit(TRIM_BATCH)
+                        .obj()
+                        .query()
+                        .await?;
+                    let mut head = head;
+                    if docs.is_empty() {
+                        // No events below the boundary remain: advance the
+                        // retained boundary to it and stop.
+                        head.oldest_retained = enc_u64(boundary);
+                        tx_db
+                            .fluent()
+                            .update()
+                            .in_col(HEADS)
+                            .document_id(table_doc(&table))
+                            .object(&head)
+                            .add_to_transaction(txn)?;
+                        return Ok(TrimOutcome::Done);
+                    }
+                    for doc in &docs {
+                        tx_db
+                            .fluent()
+                            .delete()
+                            .from(EVENTS)
+                            .parent(table_parent(&tx_db, &table))
+                            .document_id(doc.cursor.clone())
+                            .add_to_transaction(txn)?;
+                    }
+                    let last = match dec_u64(&docs.last().expect("non-empty").cursor) {
+                        Ok(last) => last,
+                        Err(error) => return Ok(TrimOutcome::Corrupt(unavailable(error))),
+                    };
+                    head.oldest_retained = enc_u64(boundary.min(last.saturating_add(1)));
+                    tx_db
+                        .fluent()
+                        .update()
+                        .in_col(HEADS)
+                        .document_id(table_doc(&table))
+                        .object(&head)
+                        .add_to_transaction(txn)?;
+                    Ok(TrimOutcome::Deleted)
+                }
+                .boxed()
+            })
+            .await
+            .map_err(unavailable)?;
+        match outcome {
+            TrimOutcome::Deleted => Ok(true),
+            TrimOutcome::Done => Ok(false),
+            TrimOutcome::Missing => Err(StoreError::NotFound),
+            TrimOutcome::Corrupt(error) => Err(error),
+        }
+    }
+}
+
+impl<S, E, P> Store<S, E, P> for FirestoreStore<S, E, P>
+where
+    S: Serialize + DeserializeOwned + Clone + Send + Sync + 'static,
+    E: Serialize + DeserializeOwned + Clone + Send + Sync + 'static,
+    P: Serialize + Clone + Send + Sync + 'static,
+{
+    fn create(&self, table: &TableId, head: Head<S>) -> Result<(), StoreError> {
+        let doc = HeadDoc::from_head(&head)?;
+        block_on(&self.handle, async {
+            let created = self
+                .db
+                .fluent()
+                .insert()
+                .into(HEADS)
+                .document_id(table_doc(table))
+                .object(&doc)
+                .execute::<HeadDoc>()
+                .await;
+            match created {
+                Ok(_) => Ok(()),
+                Err(error) => {
+                    // A failed create may still mean the table exists
+                    // (a concurrent create won); re-read to tell a
+                    // genuine duplicate from an unavailable database.
+                    match read_head(&self.db, table).await {
+                        Ok(Some(_)) => Err(StoreError::AlreadyExists),
+                        Ok(None) => Err(unavailable(error)),
+                        Err(read) => Err(unavailable(read)),
+                    }
+                }
+            }
+        })
+    }
+
+    fn head(&self, table: &TableId) -> Result<Head<S>, StoreError> {
+        block_on(&self.handle, async {
+            read_head(&self.db, table)
+                .await
+                .map_err(unavailable)?
+                .ok_or(StoreError::NotFound)?
+                .into_head()
+        })
+    }
+
+    fn receipt(
+        &self,
+        table: &TableId,
+        key: &ReceiptKey<P>,
+    ) -> Result<Option<Receipt<P>>, StoreError> {
+        let id = receipt_doc_id(key)?;
+        let key = key.clone();
+        block_on(&self.handle, async {
+            match read_receipt(&self.db, table, &id)
+                .await
+                .map_err(unavailable)?
+            {
+                None => Ok(None),
+                Some(doc) => doc.into_receipt(key).map(Some),
+            }
+        })
+    }
+
+    fn commit_indexed(
+        &self,
+        table: &TableId,
+        read_version: u64,
+        commit: &Commit<S, E, P>,
+        ops: &[IndexOp],
+    ) -> Result<(), StoreError> {
+        if commit.events.len() + ops.len() + 2 > MAX_COMMIT_WRITES {
+            return Err(StoreError::Unavailable(
+                "commit exceeds the Firestore transaction write limit".into(),
+            ));
+        }
+        #[cfg(test)]
+        let fault = self.faults.lock().unwrap().pop_front();
+        #[cfg(test)]
+        match fault {
+            Some(dekki_store::Fault::BeforeCommit) => {
+                return Err(StoreError::Unavailable("injected: before commit".into()));
+            }
+            Some(dekki_store::Fault::Contend) => {
+                self.contend(table)?;
+                return Err(StoreError::Conflict);
+            }
+            _ => {}
+        }
+        let result = block_on(
+            &self.handle,
+            self.commit_transaction(table, read_version, commit, ops),
+        );
+        #[cfg(test)]
+        if fault == Some(dekki_store::Fault::AfterCommit) && result.is_ok() {
+            return Err(StoreError::Unavailable("injected: after commit".into()));
+        }
+        result
+    }
+
+    fn index_owner(&self, index: &str, key: &str) -> Result<Option<TableId>, StoreError> {
+        block_on(&self.handle, async {
+            Ok(read_unique(&self.db, index, key)
+                .await
+                .map_err(unavailable)?
+                .map(|doc| TableId(doc.owner)))
+        })
+    }
+
+    fn count(&self, counter: &str, window: u64) -> Result<u32, StoreError> {
+        block_on(&self.handle, async {
+            let count = read_counter(&self.db, counter, window)
+                .await
+                .map_err(unavailable)?
+                .map_or(0, |doc| doc.count);
+            u32::try_from(count).map_err(|_| StoreError::Unavailable("corrupt counter".into()))
+        })
+    }
+
+    fn entry(&self, index: &str, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        block_on(&self.handle, async {
+            Ok(read_entry(&self.db, index, key)
+                .await
+                .map_err(unavailable)?
+                .map(|doc| doc.value.to_vec()))
+        })
+    }
+
+    fn events_after(&self, table: &TableId, after: u64, limit: u32) -> Result<Page<E>, StoreError> {
+        block_on(&self.handle, async {
+            let head = read_head(&self.db, table)
+                .await
+                .map_err(unavailable)?
+                .ok_or(StoreError::NotFound)?;
+            let oldest_retained = dec_u64(&head.oldest_retained).map_err(unavailable)?;
+            if after.saturating_add(1) < oldest_retained {
+                return Ok(Page::Reset { oldest_retained });
+            }
+            let limit = clamp_limit(Some(limit));
+            let docs: Vec<EventDoc> = self
+                .db
+                .fluent()
+                .select()
+                .from(EVENTS)
+                .parent(table_parent(&self.db, table))
+                .filter(|f| f.field("cursor").greater_than(enc_u64(after)))
+                .order(|o| o.fields([o.field("cursor").asc()]))
+                .limit(limit + 1)
+                .obj()
+                .query()
+                .await
+                .map_err(unavailable)?;
+            let mut events = Vec::new();
+            for doc in docs.iter().take(limit as usize) {
+                events.push(Sequenced {
+                    cursor: dec_u64(&doc.cursor).map_err(unavailable)?,
+                    event: decode(&doc.payload)?,
+                });
+            }
+            let more = docs.len() > limit as usize;
+            let next_cursor = events.last().map_or(after, |event| event.cursor);
+            Ok(Page::Events {
+                events,
+                next_cursor,
+                more,
+            })
+        })
+    }
+}
+
+impl<S, E, P> FirestoreStore<S, E, P>
+where
+    S: Serialize + DeserializeOwned + Clone + Send + Sync + 'static,
+    E: Serialize + DeserializeOwned + Clone + Send + Sync + 'static,
+    P: Serialize + Clone + Send + Sync + 'static,
+{
+    /// Bump the head version outside any transaction, as the
+    /// [`dekki_store::Fault::Contend`] injection. The bump is one
+    /// transaction of its own, so a racing commit aborts it and the
+    /// caller still sees a conflict.
+    #[cfg(test)]
+    fn contend(&self, table: &TableId) -> Result<(), StoreError> {
+        block_on(&self.handle, async {
+            let outcome = self
+                .db
+                .run_transaction(|tx_db, txn| {
+                    // See `trim_pass`: the returned future must own its data.
+                    let table = table.clone();
+                    async move {
+                        let Some(mut head) = read_head(&tx_db, &table).await? else {
+                            return Ok(Some(StoreError::NotFound));
+                        };
+                        let version = match dec_u64(&head.version) {
+                            Ok(version) => version,
+                            Err(error) => return Ok(Some(unavailable(error))),
+                        };
+                        head.version = enc_u64(version.saturating_add(1));
+                        tx_db
+                            .fluent()
+                            .update()
+                            .in_col(HEADS)
+                            .document_id(table_doc(&table))
+                            .object(&head)
+                            .add_to_transaction(txn)?;
+                        Ok(None)
+                    }
+                    .boxed()
+                })
+                .await
+                .map_err(unavailable)?;
+            match outcome {
+                Some(error) => Err(error),
+                None => Ok(()),
+            }
+        })
+    }
+
+    /// One commit as a Firestore transaction: check the head version and
+    /// every index operation against the live state, then write the head,
+    /// its events, its receipt and every index operation together.
+    async fn commit_transaction(
+        &self,
+        table: &TableId,
+        read_version: u64,
+        commit: &Commit<S, E, P>,
+        ops: &[IndexOp],
+    ) -> Result<(), StoreError> {
+        let mut event_docs = Vec::with_capacity(commit.events.len());
+        for event in &commit.events {
+            event_docs.push((
+                enc_u64(event.cursor),
+                EventDoc {
+                    table_id: table.0.clone(),
+                    cursor: enc_u64(event.cursor),
+                    payload: encode(&event.event)?,
+                },
+            ));
+        }
+        let receipt_doc = ReceiptDoc::from_receipt(&commit.receipt)?;
+        let receipt_id = receipt_doc_id(&commit.receipt.key)?;
+        let outcome = self
+            .db
+            .run_transaction(|tx_db, txn| {
+                // See `trim_pass`: the returned future must own its data.
+                // Cloning is cheap here — payloads are `Bytes`, and the
+                // head/events/receipt are rebuilt from `commit` per attempt.
+                let table = table.clone();
+                let commit = commit.clone();
+                let ops = ops.to_vec();
+                let event_docs = event_docs.clone();
+                let receipt_doc = receipt_doc.clone();
+                let receipt_id = receipt_id.clone();
+                async move {
+                    let Some(head) = read_head(&tx_db, &table).await? else {
+                        return Ok(Some(StoreError::NotFound));
+                    };
+                    let version = match dec_u64(&head.version) {
+                        Ok(version) => version,
+                        Err(error) => return Ok(Some(unavailable(error))),
+                    };
+                    if version != read_version {
+                        return Ok(Some(StoreError::Conflict));
+                    }
+                    // The new head keeps the stored retention boundary:
+                    // trimming is a separate pass, not part of a commit.
+                    let mut head_doc = match HeadDoc::from_head(&commit.head) {
+                        Ok(doc) => doc,
+                        Err(error) => return Ok(Some(error)),
+                    };
+                    head_doc.oldest_retained = head.oldest_retained;
+                    // Check every index operation against the live indexes
+                    // before writing anything, collecting the counter
+                    // increments to queue with the writes. A counter named
+                    // twice in one commit increments twice: the running
+                    // total is the check's baseline.
+                    let mut increments: Vec<(String, u64, i64)> = Vec::new();
+                    for op in &ops {
+                        match op {
+                            IndexOp::Reserve {
+                                index,
+                                key,
+                                aliases,
+                                owner,
+                            } => {
+                                for candidate in std::iter::once(key).chain(aliases) {
+                                    if let Some(doc) = read_unique(&tx_db, index, candidate).await?
+                                        && doc.owner != owner.0
+                                    {
+                                        return Ok(Some(StoreError::IndexConflict {
+                                            index: index.clone(),
+                                            key: candidate.clone(),
+                                        }));
+                                    }
+                                }
+                            }
+                            IndexOp::Release { .. } => {}
+                            IndexOp::Count {
+                                counter,
+                                window,
+                                limit,
+                            } => {
+                                let stored = read_counter(&tx_db, counter, *window)
+                                    .await?
+                                    .map_or(0, |doc| doc.count);
+                                let current = increments
+                                    .iter()
+                                    .find(|(held, held_window, _)| {
+                                        held == counter && *held_window == *window
+                                    })
+                                    .map_or(stored, |(_, _, n)| *n);
+                                if current >= i64::from(*limit) {
+                                    return Ok(Some(StoreError::LimitExceeded {
+                                        counter: counter.clone(),
+                                    }));
+                                }
+                                match increments.iter_mut().find(|(held, held_window, _)| {
+                                    held == counter && *held_window == *window
+                                }) {
+                                    Some((_, _, n)) => *n = current + 1,
+                                    None => {
+                                        increments.push(((*counter).clone(), *window, current + 1))
+                                    }
+                                }
+                            }
+                            IndexOp::Put { .. } | IndexOp::Delete { .. } => {}
+                        }
+                    }
+                    tx_db
+                        .fluent()
+                        .update()
+                        .in_col(HEADS)
+                        .document_id(table_doc(&table))
+                        .object(&head_doc)
+                        .add_to_transaction(txn)?;
+                    for (id, doc) in &event_docs {
+                        tx_db
+                            .fluent()
+                            .update()
+                            .in_col(EVENTS)
+                            .document_id(id)
+                            .parent(table_parent(&tx_db, &table))
+                            .object(doc)
+                            .add_to_transaction(txn)?;
+                    }
+                    tx_db
+                        .fluent()
+                        .update()
+                        .in_col(RECEIPTS)
+                        .document_id(&receipt_id)
+                        .parent(table_parent(&tx_db, &table))
+                        .object(&receipt_doc)
+                        .add_to_transaction(txn)?;
+                    for op in &ops {
+                        match op {
+                            IndexOp::Reserve {
+                                index, key, owner, ..
+                            } => {
+                                tx_db
+                                    .fluent()
+                                    .update()
+                                    .in_col(UNIQUE)
+                                    .document_id(unique_doc(index, key))
+                                    .object(&UniqueDoc {
+                                        index: index.clone(),
+                                        key: key.clone(),
+                                        owner: owner.0.clone(),
+                                    })
+                                    .add_to_transaction(txn)?;
+                            }
+                            IndexOp::Release { index, key, .. } => {
+                                tx_db
+                                    .fluent()
+                                    .delete()
+                                    .from(UNIQUE)
+                                    .document_id(unique_doc(index, key))
+                                    .add_to_transaction(txn)?;
+                            }
+                            IndexOp::Count { .. } => {
+                                // Queued below from `increments`, once per
+                                // counter and window, so a counter named
+                                // twice in one commit increments twice.
+                            }
+                            IndexOp::Put { index, key, value } => {
+                                tx_db
+                                    .fluent()
+                                    .update()
+                                    .in_col(KEYED)
+                                    .document_id(keyed_doc(index, key))
+                                    .object(&KeyedDoc {
+                                        index: index.clone(),
+                                        key: key.clone(),
+                                        value: Bytes::copy_from_slice(value),
+                                    })
+                                    .add_to_transaction(txn)?;
+                            }
+                            IndexOp::Delete { index, key } => {
+                                tx_db
+                                    .fluent()
+                                    .delete()
+                                    .from(KEYED)
+                                    .document_id(keyed_doc(index, key))
+                                    .add_to_transaction(txn)?;
+                            }
+                        }
+                    }
+                    for (counter, window, count) in &increments {
+                        tx_db
+                            .fluent()
+                            .update()
+                            .in_col(COUNTERS)
+                            .document_id(counter_doc(counter, *window))
+                            .object(&CounterDoc {
+                                counter: counter.clone(),
+                                window: enc_u64(*window),
+                                count: *count,
+                            })
+                            .add_to_transaction(txn)?;
+                    }
+                    Ok(None)
+                }
+                .boxed()
+            })
+            .await
+            .map_err(unavailable)?;
+        match outcome {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+}
 
 /// Returns the crate identifier for smoke verification.
 ///
@@ -10,12 +1011,5 @@ pub const fn crate_name() -> &'static str {
     "dekki-store-firestore"
 }
 
-#[cfg(test)]
-mod tests {
-    use super::crate_name;
-
-    #[test]
-    fn placeholder_smoke() {
-        assert_eq!(crate_name(), "dekki-store-firestore");
-    }
-}
+#[cfg(all(test, feature = "emulator"))]
+mod tests;
