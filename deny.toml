@@ -16,6 +16,11 @@ allow = [
     "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
+    # CDLA-Permissive-2.0 covers `webpki-root-certs` (Mozilla's root
+    # certificate list, data), pulled in transitively by the rustls TLS
+    # stack the Firestore/KMS clients use (#74). Permissive, like the
+    # rest of this list; it licenses data, not code.
+    "CDLA-Permissive-2.0",
     "ISC",
     "MIT",
     "Unicode-3.0",

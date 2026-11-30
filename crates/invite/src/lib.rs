@@ -29,6 +29,8 @@ mod admission;
 mod code;
 mod index;
 mod kms;
+#[cfg(feature = "gcp")]
+mod kms_gcp;
 mod limits;
 mod share;
 
@@ -39,6 +41,8 @@ pub use index::{
     ip_bucket_key, ip_counter, persist_ops, reindex_ops, release_ops, reserve_ops, tag_key,
 };
 pub use kms::{IndexTag, InviteEnvelope, InviteIndexTags, Kms, KmsError, LocalKms};
+#[cfg(feature = "gcp")]
+pub use kms_gcp::GcpKms;
 pub use limits::{
     CODE_FAILURE_LIMIT, FailureOutcome, FailureWindow, HOUR_MS, IP_FAILURE_LIMIT, record_failure,
 };
