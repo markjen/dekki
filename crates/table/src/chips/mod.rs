@@ -184,7 +184,7 @@ pub struct Chips<S> {
     default_stack: u64,
 }
 
-impl<S: Copy> Chips<S> {
+impl<S: Clone> Chips<S> {
     /// An empty chip state for `session` with these limits. The default
     /// stack starts unset (0): no member is funded until the host grants
     /// chips or sets a default.

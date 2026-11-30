@@ -623,3 +623,208 @@ async fn report_name_round_trip() {
         Some("blocked_word")
     );
 }
+
+#[tokio::test]
+async fn host_chip_commands_round_trip() {
+    use dekki_proto::v1::{AdjustKind, AdjustStack, BulkAdjustStack, event_view};
+
+    let app = router();
+    let (status, created) = proto::<CreateSessionRequest, CreateSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/CreateSession",
+        Some(OWNER),
+        &create_request("123e4567-e89b-12d3-a456-426614174000"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let session_id = created
+        .session
+        .expect("create returns a session")
+        .session_id;
+
+    // The owner selects Hold'em so the table is between hands.
+    let (status, _) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(OWNER),
+        &ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174001".to_owned(),
+            expected_state_version: 0,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::SelectGame(GameRules {
+                game: Game::TexasHoldEm as i32,
+                rules_version: "1".to_owned(),
+                settings: None,
+            })),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // The host grants themselves 500 chips.
+    let grant = ApplyCommandRequest {
+        session_id: session_id.clone(),
+        request_id: "123e4567-e89b-12d3-a456-426614174002".to_owned(),
+        expected_state_version: 1,
+        authority_epoch: 0,
+        expected_turn_token: 0,
+        command: Some(apply_command_request::Command::AdjustStack(AdjustStack {
+            member_id: "1".to_owned(),
+            delta: 500,
+            reason: "starting stack".to_owned(),
+            kind: AdjustKind::Grant as i32,
+        })),
+    };
+    let (status, applied) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(OWNER),
+        &grant,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(applied.committed_state_version, 2);
+    let session = applied.session.expect("apply returns a session");
+    assert_eq!(session.members[0].stack, 500);
+
+    // Replaying the same grant returns the original receipt.
+    let (status, replayed) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(OWNER),
+        &grant,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(replayed.committed_state_version, 2);
+
+    // Setting the default stack moves no chips.
+    let (status, applied) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(OWNER),
+        &ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174003".to_owned(),
+            expected_state_version: 2,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::SetDefaultStack(1_000)),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(applied.committed_state_version, 3);
+    let session = applied.session.expect("apply returns a session");
+    assert_eq!(session.default_stack, 1_000);
+    assert_eq!(session.members[0].stack, 500);
+
+    // A bulk adjustment tops the stack up by 100.
+    let (status, applied) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(OWNER),
+        &ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174004".to_owned(),
+            expected_state_version: 3,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::BulkAdjustStack(
+                BulkAdjustStack {
+                    adjustments: vec![AdjustStack {
+                        member_id: "1".to_owned(),
+                        delta: 100,
+                        reason: "top up".to_owned(),
+                        kind: AdjustKind::Grant as i32,
+                    }],
+                },
+            )),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(applied.committed_state_version, 4);
+    let session = applied.session.expect("apply returns a session");
+    assert_eq!(session.members[0].stack, 600);
+
+    // ReadEvents carries one chip entry per adjustment, with the session.
+    let (status, events) = proto::<ReadEventsRequest, ReadEventsResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ReadEvents",
+        Some(OWNER),
+        &ReadEventsRequest {
+            session_id: session_id.clone(),
+            after_cursor: 0,
+            limit: 100,
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let chips: Vec<_> = events
+        .events
+        .iter()
+        .filter_map(|view| match &view.event {
+            Some(event_view::Event::ChipEntry(entry)) => Some(entry),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(chips.len(), 2);
+    assert_eq!(chips[0].session_id, session_id);
+    assert_eq!(chips[0].member_id, "1");
+    assert_eq!(chips[0].delta, 500);
+    assert_eq!(chips[0].balance_after, 500);
+    assert_eq!(chips[0].reason, "starting stack");
+    assert_eq!(chips[1].delta, 100);
+    assert_eq!(chips[1].balance_after, 600);
+
+    // An unspecified kind is malformed.
+    let (status, body) = call(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(OWNER),
+        "application/proto",
+        ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174005".to_owned(),
+            expected_state_version: 4,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::AdjustStack(AdjustStack {
+                member_id: "1".to_owned(),
+                delta: 100,
+                reason: "top up".to_owned(),
+                kind: AdjustKind::Unspecified as i32,
+            })),
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let error: Value = serde_json::from_slice(&body).expect("error is JSON");
+    assert_eq!(error["code"], "invalid_argument");
+
+    // A non-member cannot grant chips.
+    let (status, _) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(GUEST),
+        &ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174006".to_owned(),
+            expected_state_version: 4,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::AdjustStack(AdjustStack {
+                member_id: "1".to_owned(),
+                delta: 100,
+                reason: "top up".to_owned(),
+                kind: AdjustKind::Grant as i32,
+            })),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}

@@ -731,6 +731,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "dekki-auth",
+ "dekki-ledger",
  "dekki-proto",
  "dekki-store",
  "dekki-table",

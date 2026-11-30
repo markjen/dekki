@@ -19,6 +19,7 @@ test-principal = ["dekki-auth/test-principal"]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 base64 = "0.22"
 dekki-auth = { workspace = true }
+dekki-ledger = { workspace = true }
 dekki-proto = { workspace = true }
 dekki-store = { workspace = true }
 dekki-table = { workspace = true }
