@@ -148,6 +148,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `ipnet` | `2.12.3` | MIT OR Apache-2.0 | https://github.com/krisprice/ipnet |
 | `is-terminal` | `0.4.17` | MIT | https://github.com/sunfishcode/is-terminal |
 | `itertools` | `0.10.5` | MIT/Apache-2.0 | https://github.com/rust-itertools/itertools |
+| `itertools` | `0.15.0` | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | `itoa` | `1.0.19` | MIT OR Apache-2.0 | https://github.com/dtolnay/itoa |
 | `jiff` | `0.2.46` | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
 | `jiff` | `1.0.3` | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
