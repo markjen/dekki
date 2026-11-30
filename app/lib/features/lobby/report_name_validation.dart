@@ -11,6 +11,7 @@
 /// (visually identical). Keep the tables and limits in sync with
 /// `crates/service/src/safety/names.rs`; the Rust tests are the
 /// reference, and the tests beside this file mirror them.
+library;
 
 /// Which kind of name is being validated; the limits differ.
 enum NameKind {
