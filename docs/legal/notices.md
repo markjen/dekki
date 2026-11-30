@@ -17,6 +17,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `axum` | `0.8.9` | MIT | https://github.com/tokio-rs/axum |
 | `axum-core` | `0.5.6` | MIT | https://github.com/tokio-rs/axum |
 | `base64` | `0.22.1` | MIT OR Apache-2.0 | https://github.com/marshallpierce/rust-base64 |
+| `base64ct` | `1.8.3` | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats |
 | `bit-set` | `0.11.1` | Apache-2.0 OR MIT | https://github.com/contain-rs/bit-vec |
 | `bit-vec` | `0.10.2` | Apache-2.0 OR MIT | https://github.com/contain-rs/bit-vec |
 | `bitflags` | `2.13.2` | MIT OR Apache-2.0 | https://github.com/bitflags/bitflags |
@@ -26,6 +27,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `bumpalo` | `3.20.4` | MIT OR Apache-2.0 | https://github.com/fitzgen/bumpalo |
 | `bytes` | `1.12.2` | MIT | https://github.com/tokio-rs/bytes |
 | `cast` | `0.3.0` | MIT OR Apache-2.0 | https://github.com/japaric/cast.rs |
+| `cc` | `1.12.0` | MIT OR Apache-2.0 | https://github.com/rust-lang/cc-rs |
 | `cfg-if` | `1.0.5` | MIT OR Apache-2.0 | https://github.com/rust-lang/cfg-if |
 | `cfg_aliases` | `0.2.2` | MIT | https://github.com/katharostech/cfg_aliases |
 | `chacha20` | `0.10.2` | MIT OR Apache-2.0 | https://github.com/RustCrypto/stream-ciphers |
@@ -35,6 +37,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `clap` | `4.6.10` | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
 | `clap_builder` | `4.6.10` | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
 | `clap_lex` | `1.1.2` | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
+| `const-oid` | `0.9.6` | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats/tree/master/const-oid |
 | `core_detect` | `1.0.0` | MIT/Apache-2.0 | https://github.com/thomcc/core_detect |
 | `cpufeatures` | `0.2.17` | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
 | `cpufeatures` | `0.3.1` | MIT OR Apache-2.0 | https://github.com/RustCrypto/utils |
@@ -45,16 +48,20 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `crossbeam-utils` | `0.8.23` | MIT OR Apache-2.0 | https://github.com/crossbeam-rs/crossbeam |
 | `crunchy` | `0.2.4` | MIT | https://github.com/eira-fransham/crunchy |
 | `crypto-common` | `0.1.7` | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
+| `der` | `0.7.10` | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats/tree/master/der |
+| `deranged` | `0.5.9` | MIT OR Apache-2.0 | https://github.com/jhpratt/deranged |
 | `digest` | `0.10.7` | MIT OR Apache-2.0 | https://github.com/RustCrypto/traits |
 | `either` | `1.19.0` | MIT OR Apache-2.0 | https://github.com/rayon-rs/either |
 | `equivalent` | `1.0.3` | Apache-2.0 OR MIT | https://github.com/indexmap-rs/equivalent |
 | `errno` | `0.3.15` | MIT OR Apache-2.0 | https://github.com/lambda-fairy/rust-errno |
 | `fastrand` | `2.5.0` | Apache-2.0 OR MIT | https://github.com/smol-rs/fastrand |
+| `find-msvc-tools` | `0.1.16` | MIT OR Apache-2.0 | https://github.com/rust-lang/cc-rs |
 | `fnv` | `1.0.7` | Apache-2.0 / MIT | https://github.com/servo/rust-fnv |
 | `futures-core` | `0.3.34` | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
 | `futures-task` | `0.3.34` | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
 | `futures-util` | `0.3.34` | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
 | `generic-array` | `0.14.7` | MIT | https://github.com/fizyk20/generic-array.git |
+| `getrandom` | `0.2.17` | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
 | `getrandom` | `0.4.3` | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
 | `half` | `2.7.1` | MIT OR Apache-2.0 | https://github.com/VoidStarKat/half-rs |
 | `hashbrown` | `0.17.2` | MIT OR Apache-2.0 | https://github.com/rust-lang/hashbrown |
@@ -71,21 +78,35 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `itertools` | `0.10.5` | MIT/Apache-2.0 | https://github.com/rust-itertools/itertools |
 | `itoa` | `1.0.19` | MIT OR Apache-2.0 | https://github.com/dtolnay/itoa |
 | `js-sys` | `0.3.107` | MIT OR Apache-2.0 | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys |
+| `jsonwebtoken` | `9.3.1` | MIT | https://github.com/Keats/jsonwebtoken |
+| `lazy_static` | `1.5.1` | MIT OR Apache-2.0 | https://github.com/rust-lang-nursery/lazy-static.rs |
 | `libc` | `0.2.191` | MIT OR Apache-2.0 | https://github.com/rust-lang/libc |
+| `libm` | `0.2.16` | MIT | https://github.com/rust-lang/compiler-builtins |
 | `linux-raw-sys` | `0.12.1` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/sunfishcode/linux-raw-sys |
 | `matchit` | `0.8.4` | MIT AND BSD-3-Clause | https://github.com/ibraheemdev/matchit |
 | `memchr` | `2.8.3` | Unlicense OR MIT | https://github.com/BurntSushi/memchr |
 | `mime` | `0.3.18` | MIT OR Apache-2.0 | https://github.com/hyperium/mime |
 | `mio` | `1.2.5` | MIT | https://github.com/tokio-rs/mio |
+| `num-bigint` | `0.4.8` | MIT OR Apache-2.0 | https://github.com/rust-num/num-bigint |
+| `num-bigint-dig` | `0.8.6` | MIT/Apache-2.0 | https://github.com/dignifiedquire/num-bigint |
+| `num-conv` | `0.2.2` | MIT OR Apache-2.0 | https://github.com/jhpratt/num-conv |
+| `num-integer` | `0.1.47` | MIT OR Apache-2.0 | https://github.com/rust-num/num-integer |
+| `num-iter` | `0.1.46` | MIT OR Apache-2.0 | https://github.com/rust-num/num-iter |
 | `num-traits` | `0.2.19` | MIT OR Apache-2.0 | https://github.com/rust-num/num-traits |
 | `once_cell` | `1.21.4` | MIT OR Apache-2.0 | https://github.com/matklad/once_cell |
 | `oorandom` | `11.1.5` | MIT | https://hg.sr.ht/~icefox/oorandom |
 | `ordered-float` | `2.10.1` | MIT | https://github.com/reem/rust-ordered-float |
+| `pem` | `3.0.6` | MIT | https://github.com/jcreekmore/pem-rs.git |
+| `pem-rfc7468` | `0.7.0` | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats/tree/master/pem-rfc7468 |
 | `percent-encoding` | `2.3.2` | MIT OR Apache-2.0 | https://github.com/servo/rust-url/ |
 | `pin-project-lite` | `0.2.18` | Apache-2.0 OR MIT | https://github.com/taiki-e/pin-project-lite |
+| `pkcs1` | `0.7.5` | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats/tree/master/pkcs1 |
+| `pkcs8` | `0.10.2` | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats/tree/master/pkcs8 |
 | `plotters` | `0.3.7` | MIT | https://github.com/plotters-rs/plotters |
 | `plotters-backend` | `0.3.7` | MIT | https://github.com/plotters-rs/plotters |
 | `plotters-svg` | `0.3.7` | MIT | https://github.com/plotters-rs/plotters.git |
+| `powerfmt` | `0.2.1` | MIT OR Apache-2.0 | https://github.com/jhpratt/powerfmt |
+| `ppv-lite86` | `0.2.21` | MIT OR Apache-2.0 | https://github.com/cryptocorrosion/cryptocorrosion |
 | `proc-macro-crate` | `3.5.0` | MIT OR Apache-2.0 | https://github.com/bkchr/proc-macro-crate |
 | `proc-macro2` | `1.0.107` | MIT OR Apache-2.0 | https://github.com/dtolnay/proc-macro2 |
 | `proptest` | `1.12.0` | MIT OR Apache-2.0 | https://github.com/proptest-rs/proptest |
@@ -97,13 +118,18 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `quote` | `1.0.47` | MIT OR Apache-2.0 | https://github.com/dtolnay/quote |
 | `r-efi` | `6.0.0` | MIT OR Apache-2.0 OR LGPL-2.1-or-later | https://github.com/r-efi/r-efi |
 | `rand` | `0.10.4` | MIT OR Apache-2.0 | https://github.com/rust-random/rand |
+| `rand` | `0.8.8` | MIT OR Apache-2.0 | https://github.com/rust-random/rand |
+| `rand_chacha` | `0.3.1` | MIT OR Apache-2.0 | https://github.com/rust-random/rand |
 | `rand_core` | `0.10.1` | MIT OR Apache-2.0 | https://github.com/rust-random/rand_core |
+| `rand_core` | `0.6.4` | MIT OR Apache-2.0 | https://github.com/rust-random/rand |
 | `rand_xorshift` | `0.5.0` | MIT OR Apache-2.0 | https://github.com/rust-random/rngs |
 | `rayon` | `1.12.0` | MIT OR Apache-2.0 | https://github.com/rayon-rs/rayon |
 | `rayon-core` | `1.13.0` | MIT OR Apache-2.0 | https://github.com/rayon-rs/rayon |
 | `regex` | `1.13.2` | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | `regex-automata` | `0.4.19` | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | `regex-syntax` | `0.8.12` | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
+| `ring` | `0.17.14` | Apache-2.0 AND ISC | https://github.com/briansmith/ring |
+| `rsa` | `0.9.10` | MIT OR Apache-2.0 | https://github.com/RustCrypto/RSA |
 | `rustix` | `1.1.6` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/rustix |
 | `rustversion` | `1.0.23` | MIT OR Apache-2.0 | https://github.com/dtolnay/rustversion |
 | `rusty-fork` | `0.3.1` | MIT/Apache-2.0 | https://github.com/altsysrq/rusty-fork |
@@ -115,15 +141,24 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `serde_json` | `1.0.154` | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
 | `serde_path_to_error` | `0.1.20` | MIT OR Apache-2.0 | https://github.com/dtolnay/path-to-error |
 | `sha2` | `0.10.9` | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
+| `shlex` | `2.0.1` | MIT OR Apache-2.0 | https://github.com/comex/rust-shlex |
+| `signature` | `2.2.0` | Apache-2.0 OR MIT | https://github.com/RustCrypto/traits/tree/master/signature |
+| `simple_asn1` | `0.6.4` | ISC | https://github.com/acw/simple_asn1 |
 | `slab` | `0.4.12` | MIT | https://github.com/tokio-rs/slab |
 | `smallvec` | `1.16.6` | MIT OR Apache-2.0 | https://github.com/smallvec/smallvec |
 | `socket2` | `0.6.5` | MIT OR Apache-2.0 | https://github.com/rust-lang/socket2 |
+| `spin` | `0.9.9` | MIT | https://github.com/mvdnes/spin-rs.git |
+| `spki` | `0.7.3` | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats/tree/master/spki |
+| `subtle` | `2.6.1` | BSD-3-Clause | https://github.com/dalek-cryptography/subtle |
 | `syn` | `2.0.119` | MIT OR Apache-2.0 | https://github.com/dtolnay/syn |
 | `syn` | `3.0.10` | MIT OR Apache-2.0 | https://github.com/dtolnay/syn |
 | `sync_wrapper` | `1.0.2` | Apache-2.0 | https://github.com/Actyx/sync_wrapper |
 | `tempfile` | `3.27.0` | MIT OR Apache-2.0 | https://github.com/Stebalien/tempfile |
 | `thiserror` | `2.0.21` | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror |
 | `thiserror-impl` | `2.0.21` | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror |
+| `time` | `0.3.55` | MIT OR Apache-2.0 | https://github.com/time-rs/time |
+| `time-core` | `0.1.9` | MIT OR Apache-2.0 | https://github.com/time-rs/time |
+| `time-macros` | `0.2.32` | MIT OR Apache-2.0 | https://github.com/time-rs/time |
 | `tinytemplate` | `1.2.1` | Apache-2.0 OR MIT | https://github.com/bheisler/TinyTemplate |
 | `tokio` | `1.54.1` | MIT | https://github.com/tokio-rs/tokio |
 | `tokio-macros` | `2.7.2` | MIT | https://github.com/tokio-rs/tokio |
@@ -137,6 +172,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `typenum` | `1.20.1` | MIT OR Apache-2.0 | https://github.com/paholg/typenum |
 | `unarray` | `0.1.4` | MIT OR Apache-2.0 | https://github.com/cameron1024/unarray |
 | `unicode-ident` | `1.0.27` | (MIT OR Apache-2.0) AND Unicode-3.0 | https://github.com/dtolnay/unicode-ident |
+| `untrusted` | `0.9.0` | ISC | https://github.com/briansmith/untrusted |
 | `version_check` | `0.9.5` | MIT/Apache-2.0 | https://github.com/SergioBenitez/version_check |
 | `wait-timeout` | `0.2.1` | MIT/Apache-2.0 | https://github.com/alexcrichton/wait-timeout |
 | `walkdir` | `2.5.1` | Unlicense/MIT | https://github.com/BurntSushi/walkdir |
@@ -148,10 +184,21 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `web-sys` | `0.3.107` | MIT OR Apache-2.0 | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys |
 | `winapi-util` | `0.1.11` | Unlicense OR MIT | https://github.com/BurntSushi/winapi-util |
 | `windows-link` | `0.2.1` | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| `windows-sys` | `0.52.0` | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
 | `windows-sys` | `0.61.2` | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| `windows-targets` | `0.52.6` | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| `windows_aarch64_gnullvm` | `0.52.6` | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| `windows_aarch64_msvc` | `0.52.6` | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| `windows_i686_gnu` | `0.52.6` | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| `windows_i686_gnullvm` | `0.52.6` | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| `windows_i686_msvc` | `0.52.6` | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| `windows_x86_64_gnu` | `0.52.6` | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| `windows_x86_64_gnullvm` | `0.52.6` | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| `windows_x86_64_msvc` | `0.52.6` | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
 | `winnow` | `1.0.5` | MIT | https://github.com/winnow-rs/winnow |
 | `zerocopy` | `0.8.66` | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
 | `zerocopy-derive` | `0.8.66` | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
+| `zeroize` | `1.9.2` | Apache-2.0 OR MIT | https://github.com/RustCrypto/utils |
 | `zmij` | `1.0.23` | MIT | https://github.com/dtolnay/zmij |
 
 ## Flutter / Dart third-party dependencies
