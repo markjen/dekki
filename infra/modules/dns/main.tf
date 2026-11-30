@@ -115,6 +115,11 @@ resource "google_dns_record_set" "dmarc" {
 }
 
 # DKIM: one TXT record per selector, under _domainkey.
+# A single TXT character-string is capped at 255 bytes, and a 2048-bit
+# DKIM key is ~400 characters, so split the value into 255-byte chunks,
+# each quoted, joined with spaces. Values may arrive with surrounding
+# quotes (the documented contract); strip those first so each chunk
+# carries exactly one pair of quotes.
 resource "google_dns_record_set" "dkim" {
   for_each = var.dkim_records
 
@@ -123,7 +128,7 @@ resource "google_dns_record_set" "dkim" {
   name         = "${each.key}._domainkey.${local.dns_name}"
   type         = "TXT"
   ttl          = local.policy_ttl
-  rrdatas      = [each.value]
+  rrdatas      = [join(" ", [for c in regexall(".{1,255}", trim(each.value, "\"")) : "\"${c}\""])]
 }
 
 # Subdomain delegations (apex instantiation only): NS records in this

@@ -85,7 +85,7 @@ variable "dmarc_rua" {
 }
 
 variable "dkim_records" {
-  description = "DKIM public keys by selector, e.g. { google = \"\\\"v=DKIM1; k=rsa; p=...\\\"\" }. The value is the full TXT record content including its surrounding double quotes. Empty (default): no DKIM records until a mail provider supplies selectors."
+  description = "DKIM public keys by selector, e.g. { google = \"\\\"v=DKIM1; k=rsa; p=...\\\"\" }. The value is the full TXT record content; surrounding double quotes are accepted and stripped. Values longer than 255 bytes are split into quoted 255-byte chunks by the module (a single TXT character-string is capped at 255 bytes; a 2048-bit DKIM key is ~400 characters). Empty (default): no DKIM records until a mail provider supplies selectors."
   type        = map(string)
   default     = {}
 }

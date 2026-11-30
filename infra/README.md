@@ -350,7 +350,7 @@ from the apex zone. Host records (A/AAAA for the apex info site,
 
 | Item | Value | Source |
 | --- | --- | --- |
-| Registered | 2026-11-28, Squarespace, 1 year | Squarespace Order ID `10feff1f-730f-4d48-99fb-069f073b3b53` |
+| Registered | 2026-11-28, Squarespace, 1 year | Squarespace order confirmation (order ID kept with the account owner) |
 | Auto-renew | ON (recorded at purchase; verify in the dashboard) | Renews 2027-11-13 at $40 + tax; virtual card left on the Squarespace account for renewal |
 | Transfer lock | 60-day registration lock expected until ~2027-01-27 (Squarespace places a 60-day lock on newly registered gTLDs; the Domain Lock toggle state itself is dashboard-only — confirm it in the same visit as the nameserver step) | Squarespace Help Center, "Domain locks" (updated 2026-04-23) |
 | DNSSEC at the registrar | Supported via DS records: Squarespace auto-enables DNSSEC on its own nameservers, but switching to custom nameservers disables it; third-party DNSSEC is then added as DS records in DNS > DNSSEC > Add record | Squarespace Help Center, "DNSSEC for Squarespace domains" (updated 2026-09-11) |
