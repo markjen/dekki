@@ -1,0 +1,101 @@
+import 'package:dekki/features/join/invite_sharing.dart';
+import 'package:dekki/features/join/share_invite_page.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+
+import '../../core/test_helpers.dart';
+
+class _RecordingSharer implements InviteSharer {
+  String? lastTitle;
+  String? lastCode;
+  int calls = 0;
+
+  @override
+  Future<void> shareInvite({
+    required String tableTitle,
+    required String canonicalCode,
+    Uri? linkBase,
+  }) async {
+    calls++;
+    lastTitle = tableTitle;
+    lastCode = canonicalCode;
+  }
+}
+
+void main() {
+  test('share message carries name, link and code', () {
+    expect(
+      inviteShareMessage(
+        tableTitle: 'Friday cards',
+        canonicalCode: 'K7QX-4MND',
+      ),
+      "Join my Dekki table 'Friday cards': "
+      'https://play.dekki.games/j/K7QX-4MND '
+      'or enter code K7QX-4MND in the app.',
+    );
+  });
+
+  testWidgets('share page shows code, QR and host, and shares', (tester) async {
+    final sharer = _RecordingSharer();
+    await tester.pumpWidget(
+      buildDekkiTestApp(
+        child: ShareInvitePage(
+          tableTitle: 'Friday cards',
+          canonicalCode: 'K7QX-4MND',
+          hostName: 'Priya',
+          sharer: sharer,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('K7QX-4MND'), findsOneWidget);
+    expect(find.byType(QrImageView), findsOneWidget);
+    final semantics = tester.ensureSemantics();
+    expect(
+      find.bySemanticsLabel('QR code for https://play.dekki.games/j/K7QX-4MND'),
+      findsOneWidget,
+    );
+    semantics.dispose();
+    expect(find.text('Priya (you)'), findsOneWidget);
+    expect(find.text('Host'), findsOneWidget);
+
+    await tester.tap(find.text('Share link'));
+    await tester.pumpAndSettle();
+    expect(sharer.calls, 1);
+    expect(sharer.lastTitle, 'Friday cards');
+    expect(sharer.lastCode, 'K7QX-4MND');
+  });
+
+  testWidgets('Copy code copies the code to the clipboard', (tester) async {
+    var copiedText = '';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copiedText = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    await tester.pumpWidget(
+      buildDekkiTestApp(
+        child: const ShareInvitePage(
+          tableTitle: 'Friday cards',
+          canonicalCode: 'K7QX-4MND',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Copy code'));
+    await tester.pumpAndSettle();
+
+    expect(copiedText, 'K7QX-4MND');
+    expect(find.text('Code copied'), findsOneWidget);
+  });
+}

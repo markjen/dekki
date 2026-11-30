@@ -5,6 +5,7 @@ import 'app_config.dart';
 import 'core/core.dart';
 import 'features/home/home_shell.dart';
 import 'features/home/recent_tables.dart';
+import 'features/join/invite_resolution.dart';
 import 'features/settings/settings.dart';
 
 /// Root widget for the Dekki Flutter client.
@@ -64,6 +65,12 @@ class _DekkiAppState extends State<DekkiApp> {
   @override
   Widget build(BuildContext context) {
     final isDev = widget.config.flavor == AppFlavor.dev;
+    // Fake invite services until the table service (#73) lands.
+    // Outside dev, create/share/join report "unavailable" rather than
+    // showing fake tables.
+    final inviteServices = isDev
+        ? const FakeInviteServices()
+        : const UnavailableInviteServices();
     return MaterialApp(
       title: widget.config.appName,
       theme: DekkiTheme.light(),
@@ -76,7 +83,11 @@ class _DekkiAppState extends State<DekkiApp> {
             onThemeModeChanged: (mode) => setState(() => _themeMode = mode),
           ),
       },
-      onGenerateRoute: buildInviteRoute,
+      onGenerateRoute: (settings) => buildInviteRoute(
+        settings,
+        inviteResolver: inviteServices,
+        tableJoiner: inviteServices,
+      ),
       home: HomeShell(
         appName: widget.config.appName,
         // Fake ListMySessions data until the table service (#73) lands.
@@ -84,6 +95,9 @@ class _DekkiAppState extends State<DekkiApp> {
         recentTablesSource: isDev
             ? FakeRecentTablesSource()
             : const EmptyRecentTablesSource(),
+        inviteResolver: inviteServices,
+        tableCreator: inviteServices,
+        tableJoiner: inviteServices,
         settingsBuilder: (context) => SettingsPage(
           controller: _settingsController,
           config: widget.config,

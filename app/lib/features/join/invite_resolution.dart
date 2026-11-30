@@ -1,0 +1,232 @@
+/// Invite resolution, table creation and joining for #81.
+///
+/// These interfaces mirror the `dekki.card.v1` RPCs (`ResolveInvite`,
+/// `CreateSession`, `JoinSession`) so the create/share/join screens work
+/// against fakes today and swap in the table-service client (#73) without
+/// changing a widget. The service binding is a #73 follow-up; see
+/// [FakeInviteResolver], [FakeTableCreator] and [FakeTableJoiner].
+///
+/// The `ResolveInvite` response carries only the table title and authority
+/// today, so the host name, game and seat counts in [TablePreview] are
+/// optional and shown only when the resolver can supply them.
+library;
+
+/// What a resolved invite shows before joining.
+final class TablePreview {
+  const TablePreview({
+    required this.code,
+    required this.title,
+    this.hostName,
+    this.gameLabel,
+    this.seatedCount,
+    this.seatTotal,
+  });
+
+  /// Canonical `XXXX-XXXX` code this preview was resolved from.
+  final String code;
+
+  /// Table title from `ResolveInviteResponse`.
+  final String title;
+
+  /// Host display name, when the resolver knows it.
+  final String? hostName;
+
+  /// Game label (for example `Hold'em`), when the resolver knows it.
+  final String? gameLabel;
+
+  /// Seated players, when the resolver knows it.
+  final int? seatedCount;
+
+  /// Total seats, when the resolver knows it.
+  final int? seatTotal;
+
+  /// `Hosted by Priya · Hold'em · 5 of 6 seated`, omitting unknown parts.
+  String get subtitle {
+    final parts = <String>[];
+    if (hostName != null) parts.add('Hosted by $hostName');
+    if (gameLabel != null) parts.add(gameLabel!);
+    if (seatedCount != null && seatTotal != null) {
+      parts.add('$seatedCount of $seatTotal seated');
+    }
+    return parts.join(' · ');
+  }
+}
+
+/// Why an invite could not be resolved or joined.
+///
+/// `inactive` deliberately covers invalid, rotated and expired codes with
+/// one message: the UI must not tell a guesser which codes once existed.
+/// `rateLimited` is the same user-facing outcome (ask the host for a new
+/// link) after too many wrong tries lock a code for an hour.
+enum InviteFailure { inactive, rateLimited, unavailable }
+
+/// The outcome of resolving an invite code.
+sealed class InviteResolution {
+  const InviteResolution();
+}
+
+/// The code resolved to a table preview.
+final class InviteResolved extends InviteResolution {
+  const InviteResolved(this.preview);
+
+  final TablePreview preview;
+}
+
+/// The code could not be resolved; see [InviteFailure].
+final class InviteNotResolved extends InviteResolution {
+  const InviteNotResolved(this.failure);
+
+  final InviteFailure failure;
+}
+
+/// Resolves an invite code to a table preview (`ResolveInvite`).
+abstract interface class InviteResolver {
+  Future<InviteResolution> resolveInvite(String canonicalCode);
+}
+
+/// Creates a table (`CreateSession`).
+abstract interface class TableCreator {
+  Future<CreatedTable> createTable({
+    required String title,
+    required TableMode mode,
+    required String displayName,
+  });
+}
+
+/// Where a new table lives.
+enum TableMode { online, nearby }
+
+/// A table the creator just made, with its invite code.
+final class CreatedTable {
+  const CreatedTable({
+    required this.sessionId,
+    required this.title,
+    required this.joinCode,
+    required this.mode,
+  });
+
+  final String sessionId;
+  final String title;
+
+  /// Canonical `XXXX-XXXX` code for the share sheet.
+  final String joinCode;
+  final TableMode mode;
+}
+
+/// Joins a table with a code and a guest display name (`JoinSession`).
+abstract interface class TableJoiner {
+  Future<JoinedTable> joinTable({
+    required String canonicalCode,
+    required String displayName,
+  });
+}
+
+/// A table the player just joined.
+final class JoinedTable {
+  const JoinedTable({required this.sessionId, required this.title});
+
+  final String sessionId;
+  final String title;
+}
+
+/// An [InviteFailure] thrown by a creator or joiner.
+///
+/// Resolution returns [InviteResolution] instead of throwing; creation and
+/// joining throw because they have no preview to return.
+final class InviteException implements Exception {
+  const InviteException(this.failure);
+
+  final InviteFailure failure;
+}
+
+/// The three invite collaborators together, for app wiring.
+abstract class InviteServices
+    implements InviteResolver, TableCreator, TableJoiner {
+  const InviteServices();
+}
+
+/// A resolver/creator/joiner with no service behind it.
+///
+/// Used outside the dev flavor until the table service (#73) lands: the
+/// flows must report "unavailable" rather than show fake tables.
+final class UnavailableInviteServices extends InviteServices {
+  const UnavailableInviteServices();
+
+  @override
+  Future<InviteResolution> resolveInvite(String canonicalCode) async =>
+      const InviteNotResolved(InviteFailure.unavailable);
+
+  @override
+  Future<CreatedTable> createTable({
+    required String title,
+    required TableMode mode,
+    required String displayName,
+  }) async {
+    throw const InviteException(InviteFailure.unavailable);
+  }
+
+  @override
+  Future<JoinedTable> joinTable({
+    required String canonicalCode,
+    required String displayName,
+  }) async {
+    throw const InviteException(InviteFailure.unavailable);
+  }
+}
+
+/// Canned invite services for the dev flavor and widget tests.
+///
+/// Resolves the mockup code `K7QX-4MND` to the mockup table
+/// ("Friday cards", hosted by Priya, Hold'em, 5 of 6 seated) and reports
+/// any other code inactive, matching the service's single-message rule
+/// for unknown codes. Creation returns the same code for the new table.
+final class FakeInviteServices extends InviteServices {
+  const FakeInviteServices();
+
+  static const mockupCode = 'K7QX-4MND';
+
+  static const mockupPreview = TablePreview(
+    code: mockupCode,
+    title: 'Friday cards',
+    hostName: 'Priya',
+    gameLabel: 'Hold\'em',
+    seatedCount: 5,
+    seatTotal: 6,
+  );
+
+  @override
+  Future<InviteResolution> resolveInvite(String canonicalCode) async {
+    if (canonicalCode == mockupCode) {
+      return const InviteResolved(mockupPreview);
+    }
+    return const InviteNotResolved(InviteFailure.inactive);
+  }
+
+  @override
+  Future<CreatedTable> createTable({
+    required String title,
+    required TableMode mode,
+    required String displayName,
+  }) async {
+    return CreatedTable(
+      sessionId: 'friday-cards',
+      title: title,
+      joinCode: mockupCode,
+      mode: mode,
+    );
+  }
+
+  @override
+  Future<JoinedTable> joinTable({
+    required String canonicalCode,
+    required String displayName,
+  }) async {
+    if (canonicalCode == mockupCode) {
+      return const JoinedTable(
+        sessionId: 'friday-cards',
+        title: 'Friday cards',
+      );
+    }
+    throw const InviteException(InviteFailure.inactive);
+  }
+}
