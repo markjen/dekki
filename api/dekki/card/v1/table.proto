@@ -66,6 +66,31 @@ message GetSessionRequest {
   string session_id = 1;
 }
 
+// Why a name was reported (#71).
+enum ReportReason {
+  REPORT_REASON_UNSPECIFIED = 0;
+  REPORT_REASON_OFFENSIVE_NAME = 1;
+  REPORT_REASON_IMPERSONATION = 2;
+  REPORT_REASON_SPAM = 3;
+  REPORT_REASON_OTHER = 4;
+}
+
+// Report a member's display name or a table title (#71). The report queue
+// is append-only and carries no game state: no cards, hands, stacks or
+// invite codes. `reported_member_id` empty means the report targets the
+// table title itself. `detail` is free text, at most 500 characters.
+message ReportNameRequest {
+  string request_id = 1;
+  string session_id = 2;
+  string reported_member_id = 3;
+  ReportReason reason = 4;
+  string detail = 5;
+}
+
+message ReportNameResponse {
+  string report_id = 1;
+}
+
 message GetSessionResponse {
   SessionView session = 1;
 }

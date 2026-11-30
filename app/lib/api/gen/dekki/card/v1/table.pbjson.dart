@@ -13,6 +13,24 @@ import 'dart:convert' as $convert;
 import 'dart:core' as $core;
 import 'dart:typed_data' as $typed_data;
 
+@$core.Deprecated('Use reportReasonDescriptor instead')
+const ReportReason$json = {
+  '1': 'ReportReason',
+  '2': [
+    {'1': 'REPORT_REASON_UNSPECIFIED', '2': 0},
+    {'1': 'REPORT_REASON_OFFENSIVE_NAME', '2': 1},
+    {'1': 'REPORT_REASON_IMPERSONATION', '2': 2},
+    {'1': 'REPORT_REASON_SPAM', '2': 3},
+    {'1': 'REPORT_REASON_OTHER', '2': 4},
+  ],
+};
+
+/// Descriptor for `ReportReason`. Decode as a `google.protobuf.EnumDescriptorProto`.
+final $typed_data.Uint8List reportReasonDescriptor = $convert.base64Decode(
+    'CgxSZXBvcnRSZWFzb24SHQoZUkVQT1JUX1JFQVNPTl9VTlNQRUNJRklFRBAAEiAKHFJFUE9SVF'
+    '9SRUFTT05fT0ZGRU5TSVZFX05BTUUQARIfChtSRVBPUlRfUkVBU09OX0lNUEVSU09OQVRJT04Q'
+    'AhIWChJSRVBPUlRfUkVBU09OX1NQQU0QAxIXChNSRVBPUlRfUkVBU09OX09USEVSEAQ=');
+
 @$core.Deprecated('Use gameRulesDescriptor instead')
 const GameRules$json = {
   '1': 'GameRules',
@@ -249,6 +267,51 @@ const GetSessionRequest$json = {
 /// Descriptor for `GetSessionRequest`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List getSessionRequestDescriptor = $convert.base64Decode(
     'ChFHZXRTZXNzaW9uUmVxdWVzdBIdCgpzZXNzaW9uX2lkGAEgASgJUglzZXNzaW9uSWQ=');
+
+@$core.Deprecated('Use reportNameRequestDescriptor instead')
+const ReportNameRequest$json = {
+  '1': 'ReportNameRequest',
+  '2': [
+    {'1': 'request_id', '3': 1, '4': 1, '5': 9, '10': 'requestId'},
+    {'1': 'session_id', '3': 2, '4': 1, '5': 9, '10': 'sessionId'},
+    {
+      '1': 'reported_member_id',
+      '3': 3,
+      '4': 1,
+      '5': 9,
+      '10': 'reportedMemberId'
+    },
+    {
+      '1': 'reason',
+      '3': 4,
+      '4': 1,
+      '5': 14,
+      '6': '.dekki.card.v1.ReportReason',
+      '10': 'reason'
+    },
+    {'1': 'detail', '3': 5, '4': 1, '5': 9, '10': 'detail'},
+  ],
+};
+
+/// Descriptor for `ReportNameRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List reportNameRequestDescriptor = $convert.base64Decode(
+    'ChFSZXBvcnROYW1lUmVxdWVzdBIdCgpyZXF1ZXN0X2lkGAEgASgJUglyZXF1ZXN0SWQSHQoKc2'
+    'Vzc2lvbl9pZBgCIAEoCVIJc2Vzc2lvbklkEiwKEnJlcG9ydGVkX21lbWJlcl9pZBgDIAEoCVIQ'
+    'cmVwb3J0ZWRNZW1iZXJJZBIzCgZyZWFzb24YBCABKA4yGy5kZWtraS5jYXJkLnYxLlJlcG9ydF'
+    'JlYXNvblIGcmVhc29uEhYKBmRldGFpbBgFIAEoCVIGZGV0YWls');
+
+@$core.Deprecated('Use reportNameResponseDescriptor instead')
+const ReportNameResponse$json = {
+  '1': 'ReportNameResponse',
+  '2': [
+    {'1': 'report_id', '3': 1, '4': 1, '5': 9, '10': 'reportId'},
+  ],
+};
+
+/// Descriptor for `ReportNameResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List reportNameResponseDescriptor =
+    $convert.base64Decode(
+        'ChJSZXBvcnROYW1lUmVzcG9uc2USGwoJcmVwb3J0X2lkGAEgASgJUghyZXBvcnRJZA==');
 
 @$core.Deprecated('Use getSessionResponseDescriptor instead')
 const GetSessionResponse$json = {

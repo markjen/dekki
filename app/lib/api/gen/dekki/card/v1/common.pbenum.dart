@@ -175,6 +175,8 @@ class ErrorReason extends $pb.ProtobufEnum {
       ErrorReason._(9, _omitEnumNames ? '' : 'ERROR_REASON_ILLEGAL_WAGER');
   static const ErrorReason ERROR_REASON_AUTHORITY_UNAVAILABLE = ErrorReason._(
       10, _omitEnumNames ? '' : 'ERROR_REASON_AUTHORITY_UNAVAILABLE');
+  static const ErrorReason ERROR_REASON_INVALID_NAME =
+      ErrorReason._(11, _omitEnumNames ? '' : 'ERROR_REASON_INVALID_NAME');
 
   static const $core.List<ErrorReason> values = <ErrorReason>[
     ERROR_REASON_UNSPECIFIED,
@@ -188,6 +190,7 @@ class ErrorReason extends $pb.ProtobufEnum {
     ERROR_REASON_IDEMPOTENCY_CONFLICT,
     ERROR_REASON_ILLEGAL_WAGER,
     ERROR_REASON_AUTHORITY_UNAVAILABLE,
+    ERROR_REASON_INVALID_NAME,
   ];
 
   static final $core.Map<$core.int, ErrorReason> _byValue =

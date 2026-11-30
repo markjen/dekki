@@ -478,6 +478,10 @@ pub enum ErrorReason {
     IdempotencyConflict = 8,
     IllegalWager = 9,
     AuthorityUnavailable = 10,
+    /// A display name or table title failed name validation (#71). The
+    /// specific failure is in ErrorInfo metadata under `name_reason`
+    /// (e.g. `too_long`, `blocked_word`, `confusable`).
+    InvalidName = 11,
 }
 impl ErrorReason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -497,6 +501,7 @@ impl ErrorReason {
             ErrorReason::IdempotencyConflict => "ERROR_REASON_IDEMPOTENCY_CONFLICT",
             ErrorReason::IllegalWager => "ERROR_REASON_ILLEGAL_WAGER",
             ErrorReason::AuthorityUnavailable => "ERROR_REASON_AUTHORITY_UNAVAILABLE",
+            ErrorReason::InvalidName => "ERROR_REASON_INVALID_NAME",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -513,6 +518,7 @@ impl ErrorReason {
             "ERROR_REASON_IDEMPOTENCY_CONFLICT" => Some(Self::IdempotencyConflict),
             "ERROR_REASON_ILLEGAL_WAGER" => Some(Self::IllegalWager),
             "ERROR_REASON_AUTHORITY_UNAVAILABLE" => Some(Self::AuthorityUnavailable),
+            "ERROR_REASON_INVALID_NAME" => Some(Self::InvalidName),
             _ => None,
         }
     }
@@ -925,6 +931,38 @@ impl ::prost::Name for GetSessionRequest {
 const NAME: &'static str = "GetSessionRequest";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GetSessionRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GetSessionRequest".into() }}
+/// Report a member's display name or a table title (#71). The report queue
+/// is append-only and carries no game state: no cards, hands, stacks or
+/// invite codes. `reported_member_id` empty means the report targets the
+/// table title itself. `detail` is free text, at most 500 characters.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ReportNameRequest {
+    #[prost(string, tag="1")]
+    pub request_id: ::prost::alloc::string::String,
+    #[prost(string, tag="2")]
+    pub session_id: ::prost::alloc::string::String,
+    #[prost(string, tag="3")]
+    pub reported_member_id: ::prost::alloc::string::String,
+    #[prost(enumeration="ReportReason", tag="4")]
+    pub reason: i32,
+    #[prost(string, tag="5")]
+    pub detail: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ReportNameRequest {
+const NAME: &'static str = "ReportNameRequest";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ReportNameRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ReportNameRequest".into() }}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ReportNameResponse {
+    #[prost(string, tag="1")]
+    pub report_id: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ReportNameResponse {
+const NAME: &'static str = "ReportNameResponse";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ReportNameResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ReportNameResponse".into() }}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetSessionResponse {
@@ -1067,6 +1105,42 @@ impl ::prost::Name for LegalAction {
 const NAME: &'static str = "LegalAction";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.LegalAction".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.LegalAction".into() }}
+/// Why a name was reported (#71).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ReportReason {
+    Unspecified = 0,
+    OffensiveName = 1,
+    Impersonation = 2,
+    Spam = 3,
+    Other = 4,
+}
+impl ReportReason {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            ReportReason::Unspecified => "REPORT_REASON_UNSPECIFIED",
+            ReportReason::OffensiveName => "REPORT_REASON_OFFENSIVE_NAME",
+            ReportReason::Impersonation => "REPORT_REASON_IMPERSONATION",
+            ReportReason::Spam => "REPORT_REASON_SPAM",
+            ReportReason::Other => "REPORT_REASON_OTHER",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "REPORT_REASON_UNSPECIFIED" => Some(Self::Unspecified),
+            "REPORT_REASON_OFFENSIVE_NAME" => Some(Self::OffensiveName),
+            "REPORT_REASON_IMPERSONATION" => Some(Self::Impersonation),
+            "REPORT_REASON_SPAM" => Some(Self::Spam),
+            "REPORT_REASON_OTHER" => Some(Self::Other),
+            _ => None,
+        }
+    }
+}
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ApplyCommandRequest {

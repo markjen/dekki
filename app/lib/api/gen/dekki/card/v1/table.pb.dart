@@ -20,6 +20,9 @@ import 'common.pbenum.dart' as $1;
 import 'euchre.pb.dart' as $5;
 import 'hearts.pb.dart' as $3;
 import 'holdem.pb.dart' as $2;
+import 'table.pbenum.dart';
+
+export 'table.pbenum.dart';
 
 enum GameRules_Settings { holdEm, hearts, bigTwo, euchre, notSet }
 
@@ -947,6 +950,203 @@ class GetSessionRequest extends $pb.GeneratedMessage {
   $core.bool hasSessionId() => $_has(0);
   @$pb.TagNumber(1)
   void clearSessionId() => clearField(1);
+}
+
+/// Report a member's display name or a table title (#71). The report queue
+/// is append-only and carries no game state: no cards, hands, stacks or
+/// invite codes. `reported_member_id` empty means the report targets the
+/// table title itself. `detail` is free text, at most 500 characters.
+class ReportNameRequest extends $pb.GeneratedMessage {
+  factory ReportNameRequest({
+    $core.String? requestId,
+    $core.String? sessionId,
+    $core.String? reportedMemberId,
+    ReportReason? reason,
+    $core.String? detail,
+  }) {
+    final $result = create();
+    if (requestId != null) {
+      $result.requestId = requestId;
+    }
+    if (sessionId != null) {
+      $result.sessionId = sessionId;
+    }
+    if (reportedMemberId != null) {
+      $result.reportedMemberId = reportedMemberId;
+    }
+    if (reason != null) {
+      $result.reason = reason;
+    }
+    if (detail != null) {
+      $result.detail = detail;
+    }
+    return $result;
+  }
+  ReportNameRequest._() : super();
+  factory ReportNameRequest.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory ReportNameRequest.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ReportNameRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'requestId')
+    ..aOS(2, _omitFieldNames ? '' : 'sessionId')
+    ..aOS(3, _omitFieldNames ? '' : 'reportedMemberId')
+    ..e<ReportReason>(4, _omitFieldNames ? '' : 'reason', $pb.PbFieldType.OE,
+        defaultOrMaker: ReportReason.REPORT_REASON_UNSPECIFIED,
+        valueOf: ReportReason.valueOf,
+        enumValues: ReportReason.values)
+    ..aOS(5, _omitFieldNames ? '' : 'detail')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  ReportNameRequest clone() => ReportNameRequest()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  ReportNameRequest copyWith(void Function(ReportNameRequest) updates) =>
+      super.copyWith((message) => updates(message as ReportNameRequest))
+          as ReportNameRequest;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ReportNameRequest create() => ReportNameRequest._();
+  ReportNameRequest createEmptyInstance() => create();
+  static $pb.PbList<ReportNameRequest> createRepeated() =>
+      $pb.PbList<ReportNameRequest>();
+  @$core.pragma('dart2js:noInline')
+  static ReportNameRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ReportNameRequest>(create);
+  static ReportNameRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get requestId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set requestId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasRequestId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearRequestId() => clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get sessionId => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set sessionId($core.String v) {
+    $_setString(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasSessionId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSessionId() => clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get reportedMemberId => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set reportedMemberId($core.String v) {
+    $_setString(2, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasReportedMemberId() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearReportedMemberId() => clearField(3);
+
+  @$pb.TagNumber(4)
+  ReportReason get reason => $_getN(3);
+  @$pb.TagNumber(4)
+  set reason(ReportReason v) {
+    setField(4, v);
+  }
+
+  @$pb.TagNumber(4)
+  $core.bool hasReason() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearReason() => clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get detail => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set detail($core.String v) {
+    $_setString(4, v);
+  }
+
+  @$pb.TagNumber(5)
+  $core.bool hasDetail() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearDetail() => clearField(5);
+}
+
+class ReportNameResponse extends $pb.GeneratedMessage {
+  factory ReportNameResponse({
+    $core.String? reportId,
+  }) {
+    final $result = create();
+    if (reportId != null) {
+      $result.reportId = reportId;
+    }
+    return $result;
+  }
+  ReportNameResponse._() : super();
+  factory ReportNameResponse.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory ReportNameResponse.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ReportNameResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'reportId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  ReportNameResponse clone() => ReportNameResponse()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  ReportNameResponse copyWith(void Function(ReportNameResponse) updates) =>
+      super.copyWith((message) => updates(message as ReportNameResponse))
+          as ReportNameResponse;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ReportNameResponse create() => ReportNameResponse._();
+  ReportNameResponse createEmptyInstance() => create();
+  static $pb.PbList<ReportNameResponse> createRepeated() =>
+      $pb.PbList<ReportNameResponse>();
+  @$core.pragma('dart2js:noInline')
+  static ReportNameResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ReportNameResponse>(create);
+  static ReportNameResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get reportId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set reportId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasReportId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearReportId() => clearField(1);
 }
 
 class GetSessionResponse extends $pb.GeneratedMessage {

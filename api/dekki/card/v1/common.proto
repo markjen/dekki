@@ -92,6 +92,10 @@ enum ErrorReason {
   ERROR_REASON_IDEMPOTENCY_CONFLICT = 8;
   ERROR_REASON_ILLEGAL_WAGER = 9;
   ERROR_REASON_AUTHORITY_UNAVAILABLE = 10;
+  // A display name or table title failed name validation (#71). The
+  // specific failure is in ErrorInfo metadata under `name_reason`
+  // (e.g. `too_long`, `blocked_word`, `confusable`).
+  ERROR_REASON_INVALID_NAME = 11;
 }
 
 // Structured domain error detail attached to gRPC and Connect error responses.

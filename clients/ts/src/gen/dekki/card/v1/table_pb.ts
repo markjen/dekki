@@ -2,8 +2,8 @@
 // @generated from file dekki/card/v1/table.proto (package dekki.card.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv1";
-import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv1";
+import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv1";
+import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv1";
 import type { BigTwoRules } from "./big_two_pb";
 import { file_dekki_card_v1_big_two } from "./big_two_pb";
 import type { Authority, Card, CardSelection, Empty, Game, GameScore, MemberAmount, Phase, PlayedCards } from "./common_pb";
@@ -20,7 +20,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file dekki/card/v1/table.proto.
  */
 export const file_dekki_card_v1_table: GenFile = /*@__PURE__*/
-  fileDesc("ChlkZWtraS9jYXJkL3YxL3RhYmxlLnByb3RvEg1kZWtraS5jYXJkLnYxIosCCglHYW1lUnVsZXMSIQoEZ2FtZRgBIAEoDjITLmRla2tpLmNhcmQudjEuR2FtZRIVCg1ydWxlc192ZXJzaW9uGAIgASgJEi0KB2hvbGRfZW0YAyABKAsyGi5kZWtraS5jYXJkLnYxLkhvbGRFbVJ1bGVzSAASLAoGaGVhcnRzGAQgASgLMhouZGVra2kuY2FyZC52MS5IZWFydHNSdWxlc0gAEi0KB2JpZ190d28YBSABKAsyGi5kZWtraS5jYXJkLnYxLkJpZ1R3b1J1bGVzSAASLAoGZXVjaHJlGAYgASgLMhouZGVra2kuY2FyZC52MS5FdWNocmVSdWxlc0gAQgoKCHNldHRpbmdzIk8KFENyZWF0ZVNlc3Npb25SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDQoFdGl0bGUYAiABKAkSFAoMZGlzcGxheV9uYW1lGAMgASgJIlcKFUNyZWF0ZVNlc3Npb25SZXNwb25zZRIrCgdzZXNzaW9uGAEgASgLMhouZGVra2kuY2FyZC52MS5TZXNzaW9uVmlldxIRCglqb2luX2NvZGUYAiABKAkiKQoUUmVzb2x2ZUludml0ZVJlcXVlc3QSEQoJam9pbl9jb2RlGAEgASgJIlMKFVJlc29sdmVJbnZpdGVSZXNwb25zZRINCgV0aXRsZRgBIAEoCRIrCglhdXRob3JpdHkYAiABKA4yGC5kZWtraS5jYXJkLnYxLkF1dGhvcml0eSJRChJKb2luU2Vzc2lvblJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRIRCglqb2luX2NvZGUYAiABKAkSFAoMZGlzcGxheV9uYW1lGAMgASgJIkIKE0pvaW5TZXNzaW9uUmVzcG9uc2USKwoHc2Vzc2lvbhgBIAEoCzIaLmRla2tpLmNhcmQudjEuU2Vzc2lvblZpZXciFwoVR2V0UnVsZUNhdGFsb2dSZXF1ZXN0IkQKFkdldFJ1bGVDYXRhbG9nUmVzcG9uc2USKgoHb3B0aW9ucxgBIAMoCzIZLmRla2tpLmNhcmQudjEuUnVsZU9wdGlvbiJ4CgpSdWxlT3B0aW9uEioKCGRlZmF1bHRzGAEgASgLMhguZGVra2kuY2FyZC52MS5HYW1lUnVsZXMSEwoLbWluX3BsYXllcnMYAiABKA0SEwoLbWF4X3BsYXllcnMYAyABKA0SFAoMdXNlc19iZXR0aW5nGAQgASgIIicKEUdldFNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkiQQoSR2V0U2Vzc2lvblJlc3BvbnNlEisKB3Nlc3Npb24YASABKAsyGi5kZWtraS5jYXJkLnYxLlNlc3Npb25WaWV3Ip0ECgtTZXNzaW9uVmlldxISCgpzZXNzaW9uX2lkGAEgASgJEg0KBXRpdGxlGAIgASgJEhUKDXN0YXRlX3ZlcnNpb24YAyABKAQSFAoMZXZlbnRfY3Vyc29yGAQgASgEEhcKD2F1dGhvcml0eV9lcG9jaBgFIAEoBBIrCglhdXRob3JpdHkYBiABKA4yGC5kZWtraS5jYXJkLnYxLkF1dGhvcml0eRIjCgVwaGFzZRgHIAEoDjIULmRla2tpLmNhcmQudjEuUGhhc2USFwoPb3duZXJfbWVtYmVyX2lkGAggASgJEhgKEHZpZXdlcl9tZW1iZXJfaWQYCSABKAkSKgoHbWVtYmVycxgKIAMoCzIZLmRla2tpLmNhcmQudjEuTWVtYmVyVmlldxIwCg5zZWxlY3RlZF9ydWxlcxgLIAEoCzIYLmRla2tpLmNhcmQudjEuR2FtZVJ1bGVzEiwKC2FjdGl2ZV9oYW5kGAwgASgLMhcuZGVra2kuY2FyZC52MS5IYW5kVmlldxIWCglqb2luX2NvZGUYDSABKAlIAIgBARIVCg1kZWZhdWx0X3N0YWNrGA4gASgEEhgKC2dhbWVfcnVuX2lkGA8gASgJSAGIAQESLQoLZ2FtZV9zY29yZXMYECADKAsyGC5kZWtraS5jYXJkLnYxLkdhbWVTY29yZUIMCgpfam9pbl9jb2RlQg4KDF9nYW1lX3J1bl9pZCJ9CgpNZW1iZXJWaWV3EhEKCW1lbWJlcl9pZBgBIAEoCRIUCgxkaXNwbGF5X25hbWUYAiABKAkSGAoLc2VhdF9udW1iZXIYAyABKA1IAIgBARINCgVzdGFjaxgEIAEoBBINCgVyZWFkeRgFIAEoCEIOCgxfc2VhdF9udW1iZXIi7gMKCEhhbmRWaWV3Eg8KB2hhbmRfaWQYASABKAkSJwoFcnVsZXMYAiABKAsyGC5kZWtraS5jYXJkLnYxLkdhbWVSdWxlcxINCgVzdGFnZRgDIAEoCRIdChBhY3RpbmdfbWVtYmVyX2lkGAQgASgJSACIAQESJgoJb3duX2NhcmRzGAUgAygLMhMuZGVra2kuY2FyZC52MS5DYXJkEiIKBWJvYXJkGAYgAygLMhMuZGVra2kuY2FyZC52MS5DYXJkEjAKDGN1cnJlbnRfcGxheRgHIAMoCzIaLmRla2tpLmNhcmQudjEuUGxheWVkQ2FyZHMSMQoNbGVnYWxfYWN0aW9ucxgIIAMoCzIaLmRla2tpLmNhcmQudjEuTGVnYWxBY3Rpb24SIAoEcG90cxgJIAMoCzISLmRla2tpLmNhcmQudjEuUG90EhoKEnNodWZmbGVfY29tbWl0bWVudBgKIAEoDBI3ChJzdHJlZXRfY29tbWl0bWVudHMYCyADKAsyGy5kZWtraS5jYXJkLnYxLk1lbWJlckFtb3VudBIoCgZzY29yZXMYDCADKAsyGC5kZWtraS5jYXJkLnYxLkdhbWVTY29yZRITCgtnYW1lX3J1bl9pZBgNIAEoCUITChFfYWN0aW5nX21lbWJlcl9pZCLjAwoLTGVnYWxBY3Rpb24SMgoKcGxheV9jYXJkcxgBIAEoCzIcLmRla2tpLmNhcmQudjEuQ2FyZFNlbGVjdGlvbkgAEjIKCnBhc3NfY2FyZHMYAiABKAsyHC5kZWtraS5jYXJkLnYxLkNhcmRTZWxlY3Rpb25IABIpCglwYXNzX3R1cm4YAyABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASMwoMY2hvb3NlX3RydW1wGAQgASgLMhsuZGVra2kuY2FyZC52MS5UcnVtcE9wdGlvbnNIABIvCgdkaXNjYXJkGAUgASgLMhwuZGVra2kuY2FyZC52MS5DYXJkU2VsZWN0aW9uSAASJQoFY2hlY2sYBiABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASKQoEY2FsbBgHIAEoCzIZLmRla2tpLmNhcmQudjEuQ2FsbE9wdGlvbkgAEisKBXdhZ2VyGAggASgLMhouZGVra2kuY2FyZC52MS5XYWdlck9wdGlvbkgAEiQKBGZvbGQYCSABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASLAoGYWxsX2luGAogASgLMhouZGVra2kuY2FyZC52MS5BbGxJbk9wdGlvbkgAQggKBmFjdGlvbmIGcHJvdG8z", [file_dekki_card_v1_big_two, file_dekki_card_v1_common, file_dekki_card_v1_euchre, file_dekki_card_v1_hearts, file_dekki_card_v1_holdem]);
+  fileDesc("ChlkZWtraS9jYXJkL3YxL3RhYmxlLnByb3RvEg1kZWtraS5jYXJkLnYxIosCCglHYW1lUnVsZXMSIQoEZ2FtZRgBIAEoDjITLmRla2tpLmNhcmQudjEuR2FtZRIVCg1ydWxlc192ZXJzaW9uGAIgASgJEi0KB2hvbGRfZW0YAyABKAsyGi5kZWtraS5jYXJkLnYxLkhvbGRFbVJ1bGVzSAASLAoGaGVhcnRzGAQgASgLMhouZGVra2kuY2FyZC52MS5IZWFydHNSdWxlc0gAEi0KB2JpZ190d28YBSABKAsyGi5kZWtraS5jYXJkLnYxLkJpZ1R3b1J1bGVzSAASLAoGZXVjaHJlGAYgASgLMhouZGVra2kuY2FyZC52MS5FdWNocmVSdWxlc0gAQgoKCHNldHRpbmdzIk8KFENyZWF0ZVNlc3Npb25SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDQoFdGl0bGUYAiABKAkSFAoMZGlzcGxheV9uYW1lGAMgASgJIlcKFUNyZWF0ZVNlc3Npb25SZXNwb25zZRIrCgdzZXNzaW9uGAEgASgLMhouZGVra2kuY2FyZC52MS5TZXNzaW9uVmlldxIRCglqb2luX2NvZGUYAiABKAkiKQoUUmVzb2x2ZUludml0ZVJlcXVlc3QSEQoJam9pbl9jb2RlGAEgASgJIlMKFVJlc29sdmVJbnZpdGVSZXNwb25zZRINCgV0aXRsZRgBIAEoCRIrCglhdXRob3JpdHkYAiABKA4yGC5kZWtraS5jYXJkLnYxLkF1dGhvcml0eSJRChJKb2luU2Vzc2lvblJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRIRCglqb2luX2NvZGUYAiABKAkSFAoMZGlzcGxheV9uYW1lGAMgASgJIkIKE0pvaW5TZXNzaW9uUmVzcG9uc2USKwoHc2Vzc2lvbhgBIAEoCzIaLmRla2tpLmNhcmQudjEuU2Vzc2lvblZpZXciFwoVR2V0UnVsZUNhdGFsb2dSZXF1ZXN0IkQKFkdldFJ1bGVDYXRhbG9nUmVzcG9uc2USKgoHb3B0aW9ucxgBIAMoCzIZLmRla2tpLmNhcmQudjEuUnVsZU9wdGlvbiJ4CgpSdWxlT3B0aW9uEioKCGRlZmF1bHRzGAEgASgLMhguZGVra2kuY2FyZC52MS5HYW1lUnVsZXMSEwoLbWluX3BsYXllcnMYAiABKA0SEwoLbWF4X3BsYXllcnMYAyABKA0SFAoMdXNlc19iZXR0aW5nGAQgASgIIicKEUdldFNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkilAEKEVJlcG9ydE5hbWVSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRIaChJyZXBvcnRlZF9tZW1iZXJfaWQYAyABKAkSKwoGcmVhc29uGAQgASgOMhsuZGVra2kuY2FyZC52MS5SZXBvcnRSZWFzb24SDgoGZGV0YWlsGAUgASgJIicKElJlcG9ydE5hbWVSZXNwb25zZRIRCglyZXBvcnRfaWQYASABKAkiQQoSR2V0U2Vzc2lvblJlc3BvbnNlEisKB3Nlc3Npb24YASABKAsyGi5kZWtraS5jYXJkLnYxLlNlc3Npb25WaWV3Ip0ECgtTZXNzaW9uVmlldxISCgpzZXNzaW9uX2lkGAEgASgJEg0KBXRpdGxlGAIgASgJEhUKDXN0YXRlX3ZlcnNpb24YAyABKAQSFAoMZXZlbnRfY3Vyc29yGAQgASgEEhcKD2F1dGhvcml0eV9lcG9jaBgFIAEoBBIrCglhdXRob3JpdHkYBiABKA4yGC5kZWtraS5jYXJkLnYxLkF1dGhvcml0eRIjCgVwaGFzZRgHIAEoDjIULmRla2tpLmNhcmQudjEuUGhhc2USFwoPb3duZXJfbWVtYmVyX2lkGAggASgJEhgKEHZpZXdlcl9tZW1iZXJfaWQYCSABKAkSKgoHbWVtYmVycxgKIAMoCzIZLmRla2tpLmNhcmQudjEuTWVtYmVyVmlldxIwCg5zZWxlY3RlZF9ydWxlcxgLIAEoCzIYLmRla2tpLmNhcmQudjEuR2FtZVJ1bGVzEiwKC2FjdGl2ZV9oYW5kGAwgASgLMhcuZGVra2kuY2FyZC52MS5IYW5kVmlldxIWCglqb2luX2NvZGUYDSABKAlIAIgBARIVCg1kZWZhdWx0X3N0YWNrGA4gASgEEhgKC2dhbWVfcnVuX2lkGA8gASgJSAGIAQESLQoLZ2FtZV9zY29yZXMYECADKAsyGC5kZWtraS5jYXJkLnYxLkdhbWVTY29yZUIMCgpfam9pbl9jb2RlQg4KDF9nYW1lX3J1bl9pZCJ9CgpNZW1iZXJWaWV3EhEKCW1lbWJlcl9pZBgBIAEoCRIUCgxkaXNwbGF5X25hbWUYAiABKAkSGAoLc2VhdF9udW1iZXIYAyABKA1IAIgBARINCgVzdGFjaxgEIAEoBBINCgVyZWFkeRgFIAEoCEIOCgxfc2VhdF9udW1iZXIi7gMKCEhhbmRWaWV3Eg8KB2hhbmRfaWQYASABKAkSJwoFcnVsZXMYAiABKAsyGC5kZWtraS5jYXJkLnYxLkdhbWVSdWxlcxINCgVzdGFnZRgDIAEoCRIdChBhY3RpbmdfbWVtYmVyX2lkGAQgASgJSACIAQESJgoJb3duX2NhcmRzGAUgAygLMhMuZGVra2kuY2FyZC52MS5DYXJkEiIKBWJvYXJkGAYgAygLMhMuZGVra2kuY2FyZC52MS5DYXJkEjAKDGN1cnJlbnRfcGxheRgHIAMoCzIaLmRla2tpLmNhcmQudjEuUGxheWVkQ2FyZHMSMQoNbGVnYWxfYWN0aW9ucxgIIAMoCzIaLmRla2tpLmNhcmQudjEuTGVnYWxBY3Rpb24SIAoEcG90cxgJIAMoCzISLmRla2tpLmNhcmQudjEuUG90EhoKEnNodWZmbGVfY29tbWl0bWVudBgKIAEoDBI3ChJzdHJlZXRfY29tbWl0bWVudHMYCyADKAsyGy5kZWtraS5jYXJkLnYxLk1lbWJlckFtb3VudBIoCgZzY29yZXMYDCADKAsyGC5kZWtraS5jYXJkLnYxLkdhbWVTY29yZRITCgtnYW1lX3J1bl9pZBgNIAEoCUITChFfYWN0aW5nX21lbWJlcl9pZCLjAwoLTGVnYWxBY3Rpb24SMgoKcGxheV9jYXJkcxgBIAEoCzIcLmRla2tpLmNhcmQudjEuQ2FyZFNlbGVjdGlvbkgAEjIKCnBhc3NfY2FyZHMYAiABKAsyHC5kZWtraS5jYXJkLnYxLkNhcmRTZWxlY3Rpb25IABIpCglwYXNzX3R1cm4YAyABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASMwoMY2hvb3NlX3RydW1wGAQgASgLMhsuZGVra2kuY2FyZC52MS5UcnVtcE9wdGlvbnNIABIvCgdkaXNjYXJkGAUgASgLMhwuZGVra2kuY2FyZC52MS5DYXJkU2VsZWN0aW9uSAASJQoFY2hlY2sYBiABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASKQoEY2FsbBgHIAEoCzIZLmRla2tpLmNhcmQudjEuQ2FsbE9wdGlvbkgAEisKBXdhZ2VyGAggASgLMhouZGVra2kuY2FyZC52MS5XYWdlck9wdGlvbkgAEiQKBGZvbGQYCSABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASLAoGYWxsX2luGAogASgLMhouZGVra2kuY2FyZC52MS5BbGxJbk9wdGlvbkgAQggKBmFjdGlvbiqhAQoMUmVwb3J0UmVhc29uEh0KGVJFUE9SVF9SRUFTT05fVU5TUEVDSUZJRUQQABIgChxSRVBPUlRfUkVBU09OX09GRkVOU0lWRV9OQU1FEAESHwobUkVQT1JUX1JFQVNPTl9JTVBFUlNPTkFUSU9OEAISFgoSUkVQT1JUX1JFQVNPTl9TUEFNEAMSFwoTUkVQT1JUX1JFQVNPTl9PVEhFUhAEYgZwcm90bzM", [file_dekki_card_v1_big_two, file_dekki_card_v1_common, file_dekki_card_v1_euchre, file_dekki_card_v1_hearts, file_dekki_card_v1_holdem]);
 
 /**
  * @generated from message dekki.card.v1.GameRules
@@ -285,6 +285,65 @@ export const GetSessionRequestSchema: GenMessage<GetSessionRequest> = /*@__PURE_
   messageDesc(file_dekki_card_v1_table, 10);
 
 /**
+ * Report a member's display name or a table title (#71). The report queue
+ * is append-only and carries no game state: no cards, hands, stacks or
+ * invite codes. `reported_member_id` empty means the report targets the
+ * table title itself. `detail` is free text, at most 500 characters.
+ *
+ * @generated from message dekki.card.v1.ReportNameRequest
+ */
+export type ReportNameRequest = Message<"dekki.card.v1.ReportNameRequest"> & {
+  /**
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+
+  /**
+   * @generated from field: string session_id = 2;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string reported_member_id = 3;
+   */
+  reportedMemberId: string;
+
+  /**
+   * @generated from field: dekki.card.v1.ReportReason reason = 4;
+   */
+  reason: ReportReason;
+
+  /**
+   * @generated from field: string detail = 5;
+   */
+  detail: string;
+};
+
+/**
+ * Describes the message dekki.card.v1.ReportNameRequest.
+ * Use `create(ReportNameRequestSchema)` to create a new message.
+ */
+export const ReportNameRequestSchema: GenMessage<ReportNameRequest> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_table, 11);
+
+/**
+ * @generated from message dekki.card.v1.ReportNameResponse
+ */
+export type ReportNameResponse = Message<"dekki.card.v1.ReportNameResponse"> & {
+  /**
+   * @generated from field: string report_id = 1;
+   */
+  reportId: string;
+};
+
+/**
+ * Describes the message dekki.card.v1.ReportNameResponse.
+ * Use `create(ReportNameResponseSchema)` to create a new message.
+ */
+export const ReportNameResponseSchema: GenMessage<ReportNameResponse> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_table, 12);
+
+/**
  * @generated from message dekki.card.v1.GetSessionResponse
  */
 export type GetSessionResponse = Message<"dekki.card.v1.GetSessionResponse"> & {
@@ -299,7 +358,7 @@ export type GetSessionResponse = Message<"dekki.card.v1.GetSessionResponse"> & {
  * Use `create(GetSessionResponseSchema)` to create a new message.
  */
 export const GetSessionResponseSchema: GenMessage<GetSessionResponse> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_table, 11);
+  messageDesc(file_dekki_card_v1_table, 13);
 
 /**
  * @generated from message dekki.card.v1.SessionView
@@ -393,7 +452,7 @@ export type SessionView = Message<"dekki.card.v1.SessionView"> & {
  * Use `create(SessionViewSchema)` to create a new message.
  */
 export const SessionViewSchema: GenMessage<SessionView> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_table, 12);
+  messageDesc(file_dekki_card_v1_table, 14);
 
 /**
  * @generated from message dekki.card.v1.MemberView
@@ -430,7 +489,7 @@ export type MemberView = Message<"dekki.card.v1.MemberView"> & {
  * Use `create(MemberViewSchema)` to create a new message.
  */
 export const MemberViewSchema: GenMessage<MemberView> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_table, 13);
+  messageDesc(file_dekki_card_v1_table, 15);
 
 /**
  * @generated from message dekki.card.v1.HandView
@@ -511,7 +570,7 @@ export type HandView = Message<"dekki.card.v1.HandView"> & {
  * Use `create(HandViewSchema)` to create a new message.
  */
 export const HandViewSchema: GenMessage<HandView> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_table, 14);
+  messageDesc(file_dekki_card_v1_table, 16);
 
 /**
  * @generated from message dekki.card.v1.LegalAction
@@ -588,5 +647,43 @@ export type LegalAction = Message<"dekki.card.v1.LegalAction"> & {
  * Use `create(LegalActionSchema)` to create a new message.
  */
 export const LegalActionSchema: GenMessage<LegalAction> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_table, 15);
+  messageDesc(file_dekki_card_v1_table, 17);
+
+/**
+ * Why a name was reported (#71).
+ *
+ * @generated from enum dekki.card.v1.ReportReason
+ */
+export enum ReportReason {
+  /**
+   * @generated from enum value: REPORT_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: REPORT_REASON_OFFENSIVE_NAME = 1;
+   */
+  OFFENSIVE_NAME = 1,
+
+  /**
+   * @generated from enum value: REPORT_REASON_IMPERSONATION = 2;
+   */
+  IMPERSONATION = 2,
+
+  /**
+   * @generated from enum value: REPORT_REASON_SPAM = 3;
+   */
+  SPAM = 3,
+
+  /**
+   * @generated from enum value: REPORT_REASON_OTHER = 4;
+   */
+  OTHER = 4,
+}
+
+/**
+ * Describes the enum dekki.card.v1.ReportReason.
+ */
+export const ReportReasonSchema: GenEnum<ReportReason> = /*@__PURE__*/
+  enumDesc(file_dekki_card_v1_table, 0);
 

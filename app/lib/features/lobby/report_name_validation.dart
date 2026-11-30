@@ -1,0 +1,312 @@
+/// Client-side mirror of the server name rules (#71).
+///
+/// Validates display names and table titles as the user types, so the
+/// create/join sheets can show the same rejection the server would
+/// return. The server is authoritative: it trims, NFC-normalizes and
+/// re-checks every name, and the wire carries the rejection in
+/// `ErrorInfo` metadata (`name_kind`, `name_reason`).
+///
+/// Dart has no Unicode normalization API, so this mirror cannot check
+/// NFC: a name that passes here may still be canonicalized by the server
+/// (visually identical). Keep the tables and limits in sync with
+/// `crates/service/src/safety/names.rs`; the Rust tests are the
+/// reference, and the tests beside this file mirror them.
+
+/// Which kind of name is being validated; the limits differ.
+enum NameKind {
+  /// A member's display name.
+  displayName,
+
+  /// A table title.
+  tableTitle,
+}
+
+/// The length limit and wire code for a [NameKind].
+extension NameKindRules on NameKind {
+  /// The length limit for this kind, in characters.
+  int get maxChars => switch (this) {
+    NameKind.displayName => 32,
+    NameKind.tableTitle => 64,
+  };
+
+  /// The `name_kind` value carried in `ErrorInfo` metadata.
+  String get code => switch (this) {
+    NameKind.displayName => 'display_name',
+    NameKind.tableTitle => 'table_title',
+  };
+}
+
+/// Why a name was rejected. The codes match the server exactly.
+enum NameRejection {
+  /// Empty, or only whitespace.
+  empty,
+
+  /// Longer than the kind's limit.
+  tooLong,
+
+  /// Contains a control, format, separator or zero-width character.
+  invalidCharacter,
+
+  /// Fullwidth Latin, or ASCII letters mixed with lookalike letters
+  /// from another script.
+  confusable,
+
+  /// Matches an entry in the blocklist.
+  blockedWord,
+
+  /// Impersonates the product or a staff role.
+  reservedWord,
+}
+
+/// The stable `name_reason` code for a [NameRejection].
+extension NameRejectionCode on NameRejection {
+  String get code => switch (this) {
+    NameRejection.empty => 'empty',
+    NameRejection.tooLong => 'too_long',
+    NameRejection.invalidCharacter => 'invalid_character',
+    NameRejection.confusable => 'confusable',
+    NameRejection.blockedWord => 'blocked_word',
+    NameRejection.reservedWord => 'reserved_word',
+  };
+}
+
+/// The outcome of [validateName]: either the trimmed name to store, or
+/// the reason it was rejected.
+final class NameValidation {
+  const NameValidation.valid(this.name) : rejection = null;
+
+  const NameValidation.invalid(this.rejection) : name = null;
+
+  /// The trimmed name, when valid.
+  final String? name;
+
+  /// Why the name was rejected, when invalid.
+  final NameRejection? rejection;
+
+  /// Whether the name passed validation.
+  bool get isValid => rejection == null;
+}
+
+/// Validate [raw] as a name of [kind].
+///
+/// Returns the stored form: trimmed. (The server additionally
+/// NFC-normalizes; see the file docs.)
+NameValidation validateName(NameKind kind, String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return const NameValidation.invalid(NameRejection.empty);
+  }
+  if (trimmed.runes.length > kind.maxChars) {
+    return const NameValidation.invalid(NameRejection.tooLong);
+  }
+  if (trimmed.runes.any(_isDisallowedRune)) {
+    return const NameValidation.invalid(NameRejection.invalidCharacter);
+  }
+  if (_hasConfusable(trimmed)) {
+    return const NameValidation.invalid(NameRejection.confusable);
+  }
+  final skeleton = _skeleton(trimmed);
+  if (_containsBlockedWord(skeleton)) {
+    return const NameValidation.invalid(NameRejection.blockedWord);
+  }
+  if (_containsReservedWord(skeleton)) {
+    return const NameValidation.invalid(NameRejection.reservedWord);
+  }
+  return NameValidation.valid(trimmed);
+}
+
+/// Control, format, line/paragraph-separator and zero-width characters.
+bool _isDisallowedRune(int rune) {
+  return rune < 0x20 ||
+      (rune >= 0x7f && rune <= 0x9f) ||
+      (rune >= 0x200b && rune <= 0x200f) ||
+      (rune >= 0x2028 && rune <= 0x202e) ||
+      (rune >= 0x2060 && rune <= 0x2064) ||
+      rune == 0xfeff;
+}
+
+/// Lookalike letters that a spoof name borrows from another script, each
+/// mapped to the ASCII letter it imitates. Keep in sync with the server.
+const Map<int, String> _confusables = <int, String>{
+  // Cyrillic.
+  0x430: 'a', // а
+  0x435: 'e', // е
+  0x43e: 'o', // о
+  0x440: 'p', // р
+  0x441: 'c', // с
+  0x445: 'x', // х
+  0x443: 'y', // у
+  0x456: 'i', // і
+  0x458: 'j', // ј
+  0x455: 's', // ѕ
+  0x4bb: 'h', // һ
+  0x524: 'd', // ԁ
+  0x43a: 'k', // к
+  0x43c: 'm', // м
+  0x43d: 'h', // н
+  0x442: 't', // т
+  0x432: 'b', // в
+  // Greek.
+  0x3b1: 'a', // α
+  0x3b5: 'e', // ε
+  0x3b9: 'i', // ι
+  0x3ba: 'k', // κ
+  0x3bd: 'v', // ν
+  0x3bf: 'o', // ο
+  0x3c1: 'p', // ρ
+  0x3c4: 't', // τ
+  0x3c7: 'x', // χ
+  0x3c5: 'u', // υ
+  0x3b7: 'n', // η
+  0x3bc: 'u', // μ
+  0x3c9: 'w', // ω
+  0x3f2: 'c', // ϲ
+};
+
+/// Leetspeak substitutions folded only for blocklist matching.
+const Map<int, String> _leet = <int, String>{
+  0x30: 'o', // 0
+  0x31: 'i', // 1
+  0x33: 'e', // 3
+  0x34: 'a', // 4
+  0x35: 's', // 5
+  0x37: 't', // 7
+  0x38: 'b', // 8
+  0x40: 'a', // @
+  0x24: 's', // $
+  0x21: 'i', // !
+  0x76: 'u', // v
+};
+
+/// Terms that may not appear in a display name or table title.
+/// Keep in sync with the server blocklist.
+const List<String> _blockedWords = <String>[
+  'arsehole',
+  'asshole',
+  'bastard',
+  'bitch',
+  'bollocks',
+  'chink',
+  'cock',
+  'cunt',
+  'dick',
+  'dyke',
+  'faggot',
+  'fuck',
+  'gook',
+  'hitler',
+  'isis',
+  'kike',
+  'kkk',
+  'nazi',
+  'nigga',
+  'nigger',
+  'porn',
+  'pussy',
+  'raghead',
+  'retard',
+  'shit',
+  'slut',
+  'spic',
+  'towelhead',
+  'tranny',
+  'wank',
+  'wetback',
+  'whore',
+  'xxx',
+];
+
+/// Words a display name may not impersonate: the product, its staff roles
+/// and generic authority names.
+const List<String> _reservedWords = <String>[
+  'admin',
+  'administrator',
+  'dekki',
+  'moderator',
+  'official',
+  'staff',
+  'support',
+  'system',
+];
+
+/// Innocent words that contain a blocked term. A compacted-skeleton
+/// match is ignored when the matched term sits inside one of these.
+const List<String> _compactedExceptions = <String>[
+  'cockburn',
+  'dickens',
+  'dickinson',
+  'scunthorpe',
+];
+
+/// Whether the name spoofs ASCII: fullwidth Latin anywhere, or ASCII
+/// letters mixed with lookalike letters from another script.
+bool _hasConfusable(String name) {
+  var hasAsciiLetter = false;
+  var hasLookalike = false;
+  for (final rune in name.runes) {
+    if (rune >= 0xff01 && rune <= 0xff5e) {
+      return true;
+    }
+    if (rune >= 0x41 && rune <= 0x5a || rune >= 0x61 && rune <= 0x7a) {
+      hasAsciiLetter = true;
+    } else {
+      final lower = String.fromCharCode(rune).toLowerCase();
+      if (lower.runes.length == 1 &&
+          _confusables.containsKey(lower.runes.first)) {
+        hasLookalike = true;
+      }
+    }
+  }
+  return hasAsciiLetter && hasLookalike;
+}
+
+/// The matching skeleton: lowercase, confusables and leet folded to
+/// ASCII, every other character a separator. Used for blocklist and
+/// reserved-word matching only, never stored.
+String _skeleton(String name) {
+  final out = StringBuffer();
+  for (final rune in name.runes) {
+    final lower = String.fromCharCode(rune).toLowerCase();
+    final folded = lower.runes.length == 1 ? lower.runes.first : rune;
+    final confusable = _confusables[folded];
+    if (confusable != null) {
+      out.write(confusable);
+      continue;
+    }
+    final leet = _leet[folded];
+    if (leet != null) {
+      out.write(leet);
+      continue;
+    }
+    if (folded >= 0x30 && folded <= 0x39 || folded >= 0x61 && folded <= 0x7a) {
+      out.writeCharCode(folded);
+      continue;
+    }
+    out.write(' ');
+  }
+  return out.toString();
+}
+
+/// Tokens of the skeleton: maximal runs of ASCII letters and digits.
+Iterable<String> _tokens(String skeleton) {
+  return skeleton.split(' ').where((token) => token.isNotEmpty);
+}
+
+bool _containsBlockedWord(String skeleton) {
+  if (_tokens(skeleton).any(_blockedWords.contains)) {
+    return true;
+  }
+  final compacted = skeleton.replaceAll(' ', '');
+  return _blockedWords.any(
+    (word) =>
+        compacted.contains(word) &&
+        !_compactedExceptions.any(
+          (exception) =>
+              exception.contains(word) && compacted.contains(exception),
+        ),
+  );
+}
+
+bool _containsReservedWord(String skeleton) {
+  return _tokens(skeleton).any(_reservedWords.contains);
+}

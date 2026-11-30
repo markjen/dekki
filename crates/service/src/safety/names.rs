@@ -1,0 +1,465 @@
+//! Server-side validation for user-provided names (#71).
+//!
+//! Display names and table titles are user-generated content (App Store
+//! guideline 1.2 / Play policy). Every name the service stores goes
+//! through [`validate_name`], which enforces, in order:
+//!
+//! 1. non-empty after trimming, and within the kind's length limit
+//!    (counted in characters, not bytes);
+//! 2. no control, format, line/paragraph-separator or zero-width
+//!    characters;
+//! 3. NFC normalization (the canonicalized form is what is stored);
+//! 4. no confusable spoofing: fullwidth Latin is rejected outright, and a
+//!    name may not mix ASCII letters with lookalike letters from another
+//!    script (Cyrillic `а` for `a`, Greek `ο` for `o`, ...). A name written
+//!    wholly in one non-Latin script is fine;
+//! 5. no blocked or reserved word, matched against a skeleton that folds
+//!    confusables and leetspeak (`0` → `o`, `@` → `a`, ...) so separator
+//!    and leet evasion does not slip past.
+//!
+//! The rejection carries a stable machine-readable code
+//! ([`NameRejection::code`]) so clients can show a specific message and
+//! the wire can carry it in `ErrorInfo` metadata (`name_reason`).
+//! The client-side mirror lives in
+//! `app/lib/features/lobby/report_name_validation.dart` and must stay in
+//! sync with the tables and limits here; the server is authoritative.
+
+use unicode_normalization::UnicodeNormalization;
+
+use crate::safety::blocklist::{BLOCKED_WORDS, COMPACTED_EXCEPTIONS, RESERVED_WORDS};
+
+/// Longest display name, in characters.
+pub const MAX_DISPLAY_NAME_CHARS: usize = 32;
+/// Longest table title, in characters.
+pub const MAX_TABLE_TITLE_CHARS: usize = 64;
+
+/// Which kind of name is being validated; the limits differ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameKind {
+    /// A member's display name.
+    DisplayName,
+    /// A table title.
+    TableTitle,
+}
+
+impl NameKind {
+    /// The length limit for this kind, in characters.
+    #[must_use]
+    pub const fn max_chars(self) -> usize {
+        match self {
+            Self::DisplayName => MAX_DISPLAY_NAME_CHARS,
+            Self::TableTitle => MAX_TABLE_TITLE_CHARS,
+        }
+    }
+
+    /// The `name_kind` value carried in `ErrorInfo` metadata.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::DisplayName => "display_name",
+            Self::TableTitle => "table_title",
+        }
+    }
+}
+
+/// Why a name was rejected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameRejection {
+    /// Empty, or only whitespace.
+    Empty,
+    /// Longer than the kind's limit.
+    TooLong {
+        /// The limit that was exceeded, in characters.
+        max: usize,
+    },
+    /// Contains a control, format, separator or zero-width character.
+    InvalidCharacter,
+    /// Fullwidth Latin, or ASCII letters mixed with lookalike letters
+    /// from another script.
+    Confusable,
+    /// Matches an entry in the blocklist.
+    BlockedWord,
+    /// Impersonates the product or a staff role.
+    ReservedWord,
+}
+
+impl NameRejection {
+    /// The stable `name_reason` code for the wire and for clients.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Empty => "empty",
+            Self::TooLong { .. } => "too_long",
+            Self::InvalidCharacter => "invalid_character",
+            Self::Confusable => "confusable",
+            Self::BlockedWord => "blocked_word",
+            Self::ReservedWord => "reserved_word",
+        }
+    }
+}
+
+/// Lookalike letters that a spoof name borrows from another script, each
+/// mapped to the ASCII letter it imitates. Only the classic homoglyphs are
+/// listed: a name that mixes these with ASCII letters is a spoof attempt,
+/// while a name written wholly in Cyrillic or Greek is untouched.
+const CONFUSABLES: &[(char, char)] = &[
+    // Cyrillic.
+    ('а', 'a'),
+    ('е', 'e'),
+    ('о', 'o'),
+    ('р', 'p'),
+    ('с', 'c'),
+    ('х', 'x'),
+    ('у', 'y'),
+    ('і', 'i'),
+    ('ј', 'j'),
+    ('ѕ', 's'),
+    ('һ', 'h'),
+    ('ԁ', 'd'),
+    ('к', 'k'),
+    ('м', 'm'),
+    ('н', 'h'),
+    ('т', 't'),
+    ('в', 'b'),
+    // Greek.
+    ('α', 'a'),
+    ('ε', 'e'),
+    ('ι', 'i'),
+    ('κ', 'k'),
+    ('ν', 'v'),
+    ('ο', 'o'),
+    ('ρ', 'p'),
+    ('τ', 't'),
+    ('χ', 'x'),
+    ('υ', 'u'),
+    ('η', 'n'),
+    ('μ', 'u'),
+    ('ω', 'w'),
+    ('ϲ', 'c'),
+];
+
+/// Leetspeak substitutions folded only for blocklist matching.
+const LEET: &[(char, char)] = &[
+    ('0', 'o'),
+    ('1', 'i'),
+    ('3', 'e'),
+    ('4', 'a'),
+    ('5', 's'),
+    ('7', 't'),
+    ('8', 'b'),
+    ('@', 'a'),
+    ('$', 's'),
+    ('!', 'i'),
+    ('v', 'u'),
+];
+
+/// Validate `raw` as a name of `kind`.
+///
+/// Returns the stored form: trimmed and NFC-normalized. The caller stores
+/// the returned string, never the raw input.
+pub fn validate_name(kind: NameKind, raw: &str) -> Result<String, NameRejection> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(NameRejection::Empty);
+    }
+    if trimmed.chars().count() > kind.max_chars() {
+        return Err(NameRejection::TooLong {
+            max: kind.max_chars(),
+        });
+    }
+    if trimmed.chars().any(is_disallowed_char) {
+        return Err(NameRejection::InvalidCharacter);
+    }
+    let normalized: String = trimmed.nfc().collect();
+    if has_confusable(&normalized) {
+        return Err(NameRejection::Confusable);
+    }
+    let skeleton = skeleton(&normalized);
+    if contains_blocked_word(&skeleton) {
+        return Err(NameRejection::BlockedWord);
+    }
+    if contains_reserved_word(&skeleton) {
+        return Err(NameRejection::ReservedWord);
+    }
+    Ok(normalized)
+}
+
+/// Control, format, line/paragraph-separator and zero-width characters.
+/// `char::is_control` covers Cc; the ranges below cover Cf (including
+/// bidi controls and the byte-order mark) plus Zl/Zp.
+fn is_disallowed_char(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            '\u{200b}'..='\u{200f}' // zero-width space/joiners, LRM/RLM
+            | '\u{2028}'..='\u{202e}' // line/paragraph separators, bidi controls
+            | '\u{2060}'..='\u{2064}' // word joiner, invisible operators
+            | '\u{feff}' // byte-order mark
+        )
+}
+
+/// Whether the name spoofs ASCII: fullwidth Latin anywhere, or ASCII
+/// letters mixed with lookalike letters from another script.
+fn has_confusable(name: &str) -> bool {
+    let mut has_ascii_letter = false;
+    let mut has_lookalike = false;
+    for c in name.chars() {
+        if ('\u{ff01}'..='\u{ff5e}').contains(&c) {
+            return true;
+        }
+        if c.is_ascii_alphabetic() {
+            has_ascii_letter = true;
+        } else if CONFUSABLES
+            .iter()
+            .any(|(from, _)| *from == c.to_lowercase().next().unwrap_or(c))
+        {
+            has_lookalike = true;
+        }
+    }
+    has_ascii_letter && has_lookalike
+}
+
+/// The matching skeleton: lowercase, confusables and leet folded to
+/// ASCII, every other character a separator. Used for blocklist and
+/// reserved-word matching only, never stored.
+fn skeleton(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            let lower = c.to_lowercase().next().unwrap_or(c);
+            // Folds run before the ASCII passthrough: leet entries such as
+            // `v` → `u` and `0` → `o` are ASCII themselves.
+            if let Some((_, to)) = CONFUSABLES.iter().find(|(from, _)| *from == lower) {
+                return *to;
+            }
+            if let Some((_, to)) = LEET.iter().find(|(from, _)| *from == lower) {
+                return *to;
+            }
+            if lower.is_ascii_alphanumeric() {
+                return lower;
+            }
+            ' '
+        })
+        .collect()
+}
+
+/// Tokens of the skeleton: maximal runs of ASCII letters and digits.
+fn tokens(skeleton: &str) -> impl Iterator<Item = &str> {
+    skeleton
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|token| !token.is_empty())
+}
+
+/// Whether any token is a blocked word, or a blocked word appears in the
+/// compacted skeleton (separator evasion / concatenation), unless the
+/// match sits inside a known innocent word.
+fn contains_blocked_word(skeleton: &str) -> bool {
+    if tokens(skeleton).any(|token| BLOCKED_WORDS.contains(&token)) {
+        return true;
+    }
+    let compacted: String = skeleton
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    BLOCKED_WORDS.iter().any(|word| {
+        compacted.contains(word)
+            && !COMPACTED_EXCEPTIONS
+                .iter()
+                .any(|exception| exception.contains(word) && compacted.contains(exception))
+    })
+}
+
+/// Whether any token is a reserved word.
+fn contains_reserved_word(skeleton: &str) -> bool {
+    tokens(skeleton).any(|token| RESERVED_WORDS.contains(&token))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_names_pass_and_trim() {
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "  Sam  ").expect("trims"),
+            "Sam"
+        );
+        assert_eq!(
+            validate_name(NameKind::TableTitle, "Friday night Hold'em")
+                .expect("apostrophe is fine"),
+            "Friday night Hold'em"
+        );
+        // A name wholly in Cyrillic is not a spoof.
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "Алексей").expect("one script"),
+            "Алексей"
+        );
+        // Emoji and CJK are fine.
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "龍🐉").expect("cjk and emoji"),
+            "龍🐉"
+        );
+    }
+
+    #[test]
+    fn empty_and_too_long_are_rejected() {
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "   "),
+            Err(NameRejection::Empty)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, ""),
+            Err(NameRejection::Empty)
+        );
+        let long = "a".repeat(MAX_DISPLAY_NAME_CHARS + 1);
+        assert_eq!(
+            validate_name(NameKind::DisplayName, &long),
+            Err(NameRejection::TooLong {
+                max: MAX_DISPLAY_NAME_CHARS
+            })
+        );
+        let title = "a".repeat(MAX_TABLE_TITLE_CHARS);
+        assert_eq!(
+            validate_name(NameKind::TableTitle, &title).expect("title limit"),
+            title
+        );
+        // Length is counted in characters, not bytes.
+        let multibyte = "é".repeat(MAX_DISPLAY_NAME_CHARS + 1);
+        assert_eq!(
+            validate_name(NameKind::DisplayName, &multibyte),
+            Err(NameRejection::TooLong {
+                max: MAX_DISPLAY_NAME_CHARS
+            })
+        );
+    }
+
+    #[test]
+    fn invisible_characters_are_rejected() {
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "Sam\u{200b}"),
+            Err(NameRejection::InvalidCharacter)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "Sa\u{202e}m"),
+            Err(NameRejection::InvalidCharacter)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "Sam\u{feff}"),
+            Err(NameRejection::InvalidCharacter)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "Sa\tm"),
+            Err(NameRejection::InvalidCharacter)
+        );
+    }
+
+    #[test]
+    fn normalization_is_canonicalized() {
+        // e + combining acute (NFD) becomes é (NFC).
+        let decomposed = "Cafe\u{301}";
+        assert_eq!(
+            validate_name(NameKind::DisplayName, decomposed).expect("nfc"),
+            "Café"
+        );
+    }
+
+    #[test]
+    fn mixed_script_spoofs_are_rejected() {
+        // Cyrillic А (U+0410) in place of Latin A.
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "\u{410}dmin"),
+            Err(NameRejection::Confusable)
+        );
+        // Greek ο (U+03BF) in place of Latin o.
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "B\u{3bf}b"),
+            Err(NameRejection::Confusable)
+        );
+        // Fullwidth Latin (U+FF33).
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "\u{ff33}am"),
+            Err(NameRejection::Confusable)
+        );
+        // A confusable inside a blocked word is still a spoof first.
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "fuck\u{430}"),
+            Err(NameRejection::Confusable)
+        );
+    }
+
+    #[test]
+    fn blocklist_matches_tokens_leet_and_evasion() {
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "fuck"),
+            Err(NameRejection::BlockedWord)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "f.u.c.k"),
+            Err(NameRejection::BlockedWord)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "fvck"),
+            Err(NameRejection::BlockedWord)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "sh1t"),
+            Err(NameRejection::BlockedWord)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "fuckyou"),
+            Err(NameRejection::BlockedWord)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "youfuck"),
+            Err(NameRejection::BlockedWord)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "motherfucker"),
+            Err(NameRejection::BlockedWord)
+        );
+    }
+
+    #[test]
+    fn innocent_words_containing_blocked_terms_pass() {
+        assert_eq!(
+            validate_name(NameKind::TableTitle, "Scunthorpe game night").expect("scunthorpe"),
+            "Scunthorpe game night"
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "Dickens").expect("dickens"),
+            "Dickens"
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "Dickinson").expect("dickinson"),
+            "Dickinson"
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "Cockburn").expect("cockburn"),
+            "Cockburn"
+        );
+    }
+
+    #[test]
+    fn reserved_words_are_rejected() {
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "admin"),
+            Err(NameRejection::ReservedWord)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "Dekki Support"),
+            Err(NameRejection::ReservedWord)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "moderator"),
+            Err(NameRejection::ReservedWord)
+        );
+    }
+
+    #[test]
+    fn rejection_codes_are_stable() {
+        assert_eq!(NameRejection::Empty.code(), "empty");
+        assert_eq!(NameRejection::TooLong { max: 32 }.code(), "too_long");
+        assert_eq!(NameRejection::InvalidCharacter.code(), "invalid_character");
+        assert_eq!(NameRejection::Confusable.code(), "confusable");
+        assert_eq!(NameRejection::BlockedWord.code(), "blocked_word");
+        assert_eq!(NameRejection::ReservedWord.code(), "reserved_word");
+    }
+}

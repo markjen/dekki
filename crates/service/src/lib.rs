@@ -2,6 +2,7 @@
 
 pub mod http;
 pub mod machine;
+pub mod safety;
 pub mod service;
 
 pub use machine::{SessionState, TableCommand, TableError, TableEvent, TableMachine};

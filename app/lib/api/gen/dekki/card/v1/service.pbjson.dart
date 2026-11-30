@@ -61,6 +61,11 @@ const $core.Map<$core.String, $core.dynamic> CardTableServiceBase$json = {
       '3': '.dekki.card.v1.ReadEventsResponse'
     },
     {
+      '1': 'ReportName',
+      '2': '.dekki.card.v1.ReportNameRequest',
+      '3': '.dekki.card.v1.ReportNameResponse'
+    },
+    {
       '1': 'ListMySessions',
       '2': '.dekki.card.v1.ListMySessionsRequest',
       '3': '.dekki.card.v1.ListMySessionsResponse'
@@ -144,6 +149,8 @@ const $core.Map<$core.String, $core.Map<$core.String, $core.dynamic>>
   '.dekki.card.v1.RuleProgress': $8.RuleProgress$json,
   '.dekki.card.v1.CardsRevealed': $8.CardsRevealed$json,
   '.dekki.card.v1.PrivateCardMove': $8.PrivateCardMove$json,
+  '.dekki.card.v1.ReportNameRequest': $6.ReportNameRequest$json,
+  '.dekki.card.v1.ReportNameResponse': $6.ReportNameResponse$json,
   '.dekki.card.v1.ListMySessionsRequest': $8.ListMySessionsRequest$json,
   '.dekki.card.v1.ListMySessionsResponse': $8.ListMySessionsResponse$json,
   '.dekki.card.v1.SessionSummary': $8.SessionSummary$json,
@@ -168,10 +175,12 @@ final $typed_data.Uint8List cardTableServiceDescriptor = $convert.base64Decode(
     'LnYxLkdldFNlc3Npb25SZXNwb25zZRJXCgxBcHBseUNvbW1hbmQSIi5kZWtraS5jYXJkLnYxLk'
     'FwcGx5Q29tbWFuZFJlcXVlc3QaIy5kZWtraS5jYXJkLnYxLkFwcGx5Q29tbWFuZFJlc3BvbnNl'
     'ElEKClJlYWRFdmVudHMSIC5kZWtraS5jYXJkLnYxLlJlYWRFdmVudHNSZXF1ZXN0GiEuZGVra2'
-    'kuY2FyZC52MS5SZWFkRXZlbnRzUmVzcG9uc2USXQoOTGlzdE15U2Vzc2lvbnMSJC5kZWtraS5j'
-    'YXJkLnYxLkxpc3RNeVNlc3Npb25zUmVxdWVzdBolLmRla2tpLmNhcmQudjEuTGlzdE15U2Vzc2'
-    'lvbnNSZXNwb25zZRJOCglMaXN0SGFuZHMSHy5kZWtraS5jYXJkLnYxLkxpc3RIYW5kc1JlcXVl'
-    'c3QaIC5kZWtraS5jYXJkLnYxLkxpc3RIYW5kc1Jlc3BvbnNlEkgKB0dldEhhbmQSHS5kZWtraS'
-    '5jYXJkLnYxLkdldEhhbmRSZXF1ZXN0Gh4uZGVra2kuY2FyZC52MS5HZXRIYW5kUmVzcG9uc2US'
-    'YAoPTGlzdENoaXBFbnRyaWVzEiUuZGVra2kuY2FyZC52MS5MaXN0Q2hpcEVudHJpZXNSZXF1ZX'
-    'N0GiYuZGVra2kuY2FyZC52MS5MaXN0Q2hpcEVudHJpZXNSZXNwb25zZQ==');
+    'kuY2FyZC52MS5SZWFkRXZlbnRzUmVzcG9uc2USUQoKUmVwb3J0TmFtZRIgLmRla2tpLmNhcmQu'
+    'djEuUmVwb3J0TmFtZVJlcXVlc3QaIS5kZWtraS5jYXJkLnYxLlJlcG9ydE5hbWVSZXNwb25zZR'
+    'JdCg5MaXN0TXlTZXNzaW9ucxIkLmRla2tpLmNhcmQudjEuTGlzdE15U2Vzc2lvbnNSZXF1ZXN0'
+    'GiUuZGVra2kuY2FyZC52MS5MaXN0TXlTZXNzaW9uc1Jlc3BvbnNlEk4KCUxpc3RIYW5kcxIfLm'
+    'Rla2tpLmNhcmQudjEuTGlzdEhhbmRzUmVxdWVzdBogLmRla2tpLmNhcmQudjEuTGlzdEhhbmRz'
+    'UmVzcG9uc2USSAoHR2V0SGFuZBIdLmRla2tpLmNhcmQudjEuR2V0SGFuZFJlcXVlc3QaHi5kZW'
+    'traS5jYXJkLnYxLkdldEhhbmRSZXNwb25zZRJgCg9MaXN0Q2hpcEVudHJpZXMSJS5kZWtraS5j'
+    'YXJkLnYxLkxpc3RDaGlwRW50cmllc1JlcXVlc3QaJi5kZWtraS5jYXJkLnYxLkxpc3RDaGlwRW'
+    '50cmllc1Jlc3BvbnNl');
