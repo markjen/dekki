@@ -165,11 +165,19 @@ mod tests {
                 assert_rpc_round_trip::<v1::GetHandResponse>(seed),
                 assert_rpc_round_trip::<v1::ListChipEntriesRequest>(seed),
                 assert_rpc_round_trip::<v1::ListChipEntriesResponse>(seed),
+                assert_rpc_round_trip::<v1::BeginAccountLinkRequest>(seed),
+                assert_rpc_round_trip::<v1::BeginAccountLinkResponse>(seed),
+                assert_rpc_round_trip::<v1::ResolveAccountLinkConflictRequest>(seed),
+                assert_rpc_round_trip::<v1::ResolveAccountLinkConflictResponse>(seed),
+                assert_rpc_round_trip::<v1::GetAccountLinkStatusRequest>(seed),
+                assert_rpc_round_trip::<v1::GetAccountLinkStatusResponse>(seed),
             ].into_iter().collect();
-            let service = SCHEMA.get_service_by_name("dekki.card.v1.CardTableService").unwrap();
-            let expected: BTreeSet<_> = service.methods().flat_map(|method| {
-                [method.input().full_name().to_owned(), method.output().full_name().to_owned()]
-            }).collect();
+            let expected: BTreeSet<_> = SCHEMA.services()
+                .flat_map(|service| service.methods().collect::<Vec<_>>())
+                .flat_map(|method| {
+                    [method.input().full_name().to_owned(), method.output().full_name().to_owned()]
+                })
+                .collect();
             prop_assert_eq!(tested, expected);
         }
 
