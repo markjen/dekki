@@ -10,6 +10,8 @@ void main() {
     ) async {
       final config = AppConfig.forFlavor(flavor);
       await tester.pumpWidget(DekkiApp(config: config));
+      // Home loads recent tables asynchronously from ListMySessions.
+      await tester.pumpAndSettle();
 
       expect(
         find.descendant(

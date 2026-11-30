@@ -4,6 +4,7 @@ import 'app/router.dart';
 import 'app_config.dart';
 import 'core/core.dart';
 import 'features/home/home_shell.dart';
+import 'features/home/recent_tables.dart';
 
 /// Root widget for the Dekki Flutter client.
 ///
@@ -50,7 +51,11 @@ class _DekkiAppState extends State<DekkiApp> {
       onGenerateRoute: buildInviteRoute,
       home: HomeShell(
         appName: widget.config.appName,
-        recentTables: isDev ? _exampleRecentTables : const [],
+        // Fake ListMySessions data until the table service (#73) lands.
+        // Outside dev, Home shows no recent tables rather than fake ones.
+        recentTablesSource: isDev
+            ? FakeRecentTablesSource()
+            : const EmptyRecentTablesSource(),
         settingsBuilder: (context) => StatefulBuilder(builder: _buildSettings),
       ),
     );
@@ -101,21 +106,3 @@ class _DekkiAppState extends State<DekkiApp> {
     );
   }
 }
-
-const _exampleRecentTables = [
-  RecentTable(
-    name: 'Friday cards',
-    summary: 'Hold’em · hand 12 in progress',
-    status: RecentTableStatus.inHand,
-  ),
-  RecentTable(
-    name: 'Sunday Hearts',
-    summary: 'Hearts · waiting for host',
-    status: RecentTableStatus.waiting,
-  ),
-  RecentTable(
-    name: 'Family Big Two',
-    summary: 'Big Two · finished',
-    status: RecentTableStatus.finished,
-  ),
-];
