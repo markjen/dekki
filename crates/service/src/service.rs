@@ -95,6 +95,12 @@ pub enum ServiceError {
     /// The store is unavailable, or contention exhausted the retries.
     #[error("store unavailable: {0}")]
     Unavailable(String),
+    /// A unique secondary index key is already held by another table.
+    #[error("index conflict on {0}")]
+    IndexConflict(String),
+    /// A rate-limit counter exceeded its window cap.
+    #[error("rate limited on {0}")]
+    RateLimited(String),
     /// An RPC this slice does not implement yet.
     #[error("unimplemented: {0}")]
     Unimplemented(&'static str),
@@ -110,6 +116,8 @@ impl ServiceError {
             Self::NotFound => wire("not_found", 404, ErrorReason::Unspecified),
             Self::Refused(error) => wire_for(error.status(|domain| domain.status())),
             Self::Unavailable(_) => wire("unavailable", 503, ErrorReason::AuthorityUnavailable),
+            Self::IndexConflict(_) => wire("already_exists", 409, ErrorReason::IdempotencyConflict),
+            Self::RateLimited(_) => wire("resource_exhausted", 429, ErrorReason::RateLimited),
             Self::Unimplemented(_) => wire("unimplemented", 501, ErrorReason::Unspecified),
         }
     }
@@ -165,6 +173,8 @@ impl From<StoreError> for ServiceError {
             StoreError::Conflict => {
                 Self::Unavailable("too much contention; retry the exact request".to_owned())
             }
+            StoreError::IndexConflict { index, .. } => Self::IndexConflict(index),
+            StoreError::LimitExceeded { counter } => Self::RateLimited(counter),
             StoreError::Unavailable(message) => Self::Unavailable(message),
         }
     }
