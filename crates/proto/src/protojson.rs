@@ -157,6 +157,8 @@ mod tests {
                 assert_rpc_round_trip::<v1::ApplyCommandResponse>(seed),
                 assert_rpc_round_trip::<v1::ReadEventsRequest>(seed),
                 assert_rpc_round_trip::<v1::ReadEventsResponse>(seed),
+                assert_rpc_round_trip::<v1::ReportNameRequest>(seed),
+                assert_rpc_round_trip::<v1::ReportNameResponse>(seed),
                 assert_rpc_round_trip::<v1::ListMySessionsRequest>(seed),
                 assert_rpc_round_trip::<v1::ListMySessionsResponse>(seed),
                 assert_rpc_round_trip::<v1::ListHandsRequest>(seed),

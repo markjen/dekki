@@ -14,6 +14,7 @@ service CardTableService {
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
   rpc ApplyCommand(ApplyCommandRequest) returns (ApplyCommandResponse);
   rpc ReadEvents(ReadEventsRequest) returns (ReadEventsResponse);
+  rpc ReportName(ReportNameRequest) returns (ReportNameResponse);
   rpc ListMySessions(ListMySessionsRequest) returns (ListMySessionsResponse);
   rpc ListHands(ListHandsRequest) returns (ListHandsResponse);
   rpc GetHand(GetHandRequest) returns (GetHandResponse);

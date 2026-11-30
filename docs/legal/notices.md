@@ -169,6 +169,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `time-core` | `0.1.9` | MIT OR Apache-2.0 | https://github.com/time-rs/time |
 | `time-macros` | `0.2.32` | MIT OR Apache-2.0 | https://github.com/time-rs/time |
 | `tinytemplate` | `1.2.1` | Apache-2.0 OR MIT | https://github.com/bheisler/TinyTemplate |
+| `tinyvec` | `1.13.3` | Zlib OR Apache-2.0 OR MIT | https://github.com/Lokathor/tinyvec |
 | `tokio` | `1.54.1` | MIT | https://github.com/tokio-rs/tokio |
 | `tokio-macros` | `2.7.2` | MIT | https://github.com/tokio-rs/tokio |
 | `toml_datetime` | `1.1.3+spec-1.1.0` | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
@@ -181,6 +182,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `typenum` | `1.20.1` | MIT OR Apache-2.0 | https://github.com/paholg/typenum |
 | `unarray` | `0.1.4` | MIT OR Apache-2.0 | https://github.com/cameron1024/unarray |
 | `unicode-ident` | `1.0.27` | (MIT OR Apache-2.0) AND Unicode-3.0 | https://github.com/dtolnay/unicode-ident |
+| `unicode-normalization` | `0.1.26` | (MIT OR Apache-2.0) AND Unicode-3.0 | https://github.com/unicode-rs/unicode-normalization |
 | `untrusted` | `0.9.0` | ISC | https://github.com/briansmith/untrusted |
 | `vcpkg` | `0.2.15` | MIT/Apache-2.0 | https://github.com/mcgoo/vcpkg-rs |
 | `version_check` | `0.9.5` | MIT/Apache-2.0 | https://github.com/SergioBenitez/version_check |

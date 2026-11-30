@@ -25,21 +25,29 @@ use dekki_proto::{
     v1::{
         ApplyCommandRequest, ApplyCommandResponse, CreateSessionRequest, CreateSessionResponse,
         ErrorInfo, ErrorReason, EventView, GameSelected, GetSessionRequest, GetSessionResponse,
-        HandStarted, MemberView, ReadEventsRequest, ReadEventsResponse, SessionView,
-        apply_command_request, event_view,
+        HandStarted, MemberView, ReadEventsRequest, ReadEventsResponse, ReportNameRequest,
+        ReportNameResponse, ReportReason, SessionView, apply_command_request, event_view,
     },
 };
 use dekki_store::{Outcome, Page, Store, StoreError, TableId, clamp_limit, execute};
 use dekki_table::{
     StatusClass,
     command::{CommandError, Context, Head, PayloadDigest, ReceiptKey, Request, RequestId},
+    lifecycle::MemberId,
 };
 use rand::RngCore;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-use crate::machine::{
-    SessionState, TableCommand, TableError, TableEvent, TableMachine, wire_phase,
+use crate::{
+    machine::{SessionState, TableCommand, TableError, TableEvent, TableMachine, wire_phase},
+    safety::{
+        names::{NameKind, NameRejection, validate_name},
+        reports::{
+            MAX_REPORT_DETAIL_CHARS, MemoryReportStore, Report, ReportStore, ReportStoreError,
+            SubmitOutcome,
+        },
+    },
 };
 
 /// How a refusal maps onto the wire: Connect code, HTTP status, reason.
@@ -101,6 +109,14 @@ pub enum ServiceError {
     /// A rate-limit counter exceeded its window cap.
     #[error("rate limited on {0}")]
     RateLimited(String),
+    /// A display name or table title failed name validation (#71).
+    #[error("invalid {kind:?} name: {reason:?}")]
+    InvalidName {
+        /// Which kind of name was rejected.
+        kind: NameKind,
+        /// Why it was rejected.
+        reason: NameRejection,
+    },
     /// An RPC this slice does not implement yet.
     #[error("unimplemented: {0}")]
     Unimplemented(&'static str),
@@ -118,6 +134,7 @@ impl ServiceError {
             Self::Unavailable(_) => wire("unavailable", 503, ErrorReason::AuthorityUnavailable),
             Self::IndexConflict(_) => wire("already_exists", 409, ErrorReason::IdempotencyConflict),
             Self::RateLimited(_) => wire("resource_exhausted", 429, ErrorReason::RateLimited),
+            Self::InvalidName { .. } => wire("invalid_argument", 400, ErrorReason::InvalidName),
             Self::Unimplemented(_) => wire("unimplemented", 501, ErrorReason::Unspecified),
         }
     }
@@ -155,6 +172,10 @@ impl ServiceError {
                 metadata,
             };
         }
+        if let Self::InvalidName { kind, reason } = self {
+            metadata.insert("name_kind".to_owned(), kind.code().to_owned());
+            metadata.insert("name_reason".to_owned(), reason.code().to_owned());
+        }
         ErrorInfo {
             reason: self.wire().reason as i32,
             domain: "dekki.card.v1".to_owned(),
@@ -180,11 +201,13 @@ impl From<StoreError> for ServiceError {
     }
 }
 
-/// The table service: a store, a verifier and the command machine.
+/// The table service: a store, a verifier, the command machine and the
+/// append-only report queue (#71).
 pub struct Service<St, V> {
     store: Arc<St>,
     verifier: Arc<V>,
     machine: TableMachine,
+    reports: Arc<dyn ReportStore>,
 }
 
 impl<St, V> Clone for Service<St, V> {
@@ -193,6 +216,7 @@ impl<St, V> Clone for Service<St, V> {
             store: Arc::clone(&self.store),
             verifier: Arc::clone(&self.verifier),
             machine: self.machine,
+            reports: Arc::clone(&self.reports),
         }
     }
 }
@@ -203,13 +227,28 @@ where
     V: Verifier,
 {
     /// Build a service over `store`, verifying credentials with `verifier`.
+    /// Reports go to a fresh in-memory queue; use
+    /// [`Service::with_report_store`] to share or inspect one.
     #[must_use]
     pub fn new(store: St, verifier: V) -> Self {
+        Self::with_report_store(store, verifier, Arc::new(MemoryReportStore::new()))
+    }
+
+    /// Build a service over `store` with an explicit report queue.
+    #[must_use]
+    pub fn with_report_store(store: St, verifier: V, reports: Arc<dyn ReportStore>) -> Self {
         Self {
             store: Arc::new(store),
             verifier: Arc::new(verifier),
             machine: TableMachine,
+            reports,
         }
+    }
+
+    /// The append-only report queue (#71).
+    #[must_use]
+    pub fn report_store(&self) -> &dyn ReportStore {
+        &*self.reports
     }
 
     /// Verify a bearer credential into its principal.
@@ -233,22 +272,35 @@ where
     /// same session: the session ID is derived from the creator and the
     /// request ID, and the store refuses the duplicate create.
     ///
+    /// The title and display name go through name validation (#71); the
+    /// canonicalized (trimmed, NFC-normalized) forms are stored.
+    ///
     /// # Errors
     ///
     /// [`ServiceError::InvalidArgument`] for a missing or malformed
-    /// request ID, or [`ServiceError::Unavailable`] when the store fails.
+    /// request ID, [`ServiceError::InvalidName`] for a rejected title or
+    /// display name, or [`ServiceError::Unavailable`] when the store fails.
     pub fn create_session(
         &self,
         principal: &Principal,
         request: &CreateSessionRequest,
     ) -> Result<CreateSessionResponse, ServiceError> {
         let _ = parse_request_id(&request.request_id)?;
+        let title = validate_name(NameKind::TableTitle, &request.title).map_err(|reason| {
+            ServiceError::InvalidName {
+                kind: NameKind::TableTitle,
+                reason,
+            }
+        })?;
+        let display_name =
+            validate_name(NameKind::DisplayName, &request.display_name).map_err(|reason| {
+                ServiceError::InvalidName {
+                    kind: NameKind::DisplayName,
+                    reason,
+                }
+            })?;
         let table = session_id_for(principal, &request.request_id);
-        let state = SessionState::create(
-            request.title.clone(),
-            principal.clone(),
-            request.display_name.clone(),
-        );
+        let state = SessionState::create(title, principal.clone(), display_name);
         let head = Head::new(state, 0);
         match self.store.create(&table, head) {
             Ok(()) => {}
@@ -281,6 +333,96 @@ where
         Ok(GetSessionResponse {
             session: Some(self.view(&table, &head, principal)?),
         })
+    }
+
+    /// File a report about a member's display name or a table title (#71).
+    /// The reporter must be a member of the session; the report carries no
+    /// game state. Retrying with the same request ID returns the original
+    /// report ID. At most ten reports per reporter per hour.
+    ///
+    /// # Errors
+    ///
+    /// [`ServiceError::InvalidArgument`] for a malformed request ID,
+    /// missing reason or over-long detail;
+    /// [`ServiceError::NotFound`] for an unknown session;
+    /// `PERMISSION_DENIED` for a non-member; [`ServiceError::RateLimited`]
+    /// when the reporter is over quota.
+    pub fn report_name(
+        &self,
+        principal: &Principal,
+        request: &ReportNameRequest,
+    ) -> Result<ReportNameResponse, ServiceError> {
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        self.report_name_at(principal, request, now_ms)
+    }
+
+    /// [`Service::report_name`] with an explicit clock, for tests.
+    pub(crate) fn report_name_at(
+        &self,
+        principal: &Principal,
+        request: &ReportNameRequest,
+        now_ms: u64,
+    ) -> Result<ReportNameResponse, ServiceError> {
+        let _ = parse_request_id(&request.request_id)?;
+        let reason = ReportReason::try_from(request.reason)
+            .map_err(|_| ServiceError::InvalidArgument("report reason is required".to_owned()))?;
+        if reason == ReportReason::Unspecified {
+            return Err(ServiceError::InvalidArgument(
+                "report reason is required".to_owned(),
+            ));
+        }
+        if request.detail.chars().count() > MAX_REPORT_DETAIL_CHARS {
+            return Err(ServiceError::InvalidArgument(format!(
+                "detail is longer than {MAX_REPORT_DETAIL_CHARS} characters"
+            )));
+        }
+        let table = TableId(request.session_id.clone());
+        let head = self.store.head(&table)?;
+        let state = &head.state;
+        state
+            .active_member(principal)
+            .ok_or(ServiceError::Refused(CommandError::Domain(
+                TableError::NotMember,
+            )))?;
+        let (reported_member_id, reported_name) = if request.reported_member_id.is_empty() {
+            (None, state.title.clone())
+        } else {
+            let member_id: u64 = request.reported_member_id.parse().map_err(|_| {
+                ServiceError::InvalidArgument("reported_member_id must be a member ID".to_owned())
+            })?;
+            let name = state
+                .display_names
+                .get(&MemberId(member_id))
+                .ok_or_else(|| {
+                    ServiceError::InvalidArgument("reported member is not on this table".to_owned())
+                })?;
+            (Some(request.reported_member_id.clone()), name.clone())
+        };
+        let report = Report {
+            report_id: report_id_for(principal, &request.request_id),
+            reporter_subject: principal.subject.clone(),
+            session_id: request.session_id.clone(),
+            reported_member_id,
+            reported_name,
+            reason,
+            detail: request.detail.clone(),
+            created_ms: now_ms,
+        };
+        match self.reports.submit(report, &request.request_id, now_ms) {
+            Ok(SubmitOutcome::Stored(report)) => {
+                log_report(&report);
+                Ok(ReportNameResponse {
+                    report_id: report.report_id,
+                })
+            }
+            Ok(SubmitOutcome::Duplicate { report_id }) => Ok(ReportNameResponse { report_id }),
+            Err(ReportStoreError::RateLimited) => {
+                Err(ServiceError::RateLimited("reports".to_owned()))
+            }
+        }
     }
 
     /// Apply one command to a session, with receipt replay on retry.
@@ -451,6 +593,24 @@ fn session_id_for(principal: &Principal, request_id: &str) -> TableId {
     TableId(id)
 }
 
+/// The report ID for a filing: the first 128 bits of the SHA-256 of the
+/// reporter's subject and request ID, hex-encoded. Retries derive the same
+/// ID, so the queue's idempotency key and the returned ID agree.
+fn report_id_for(principal: &Principal, request_id: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"dekki:report-name:v1");
+    hasher.update([0]);
+    hasher.update(principal.subject.as_bytes());
+    hasher.update([0]);
+    hasher.update(request_id.as_bytes());
+    let digest = hasher.finalize();
+    let mut id = String::with_capacity(32);
+    for byte in digest.iter().take(16) {
+        id.push_str(&format!("{byte:02x}"));
+    }
+    id
+}
+
 /// The payload digest for an apply: SHA-256 over the request re-encoded
 /// with only the command `oneof` set, matching the processor's contract
 /// that the digest covers the encoded command only.
@@ -539,6 +699,38 @@ fn event_view(
     }
 }
 
+/// A structured log line for a filed report: everything ops needs to
+/// triage it — report ID, session ID, reported member, reported name,
+/// reason and detail — plus truncated hashes of the session and reporter
+/// for correlation with the RPC access logs. Tokens, invite codes and
+/// cards are never logged. The log line is the ops queue for the MVP
+/// (see `docs/runbooks/reports.md`); the in-memory queue behind it is
+/// what makes retries idempotent and rate-limited.
+fn log_report(report: &Report) {
+    let digest = Sha256::digest(report.session_id.as_bytes());
+    let mut table = String::with_capacity(12);
+    for byte in digest.iter().take(6) {
+        table.push_str(&format!("{byte:02x}"));
+    }
+    let reporter_digest = Sha256::digest(report.reporter_subject.as_bytes());
+    let mut reporter = String::with_capacity(12);
+    for byte in reporter_digest.iter().take(6) {
+        reporter.push_str(&format!("{byte:02x}"));
+    }
+    let line = json!({
+        "event": "report_filed",
+        "report_id": report.report_id,
+        "session_id": report.session_id,
+        "table": table,
+        "reporter": reporter,
+        "reported_member_id": report.reported_member_id,
+        "reported_name": report.reported_name,
+        "reason": report.reason.as_str_name(),
+        "detail": report.detail,
+    });
+    println!("{line}");
+}
+
 /// A structured log line for one RPC: method, outcome, latency. Table IDs
 /// are logged as a truncated hash, and tokens, codes and cards never are.
 pub fn log_rpc(method: &'static str, table_id: Option<&str>, code: &str, latency_ms: u128) {
@@ -563,6 +755,7 @@ pub fn log_rpc(method: &'static str, table_id: Option<&str>, code: &str, latency
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::safety::reports::MAX_REPORTS_PER_HOUR;
     use dekki_auth::PrincipalKind;
     use dekki_store::MemoryStore;
 
@@ -676,5 +869,210 @@ mod tests {
                 TableError::NotMember
             )))
         ));
+    }
+
+    #[test]
+    fn create_rejects_invalid_names_with_a_reason() {
+        let store = MemoryStore::default();
+        let service = Service::new(store, dekki_auth::TestVerifier);
+        let owner = principal("owner");
+        let base = CreateSessionRequest {
+            request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+            title: "Friday".to_owned(),
+            display_name: "Owner".to_owned(),
+        };
+        let bad_name = CreateSessionRequest {
+            display_name: "fuck".to_owned(),
+            ..base.clone()
+        };
+        let refused = service
+            .create_session(&owner, &bad_name)
+            .expect_err("blocked display name");
+        assert_eq!(
+            refused,
+            ServiceError::InvalidName {
+                kind: NameKind::DisplayName,
+                reason: NameRejection::BlockedWord,
+            }
+        );
+        let info = refused.error_info("CreateSession");
+        assert_eq!(info.reason, ErrorReason::InvalidName as i32);
+        assert_eq!(info.metadata["name_kind"], "display_name");
+        assert_eq!(info.metadata["name_reason"], "blocked_word");
+        assert_eq!(info.metadata["method"], "CreateSession");
+
+        let empty_title = CreateSessionRequest {
+            title: "  ".to_owned(),
+            ..base.clone()
+        };
+        assert_eq!(
+            service
+                .create_session(&owner, &empty_title)
+                .expect_err("empty title"),
+            ServiceError::InvalidName {
+                kind: NameKind::TableTitle,
+                reason: NameRejection::Empty,
+            }
+        );
+
+        // A valid name is stored canonicalized (trimmed + NFC).
+        let canonical = CreateSessionRequest {
+            title: "  Friday  ".to_owned(),
+            display_name: "Cafe\u{301}".to_owned(),
+            ..base.clone()
+        };
+        let created = service
+            .create_session(&owner, &canonical)
+            .expect("canonical create");
+        let view = created.session.expect("view");
+        assert_eq!(view.title, "Friday");
+        assert_eq!(view.members[0].display_name, "Café");
+    }
+
+    fn session_for_reporting(
+        service: &Service<
+            MemoryStore<SessionState, TableEvent, Principal>,
+            dekki_auth::TestVerifier,
+        >,
+    ) -> String {
+        let owner = principal("owner");
+        let created = service
+            .create_session(
+                &owner,
+                &CreateSessionRequest {
+                    request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+                    title: "Friday".to_owned(),
+                    display_name: "Owner".to_owned(),
+                },
+            )
+            .expect("create succeeds");
+        created.session.expect("view").session_id
+    }
+
+    fn report_request(session_id: &str, request_id: &str) -> ReportNameRequest {
+        ReportNameRequest {
+            request_id: request_id.to_owned(),
+            session_id: session_id.to_owned(),
+            reported_member_id: String::new(),
+            reason: ReportReason::OffensiveName as i32,
+            detail: "rude title".to_owned(),
+        }
+    }
+
+    #[test]
+    fn report_name_files_and_replays() {
+        let store = MemoryStore::default();
+        let service = Service::new(store, dekki_auth::TestVerifier);
+        let session_id = session_for_reporting(&service);
+        let owner = principal("owner");
+
+        // Reporting the table title snapshots the title.
+        let request = report_request(&session_id, "123e4567-e89b-12d3-a456-426614174001");
+        let filed = service
+            .report_name_at(&owner, &request, 1_000)
+            .expect("report files");
+        assert!(!filed.report_id.is_empty());
+        let retried = service
+            .report_name_at(&owner, &request, 2_000)
+            .expect("retry answers");
+        assert_eq!(retried, filed);
+        assert_eq!(service.report_store().list(10).len(), 1);
+        let stored = &service.report_store().list(10)[0];
+        assert_eq!(stored.reported_name, "Friday");
+        assert_eq!(stored.reported_member_id, None);
+        assert_eq!(stored.reason, ReportReason::OffensiveName);
+
+        // Reporting a member snapshots their display name (owner is
+        // member 1).
+        let member_report = ReportNameRequest {
+            request_id: "123e4567-e89b-12d3-a456-426614174002".to_owned(),
+            reported_member_id: "1".to_owned(),
+            ..request.clone()
+        };
+        let filed_member = service
+            .report_name_at(&owner, &member_report, 3_000)
+            .expect("member report files");
+        assert_ne!(filed_member.report_id, filed.report_id);
+        assert_eq!(service.report_store().list(10)[0].reported_name, "Owner");
+
+        // A non-member cannot report.
+        let refused = service.report_name_at(
+            &principal("stranger"),
+            &report_request(&session_id, "123e4567-e89b-12d3-a456-426614174003"),
+            4_000,
+        );
+        assert!(matches!(
+            refused,
+            Err(ServiceError::Refused(CommandError::Domain(
+                TableError::NotMember
+            )))
+        ));
+
+        // Unknown session, unknown member, missing reason and over-long
+        // detail are all refused before anything is stored.
+        let queued = service.report_store().list(10).len();
+        assert!(matches!(
+            service.report_name_at(
+                &owner,
+                &report_request("no-such-session", "123e4567-e89b-12d3-a456-426614174004"),
+                4_000,
+            ),
+            Err(ServiceError::NotFound)
+        ));
+        let unknown_member = ReportNameRequest {
+            request_id: "123e4567-e89b-12d3-a456-426614174005".to_owned(),
+            reported_member_id: "99".to_owned(),
+            ..request.clone()
+        };
+        assert!(matches!(
+            service.report_name_at(&owner, &unknown_member, 4_000),
+            Err(ServiceError::InvalidArgument(_))
+        ));
+        let no_reason = ReportNameRequest {
+            request_id: "123e4567-e89b-12d3-a456-426614174006".to_owned(),
+            reason: ReportReason::Unspecified as i32,
+            ..request.clone()
+        };
+        assert!(matches!(
+            service.report_name_at(&owner, &no_reason, 4_000),
+            Err(ServiceError::InvalidArgument(_))
+        ));
+        let long_detail = ReportNameRequest {
+            request_id: "123e4567-e89b-12d3-a456-426614174007".to_owned(),
+            detail: "x".repeat(MAX_REPORT_DETAIL_CHARS + 1),
+            ..request.clone()
+        };
+        assert!(matches!(
+            service.report_name_at(&owner, &long_detail, 4_000),
+            Err(ServiceError::InvalidArgument(_))
+        ));
+        assert_eq!(service.report_store().list(10).len(), queued);
+    }
+
+    #[test]
+    fn report_rate_limit_is_per_reporter() {
+        let store = MemoryStore::default();
+        let service = Service::new(store, dekki_auth::TestVerifier);
+        let session_id = session_for_reporting(&service);
+        let owner = principal("owner");
+        for i in 0..MAX_REPORTS_PER_HOUR {
+            let request = report_request(
+                &session_id,
+                &format!("123e4567-e89b-12d3-a456-42661417{i:04}"),
+            );
+            service
+                .report_name_at(&owner, &request, 1_000)
+                .unwrap_or_else(|error| panic!("report {i} files: {error}"));
+        }
+        let over = service.report_name_at(
+            &owner,
+            &report_request(&session_id, "123e4567-e89b-12d3-a456-426614175000"),
+            1_001,
+        );
+        assert_eq!(over, Err(ServiceError::RateLimited("reports".to_owned())));
+        assert_eq!(
+            over.expect_err("rate limited").wire().code,
+            "resource_exhausted"
+        );
     }
 }

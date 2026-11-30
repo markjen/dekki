@@ -34,7 +34,7 @@ use dekki_proto::{
         ApplyCommandRequest, ApplyCommandResponse, CreateSessionRequest, CreateSessionResponse,
         ErrorInfo, ErrorReason, Game, GameRules, GetRuleCatalogRequest, GetRuleCatalogResponse,
         GetSessionRequest, GetSessionResponse, HoldEmRules, ReadEventsRequest, ReadEventsResponse,
-        RuleOption, game_rules::Settings,
+        ReportNameRequest, ReportNameResponse, RuleOption, game_rules::Settings,
     },
 };
 use dekki_store::Store;
@@ -98,6 +98,10 @@ where
         .route(
             &format!("{PATH_PREFIX}/ReadEvents"),
             post(read_events::<St, V>),
+        )
+        .route(
+            &format!("{PATH_PREFIX}/ReportName"),
+            post(report_name::<St, V>),
         )
         .route(
             &format!("{PATH_PREFIX}/ListMySessions"),
@@ -383,6 +387,26 @@ where
         "ReadEvents",
         |request| Some(request.session_id.clone()),
         |service, principal, request| service.read_events(principal, request),
+    )
+    .await
+}
+
+async fn report_name<St, V>(
+    state: State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    unary::<St, V, ReportNameRequest, ReportNameResponse>(
+        state,
+        headers,
+        body,
+        "ReportName",
+        |request| Some(request.session_id.clone()),
+        |service, principal, request| service.report_name(principal, request),
     )
     .await
 }

@@ -50,6 +50,10 @@ class CardTableServiceApi {
           $pb.ClientContext? ctx, $8.ReadEventsRequest request) =>
       _client.invoke<$8.ReadEventsResponse>(ctx, 'CardTableService',
           'ReadEvents', request, $8.ReadEventsResponse());
+  $async.Future<$6.ReportNameResponse> reportName(
+          $pb.ClientContext? ctx, $6.ReportNameRequest request) =>
+      _client.invoke<$6.ReportNameResponse>(ctx, 'CardTableService',
+          'ReportName', request, $6.ReportNameResponse());
   $async.Future<$8.ListMySessionsResponse> listMySessions(
           $pb.ClientContext? ctx, $8.ListMySessionsRequest request) =>
       _client.invoke<$8.ListMySessionsResponse>(ctx, 'CardTableService',

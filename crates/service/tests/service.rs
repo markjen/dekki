@@ -11,8 +11,9 @@ use dekki_proto::{
     prost::Message,
     v1::{
         ApplyCommandRequest, ApplyCommandResponse, CreateSessionRequest, CreateSessionResponse,
-        ErrorInfo, Game, GameRules, GetSessionRequest, GetSessionResponse, ReadEventsRequest,
-        ReadEventsResponse, apply_command_request,
+        ErrorInfo, ErrorReason, Game, GameRules, GetSessionRequest, GetSessionResponse,
+        ReadEventsRequest, ReadEventsResponse, ReportNameRequest, ReportNameResponse, ReportReason,
+        apply_command_request,
     },
 };
 use dekki_service::{
@@ -341,5 +342,100 @@ async fn malformed_requests_carry_error_info() {
     assert_eq!(
         info.metadata.get("method").map(String::as_str),
         Some("CreateSession")
+    );
+}
+
+/// ReportName over HTTP (#71): a member reports the table title, the retry
+/// returns the same report ID, a non-member is refused, and a rejected
+/// name at create time carries the invalid-name ErrorInfo.
+#[tokio::test]
+async fn report_name_round_trip() {
+    use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
+
+    fn error_info(body: &[u8]) -> ErrorInfo {
+        let error: Value = serde_json::from_slice(body).expect("error is JSON");
+        let details = error["details"].as_array().expect("details array");
+        assert_eq!(details.len(), 1, "one ErrorInfo detail");
+        let value = details[0]["value"].as_str().expect("detail value");
+        let bytes = STANDARD_NO_PAD.decode(value).expect("detail is base64");
+        ErrorInfo::decode(bytes.as_slice()).expect("detail decodes")
+    }
+
+    let app = router();
+    let (_, created) = proto::<CreateSessionRequest, CreateSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/CreateSession",
+        Some(OWNER),
+        &create_request("123e4567-e89b-12d3-a456-426614174000"),
+    )
+    .await;
+    let session_id = created
+        .session
+        .expect("create returns a session")
+        .session_id;
+
+    let report = ReportNameRequest {
+        request_id: "123e4567-e89b-12d3-a456-426614174001".to_owned(),
+        session_id: session_id.clone(),
+        reported_member_id: String::new(),
+        reason: ReportReason::OffensiveName as i32,
+        detail: "rude title".to_owned(),
+    };
+    let (status, filed) = proto::<ReportNameRequest, ReportNameResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ReportName",
+        Some(OWNER),
+        &report,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!filed.report_id.is_empty());
+
+    // Retry with the same request ID: same report ID.
+    let (status, retried) = proto::<ReportNameRequest, ReportNameResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ReportName",
+        Some(OWNER),
+        &report,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(retried.report_id, filed.report_id);
+
+    // A non-member cannot report.
+    let (status, _) = proto::<ReportNameRequest, ReportNameResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ReportName",
+        Some(GUEST),
+        &report,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // A rejected name at create time: 400 with the invalid-name reason
+    // and the name_kind / name_reason metadata.
+    let (status, body) = call(
+        app,
+        "/dekki.card.v1.CardTableService/CreateSession",
+        Some(OWNER),
+        "application/proto",
+        CreateSessionRequest {
+            request_id: "123e4567-e89b-12d3-a456-426614174002".to_owned(),
+            title: "Friday game".to_owned(),
+            display_name: "fuck".to_owned(),
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let info = error_info(&body);
+    assert_eq!(info.reason, ErrorReason::InvalidName as i32);
+    assert_eq!(
+        info.metadata.get("name_kind").map(String::as_str),
+        Some("display_name")
+    );
+    assert_eq!(
+        info.metadata.get("name_reason").map(String::as_str),
+        Some("blocked_word")
     );
 }
