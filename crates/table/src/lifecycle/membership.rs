@@ -79,6 +79,18 @@ impl<P: Ord + Clone> Membership<P> {
         })
     }
 
+    /// Resolve an authenticated principal to their member ID, whether
+    /// active, leaving or retired. History reads use this: a retired
+    /// member keeps access to the history they took part in (#70, #86).
+    /// Live access still requires [`Self::active_member`].
+    #[must_use]
+    pub fn member_for(&self, principal: &P) -> Option<MemberId> {
+        self.principals
+            .iter()
+            .find(|(_, bound)| *bound == principal)
+            .map(|(member, _)| *member)
+    }
+
     /// Bind a new member ID to an authenticated principal using an active invite.
     /// # Errors
     /// Refuses reused IDs, a principal with a live membership, a stale invite or an unavailable table.

@@ -251,6 +251,11 @@ where
         &*self.reports
     }
 
+    /// The store, for the history reads in [`crate::history`].
+    pub(crate) fn store(&self) -> &St {
+        self.store.as_ref()
+    }
+
     /// Verify a bearer credential into its principal.
     ///
     /// # Errors
