@@ -28,6 +28,8 @@ MODEL_STATE_BUDGET = {
     "LocalAuthority": 4_000,
     "Membership": 8_000,
     "SettlementIntegration": 24_000,
+    # Two tables racing index-carrying commits on independent heads (#175).
+    "StoreIndexes": 250_000,
     "TableLifecycle": 200_000,
     "TableSeating": 160_000,
 }
