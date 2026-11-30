@@ -13,7 +13,7 @@ import 'dart:core' as $core;
 
 import 'package:protobuf/protobuf.dart' as $pb;
 
-import 'common.pb.dart' as $0;
+import 'common.pb.dart' as $1;
 
 class HeartsRules extends $pb.GeneratedMessage {
   factory HeartsRules({
@@ -79,8 +79,8 @@ enum HeartsCommand_Action { passCards, playCard, notSet }
 
 class HeartsCommand extends $pb.GeneratedMessage {
   factory HeartsCommand({
-    $0.CardList? passCards,
-    $0.Card? playCard,
+    $1.CardList? passCards,
+    $1.Card? playCard,
   }) {
     final $result = create();
     if (passCards != null) {
@@ -110,10 +110,10 @@ class HeartsCommand extends $pb.GeneratedMessage {
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
     ..oo(0, [1, 2])
-    ..aOM<$0.CardList>(1, _omitFieldNames ? '' : 'passCards',
-        subBuilder: $0.CardList.create)
-    ..aOM<$0.Card>(2, _omitFieldNames ? '' : 'playCard',
-        subBuilder: $0.Card.create)
+    ..aOM<$1.CardList>(1, _omitFieldNames ? '' : 'passCards',
+        subBuilder: $1.CardList.create)
+    ..aOM<$1.Card>(2, _omitFieldNames ? '' : 'playCard',
+        subBuilder: $1.Card.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -144,9 +144,9 @@ class HeartsCommand extends $pb.GeneratedMessage {
   void clearAction() => clearField($_whichOneof(0));
 
   @$pb.TagNumber(1)
-  $0.CardList get passCards => $_getN(0);
+  $1.CardList get passCards => $_getN(0);
   @$pb.TagNumber(1)
-  set passCards($0.CardList v) {
+  set passCards($1.CardList v) {
     setField(1, v);
   }
 
@@ -155,12 +155,12 @@ class HeartsCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearPassCards() => clearField(1);
   @$pb.TagNumber(1)
-  $0.CardList ensurePassCards() => $_ensure(0);
+  $1.CardList ensurePassCards() => $_ensure(0);
 
   @$pb.TagNumber(2)
-  $0.Card get playCard => $_getN(1);
+  $1.Card get playCard => $_getN(1);
   @$pb.TagNumber(2)
-  set playCard($0.Card v) {
+  set playCard($1.Card v) {
     setField(2, v);
   }
 
@@ -169,7 +169,7 @@ class HeartsCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearPlayCard() => clearField(2);
   @$pb.TagNumber(2)
-  $0.Card ensurePlayCard() => $_ensure(1);
+  $1.Card ensurePlayCard() => $_ensure(1);
 }
 
 const _omitFieldNames = $core.bool.fromEnvironment('protobuf.omit_field_names');

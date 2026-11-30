@@ -15,61 +15,61 @@ import 'dart:core' as $core;
 
 import 'package:protobuf/protobuf.dart' as $pb;
 
-import 'commands.pb.dart' as $6;
-import 'history.pb.dart' as $7;
+import 'commands.pb.dart' as $7;
+import 'history.pb.dart' as $8;
 import 'service.pbjson.dart';
-import 'table.pb.dart' as $5;
+import 'table.pb.dart' as $6;
 
 export 'service.pb.dart';
 
 abstract class CardTableServiceBase extends $pb.GeneratedService {
-  $async.Future<$5.CreateSessionResponse> createSession(
-      $pb.ServerContext ctx, $5.CreateSessionRequest request);
-  $async.Future<$5.ResolveInviteResponse> resolveInvite(
-      $pb.ServerContext ctx, $5.ResolveInviteRequest request);
-  $async.Future<$5.JoinSessionResponse> joinSession(
-      $pb.ServerContext ctx, $5.JoinSessionRequest request);
-  $async.Future<$5.GetRuleCatalogResponse> getRuleCatalog(
-      $pb.ServerContext ctx, $5.GetRuleCatalogRequest request);
-  $async.Future<$5.GetSessionResponse> getSession(
-      $pb.ServerContext ctx, $5.GetSessionRequest request);
-  $async.Future<$6.ApplyCommandResponse> applyCommand(
-      $pb.ServerContext ctx, $6.ApplyCommandRequest request);
-  $async.Future<$7.ReadEventsResponse> readEvents(
-      $pb.ServerContext ctx, $7.ReadEventsRequest request);
-  $async.Future<$7.ListMySessionsResponse> listMySessions(
-      $pb.ServerContext ctx, $7.ListMySessionsRequest request);
-  $async.Future<$7.ListHandsResponse> listHands(
-      $pb.ServerContext ctx, $7.ListHandsRequest request);
-  $async.Future<$7.GetHandResponse> getHand(
-      $pb.ServerContext ctx, $7.GetHandRequest request);
-  $async.Future<$7.ListChipEntriesResponse> listChipEntries(
-      $pb.ServerContext ctx, $7.ListChipEntriesRequest request);
+  $async.Future<$6.CreateSessionResponse> createSession(
+      $pb.ServerContext ctx, $6.CreateSessionRequest request);
+  $async.Future<$6.ResolveInviteResponse> resolveInvite(
+      $pb.ServerContext ctx, $6.ResolveInviteRequest request);
+  $async.Future<$6.JoinSessionResponse> joinSession(
+      $pb.ServerContext ctx, $6.JoinSessionRequest request);
+  $async.Future<$6.GetRuleCatalogResponse> getRuleCatalog(
+      $pb.ServerContext ctx, $6.GetRuleCatalogRequest request);
+  $async.Future<$6.GetSessionResponse> getSession(
+      $pb.ServerContext ctx, $6.GetSessionRequest request);
+  $async.Future<$7.ApplyCommandResponse> applyCommand(
+      $pb.ServerContext ctx, $7.ApplyCommandRequest request);
+  $async.Future<$8.ReadEventsResponse> readEvents(
+      $pb.ServerContext ctx, $8.ReadEventsRequest request);
+  $async.Future<$8.ListMySessionsResponse> listMySessions(
+      $pb.ServerContext ctx, $8.ListMySessionsRequest request);
+  $async.Future<$8.ListHandsResponse> listHands(
+      $pb.ServerContext ctx, $8.ListHandsRequest request);
+  $async.Future<$8.GetHandResponse> getHand(
+      $pb.ServerContext ctx, $8.GetHandRequest request);
+  $async.Future<$8.ListChipEntriesResponse> listChipEntries(
+      $pb.ServerContext ctx, $8.ListChipEntriesRequest request);
 
   $pb.GeneratedMessage createRequest($core.String methodName) {
     switch (methodName) {
       case 'CreateSession':
-        return $5.CreateSessionRequest();
+        return $6.CreateSessionRequest();
       case 'ResolveInvite':
-        return $5.ResolveInviteRequest();
+        return $6.ResolveInviteRequest();
       case 'JoinSession':
-        return $5.JoinSessionRequest();
+        return $6.JoinSessionRequest();
       case 'GetRuleCatalog':
-        return $5.GetRuleCatalogRequest();
+        return $6.GetRuleCatalogRequest();
       case 'GetSession':
-        return $5.GetSessionRequest();
+        return $6.GetSessionRequest();
       case 'ApplyCommand':
-        return $6.ApplyCommandRequest();
+        return $7.ApplyCommandRequest();
       case 'ReadEvents':
-        return $7.ReadEventsRequest();
+        return $8.ReadEventsRequest();
       case 'ListMySessions':
-        return $7.ListMySessionsRequest();
+        return $8.ListMySessionsRequest();
       case 'ListHands':
-        return $7.ListHandsRequest();
+        return $8.ListHandsRequest();
       case 'GetHand':
-        return $7.GetHandRequest();
+        return $8.GetHandRequest();
       case 'ListChipEntries':
-        return $7.ListChipEntriesRequest();
+        return $8.ListChipEntriesRequest();
       default:
         throw $core.ArgumentError('Unknown method: $methodName');
     }
@@ -79,27 +79,27 @@ abstract class CardTableServiceBase extends $pb.GeneratedService {
       $core.String methodName, $pb.GeneratedMessage request) {
     switch (methodName) {
       case 'CreateSession':
-        return this.createSession(ctx, request as $5.CreateSessionRequest);
+        return this.createSession(ctx, request as $6.CreateSessionRequest);
       case 'ResolveInvite':
-        return this.resolveInvite(ctx, request as $5.ResolveInviteRequest);
+        return this.resolveInvite(ctx, request as $6.ResolveInviteRequest);
       case 'JoinSession':
-        return this.joinSession(ctx, request as $5.JoinSessionRequest);
+        return this.joinSession(ctx, request as $6.JoinSessionRequest);
       case 'GetRuleCatalog':
-        return this.getRuleCatalog(ctx, request as $5.GetRuleCatalogRequest);
+        return this.getRuleCatalog(ctx, request as $6.GetRuleCatalogRequest);
       case 'GetSession':
-        return this.getSession(ctx, request as $5.GetSessionRequest);
+        return this.getSession(ctx, request as $6.GetSessionRequest);
       case 'ApplyCommand':
-        return this.applyCommand(ctx, request as $6.ApplyCommandRequest);
+        return this.applyCommand(ctx, request as $7.ApplyCommandRequest);
       case 'ReadEvents':
-        return this.readEvents(ctx, request as $7.ReadEventsRequest);
+        return this.readEvents(ctx, request as $8.ReadEventsRequest);
       case 'ListMySessions':
-        return this.listMySessions(ctx, request as $7.ListMySessionsRequest);
+        return this.listMySessions(ctx, request as $8.ListMySessionsRequest);
       case 'ListHands':
-        return this.listHands(ctx, request as $7.ListHandsRequest);
+        return this.listHands(ctx, request as $8.ListHandsRequest);
       case 'GetHand':
-        return this.getHand(ctx, request as $7.GetHandRequest);
+        return this.getHand(ctx, request as $8.GetHandRequest);
       case 'ListChipEntries':
-        return this.listChipEntries(ctx, request as $7.ListChipEntriesRequest);
+        return this.listChipEntries(ctx, request as $8.ListChipEntriesRequest);
       default:
         throw $core.ArgumentError('Unknown method: $methodName');
     }

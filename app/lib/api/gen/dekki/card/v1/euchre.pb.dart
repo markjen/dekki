@@ -13,8 +13,8 @@ import 'dart:core' as $core;
 
 import 'package:protobuf/protobuf.dart' as $pb;
 
-import 'common.pb.dart' as $0;
-import 'common.pbenum.dart' as $0;
+import 'common.pb.dart' as $1;
+import 'common.pbenum.dart' as $1;
 
 class EuchreRules extends $pb.GeneratedMessage {
   factory EuchreRules({
@@ -78,7 +78,7 @@ class EuchreRules extends $pb.GeneratedMessage {
 
 class TrumpOptions extends $pb.GeneratedMessage {
   factory TrumpOptions({
-    $core.Iterable<$0.Suit>? eligibleSuits,
+    $core.Iterable<$1.Suit>? eligibleSuits,
     $core.bool? mayGoAlone,
   }) {
     final $result = create();
@@ -102,10 +102,10 @@ class TrumpOptions extends $pb.GeneratedMessage {
       _omitMessageNames ? '' : 'TrumpOptions',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
-    ..pc<$0.Suit>(1, _omitFieldNames ? '' : 'eligibleSuits', $pb.PbFieldType.KE,
-        valueOf: $0.Suit.valueOf,
-        enumValues: $0.Suit.values,
-        defaultEnumValue: $0.Suit.SUIT_UNSPECIFIED)
+    ..pc<$1.Suit>(1, _omitFieldNames ? '' : 'eligibleSuits', $pb.PbFieldType.KE,
+        valueOf: $1.Suit.valueOf,
+        enumValues: $1.Suit.values,
+        defaultEnumValue: $1.Suit.SUIT_UNSPECIFIED)
     ..aOB(2, _omitFieldNames ? '' : 'mayGoAlone')
     ..hasRequiredFields = false;
 
@@ -133,7 +133,7 @@ class TrumpOptions extends $pb.GeneratedMessage {
   static TrumpOptions? _defaultInstance;
 
   @$pb.TagNumber(1)
-  $core.List<$0.Suit> get eligibleSuits => $_getList(0);
+  $core.List<$1.Suit> get eligibleSuits => $_getList(0);
 
   @$pb.TagNumber(2)
   $core.bool get mayGoAlone => $_getBF(1);
@@ -150,7 +150,7 @@ class TrumpOptions extends $pb.GeneratedMessage {
 
 class TrumpChoice extends $pb.GeneratedMessage {
   factory TrumpChoice({
-    $0.Suit? suit,
+    $1.Suit? suit,
     $core.bool? goAlone,
   }) {
     final $result = create();
@@ -174,10 +174,10 @@ class TrumpChoice extends $pb.GeneratedMessage {
       _omitMessageNames ? '' : 'TrumpChoice',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
-    ..e<$0.Suit>(1, _omitFieldNames ? '' : 'suit', $pb.PbFieldType.OE,
-        defaultOrMaker: $0.Suit.SUIT_UNSPECIFIED,
-        valueOf: $0.Suit.valueOf,
-        enumValues: $0.Suit.values)
+    ..e<$1.Suit>(1, _omitFieldNames ? '' : 'suit', $pb.PbFieldType.OE,
+        defaultOrMaker: $1.Suit.SUIT_UNSPECIFIED,
+        valueOf: $1.Suit.valueOf,
+        enumValues: $1.Suit.values)
     ..aOB(2, _omitFieldNames ? '' : 'goAlone')
     ..hasRequiredFields = false;
 
@@ -204,9 +204,9 @@ class TrumpChoice extends $pb.GeneratedMessage {
   static TrumpChoice? _defaultInstance;
 
   @$pb.TagNumber(1)
-  $0.Suit get suit => $_getN(0);
+  $1.Suit get suit => $_getN(0);
   @$pb.TagNumber(1)
-  set suit($0.Suit v) {
+  set suit($1.Suit v) {
     setField(1, v);
   }
 
@@ -233,9 +233,9 @@ enum EuchreCommand_Action { chooseTrump, passTurn, discard, playCard, notSet }
 class EuchreCommand extends $pb.GeneratedMessage {
   factory EuchreCommand({
     TrumpChoice? chooseTrump,
-    $0.Empty? passTurn,
-    $0.Card? discard,
-    $0.Card? playCard,
+    $1.Empty? passTurn,
+    $1.Card? discard,
+    $1.Card? playCard,
   }) {
     final $result = create();
     if (chooseTrump != null) {
@@ -275,12 +275,12 @@ class EuchreCommand extends $pb.GeneratedMessage {
     ..oo(0, [1, 2, 3, 4])
     ..aOM<TrumpChoice>(1, _omitFieldNames ? '' : 'chooseTrump',
         subBuilder: TrumpChoice.create)
-    ..aOM<$0.Empty>(2, _omitFieldNames ? '' : 'passTurn',
-        subBuilder: $0.Empty.create)
-    ..aOM<$0.Card>(3, _omitFieldNames ? '' : 'discard',
-        subBuilder: $0.Card.create)
-    ..aOM<$0.Card>(4, _omitFieldNames ? '' : 'playCard',
-        subBuilder: $0.Card.create)
+    ..aOM<$1.Empty>(2, _omitFieldNames ? '' : 'passTurn',
+        subBuilder: $1.Empty.create)
+    ..aOM<$1.Card>(3, _omitFieldNames ? '' : 'discard',
+        subBuilder: $1.Card.create)
+    ..aOM<$1.Card>(4, _omitFieldNames ? '' : 'playCard',
+        subBuilder: $1.Card.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -325,9 +325,9 @@ class EuchreCommand extends $pb.GeneratedMessage {
   TrumpChoice ensureChooseTrump() => $_ensure(0);
 
   @$pb.TagNumber(2)
-  $0.Empty get passTurn => $_getN(1);
+  $1.Empty get passTurn => $_getN(1);
   @$pb.TagNumber(2)
-  set passTurn($0.Empty v) {
+  set passTurn($1.Empty v) {
     setField(2, v);
   }
 
@@ -336,12 +336,12 @@ class EuchreCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearPassTurn() => clearField(2);
   @$pb.TagNumber(2)
-  $0.Empty ensurePassTurn() => $_ensure(1);
+  $1.Empty ensurePassTurn() => $_ensure(1);
 
   @$pb.TagNumber(3)
-  $0.Card get discard => $_getN(2);
+  $1.Card get discard => $_getN(2);
   @$pb.TagNumber(3)
-  set discard($0.Card v) {
+  set discard($1.Card v) {
     setField(3, v);
   }
 
@@ -350,12 +350,12 @@ class EuchreCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearDiscard() => clearField(3);
   @$pb.TagNumber(3)
-  $0.Card ensureDiscard() => $_ensure(2);
+  $1.Card ensureDiscard() => $_ensure(2);
 
   @$pb.TagNumber(4)
-  $0.Card get playCard => $_getN(3);
+  $1.Card get playCard => $_getN(3);
   @$pb.TagNumber(4)
-  set playCard($0.Card v) {
+  set playCard($1.Card v) {
     setField(4, v);
   }
 
@@ -364,7 +364,7 @@ class EuchreCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   void clearPlayCard() => clearField(4);
   @$pb.TagNumber(4)
-  $0.Card ensurePlayCard() => $_ensure(3);
+  $1.Card ensurePlayCard() => $_ensure(3);
 }
 
 const _omitFieldNames = $core.bool.fromEnvironment('protobuf.omit_field_names');

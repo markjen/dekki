@@ -14,11 +14,11 @@ import 'dart:core' as $core;
 import 'package:fixnum/fixnum.dart' as $fixnum;
 import 'package:protobuf/protobuf.dart' as $pb;
 
-import 'common.pb.dart' as $0;
-import 'common.pbenum.dart' as $0;
+import 'common.pb.dart' as $1;
+import 'common.pbenum.dart' as $1;
 import 'history.pbenum.dart';
-import 'holdem.pb.dart' as $1;
-import 'table.pb.dart' as $5;
+import 'holdem.pb.dart' as $2;
+import 'table.pb.dart' as $6;
 
 export 'history.pbenum.dart';
 
@@ -125,8 +125,8 @@ class ReadEventsResponse extends $pb.GeneratedMessage {
     $core.Iterable<EventView>? events,
     $fixnum.Int64? nextCursor,
     $core.bool? hasMore,
-    $5.SessionView? resetSnapshot,
-    $5.SessionView? headView,
+    $6.SessionView? resetSnapshot,
+    $6.SessionView? headView,
   }) {
     final $result = create();
     if (events != null) {
@@ -164,10 +164,10 @@ class ReadEventsResponse extends $pb.GeneratedMessage {
         2, _omitFieldNames ? '' : 'nextCursor', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
     ..aOB(3, _omitFieldNames ? '' : 'hasMore')
-    ..aOM<$5.SessionView>(4, _omitFieldNames ? '' : 'resetSnapshot',
-        subBuilder: $5.SessionView.create)
-    ..aOM<$5.SessionView>(5, _omitFieldNames ? '' : 'headView',
-        subBuilder: $5.SessionView.create)
+    ..aOM<$6.SessionView>(4, _omitFieldNames ? '' : 'resetSnapshot',
+        subBuilder: $6.SessionView.create)
+    ..aOM<$6.SessionView>(5, _omitFieldNames ? '' : 'headView',
+        subBuilder: $6.SessionView.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -222,9 +222,9 @@ class ReadEventsResponse extends $pb.GeneratedMessage {
 
   /// When present, replace local state and resume from this snapshot's cursor.
   @$pb.TagNumber(4)
-  $5.SessionView get resetSnapshot => $_getN(3);
+  $6.SessionView get resetSnapshot => $_getN(3);
   @$pb.TagNumber(4)
-  set resetSnapshot($5.SessionView v) {
+  set resetSnapshot($6.SessionView v) {
     setField(4, v);
   }
 
@@ -233,13 +233,13 @@ class ReadEventsResponse extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   void clearResetSnapshot() => clearField(4);
   @$pb.TagNumber(4)
-  $5.SessionView ensureResetSnapshot() => $_ensure(3);
+  $6.SessionView ensureResetSnapshot() => $_ensure(3);
 
   /// Present when an advancing page reaches the current head.
   @$pb.TagNumber(5)
-  $5.SessionView get headView => $_getN(4);
+  $6.SessionView get headView => $_getN(4);
   @$pb.TagNumber(5)
-  set headView($5.SessionView v) {
+  set headView($6.SessionView v) {
     setField(5, v);
   }
 
@@ -248,7 +248,7 @@ class ReadEventsResponse extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   void clearHeadView() => clearField(5);
   @$pb.TagNumber(5)
-  $5.SessionView ensureHeadView() => $_ensure(4);
+  $6.SessionView ensureHeadView() => $_ensure(4);
 }
 
 enum EventView_Event {
@@ -275,12 +275,12 @@ class EventView extends $pb.GeneratedMessage {
     GameSelected? gameSelected,
     HandStarted? handStarted,
     CardsDealt? cardsDealt,
-    $0.PlayedCards? cardsPlayed,
-    $1.BettingEvent? wager,
+    $1.PlayedCards? cardsPlayed,
+    $2.BettingEvent? wager,
     HandCompleted? handCompleted,
     ChipEntry? chipEntry,
     SessionChanged? sessionChanged,
-    $0.CardList? boardRevealed,
+    $1.CardList? boardRevealed,
     RuleProgress? ruleProgress,
     CardsRevealed? cardsRevealed,
     PrivateCardMove? privateCardMove,
@@ -373,18 +373,18 @@ class EventView extends $pb.GeneratedMessage {
         subBuilder: HandStarted.create)
     ..aOM<CardsDealt>(6, _omitFieldNames ? '' : 'cardsDealt',
         subBuilder: CardsDealt.create)
-    ..aOM<$0.PlayedCards>(7, _omitFieldNames ? '' : 'cardsPlayed',
-        subBuilder: $0.PlayedCards.create)
-    ..aOM<$1.BettingEvent>(8, _omitFieldNames ? '' : 'wager',
-        subBuilder: $1.BettingEvent.create)
+    ..aOM<$1.PlayedCards>(7, _omitFieldNames ? '' : 'cardsPlayed',
+        subBuilder: $1.PlayedCards.create)
+    ..aOM<$2.BettingEvent>(8, _omitFieldNames ? '' : 'wager',
+        subBuilder: $2.BettingEvent.create)
     ..aOM<HandCompleted>(9, _omitFieldNames ? '' : 'handCompleted',
         subBuilder: HandCompleted.create)
     ..aOM<ChipEntry>(10, _omitFieldNames ? '' : 'chipEntry',
         subBuilder: ChipEntry.create)
     ..aOM<SessionChanged>(11, _omitFieldNames ? '' : 'sessionChanged',
         subBuilder: SessionChanged.create)
-    ..aOM<$0.CardList>(12, _omitFieldNames ? '' : 'boardRevealed',
-        subBuilder: $0.CardList.create)
+    ..aOM<$1.CardList>(12, _omitFieldNames ? '' : 'boardRevealed',
+        subBuilder: $1.CardList.create)
     ..aOM<RuleProgress>(13, _omitFieldNames ? '' : 'ruleProgress',
         subBuilder: RuleProgress.create)
     ..aOM<CardsRevealed>(14, _omitFieldNames ? '' : 'cardsRevealed',
@@ -496,9 +496,9 @@ class EventView extends $pb.GeneratedMessage {
   CardsDealt ensureCardsDealt() => $_ensure(5);
 
   @$pb.TagNumber(7)
-  $0.PlayedCards get cardsPlayed => $_getN(6);
+  $1.PlayedCards get cardsPlayed => $_getN(6);
   @$pb.TagNumber(7)
-  set cardsPlayed($0.PlayedCards v) {
+  set cardsPlayed($1.PlayedCards v) {
     setField(7, v);
   }
 
@@ -507,12 +507,12 @@ class EventView extends $pb.GeneratedMessage {
   @$pb.TagNumber(7)
   void clearCardsPlayed() => clearField(7);
   @$pb.TagNumber(7)
-  $0.PlayedCards ensureCardsPlayed() => $_ensure(6);
+  $1.PlayedCards ensureCardsPlayed() => $_ensure(6);
 
   @$pb.TagNumber(8)
-  $1.BettingEvent get wager => $_getN(7);
+  $2.BettingEvent get wager => $_getN(7);
   @$pb.TagNumber(8)
-  set wager($1.BettingEvent v) {
+  set wager($2.BettingEvent v) {
     setField(8, v);
   }
 
@@ -521,7 +521,7 @@ class EventView extends $pb.GeneratedMessage {
   @$pb.TagNumber(8)
   void clearWager() => clearField(8);
   @$pb.TagNumber(8)
-  $1.BettingEvent ensureWager() => $_ensure(7);
+  $2.BettingEvent ensureWager() => $_ensure(7);
 
   @$pb.TagNumber(9)
   HandCompleted get handCompleted => $_getN(8);
@@ -566,9 +566,9 @@ class EventView extends $pb.GeneratedMessage {
   SessionChanged ensureSessionChanged() => $_ensure(10);
 
   @$pb.TagNumber(12)
-  $0.CardList get boardRevealed => $_getN(11);
+  $1.CardList get boardRevealed => $_getN(11);
   @$pb.TagNumber(12)
-  set boardRevealed($0.CardList v) {
+  set boardRevealed($1.CardList v) {
     setField(12, v);
   }
 
@@ -577,7 +577,7 @@ class EventView extends $pb.GeneratedMessage {
   @$pb.TagNumber(12)
   void clearBoardRevealed() => clearField(12);
   @$pb.TagNumber(12)
-  $0.CardList ensureBoardRevealed() => $_ensure(11);
+  $1.CardList ensureBoardRevealed() => $_ensure(11);
 
   @$pb.TagNumber(13)
   RuleProgress get ruleProgress => $_getN(12);
@@ -624,7 +624,7 @@ class EventView extends $pb.GeneratedMessage {
 
 class GameSelected extends $pb.GeneratedMessage {
   factory GameSelected({
-    $5.GameRules? rules,
+    $6.GameRules? rules,
     $core.String? gameRunId,
   }) {
     final $result = create();
@@ -648,8 +648,8 @@ class GameSelected extends $pb.GeneratedMessage {
       _omitMessageNames ? '' : 'GameSelected',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
-    ..aOM<$5.GameRules>(1, _omitFieldNames ? '' : 'rules',
-        subBuilder: $5.GameRules.create)
+    ..aOM<$6.GameRules>(1, _omitFieldNames ? '' : 'rules',
+        subBuilder: $6.GameRules.create)
     ..aOS(2, _omitFieldNames ? '' : 'gameRunId')
     ..hasRequiredFields = false;
 
@@ -677,9 +677,9 @@ class GameSelected extends $pb.GeneratedMessage {
   static GameSelected? _defaultInstance;
 
   @$pb.TagNumber(1)
-  $5.GameRules get rules => $_getN(0);
+  $6.GameRules get rules => $_getN(0);
   @$pb.TagNumber(1)
-  set rules($5.GameRules v) {
+  set rules($6.GameRules v) {
     setField(1, v);
   }
 
@@ -688,7 +688,7 @@ class GameSelected extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearRules() => clearField(1);
   @$pb.TagNumber(1)
-  $5.GameRules ensureRules() => $_ensure(0);
+  $6.GameRules ensureRules() => $_ensure(0);
 
   @$pb.TagNumber(2)
   $core.String get gameRunId => $_getSZ(1);
@@ -708,7 +708,7 @@ class PrivateCardMove extends $pb.GeneratedMessage {
     $core.String? memberId,
     $core.String? recipientMemberId,
     $core.int? count,
-    $core.Iterable<$0.Card>? visibleCards,
+    $core.Iterable<$1.Card>? visibleCards,
   }) {
     final $result = create();
     if (memberId != null) {
@@ -740,8 +740,8 @@ class PrivateCardMove extends $pb.GeneratedMessage {
     ..aOS(1, _omitFieldNames ? '' : 'memberId')
     ..aOS(2, _omitFieldNames ? '' : 'recipientMemberId')
     ..a<$core.int>(3, _omitFieldNames ? '' : 'count', $pb.PbFieldType.OU3)
-    ..pc<$0.Card>(4, _omitFieldNames ? '' : 'visibleCards', $pb.PbFieldType.PM,
-        subBuilder: $0.Card.create)
+    ..pc<$1.Card>(4, _omitFieldNames ? '' : 'visibleCards', $pb.PbFieldType.PM,
+        subBuilder: $1.Card.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -805,12 +805,12 @@ class PrivateCardMove extends $pb.GeneratedMessage {
 
   /// Present only when the pinned rule projection authorizes these faces.
   @$pb.TagNumber(4)
-  $core.List<$0.Card> get visibleCards => $_getList(3);
+  $core.List<$1.Card> get visibleCards => $_getList(3);
 }
 
 class HandStarted extends $pb.GeneratedMessage {
   factory HandStarted({
-    $5.GameRules? rules,
+    $6.GameRules? rules,
     $core.List<$core.int>? shuffleCommitment,
   }) {
     final $result = create();
@@ -834,8 +834,8 @@ class HandStarted extends $pb.GeneratedMessage {
       _omitMessageNames ? '' : 'HandStarted',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
-    ..aOM<$5.GameRules>(1, _omitFieldNames ? '' : 'rules',
-        subBuilder: $5.GameRules.create)
+    ..aOM<$6.GameRules>(1, _omitFieldNames ? '' : 'rules',
+        subBuilder: $6.GameRules.create)
     ..a<$core.List<$core.int>>(
         2, _omitFieldNames ? '' : 'shuffleCommitment', $pb.PbFieldType.OY)
     ..hasRequiredFields = false;
@@ -863,9 +863,9 @@ class HandStarted extends $pb.GeneratedMessage {
   static HandStarted? _defaultInstance;
 
   @$pb.TagNumber(1)
-  $5.GameRules get rules => $_getN(0);
+  $6.GameRules get rules => $_getN(0);
   @$pb.TagNumber(1)
-  set rules($5.GameRules v) {
+  set rules($6.GameRules v) {
     setField(1, v);
   }
 
@@ -874,7 +874,7 @@ class HandStarted extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearRules() => clearField(1);
   @$pb.TagNumber(1)
-  $5.GameRules ensureRules() => $_ensure(0);
+  $6.GameRules ensureRules() => $_ensure(0);
 
   @$pb.TagNumber(2)
   $core.List<$core.int> get shuffleCommitment => $_getN(1);
@@ -893,7 +893,7 @@ class CardsDealt extends $pb.GeneratedMessage {
   factory CardsDealt({
     $core.String? memberId,
     $core.int? count,
-    $core.Iterable<$0.Card>? visibleCards,
+    $core.Iterable<$1.Card>? visibleCards,
   }) {
     final $result = create();
     if (memberId != null) {
@@ -921,8 +921,8 @@ class CardsDealt extends $pb.GeneratedMessage {
       createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'memberId')
     ..a<$core.int>(2, _omitFieldNames ? '' : 'count', $pb.PbFieldType.OU3)
-    ..pc<$0.Card>(3, _omitFieldNames ? '' : 'visibleCards', $pb.PbFieldType.PM,
-        subBuilder: $0.Card.create)
+    ..pc<$1.Card>(3, _omitFieldNames ? '' : 'visibleCards', $pb.PbFieldType.PM,
+        subBuilder: $1.Card.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -972,13 +972,13 @@ class CardsDealt extends $pb.GeneratedMessage {
 
   /// Populated only for the receiving player.
   @$pb.TagNumber(3)
-  $core.List<$0.Card> get visibleCards => $_getList(2);
+  $core.List<$1.Card> get visibleCards => $_getList(2);
 }
 
 class CardsRevealed extends $pb.GeneratedMessage {
   factory CardsRevealed({
     $core.String? memberId,
-    $core.Iterable<$0.Card>? cards,
+    $core.Iterable<$1.Card>? cards,
   }) {
     final $result = create();
     if (memberId != null) {
@@ -1002,8 +1002,8 @@ class CardsRevealed extends $pb.GeneratedMessage {
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'memberId')
-    ..pc<$0.Card>(2, _omitFieldNames ? '' : 'cards', $pb.PbFieldType.PM,
-        subBuilder: $0.Card.create)
+    ..pc<$1.Card>(2, _omitFieldNames ? '' : 'cards', $pb.PbFieldType.PM,
+        subBuilder: $1.Card.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -1042,14 +1042,14 @@ class CardsRevealed extends $pb.GeneratedMessage {
   void clearMemberId() => clearField(1);
 
   @$pb.TagNumber(2)
-  $core.List<$0.Card> get cards => $_getList(1);
+  $core.List<$1.Card> get cards => $_getList(1);
 }
 
 class RuleProgress extends $pb.GeneratedMessage {
   factory RuleProgress({
     $core.String? stage,
     $core.String? actingMemberId,
-    $0.Suit? trump,
+    $1.Suit? trump,
   }) {
     final $result = create();
     if (stage != null) {
@@ -1077,10 +1077,10 @@ class RuleProgress extends $pb.GeneratedMessage {
       createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'stage')
     ..aOS(2, _omitFieldNames ? '' : 'actingMemberId')
-    ..e<$0.Suit>(3, _omitFieldNames ? '' : 'trump', $pb.PbFieldType.OE,
-        defaultOrMaker: $0.Suit.SUIT_UNSPECIFIED,
-        valueOf: $0.Suit.valueOf,
-        enumValues: $0.Suit.values)
+    ..e<$1.Suit>(3, _omitFieldNames ? '' : 'trump', $pb.PbFieldType.OE,
+        defaultOrMaker: $1.Suit.SUIT_UNSPECIFIED,
+        valueOf: $1.Suit.valueOf,
+        enumValues: $1.Suit.values)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -1131,9 +1131,9 @@ class RuleProgress extends $pb.GeneratedMessage {
   void clearActingMemberId() => clearField(2);
 
   @$pb.TagNumber(3)
-  $0.Suit get trump => $_getN(2);
+  $1.Suit get trump => $_getN(2);
   @$pb.TagNumber(3)
-  set trump($0.Suit v) {
+  set trump($1.Suit v) {
     setField(3, v);
   }
 
@@ -1251,10 +1251,10 @@ class HandSummary extends $pb.GeneratedMessage {
   factory HandSummary({
     $core.String? handId,
     $fixnum.Int64? handNumber,
-    $5.GameRules? rules,
+    $6.GameRules? rules,
     HandOutcome? outcome,
-    $core.Iterable<$0.MemberAmount>? awards,
-    $core.Iterable<$0.GameScore>? scores,
+    $core.Iterable<$1.MemberAmount>? awards,
+    $core.Iterable<$1.GameScore>? scores,
     $core.String? gameRunId,
     $fixnum.Int64? completedAtUnixMs,
   }) {
@@ -1301,17 +1301,17 @@ class HandSummary extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(
         2, _omitFieldNames ? '' : 'handNumber', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
-    ..aOM<$5.GameRules>(3, _omitFieldNames ? '' : 'rules',
-        subBuilder: $5.GameRules.create)
+    ..aOM<$6.GameRules>(3, _omitFieldNames ? '' : 'rules',
+        subBuilder: $6.GameRules.create)
     ..e<HandOutcome>(4, _omitFieldNames ? '' : 'outcome', $pb.PbFieldType.OE,
         defaultOrMaker: HandOutcome.HAND_OUTCOME_UNSPECIFIED,
         valueOf: HandOutcome.valueOf,
         enumValues: HandOutcome.values)
-    ..pc<$0.MemberAmount>(
+    ..pc<$1.MemberAmount>(
         5, _omitFieldNames ? '' : 'awards', $pb.PbFieldType.PM,
-        subBuilder: $0.MemberAmount.create)
-    ..pc<$0.GameScore>(6, _omitFieldNames ? '' : 'scores', $pb.PbFieldType.PM,
-        subBuilder: $0.GameScore.create)
+        subBuilder: $1.MemberAmount.create)
+    ..pc<$1.GameScore>(6, _omitFieldNames ? '' : 'scores', $pb.PbFieldType.PM,
+        subBuilder: $1.GameScore.create)
     ..aOS(7, _omitFieldNames ? '' : 'gameRunId')
     ..a<$fixnum.Int64>(
         8, _omitFieldNames ? '' : 'completedAtUnixMs', $pb.PbFieldType.OU6,
@@ -1365,9 +1365,9 @@ class HandSummary extends $pb.GeneratedMessage {
   void clearHandNumber() => clearField(2);
 
   @$pb.TagNumber(3)
-  $5.GameRules get rules => $_getN(2);
+  $6.GameRules get rules => $_getN(2);
   @$pb.TagNumber(3)
-  set rules($5.GameRules v) {
+  set rules($6.GameRules v) {
     setField(3, v);
   }
 
@@ -1376,7 +1376,7 @@ class HandSummary extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearRules() => clearField(3);
   @$pb.TagNumber(3)
-  $5.GameRules ensureRules() => $_ensure(2);
+  $6.GameRules ensureRules() => $_ensure(2);
 
   @$pb.TagNumber(4)
   HandOutcome get outcome => $_getN(3);
@@ -1391,10 +1391,10 @@ class HandSummary extends $pb.GeneratedMessage {
   void clearOutcome() => clearField(4);
 
   @$pb.TagNumber(5)
-  $core.List<$0.MemberAmount> get awards => $_getList(4);
+  $core.List<$1.MemberAmount> get awards => $_getList(4);
 
   @$pb.TagNumber(6)
-  $core.List<$0.GameScore> get scores => $_getList(5);
+  $core.List<$1.GameScore> get scores => $_getList(5);
 
   @$pb.TagNumber(7)
   $core.String get gameRunId => $_getSZ(6);
@@ -1801,7 +1801,7 @@ class SessionSummary extends $pb.GeneratedMessage {
   factory SessionSummary({
     $core.String? sessionId,
     $core.String? title,
-    $0.Phase? phase,
+    $1.Phase? phase,
     $fixnum.Int64? updatedAtUnixMs,
   }) {
     final $result = create();
@@ -1833,10 +1833,10 @@ class SessionSummary extends $pb.GeneratedMessage {
       createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'sessionId')
     ..aOS(2, _omitFieldNames ? '' : 'title')
-    ..e<$0.Phase>(3, _omitFieldNames ? '' : 'phase', $pb.PbFieldType.OE,
-        defaultOrMaker: $0.Phase.PHASE_UNSPECIFIED,
-        valueOf: $0.Phase.valueOf,
-        enumValues: $0.Phase.values)
+    ..e<$1.Phase>(3, _omitFieldNames ? '' : 'phase', $pb.PbFieldType.OE,
+        defaultOrMaker: $1.Phase.PHASE_UNSPECIFIED,
+        valueOf: $1.Phase.valueOf,
+        enumValues: $1.Phase.values)
     ..a<$fixnum.Int64>(
         4, _omitFieldNames ? '' : 'updatedAtUnixMs', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
@@ -1890,9 +1890,9 @@ class SessionSummary extends $pb.GeneratedMessage {
   void clearTitle() => clearField(2);
 
   @$pb.TagNumber(3)
-  $0.Phase get phase => $_getN(2);
+  $1.Phase get phase => $_getN(2);
   @$pb.TagNumber(3)
-  set phase($0.Phase v) {
+  set phase($1.Phase v) {
     setField(3, v);
   }
 

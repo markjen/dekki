@@ -1,5 +1,6 @@
 //! Table lifecycle, seating, command processor, game flow, and timers.
 
+pub mod account;
 pub mod chips;
 pub mod command;
 pub mod flow;

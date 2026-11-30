@@ -1,0 +1,80 @@
+syntax = "proto3";
+
+package dekki.card.v1;
+
+// Guest upgrade and linking to an existing account. Calls use the normal
+// authenticated transport. The link stores the verified identity bindings,
+// not the credentials used to prove them.
+service AccountLinkService {
+  rpc BeginAccountLink(BeginAccountLinkRequest) returns (BeginAccountLinkResponse);
+  rpc ResolveAccountLinkConflict(ResolveAccountLinkConflictRequest) returns (ResolveAccountLinkConflictResponse);
+  rpc GetAccountLinkStatus(GetAccountLinkStatusRequest) returns (GetAccountLinkStatusResponse);
+}
+
+message BeginAccountLinkRequest {
+  // Scoped to the authenticated guest. An exact retry returns the same link.
+  string request_id = 1;
+  // A short-lived identity-provider token proving control of the target
+  // credential. The normal bearer credential must independently authenticate
+  // the guest. Never log either token or persist it in link records.
+  string target_identity_token = 2;
+}
+
+message BeginAccountLinkResponse {
+  AccountLinkStatus status = 1;
+}
+
+message ResolveAccountLinkConflictRequest {
+  string link_id = 1;
+  // Scoped to the authenticated principal and the link.
+  string request_id = 2;
+  string session_id = 3;
+  // Both IDs must still match the conflict at commit time. If the pair has
+  // changed, return the new conflict and require a new explicit choice.
+  string expected_guest_member_id = 4;
+  string expected_account_member_id = 5;
+  KeepAccountLinkMembership keep = 6;
+}
+
+message ResolveAccountLinkConflictResponse {
+  AccountLinkStatus status = 1;
+}
+
+message GetAccountLinkStatusRequest {
+  // Accessible only to one of the two verified identities bound to the link.
+  string link_id = 1;
+}
+
+message GetAccountLinkStatusResponse {
+  AccountLinkStatus status = 1;
+}
+
+message AccountLinkStatus {
+  string link_id = 1;
+  AccountLinkPhase phase = 2;
+  repeated AccountLinkConflict conflicts = 3;
+}
+
+enum AccountLinkPhase {
+  ACCOUNT_LINK_PHASE_UNSPECIFIED = 0;
+  // Transfers without conflicts may still be in progress.
+  ACCOUNT_LINK_PHASE_PENDING = 1;
+  ACCOUNT_LINK_PHASE_NEEDS_RESOLUTION = 2;
+  ACCOUNT_LINK_PHASE_COMPLETE = 3;
+}
+
+message AccountLinkConflict {
+  string session_id = 1;
+  string guest_member_id = 2;
+  string account_member_id = 3;
+  // False during an active hand. This is advisory; the server rechecks phase.
+  bool can_resolve = 4;
+  // If set, the owner membership must be kept.
+  optional KeepAccountLinkMembership required_choice = 5;
+}
+
+enum KeepAccountLinkMembership {
+  KEEP_ACCOUNT_LINK_MEMBERSHIP_UNSPECIFIED = 0;
+  KEEP_ACCOUNT_LINK_MEMBERSHIP_GUEST = 1;
+  KEEP_ACCOUNT_LINK_MEMBERSHIP_ACCOUNT = 2;
+}

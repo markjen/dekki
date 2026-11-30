@@ -13,7 +13,7 @@ import 'dart:core' as $core;
 
 import 'package:protobuf/protobuf.dart' as $pb;
 
-import 'common.pb.dart' as $0;
+import 'common.pb.dart' as $1;
 
 class BigTwoRules extends $pb.GeneratedMessage {
   factory BigTwoRules() => create();
@@ -58,8 +58,8 @@ enum BigTwoCommand_Action { playCards, passTurn, notSet }
 
 class BigTwoCommand extends $pb.GeneratedMessage {
   factory BigTwoCommand({
-    $0.CardList? playCards,
-    $0.Empty? passTurn,
+    $1.CardList? playCards,
+    $1.Empty? passTurn,
   }) {
     final $result = create();
     if (playCards != null) {
@@ -89,10 +89,10 @@ class BigTwoCommand extends $pb.GeneratedMessage {
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
     ..oo(0, [1, 2])
-    ..aOM<$0.CardList>(1, _omitFieldNames ? '' : 'playCards',
-        subBuilder: $0.CardList.create)
-    ..aOM<$0.Empty>(2, _omitFieldNames ? '' : 'passTurn',
-        subBuilder: $0.Empty.create)
+    ..aOM<$1.CardList>(1, _omitFieldNames ? '' : 'playCards',
+        subBuilder: $1.CardList.create)
+    ..aOM<$1.Empty>(2, _omitFieldNames ? '' : 'passTurn',
+        subBuilder: $1.Empty.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -123,9 +123,9 @@ class BigTwoCommand extends $pb.GeneratedMessage {
   void clearAction() => clearField($_whichOneof(0));
 
   @$pb.TagNumber(1)
-  $0.CardList get playCards => $_getN(0);
+  $1.CardList get playCards => $_getN(0);
   @$pb.TagNumber(1)
-  set playCards($0.CardList v) {
+  set playCards($1.CardList v) {
     setField(1, v);
   }
 
@@ -134,12 +134,12 @@ class BigTwoCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearPlayCards() => clearField(1);
   @$pb.TagNumber(1)
-  $0.CardList ensurePlayCards() => $_ensure(0);
+  $1.CardList ensurePlayCards() => $_ensure(0);
 
   @$pb.TagNumber(2)
-  $0.Empty get passTurn => $_getN(1);
+  $1.Empty get passTurn => $_getN(1);
   @$pb.TagNumber(2)
-  set passTurn($0.Empty v) {
+  set passTurn($1.Empty v) {
     setField(2, v);
   }
 
@@ -148,7 +148,7 @@ class BigTwoCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearPassTurn() => clearField(2);
   @$pb.TagNumber(2)
-  $0.Empty ensurePassTurn() => $_ensure(1);
+  $1.Empty ensurePassTurn() => $_ensure(1);
 }
 
 const _omitFieldNames = $core.bool.fromEnvironment('protobuf.omit_field_names');
