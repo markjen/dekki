@@ -5,6 +5,7 @@ import 'app_config.dart';
 import 'core/core.dart';
 import 'features/home/home_shell.dart';
 import 'features/home/recent_tables.dart';
+import 'features/settings/settings.dart';
 
 /// Root widget for the Dekki Flutter client.
 ///
@@ -26,11 +27,38 @@ class DekkiApp extends StatefulWidget {
 
 class _DekkiAppState extends State<DekkiApp> {
   late DekkiThemeMode _themeMode;
+  late final SettingsController _settingsController;
 
   @override
   void initState() {
     super.initState();
     _themeMode = widget.initialThemeMode;
+    // Persisted appearance overrides the initial mode once loaded; until
+    // then the initial mode applies. The controller keeps the initial
+    // preferences when nothing was persisted (or the load fails), so
+    // tests and fresh installs are unaffected.
+    _settingsController = SettingsController(
+      SharedPreferencesSettingsStore(),
+      initialPreferences: SettingsPreferences(
+        appearance: widget.initialThemeMode,
+      ),
+    );
+    _settingsController.addListener(_onSettingsChanged);
+    _settingsController.load();
+  }
+
+  @override
+  void dispose() {
+    _settingsController.removeListener(_onSettingsChanged);
+    _settingsController.dispose();
+    super.dispose();
+  }
+
+  void _onSettingsChanged() {
+    final mode = _settingsController.preferences.appearance;
+    if (mode != _themeMode) {
+      setState(() => _themeMode = mode);
+    }
   }
 
   @override
@@ -56,52 +84,24 @@ class _DekkiAppState extends State<DekkiApp> {
         recentTablesSource: isDev
             ? FakeRecentTablesSource()
             : const EmptyRecentTablesSource(),
-        settingsBuilder: (context) => StatefulBuilder(builder: _buildSettings),
-      ),
-    );
-  }
-
-  Widget _buildSettings(BuildContext context, StateSetter refresh) {
-    final isDev = widget.config.flavor == AppFlavor.dev;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
-      body: ListView(
-        children: [
-          ListTile(
-            leading: const Icon(Icons.brightness_6_outlined),
-            title: const Text('Appearance'),
-            trailing: DropdownButton<DekkiThemeMode>(
-              value: _themeMode,
-              items: const [
-                DropdownMenuItem(
-                  value: DekkiThemeMode.light,
-                  child: Text('Light'),
+        settingsBuilder: (context) => SettingsPage(
+          controller: _settingsController,
+          config: widget.config,
+          onAccountTap: () {
+            // Accounts UI is #88 (sign-in is #69); until it lands, the
+            // entry point explains that sign-in is not available yet.
+            Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (context) => Scaffold(
+                  appBar: AppBar(title: const Text('Account')),
+                  body: const Center(
+                    child: Text('Sign-in is not available yet.'),
+                  ),
                 ),
-                DropdownMenuItem(
-                  value: DekkiThemeMode.dark,
-                  child: Text('Dark'),
-                ),
-                DropdownMenuItem(
-                  value: DekkiThemeMode.auto,
-                  child: Text('Auto'),
-                ),
-              ],
-              onChanged: (mode) {
-                if (mode == null) return;
-                setState(() => _themeMode = mode);
-                refresh(() {});
-              },
-            ),
-          ),
-          if (isDev)
-            ListTile(
-              leading: const Icon(Icons.widgets_outlined),
-              title: const Text('Component gallery'),
-              onTap: () {
-                Navigator.of(context).pushNamed(ComponentGalleryPage.routeName);
-              },
-            ),
-        ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
