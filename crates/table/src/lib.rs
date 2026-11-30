@@ -6,6 +6,7 @@ pub mod flow;
 pub mod lifecycle;
 pub mod seating;
 pub mod status;
+pub mod timer;
 
 #[cfg(feature = "testgame")]
 pub mod testgame;

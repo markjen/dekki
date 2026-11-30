@@ -30,6 +30,7 @@ MODEL_STATE_BUDGET = {
     "SettlementIntegration": 24_000,
     "TableLifecycle": 200_000,
     "TableSeating": 160_000,
+    "Timers": 500,  # 127 distinct states for the three-turn model.
 }
 STATE_COUNT = re.compile(r"([\d,]+) distinct states found, 0 states left on queue")
 TLC_VIOLATION = re.compile(r"^Error: (?:Invariant|Action property|Temporal property) (\w+) is violated\.")

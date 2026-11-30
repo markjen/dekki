@@ -84,7 +84,7 @@ The table shows one primary game area and a stable action area. On a phone, a fu
 - **13-card hands** stack into a fan. When an exposed strip is under 48dp, the fan uses drag-to-select: press and slide across, every card crossed takes the first card's new state, and a loupe shows the card under the finger. Each card is also a checkbox for keyboard and screen-reader users.
 - **Hold to peek** keeps your cards face down until pressed; it defaults on for Nearby tables.
 
-Show a compact turn indicator with a player name and optional timer only when the table enforces one. Screen-reader announcements include turn changes and completed actions. Card accessibility names include rank and suit. Keyboard users can select cards, edit amounts and submit from focused controls. Card selection, eligibility, trump, wager errors and connection states need text or symbols alongside color. Respect reduced motion and preserve visible state after rotation or resize.
+Show a compact turn indicator with a player name and optional timer only when the table enforces one. A timeout only acts on the hand and turn it was scheduled for. If someone has already played, a late or repeated delivery has no effect. Screen-reader announcements include turn changes and completed actions. Card accessibility names include rank and suit. Keyboard users can select cards, edit amounts and submit from focused controls. Card selection, eligibility, trump, wager errors and connection states need text or symbols alongside color. Respect reduced motion and preserve visible state after rotation or resize.
 
 ## Visual direction
 
