@@ -10,10 +10,11 @@ import '../../core/test_helpers.dart';
 /// Join table + Create table actions, ⚙ in the header, Home · Table ·
 /// History bar) in both Light and Dark.
 ///
-/// Material icons render as outline boxes here, as in the design-system
-/// goldens: only the Roboto font is loaded in tests.
+/// The MaterialIcons font is loaded in the test harness (see
+/// `loadTestFonts` in `test_helpers.dart`), so the header, buttons, and
+/// bottom-nav icons render as real glyphs, as on device.
 void main() {
-  setUpAll(loadBundledRobotoFonts);
+  setUpAll(loadTestFonts);
 
   final cases = <({String name, Brightness brightness, double scale})>[
     (name: 'light_1x', brightness: Brightness.light, scale: 1.0),
