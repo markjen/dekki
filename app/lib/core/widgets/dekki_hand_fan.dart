@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/playing_card.dart';
 import '../theme/dekki_theme.dart';
+import 'drawn_marks.dart';
+import 'suit_pip.dart';
 
 /// Single-row, always-sorted hand fan matching `docs/ui-design.md`:
 /// - Each card is a focusable checkbox (tap or keyboard Space/Enter toggles it).
@@ -385,16 +387,9 @@ class _FanCardTileState extends State<_FanCardTile> {
                     color: inkColor,
                   ),
                 ),
-                Text(
-                  widget.card.suit.symbol,
-                  style: TextStyle(
-                    fontFamily: DekkiTheme.fontFamily,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    height: 1.05,
-                    color: inkColor,
-                  ),
-                ),
+                // Drawn pip: the bundled Roboto lacks the suit glyphs
+                // (see #230), so a text pip renders as tofu.
+                SuitPip(suit: widget.card.suit, size: 12, color: inkColor),
               ],
             ),
           ),
@@ -410,16 +405,7 @@ class _FanCardTileState extends State<_FanCardTile> {
                   shape: BoxShape.circle,
                 ),
                 alignment: Alignment.center,
-                child: Text(
-                  '✓',
-                  style: TextStyle(
-                    fontFamily: DekkiTheme.fontFamily,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    color: colors.onGold,
-                    height: 1,
-                  ),
-                ),
+                child: DrawnCheck(size: 10, color: colors.onGold),
               ),
             ),
         ],
@@ -519,16 +505,9 @@ class _FanLoupe extends StatelessWidget {
               color: inkColor,
             ),
           ),
-          Text(
-            card.suit.symbol,
-            style: TextStyle(
-              fontFamily: DekkiTheme.fontFamily,
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              height: 1,
-              color: inkColor,
-            ),
-          ),
+          // Drawn pip: the bundled Roboto lacks the suit glyphs
+          // (see #230), so a text pip renders as tofu.
+          SuitPip(suit: card.suit, size: 17, color: inkColor),
         ],
       ),
     );

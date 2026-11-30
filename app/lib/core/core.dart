@@ -6,4 +6,6 @@ export 'widgets/dekki_hand_fan.dart';
 export 'widgets/dekki_seat.dart';
 export 'widgets/dekki_sheets.dart';
 export 'widgets/dekki_status_banner.dart';
+export 'widgets/drawn_marks.dart';
 export 'widgets/playing_card_widget.dart';
+export 'widgets/suit_pip.dart';

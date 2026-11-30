@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/dekki_theme.dart';
+import 'drawn_marks.dart';
 
 /// Seat states from `docs/ui-design.md`, each combining a text tag and ring shape.
 enum SeatStatus {
@@ -12,15 +13,17 @@ enum SeatStatus {
   allIn,
   away;
 
-  /// Visible tag text shown below the avatar.
+  /// Visible tag text shown below the avatar. Plain words only — the
+  /// leading mark is drawn (see [_buildPrimaryTag]): the bundled Roboto
+  /// lacks ▶/✕/🂠, so those glyphs rendered as tofu (see #230).
   String? get tagText {
     switch (this) {
       case SeatStatus.normal:
         return null;
       case SeatStatus.toAct:
-        return '▶ To act';
+        return 'To act';
       case SeatStatus.folded:
-        return '✕ Folded';
+        return 'Folded';
       case SeatStatus.allIn:
         return 'All-in';
       case SeatStatus.away:
@@ -259,6 +262,7 @@ class DekkiSeat extends StatelessWidget {
       case SeatStatus.toAct:
         return _SeatPill(
           label: status.tagText!,
+          leading: DrawnTriangle(size: 8, color: colors.onGold),
           backgroundColor: colors.gold,
           foregroundColor: colors.onGold,
           fontSize: fontSize,
@@ -267,6 +271,9 @@ class DekkiSeat extends StatelessWidget {
       case SeatStatus.away:
         return _SeatPill(
           label: status.tagText!,
+          leading: status == SeatStatus.folded
+              ? const DrawnCross(size: 8, color: Colors.white)
+              : null,
           backgroundColor: const Color(0x99000000),
           foregroundColor: Colors.white,
           fontSize: fontSize,
@@ -280,7 +287,8 @@ class DekkiSeat extends StatelessWidget {
         );
       case SeatStatus.normal:
         return _SeatPill(
-          label: '🂠 $cardCount',
+          label: '$cardCount',
+          leading: DrawnCardBack(width: 7, height: 10, color: colors.feltInk),
           backgroundColor: const Color(0x73000000),
           foregroundColor: colors.feltInk,
           fontSize: fontSize,
@@ -296,6 +304,7 @@ class _SeatPill extends StatelessWidget {
     required this.backgroundColor,
     required this.foregroundColor,
     required this.fontSize,
+    this.leading,
     this.tabular = false,
   });
 
@@ -303,6 +312,9 @@ class _SeatPill extends StatelessWidget {
   final Color backgroundColor;
   final Color foregroundColor;
   final double fontSize;
+
+  /// Drawn mark shown before the label (see #230), if any.
+  final Widget? leading;
   final bool tabular;
 
   @override
@@ -320,11 +332,17 @@ class _SeatPill extends StatelessWidget {
         color: backgroundColor,
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Text(
-        label,
-        maxLines: 1,
-        softWrap: false,
-        style: tabular ? DekkiTheme.tabular(baseStyle) : baseStyle,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (leading != null) ...[leading!, const SizedBox(width: 3)],
+          Text(
+            label,
+            maxLines: 1,
+            softWrap: false,
+            style: tabular ? DekkiTheme.tabular(baseStyle) : baseStyle,
+          ),
+        ],
       ),
     );
   }

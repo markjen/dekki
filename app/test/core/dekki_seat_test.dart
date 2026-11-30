@@ -48,8 +48,10 @@ void main() {
       ),
     );
 
-    expect(find.text('▶ To act'), findsOneWidget);
-    expect(find.text('✕ Folded'), findsOneWidget);
+    expect(find.text('To act'), findsOneWidget);
+    expect(find.byType(DrawnTriangle), findsOneWidget);
+    expect(find.text('Folded'), findsOneWidget);
+    expect(find.byType(DrawnCross), findsOneWidget);
     expect(find.text('All-in'), findsOneWidget);
     expect(find.text('Away'), findsOneWidget);
     expect(find.text('D'), findsOneWidget);
@@ -79,6 +81,8 @@ void main() {
     final size = tester.getSize(find.byType(DekkiSeat));
     expect(size.width, greaterThanOrEqualTo(48));
     expect(size.height, greaterThanOrEqualTo(48));
+    expect(find.byType(DrawnCardBack), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
   });
 
   testWidgets('DekkiSeat screen-reader labels match the mockups', (
