@@ -11,7 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/test_helpers.dart';
 
 void main() {
-  setUpAll(loadBundledRobotoFonts);
+  setUpAll(loadTestFonts);
 
   final cases = <({TableSeatCount seats, Brightness brightness, double scale})>[
     for (final seats in TableSeatCount.values)

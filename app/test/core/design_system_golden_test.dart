@@ -134,7 +134,7 @@ Widget _buildShowcase() {
 }
 
 void main() {
-  setUpAll(loadBundledRobotoFonts);
+  setUpAll(loadTestFonts);
 
   final cases = <({String name, Brightness brightness, double scale})>[
     (name: 'light_1x', brightness: Brightness.light, scale: 1.0),
