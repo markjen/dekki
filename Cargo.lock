@@ -408,6 +408,11 @@ dependencies = [
 [[package]]
 name = "dekki-game-hearts"
 version = "0.1.0"
+dependencies = [
+ "dekki-rules-core",
+ "proptest",
+ "thiserror",
+]
 
 [[package]]
 name = "dekki-game-holdem"

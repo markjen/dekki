@@ -24,6 +24,12 @@ MODEL_STATE_BUDGET = {
     # 6,074 states. The 10,000 budget leaves headroom for one more hand.
     "GameFlow": 10_000,
     "Hearts": 40_000,
+    # HeartsMatch checks two-hand matches (Target 16, MaxHands 2):
+    # score folding, the target end, the shared tie, the cap end, and
+    # the left-to-right pass rotation step. 201,676 states: each distinct
+    # first-hand score vector spawns a second-hand subtree. The 250,000
+    # budget leaves headroom for one more score vector family.
+    "HeartsMatch": 250_000,
     # Euchre: one hand, reduced 16-card deck, 14,003 states. The 20,000
     # budget leaves headroom for a wider deal or an extra trick.
     "Euchre": 20_000,

@@ -1,6 +1,6 @@
 [package]
 name = "dekki-game-hearts"
-description = "Hearts game module."
+description = "Hearts game module: pinned variant, match play to a target score."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,3 +8,10 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+dekki-rules-core.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

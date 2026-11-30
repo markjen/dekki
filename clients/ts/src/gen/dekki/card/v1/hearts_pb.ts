@@ -2,9 +2,9 @@
 // @generated from file dekki/card/v1/hearts.proto (package dekki.card.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv1";
-import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv1";
-import type { Card, CardList } from "./common_pb";
+import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv1";
+import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv1";
+import type { Card, CardList, Suit } from "./common_pb";
 import { file_dekki_card_v1_common } from "./common_pb";
 import type { Message } from "@bufbuild/protobuf";
 
@@ -12,13 +12,17 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file dekki/card/v1/hearts.proto.
  */
 export const file_dekki_card_v1_hearts: GenFile = /*@__PURE__*/
-  fileDesc("ChpkZWtraS9jYXJkL3YxL2hlYXJ0cy5wcm90bxINZGVra2kuY2FyZC52MSIjCgtIZWFydHNSdWxlcxIUCgx0YXJnZXRfc2NvcmUYASABKA0icgoNSGVhcnRzQ29tbWFuZBItCgpwYXNzX2NhcmRzGAEgASgLMhcuZGVra2kuY2FyZC52MS5DYXJkTGlzdEgAEigKCXBsYXlfY2FyZBgCIAEoCzITLmRla2tpLmNhcmQudjEuQ2FyZEgAQggKBmFjdGlvbmIGcHJvdG8z", [file_dekki_card_v1_common]);
+  fileDesc("ChpkZWtraS9jYXJkL3YxL2hlYXJ0cy5wcm90bxINZGVra2kuY2FyZC52MSIjCgtIZWFydHNSdWxlcxIUCgx0YXJnZXRfc2NvcmUYASABKA0icgoNSGVhcnRzQ29tbWFuZBItCgpwYXNzX2NhcmRzGAEgASgLMhcuZGVra2kuY2FyZC52MS5DYXJkTGlzdEgAEigKCXBsYXlfY2FyZBgCIAEoCzITLmRla2tpLmNhcmQudjEuQ2FyZEgAQggKBmFjdGlvbiK+AQoSSGVhcnRzQ2FyZExlZ2FsaXR5EiEKBGNhcmQYASABKAsyEy5kZWtraS5jYXJkLnYxLkNhcmQSDQoFbGVnYWwYAiABKAgSOgoOaWxsZWdhbF9yZWFzb24YAyABKA4yIi5kZWtraS5jYXJkLnYxLkhlYXJ0c0lsbGVnYWxSZWFzb24SJQoIbGVkX3N1aXQYBCABKA4yEy5kZWtraS5jYXJkLnYxLlN1aXQSEwoLZXhwbGFuYXRpb24YBSABKAkiQgoPSGVhcnRzVHJpY2tDYXJkEgwKBHNlYXQYASABKA0SIQoEY2FyZBgCIAEoCzITLmRla2tpLmNhcmQudjEuQ2FyZCK6BAoKSGVhcnRzVmlldxIpCgVwaGFzZRgBIAEoDjIaLmRla2tpLmNhcmQudjEuSGVhcnRzUGhhc2USOgoOcGFzc19kaXJlY3Rpb24YAiABKA4yIi5kZWtraS5jYXJkLnYxLkhlYXJ0c1Bhc3NEaXJlY3Rpb24SEwoLaGFuZF9udW1iZXIYAyABKA0SFAoMbWF0Y2hfc2NvcmVzGAQgAygREhQKDHRhcmdldF9zY29yZRgFIAEoDRITCgtsZWFkZXJfc2VhdBgGIAEoDRIRCgl0dXJuX3NlYXQYByABKA0SLQoFdHJpY2sYCCADKAsyHi5kZWtraS5jYXJkLnYxLkhlYXJ0c1RyaWNrQ2FyZBIUCgx0cmlja19udW1iZXIYCSABKA0SFQoNaGVhcnRzX2Jyb2tlbhgKIAEoCBIhCgRoYW5kGAsgAygLMhMuZGVra2kuY2FyZC52MS5DYXJkEjgKDWNhcmRfbGVnYWxpdHkYDCADKAsyIS5kZWtraS5jYXJkLnYxLkhlYXJ0c0NhcmRMZWdhbGl0eRISCgpoYW5kX3NpemVzGA0gAygNEhQKDHRha2VuX3BvaW50cxgOIAMoERIUCgx0YWtlbl9jb3VudHMYDyADKA0SDgoGcGFzc2VkGBAgAygIEhMKC2hhbmRfc2NvcmVzGBEgAygREhIKCm1hdGNoX292ZXIYEiABKAgSDwoHd2lubmVycxgTIAMoDRIZChFtb29uX3Nob290ZXJfc2VhdBgUIAEoDSq/AQoTSGVhcnRzUGFzc0RpcmVjdGlvbhIlCiFIRUFSVFNfUEFTU19ESVJFQ1RJT05fVU5TUEVDSUZJRUQQABIeChpIRUFSVFNfUEFTU19ESVJFQ1RJT05fTEVGVBABEh8KG0hFQVJUU19QQVNTX0RJUkVDVElPTl9SSUdIVBACEiAKHEhFQVJUU19QQVNTX0RJUkVDVElPTl9BQ1JPU1MQAxIeChpIRUFSVFNfUEFTU19ESVJFQ1RJT05fSE9MRBAEKnoKC0hlYXJ0c1BoYXNlEhwKGEhFQVJUU19QSEFTRV9VTlNQRUNJRklFRBAAEhgKFEhFQVJUU19QSEFTRV9QQVNTSU5HEAESGAoUSEVBUlRTX1BIQVNFX1BMQVlJTkcQAhIZChVIRUFSVFNfUEhBU0VfQ09NUExFVEUQAyrLAwoTSGVhcnRzSWxsZWdhbFJlYXNvbhIlCiFIRUFSVFNfSUxMRUdBTF9SRUFTT05fVU5TUEVDSUZJRUQQABInCiNIRUFSVFNfSUxMRUdBTF9SRUFTT05fTk9UX1lPVVJfVFVSThABEiUKIUhFQVJUU19JTExFR0FMX1JFQVNPTl9OT1RfSU5fSEFORBACEioKJkhFQVJUU19JTExFR0FMX1JFQVNPTl9NVVNUX0ZPTExPV19TVUlUEAMSMAosSEVBUlRTX0lMTEVHQUxfUkVBU09OX01VU1RfTEVBRF9UV09fT0ZfQ0xVQlMQBBIrCidIRUFSVFNfSUxMRUdBTF9SRUFTT05fSEVBUlRTX05PVF9CUk9LRU4QBRIyCi5IRUFSVFNfSUxMRUdBTF9SRUFTT05fTk9fUE9JTlRTX09OX0ZJUlNUX1RSSUNLEAYSJQohSEVBUlRTX0lMTEVHQUxfUkVBU09OX1dST05HX1BIQVNFEAcSKAokSEVBUlRTX0lMTEVHQUxfUkVBU09OX0FMUkVBRFlfUEFTU0VEEAgSLQopSEVBUlRTX0lMTEVHQUxfUkVBU09OX0RVUExJQ0FURV9QQVNTX0NBUkQQCWIGcHJvdG8z", [file_dekki_card_v1_common]);
 
 /**
+ * Hearts rules, version 1 (see docs/rules/hearts.md).
+ *
  * @generated from message dekki.card.v1.HeartsRules
  */
 export type HeartsRules = Message<"dekki.card.v1.HeartsRules"> & {
   /**
+   * The match target score. 0 means the default of 100.
+   *
    * @generated from field: uint32 target_score = 1;
    */
   targetScore: number;
@@ -59,4 +63,346 @@ export type HeartsCommand = Message<"dekki.card.v1.HeartsCommand"> & {
  */
 export const HeartsCommandSchema: GenMessage<HeartsCommand> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_hearts, 1);
+
+/**
+ * Per-card legality for the viewer's hand.
+ *
+ * @generated from message dekki.card.v1.HeartsCardLegality
+ */
+export type HeartsCardLegality = Message<"dekki.card.v1.HeartsCardLegality"> & {
+  /**
+   * @generated from field: dekki.card.v1.Card card = 1;
+   */
+  card?: Card;
+
+  /**
+   * @generated from field: bool legal = 2;
+   */
+  legal: boolean;
+
+  /**
+   * UNSPECIFIED when legal.
+   *
+   * @generated from field: dekki.card.v1.HeartsIllegalReason illegal_reason = 3;
+   */
+  illegalReason: HeartsIllegalReason;
+
+  /**
+   * The suit to follow; set only when illegal_reason is MUST_FOLLOW_SUIT.
+   *
+   * @generated from field: dekki.card.v1.Suit led_suit = 4;
+   */
+  ledSuit: Suit;
+
+  /**
+   * Human-readable explanation, e.g. "Must follow ♦".
+   *
+   * @generated from field: string explanation = 5;
+   */
+  explanation: string;
+};
+
+/**
+ * Describes the message dekki.card.v1.HeartsCardLegality.
+ * Use `create(HeartsCardLegalitySchema)` to create a new message.
+ */
+export const HeartsCardLegalitySchema: GenMessage<HeartsCardLegality> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_hearts, 2);
+
+/**
+ * One play in the current trick.
+ *
+ * @generated from message dekki.card.v1.HeartsTrickCard
+ */
+export type HeartsTrickCard = Message<"dekki.card.v1.HeartsTrickCard"> & {
+  /**
+   * Seat number, 1 through 4.
+   *
+   * @generated from field: uint32 seat = 1;
+   */
+  seat: number;
+
+  /**
+   * @generated from field: dekki.card.v1.Card card = 2;
+   */
+  card?: Card;
+};
+
+/**
+ * Describes the message dekki.card.v1.HeartsTrickCard.
+ * Use `create(HeartsTrickCardSchema)` to create a new message.
+ */
+export const HeartsTrickCardSchema: GenMessage<HeartsTrickCard> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_hearts, 3);
+
+/**
+ * The Hearts view for one viewer: their own hand, the public trick,
+ * scores, and per-card legality. Other seats' hands and the faces of
+ * won tricks are never included.
+ *
+ * @generated from message dekki.card.v1.HeartsView
+ */
+export type HeartsView = Message<"dekki.card.v1.HeartsView"> & {
+  /**
+   * @generated from field: dekki.card.v1.HeartsPhase phase = 1;
+   */
+  phase: HeartsPhase;
+
+  /**
+   * @generated from field: dekki.card.v1.HeartsPassDirection pass_direction = 2;
+   */
+  passDirection: HeartsPassDirection;
+
+  /**
+   * @generated from field: uint32 hand_number = 3;
+   */
+  handNumber: number;
+
+  /**
+   * Cumulative match scores, in seat order (including this hand once
+   * it completes).
+   *
+   * @generated from field: repeated sint32 match_scores = 4;
+   */
+  matchScores: number[];
+
+  /**
+   * @generated from field: uint32 target_score = 5;
+   */
+  targetScore: number;
+
+  /**
+   * @generated from field: uint32 leader_seat = 6;
+   */
+  leaderSeat: number;
+
+  /**
+   * @generated from field: uint32 turn_seat = 7;
+   */
+  turnSeat: number;
+
+  /**
+   * @generated from field: repeated dekki.card.v1.HeartsTrickCard trick = 8;
+   */
+  trick: HeartsTrickCard[];
+
+  /**
+   * @generated from field: uint32 trick_number = 9;
+   */
+  trickNumber: number;
+
+  /**
+   * @generated from field: bool hearts_broken = 10;
+   */
+  heartsBroken: boolean;
+
+  /**
+   * The viewer's own hand, sorted lowest first. Empty for the rail.
+   *
+   * @generated from field: repeated dekki.card.v1.Card hand = 11;
+   */
+  hand: Card[];
+
+  /**
+   * @generated from field: repeated dekki.card.v1.HeartsCardLegality card_legality = 12;
+   */
+  cardLegality: HeartsCardLegality[];
+
+  /**
+   * Cards held per seat, in seat order. Counts only, never faces.
+   *
+   * @generated from field: repeated uint32 hand_sizes = 13;
+   */
+  handSizes: number[];
+
+  /**
+   * Points taken so far this hand, per seat.
+   *
+   * @generated from field: repeated sint32 taken_points = 14;
+   */
+  takenPoints: number[];
+
+  /**
+   * Cards taken so far this hand, per seat.
+   *
+   * @generated from field: repeated uint32 taken_counts = 15;
+   */
+  takenCounts: number[];
+
+  /**
+   * Whether each seat has submitted its pass, in seat order.
+   *
+   * @generated from field: repeated bool passed = 16;
+   */
+  passed: boolean[];
+
+  /**
+   * The hand scores once the hand completes, per seat.
+   *
+   * @generated from field: repeated sint32 hand_scores = 17;
+   */
+  handScores: number[];
+
+  /**
+   * @generated from field: bool match_over = 18;
+   */
+  matchOver: boolean;
+
+  /**
+   * The winners once the match is over: every seat tied for the lowest.
+   *
+   * @generated from field: repeated uint32 winners = 19;
+   */
+  winners: number[];
+
+  /**
+   * The moon shooter this hand, 0 when no one shot the moon.
+   *
+   * @generated from field: uint32 moon_shooter_seat = 20;
+   */
+  moonShooterSeat: number;
+};
+
+/**
+ * Describes the message dekki.card.v1.HeartsView.
+ * Use `create(HeartsViewSchema)` to create a new message.
+ */
+export const HeartsViewSchema: GenMessage<HeartsView> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_hearts, 4);
+
+/**
+ * The pass direction for a hand.
+ *
+ * @generated from enum dekki.card.v1.HeartsPassDirection
+ */
+export enum HeartsPassDirection {
+  /**
+   * @generated from enum value: HEARTS_PASS_DIRECTION_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: HEARTS_PASS_DIRECTION_LEFT = 1;
+   */
+  LEFT = 1,
+
+  /**
+   * @generated from enum value: HEARTS_PASS_DIRECTION_RIGHT = 2;
+   */
+  RIGHT = 2,
+
+  /**
+   * @generated from enum value: HEARTS_PASS_DIRECTION_ACROSS = 3;
+   */
+  ACROSS = 3,
+
+  /**
+   * @generated from enum value: HEARTS_PASS_DIRECTION_HOLD = 4;
+   */
+  HOLD = 4,
+}
+
+/**
+ * Describes the enum dekki.card.v1.HeartsPassDirection.
+ */
+export const HeartsPassDirectionSchema: GenEnum<HeartsPassDirection> = /*@__PURE__*/
+  enumDesc(file_dekki_card_v1_hearts, 0);
+
+/**
+ * The hand phase.
+ *
+ * @generated from enum dekki.card.v1.HeartsPhase
+ */
+export enum HeartsPhase {
+  /**
+   * @generated from enum value: HEARTS_PHASE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: HEARTS_PHASE_PASSING = 1;
+   */
+  PASSING = 1,
+
+  /**
+   * @generated from enum value: HEARTS_PHASE_PLAYING = 2;
+   */
+  PLAYING = 2,
+
+  /**
+   * @generated from enum value: HEARTS_PHASE_COMPLETE = 3;
+   */
+  COMPLETE = 3,
+}
+
+/**
+ * Describes the enum dekki.card.v1.HeartsPhase.
+ */
+export const HeartsPhaseSchema: GenEnum<HeartsPhase> = /*@__PURE__*/
+  enumDesc(file_dekki_card_v1_hearts, 1);
+
+/**
+ * Why a card may not be played (or a pass may not be submitted).
+ * Machine-readable; clients render the human-readable explanation from
+ * HeartsCardLegality.explanation, which the engine fills in.
+ *
+ * @generated from enum dekki.card.v1.HeartsIllegalReason
+ */
+export enum HeartsIllegalReason {
+  /**
+   * @generated from enum value: HEARTS_ILLEGAL_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: HEARTS_ILLEGAL_REASON_NOT_YOUR_TURN = 1;
+   */
+  NOT_YOUR_TURN = 1,
+
+  /**
+   * @generated from enum value: HEARTS_ILLEGAL_REASON_NOT_IN_HAND = 2;
+   */
+  NOT_IN_HAND = 2,
+
+  /**
+   * @generated from enum value: HEARTS_ILLEGAL_REASON_MUST_FOLLOW_SUIT = 3;
+   */
+  MUST_FOLLOW_SUIT = 3,
+
+  /**
+   * @generated from enum value: HEARTS_ILLEGAL_REASON_MUST_LEAD_TWO_OF_CLUBS = 4;
+   */
+  MUST_LEAD_TWO_OF_CLUBS = 4,
+
+  /**
+   * @generated from enum value: HEARTS_ILLEGAL_REASON_HEARTS_NOT_BROKEN = 5;
+   */
+  HEARTS_NOT_BROKEN = 5,
+
+  /**
+   * @generated from enum value: HEARTS_ILLEGAL_REASON_NO_POINTS_ON_FIRST_TRICK = 6;
+   */
+  NO_POINTS_ON_FIRST_TRICK = 6,
+
+  /**
+   * @generated from enum value: HEARTS_ILLEGAL_REASON_WRONG_PHASE = 7;
+   */
+  WRONG_PHASE = 7,
+
+  /**
+   * @generated from enum value: HEARTS_ILLEGAL_REASON_ALREADY_PASSED = 8;
+   */
+  ALREADY_PASSED = 8,
+
+  /**
+   * @generated from enum value: HEARTS_ILLEGAL_REASON_DUPLICATE_PASS_CARD = 9;
+   */
+  DUPLICATE_PASS_CARD = 9,
+}
+
+/**
+ * Describes the enum dekki.card.v1.HeartsIllegalReason.
+ */
+export const HeartsIllegalReasonSchema: GenEnum<HeartsIllegalReason> = /*@__PURE__*/
+  enumDesc(file_dekki_card_v1_hearts, 2);
 
