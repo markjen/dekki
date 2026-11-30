@@ -31,7 +31,11 @@ MODEL_STATE_BUDGET = {
     "HoldemPots": 11_000,
     "InviteLimits": 15_000,  # Rolling windows and join rotation, 10,300 states.
     "LocalAuthority": 4_000,
-    "Membership": 8_000,
+    # Grew from 6,348 to 8,664 states when the #70 account-deletion
+    # extension (pending/completed deletion, tombstone, account index and
+    # credentials) joined the model; the 12,000 budget leaves headroom for
+    # one more deletion-related field.
+    "Membership": 12_000,
     "SettlementIntegration": 24_000,
     # Two tables racing index-carrying commits on independent heads (#175).
     "StoreIndexes": 250_000,
