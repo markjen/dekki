@@ -1,0 +1,20 @@
+/// Public entry point for the `dekki` Dart starter client (#96).
+/// The generated message types live under lib/src/gen; re-export the ones
+/// the client surface uses so callers do not import generated paths directly.
+library;
+
+export 'src/client.dart';
+export 'src/gen/dekki/card/v1/commands.pb.dart' show ApplyCommandResponse;
+export 'src/gen/dekki/card/v1/common.pb.dart' show Card, Game, Rank, Suit;
+export 'src/gen/dekki/card/v1/history.pb.dart'
+    show EventView, EventView_Event, ReadEventsResponse;
+export 'src/gen/dekki/card/v1/table.pb.dart'
+    show
+        CreateSessionResponse,
+        GameRules,
+        GetRuleCatalogResponse,
+        GetSessionResponse,
+        JoinSessionResponse,
+        ResolveInviteResponse,
+        SessionView;
+export 'src/hearts_bot.dart';

@@ -1,0 +1,421 @@
+// A small public client for the Dekki table service (#96).
+//
+// It wraps the generated protobuf messages (clients/ts/src/gen, produced by
+// `buf generate api` from api/dekki/card/v1/*.proto) with the three things
+// every caller needs: a Bearer token, request-ID retention for idempotent
+// retries, cursor polling over ReadEvents, and Connect error decoding that
+// surfaces the server's ErrorInfo detail instead of a bare HTTP status.
+//
+// Transport is Connect unary over HTTP with binary protobuf bodies, the same
+// shape the #54 interop fixture exercises in src/interop.ts. No generated
+// service stub is needed: each RPC is a POST to
+// /dekki.card.v1.CardTableService/<Method>.
+//
+// This client only depends on the public proto, never on app internals.
+
+import {
+  create,
+  fromBinary,
+  toBinary,
+  type DescMessage,
+  type MessageInitShape,
+  type MessageShape,
+} from '@bufbuild/protobuf';
+import { EmptySchema } from './gen/dekki/card/v1/common_pb';
+import { ErrorInfoSchema, type ErrorInfo } from './gen/dekki/card/v1/common_pb';
+import {
+  ApplyCommandRequestSchema,
+  ApplyCommandResponseSchema,
+  type ApplyCommandResponse,
+} from './gen/dekki/card/v1/commands_pb';
+import {
+  CreateSessionRequestSchema,
+  CreateSessionResponseSchema,
+  GetRuleCatalogRequestSchema,
+  GetRuleCatalogResponseSchema,
+  GetSessionRequestSchema,
+  GetSessionResponseSchema,
+  JoinSessionRequestSchema,
+  JoinSessionResponseSchema,
+  ResolveInviteRequestSchema,
+  ResolveInviteResponseSchema,
+  type CreateSessionResponse,
+  type GameRules,
+  type GetRuleCatalogResponse,
+  type GetSessionResponse,
+  type JoinSessionResponse,
+  type ResolveInviteResponse,
+} from './gen/dekki/card/v1/table_pb';
+import {
+  ReadEventsRequestSchema,
+  ReadEventsResponseSchema,
+  type EventView,
+  type ReadEventsResponse,
+} from './gen/dekki/card/v1/history_pb';
+
+export type { ErrorInfo };
+
+/// A failed Connect call, decoded from the server's JSON error envelope.
+///
+/// `code` is the Connect code (`invalid_argument`, `unimplemented`, ...);
+/// `details` carries the decoded `dekki.card.v1.ErrorInfo` entries, whose
+/// metadata names the RPC and the blocker (for example an unimplemented
+/// slice). Use `errorInfo` for the first detail, if any.
+export class DekkiError extends Error {
+  readonly httpStatus: number;
+  readonly code: string;
+  readonly details: ErrorInfo[];
+
+  constructor(httpStatus: number, code: string, message: string, details: ErrorInfo[]) {
+    super(message === '' ? code : message);
+    this.name = 'DekkiError';
+    this.httpStatus = httpStatus;
+    this.code = code;
+    this.details = details;
+  }
+
+  get errorInfo(): ErrorInfo | undefined {
+    return this.details[0];
+  }
+}
+
+export interface DekkiClientOptions {
+  /** Bearer token sent as `Authorization: Bearer <token>`. */
+  token?: string;
+  /** Fetch implementation; defaults to the global `fetch`. */
+  fetch?: typeof fetch;
+}
+
+export interface ApplyOptions {
+  /** Idempotency key. Generated when omitted; pass your own to retry safely. */
+  requestId?: string;
+  /**
+   * The state version the caller last saw, for optimistic concurrency: the
+   * server refuses the command when the session has moved on, naming the
+   * current version in the ErrorInfo detail. Defaults to 0, which is the
+   * fresh-session version — pass the last committed version (from the
+   * previous response or GetSession) for later commands.
+   */
+  expectedStateVersion?: bigint;
+  /**
+   * Authority epoch the session must be at (0 is the fresh-session epoch;
+   * it advances when the authority moves, for example on restore). Pass
+   * the epoch from the caller's latest view for later commands.
+   */
+  authorityEpoch?: bigint;
+}
+
+export interface PollOptions {
+  /** Cursor to resume after; defaults to the session head (0). */
+  afterCursor?: bigint;
+  /** Delay between empty polls, in milliseconds. Defaults to 500. */
+  intervalMs?: number;
+  /** Abort the poll. The promise resolves with the last cursor seen. */
+  signal?: AbortSignal;
+  /** Called for each event, in cursor order. Return false to stop polling. */
+  onEvent: (event: EventView) => boolean | void;
+}
+
+/// Decode standard (not URL-safe) base64 without padding into bytes.
+/// The server emits `STANDARD_NO_PAD`; this works in Node and browsers.
+function decodeBase64(value: string): Uint8Array {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const lookup = new Map([...alphabet].map((char, index) => [char, index]));
+  const clean = value.replace(/=+$/, '');
+  const bytes = new Uint8Array(Math.floor((clean.length * 6) / 8));
+  let buffer = 0;
+  let bits = 0;
+  let out = 0;
+  for (const char of clean) {
+    const index = lookup.get(char);
+    if (index === undefined) {
+      throw new Error(`invalid base64 in error detail: ${JSON.stringify(value)}`);
+    }
+    buffer = (buffer << 6) | index;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes[out++] = (buffer >> bits) & 0xff;
+    }
+  }
+  return bytes.subarray(0, out);
+}
+
+function decodeErrorDetail(detail: unknown): ErrorInfo | undefined {
+  if (typeof detail !== 'object' || detail === null) {
+    return undefined;
+  }
+  const { type, value } = detail as { type?: unknown; value?: unknown };
+  if (type !== 'dekki.card.v1.ErrorInfo' || typeof value !== 'string') {
+    return undefined;
+  }
+  return fromBinary(ErrorInfoSchema, decodeBase64(value));
+}
+
+async function dekkiErrorFromResponse(response: Response): Promise<DekkiError> {
+  let code = 'unknown';
+  let message = '';
+  let details: ErrorInfo[] = [];
+  try {
+    const body: unknown = await response.json();
+    if (typeof body === 'object' && body !== null) {
+      const { code: rawCode, message: rawMessage, details: rawDetails } = body as {
+        code?: unknown;
+        message?: unknown;
+        details?: unknown;
+      };
+      if (typeof rawCode === 'string') {
+        code = rawCode;
+      }
+      if (typeof rawMessage === 'string') {
+        message = rawMessage;
+      }
+      if (Array.isArray(rawDetails)) {
+        details = rawDetails
+          .map(decodeErrorDetail)
+          .filter((d): d is ErrorInfo => d !== undefined);
+      }
+    }
+  } catch {
+    // A malformed error body still exposes its HTTP status and code.
+  }
+  return new DekkiError(response.status, code, message, details);
+}
+
+function newRequestId(): string {
+  const cryptoObject = globalThis.crypto;
+  if (cryptoObject !== undefined && typeof cryptoObject.randomUUID === 'function') {
+    return cryptoObject.randomUUID();
+  }
+  // Fallback for runtimes without crypto.randomUUID.
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+    const random = Math.floor(Math.random() * 16);
+    return (char === 'x' ? random : (random & 0x3) | 0x8).toString(16);
+  });
+}
+
+/// The Dekki table-service client.
+///
+/// ```ts
+/// const dekki = new DekkiClient('http://127.0.0.1:8080', { token: 'test:alice' });
+/// const { session } = await dekki.createSession({ title: 'Friday Hearts', displayName: 'Alice' });
+/// ```
+export class DekkiClient {
+  private readonly baseUrl: string;
+  private token: string | undefined;
+  private readonly fetchImpl: typeof fetch;
+
+  constructor(baseUrl: string, options: DekkiClientOptions = {}) {
+    this.baseUrl = baseUrl.replace(/\/+$/, '');
+    this.token = options.token;
+    this.fetchImpl = options.fetch ?? fetch;
+  }
+
+  /** Replace the Bearer token (for example after a re-login). */
+  setToken(token: string | undefined): void {
+    this.token = token;
+  }
+
+  private async call<Req extends DescMessage, Res extends DescMessage>(
+    method: string,
+    requestSchema: Req,
+    request: MessageInitShape<Req>,
+    responseSchema: Res,
+  ): Promise<MessageShape<Res>> {
+    const url = `${this.baseUrl}/dekki.card.v1.CardTableService/${method}`;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/proto',
+      'Connect-Protocol-Version': '1',
+    };
+    if (this.token !== undefined) {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+    const response = await this.fetchImpl(url, {
+      method: 'POST',
+      headers,
+      body: new Uint8Array(toBinary(requestSchema, create(requestSchema, request))),
+    });
+    if (response.status !== 200) {
+      throw await dekkiErrorFromResponse(response);
+    }
+    return fromBinary(responseSchema, new Uint8Array(await response.arrayBuffer()));
+  }
+
+  /** The rule catalog: one option per game, with player counts and defaults. */
+  getRuleCatalog(): Promise<GetRuleCatalogResponse> {
+    return this.call(
+      'GetRuleCatalog',
+      GetRuleCatalogRequestSchema,
+      {},
+      GetRuleCatalogResponseSchema,
+    );
+  }
+
+  /**
+   * Create a table as its owner. The returned `joinCode` is empty until
+   * invites land (#60); the session ID is the stable handle either way.
+   *
+   * The request ID is the idempotency key: reusing it with the same command
+   * replays the original receipt instead of creating a second table.
+   */
+  createSession(input: {
+    title: string;
+    displayName: string;
+    requestId?: string;
+  }): Promise<CreateSessionResponse> {
+    return this.call(
+      'CreateSession',
+      CreateSessionRequestSchema,
+      {
+        requestId: input.requestId ?? newRequestId(),
+        title: input.title,
+        displayName: input.displayName,
+      },
+      CreateSessionResponseSchema,
+    );
+  }
+
+  /**
+   * Resolve a join code to its table title without joining.
+   * Blocked on the server until invites land (#60): today it answers
+   * `unimplemented`.
+   */
+  resolveInvite(joinCode: string): Promise<ResolveInviteResponse> {
+    return this.call(
+      'ResolveInvite',
+      ResolveInviteRequestSchema,
+      { joinCode },
+      ResolveInviteResponseSchema,
+    );
+  }
+
+  /**
+   * Join a table with a join code. Blocked on the server until invites land
+   * (#60) and seating lands (#73): today it answers `unimplemented`.
+   */
+  joinSession(input: {
+    joinCode: string;
+    displayName: string;
+    requestId?: string;
+  }): Promise<JoinSessionResponse> {
+    return this.call(
+      'JoinSession',
+      JoinSessionRequestSchema,
+      {
+        requestId: input.requestId ?? newRequestId(),
+        joinCode: input.joinCode,
+        displayName: input.displayName,
+      },
+      JoinSessionResponseSchema,
+    );
+  }
+
+  /** The authorized view of a session for the caller's token. */
+  getSession(sessionId: string): Promise<GetSessionResponse> {
+    return this.call(
+      'GetSession',
+      GetSessionRequestSchema,
+      { sessionId },
+      GetSessionResponseSchema,
+    );
+  }
+
+  /** Apply one command; see `selectGame` and `startHand` for the common ones. */
+  applyCommand(
+    request: MessageInitShape<typeof ApplyCommandRequestSchema>,
+  ): Promise<ApplyCommandResponse> {
+    return this.call(
+      'ApplyCommand',
+      ApplyCommandRequestSchema,
+      request,
+      ApplyCommandResponseSchema,
+    );
+  }
+
+  /** Pin the game (and rules version) for the next run. */
+  selectGame(
+    sessionId: string,
+    rules: GameRules,
+    options: ApplyOptions = {},
+  ): Promise<ApplyCommandResponse> {
+    return this.applyCommand({
+      sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? 0n,
+      authorityEpoch: options.authorityEpoch ?? 0n,
+      expectedTurnToken: 0n,
+      command: { case: 'selectGame', value: rules },
+    });
+  }
+
+  /** Start a hand under the selected game. */
+  startHand(sessionId: string, options: ApplyOptions = {}): Promise<ApplyCommandResponse> {
+    return this.applyCommand({
+      sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? 0n,
+      authorityEpoch: options.authorityEpoch ?? 0n,
+      expectedTurnToken: 0n,
+      command: { case: 'startHand', value: create(EmptySchema, {}) },
+    });
+  }
+
+  /**
+   * Page events after a cursor. `nextCursor` is the cursor to pass next;
+   * `hasMore` says another page follows. When the cursor has fallen out of
+   * the retained log the server answers with a `resetSnapshot` instead of
+   * events: replace local state with it and resume from its cursor.
+   */
+  readEvents(
+    sessionId: string,
+    options: { afterCursor?: bigint; limit?: number } = {},
+  ): Promise<ReadEventsResponse> {
+    return this.call(
+      'ReadEvents',
+      ReadEventsRequestSchema,
+      {
+        sessionId,
+        afterCursor: options.afterCursor ?? 0n,
+        limit: options.limit ?? 100,
+      },
+      ReadEventsResponseSchema,
+    );
+  }
+
+  /**
+   * Poll ReadEvents forever (or until `signal` aborts or `onEvent` returns
+   * false), invoking `onEvent` for each new event in cursor order.
+   * Resolves with the last cursor seen, so a caller can resume with
+   * `afterCursor` after a restart instead of replaying from zero.
+   */
+  async pollEvents(sessionId: string, options: PollOptions): Promise<bigint> {
+    let cursor = options.afterCursor ?? 0n;
+    const intervalMs = options.intervalMs ?? 500;
+    for (;;) {
+      if (options.signal?.aborted) {
+        return cursor;
+      }
+      const page = await this.readEvents(sessionId, { afterCursor: cursor });
+      for (const event of page.events) {
+        if (options.onEvent(event) === false) {
+          return page.nextCursor;
+        }
+      }
+      cursor = page.nextCursor;
+      if (page.hasMore) {
+        continue;
+      }
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, intervalMs);
+        options.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true },
+        );
+      });
+    }
+  }
+}
