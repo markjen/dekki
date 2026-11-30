@@ -14,6 +14,15 @@
 //!   for the Identity Platform verifier. Without keys every verification
 //!   fails; the in-process key refresh lands with the deploy pipeline
 //!   (#93). Either value may be given; the file wins when both are set.
+//! * `DEKKI_TIMER_PROJECT_ID`, `DEKKI_TIMER_LOCATION`, `DEKKI_TIMER_QUEUE`,
+//!   `DEKKI_TIMER_CALLBACK_URL`, `DEKKI_TIMER_INVOKER_EMAIL` — the Cloud
+//!   Tasks timer config (#94), set by Terraform on Cloud Run. When any
+//!   is unset the timer callback is not served.
+//! * `DEKKI_TASK_JWKS_PATH` or `DEKKI_TASK_JWKS_JSON` — Google's OIDC
+//!   signing-key set for timer deliveries, same file-or-inline shape as
+//!   the IDP keys. Without keys the timer callback is not served: an
+//!   endpoint that cannot verify its callers must not accept deliveries.
+//!   The key refresh loop lands with the deploy pipeline (#93).
 //!
 //! The server keeps the `#54` interop catalog fixture on
 //! `GetRuleCatalog`, serves the table-service RPCs, and answers health
@@ -26,6 +35,8 @@ use dekki_auth::{AuthError, IdentityPlatformVerifier, Principal, Verifier};
 use dekki_service::{
     Service,
     http::{catalog_router, health_router, service_router},
+    machine::{SessionState, TableEvent},
+    timer_gcp::{TaskOidcVerifier, TimerConfig, timer_router},
 };
 use dekki_store::MemoryStore;
 
@@ -82,12 +93,54 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let service = Service::new(MemoryStore::default(), verifier);
 
-    let app = catalog_router(origin.clone())
-        .merge(service_router(service, origin))
+    let mut app = catalog_router(origin.clone())
+        .merge(service_router(service.clone(), origin))
         .merge(health_router());
+    if let Some(timer) = timer_app(&service) {
+        app = app.merge(timer);
+    }
     let listener = tokio::net::TcpListener::bind(address).await?;
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+/// The timer callback router, when the timer config and the OIDC keys
+/// are both present. Missing config or keys means the callback is not
+/// served: without keys the endpoint could not verify its callers, so
+/// failing closed is the only safe option. The deploy pipeline (#93)
+/// supplies both on Cloud Run; local runs without them simply have no
+/// timers.
+fn timer_app(
+    service: &Service<MemoryStore<SessionState, TableEvent, Principal>, AnyVerifier>,
+) -> Option<axum::Router> {
+    let config = match TimerConfig::from_env() {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!(
+                "WARNING: timer callback disabled ({error}); set the DEKKI_TIMER_* env vars to enable it"
+            );
+            return None;
+        }
+    };
+    let jwks = match std::env::var("DEKKI_TASK_JWKS_PATH") {
+        Ok(path) => std::fs::read_to_string(path).ok(),
+        Err(_) => std::env::var("DEKKI_TASK_JWKS_JSON").ok(),
+    };
+    let Some(jwks) = jwks else {
+        eprintln!(
+            "WARNING: timer callback disabled (no task OIDC keys: set DEKKI_TASK_JWKS_PATH or DEKKI_TASK_JWKS_JSON)"
+        );
+        return None;
+    };
+    let mut verifier = TaskOidcVerifier::new(
+        config.callback_url.clone(),
+        config.invoker_service_account.clone(),
+    );
+    if let Err(error) = verifier.replace_keys(&jwks) {
+        eprintln!("WARNING: timer callback disabled (bad task OIDC keys: {error})");
+        return None;
+    }
+    Some(timer_router(service.clone(), verifier))
 }
 
 /// Load the Identity Platform signing keys from a JWKS file or inline JSON.

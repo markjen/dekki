@@ -278,6 +278,15 @@ where
             .map_err(ServiceError::Unauthenticated)
     }
 
+    /// The store and machine, for the timer callback (`timer_gcp`).
+    /// The callback runs system timeout commands against the same
+    /// store the RPCs use; Rust privacy keeps those fields out of
+    /// sibling modules, so this accessor is the one deliberate
+    /// opening, and the only `service.rs` touch the timer work needs.
+    pub(crate) fn timer_parts(&self) -> (&St, &TableMachine) {
+        (&self.store, &self.machine)
+    }
+
     /// Create a session. Retrying with the same request ID returns the
     /// same session: the session ID is derived from the creator and the
     /// request ID, and the store refuses the duplicate create.

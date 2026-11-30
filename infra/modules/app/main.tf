@@ -76,11 +76,13 @@ resource "google_artifact_registry_repository" "dekki" {
 # proves the wiring (identity, ingress, scaling) and gives the deploy
 # pipeline a target to replace via var.service_image. Request-based
 # billing (cpu_idle) with zero minimum instances and a capped maximum.
-# No env vars yet — the service is a stub that reads no config; the
-# service PR adds them when it reads config. Authentication is at the
-# application layer (Identity Platform tokens), so the service is
-# publicly invocable; the runtime identity, not the caller, holds all
-# data access.
+# The timer env vars below are the service's Cloud Tasks config (#94);
+# the OIDC signing keys are NOT env vars here — the deploy pipeline
+# (#93) fetches Google's certs into DEKKI_TASK_JWKS_JSON, and without
+# them the binary does not serve the timer callback. Authentication
+# is at the application layer (Identity Platform tokens), so the
+# service is publicly invocable; the runtime identity, not the
+# caller, holds all data access.
 
 resource "google_cloud_run_v2_service" "table" {
   project             = var.project_id
@@ -100,6 +102,34 @@ resource "google_cloud_run_v2_service" "table" {
       ports {
         container_port = 8080
         name           = "http1"
+      }
+
+      # Cloud Tasks timer config (#94). The callback URL is also the
+      # OIDC audience for delivery tokens; the invoker email is the
+      # identity the tokens are minted as (see tasks.tf).
+      env {
+        name  = "DEKKI_TIMER_PROJECT_ID"
+        value = var.project_id
+      }
+
+      env {
+        name  = "DEKKI_TIMER_LOCATION"
+        value = var.region
+      }
+
+      env {
+        name  = "DEKKI_TIMER_QUEUE"
+        value = google_cloud_tasks_queue.timers.name
+      }
+
+      env {
+        name  = "DEKKI_TIMER_CALLBACK_URL"
+        value = "${google_cloud_run_v2_service.table.uri}/internal/timers/deliver"
+      }
+
+      env {
+        name  = "DEKKI_TIMER_INVOKER_EMAIL"
+        value = google_service_account.timer_invoker.email
       }
 
       resources {
