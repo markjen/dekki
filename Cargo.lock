@@ -433,6 +433,9 @@ dependencies = [
 name = "dekki-invite"
 version = "0.1.0"
 dependencies = [
+ "dekki-proto",
+ "dekki-store",
+ "dekki-table",
  "ring",
  "zeroize",
 ]
