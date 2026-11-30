@@ -1,0 +1,334 @@
+import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart' as wire;
+import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
+import 'package:dekki/api/table_read_sync.dart';
+import 'package:dekki/core/core.dart';
+import 'package:dekki/features/table/table_screen.dart';
+import 'package:fixnum/fixnum.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  for (final capacity in TableSeatCount.values) {
+    testWidgets('lays out ${capacity.value} seats after resizing', (
+      tester,
+    ) async {
+      final transport = _Transport();
+      final sync = _sync(transport);
+      final adapter = _Adapter();
+      await tester.binding.setSurfaceSize(const Size(320, 650));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await _show(tester, sync, adapter, capacity);
+      final center = find.text('Game center');
+      final turn = find.text('Your turn');
+      final occupied = find.byKey(const ValueKey('table-seat-1'));
+      for (var number = 1; number <= capacity.value; number++) {
+        expect(find.byKey(ValueKey('table-seat-$number')), findsOneWidget);
+      }
+      expect(
+        find.byKey(ValueKey('table-seat-${capacity.value + 1}')),
+        findsNothing,
+      );
+      expect(
+        tester.getCenter(turn).dy,
+        greaterThan(tester.getCenter(center).dy),
+      );
+      expect(tester.getSize(occupied).width, greaterThanOrEqualTo(48));
+
+      await tester.binding.setSurfaceSize(const Size(970, 540));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getCenter(turn).dx,
+        greaterThan(tester.getCenter(center).dx),
+      );
+      expect(transport.snapshots, 1);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(occupied);
+      await tester.pumpAndSettle();
+      expect(find.text('Score'), findsOneWidget);
+      expect(find.text('12'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await sync.dispose();
+    });
+  }
+
+  testWidgets('Nearby cards hide on release, cancel, and disconnect', (
+    tester,
+  ) async {
+    final transport = _Transport()
+      ..authority = wire.Authority.AUTHORITY_LOCAL
+      ..ownCards = [
+        wire.Card(rank: wire.Rank.RANK_ACE, suit: wire.Suit.SUIT_CLUBS),
+      ];
+    final sync = _sync(transport);
+    await _show(tester, sync, _Adapter(), TableSeatCount.four);
+    final card = find.byType(DekkiPlayingCard);
+    DekkiPlayingCard visibleCard() => tester.widget<DekkiPlayingCard>(card);
+    expect(visibleCard().faceDown, isTrue);
+    expect(visibleCard().card, isNull);
+
+    var gesture = await tester.startGesture(tester.getCenter(card));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(visibleCard().semanticLabel, 'Ace of clubs');
+    await gesture.up();
+    await tester.pump();
+    expect(visibleCard().card, isNull);
+
+    gesture = await tester.startGesture(tester.getCenter(card));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(visibleCard().faceDown, isFalse);
+    await gesture.cancel();
+    await tester.pump();
+    expect(visibleCard().card, isNull);
+
+    gesture = await tester.startGesture(tester.getCenter(card));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(visibleCard().faceDown, isFalse);
+    transport.waitingForHost = true;
+    await sync.refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('Waiting for host'), findsOneWidget);
+    expect(visibleCard().card, isNull);
+    transport.waitingForHost = false;
+    await sync.refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('Waiting for host'), findsNothing);
+    expect(visibleCard().card, isNull);
+    await gesture.up();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('peek preferences override the default by authority', (
+    tester,
+  ) async {
+    final transport = _Transport()
+      ..authority = wire.Authority.AUTHORITY_CLOUD
+      ..ownCards = [
+        wire.Card(rank: wire.Rank.RANK_TWO, suit: wire.Suit.SUIT_SPADES),
+        wire.Card(rank: wire.Rank.RANK_ACE, suit: wire.Suit.SUIT_CLUBS),
+      ];
+    final sync = _sync(transport);
+    final adapter = _Adapter();
+    final card = find.byType(DekkiPlayingCard);
+
+    await _show(tester, sync, adapter, TableSeatCount.four);
+    expect(
+      tester
+          .widgetList<DekkiPlayingCard>(card)
+          .map((card) => card.semanticLabel),
+      ['Ace of clubs', '2 of spades'],
+    );
+    await _show(
+      tester,
+      sync,
+      adapter,
+      TableSeatCount.four,
+      peekMode: TablePeekMode.always,
+    );
+    expect(
+      tester.widgetList<DekkiPlayingCard>(card).every((card) => card.faceDown),
+      isTrue,
+    );
+
+    transport.authority = wire.Authority.AUTHORITY_LOCAL;
+    await sync.refetchSnapshot();
+    await _show(
+      tester,
+      sync,
+      adapter,
+      TableSeatCount.four,
+      peekMode: TablePeekMode.never,
+    );
+    expect(
+      tester.widgetList<DekkiPlayingCard>(card).every((card) => !card.faceDown),
+      isTrue,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('announces newly completed public actions in a live region', (
+    tester,
+  ) async {
+    final oldPlay = EventView(
+      cursor: Int64(1),
+      cardsPlayed: wire.PlayedCards(memberId: 'viewer'),
+    );
+    final transport = _Transport()..events = [oldPlay];
+    final sync = _sync(transport);
+    await _show(tester, sync, _Adapter(), TableSeatCount.four);
+    expect(find.text('Jordan played cards'), findsNothing);
+
+    transport.events = [
+      oldPlay,
+      EventView(
+        cursor: Int64(2),
+        privateCardMove: PrivateCardMove(
+          memberId: 'viewer',
+          visibleCards: [
+            wire.Card(rank: wire.Rank.RANK_ACE, suit: wire.Suit.SUIT_CLUBS),
+          ],
+        ),
+      ),
+      EventView(
+        cursor: Int64(3),
+        cardsPlayed: wire.PlayedCards(memberId: 'other'),
+      ),
+      EventView(cursor: Int64(4), handCompleted: HandCompleted()),
+    ];
+    await sync.refresh();
+    await tester.pumpAndSettle();
+    const summary = 'Taylor played cards. Hand completed';
+    final announcement = find.byWidgetPredicate(
+      (widget) =>
+          widget is Semantics &&
+          widget.properties.liveRegion == true &&
+          widget.child is Text &&
+          (widget.child! as Text).data == summary,
+    );
+    expect(announcement, findsOneWidget);
+    expect(find.text('Jordan played cards'), findsNothing);
+
+    transport.waitingForHost = true;
+    await sync.refresh();
+    await tester.pumpAndSettle();
+    expect(announcement, findsNothing);
+    transport.waitingForHost = false;
+    await sync.refetchSnapshot();
+    await tester.pumpAndSettle();
+    expect(announcement, findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('gates actions on actor and connection state', (tester) async {
+    final transport = _Transport();
+    final sync = _sync(transport);
+    final adapter = _Adapter();
+    await _show(tester, sync, adapter, TableSeatCount.six);
+
+    final button = find.widgetWithText(FilledButton, 'Play');
+    await tester.tap(button);
+    expect(adapter.plays, 1);
+    expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+
+    transport.actor = 'other';
+    await sync.refetchSnapshot();
+    await tester.pumpAndSettle();
+    expect(find.text('Taylor is to act'), findsOneWidget);
+    expect(tester.widget<FilledButton>(button).onPressed, isNull);
+
+    transport.actor = 'viewer';
+    await sync.refetchSnapshot();
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+
+    transport.waitingForHost = true;
+    await sync.refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('Waiting for host'), findsOneWidget);
+    expect(tester.widget<FilledButton>(button).onPressed, isNull);
+    expect(
+      tester.widget<DekkiFeltSurface>(find.byType(DekkiFeltSurface)).stale,
+      isTrue,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+}
+
+TableReadSync _sync(_Transport transport) =>
+    TableReadSync(sessionId: 'table', transport: transport, tokens: _Tokens());
+
+Future<void> _show(
+  WidgetTester tester,
+  TableReadSync sync,
+  _Adapter adapter,
+  TableSeatCount capacity, {
+  TablePeekMode peekMode = TablePeekMode.nearby,
+}) async {
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: DekkiTheme.light(),
+      home: TableScreen(
+        sync: sync,
+        seatCount: capacity,
+        adapter: adapter,
+        peekMode: peekMode,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+class _Adapter implements GameTableAdapter {
+  var plays = 0;
+
+  @override
+  Widget buildCenter(BuildContext context, SessionView session) =>
+      const Text('Game center');
+
+  @override
+  List<DekkiActionSpec> actions(
+    SessionView session,
+    Set<PlayingCard> selection,
+  ) => [DekkiActionSpec(label: 'Play', onPressed: () => plays++)];
+
+  @override
+  TablePlayerDetails playerDetails(SessionView session, MemberView player) =>
+      const TablePlayerDetails(
+        rows: [DekkiDetailRow(label: 'Score', value: '12')],
+      );
+}
+
+class _Tokens implements TableTokenProvider {
+  @override
+  Future<String?> token({required bool refresh}) async => 'token';
+}
+
+class _Transport implements TableReadTransport {
+  var actor = 'viewer';
+  var authority = wire.Authority.AUTHORITY_UNSPECIFIED;
+  var ownCards = <wire.Card>[];
+  var snapshots = 0;
+  var events = <EventView>[];
+  var waitingForHost = false;
+
+  @override
+  Future<SessionView> getSession(String sessionId, String? token) async {
+    snapshots++;
+    return SessionView(
+      sessionId: sessionId,
+      title: 'Scripted table',
+      viewerMemberId: 'viewer',
+      authority: authority,
+      activeHand: HandView(actingMemberId: actor, ownCards: ownCards),
+      members: [
+        MemberView(memberId: 'viewer', displayName: 'Jordan', seatNumber: 1),
+        MemberView(memberId: 'other', displayName: 'Taylor', seatNumber: 2),
+      ],
+    );
+  }
+
+  @override
+  Future<ReadEventsResponse> readEvents(
+    ReadEventsRequest request,
+    String? token,
+  ) async {
+    if (waitingForHost) throw TableReadFailure.hostUnavailable;
+    return ReadEventsResponse(events: events);
+  }
+
+  @override
+  Future<({Int64 cursor, Int64 version})> readHead(
+    String sessionId,
+    String? token,
+  ) async => (cursor: Int64.ZERO, version: Int64.ZERO);
+}
