@@ -12,7 +12,7 @@
 // Two steps are blocked on the server today, and the example asserts the
 // blockers instead of pretending they work:
 // - joining with a second player answers `unimplemented` until invites land
-//   (#60) and seating lands (#73);
+//   (#60);
 // - playing a card answers `unimplemented` until the #73 game-flow slice
 //   lands, and no cards are dealt until then either. When the hand view
 //   deals cards, the bot submits its own pick; until then it demonstrates
@@ -105,14 +105,15 @@ Future<void> main() async {
           : Int64.ZERO;
       print('Started a hand at state ${started.committedStateVersion}.');
     } on DekkiException catch (e) {
-      // A hand needs at least two members, and the second member cannot
-      // join until invites (#60) and seating (#73) land: assert that
-      // blocker and continue with the steps that do work.
+      // A hand needs at least two seated members. The creator is not
+      // seated yet (seating landed with #218, but this starter does not
+      // seat members), and a second member cannot join until invites land
+      // (#60): assert that blocker and continue with the steps that work.
       assert(e.code == 'failed_precondition', 'unexpected code ${e.code}');
-      assert(e.message.contains('at least two members'), e.message);
+      assert(e.message.contains('not enough seated members'), e.message);
       print(
         'Hand start blocked as expected: ${e.message} '
-        '(join lands with #60/#73).',
+        '(join lands with #60).',
       );
     }
 
@@ -144,7 +145,7 @@ Future<void> main() async {
     );
     print('Polled to cursor $lastCursor (${seen.length} new event(s)).');
 
-    // Join is blocked on the server until #60/#73: assert the blocker.
+    // Join is blocked on the server until #60: assert the blocker.
     try {
       await bob.joinSession(joinCode: created.joinCode, displayName: 'Bob');
       assert(false, 'JoinSession unexpectedly succeeded');
