@@ -400,6 +400,10 @@ version = "0.1.0"
 [[package]]
 name = "dekki-game-euchre"
 version = "0.1.0"
+dependencies = [
+ "dekki-rules-core",
+ "thiserror",
+]
 
 [[package]]
 name = "dekki-game-hearts"
