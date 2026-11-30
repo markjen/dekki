@@ -15,7 +15,7 @@ containers, Identity Platform, and the Cloud Tasks timer queue.
 | Firestore `(default)` | Only the runtime identity (see the IAM note below). |
 | KMS key ring `dekki-<env>` | Only the runtime identity, per key as above. |
 | Audit bucket `dekki-audit-<env>` | Runtime identity writes only; reads are via the project Owner for a controlled audit. No dedicated reader role yet (#97/#101). |
-| Timer queue `dekki-timers-<env>` | Runtime identity enqueues; the invoker identity and HTTP target are #94. |
+| Timer queue `dekki-timers-<env>` | Runtime identity enqueues; `dekki-invoker-<env>` invokes the callback (`POST /internal/timers/deliver`) with an OIDC token. The service verifies the token (RS256, audience the callback URL, `email` the invoker) in `crates/service/src/timer_gcp.rs` and runs the timeout through the command processor, so late/duplicate deliveries are no-ops. Timer config reaches the service as `DEKKI_TIMER_*` env vars on the Cloud Run container; the OIDC signing keys come from `DEKKI_TASK_JWKS_JSON`, refreshed by the deploy pipeline (#93) — without them the binary does not serve the callback. |
 | Artifact Registry `dekki` | Deploy pipeline (#93) pushes; the apply identity already holds `artifactregistry.admin`. |
 
 ## Firestore query contract
@@ -87,11 +87,13 @@ versions add`) after apply. No secret values exist yet.
 
 ## What this module deliberately does not do
 
-- **No service env vars yet.** The service is a stub that reads no
-  config; the service PR adds them when it reads config.
+- **No timer OIDC key refresh.** The callback verifies delivery tokens
+  against Google's OIDC certs, loaded from `DEKKI_TASK_JWKS_JSON`.
+  Terraform does not set that variable: the certs are public and
+  rotate, so the deploy pipeline (#93) fetches and refreshes them.
+  Until it does, the binary logs a warning and does not serve the
+  callback — deliveries 404 rather than being accepted unverified.
 - **No DNS.** DNS attaches per environment in `infra/envs/<env>/dns.tf`
   (#53), not in this module.
-- **No timer target.** The Cloud Tasks queue is created targetless;
-  #94 wires the HTTP target and the `dekki-invoker-<env>` identity.
 - **No audit reader role, no retention policy.** Erasure behavior is
   set by the data policy (#44) before beta.

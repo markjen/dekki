@@ -33,6 +33,16 @@ output "tasks_queue" {
   value       = module.app.tasks_queue
 }
 
+output "timer_invoker_service_account" {
+  description = "Email of the Cloud Tasks OIDC identity that invokes the timer callback."
+  value       = module.app.timer_invoker_service_account
+}
+
+output "timer_callback_url" {
+  description = "HTTPS URL of the timer callback; also the OIDC audience for task tokens."
+  value       = module.app.timer_callback_url
+}
+
 output "dns_zone_name" {
   description = "Cloud DNS managed zone name for staging.dekki.games."
   value       = module.dns.zone_name

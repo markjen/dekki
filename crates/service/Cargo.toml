@@ -22,7 +22,15 @@ dekki-auth = { workspace = true }
 dekki-proto = { workspace = true }
 dekki-store = { workspace = true }
 dekki-table = { workspace = true }
+jsonwebtoken = "9"
 rand = "0.8"
+# NB: no `rustls-native-certs` feature — reqwest dropped that optional
+# dependency in 0.13.5 (rebased onto #232's tree, which pins reqwest
+# 0.13.5). The `rustls` feature already enables
+# `rustls-platform-verifier`, the platform-native verifier, so HTTPS to
+# Cloud Tasks still verifies against the system roots.
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
+serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"
 thiserror = { workspace = true }
@@ -33,6 +41,7 @@ unicode-normalization = "0.1"
 [dev-dependencies]
 base64 = "0.22"
 dekki-auth = { workspace = true, features = ["test-principal"] }
+rsa = { version = "0.9", features = ["pem"] }
 tower = { version = "0.5", features = ["util"] }
 
 [[bin]]

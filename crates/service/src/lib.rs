@@ -5,6 +5,7 @@ pub mod http;
 pub mod machine;
 pub mod safety;
 pub mod service;
+pub mod timer_gcp;
 
 pub use machine::{SessionState, TableCommand, TableError, TableEvent, TableMachine};
 pub use service::{Service, ServiceError};
