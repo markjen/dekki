@@ -14,7 +14,7 @@ import 'dart:core' as $core;
 import 'package:fixnum/fixnum.dart' as $fixnum;
 import 'package:protobuf/protobuf.dart' as $pb;
 
-import 'common.pb.dart' as $0;
+import 'common.pb.dart' as $1;
 import 'holdem.pbenum.dart';
 
 export 'holdem.pbenum.dart';
@@ -495,11 +495,11 @@ enum HoldEmCommand_Action { check_1, call, wagerTo, fold, allIn, notSet }
 
 class HoldEmCommand extends $pb.GeneratedMessage {
   factory HoldEmCommand({
-    $0.Empty? check_1,
-    $0.Empty? call,
+    $1.Empty? check_1,
+    $1.Empty? call,
     $fixnum.Int64? wagerTo,
-    $0.Empty? fold,
-    $0.Empty? allIn,
+    $1.Empty? fold,
+    $1.Empty? allIn,
   }) {
     final $result = create();
     if (check_1 != null) {
@@ -541,16 +541,16 @@ class HoldEmCommand extends $pb.GeneratedMessage {
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
     ..oo(0, [1, 2, 3, 4, 5])
-    ..aOM<$0.Empty>(1, _omitFieldNames ? '' : 'check',
-        subBuilder: $0.Empty.create)
-    ..aOM<$0.Empty>(2, _omitFieldNames ? '' : 'call',
-        subBuilder: $0.Empty.create)
+    ..aOM<$1.Empty>(1, _omitFieldNames ? '' : 'check',
+        subBuilder: $1.Empty.create)
+    ..aOM<$1.Empty>(2, _omitFieldNames ? '' : 'call',
+        subBuilder: $1.Empty.create)
     ..a<$fixnum.Int64>(3, _omitFieldNames ? '' : 'wagerTo', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
-    ..aOM<$0.Empty>(4, _omitFieldNames ? '' : 'fold',
-        subBuilder: $0.Empty.create)
-    ..aOM<$0.Empty>(5, _omitFieldNames ? '' : 'allIn',
-        subBuilder: $0.Empty.create)
+    ..aOM<$1.Empty>(4, _omitFieldNames ? '' : 'fold',
+        subBuilder: $1.Empty.create)
+    ..aOM<$1.Empty>(5, _omitFieldNames ? '' : 'allIn',
+        subBuilder: $1.Empty.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -581,9 +581,9 @@ class HoldEmCommand extends $pb.GeneratedMessage {
   void clearAction() => clearField($_whichOneof(0));
 
   @$pb.TagNumber(1)
-  $0.Empty get check_1 => $_getN(0);
+  $1.Empty get check_1 => $_getN(0);
   @$pb.TagNumber(1)
-  set check_1($0.Empty v) {
+  set check_1($1.Empty v) {
     setField(1, v);
   }
 
@@ -592,12 +592,12 @@ class HoldEmCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearCheck_1() => clearField(1);
   @$pb.TagNumber(1)
-  $0.Empty ensureCheck_1() => $_ensure(0);
+  $1.Empty ensureCheck_1() => $_ensure(0);
 
   @$pb.TagNumber(2)
-  $0.Empty get call => $_getN(1);
+  $1.Empty get call => $_getN(1);
   @$pb.TagNumber(2)
-  set call($0.Empty v) {
+  set call($1.Empty v) {
     setField(2, v);
   }
 
@@ -606,7 +606,7 @@ class HoldEmCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearCall() => clearField(2);
   @$pb.TagNumber(2)
-  $0.Empty ensureCall() => $_ensure(1);
+  $1.Empty ensureCall() => $_ensure(1);
 
   /// Total chips committed by this player on the current street.
   @$pb.TagNumber(3)
@@ -622,9 +622,9 @@ class HoldEmCommand extends $pb.GeneratedMessage {
   void clearWagerTo() => clearField(3);
 
   @$pb.TagNumber(4)
-  $0.Empty get fold => $_getN(3);
+  $1.Empty get fold => $_getN(3);
   @$pb.TagNumber(4)
-  set fold($0.Empty v) {
+  set fold($1.Empty v) {
     setField(4, v);
   }
 
@@ -633,12 +633,12 @@ class HoldEmCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   void clearFold() => clearField(4);
   @$pb.TagNumber(4)
-  $0.Empty ensureFold() => $_ensure(3);
+  $1.Empty ensureFold() => $_ensure(3);
 
   @$pb.TagNumber(5)
-  $0.Empty get allIn => $_getN(4);
+  $1.Empty get allIn => $_getN(4);
   @$pb.TagNumber(5)
-  set allIn($0.Empty v) {
+  set allIn($1.Empty v) {
     setField(5, v);
   }
 
@@ -647,7 +647,7 @@ class HoldEmCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   void clearAllIn() => clearField(5);
   @$pb.TagNumber(5)
-  $0.Empty ensureAllIn() => $_ensure(4);
+  $1.Empty ensureAllIn() => $_ensure(4);
 }
 
 const _omitFieldNames = $core.bool.fromEnvironment('protobuf.omit_field_names');

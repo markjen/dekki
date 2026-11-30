@@ -14,13 +14,13 @@ import 'dart:core' as $core;
 import 'package:fixnum/fixnum.dart' as $fixnum;
 import 'package:protobuf/protobuf.dart' as $pb;
 
-import 'big_two.pb.dart' as $3;
+import 'big_two.pb.dart' as $4;
 import 'commands.pbenum.dart';
-import 'common.pb.dart' as $0;
-import 'euchre.pb.dart' as $4;
-import 'hearts.pb.dart' as $2;
-import 'holdem.pb.dart' as $1;
-import 'table.pb.dart' as $5;
+import 'common.pb.dart' as $1;
+import 'euchre.pb.dart' as $5;
+import 'hearts.pb.dart' as $3;
+import 'holdem.pb.dart' as $2;
+import 'table.pb.dart' as $6;
 
 export 'commands.pbenum.dart';
 
@@ -46,17 +46,17 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     $core.String? requestId,
     $fixnum.Int64? expectedStateVersion,
     $fixnum.Int64? authorityEpoch,
-    $5.GameRules? selectGame,
+    $6.GameRules? selectGame,
     SeatChange? setSeat,
     SetReady? setReady,
-    $0.Empty? startHand,
+    $1.Empty? startHand,
     AdjustStack? adjustStack,
     TurnCommand? act,
-    $0.Empty? rotateInvite,
-    $0.Empty? archive,
+    $1.Empty? rotateInvite,
+    $1.Empty? archive,
     $fixnum.Int64? setDefaultStack,
-    $0.Empty? restore,
-    $0.Empty? leaveSession,
+    $1.Empty? restore,
+    $1.Empty? leaveSession,
     $fixnum.Int64? expectedTurnToken,
     BulkAdjustStack? bulkAdjustStack,
   }) {
@@ -151,29 +151,29 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(
         4, _omitFieldNames ? '' : 'authorityEpoch', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
-    ..aOM<$5.GameRules>(5, _omitFieldNames ? '' : 'selectGame',
-        subBuilder: $5.GameRules.create)
+    ..aOM<$6.GameRules>(5, _omitFieldNames ? '' : 'selectGame',
+        subBuilder: $6.GameRules.create)
     ..aOM<SeatChange>(6, _omitFieldNames ? '' : 'setSeat',
         subBuilder: SeatChange.create)
     ..aOM<SetReady>(7, _omitFieldNames ? '' : 'setReady',
         subBuilder: SetReady.create)
-    ..aOM<$0.Empty>(8, _omitFieldNames ? '' : 'startHand',
-        subBuilder: $0.Empty.create)
+    ..aOM<$1.Empty>(8, _omitFieldNames ? '' : 'startHand',
+        subBuilder: $1.Empty.create)
     ..aOM<AdjustStack>(9, _omitFieldNames ? '' : 'adjustStack',
         subBuilder: AdjustStack.create)
     ..aOM<TurnCommand>(10, _omitFieldNames ? '' : 'act',
         subBuilder: TurnCommand.create)
-    ..aOM<$0.Empty>(11, _omitFieldNames ? '' : 'rotateInvite',
-        subBuilder: $0.Empty.create)
-    ..aOM<$0.Empty>(12, _omitFieldNames ? '' : 'archive',
-        subBuilder: $0.Empty.create)
+    ..aOM<$1.Empty>(11, _omitFieldNames ? '' : 'rotateInvite',
+        subBuilder: $1.Empty.create)
+    ..aOM<$1.Empty>(12, _omitFieldNames ? '' : 'archive',
+        subBuilder: $1.Empty.create)
     ..a<$fixnum.Int64>(
         13, _omitFieldNames ? '' : 'setDefaultStack', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
-    ..aOM<$0.Empty>(14, _omitFieldNames ? '' : 'restore',
-        subBuilder: $0.Empty.create)
-    ..aOM<$0.Empty>(15, _omitFieldNames ? '' : 'leaveSession',
-        subBuilder: $0.Empty.create)
+    ..aOM<$1.Empty>(14, _omitFieldNames ? '' : 'restore',
+        subBuilder: $1.Empty.create)
+    ..aOM<$1.Empty>(15, _omitFieldNames ? '' : 'leaveSession',
+        subBuilder: $1.Empty.create)
     ..a<$fixnum.Int64>(
         16, _omitFieldNames ? '' : 'expectedTurnToken', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
@@ -258,9 +258,9 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
 
   /// Starts a new run, including when selecting the same version again.
   @$pb.TagNumber(5)
-  $5.GameRules get selectGame => $_getN(4);
+  $6.GameRules get selectGame => $_getN(4);
   @$pb.TagNumber(5)
-  set selectGame($5.GameRules v) {
+  set selectGame($6.GameRules v) {
     setField(5, v);
   }
 
@@ -269,7 +269,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   void clearSelectGame() => clearField(5);
   @$pb.TagNumber(5)
-  $5.GameRules ensureSelectGame() => $_ensure(4);
+  $6.GameRules ensureSelectGame() => $_ensure(4);
 
   @$pb.TagNumber(6)
   SeatChange get setSeat => $_getN(5);
@@ -300,9 +300,9 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   SetReady ensureSetReady() => $_ensure(6);
 
   @$pb.TagNumber(8)
-  $0.Empty get startHand => $_getN(7);
+  $1.Empty get startHand => $_getN(7);
   @$pb.TagNumber(8)
-  set startHand($0.Empty v) {
+  set startHand($1.Empty v) {
     setField(8, v);
   }
 
@@ -311,7 +311,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(8)
   void clearStartHand() => clearField(8);
   @$pb.TagNumber(8)
-  $0.Empty ensureStartHand() => $_ensure(7);
+  $1.Empty ensureStartHand() => $_ensure(7);
 
   @$pb.TagNumber(9)
   AdjustStack get adjustStack => $_getN(8);
@@ -342,9 +342,9 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   TurnCommand ensureAct() => $_ensure(9);
 
   @$pb.TagNumber(11)
-  $0.Empty get rotateInvite => $_getN(10);
+  $1.Empty get rotateInvite => $_getN(10);
   @$pb.TagNumber(11)
-  set rotateInvite($0.Empty v) {
+  set rotateInvite($1.Empty v) {
     setField(11, v);
   }
 
@@ -353,12 +353,12 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(11)
   void clearRotateInvite() => clearField(11);
   @$pb.TagNumber(11)
-  $0.Empty ensureRotateInvite() => $_ensure(10);
+  $1.Empty ensureRotateInvite() => $_ensure(10);
 
   @$pb.TagNumber(12)
-  $0.Empty get archive => $_getN(11);
+  $1.Empty get archive => $_getN(11);
   @$pb.TagNumber(12)
-  set archive($0.Empty v) {
+  set archive($1.Empty v) {
     setField(12, v);
   }
 
@@ -367,7 +367,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(12)
   void clearArchive() => clearField(12);
   @$pb.TagNumber(12)
-  $0.Empty ensureArchive() => $_ensure(11);
+  $1.Empty ensureArchive() => $_ensure(11);
 
   @$pb.TagNumber(13)
   $fixnum.Int64 get setDefaultStack => $_getI64(12);
@@ -382,9 +382,9 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   void clearSetDefaultStack() => clearField(13);
 
   @$pb.TagNumber(14)
-  $0.Empty get restore => $_getN(13);
+  $1.Empty get restore => $_getN(13);
   @$pb.TagNumber(14)
-  set restore($0.Empty v) {
+  set restore($1.Empty v) {
     setField(14, v);
   }
 
@@ -393,12 +393,12 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(14)
   void clearRestore() => clearField(14);
   @$pb.TagNumber(14)
-  $0.Empty ensureRestore() => $_ensure(13);
+  $1.Empty ensureRestore() => $_ensure(13);
 
   @$pb.TagNumber(15)
-  $0.Empty get leaveSession => $_getN(14);
+  $1.Empty get leaveSession => $_getN(14);
   @$pb.TagNumber(15)
-  set leaveSession($0.Empty v) {
+  set leaveSession($1.Empty v) {
     setField(15, v);
   }
 
@@ -407,7 +407,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(15)
   void clearLeaveSession() => clearField(15);
   @$pb.TagNumber(15)
-  $0.Empty ensureLeaveSession() => $_ensure(14);
+  $1.Empty ensureLeaveSession() => $_ensure(14);
 
   /// Expected turn token for system timeout actions (see architecture);
   /// 0 means no turn-token check applies. Turn tokens are per-hand
@@ -773,20 +773,20 @@ enum TurnCommand_Action {
 class TurnCommand extends $pb.GeneratedMessage {
   factory TurnCommand({
     $core.String? handId,
-    $0.CardList? playCards,
-    $0.CardList? passCards,
-    $0.Empty? passTurn,
-    $4.TrumpChoice? chooseTrump,
-    $0.Card? discard,
-    $0.Empty? check_7,
-    $0.Empty? call,
+    $1.CardList? playCards,
+    $1.CardList? passCards,
+    $1.Empty? passTurn,
+    $5.TrumpChoice? chooseTrump,
+    $1.Card? discard,
+    $1.Empty? check_7,
+    $1.Empty? call,
     $fixnum.Int64? wagerTo,
-    $0.Empty? fold,
-    $0.Empty? allIn,
-    $2.HeartsCommand? hearts,
-    $1.HoldEmCommand? holdEm,
-    $3.BigTwoCommand? bigTwo,
-    $4.EuchreCommand? euchre,
+    $1.Empty? fold,
+    $1.Empty? allIn,
+    $3.HeartsCommand? hearts,
+    $2.HoldEmCommand? holdEm,
+    $4.BigTwoCommand? bigTwo,
+    $5.EuchreCommand? euchre,
   }) {
     final $result = create();
     if (handId != null) {
@@ -868,34 +868,34 @@ class TurnCommand extends $pb.GeneratedMessage {
       createEmptyInstance: create)
     ..oo(0, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
     ..aOS(1, _omitFieldNames ? '' : 'handId')
-    ..aOM<$0.CardList>(2, _omitFieldNames ? '' : 'playCards',
-        subBuilder: $0.CardList.create)
-    ..aOM<$0.CardList>(3, _omitFieldNames ? '' : 'passCards',
-        subBuilder: $0.CardList.create)
-    ..aOM<$0.Empty>(4, _omitFieldNames ? '' : 'passTurn',
-        subBuilder: $0.Empty.create)
-    ..aOM<$4.TrumpChoice>(5, _omitFieldNames ? '' : 'chooseTrump',
-        subBuilder: $4.TrumpChoice.create)
-    ..aOM<$0.Card>(6, _omitFieldNames ? '' : 'discard',
-        subBuilder: $0.Card.create)
-    ..aOM<$0.Empty>(7, _omitFieldNames ? '' : 'check',
-        subBuilder: $0.Empty.create)
-    ..aOM<$0.Empty>(8, _omitFieldNames ? '' : 'call',
-        subBuilder: $0.Empty.create)
+    ..aOM<$1.CardList>(2, _omitFieldNames ? '' : 'playCards',
+        subBuilder: $1.CardList.create)
+    ..aOM<$1.CardList>(3, _omitFieldNames ? '' : 'passCards',
+        subBuilder: $1.CardList.create)
+    ..aOM<$1.Empty>(4, _omitFieldNames ? '' : 'passTurn',
+        subBuilder: $1.Empty.create)
+    ..aOM<$5.TrumpChoice>(5, _omitFieldNames ? '' : 'chooseTrump',
+        subBuilder: $5.TrumpChoice.create)
+    ..aOM<$1.Card>(6, _omitFieldNames ? '' : 'discard',
+        subBuilder: $1.Card.create)
+    ..aOM<$1.Empty>(7, _omitFieldNames ? '' : 'check',
+        subBuilder: $1.Empty.create)
+    ..aOM<$1.Empty>(8, _omitFieldNames ? '' : 'call',
+        subBuilder: $1.Empty.create)
     ..a<$fixnum.Int64>(9, _omitFieldNames ? '' : 'wagerTo', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
-    ..aOM<$0.Empty>(10, _omitFieldNames ? '' : 'fold',
-        subBuilder: $0.Empty.create)
-    ..aOM<$0.Empty>(11, _omitFieldNames ? '' : 'allIn',
-        subBuilder: $0.Empty.create)
-    ..aOM<$2.HeartsCommand>(12, _omitFieldNames ? '' : 'hearts',
-        subBuilder: $2.HeartsCommand.create)
-    ..aOM<$1.HoldEmCommand>(13, _omitFieldNames ? '' : 'holdEm',
-        subBuilder: $1.HoldEmCommand.create)
-    ..aOM<$3.BigTwoCommand>(14, _omitFieldNames ? '' : 'bigTwo',
-        subBuilder: $3.BigTwoCommand.create)
-    ..aOM<$4.EuchreCommand>(15, _omitFieldNames ? '' : 'euchre',
-        subBuilder: $4.EuchreCommand.create)
+    ..aOM<$1.Empty>(10, _omitFieldNames ? '' : 'fold',
+        subBuilder: $1.Empty.create)
+    ..aOM<$1.Empty>(11, _omitFieldNames ? '' : 'allIn',
+        subBuilder: $1.Empty.create)
+    ..aOM<$3.HeartsCommand>(12, _omitFieldNames ? '' : 'hearts',
+        subBuilder: $3.HeartsCommand.create)
+    ..aOM<$2.HoldEmCommand>(13, _omitFieldNames ? '' : 'holdEm',
+        subBuilder: $2.HoldEmCommand.create)
+    ..aOM<$4.BigTwoCommand>(14, _omitFieldNames ? '' : 'bigTwo',
+        subBuilder: $4.BigTwoCommand.create)
+    ..aOM<$5.EuchreCommand>(15, _omitFieldNames ? '' : 'euchre',
+        subBuilder: $5.EuchreCommand.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -937,9 +937,9 @@ class TurnCommand extends $pb.GeneratedMessage {
   void clearHandId() => clearField(1);
 
   @$pb.TagNumber(2)
-  $0.CardList get playCards => $_getN(1);
+  $1.CardList get playCards => $_getN(1);
   @$pb.TagNumber(2)
-  set playCards($0.CardList v) {
+  set playCards($1.CardList v) {
     setField(2, v);
   }
 
@@ -948,12 +948,12 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearPlayCards() => clearField(2);
   @$pb.TagNumber(2)
-  $0.CardList ensurePlayCards() => $_ensure(1);
+  $1.CardList ensurePlayCards() => $_ensure(1);
 
   @$pb.TagNumber(3)
-  $0.CardList get passCards => $_getN(2);
+  $1.CardList get passCards => $_getN(2);
   @$pb.TagNumber(3)
-  set passCards($0.CardList v) {
+  set passCards($1.CardList v) {
     setField(3, v);
   }
 
@@ -962,12 +962,12 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearPassCards() => clearField(3);
   @$pb.TagNumber(3)
-  $0.CardList ensurePassCards() => $_ensure(2);
+  $1.CardList ensurePassCards() => $_ensure(2);
 
   @$pb.TagNumber(4)
-  $0.Empty get passTurn => $_getN(3);
+  $1.Empty get passTurn => $_getN(3);
   @$pb.TagNumber(4)
-  set passTurn($0.Empty v) {
+  set passTurn($1.Empty v) {
     setField(4, v);
   }
 
@@ -976,12 +976,12 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   void clearPassTurn() => clearField(4);
   @$pb.TagNumber(4)
-  $0.Empty ensurePassTurn() => $_ensure(3);
+  $1.Empty ensurePassTurn() => $_ensure(3);
 
   @$pb.TagNumber(5)
-  $4.TrumpChoice get chooseTrump => $_getN(4);
+  $5.TrumpChoice get chooseTrump => $_getN(4);
   @$pb.TagNumber(5)
-  set chooseTrump($4.TrumpChoice v) {
+  set chooseTrump($5.TrumpChoice v) {
     setField(5, v);
   }
 
@@ -990,12 +990,12 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   void clearChooseTrump() => clearField(5);
   @$pb.TagNumber(5)
-  $4.TrumpChoice ensureChooseTrump() => $_ensure(4);
+  $5.TrumpChoice ensureChooseTrump() => $_ensure(4);
 
   @$pb.TagNumber(6)
-  $0.Card get discard => $_getN(5);
+  $1.Card get discard => $_getN(5);
   @$pb.TagNumber(6)
-  set discard($0.Card v) {
+  set discard($1.Card v) {
     setField(6, v);
   }
 
@@ -1004,12 +1004,12 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(6)
   void clearDiscard() => clearField(6);
   @$pb.TagNumber(6)
-  $0.Card ensureDiscard() => $_ensure(5);
+  $1.Card ensureDiscard() => $_ensure(5);
 
   @$pb.TagNumber(7)
-  $0.Empty get check_7 => $_getN(6);
+  $1.Empty get check_7 => $_getN(6);
   @$pb.TagNumber(7)
-  set check_7($0.Empty v) {
+  set check_7($1.Empty v) {
     setField(7, v);
   }
 
@@ -1018,12 +1018,12 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(7)
   void clearCheck_7() => clearField(7);
   @$pb.TagNumber(7)
-  $0.Empty ensureCheck_7() => $_ensure(6);
+  $1.Empty ensureCheck_7() => $_ensure(6);
 
   @$pb.TagNumber(8)
-  $0.Empty get call => $_getN(7);
+  $1.Empty get call => $_getN(7);
   @$pb.TagNumber(8)
-  set call($0.Empty v) {
+  set call($1.Empty v) {
     setField(8, v);
   }
 
@@ -1032,7 +1032,7 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(8)
   void clearCall() => clearField(8);
   @$pb.TagNumber(8)
-  $0.Empty ensureCall() => $_ensure(7);
+  $1.Empty ensureCall() => $_ensure(7);
 
   /// Total chips committed by this player on the current street.
   @$pb.TagNumber(9)
@@ -1048,9 +1048,9 @@ class TurnCommand extends $pb.GeneratedMessage {
   void clearWagerTo() => clearField(9);
 
   @$pb.TagNumber(10)
-  $0.Empty get fold => $_getN(9);
+  $1.Empty get fold => $_getN(9);
   @$pb.TagNumber(10)
-  set fold($0.Empty v) {
+  set fold($1.Empty v) {
     setField(10, v);
   }
 
@@ -1059,12 +1059,12 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(10)
   void clearFold() => clearField(10);
   @$pb.TagNumber(10)
-  $0.Empty ensureFold() => $_ensure(9);
+  $1.Empty ensureFold() => $_ensure(9);
 
   @$pb.TagNumber(11)
-  $0.Empty get allIn => $_getN(10);
+  $1.Empty get allIn => $_getN(10);
   @$pb.TagNumber(11)
-  set allIn($0.Empty v) {
+  set allIn($1.Empty v) {
     setField(11, v);
   }
 
@@ -1073,12 +1073,12 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(11)
   void clearAllIn() => clearField(11);
   @$pb.TagNumber(11)
-  $0.Empty ensureAllIn() => $_ensure(10);
+  $1.Empty ensureAllIn() => $_ensure(10);
 
   @$pb.TagNumber(12)
-  $2.HeartsCommand get hearts => $_getN(11);
+  $3.HeartsCommand get hearts => $_getN(11);
   @$pb.TagNumber(12)
-  set hearts($2.HeartsCommand v) {
+  set hearts($3.HeartsCommand v) {
     setField(12, v);
   }
 
@@ -1087,12 +1087,12 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(12)
   void clearHearts() => clearField(12);
   @$pb.TagNumber(12)
-  $2.HeartsCommand ensureHearts() => $_ensure(11);
+  $3.HeartsCommand ensureHearts() => $_ensure(11);
 
   @$pb.TagNumber(13)
-  $1.HoldEmCommand get holdEm => $_getN(12);
+  $2.HoldEmCommand get holdEm => $_getN(12);
   @$pb.TagNumber(13)
-  set holdEm($1.HoldEmCommand v) {
+  set holdEm($2.HoldEmCommand v) {
     setField(13, v);
   }
 
@@ -1101,12 +1101,12 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(13)
   void clearHoldEm() => clearField(13);
   @$pb.TagNumber(13)
-  $1.HoldEmCommand ensureHoldEm() => $_ensure(12);
+  $2.HoldEmCommand ensureHoldEm() => $_ensure(12);
 
   @$pb.TagNumber(14)
-  $3.BigTwoCommand get bigTwo => $_getN(13);
+  $4.BigTwoCommand get bigTwo => $_getN(13);
   @$pb.TagNumber(14)
-  set bigTwo($3.BigTwoCommand v) {
+  set bigTwo($4.BigTwoCommand v) {
     setField(14, v);
   }
 
@@ -1115,12 +1115,12 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(14)
   void clearBigTwo() => clearField(14);
   @$pb.TagNumber(14)
-  $3.BigTwoCommand ensureBigTwo() => $_ensure(13);
+  $4.BigTwoCommand ensureBigTwo() => $_ensure(13);
 
   @$pb.TagNumber(15)
-  $4.EuchreCommand get euchre => $_getN(14);
+  $5.EuchreCommand get euchre => $_getN(14);
   @$pb.TagNumber(15)
-  set euchre($4.EuchreCommand v) {
+  set euchre($5.EuchreCommand v) {
     setField(15, v);
   }
 
@@ -1129,14 +1129,14 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(15)
   void clearEuchre() => clearField(15);
   @$pb.TagNumber(15)
-  $4.EuchreCommand ensureEuchre() => $_ensure(14);
+  $5.EuchreCommand ensureEuchre() => $_ensure(14);
 }
 
 class ApplyCommandResponse extends $pb.GeneratedMessage {
   factory ApplyCommandResponse({
     $fixnum.Int64? committedStateVersion,
     $fixnum.Int64? committedEventCursor,
-    $5.SessionView? session,
+    $6.SessionView? session,
   }) {
     final $result = create();
     if (committedStateVersion != null) {
@@ -1168,8 +1168,8 @@ class ApplyCommandResponse extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(
         2, _omitFieldNames ? '' : 'committedEventCursor', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
-    ..aOM<$5.SessionView>(3, _omitFieldNames ? '' : 'session',
-        subBuilder: $5.SessionView.create)
+    ..aOM<$6.SessionView>(3, _omitFieldNames ? '' : 'session',
+        subBuilder: $6.SessionView.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -1222,9 +1222,9 @@ class ApplyCommandResponse extends $pb.GeneratedMessage {
   void clearCommittedEventCursor() => clearField(2);
 
   @$pb.TagNumber(3)
-  $5.SessionView get session => $_getN(2);
+  $6.SessionView get session => $_getN(2);
   @$pb.TagNumber(3)
-  set session($5.SessionView v) {
+  set session($6.SessionView v) {
     setField(3, v);
   }
 
@@ -1233,7 +1233,7 @@ class ApplyCommandResponse extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearSession() => clearField(3);
   @$pb.TagNumber(3)
-  $5.SessionView ensureSession() => $_ensure(2);
+  $6.SessionView ensureSession() => $_ensure(2);
 }
 
 const _omitFieldNames = $core.bool.fromEnvironment('protobuf.omit_field_names');

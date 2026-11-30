@@ -14,23 +14,23 @@ import 'dart:core' as $core;
 import 'package:fixnum/fixnum.dart' as $fixnum;
 import 'package:protobuf/protobuf.dart' as $pb;
 
-import 'big_two.pb.dart' as $3;
-import 'common.pb.dart' as $0;
-import 'common.pbenum.dart' as $0;
-import 'euchre.pb.dart' as $4;
-import 'hearts.pb.dart' as $2;
-import 'holdem.pb.dart' as $1;
+import 'big_two.pb.dart' as $4;
+import 'common.pb.dart' as $1;
+import 'common.pbenum.dart' as $1;
+import 'euchre.pb.dart' as $5;
+import 'hearts.pb.dart' as $3;
+import 'holdem.pb.dart' as $2;
 
 enum GameRules_Settings { holdEm, hearts, bigTwo, euchre, notSet }
 
 class GameRules extends $pb.GeneratedMessage {
   factory GameRules({
-    $0.Game? game,
+    $1.Game? game,
     $core.String? rulesVersion,
-    $1.HoldEmRules? holdEm,
-    $2.HeartsRules? hearts,
-    $3.BigTwoRules? bigTwo,
-    $4.EuchreRules? euchre,
+    $2.HoldEmRules? holdEm,
+    $3.HeartsRules? hearts,
+    $4.BigTwoRules? bigTwo,
+    $5.EuchreRules? euchre,
   }) {
     final $result = create();
     if (game != null) {
@@ -74,19 +74,19 @@ class GameRules extends $pb.GeneratedMessage {
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
     ..oo(0, [3, 4, 5, 6])
-    ..e<$0.Game>(1, _omitFieldNames ? '' : 'game', $pb.PbFieldType.OE,
-        defaultOrMaker: $0.Game.GAME_UNSPECIFIED,
-        valueOf: $0.Game.valueOf,
-        enumValues: $0.Game.values)
+    ..e<$1.Game>(1, _omitFieldNames ? '' : 'game', $pb.PbFieldType.OE,
+        defaultOrMaker: $1.Game.GAME_UNSPECIFIED,
+        valueOf: $1.Game.valueOf,
+        enumValues: $1.Game.values)
     ..aOS(2, _omitFieldNames ? '' : 'rulesVersion')
-    ..aOM<$1.HoldEmRules>(3, _omitFieldNames ? '' : 'holdEm',
-        subBuilder: $1.HoldEmRules.create)
-    ..aOM<$2.HeartsRules>(4, _omitFieldNames ? '' : 'hearts',
-        subBuilder: $2.HeartsRules.create)
-    ..aOM<$3.BigTwoRules>(5, _omitFieldNames ? '' : 'bigTwo',
-        subBuilder: $3.BigTwoRules.create)
-    ..aOM<$4.EuchreRules>(6, _omitFieldNames ? '' : 'euchre',
-        subBuilder: $4.EuchreRules.create)
+    ..aOM<$2.HoldEmRules>(3, _omitFieldNames ? '' : 'holdEm',
+        subBuilder: $2.HoldEmRules.create)
+    ..aOM<$3.HeartsRules>(4, _omitFieldNames ? '' : 'hearts',
+        subBuilder: $3.HeartsRules.create)
+    ..aOM<$4.BigTwoRules>(5, _omitFieldNames ? '' : 'bigTwo',
+        subBuilder: $4.BigTwoRules.create)
+    ..aOM<$5.EuchreRules>(6, _omitFieldNames ? '' : 'euchre',
+        subBuilder: $5.EuchreRules.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -115,9 +115,9 @@ class GameRules extends $pb.GeneratedMessage {
   void clearSettings() => clearField($_whichOneof(0));
 
   @$pb.TagNumber(1)
-  $0.Game get game => $_getN(0);
+  $1.Game get game => $_getN(0);
   @$pb.TagNumber(1)
-  set game($0.Game v) {
+  set game($1.Game v) {
     setField(1, v);
   }
 
@@ -139,9 +139,9 @@ class GameRules extends $pb.GeneratedMessage {
   void clearRulesVersion() => clearField(2);
 
   @$pb.TagNumber(3)
-  $1.HoldEmRules get holdEm => $_getN(2);
+  $2.HoldEmRules get holdEm => $_getN(2);
   @$pb.TagNumber(3)
-  set holdEm($1.HoldEmRules v) {
+  set holdEm($2.HoldEmRules v) {
     setField(3, v);
   }
 
@@ -150,12 +150,12 @@ class GameRules extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearHoldEm() => clearField(3);
   @$pb.TagNumber(3)
-  $1.HoldEmRules ensureHoldEm() => $_ensure(2);
+  $2.HoldEmRules ensureHoldEm() => $_ensure(2);
 
   @$pb.TagNumber(4)
-  $2.HeartsRules get hearts => $_getN(3);
+  $3.HeartsRules get hearts => $_getN(3);
   @$pb.TagNumber(4)
-  set hearts($2.HeartsRules v) {
+  set hearts($3.HeartsRules v) {
     setField(4, v);
   }
 
@@ -164,12 +164,12 @@ class GameRules extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   void clearHearts() => clearField(4);
   @$pb.TagNumber(4)
-  $2.HeartsRules ensureHearts() => $_ensure(3);
+  $3.HeartsRules ensureHearts() => $_ensure(3);
 
   @$pb.TagNumber(5)
-  $3.BigTwoRules get bigTwo => $_getN(4);
+  $4.BigTwoRules get bigTwo => $_getN(4);
   @$pb.TagNumber(5)
-  set bigTwo($3.BigTwoRules v) {
+  set bigTwo($4.BigTwoRules v) {
     setField(5, v);
   }
 
@@ -178,12 +178,12 @@ class GameRules extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   void clearBigTwo() => clearField(5);
   @$pb.TagNumber(5)
-  $3.BigTwoRules ensureBigTwo() => $_ensure(4);
+  $4.BigTwoRules ensureBigTwo() => $_ensure(4);
 
   @$pb.TagNumber(6)
-  $4.EuchreRules get euchre => $_getN(5);
+  $5.EuchreRules get euchre => $_getN(5);
   @$pb.TagNumber(6)
-  set euchre($4.EuchreRules v) {
+  set euchre($5.EuchreRules v) {
     setField(6, v);
   }
 
@@ -192,7 +192,7 @@ class GameRules extends $pb.GeneratedMessage {
   @$pb.TagNumber(6)
   void clearEuchre() => clearField(6);
   @$pb.TagNumber(6)
-  $4.EuchreRules ensureEuchre() => $_ensure(5);
+  $5.EuchreRules ensureEuchre() => $_ensure(5);
 }
 
 class CreateSessionRequest extends $pb.GeneratedMessage {
@@ -439,7 +439,7 @@ class ResolveInviteRequest extends $pb.GeneratedMessage {
 class ResolveInviteResponse extends $pb.GeneratedMessage {
   factory ResolveInviteResponse({
     $core.String? title,
-    $0.Authority? authority,
+    $1.Authority? authority,
   }) {
     final $result = create();
     if (title != null) {
@@ -463,10 +463,10 @@ class ResolveInviteResponse extends $pb.GeneratedMessage {
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
     ..aOS(1, _omitFieldNames ? '' : 'title')
-    ..e<$0.Authority>(2, _omitFieldNames ? '' : 'authority', $pb.PbFieldType.OE,
-        defaultOrMaker: $0.Authority.AUTHORITY_UNSPECIFIED,
-        valueOf: $0.Authority.valueOf,
-        enumValues: $0.Authority.values)
+    ..e<$1.Authority>(2, _omitFieldNames ? '' : 'authority', $pb.PbFieldType.OE,
+        defaultOrMaker: $1.Authority.AUTHORITY_UNSPECIFIED,
+        valueOf: $1.Authority.valueOf,
+        enumValues: $1.Authority.values)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -507,9 +507,9 @@ class ResolveInviteResponse extends $pb.GeneratedMessage {
   void clearTitle() => clearField(1);
 
   @$pb.TagNumber(2)
-  $0.Authority get authority => $_getN(1);
+  $1.Authority get authority => $_getN(1);
   @$pb.TagNumber(2)
-  set authority($0.Authority v) {
+  set authority($1.Authority v) {
     setField(2, v);
   }
 
@@ -1020,8 +1020,8 @@ class SessionView extends $pb.GeneratedMessage {
     $fixnum.Int64? stateVersion,
     $fixnum.Int64? eventCursor,
     $fixnum.Int64? authorityEpoch,
-    $0.Authority? authority,
-    $0.Phase? phase,
+    $1.Authority? authority,
+    $1.Phase? phase,
     $core.String? ownerMemberId,
     $core.String? viewerMemberId,
     $core.Iterable<MemberView>? members,
@@ -1030,7 +1030,7 @@ class SessionView extends $pb.GeneratedMessage {
     $core.String? joinCode,
     $fixnum.Int64? defaultStack,
     $core.String? gameRunId,
-    $core.Iterable<$0.GameScore>? gameScores,
+    $core.Iterable<$1.GameScore>? gameScores,
   }) {
     final $result = create();
     if (sessionId != null) {
@@ -1106,14 +1106,14 @@ class SessionView extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(
         5, _omitFieldNames ? '' : 'authorityEpoch', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
-    ..e<$0.Authority>(6, _omitFieldNames ? '' : 'authority', $pb.PbFieldType.OE,
-        defaultOrMaker: $0.Authority.AUTHORITY_UNSPECIFIED,
-        valueOf: $0.Authority.valueOf,
-        enumValues: $0.Authority.values)
-    ..e<$0.Phase>(7, _omitFieldNames ? '' : 'phase', $pb.PbFieldType.OE,
-        defaultOrMaker: $0.Phase.PHASE_UNSPECIFIED,
-        valueOf: $0.Phase.valueOf,
-        enumValues: $0.Phase.values)
+    ..e<$1.Authority>(6, _omitFieldNames ? '' : 'authority', $pb.PbFieldType.OE,
+        defaultOrMaker: $1.Authority.AUTHORITY_UNSPECIFIED,
+        valueOf: $1.Authority.valueOf,
+        enumValues: $1.Authority.values)
+    ..e<$1.Phase>(7, _omitFieldNames ? '' : 'phase', $pb.PbFieldType.OE,
+        defaultOrMaker: $1.Phase.PHASE_UNSPECIFIED,
+        valueOf: $1.Phase.valueOf,
+        enumValues: $1.Phase.values)
     ..aOS(8, _omitFieldNames ? '' : 'ownerMemberId')
     ..aOS(9, _omitFieldNames ? '' : 'viewerMemberId')
     ..pc<MemberView>(10, _omitFieldNames ? '' : 'members', $pb.PbFieldType.PM,
@@ -1127,9 +1127,9 @@ class SessionView extends $pb.GeneratedMessage {
         14, _omitFieldNames ? '' : 'defaultStack', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
     ..aOS(15, _omitFieldNames ? '' : 'gameRunId')
-    ..pc<$0.GameScore>(
+    ..pc<$1.GameScore>(
         16, _omitFieldNames ? '' : 'gameScores', $pb.PbFieldType.PM,
-        subBuilder: $0.GameScore.create)
+        subBuilder: $1.GameScore.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -1215,9 +1215,9 @@ class SessionView extends $pb.GeneratedMessage {
   void clearAuthorityEpoch() => clearField(5);
 
   @$pb.TagNumber(6)
-  $0.Authority get authority => $_getN(5);
+  $1.Authority get authority => $_getN(5);
   @$pb.TagNumber(6)
-  set authority($0.Authority v) {
+  set authority($1.Authority v) {
     setField(6, v);
   }
 
@@ -1227,9 +1227,9 @@ class SessionView extends $pb.GeneratedMessage {
   void clearAuthority() => clearField(6);
 
   @$pb.TagNumber(7)
-  $0.Phase get phase => $_getN(6);
+  $1.Phase get phase => $_getN(6);
   @$pb.TagNumber(7)
-  set phase($0.Phase v) {
+  set phase($1.Phase v) {
     setField(7, v);
   }
 
@@ -1331,7 +1331,7 @@ class SessionView extends $pb.GeneratedMessage {
   void clearGameRunId() => clearField(15);
 
   @$pb.TagNumber(16)
-  $core.List<$0.GameScore> get gameScores => $_getList(15);
+  $core.List<$1.GameScore> get gameScores => $_getList(15);
 }
 
 class MemberView extends $pb.GeneratedMessage {
@@ -1468,14 +1468,14 @@ class HandView extends $pb.GeneratedMessage {
     GameRules? rules,
     $core.String? stage,
     $core.String? actingMemberId,
-    $core.Iterable<$0.Card>? ownCards,
-    $core.Iterable<$0.Card>? board,
-    $core.Iterable<$0.PlayedCards>? currentPlay,
+    $core.Iterable<$1.Card>? ownCards,
+    $core.Iterable<$1.Card>? board,
+    $core.Iterable<$1.PlayedCards>? currentPlay,
     $core.Iterable<LegalAction>? legalActions,
-    $core.Iterable<$1.Pot>? pots,
+    $core.Iterable<$2.Pot>? pots,
     $core.List<$core.int>? shuffleCommitment,
-    $core.Iterable<$0.MemberAmount>? streetCommitments,
-    $core.Iterable<$0.GameScore>? scores,
+    $core.Iterable<$1.MemberAmount>? streetCommitments,
+    $core.Iterable<$1.GameScore>? scores,
     $core.String? gameRunId,
   }) {
     final $result = create();
@@ -1537,25 +1537,25 @@ class HandView extends $pb.GeneratedMessage {
         subBuilder: GameRules.create)
     ..aOS(3, _omitFieldNames ? '' : 'stage')
     ..aOS(4, _omitFieldNames ? '' : 'actingMemberId')
-    ..pc<$0.Card>(5, _omitFieldNames ? '' : 'ownCards', $pb.PbFieldType.PM,
-        subBuilder: $0.Card.create)
-    ..pc<$0.Card>(6, _omitFieldNames ? '' : 'board', $pb.PbFieldType.PM,
-        subBuilder: $0.Card.create)
-    ..pc<$0.PlayedCards>(
+    ..pc<$1.Card>(5, _omitFieldNames ? '' : 'ownCards', $pb.PbFieldType.PM,
+        subBuilder: $1.Card.create)
+    ..pc<$1.Card>(6, _omitFieldNames ? '' : 'board', $pb.PbFieldType.PM,
+        subBuilder: $1.Card.create)
+    ..pc<$1.PlayedCards>(
         7, _omitFieldNames ? '' : 'currentPlay', $pb.PbFieldType.PM,
-        subBuilder: $0.PlayedCards.create)
+        subBuilder: $1.PlayedCards.create)
     ..pc<LegalAction>(
         8, _omitFieldNames ? '' : 'legalActions', $pb.PbFieldType.PM,
         subBuilder: LegalAction.create)
-    ..pc<$1.Pot>(9, _omitFieldNames ? '' : 'pots', $pb.PbFieldType.PM,
-        subBuilder: $1.Pot.create)
+    ..pc<$2.Pot>(9, _omitFieldNames ? '' : 'pots', $pb.PbFieldType.PM,
+        subBuilder: $2.Pot.create)
     ..a<$core.List<$core.int>>(
         10, _omitFieldNames ? '' : 'shuffleCommitment', $pb.PbFieldType.OY)
-    ..pc<$0.MemberAmount>(
+    ..pc<$1.MemberAmount>(
         11, _omitFieldNames ? '' : 'streetCommitments', $pb.PbFieldType.PM,
-        subBuilder: $0.MemberAmount.create)
-    ..pc<$0.GameScore>(12, _omitFieldNames ? '' : 'scores', $pb.PbFieldType.PM,
-        subBuilder: $0.GameScore.create)
+        subBuilder: $1.MemberAmount.create)
+    ..pc<$1.GameScore>(12, _omitFieldNames ? '' : 'scores', $pb.PbFieldType.PM,
+        subBuilder: $1.GameScore.create)
     ..aOS(13, _omitFieldNames ? '' : 'gameRunId')
     ..hasRequiredFields = false;
 
@@ -1632,19 +1632,19 @@ class HandView extends $pb.GeneratedMessage {
   void clearActingMemberId() => clearField(4);
 
   @$pb.TagNumber(5)
-  $core.List<$0.Card> get ownCards => $_getList(4);
+  $core.List<$1.Card> get ownCards => $_getList(4);
 
   @$pb.TagNumber(6)
-  $core.List<$0.Card> get board => $_getList(5);
+  $core.List<$1.Card> get board => $_getList(5);
 
   @$pb.TagNumber(7)
-  $core.List<$0.PlayedCards> get currentPlay => $_getList(6);
+  $core.List<$1.PlayedCards> get currentPlay => $_getList(6);
 
   @$pb.TagNumber(8)
   $core.List<LegalAction> get legalActions => $_getList(7);
 
   @$pb.TagNumber(9)
-  $core.List<$1.Pot> get pots => $_getList(8);
+  $core.List<$2.Pot> get pots => $_getList(8);
 
   @$pb.TagNumber(10)
   $core.List<$core.int> get shuffleCommitment => $_getN(9);
@@ -1660,10 +1660,10 @@ class HandView extends $pb.GeneratedMessage {
 
   /// Current-street commitments by member, including paid blinds.
   @$pb.TagNumber(11)
-  $core.List<$0.MemberAmount> get streetCommitments => $_getList(10);
+  $core.List<$1.MemberAmount> get streetCommitments => $_getList(10);
 
   @$pb.TagNumber(12)
-  $core.List<$0.GameScore> get scores => $_getList(11);
+  $core.List<$1.GameScore> get scores => $_getList(11);
 
   @$pb.TagNumber(13)
   $core.String get gameRunId => $_getSZ(12);
@@ -1694,16 +1694,16 @@ enum LegalAction_Action {
 
 class LegalAction extends $pb.GeneratedMessage {
   factory LegalAction({
-    $0.CardSelection? playCards,
-    $0.CardSelection? passCards,
-    $0.Empty? passTurn,
-    $4.TrumpOptions? chooseTrump,
-    $0.CardSelection? discard,
-    $0.Empty? check_6,
-    $1.CallOption? call,
-    $1.WagerOption? wager,
-    $0.Empty? fold,
-    $1.AllInOption? allIn,
+    $1.CardSelection? playCards,
+    $1.CardSelection? passCards,
+    $1.Empty? passTurn,
+    $5.TrumpOptions? chooseTrump,
+    $1.CardSelection? discard,
+    $1.Empty? check_6,
+    $2.CallOption? call,
+    $2.WagerOption? wager,
+    $1.Empty? fold,
+    $2.AllInOption? allIn,
   }) {
     final $result = create();
     if (playCards != null) {
@@ -1765,26 +1765,26 @@ class LegalAction extends $pb.GeneratedMessage {
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
     ..oo(0, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
-    ..aOM<$0.CardSelection>(1, _omitFieldNames ? '' : 'playCards',
-        subBuilder: $0.CardSelection.create)
-    ..aOM<$0.CardSelection>(2, _omitFieldNames ? '' : 'passCards',
-        subBuilder: $0.CardSelection.create)
-    ..aOM<$0.Empty>(3, _omitFieldNames ? '' : 'passTurn',
-        subBuilder: $0.Empty.create)
-    ..aOM<$4.TrumpOptions>(4, _omitFieldNames ? '' : 'chooseTrump',
-        subBuilder: $4.TrumpOptions.create)
-    ..aOM<$0.CardSelection>(5, _omitFieldNames ? '' : 'discard',
-        subBuilder: $0.CardSelection.create)
-    ..aOM<$0.Empty>(6, _omitFieldNames ? '' : 'check',
-        subBuilder: $0.Empty.create)
-    ..aOM<$1.CallOption>(7, _omitFieldNames ? '' : 'call',
-        subBuilder: $1.CallOption.create)
-    ..aOM<$1.WagerOption>(8, _omitFieldNames ? '' : 'wager',
-        subBuilder: $1.WagerOption.create)
-    ..aOM<$0.Empty>(9, _omitFieldNames ? '' : 'fold',
-        subBuilder: $0.Empty.create)
-    ..aOM<$1.AllInOption>(10, _omitFieldNames ? '' : 'allIn',
-        subBuilder: $1.AllInOption.create)
+    ..aOM<$1.CardSelection>(1, _omitFieldNames ? '' : 'playCards',
+        subBuilder: $1.CardSelection.create)
+    ..aOM<$1.CardSelection>(2, _omitFieldNames ? '' : 'passCards',
+        subBuilder: $1.CardSelection.create)
+    ..aOM<$1.Empty>(3, _omitFieldNames ? '' : 'passTurn',
+        subBuilder: $1.Empty.create)
+    ..aOM<$5.TrumpOptions>(4, _omitFieldNames ? '' : 'chooseTrump',
+        subBuilder: $5.TrumpOptions.create)
+    ..aOM<$1.CardSelection>(5, _omitFieldNames ? '' : 'discard',
+        subBuilder: $1.CardSelection.create)
+    ..aOM<$1.Empty>(6, _omitFieldNames ? '' : 'check',
+        subBuilder: $1.Empty.create)
+    ..aOM<$2.CallOption>(7, _omitFieldNames ? '' : 'call',
+        subBuilder: $2.CallOption.create)
+    ..aOM<$2.WagerOption>(8, _omitFieldNames ? '' : 'wager',
+        subBuilder: $2.WagerOption.create)
+    ..aOM<$1.Empty>(9, _omitFieldNames ? '' : 'fold',
+        subBuilder: $1.Empty.create)
+    ..aOM<$2.AllInOption>(10, _omitFieldNames ? '' : 'allIn',
+        subBuilder: $2.AllInOption.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -1814,9 +1814,9 @@ class LegalAction extends $pb.GeneratedMessage {
   void clearAction() => clearField($_whichOneof(0));
 
   @$pb.TagNumber(1)
-  $0.CardSelection get playCards => $_getN(0);
+  $1.CardSelection get playCards => $_getN(0);
   @$pb.TagNumber(1)
-  set playCards($0.CardSelection v) {
+  set playCards($1.CardSelection v) {
     setField(1, v);
   }
 
@@ -1825,12 +1825,12 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearPlayCards() => clearField(1);
   @$pb.TagNumber(1)
-  $0.CardSelection ensurePlayCards() => $_ensure(0);
+  $1.CardSelection ensurePlayCards() => $_ensure(0);
 
   @$pb.TagNumber(2)
-  $0.CardSelection get passCards => $_getN(1);
+  $1.CardSelection get passCards => $_getN(1);
   @$pb.TagNumber(2)
-  set passCards($0.CardSelection v) {
+  set passCards($1.CardSelection v) {
     setField(2, v);
   }
 
@@ -1839,12 +1839,12 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearPassCards() => clearField(2);
   @$pb.TagNumber(2)
-  $0.CardSelection ensurePassCards() => $_ensure(1);
+  $1.CardSelection ensurePassCards() => $_ensure(1);
 
   @$pb.TagNumber(3)
-  $0.Empty get passTurn => $_getN(2);
+  $1.Empty get passTurn => $_getN(2);
   @$pb.TagNumber(3)
-  set passTurn($0.Empty v) {
+  set passTurn($1.Empty v) {
     setField(3, v);
   }
 
@@ -1853,12 +1853,12 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearPassTurn() => clearField(3);
   @$pb.TagNumber(3)
-  $0.Empty ensurePassTurn() => $_ensure(2);
+  $1.Empty ensurePassTurn() => $_ensure(2);
 
   @$pb.TagNumber(4)
-  $4.TrumpOptions get chooseTrump => $_getN(3);
+  $5.TrumpOptions get chooseTrump => $_getN(3);
   @$pb.TagNumber(4)
-  set chooseTrump($4.TrumpOptions v) {
+  set chooseTrump($5.TrumpOptions v) {
     setField(4, v);
   }
 
@@ -1867,12 +1867,12 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   void clearChooseTrump() => clearField(4);
   @$pb.TagNumber(4)
-  $4.TrumpOptions ensureChooseTrump() => $_ensure(3);
+  $5.TrumpOptions ensureChooseTrump() => $_ensure(3);
 
   @$pb.TagNumber(5)
-  $0.CardSelection get discard => $_getN(4);
+  $1.CardSelection get discard => $_getN(4);
   @$pb.TagNumber(5)
-  set discard($0.CardSelection v) {
+  set discard($1.CardSelection v) {
     setField(5, v);
   }
 
@@ -1881,12 +1881,12 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   void clearDiscard() => clearField(5);
   @$pb.TagNumber(5)
-  $0.CardSelection ensureDiscard() => $_ensure(4);
+  $1.CardSelection ensureDiscard() => $_ensure(4);
 
   @$pb.TagNumber(6)
-  $0.Empty get check_6 => $_getN(5);
+  $1.Empty get check_6 => $_getN(5);
   @$pb.TagNumber(6)
-  set check_6($0.Empty v) {
+  set check_6($1.Empty v) {
     setField(6, v);
   }
 
@@ -1895,12 +1895,12 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(6)
   void clearCheck_6() => clearField(6);
   @$pb.TagNumber(6)
-  $0.Empty ensureCheck_6() => $_ensure(5);
+  $1.Empty ensureCheck_6() => $_ensure(5);
 
   @$pb.TagNumber(7)
-  $1.CallOption get call => $_getN(6);
+  $2.CallOption get call => $_getN(6);
   @$pb.TagNumber(7)
-  set call($1.CallOption v) {
+  set call($2.CallOption v) {
     setField(7, v);
   }
 
@@ -1909,12 +1909,12 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(7)
   void clearCall() => clearField(7);
   @$pb.TagNumber(7)
-  $1.CallOption ensureCall() => $_ensure(6);
+  $2.CallOption ensureCall() => $_ensure(6);
 
   @$pb.TagNumber(8)
-  $1.WagerOption get wager => $_getN(7);
+  $2.WagerOption get wager => $_getN(7);
   @$pb.TagNumber(8)
-  set wager($1.WagerOption v) {
+  set wager($2.WagerOption v) {
     setField(8, v);
   }
 
@@ -1923,12 +1923,12 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(8)
   void clearWager() => clearField(8);
   @$pb.TagNumber(8)
-  $1.WagerOption ensureWager() => $_ensure(7);
+  $2.WagerOption ensureWager() => $_ensure(7);
 
   @$pb.TagNumber(9)
-  $0.Empty get fold => $_getN(8);
+  $1.Empty get fold => $_getN(8);
   @$pb.TagNumber(9)
-  set fold($0.Empty v) {
+  set fold($1.Empty v) {
     setField(9, v);
   }
 
@@ -1937,12 +1937,12 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(9)
   void clearFold() => clearField(9);
   @$pb.TagNumber(9)
-  $0.Empty ensureFold() => $_ensure(8);
+  $1.Empty ensureFold() => $_ensure(8);
 
   @$pb.TagNumber(10)
-  $1.AllInOption get allIn => $_getN(9);
+  $2.AllInOption get allIn => $_getN(9);
   @$pb.TagNumber(10)
-  set allIn($1.AllInOption v) {
+  set allIn($2.AllInOption v) {
     setField(10, v);
   }
 
@@ -1951,7 +1951,7 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(10)
   void clearAllIn() => clearField(10);
   @$pb.TagNumber(10)
-  $1.AllInOption ensureAllIn() => $_ensure(9);
+  $2.AllInOption ensureAllIn() => $_ensure(9);
 }
 
 const _omitFieldNames = $core.bool.fromEnvironment('protobuf.omit_field_names');
