@@ -8,7 +8,7 @@ for the registrar record and the remaining manual steps.
 
 | Instantiation | Zone | Project | Root |
 | --- | --- | --- | --- |
-| Apex | `dekki.games` | `dekki-prod` | `infra/envs/production/dns.tf` — not yet: no production env root exists, so the apex zone is the follow-up to this PR |
+| Apex | `dekki.games` | `dekki-prod` | `infra/envs/production/dns.tf` (this PR) |
 | Staging | `staging.dekki.games` | `dekki-staging` | `infra/envs/staging/dns.tf` (this PR) |
 | Sandbox | `sandbox.dekki.games` | `dekki-sandbox` | `infra/envs/sandbox/dns.tf` — with the sandbox env root, when it exists |
 
@@ -52,9 +52,6 @@ apex instantiation — no code change is needed.
 - **No host records.** A/AAAA for the apex info site, `play.`,
   `api.` and their staging/sandbox equivalents come with Firebase
   Hosting (#61/#62) and the Cloud Run custom-domain wiring.
-- **No apex zone yet.** It needs the production env root, which does
-  not exist; the apex instantiation is the follow-up PR, with
-  `delegations = { staging = <staging dns_name_servers>, ... }`.
 - **No registrar changes.** The nameserver switch and the DS record
   at Squarespace are manual steps for the owner (see
   `infra/README.md`).
