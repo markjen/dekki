@@ -1,0 +1,172 @@
+//! An in-memory [`Store`] with fault injection, for tests and the contract
+//! suite. Every method takes one lock, so each call is atomic.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::Mutex;
+
+use dekki_table::command::{Commit, Head, Receipt, ReceiptKey, Sequenced};
+
+use crate::{Page, Store, StoreError, TableId};
+
+/// A fault to inject into the next matching [`Store::commit`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// Fail before writing: nothing commits, the caller sees `Unavailable`.
+    BeforeCommit,
+    /// Write, then fail: the commit is durable but the caller sees
+    /// `Unavailable` (a lost response).
+    AfterCommit,
+    /// Another writer bumps the head just before this commit, so it
+    /// conflicts. The bump is a no-op change to the version only.
+    Contend,
+}
+
+struct Table<S, E, P> {
+    head: Head<S>,
+    events: Vec<Sequenced<E>>,
+    receipts: BTreeMap<ReceiptKey<P>, Receipt<P>>,
+    oldest_retained: u64,
+}
+
+struct Inner<S, E, P> {
+    tables: BTreeMap<TableId, Table<S, E, P>>,
+    faults: VecDeque<Fault>,
+}
+
+/// A process-local store.
+pub struct MemoryStore<S, E, P> {
+    inner: Mutex<Inner<S, E, P>>,
+}
+
+impl<S, E, P> Default for MemoryStore<S, E, P> {
+    fn default() -> Self {
+        Self {
+            inner: Mutex::new(Inner {
+                tables: BTreeMap::new(),
+                faults: VecDeque::new(),
+            }),
+        }
+    }
+}
+
+impl<S, E, P: Ord> MemoryStore<S, E, P> {
+    /// Queue a fault for the next commit (faults apply in order).
+    pub fn inject(&self, fault: Fault) {
+        self.lock().faults.push_back(fault);
+    }
+
+    /// Drop events with cursors below `cursor` from the hot log, as a
+    /// retention job would. Readers behind it get [`Page::Reset`].
+    ///
+    /// The retained boundary never passes the head's `next_cursor`: a
+    /// reader resuming from a fresh snapshot (after `next_cursor - 1`) must
+    /// read the next page, not be reset again.
+    pub fn trim_before(&self, table: &TableId, cursor: u64) {
+        if let Some(t) = self.lock().tables.get_mut(table) {
+            let boundary = cursor.min(t.head.next_cursor);
+            t.events.retain(|e| e.cursor >= boundary);
+            t.oldest_retained = t.oldest_retained.max(boundary);
+        }
+    }
+
+    /// Expire receipts committed before `cutoff_ms`, as the TTL would.
+    pub fn expire_receipts_before(&self, table: &TableId, cutoff_ms: u64) {
+        if let Some(t) = self.lock().tables.get_mut(table) {
+            t.receipts.retain(|_, r| r.committed_at_ms >= cutoff_ms);
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner<S, E, P>> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+impl<S: Clone, E: Clone, P: Ord + Clone> Store<S, E, P> for MemoryStore<S, E, P> {
+    fn create(&self, table: &TableId, head: Head<S>) -> Result<(), StoreError> {
+        let mut inner = self.lock();
+        if inner.tables.contains_key(table) {
+            return Err(StoreError::AlreadyExists);
+        }
+        let oldest_retained = head.next_cursor;
+        inner.tables.insert(
+            table.clone(),
+            Table {
+                head,
+                events: Vec::new(),
+                receipts: BTreeMap::new(),
+                oldest_retained,
+            },
+        );
+        Ok(())
+    }
+
+    fn head(&self, table: &TableId) -> Result<Head<S>, StoreError> {
+        self.lock()
+            .tables
+            .get(table)
+            .map(|t| t.head.clone())
+            .ok_or(StoreError::NotFound)
+    }
+
+    fn receipt(
+        &self,
+        table: &TableId,
+        key: &ReceiptKey<P>,
+    ) -> Result<Option<Receipt<P>>, StoreError> {
+        Ok(self
+            .lock()
+            .tables
+            .get(table)
+            .and_then(|t| t.receipts.get(key).cloned()))
+    }
+
+    fn commit(
+        &self,
+        table: &TableId,
+        read_version: u64,
+        commit: &Commit<S, E, P>,
+    ) -> Result<(), StoreError> {
+        let mut inner = self.lock();
+        let fault = inner.faults.pop_front();
+        if fault == Some(Fault::BeforeCommit) {
+            return Err(StoreError::Unavailable("injected: before commit".into()));
+        }
+        let t = inner.tables.get_mut(table).ok_or(StoreError::NotFound)?;
+        if fault == Some(Fault::Contend) {
+            t.head.version += 1;
+        }
+        if t.head.version != read_version {
+            return Err(StoreError::Conflict);
+        }
+        t.head = commit.head.clone();
+        t.events.extend(commit.events.iter().cloned());
+        t.receipts
+            .insert(commit.receipt.key.clone(), commit.receipt.clone());
+        if fault == Some(Fault::AfterCommit) {
+            return Err(StoreError::Unavailable("injected: after commit".into()));
+        }
+        Ok(())
+    }
+
+    fn events_after(&self, table: &TableId, after: u64, limit: u32) -> Result<Page<E>, StoreError> {
+        let inner = self.lock();
+        let t = inner.tables.get(table).ok_or(StoreError::NotFound)?;
+        if after.saturating_add(1) < t.oldest_retained {
+            return Ok(Page::Reset {
+                oldest_retained: t.oldest_retained,
+            });
+        }
+        let limit = usize::try_from(crate::clamp_limit(Some(limit))).unwrap_or(usize::MAX);
+        let mut after_cursor = t.events.iter().filter(|e| e.cursor > after);
+        let events: Vec<_> = after_cursor.by_ref().take(limit).cloned().collect();
+        let more = after_cursor.next().is_some();
+        let next_cursor = events.last().map_or(after, |e| e.cursor);
+        Ok(Page::Events {
+            events,
+            next_cursor,
+            more,
+        })
+    }
+}
