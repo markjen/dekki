@@ -279,7 +279,7 @@ fn switch_refusals() {
     )
     .unwrap_err();
     assert_eq!(err, SwitchError::Seating(SeatingError::InvalidSeatCount));
-    assert_eq!(err.status(), StatusClass::FailedPrecondition);
+    assert_eq!(err.status(), StatusClass::InvalidArgument);
     // The current game is not a switch.
     let err = switch_game(
         &holdem_table,

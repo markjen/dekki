@@ -206,18 +206,21 @@ pub enum SwitchError {
 }
 
 impl SwitchError {
-    /// The status class this refusal maps to on the wire.
+    /// The status class this refusal maps to on the wire. The
+    /// seating arms match the service's `TableError` mapping
+    /// (`crates/service/src/machine.rs`), so the same refusal reads
+    /// the same on either path.
     #[must_use]
     pub const fn status(self) -> StatusClass {
         match self {
             Self::Lifecycle(error) => error.status(),
             Self::Seating(error) => match error {
                 SeatingError::Lifecycle(error) => error.status(),
-                SeatingError::DuplicateMember => StatusClass::InvalidArgument,
                 SeatingError::InvalidSeatCount
                 | SeatingError::WrongGame
-                | SeatingError::InvalidSeat
-                | SeatingError::SeatOccupied
+                | SeatingError::DuplicateMember
+                | SeatingError::InvalidSeat => StatusClass::InvalidArgument,
+                SeatingError::SeatOccupied
                 | SeatingError::NotSeated
                 | SeatingError::NoFillAvailable
                 | SeatingError::RailWaiting

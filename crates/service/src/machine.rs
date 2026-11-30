@@ -177,6 +177,7 @@ impl TableError {
                 SeatingError::Lifecycle(inner) => inner.status(),
                 SeatingError::InvalidSeatCount
                 | SeatingError::WrongGame
+                | SeatingError::DuplicateMember
                 | SeatingError::InvalidSeat => StatusClass::InvalidArgument,
                 SeatingError::SeatOccupied
                 | SeatingError::NotSeated
