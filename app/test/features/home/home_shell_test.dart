@@ -1,9 +1,22 @@
+import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
 import 'package:dekki/features/home/home_shell.dart';
 import 'package:dekki/features/home/recent_tables.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/test_helpers.dart';
+
+/// A [RecentTablesSource] that always fails, for error-state tests.
+/// Test-only double: it lives here, not in lib, unlike the fake/empty
+/// sources that app.dart wires in.
+final class FailingRecentTablesSource implements RecentTablesSource {
+  const FailingRecentTablesSource();
+
+  @override
+  Future<ListMySessionsResponse> listMySessions({int pageSize = 50}) {
+    return Future.error(StateError('ListMySessions unavailable'));
+  }
+}
 
 void main() {
   Future<void> openShell(WidgetTester tester, RecentTablesSource source) async {

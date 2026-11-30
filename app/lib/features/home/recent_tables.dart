@@ -80,13 +80,3 @@ final class EmptyRecentTablesSource implements RecentTablesSource {
     return ListMySessionsResponse();
   }
 }
-
-/// A [RecentTablesSource] that always fails, for error-state tests.
-final class FailingRecentTablesSource implements RecentTablesSource {
-  const FailingRecentTablesSource();
-
-  @override
-  Future<ListMySessionsResponse> listMySessions({int pageSize = 50}) {
-    return Future.error(StateError('ListMySessions unavailable'));
-  }
-}
