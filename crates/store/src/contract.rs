@@ -20,7 +20,9 @@ pub type Event = (u8, u64);
 pub trait ContractStore: Store<u64, Event, u8> {
     /// Make the next commit fail as described by `fault`.
     fn inject(&self, fault: Fault);
-    /// Drop events below `cursor` from the hot log.
+    /// Drop events below `cursor` from the hot log. The retained boundary
+    /// must never pass the head's `next_cursor`, so a reader resuming from
+    /// the head after a snapshot is not reset again.
     fn trim_before(&self, table: &TableId, cursor: u64);
 }
 
@@ -292,6 +294,30 @@ fn pages_are_bounded_contiguous_and_resettable<St: ContractStore>(store: &St) {
         panic!("a cursor at the edge still reads")
     };
     assert_eq!(events.first().map(|e| e.cursor), Some(8));
+
+    // Trimming past the head caps at the head: the whole log is gone, an old
+    // cursor resets to the head, and a reader resuming from the head (as it
+    // would after loading the snapshot) gets an empty page, not another reset.
+    let head = store.head(&table()).unwrap();
+    store.trim_before(&table(), u64::MAX);
+    assert_eq!(
+        store.events_after(&table(), 3, 5).unwrap(),
+        Page::Reset {
+            oldest_retained: head.next_cursor
+        },
+        "after trimming the whole log, an old cursor resets to the head"
+    );
+    assert_eq!(
+        store
+            .events_after(&table(), head.next_cursor - 1, 5)
+            .unwrap(),
+        Page::Events {
+            events: vec![],
+            next_cursor: head.next_cursor - 1,
+            more: false,
+        },
+        "a reader resuming from the head is not reset again"
+    );
 }
 
 /// A deterministic walk: two clients send commands built from their last

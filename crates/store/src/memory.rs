@@ -57,10 +57,15 @@ impl<S, E, P: Ord> MemoryStore<S, E, P> {
 
     /// Drop events with cursors below `cursor` from the hot log, as a
     /// retention job would. Readers behind it get [`Page::Reset`].
+    ///
+    /// The retained boundary never passes the head's `next_cursor`: a
+    /// reader resuming from a fresh snapshot (after `next_cursor - 1`) must
+    /// read the next page, not be reset again.
     pub fn trim_before(&self, table: &TableId, cursor: u64) {
         if let Some(t) = self.lock().tables.get_mut(table) {
-            t.events.retain(|e| e.cursor >= cursor);
-            t.oldest_retained = t.oldest_retained.max(cursor);
+            let boundary = cursor.min(t.head.next_cursor);
+            t.events.retain(|e| e.cursor >= boundary);
+            t.oldest_retained = t.oldest_retained.max(boundary);
         }
     }
 
