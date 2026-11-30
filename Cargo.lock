@@ -428,6 +428,10 @@ dependencies = [
 [[package]]
 name = "dekki-invite"
 version = "0.1.0"
+dependencies = [
+ "ring",
+ "zeroize",
+]
 
 [[package]]
 name = "dekki-ledger"

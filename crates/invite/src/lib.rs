@@ -1,9 +1,11 @@
 //! Invite code handling, admission and rolling failure limits.
 
 mod code;
+mod kms;
 mod limits;
 
 pub use code::InviteCode;
+pub use kms::{IndexTag, InviteEnvelope, InviteIndexTags, Kms, KmsError, LocalKms};
 pub use limits::{
     CODE_FAILURE_LIMIT, FailureOutcome, FailureWindow, HOUR_MS, IP_FAILURE_LIMIT, record_failure,
 };
