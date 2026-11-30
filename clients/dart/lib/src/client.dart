@@ -226,7 +226,7 @@ class DekkiClient {
   );
 
   /// Join a table with a join code. Blocked on the server until invites land
-  /// (#60) and seating lands (#73): today it answers `unimplemented`.
+  /// (#60): today it answers `unimplemented`.
   Future<JoinSessionResponse> joinSession({
     required String joinCode,
     required String displayName,

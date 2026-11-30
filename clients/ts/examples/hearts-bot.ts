@@ -12,7 +12,7 @@
 // Two steps are blocked on the server today, and the example asserts the
 // blockers instead of pretending they work:
 // - joining with a second player answers `unimplemented` until invites land
-//   (#60) and seating lands (#73);
+//   (#60);
 // - playing a card answers `unimplemented` until the #73 game-flow slice
 //   lands, and no cards are dealt until then either. When the hand view
 //   deals cards, the bot submits its own pick; until then it demonstrates
@@ -85,13 +85,14 @@ try {
   handAuthorityEpoch = started.session?.authorityEpoch ?? 0n;
   console.log(`Started a hand at state ${started.committedStateVersion}.`);
 } catch (error) {
-  // A hand needs at least two members, and the second member cannot join
-  // until invites (#60) and seating (#73) land: assert that blocker and
-  // continue with the steps that do work.
+  // A hand needs at least two seated members. The creator is not seated
+  // yet (seating landed with #218, but this starter does not seat
+  // members), and a second member cannot join until invites land (#60):
+  // assert that blocker and continue with the steps that do work.
   assert.ok(error instanceof DekkiError, `expected a DekkiError, got ${String(error)}`);
   assert.equal(error.code, 'failed_precondition');
-  assert.match(error.message, /at least two members/);
-  console.log(`Hand start blocked as expected: ${error.message} (join lands with #60/#73).`);
+  assert.match(error.message, /not enough seated members/);
+  console.log(`Hand start blocked as expected: ${error.message} (join lands with #60).`);
 }
 
 const firstPage = await alice.readEvents(sessionId, { afterCursor: 0n });
@@ -114,7 +115,7 @@ const lastCursor = await alice.pollEvents(sessionId, {
 });
 console.log(`Polled to cursor ${lastCursor} (${seen.length} new event(s)).`);
 
-// Join is blocked on the server until #60/#73: assert the blocker.
+// Join is blocked on the server until #60: assert the blocker.
 try {
   await bob.joinSession({ joinCode: created.joinCode, displayName: 'Bob' });
   assert.fail('JoinSession unexpectedly succeeded');

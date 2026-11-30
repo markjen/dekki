@@ -71,8 +71,9 @@ start hand, rotate invite, archive, restore, leave), `ReadEvents`,
 Blocked, and asserted as such by the example:
 
 - Joining with a second player answers `unimplemented` until invites land
-  (#60) and seating lands (#73). Starting a hand needs at least two
-  members, so it is blocked by the same work.
+  (#60). Starting a hand needs at least two seated members, so it is
+  blocked by the same work (seating itself landed with #218, but this
+  starter does not seat members yet).
 - Playing a card answers `unimplemented` until the #73 game-flow slice
   lands, and no cards are dealt until then. The bot logic is implemented
   and unit-tested (`npm test`); the example submits its pick once the hand
