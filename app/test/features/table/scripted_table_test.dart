@@ -42,9 +42,13 @@ void main() {
     final reveal = find.widgetWithText(FilledButton, 'Reveal');
     expect(find.text('Your turn'), findsOneWidget);
     expect(find.text('No cards revealed'), findsOneWidget);
-    expect(find.byType(DekkiPlayingCard), findsOneWidget);
+    expect(find.byType(DekkiHandFan), findsOneWidget);
     expect(reads.current.session!.activeHand.currentPlay, isEmpty);
 
+    expect(tester.widget<FilledButton>(reveal).onPressed, isNull);
+    await tester.tap(find.byType(DekkiHandFan));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(reveal).onPressed, isNotNull);
     await tester.tap(reveal);
     await tester.pumpAndSettle();
     final submitted = server.requests.single;
@@ -56,7 +60,7 @@ void main() {
     expect(submitted.act.playCards.cards.single.rank, wire.Rank.RANK_THREE);
     expect(find.text('Taylor is to act'), findsOneWidget);
     expect(find.text('Jordan revealed a card'), findsOneWidget);
-    expect(find.byType(DekkiPlayingCard), findsNothing);
+    expect(find.byType(DekkiHandFan), findsNothing);
     expect(tester.widget<FilledButton>(reveal).onPressed, isNull);
     expect(
       reads.current.session!.activeHand.currentPlay.single.memberId,
@@ -96,24 +100,34 @@ class _HighCardAdapter implements GameTableAdapter {
   }
 
   @override
-  List<DekkiActionSpec> actions(SessionView session) {
+  List<DekkiActionSpec> actions(
+    SessionView session,
+    Set<PlayingCard> selection,
+  ) {
     if (!session.hasActiveHand()) return [];
     final hand = session.activeHand;
-    final canReveal = hand.legalActions.any((action) => action.hasPlayCards());
+    final canReveal = selection.length == 1;
     return [
       DekkiActionSpec(
         label: 'Reveal',
-        onPressed: canReveal ? () => unawaited(_reveal(hand)) : null,
+        onPressed: canReveal
+            ? () => unawaited(_reveal(hand, selection.single))
+            : null,
       ),
     ];
   }
 
-  Future<void> _reveal(HandView hand) async {
+  Future<void> _reveal(HandView hand, PlayingCard selection) async {
+    final selected = hand.ownCards.singleWhere(
+      (card) =>
+          card.rank.value == selection.rank.index + 2 &&
+          card.suit.value == selection.suit.index + 1,
+    );
     final result = await commands.submit(
       ApplyCommandRequest(
         act: TurnCommand(
           handId: hand.handId,
-          playCards: wire.CardList(cards: hand.ownCards),
+          playCards: wire.CardList(cards: [selected]),
         ),
       ),
     );

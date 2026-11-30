@@ -15,6 +15,10 @@ class TablePrivateHand extends StatefulWidget {
     required this.sortOrder,
     required this.holdToPeek,
     required this.revealAllowed,
+    required this.eligibleCards,
+    required this.selectedCards,
+    required this.maxSelection,
+    required this.onSelectionChanged,
     super.key,
   });
 
@@ -22,6 +26,10 @@ class TablePrivateHand extends StatefulWidget {
   final HandSortOrder sortOrder;
   final bool holdToPeek;
   final bool revealAllowed;
+  final Set<PlayingCard> eligibleCards;
+  final Set<PlayingCard> selectedCards;
+  final int maxSelection;
+  final ValueChanged<Set<PlayingCard>> onSelectionChanged;
 
   @override
   State<TablePrivateHand> createState() => _TablePrivateHandState();
@@ -50,10 +58,55 @@ class _TablePrivateHandState extends State<TablePrivateHand> {
     return KeyEventResult.handled;
   }
 
+  void _toggle(PlayingCard card) {
+    final next = Set<PlayingCard>.of(widget.selectedCards);
+    if (!next.remove(card)) {
+      if (next.length >= widget.maxSelection) return;
+      next.add(card);
+    }
+    widget.onSelectionChanged(next);
+  }
+
+  Widget _privateCard(PlayingCard card, {required bool showFace}) {
+    final selected = widget.selectedCards.contains(card);
+    final canSelect = widget.eligibleCards.contains(card);
+    final tile = DekkiPlayingCard(
+      size: PlayingCardSize.large,
+      card: showFace ? card : null,
+      faceDown: !showFace,
+      state: selected
+          ? PlayingCardVisualState.selected
+          : PlayingCardVisualState.normal,
+    );
+    if (!canSelect) return tile;
+
+    return Semantics(
+      checked: selected,
+      label: showFace ? card.accessibleName : 'Face-down card',
+      onTap: () => _toggle(card),
+      excludeSemantics: true,
+      child: Focus(
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.enter) {
+            _toggle(card);
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _toggle(card),
+          child: tile,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cards = PlayingCard.sortHand(
-      widget.cards.map(_playingCard).whereType<PlayingCard>(),
+      widget.cards.map(tablePlayingCard).whereType<PlayingCard>(),
       widget.sortOrder,
     );
     if (cards.isEmpty) return const SizedBox.shrink();
@@ -62,6 +115,19 @@ class _TablePrivateHandState extends State<TablePrivateHand> {
     final showFaces =
         widget.revealAllowed &&
         (!widget.holdToPeek || _touchHeld || _spaceHeld);
+    if (showFaces && !widget.holdToPeek && widget.eligibleCards.isNotEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: DekkiHandFan(
+          cards: cards,
+          selectedCards: widget.selectedCards,
+          sortOrder: widget.sortOrder,
+          maxSelection: widget.maxSelection,
+          unplayableCards: cards.toSet().difference(widget.eligibleCards),
+          onSelectionChanged: widget.onSelectionChanged,
+        ),
+      );
+    }
     final hand = Semantics(
       container: true,
       label: canPeek ? 'Your hand. Press and hold to peek' : 'Your hand',
@@ -83,11 +149,7 @@ class _TablePrivateHandState extends State<TablePrivateHand> {
                     for (var i = 0; i < cards.length; i++)
                       PositionedDirectional(
                         start: i * step,
-                        child: DekkiPlayingCard(
-                          size: size,
-                          card: showFaces ? cards[i] : null,
-                          faceDown: !showFaces,
-                        ),
+                        child: _privateCard(cards[i], showFace: showFaces),
                       ),
                   ],
                 ),
@@ -119,7 +181,7 @@ class _TablePrivateHandState extends State<TablePrivateHand> {
   }
 }
 
-PlayingCard? _playingCard(wire.Card card) {
+PlayingCard? tablePlayingCard(wire.Card card) {
   final rank = card.rank.value - wire.Rank.RANK_TWO.value;
   final suit = card.suit.value - wire.Suit.SUIT_CLUBS.value;
   if (rank < 0 ||

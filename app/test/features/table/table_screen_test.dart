@@ -276,9 +276,10 @@ class _Adapter implements GameTableAdapter {
       const Text('Game center');
 
   @override
-  List<DekkiActionSpec> actions(SessionView session) => [
-    DekkiActionSpec(label: 'Play', onPressed: () => plays++),
-  ];
+  List<DekkiActionSpec> actions(
+    SessionView session,
+    Set<PlayingCard> selection,
+  ) => [DekkiActionSpec(label: 'Play', onPressed: () => plays++)];
 
   @override
   TablePlayerDetails playerDetails(SessionView session, MemberView player) =>

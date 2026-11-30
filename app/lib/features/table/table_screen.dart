@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../api/gen/dekki/card/v1/common.pbenum.dart';
+import '../../api/gen/dekki/card/v1/common.pb.dart' as wire;
 import '../../api/gen/dekki/card/v1/table.pb.dart';
 import '../../api/table_read_sync.dart';
 import '../../core/core.dart';
@@ -30,7 +30,10 @@ enum TableSeatCount {
 abstract interface class GameTableAdapter {
   Widget buildCenter(BuildContext context, SessionView session);
 
-  List<DekkiActionSpec> actions(SessionView session);
+  List<DekkiActionSpec> actions(
+    SessionView session,
+    Set<PlayingCard> selection,
+  );
 
   TablePlayerDetails playerDetails(SessionView session, MemberView player);
 }
@@ -73,6 +76,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
   late TableReadState _table;
   late StreamSubscription<TableReadState> _subscription;
   String? _recentAction;
+  Set<PlayingCard> _selection = const {};
 
   @override
   void initState() {
@@ -109,6 +113,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
   void _watchTable() {
     _table = widget.sync.current;
     _recentAction = null;
+    _selection = const {};
     _subscription = widget.sync.updates.listen((next) {
       final session = next.session;
       final actions = session != null && _table.canAct && next.canAct
@@ -118,6 +123,10 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                 .toList()
           : const <String>[];
       setState(() {
+        if (!next.canAct ||
+            next.session?.stateVersion != _table.session?.stateVersion) {
+          _selection = const {};
+        }
         _table = next;
         if (!next.canAct) {
           _recentAction = null;
@@ -180,8 +189,31 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     }
 
     final canAct = yourTurn && state.canAct;
+    final hand = session.hasActiveHand() ? session.activeHand : null;
+    final cardActions = <wire.CardSelection>[
+      if (canAct && hand != null)
+        for (final action in hand.legalActions) ...[
+          if (action.hasPlayCards()) action.playCards,
+          if (action.hasPassCards()) action.passCards,
+          if (action.hasDiscard()) action.discard,
+        ],
+    ];
+    final eligibleCards = {
+      for (final action in cardActions)
+        if (action.maxCards > 0)
+          ...action.eligibleCards
+              .map(tablePlayingCard)
+              .whereType<PlayingCard>(),
+    };
+    final maxSelection = cardActions.fold(
+      0,
+      (maximum, action) => math.max(maximum, action.maxCards),
+    );
+    final selection = Set<PlayingCard>.unmodifiable(
+      _selection.intersection(eligibleCards),
+    );
     final actions = [
-      for (final action in widget.adapter.actions(session))
+      for (final action in widget.adapter.actions(session, selection))
         DekkiActionSpec(
           label: action.label,
           variant: action.variant,
@@ -213,10 +245,10 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
         ],
       ),
     );
-    final hand = session.hasActiveHand() ? session.activeHand : null;
     final ownCards = session.viewerMemberId.isEmpty ? null : hand?.ownCards;
     final holdToPeek = switch (widget.peekMode) {
-      TablePeekMode.nearby => session.authority == Authority.AUTHORITY_LOCAL,
+      TablePeekMode.nearby =>
+        session.authority == wire.Authority.AUTHORITY_LOCAL,
       TablePeekMode.always => true,
       TablePeekMode.never => false,
     };
@@ -294,6 +326,11 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                                     sortOrder: widget.handSortOrder,
                                     holdToPeek: holdToPeek,
                                     revealAllowed: state.canAct,
+                                    eligibleCards: eligibleCards,
+                                    selectedCards: selection,
+                                    maxSelection: maxSelection,
+                                    onSelectionChanged: (cards) =>
+                                        setState(() => _selection = cards),
                                   ),
                                 ),
                               ),
