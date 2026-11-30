@@ -4,10 +4,10 @@
 //! The state is the lifecycle ([`TableLifecycle`] via [`Membership`], which
 //! binds authenticated principals to stable member IDs) plus the
 //! service-owned session data: title, display names, the selected rules and
-//! game-run ID, and the default stack. Game flow (hands, turn actions) and
-//! seating/chips wire in as later slices; the machine refuses those commands
-//! until they land, and [`TableMachine::turn_token`] stays `None` until a
-//! hand is in progress.
+//! game-run ID, the seat map and per-member ready flags, and the default
+//! stack. Game flow (hands, turn actions) and chips wire in as later slices;
+//! the machine refuses those commands until they land, and
+//! [`TableMachine::turn_token`] stays `None` until a hand is in progress.
 //!
 //! Member IDs are allocated by the service: the creator is [`OWNER_ID`];
 //! joins take the next ID from [`SessionState::next_member_id`].
@@ -22,6 +22,7 @@ use dekki_table::{
     lifecycle::{
         Game, LifecycleAction, LifecycleError, MemberId, Membership, Mode, Phase, TableLifecycle,
     },
+    seating::{Seating, SeatingError},
 };
 
 /// The creator's member ID.
@@ -42,6 +43,14 @@ pub struct SessionState {
     pub selected_rules: Option<GameRules>,
     /// The current game run's ID, set when a game is selected.
     pub game_run_id: Option<String>,
+    /// The seat map for the current game run, created on game selection
+    /// with the game's maximum seat count (owner in seat one); `None`
+    /// until a game is selected.
+    pub seating: Option<Seating>,
+    /// Ready flags per member. A member marks only themselves ready; the
+    /// flag is a lobby signal shown in the member view and never gates a
+    /// hand start. Cleared on game selection and on hand start.
+    pub ready: BTreeMap<MemberId, bool>,
     /// The default stack for newly funded players (#63; 0 until set).
     pub default_stack: u64,
 }
@@ -57,6 +66,8 @@ impl SessionState {
             next_member_id: 2,
             selected_rules: None,
             game_run_id: None,
+            seating: None,
+            ready: BTreeMap::new(),
             default_stack: 0,
         }
     }
@@ -74,9 +85,10 @@ impl SessionState {
     }
 }
 
-/// One service-level command. Variants carry no member IDs: the machine
-/// resolves the actor from the authenticated principal, so a client can
-/// never act as another member.
+/// One service-level command. The machine resolves the actor from the
+/// authenticated principal, so a client can never act as another member;
+/// [`TableCommand::SetSeat`] names the *target* member the leader moves,
+/// which is the one variant that carries a member ID.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TableCommand {
     /// Admit the authenticated principal under an active invite.
@@ -90,6 +102,20 @@ pub enum TableCommand {
     SelectGame {
         /// The rules to pin for the run.
         rules: GameRules,
+    },
+    /// Move a member to a seat, or back to the rail when no seat is
+    /// given (leader only; `spec/TableSeating.tla`, `move` / `rail`).
+    SetSeat {
+        /// The member to move.
+        member: MemberId,
+        /// The one-based seat number, or `None` for the rail.
+        seat: Option<u8>,
+    },
+    /// Mark the actor ready (or not) for the next hand. A lobby signal
+    /// only; it never gates a hand start.
+    SetReady {
+        /// The actor's new ready flag.
+        ready: bool,
     },
     /// Start a hand, pinning the selected game.
     BeginHand,
@@ -130,6 +156,9 @@ pub enum TableError {
     /// A lifecycle or membership refusal.
     #[error(transparent)]
     Lifecycle(#[from] LifecycleError),
+    /// A seating refusal.
+    #[error(transparent)]
+    Seating(#[from] SeatingError),
     /// The selected rules are not a known game or have no version.
     #[error("unknown or versionless game rules")]
     InvalidRules,
@@ -144,6 +173,17 @@ impl TableError {
     pub const fn status(&self) -> StatusClass {
         match self {
             Self::Lifecycle(error) => error.status(),
+            Self::Seating(error) => match error {
+                SeatingError::Lifecycle(inner) => inner.status(),
+                SeatingError::InvalidSeatCount
+                | SeatingError::WrongGame
+                | SeatingError::InvalidSeat => StatusClass::InvalidArgument,
+                SeatingError::SeatOccupied
+                | SeatingError::NotSeated
+                | SeatingError::NoFillAvailable
+                | SeatingError::RailWaiting
+                | SeatingError::NotEnoughSeated => StatusClass::FailedPrecondition,
+            },
             Self::InvalidRules => StatusClass::InvalidArgument,
             Self::NotMember => StatusClass::PermissionDenied,
         }
@@ -232,6 +272,11 @@ impl Machine for TableMachine {
                 let run_id = Self::run_id(ctx);
                 next.selected_rules = Some(rules.clone());
                 next.game_run_id = Some(run_id.clone());
+                // A new run starts from a fresh seat map at the game's
+                // maximum seat count, owner in seat one; readiness is
+                // per-run, so it resets too.
+                next.seating = Some(Seating::new(next.lifecycle(), game.max_seats())?);
+                next.ready.clear();
                 Ok(Applied {
                     state: next,
                     events: vec![TableEvent::GameSelected {
@@ -240,13 +285,51 @@ impl Machine for TableMachine {
                     }],
                 })
             }
-            TableCommand::BeginHand => {
+            TableCommand::SetSeat { member, seat } => {
                 let actor = state
                     .active_member(principal)
                     .ok_or(TableError::NotMember)?;
                 let mut next = state.clone();
+                let lifecycle = next.lifecycle().clone();
+                let seating =
+                    next.seating
+                        .as_mut()
+                        .ok_or(TableError::Seating(SeatingError::Lifecycle(
+                            LifecycleError::NoGameSelected,
+                        )))?;
+                match seat {
+                    Some(to) => seating.move_seat(&lifecycle, actor, *member, *to)?,
+                    None => seating.move_to_rail(&lifecycle, actor, *member)?,
+                }
+                Ok(Applied {
+                    state: next,
+                    events: vec![TableEvent::SessionChanged],
+                })
+            }
+            TableCommand::SetReady { ready } => {
+                let actor = state
+                    .active_member(principal)
+                    .ok_or(TableError::NotMember)?;
+                let mut next = state.clone();
+                next.ready.insert(actor, *ready);
+                Ok(Applied {
+                    state: next,
+                    events: vec![TableEvent::SessionChanged],
+                })
+            }
+            TableCommand::BeginHand => {
+                let actor = state
+                    .active_member(principal)
+                    .ok_or(TableError::NotMember)?;
+                // Seats gate the start: at least two seated, and no
+                // connected rail member waiting for an open seat.
+                if let Some(seating) = &state.seating {
+                    seating.check_begin_hand(state.lifecycle(), actor)?;
+                }
+                let mut next = state.clone();
                 next.membership
                     .apply(LifecycleAction::BeginHand { actor }, entropy(ctx))?;
+                next.ready.clear();
                 let rules = next
                     .selected_rules
                     .clone()
@@ -306,6 +389,16 @@ impl Machine for TableMachine {
                 let mut next = state.clone();
                 next.membership.leave(member, entropy(ctx))?;
                 next.display_names.remove(&member);
+                // Between hands the leaver's seat frees at once; during a
+                // hand the seat stays pinned until settlement retires them
+                // (game-flow slice clears seats of retired members then).
+                let lifecycle = next.lifecycle().clone();
+                if lifecycle.phase() == Phase::Idle
+                    && let Some(seating) = next.seating.as_mut()
+                {
+                    let _ = seating.stand_up(&lifecycle, member);
+                }
+                next.ready.remove(&member);
                 Ok(Applied {
                     state: next,
                     events: vec![TableEvent::SessionChanged],
@@ -407,6 +500,22 @@ mod tests {
                 .as_ref()
                 .is_some_and(|id| id.starts_with("run-"))
         );
+        // The guest waits on the rail: the hand cannot start until the
+        // leader seats them.
+        let refused = apply(&machine, &state, &owner, &TableCommand::BeginHand)
+            .expect_err("a waiting rail member blocks the start");
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+        let seated = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = seated.state;
         let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
             .expect("leader begins the hand");
         assert_eq!(begun.state.lifecycle().phase(), Phase::Playing);
@@ -431,6 +540,340 @@ mod tests {
         let refused = apply(&machine, &state, &owner, &TableCommand::BeginHand)
             .expect_err("one member cannot start a hand");
         assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+    }
+
+    #[test]
+    fn select_creates_seating_with_owner_in_seat_one() {
+        let machine = TableMachine;
+        let owner = principal("owner");
+        let state = SessionState::create("Table".to_owned(), owner.clone(), "Owner".to_owned());
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        let seating = selected.state.seating.as_ref().expect("seating exists");
+        assert_eq!(seating.seats().len(), 10);
+        assert_eq!(seating.seats()[0], Some(OWNER_ID));
+        assert!(seating.seats()[1..].iter().all(Option::is_none));
+        // Hearts seats four.
+        let hearts = GameRules {
+            game: ProtoGame::Hearts as i32,
+            rules_version: "1".to_owned(),
+            settings: None,
+        };
+        let reselected = apply(
+            &machine,
+            &selected.state,
+            &owner,
+            &TableCommand::SelectGame { rules: hearts },
+        )
+        .expect("reselect succeeds");
+        let seating = reselected.state.seating.as_ref().expect("seating exists");
+        assert_eq!(seating.seats().len(), 4);
+    }
+
+    #[test]
+    fn set_seat_moves_and_rails_leader_only() {
+        let machine = TableMachine;
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let mut state = SessionState::create("Table".to_owned(), owner.clone(), "Owner".to_owned());
+        let joined = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest".to_owned(),
+            },
+        )
+        .expect("join succeeds");
+        state = joined.state;
+        // No game selected yet: no seat map to move in.
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect_err("no game means no seats");
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        // A non-leader cannot move seats, even their own.
+        let refused = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect_err("only the leader moves seats");
+        assert_eq!(refused.status(), StatusClass::PermissionDenied);
+        // Leader seats the guest in seat two.
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = moved.state;
+        assert_eq!(
+            state.seating.as_ref().unwrap().seats()[1],
+            Some(MemberId(2))
+        );
+        // Seat two is now occupied.
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: OWNER_ID,
+                seat: Some(2),
+            },
+        )
+        .expect_err("occupied seat is refused");
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+        // Seat eleven does not exist on a ten-seat map.
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(11),
+            },
+        )
+        .expect_err("seat out of range is refused");
+        assert_eq!(refused.status(), StatusClass::InvalidArgument);
+        // The leader rails the guest again.
+        let railed = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: None,
+            },
+        )
+        .expect("leader rails the guest");
+        assert!(
+            railed
+                .state
+                .seating
+                .as_ref()
+                .unwrap()
+                .seats()
+                .iter()
+                .all(|seat| *seat != Some(MemberId(2)))
+        );
+    }
+
+    #[test]
+    fn set_ready_is_per_member_and_resets_on_hand_start() {
+        let machine = TableMachine;
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let mut state = SessionState::create("Table".to_owned(), owner.clone(), "Owner".to_owned());
+        let joined = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest".to_owned(),
+            },
+        )
+        .expect("join succeeds");
+        state = joined.state;
+        let ready = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::SetReady { ready: true },
+        )
+        .expect("guest marks ready");
+        state = ready.state;
+        assert_eq!(state.ready.get(&MemberId(2)), Some(&true));
+        assert_eq!(state.ready.get(&OWNER_ID), None);
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        assert!(state.ready.is_empty(), "selecting a game clears ready");
+        // Seat the guest, mark ready, start the hand: ready clears again.
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = moved.state;
+        let ready = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::SetReady { ready: true },
+        )
+        .expect("guest marks ready");
+        state = ready.state;
+        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
+            .expect("hand starts with two seated");
+        assert!(begun.state.ready.is_empty(), "starting clears ready");
+    }
+
+    #[test]
+    fn begin_hand_waits_for_the_rail() {
+        let machine = TableMachine;
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let third = principal("third");
+        let mut state = SessionState::create("Table".to_owned(), owner.clone(), "Owner".to_owned());
+        for (who, name) in [(&guest, "Guest"), (&third, "Third")] {
+            let joined = apply(
+                &machine,
+                &state,
+                who,
+                &TableCommand::Join {
+                    invite_epoch: 1,
+                    display_name: name.to_owned(),
+                },
+            )
+            .expect("join succeeds");
+            state = joined.state;
+        }
+        let hearts = GameRules {
+            game: ProtoGame::Hearts as i32,
+            rules_version: "1".to_owned(),
+            settings: None,
+        };
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame { rules: hearts },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        // Two seated, but the third member waits on the rail with an open seat.
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = moved.state;
+        let refused = apply(&machine, &state, &owner, &TableCommand::BeginHand)
+            .expect_err("a waiting rail member blocks the start");
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(3),
+                seat: Some(3),
+            },
+        )
+        .expect("leader seats the third member");
+        state = moved.state;
+        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
+            .expect("hand starts once the rail is seated");
+        assert_eq!(begun.state.lifecycle().phase(), Phase::Playing);
+    }
+
+    #[test]
+    fn leave_frees_the_seat_between_hands() {
+        let machine = TableMachine;
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let mut state = SessionState::create("Table".to_owned(), owner.clone(), "Owner".to_owned());
+        let joined = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest".to_owned(),
+            },
+        )
+        .expect("join succeeds");
+        state = joined.state;
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = moved.state;
+        let ready = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::SetReady { ready: true },
+        )
+        .expect("guest marks ready");
+        state = ready.state;
+        let left = apply(&machine, &state, &guest, &TableCommand::Leave).expect("leave succeeds");
+        let seating = left.state.seating.as_ref().expect("seating exists");
+        assert!(
+            seating
+                .seats()
+                .iter()
+                .all(|seat| *seat != Some(MemberId(2))),
+            "the leaver's seat is free"
+        );
+        assert!(!left.state.ready.contains_key(&MemberId(2)));
     }
 
     #[test]

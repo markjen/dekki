@@ -221,6 +221,190 @@ async fn create_get_select_read_round_trip() {
 }
 
 #[tokio::test]
+async fn seat_and_ready_round_trip() {
+    use dekki_proto::v1::{SeatChange, SetReady};
+
+    let app = router();
+    let (status, created) = proto::<CreateSessionRequest, CreateSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/CreateSession",
+        Some(OWNER),
+        &create_request("123e4567-e89b-12d3-a456-426614174000"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let session_id = created
+        .session
+        .expect("create returns a session")
+        .session_id;
+
+    // The owner selects Hold'em: seat one holds the owner, ten seats total.
+    let (status, applied) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(OWNER),
+        &ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174001".to_owned(),
+            expected_state_version: 0,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::SelectGame(GameRules {
+                game: Game::TexasHoldEm as i32,
+                rules_version: "1".to_owned(),
+                settings: None,
+            })),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let session = applied.session.expect("apply returns a session");
+    assert_eq!(session.members.len(), 1);
+    assert_eq!(session.members[0].seat_number, Some(1));
+    assert!(!session.members[0].ready);
+
+    // The leader moves themselves to seat two.
+    let seat_request = ApplyCommandRequest {
+        session_id: session_id.clone(),
+        request_id: "123e4567-e89b-12d3-a456-426614174002".to_owned(),
+        expected_state_version: 1,
+        authority_epoch: 0,
+        expected_turn_token: 0,
+        command: Some(apply_command_request::Command::SetSeat(SeatChange {
+            member_id: "1".to_owned(),
+            seat_number: Some(2),
+        })),
+    };
+    let (status, applied) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(OWNER),
+        &seat_request,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(applied.committed_state_version, 2);
+    let session = applied.session.expect("apply returns a session");
+    assert_eq!(session.members[0].seat_number, Some(2));
+
+    // Replaying the same seat change returns the original receipt.
+    let (status, replayed) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(OWNER),
+        &seat_request,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(replayed.committed_state_version, 2);
+
+    // The owner marks themselves ready.
+    let (status, applied) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(OWNER),
+        &ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174003".to_owned(),
+            expected_state_version: 2,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::SetReady(SetReady {
+                ready: true,
+            })),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(applied.committed_state_version, 3);
+    let session = applied.session.expect("apply returns a session");
+    assert!(session.members[0].ready);
+
+    // A non-numeric member ID is malformed.
+    let (status, body) = call(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(OWNER),
+        "application/proto",
+        ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174004".to_owned(),
+            expected_state_version: 3,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::SetSeat(SeatChange {
+                member_id: "owner".to_owned(),
+                seat_number: Some(2),
+            })),
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let error: Value = serde_json::from_slice(&body).expect("error is JSON");
+    assert_eq!(error["code"], "invalid_argument");
+
+    // Seat eleven does not exist on a ten-seat Hold'em map.
+    let (status, body) = call(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(OWNER),
+        "application/proto",
+        ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174005".to_owned(),
+            expected_state_version: 3,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::SetSeat(SeatChange {
+                member_id: "1".to_owned(),
+                seat_number: Some(11),
+            })),
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let error: Value = serde_json::from_slice(&body).expect("error is JSON");
+    assert_eq!(error["code"], "invalid_argument");
+
+    // A non-member cannot move seats.
+    let (status, _) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(GUEST),
+        &ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174006".to_owned(),
+            expected_state_version: 3,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::SetSeat(SeatChange {
+                member_id: "1".to_owned(),
+                seat_number: Some(3),
+            })),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // GetSession shows the seat and the ready flag.
+    let (status, fetched) = proto::<GetSessionRequest, GetSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/GetSession",
+        Some(OWNER),
+        &GetSessionRequest {
+            session_id: session_id.clone(),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let session = fetched.session.expect("get returns a session");
+    assert_eq!(session.members[0].seat_number, Some(2));
+    assert!(session.members[0].ready);
+}
+
+#[tokio::test]
 async fn missing_credentials_are_unauthenticated() {
     let app = router();
     let (status, body) = call(

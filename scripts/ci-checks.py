@@ -36,7 +36,10 @@ MODEL_STATE_BUDGET = {
     # Two tables racing index-carrying commits on independent heads (#175).
     "StoreIndexes": 250_000,
     "TableLifecycle": 200_000,
-    "TableSeating": 160_000,
+    # The leader rail move (`rail` request kind, #73 slice 2) added a third
+    # host command alongside move/start: 374,056 distinct states locally.
+    # The 500,000 budget leaves headroom for one more seat or player.
+    "TableSeating": 500_000,
     "Timers": 500,  # 127 distinct states for the three-turn model.
 }
 STATE_COUNT = re.compile(r"([\d,]+) distinct states found, 0 states left on queue")
