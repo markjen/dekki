@@ -2,8 +2,8 @@
 // @generated from file dekki/card/v1/big_two.proto (package dekki.card.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage } from "@bufbuild/protobuf/codegenv1";
-import { fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv1";
+import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv1";
+import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv1";
 import type { CardList, Empty } from "./common_pb";
 import { file_dekki_card_v1_common } from "./common_pb";
 import type { Message } from "@bufbuild/protobuf";
@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file dekki/card/v1/big_two.proto.
  */
 export const file_dekki_card_v1_big_two: GenFile = /*@__PURE__*/
-  fileDesc("ChtkZWtraS9jYXJkL3YxL2JpZ190d28ucHJvdG8SDWRla2tpLmNhcmQudjEiDQoLQmlnVHdvUnVsZXMicwoNQmlnVHdvQ29tbWFuZBItCgpwbGF5X2NhcmRzGAEgASgLMhcuZGVra2kuY2FyZC52MS5DYXJkTGlzdEgAEikKCXBhc3NfdHVybhgCIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIAEIICgZhY3Rpb25iBnByb3RvMw", [file_dekki_card_v1_common]);
+  fileDesc("ChtkZWtraS9jYXJkL3YxL2JpZ190d28ucHJvdG8SDWRla2tpLmNhcmQudjEiDQoLQmlnVHdvUnVsZXMicwoNQmlnVHdvQ29tbWFuZBItCgpwbGF5X2NhcmRzGAEgASgLMhcuZGVra2kuY2FyZC52MS5DYXJkTGlzdEgAEikKCXBhc3NfdHVybhgCIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIAEIICgZhY3Rpb24ibgoSQmlnVHdvUGF0dGVybkdyb3VwEi4KBGtpbmQYASABKA4yIC5kZWtraS5jYXJkLnYxLkJpZ1R3b0NvbWJpbmF0aW9uEigKB29wdGlvbnMYAiADKAsyFy5kZWtraS5jYXJkLnYxLkNhcmRMaXN0IrcCCgpCaWdUd29WaWV3Ei0KDGN1cnJlbnRfcGxheRgBIAEoCzIXLmRla2tpLmNhcmQudjEuQ2FyZExpc3QSHwoSY3VycmVudF9vd25lcl9zZWF0GAIgASgNSACIAQESFAoMcGFzc2VkX3NlYXRzGAMgAygNEhEKCXR1cm5fc2VhdBgEIAEoDRIUCgxmaW5pc2hfb3JkZXIYBSADKA0SEgoKY2FyZHNfbGVmdBgGIAMoDRIVCg1oYW5kX2NvbXBsZXRlGAcgASgIEjkKDnBhdHRlcm5fZ3JvdXBzGAggAygLMiEuZGVra2kuY2FyZC52MS5CaWdUd29QYXR0ZXJuR3JvdXASHQoVb3BlbmluZ19jYXJkX3JlcXVpcmVkGAkgASgIQhUKE19jdXJyZW50X293bmVyX3NlYXQqywIKEUJpZ1R3b0NvbWJpbmF0aW9uEiMKH0JJR19UV09fQ09NQklOQVRJT05fVU5TUEVDSUZJRUQQABIeChpCSUdfVFdPX0NPTUJJTkFUSU9OX1NJTkdMRRABEhwKGEJJR19UV09fQ09NQklOQVRJT05fUEFJUhACEh4KGkJJR19UV09fQ09NQklOQVRJT05fVFJJUExFEAMSIAocQklHX1RXT19DT01CSU5BVElPTl9TVFJBSUdIVBAEEh0KGUJJR19UV09fQ09NQklOQVRJT05fRkxVU0gQBRIiCh5CSUdfVFdPX0NPTUJJTkFUSU9OX0ZVTExfSE9VU0UQBhImCiJCSUdfVFdPX0NPTUJJTkFUSU9OX0ZPVVJfT0ZfQV9LSU5EEAcSJgoiQklHX1RXT19DT01CSU5BVElPTl9TVFJBSUdIVF9GTFVTSBAIYgZwcm90bzM", [file_dekki_card_v1_common]);
 
 /**
  * @generated from message dekki.card.v1.BigTwoRules
@@ -55,4 +55,172 @@ export type BigTwoCommand = Message<"dekki.card.v1.BigTwoCommand"> & {
  */
 export const BigTwoCommandSchema: GenMessage<BigTwoCommand> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_big_two, 1);
+
+/**
+ * A rank-pattern group in a hand (docs/ui-design.md, "Big Two: group by
+ * rank pattern, not by legal play"). Patterns, not legal plays: grouping
+ * never plays a card.
+ *
+ * @generated from message dekki.card.v1.BigTwoPatternGroup
+ */
+export type BigTwoPatternGroup = Message<"dekki.card.v1.BigTwoPatternGroup"> & {
+  /**
+   * Only PAIR, TRIPLE, FOUR_OF_A_KIND and STRAIGHT occur as patterns.
+   *
+   * @generated from field: dekki.card.v1.BigTwoCombination kind = 1;
+   */
+  kind: BigTwoCombination;
+
+  /**
+   * Every concrete card set realizing the pattern. For example, straight
+   * 8-Q has two options when the hand holds both 8 of hearts and 8 of
+   * spades.
+   *
+   * @generated from field: repeated dekki.card.v1.CardList options = 2;
+   */
+  options: CardList[];
+};
+
+/**
+ * Describes the message dekki.card.v1.BigTwoPatternGroup.
+ * Use `create(BigTwoPatternGroupSchema)` to create a new message.
+ */
+export const BigTwoPatternGroupSchema: GenMessage<BigTwoPatternGroup> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_big_two, 2);
+
+/**
+ * The Big Two view of one hand, for the acting seat's client. Seats are
+ * numbered 0-3.
+ *
+ * @generated from message dekki.card.v1.BigTwoView
+ */
+export type BigTwoView = Message<"dekki.card.v1.BigTwoView"> & {
+  /**
+   * The combination on the table; empty on a fresh lead.
+   *
+   * @generated from field: dekki.card.v1.CardList current_play = 1;
+   */
+  currentPlay?: CardList;
+
+  /**
+   * The seat that played current_play; absent on a fresh lead.
+   *
+   * @generated from field: optional uint32 current_owner_seat = 2;
+   */
+  currentOwnerSeat?: number;
+
+  /**
+   * The seats that passed on the current combination.
+   *
+   * @generated from field: repeated uint32 passed_seats = 3;
+   */
+  passedSeats: number[];
+
+  /**
+   * The seat whose turn it is.
+   *
+   * @generated from field: uint32 turn_seat = 4;
+   */
+  turnSeat: number;
+
+  /**
+   * The seats that have finished, in finish order.
+   *
+   * @generated from field: repeated uint32 finish_order = 5;
+   */
+  finishOrder: number[];
+
+  /**
+   * Cards left per seat, in seat order.
+   *
+   * @generated from field: repeated uint32 cards_left = 6;
+   */
+  cardsLeft: number[];
+
+  /**
+   * True once the hand has a full finishing order.
+   *
+   * @generated from field: bool hand_complete = 7;
+   */
+  handComplete: boolean;
+
+  /**
+   * Rank-pattern groups in the viewer's hand.
+   *
+   * @generated from field: repeated dekki.card.v1.BigTwoPatternGroup pattern_groups = 8;
+   */
+  patternGroups: BigTwoPatternGroup[];
+
+  /**
+   * True while hand 1's opening play must still contain the 3 of diamonds.
+   *
+   * @generated from field: bool opening_card_required = 9;
+   */
+  openingCardRequired: boolean;
+};
+
+/**
+ * Describes the message dekki.card.v1.BigTwoView.
+ * Use `create(BigTwoViewSchema)` to create a new message.
+ */
+export const BigTwoViewSchema: GenMessage<BigTwoView> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_big_two, 3);
+
+/**
+ * The kind of a Big Two combination (docs/rules/big-two.md).
+ *
+ * @generated from enum dekki.card.v1.BigTwoCombination
+ */
+export enum BigTwoCombination {
+  /**
+   * @generated from enum value: BIG_TWO_COMBINATION_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: BIG_TWO_COMBINATION_SINGLE = 1;
+   */
+  SINGLE = 1,
+
+  /**
+   * @generated from enum value: BIG_TWO_COMBINATION_PAIR = 2;
+   */
+  PAIR = 2,
+
+  /**
+   * @generated from enum value: BIG_TWO_COMBINATION_TRIPLE = 3;
+   */
+  TRIPLE = 3,
+
+  /**
+   * @generated from enum value: BIG_TWO_COMBINATION_STRAIGHT = 4;
+   */
+  STRAIGHT = 4,
+
+  /**
+   * @generated from enum value: BIG_TWO_COMBINATION_FLUSH = 5;
+   */
+  FLUSH = 5,
+
+  /**
+   * @generated from enum value: BIG_TWO_COMBINATION_FULL_HOUSE = 6;
+   */
+  FULL_HOUSE = 6,
+
+  /**
+   * @generated from enum value: BIG_TWO_COMBINATION_FOUR_OF_A_KIND = 7;
+   */
+  FOUR_OF_A_KIND = 7,
+
+  /**
+   * @generated from enum value: BIG_TWO_COMBINATION_STRAIGHT_FLUSH = 8;
+   */
+  STRAIGHT_FLUSH = 8,
+}
+
+/**
+ * Describes the enum dekki.card.v1.BigTwoCombination.
+ */
+export const BigTwoCombinationSchema: GenEnum<BigTwoCombination> = /*@__PURE__*/
+  enumDesc(file_dekki_card_v1_big_two, 0);
 

@@ -1,0 +1,1441 @@
+//! Big Two engine: a pure [`GameModule`] port of `spec/BigTwo.tla`.
+//!
+//! One hand, four seats, 13 cards each. The state mirrors the model's
+//! variables (`hands` live in [`HandCards`]; the rest is [`BigTwoState`]),
+//! and each action mirrors one model action:
+//!
+//! | TLA+ action | Handler | Atomic boundary |
+//! | --- | --- | --- |
+//! | `Play` | [`BigTwo::apply`] with [`Action::Play`] | One transaction checking `phase = "play"`, `turn = seat`, `seat ∉ passed`, `cards ⊆ hand`, the opening-card rule, and combination legality / beating; moves the cards, appends to `finish_order` when the seat empties its hand, and either finishes the hand, resets the lead, or advances `turn`. |
+//! | `Pass` | [`BigTwo::apply`] with [`Action::Pass`] | One transaction checking `phase = "play"`, `turn = seat`, `current_play ≠ {}`, `seat ∉ passed`; records the pass, and either resets the lead or advances `turn`. |
+//!
+//! The table (`dekki-table`, #64) drives the module: it pins the module and
+//! rules version per hand, passes in entropy and the authenticated seat, and
+//! commits each transition atomically. The module does no I/O and reads no
+//! clock.
+//!
+//! # What this module does not decide
+//!
+//! Who leads hands 2 and later is owner decision #158, still open. The run
+//! layer passes the opening rule for each hand in [`BigTwoConfig`]; this
+//! module implements both candidate mechanisms
+//! ([`OpeningRule::ThreeOfDiamonds`] and
+//! [`OpeningRule::PreviousWinnerLeads`]) but never chooses between them for
+//! a later hand. Likewise the hand result is the finishing order plus cards
+//! left, and the run score counts hand wins (the Finish mockup: "Jo 1 win");
+//! no per-card points rule is pinned anywhere, so none is implemented.
+//!
+//! Visibility uses the [`GameModule::card_visible`] default: a seat sees its
+//! own hand and everyone sees the current combination. Projections and
+//! replays are #55, still open.
+
+use dekki_rules_core::{
+    Card, CardError, Dealt, Entropy, GameModule, HandCards, Rank, Seat, Suit, Transition, Zone,
+};
+
+use crate::combo::{Combination, CombinationKind, classify, classify_kind};
+use crate::grouping::{PatternGroup, group_patterns};
+use crate::order::{card_key, sort_cards};
+
+/// The number of seats in a Big Two hand.
+pub const SEATS: u8 = 4;
+
+/// Cards dealt to each seat.
+pub const HAND_SIZE: usize = 13;
+
+/// The opening card: 3♦ opens hand 1, and the opening play must contain it.
+#[must_use]
+pub const fn opening_card() -> Card {
+    Card::new(Rank::Three, Suit::Diamonds)
+}
+
+/// Who leads a hand, and whether the opening play must contain 3♦.
+///
+/// Hand 1 always uses [`OpeningRule::ThreeOfDiamonds`]. Which rule hands 2
+/// and later use is owner decision #158 (still open): the run layer passes
+/// the rule explicitly for each hand. This module implements both mechanisms
+/// and chooses neither.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OpeningRule {
+    /// The holder of 3♦ leads, and the opening play must contain 3♦.
+    #[default]
+    ThreeOfDiamonds,
+    /// The given seat leads and may open with any legal combination.
+    /// This is the proposed default for hands 2 and later in
+    /// `docs/rules/big-two.md`, pending owner confirmation in #158.
+    PreviousWinnerLeads(Seat),
+}
+
+/// Variant options for one Big Two hand.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BigTwoConfig {
+    /// Who leads this hand and whether 3♦ is required in the opening play.
+    pub opening: OpeningRule,
+}
+
+/// Whether a hand is in play or has a full finishing order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Cards are being played.
+    Playing,
+    /// The finishing order is complete.
+    Done,
+}
+
+/// Per-hand Big Two state. Card locations live in [`HandCards`]; this is
+/// the rest of the `BigTwo.tla` variables.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BigTwoState {
+    opening: OpeningRule,
+    turn: Seat,
+    current_play: Vec<Card>,
+    current_owner: Option<Seat>,
+    passed: [bool; SEATS as usize],
+    finish_order: Vec<Seat>,
+    phase: Phase,
+    opening_done: bool,
+}
+
+impl BigTwoState {
+    /// The seat to act.
+    #[must_use]
+    pub const fn turn(&self) -> Seat {
+        self.turn
+    }
+
+    /// The combination on the table, sorted ascending; empty on a fresh lead.
+    #[must_use]
+    pub fn current_play(&self) -> &[Card] {
+        &self.current_play
+    }
+
+    /// The seat that played [`BigTwoState::current_play`], if any.
+    #[must_use]
+    pub const fn current_owner(&self) -> Option<Seat> {
+        self.current_owner
+    }
+
+    /// Whether `seat` has passed on the current combination.
+    #[must_use]
+    pub const fn has_passed(&self, seat: Seat) -> bool {
+        self.passed[seat.0 as usize]
+    }
+
+    /// The seats that have finished, in finish order.
+    #[must_use]
+    pub fn finish_order(&self) -> &[Seat] {
+        &self.finish_order
+    }
+
+    /// Whether the hand has a full finishing order.
+    #[must_use]
+    pub const fn is_complete(&self) -> bool {
+        matches!(self.phase, Phase::Done)
+    }
+
+    /// Whether the next play must still contain 3♦: hand 1 before its
+    /// opening play.
+    #[must_use]
+    pub const fn opening_card_required(&self) -> bool {
+        !self.opening_done && matches!(self.opening, OpeningRule::ThreeOfDiamonds)
+    }
+
+    /// The view data for `viewer`: the table, the finish order, cards left,
+    /// and the rank-pattern groups in the viewer's own hand. The wire form
+    /// is `BigTwoView` in `api/dekki/card/v1/big_two.proto`; projections
+    /// (#55) own turning this into a per-viewer message.
+    #[must_use]
+    pub fn view(&self, cards: &HandCards, viewer: Seat) -> BigTwoViewData {
+        BigTwoViewData {
+            current_play: self.current_play.clone(),
+            current_owner: self.current_owner,
+            passed: all_seats()
+                .iter()
+                .copied()
+                .filter(|seat| self.has_passed(*seat))
+                .collect(),
+            turn: self.turn,
+            finish_order: self.finish_order.clone(),
+            cards_left: cards_left(cards),
+            hand_complete: self.is_complete(),
+            pattern_groups: group_patterns(&cards_in(cards, viewer)),
+            opening_card_required: self.opening_card_required(),
+        }
+    }
+}
+
+/// The data behind `BigTwoView` in `api/dekki/card/v1/big_two.proto`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BigTwoViewData {
+    /// The combination on the table; empty on a fresh lead.
+    pub current_play: Vec<Card>,
+    /// The seat that played `current_play`, if any.
+    pub current_owner: Option<Seat>,
+    /// The seats that passed on the current combination.
+    pub passed: Vec<Seat>,
+    /// The seat to act.
+    pub turn: Seat,
+    /// The seats that have finished, in finish order.
+    pub finish_order: Vec<Seat>,
+    /// Cards left per seat, in seat order.
+    pub cards_left: [u8; SEATS as usize],
+    /// Whether the hand has a full finishing order.
+    pub hand_complete: bool,
+    /// Rank-pattern groups in the viewer's hand.
+    pub pattern_groups: Vec<PatternGroup>,
+    /// Whether the next play must still contain 3♦.
+    pub opening_card_required: bool,
+}
+
+/// A player command: play a combination, or pass on the current one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Play these cards as one combination.
+    Play(Vec<Card>),
+    /// Pass on the current combination. Illegal on a fresh lead.
+    Pass,
+}
+
+/// A typed Big Two event, in order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// A hand was dealt; the named seat leads.
+    Dealt {
+        /// The seat that leads the hand.
+        leader: Seat,
+    },
+    /// A seat played a combination.
+    Played {
+        /// The seat that played.
+        seat: Seat,
+        /// The cards played, sorted ascending.
+        cards: Vec<Card>,
+        /// The kind of the combination.
+        kind: CombinationKind,
+    },
+    /// A seat passed on the current combination.
+    Passed {
+        /// The seat that passed.
+        seat: Seat,
+    },
+    /// Every other active seat passed: the table cleared and the named seat
+    /// leads the new round.
+    LeadReset {
+        /// The seat that leads the new round.
+        leader: Seat,
+    },
+    /// A seat emptied its hand.
+    Finished {
+        /// The seat that finished.
+        seat: Seat,
+        /// 1-based finishing position.
+        position: u8,
+    },
+    /// The hand ended with a full finishing order.
+    HandComplete {
+        /// All four seats, in finish order.
+        finish_order: Vec<Seat>,
+        /// Cards left per seat, in seat order.
+        cards_left: [u8; SEATS as usize],
+    },
+}
+
+/// Why a Big Two action was refused. A refusal changes nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum BigTwoError {
+    /// Big Two needs exactly 4 seats.
+    #[error("Big Two needs exactly 4 seats, got {0}")]
+    SeatCount(u8),
+    /// The hand already has a full finishing order.
+    #[error("the hand is complete")]
+    HandComplete,
+    /// It is not this seat's turn.
+    #[error("it is not seat {0}'s turn")]
+    NotYourTurn(u8),
+    /// The seat already passed on the current combination.
+    #[error("seat {0} already passed on this combination")]
+    AlreadyPassed(u8),
+    /// The play is not a legal combination (or is empty, a duplicate, or a
+    /// 4-card play).
+    #[error("the cards are not a legal Big Two combination")]
+    IllegalCombination,
+    /// A card in the play is not in the seat's hand.
+    #[error("{0} is not in the seat's hand")]
+    CardNotInHand(Card),
+    /// The opening play of hand 1 must contain 3♦.
+    #[error("the opening play must contain 3♦")]
+    MissingOpeningCard,
+    /// The play has a different card count from the current combination.
+    #[error("the play must have the same card count as the current combination")]
+    WrongCardCount,
+    /// The play does not beat the current combination.
+    #[error("the play does not beat the current combination")]
+    DoesNotBeatCurrent,
+    /// Passing is not allowed on a fresh lead.
+    #[error("cannot pass on a fresh lead")]
+    CannotPassOnLead,
+    /// A card operation failed.
+    #[error(transparent)]
+    Card(#[from] CardError),
+}
+
+/// The result of a completed hand: the finishing order and cards left.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HandResult {
+    /// All four seats, in finish order.
+    pub finish_order: Vec<Seat>,
+    /// Cards left per seat, in seat order.
+    pub cards_left: [u8; SEATS as usize],
+}
+
+impl HandResult {
+    /// The hand's winner: the first seat in the finishing order.
+    #[must_use]
+    pub fn winner(&self) -> Option<Seat> {
+        self.finish_order.first().copied()
+    }
+}
+
+/// The result of a completed hand, or `None` while it is still in play.
+#[must_use]
+pub fn hand_result(state: &BigTwoState, cards: &HandCards) -> Option<HandResult> {
+    if !state.is_complete() {
+        return None;
+    }
+    Some(HandResult {
+        finish_order: state.finish_order.clone(),
+        cards_left: cards_left(cards),
+    })
+}
+
+/// Run standings: hand wins per seat, in seat order. The Finish mockup
+/// counts wins ("Jo 1 win"); no per-card points rule is pinned.
+#[must_use]
+pub fn tally_wins(results: &[HandResult]) -> [u32; SEATS as usize] {
+    let mut wins = [0u32; SEATS as usize];
+    for result in results {
+        if let Some(winner) = result.winner() {
+            wins[winner.0 as usize] += 1;
+        }
+    }
+    wins
+}
+
+/// The Big Two game module.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BigTwo;
+
+impl BigTwo {
+    /// All legal combinations in `hand`, sorted by (card count, highest
+    /// card key). Only combinations containing 3♦ are returned when
+    /// `opening_card_required` is set.
+    fn combinations(hand: &[Card], opening_card_required: bool) -> Vec<Combination> {
+        let mut sorted: Vec<Card> = hand.to_vec();
+        sort_cards(&mut sorted);
+        let mut out: Vec<Combination> = Vec::new();
+        // Singles, pairs and triples from same-rank runs.
+        let mut index = 0;
+        while index < sorted.len() {
+            let mut end = index + 1;
+            while end < sorted.len() && sorted[end].rank() == sorted[index].rank() {
+                end += 1;
+            }
+            let run = &sorted[index..end];
+            for card in run {
+                out.push(Combination {
+                    kind: CombinationKind::Single,
+                    cards: vec![*card],
+                });
+            }
+            for first in 0..run.len() {
+                for second in first + 1..run.len() {
+                    out.push(Combination {
+                        kind: CombinationKind::Pair,
+                        cards: vec![run[first], run[second]],
+                    });
+                }
+            }
+            for first in 0..run.len() {
+                for second in first + 1..run.len() {
+                    for third in second + 1..run.len() {
+                        out.push(Combination {
+                            kind: CombinationKind::Triple,
+                            cards: vec![run[first], run[second], run[third]],
+                        });
+                    }
+                }
+            }
+            index = end;
+        }
+        // Five-card combinations: every 5-card subset that classifies.
+        let n = sorted.len();
+        if n >= 5 {
+            let mut idx = [0usize, 1, 2, 3, 4];
+            loop {
+                let hand5: Vec<Card> = idx.iter().map(|i| sorted[*i]).collect();
+                if let Some(kind) = classify_kind(&hand5) {
+                    out.push(Combination { kind, cards: hand5 });
+                }
+                // Advance to the next combination in lexicographic order.
+                let mut position = 5;
+                let mut advanced = false;
+                while position > 0 {
+                    position -= 1;
+                    if idx[position] < n - 5 + position {
+                        idx[position] += 1;
+                        for next in position + 1..5 {
+                            idx[next] = idx[next - 1] + 1;
+                        }
+                        advanced = true;
+                        break;
+                    }
+                }
+                if !advanced {
+                    break;
+                }
+            }
+        }
+        finish_combinations(out, opening_card_required)
+    }
+}
+
+/// Drop combinations that miss the opening card, then sort by (card count,
+/// highest card key) for a stable order.
+fn finish_combinations(
+    mut combinations: Vec<Combination>,
+    opening_card_required: bool,
+) -> Vec<Combination> {
+    if opening_card_required {
+        combinations.retain(|combination| combination.cards.contains(&opening_card()));
+    }
+    combinations.sort_by_key(|combination| {
+        (
+            combination.cards.len(),
+            combination
+                .cards
+                .iter()
+                .map(|card| card_key(*card))
+                .max()
+                .unwrap_or(0),
+        )
+    });
+    combinations
+}
+
+const fn all_seats() -> [Seat; SEATS as usize] {
+    [Seat(0), Seat(1), Seat(2), Seat(3)]
+}
+
+fn cards_in(cards: &HandCards, seat: Seat) -> Vec<Card> {
+    cards.cards_in(Zone::Hand(seat))
+}
+
+fn cards_left(cards: &HandCards) -> [u8; SEATS as usize] {
+    let mut left = [0u8; SEATS as usize];
+    for seat in all_seats() {
+        left[seat.0 as usize] = cards_in(cards, seat).len() as u8;
+    }
+    left
+}
+
+/// The next seat clockwise from `from` that is in `eligible`.
+fn next_clockwise(from: Seat, eligible: &[bool; SEATS as usize]) -> Seat {
+    let mut seat = (from.0 + 1) % SEATS;
+    for _ in 0..SEATS {
+        if eligible[seat as usize] {
+            return Seat(seat);
+        }
+        seat = (seat + 1) % SEATS;
+    }
+    from
+}
+
+/// The timeout fallback's order: the lowest play is the one whose highest
+/// card is lowest, then the lowest tie-break key, then the fewest cards.
+/// On a fresh lead this is always the lowest single card.
+fn fallback_key(combination: &Combination) -> (u8, u32, usize) {
+    (
+        combination
+            .cards
+            .iter()
+            .map(|card| card_key(*card))
+            .max()
+            .unwrap_or(0),
+        combination.key(),
+        combination.cards.len(),
+    )
+}
+
+impl GameModule for BigTwo {
+    type Config = BigTwoConfig;
+    type State = BigTwoState;
+    type Action = Action;
+    type Event = Event;
+    type Error = BigTwoError;
+
+    const NAME: &'static str = "bigtwo";
+    /// Rules version pinned by every hand. Bump it on any rule change.
+    const RULES_VERSION: u32 = 1;
+
+    fn composition(&self, _config: &Self::Config) -> Vec<Card> {
+        Card::standard_deck()
+    }
+
+    fn deal(
+        &self,
+        config: &Self::Config,
+        seats: u8,
+        entropy: &mut dyn Entropy,
+    ) -> Result<Dealt<Self::State, Self::Event>, Self::Error> {
+        if seats != SEATS {
+            return Err(BigTwoError::SeatCount(seats));
+        }
+        let (mut cards, record) = HandCards::shuffle(&self.composition(config), entropy)?;
+        // Deal round-robin: card i goes to seat i % 4, 13 cards each.
+        for _ in 0..HAND_SIZE {
+            for seat in all_seats() {
+                cards.draw(Zone::Hand(seat))?;
+            }
+        }
+        let leader = match config.opening {
+            OpeningRule::ThreeOfDiamonds => all_seats()
+                .iter()
+                .copied()
+                .find(|seat| cards_in(&cards, *seat).contains(&opening_card()))
+                .ok_or(BigTwoError::CardNotInHand(opening_card()))?,
+            OpeningRule::PreviousWinnerLeads(winner) => winner,
+        };
+        let state = BigTwoState {
+            opening: config.opening,
+            turn: leader,
+            current_play: Vec::new(),
+            current_owner: None,
+            passed: [false; SEATS as usize],
+            finish_order: Vec::new(),
+            phase: Phase::Playing,
+            opening_done: false,
+        };
+        Ok(Dealt {
+            transition: Transition {
+                state,
+                cards,
+                events: vec![Event::Dealt { leader }],
+            },
+            record,
+        })
+    }
+
+    fn legal_actions(
+        &self,
+        state: &Self::State,
+        cards: &HandCards,
+        seat: Seat,
+    ) -> Vec<Self::Action> {
+        if state.is_complete() || state.turn != seat || state.has_passed(seat) {
+            return Vec::new();
+        }
+        let hand = cards_in(cards, seat);
+        if state.current_play.is_empty() {
+            return Self::combinations(&hand, state.opening_card_required())
+                .into_iter()
+                .map(|combination| Action::Play(combination.cards))
+                .collect();
+        }
+        let current = classify(&state.current_play).expect("current play is a legal combination");
+        let mut actions: Vec<Action> = Self::combinations(&hand, false)
+            .into_iter()
+            .filter(|combination| {
+                combination.cards.len() == current.cards.len() && combination.beats(&current)
+            })
+            .map(|combination| Action::Play(combination.cards))
+            .collect();
+        actions.push(Action::Pass);
+        actions
+    }
+
+    fn automatic_action(
+        &self,
+        state: &Self::State,
+        cards: &HandCards,
+        seat: Seat,
+    ) -> Option<Self::Action> {
+        let legal = self.legal_actions(state, cards, seat);
+        // Lowest legal play (the lowest single card on a fresh lead), or
+        // pass when no play beats the current combination. The timeout
+        // fallback in `docs/rules/big-two.md` and #75.
+        let lowest_play = legal
+            .iter()
+            .filter_map(|action| match action {
+                Action::Play(cards) => {
+                    classify(cards).map(|combination| (fallback_key(&combination), action))
+                }
+                Action::Pass => None,
+            })
+            .min_by_key(|(key, _)| *key)
+            .map(|(_, action)| action.clone());
+        lowest_play.or_else(|| {
+            legal
+                .into_iter()
+                .find(|action| matches!(action, Action::Pass))
+        })
+    }
+
+    fn apply(
+        &self,
+        state: &Self::State,
+        cards: &HandCards,
+        seat: Seat,
+        action: &Self::Action,
+    ) -> Result<Transition<Self::State, Self::Event>, Self::Error> {
+        if state.is_complete() {
+            return Err(BigTwoError::HandComplete);
+        }
+        if state.turn != seat {
+            return Err(BigTwoError::NotYourTurn(seat.0));
+        }
+        if state.has_passed(seat) {
+            return Err(BigTwoError::AlreadyPassed(seat.0));
+        }
+        match action {
+            Action::Play(play) => self.apply_play(state, cards, seat, play),
+            Action::Pass => self.apply_pass(state, cards, seat),
+        }
+    }
+
+    fn is_complete(&self, state: &Self::State) -> bool {
+        state.is_complete()
+    }
+}
+
+impl BigTwo {
+    /// The `Play` action of `spec/BigTwo.tla`.
+    fn apply_play(
+        &self,
+        state: &BigTwoState,
+        cards: &HandCards,
+        seat: Seat,
+        play: &[Card],
+    ) -> Result<Transition<BigTwoState, Event>, BigTwoError> {
+        if play.is_empty() {
+            return Err(BigTwoError::IllegalCombination);
+        }
+        let mut sorted_play: Vec<Card> = play.to_vec();
+        sort_cards(&mut sorted_play);
+        if sorted_play.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(BigTwoError::IllegalCombination);
+        }
+        let hand = cards_in(cards, seat);
+        for card in &sorted_play {
+            if !hand.contains(card) {
+                return Err(BigTwoError::CardNotInHand(*card));
+            }
+        }
+        let combination = classify(&sorted_play).ok_or(BigTwoError::IllegalCombination)?;
+        if state.opening_card_required() && !sorted_play.contains(&opening_card()) {
+            return Err(BigTwoError::MissingOpeningCard);
+        }
+        if !state.current_play.is_empty() {
+            let current =
+                classify(&state.current_play).expect("current play is a legal combination");
+            if combination.cards.len() != current.cards.len() {
+                return Err(BigTwoError::WrongCardCount);
+            }
+            if !combination.beats(&current) {
+                return Err(BigTwoError::DoesNotBeatCurrent);
+            }
+        }
+
+        let mut new_cards = cards.clone();
+        // Clear the previous combination from the table.
+        for card in cards.cards_in(Zone::Trick) {
+            new_cards.move_card(card, Zone::Trick, Zone::Discard)?;
+        }
+        for card in &sorted_play {
+            new_cards.move_card(*card, Zone::Hand(seat), Zone::Trick)?;
+        }
+
+        let left = cards_left(&new_cards);
+        let active: [bool; SEATS as usize] = std::array::from_fn(|index| left[index] > 0);
+        let active_count = active.iter().filter(|active| **active).count();
+        let went_out = left[seat.0 as usize] == 0;
+        let mut finish_order = state.finish_order.clone();
+        if went_out {
+            finish_order.push(seat);
+        }
+        let mut events = vec![Event::Played {
+            seat,
+            cards: sorted_play.clone(),
+            kind: combination.kind,
+        }];
+        if went_out {
+            events.push(Event::Finished {
+                seat,
+                position: finish_order.len() as u8,
+            });
+        }
+
+        let mut new_state = state.clone();
+        new_state.opening_done = true;
+        if active_count <= 1 {
+            // Hand ends: append the last remaining seat, if any.
+            if active_count == 1 {
+                let last = all_seats()
+                    .iter()
+                    .copied()
+                    .find(|seat| active[seat.0 as usize])
+                    .expect("one active seat remains");
+                finish_order.push(last);
+            }
+            for card in new_cards.cards_in(Zone::Trick) {
+                new_cards.move_card(card, Zone::Trick, Zone::Discard)?;
+            }
+            new_state.phase = Phase::Done;
+            new_state.finish_order = finish_order.clone();
+            new_state.current_play = Vec::new();
+            new_state.current_owner = None;
+            new_state.passed = [false; SEATS as usize];
+            events.push(Event::HandComplete {
+                finish_order,
+                cards_left: left,
+            });
+            return Ok(Transition {
+                state: new_state,
+                cards: new_cards,
+                events,
+            });
+        }
+
+        // Hand continues.
+        let mut new_passed = state.passed;
+        for (index, passed) in new_passed.iter_mut().enumerate() {
+            *passed = *passed && active[index];
+        }
+        let eligible: [bool; SEATS as usize] = std::array::from_fn(|index| {
+            active[index] && index != seat.0 as usize && !new_passed[index]
+        });
+        new_state.finish_order = finish_order;
+        if !eligible.contains(&true) {
+            // Every other active seat already passed: the lead resets.
+            for card in new_cards.cards_in(Zone::Trick) {
+                new_cards.move_card(card, Zone::Trick, Zone::Discard)?;
+            }
+            let leader = if active[seat.0 as usize] {
+                seat
+            } else {
+                next_clockwise(seat, &active)
+            };
+            new_state.current_play = Vec::new();
+            new_state.current_owner = None;
+            new_state.passed = [false; SEATS as usize];
+            new_state.turn = leader;
+            events.push(Event::LeadReset { leader });
+        } else {
+            new_state.current_play = sorted_play;
+            new_state.current_owner = Some(seat);
+            new_state.passed = new_passed;
+            new_state.turn = next_clockwise(seat, &eligible);
+        }
+        Ok(Transition {
+            state: new_state,
+            cards: new_cards,
+            events,
+        })
+    }
+
+    /// The `Pass` action of `spec/BigTwo.tla`.
+    fn apply_pass(
+        &self,
+        state: &BigTwoState,
+        cards: &HandCards,
+        seat: Seat,
+    ) -> Result<Transition<BigTwoState, Event>, BigTwoError> {
+        if state.current_play.is_empty() {
+            return Err(BigTwoError::CannotPassOnLead);
+        }
+        let mut new_cards = cards.clone();
+        let left = cards_left(&new_cards);
+        let active: [bool; SEATS as usize] = std::array::from_fn(|index| left[index] > 0);
+        let owner = state.current_owner.expect("a current play has an owner");
+
+        let mut new_passed = state.passed;
+        new_passed[seat.0 as usize] = true;
+        let eligible: [bool; SEATS as usize] = std::array::from_fn(|index| {
+            active[index] && index != owner.0 as usize && !new_passed[index]
+        });
+        let mut new_state = state.clone();
+        let mut events = vec![Event::Passed { seat }];
+        if !eligible.contains(&true) {
+            // Everyone else active has passed: the lead resets.
+            for card in new_cards.cards_in(Zone::Trick) {
+                new_cards.move_card(card, Zone::Trick, Zone::Discard)?;
+            }
+            let leader = if active[owner.0 as usize] {
+                owner
+            } else {
+                next_clockwise(owner, &active)
+            };
+            new_state.current_play = Vec::new();
+            new_state.current_owner = None;
+            new_state.passed = [false; SEATS as usize];
+            new_state.turn = leader;
+            events.push(Event::LeadReset { leader });
+        } else {
+            new_state.passed = new_passed;
+            new_state.turn = next_clockwise(seat, &eligible);
+        }
+        Ok(Transition {
+            state: new_state,
+            cards: new_cards,
+            events,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dekki_rules_core::DeterministicEntropy;
+    use dekki_rules_core::commitment::Salt;
+
+    use crate::combo::beats;
+
+    use super::*;
+
+    fn card(rank: Rank, suit: Suit) -> Card {
+        Card::new(rank, suit)
+    }
+
+    /// Build a [`HandCards`] from a fixed deck order, dealt round-robin to
+    /// the four seats (13 each), mirroring [`BigTwo::deal`] without the
+    /// shuffle. `order` must hold 52 distinct cards.
+    fn dealt_from_order(order: Vec<Card>) -> HandCards {
+        let (mut cards, _) =
+            HandCards::from_order(order, Salt([0u8; 32])).expect("valid deck order");
+        for _ in 0..HAND_SIZE {
+            for seat in all_seats() {
+                cards.draw(Zone::Hand(seat)).expect("deck has cards left");
+            }
+        }
+        cards
+    }
+
+    /// Deal explicit per-seat hands of exactly 13 cards each, in order.
+    fn deal_hands(hands: [Vec<Card>; 4]) -> HandCards {
+        assert!(hands.iter().all(|hand| hand.len() == HAND_SIZE));
+        let mut order = Vec::with_capacity(52);
+        let mut iters: Vec<_> = hands.iter().map(|hand| hand.iter()).collect();
+        for _ in 0..HAND_SIZE {
+            for iter in iters.iter_mut() {
+                order.push(*iter.next().expect("thirteen cards per hand"));
+            }
+        }
+        dealt_from_order(order)
+    }
+
+    /// Mid-hand cards: the given per-seat hands are in play; every other
+    /// card is already played (in the Discard zone).
+    fn hands_as_dealt(kept: [Vec<Card>; 4]) -> HandCards {
+        let mut queues: Vec<std::collections::VecDeque<Card>> = kept
+            .iter()
+            .map(|hand| hand.iter().copied().collect())
+            .collect();
+        let kept_set: std::collections::BTreeSet<Card> = kept.iter().flatten().copied().collect();
+        let mut rest: std::collections::VecDeque<Card> = Card::standard_deck()
+            .into_iter()
+            .filter(|card| !kept_set.contains(card))
+            .collect();
+        let mut order = Vec::with_capacity(52);
+        for position in 0..52 {
+            let seat = position % 4;
+            if let Some(card) = queues[seat].pop_front() {
+                order.push(card);
+            } else {
+                order.push(rest.pop_front().expect("rest has enough cards"));
+            }
+        }
+        let mut cards = dealt_from_order(order);
+        for card in Card::standard_deck() {
+            if kept_set.contains(&card) {
+                continue;
+            }
+            let zone = cards.zone_of(card).expect("card is dealt");
+            if let Zone::Hand(_) = zone {
+                cards
+                    .move_card(card, zone, Zone::Discard)
+                    .expect("move to discard");
+            }
+        }
+        cards
+    }
+
+    /// The reduced 13-card deal from `spec/BigTwo.tla`, padded to a full
+    /// 52-card deck with the lowest remaining cards so each seat holds 13.
+    /// Seat 0: 3♦ 4♣ 5♥ 6♠ 7♦ (a straight containing 3♦); seat 1: 4♠ 5♠ 7♠
+    /// 8♠ 9♠ (a flush); seat 2: 8♥ 8♣ (a pair); seat 3: 2♠.
+    fn tla_deal() -> HandCards {
+        let named: [Vec<Card>; 4] = [
+            vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Four, Suit::Clubs),
+                card(Rank::Five, Suit::Hearts),
+                card(Rank::Six, Suit::Spades),
+                card(Rank::Seven, Suit::Diamonds),
+            ],
+            vec![
+                card(Rank::Four, Suit::Spades),
+                card(Rank::Five, Suit::Spades),
+                card(Rank::Seven, Suit::Spades),
+                card(Rank::Eight, Suit::Spades),
+                card(Rank::Nine, Suit::Spades),
+            ],
+            vec![
+                card(Rank::Eight, Suit::Hearts),
+                card(Rank::Eight, Suit::Clubs),
+            ],
+            vec![card(Rank::Two, Suit::Spades)],
+        ];
+        let used: std::collections::BTreeSet<Card> = named.iter().flatten().copied().collect();
+        let mut padding: Vec<Card> = Card::standard_deck()
+            .into_iter()
+            .filter(|card| !used.contains(card))
+            .collect();
+        let mut hands: [Vec<Card>; 4] = named;
+        for seat in all_seats() {
+            while hands[seat.0 as usize].len() < HAND_SIZE {
+                hands[seat.0 as usize].push(padding.remove(0));
+            }
+        }
+        deal_hands(hands)
+    }
+
+    /// A deal where seat 0 holds exactly the 13 cards of the mockup hand
+    /// (3♦ 3♣ 5♠ 6♠ 8♥ 8♠ 9♦ 10♥ J♦ Q♣ K♠ A♥ 2♣) and the other seats hold
+    /// the remaining 39 cards round-robin.
+    fn mockup_deal() -> HandCards {
+        let seat0 = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Five, Suit::Spades),
+            card(Rank::Six, Suit::Spades),
+            card(Rank::Eight, Suit::Hearts),
+            card(Rank::Eight, Suit::Spades),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Ten, Suit::Hearts),
+            card(Rank::Jack, Suit::Diamonds),
+            card(Rank::Queen, Suit::Clubs),
+            card(Rank::King, Suit::Spades),
+            card(Rank::Ace, Suit::Hearts),
+            card(Rank::Two, Suit::Clubs),
+        ];
+        let mut order: Vec<Card> = Vec::with_capacity(52);
+        let mut rest: Vec<Card> = Card::standard_deck()
+            .into_iter()
+            .filter(|card| !seat0.contains(card))
+            .collect();
+        // Round-robin: seat 0's cards at positions 0, 4, 8, ...; the other
+        // seats fill the gaps.
+        let mut seat0_index = 0;
+        for position in 0..52 {
+            if position % 4 == 0 {
+                order.push(seat0[seat0_index]);
+                seat0_index += 1;
+            } else {
+                order.push(rest.remove(0));
+            }
+        }
+        dealt_from_order(order)
+    }
+
+    fn initial_state(cards: &HandCards, opening: OpeningRule) -> BigTwoState {
+        let leader = match opening {
+            OpeningRule::ThreeOfDiamonds => all_seats()
+                .iter()
+                .copied()
+                .find(|seat| cards_in(cards, *seat).contains(&opening_card()))
+                .expect("3♦ is dealt"),
+            OpeningRule::PreviousWinnerLeads(winner) => winner,
+        };
+        BigTwoState {
+            opening,
+            turn: leader,
+            current_play: Vec::new(),
+            current_owner: None,
+            passed: [false; SEATS as usize],
+            finish_order: Vec::new(),
+            phase: Phase::Playing,
+            opening_done: false,
+        }
+    }
+
+    fn engine() -> BigTwo {
+        BigTwo
+    }
+
+    #[test]
+    fn deal_gives_thirteen_cards_and_three_of_diamonds_leads() {
+        let module = engine();
+        let mut entropy = DeterministicEntropy::new(7);
+        let dealt = module
+            .deal(&BigTwoConfig::default(), SEATS, &mut entropy)
+            .expect("deal succeeds");
+        let cards = &dealt.transition.cards;
+        assert_eq!(cards_left(cards), [13, 13, 13, 13]);
+        assert_eq!(
+            dealt.transition.events,
+            vec![Event::Dealt {
+                leader: dealt.transition.state.turn()
+            }]
+        );
+        let leader = dealt.transition.state.turn();
+        assert!(cards_in(cards, leader).contains(&opening_card()));
+        assert!(dealt.transition.state.opening_card_required());
+        assert!(!module.is_complete(&dealt.transition.state));
+    }
+
+    #[test]
+    fn deal_refuses_anything_but_four_seats() {
+        let module = engine();
+        let mut entropy = DeterministicEntropy::new(7);
+        assert_eq!(
+            module.deal(&BigTwoConfig::default(), 3, &mut entropy),
+            Err(BigTwoError::SeatCount(3))
+        );
+    }
+
+    #[test]
+    fn deal_with_previous_winner_leads_that_seat() {
+        let module = engine();
+        let mut entropy = DeterministicEntropy::new(7);
+        let config = BigTwoConfig {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(2)),
+        };
+        let dealt = module
+            .deal(&config, SEATS, &mut entropy)
+            .expect("deal succeeds");
+        assert_eq!(dealt.transition.state.turn(), Seat(2));
+        assert!(!dealt.transition.state.opening_card_required());
+    }
+
+    #[test]
+    fn opening_play_must_contain_three_of_diamonds() {
+        let module = engine();
+        let cards = mockup_deal();
+        let state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
+        assert_eq!(state.turn(), Seat(0));
+        // A pair of 8s does not contain 3♦.
+        let pair_of_8s = vec![
+            card(Rank::Eight, Suit::Hearts),
+            card(Rank::Eight, Suit::Spades),
+        ];
+        assert_eq!(
+            module.apply(&state, &cards, Seat(0), &Action::Play(pair_of_8s)),
+            Err(BigTwoError::MissingOpeningCard)
+        );
+        // The pair of 3s does.
+        let pair_of_3s = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+        ];
+        let next = module
+            .apply(&state, &cards, Seat(0), &Action::Play(pair_of_3s.clone()))
+            .expect("opening pair of 3s is legal");
+        assert!(!next.state.opening_card_required());
+        assert_eq!(next.state.current_play(), pair_of_3s.as_slice());
+        assert_eq!(next.state.turn(), Seat(1));
+        assert_eq!(cards_left(&next.cards), [11, 13, 13, 13]);
+    }
+
+    #[test]
+    fn passing_locks_out_and_lead_resets_to_last_player() {
+        let module = engine();
+        // Mid-hand cards: seat 0 holds the pair of 3s plus two singletons;
+        // seats 1-3 hold three singletons each with no pair, so none of
+        // them can answer a pair. (Their other cards were already played.)
+        let cards = hands_as_dealt([
+            vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Clubs),
+                card(Rank::Five, Suit::Spades),
+                card(Rank::Six, Suit::Spades),
+            ],
+            vec![
+                card(Rank::Four, Suit::Diamonds),
+                card(Rank::Six, Suit::Clubs),
+                card(Rank::Nine, Suit::Hearts),
+            ],
+            vec![
+                card(Rank::Five, Suit::Diamonds),
+                card(Rank::Seven, Suit::Clubs),
+                card(Rank::Ten, Suit::Hearts),
+            ],
+            vec![
+                card(Rank::Eight, Suit::Diamonds),
+                card(Rank::Jack, Suit::Clubs),
+                card(Rank::Queen, Suit::Hearts),
+            ],
+        ]);
+        let state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
+        // Seat 0 opens with the pair of 3s.
+        let first = module
+            .apply(
+                &state,
+                &cards,
+                Seat(0),
+                &Action::Play(vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Three, Suit::Clubs),
+                ]),
+            )
+            .expect("opening play");
+        // Seats 1, 2 and 3 hold no pair, so each can only pass.
+        let mut state = first.state;
+        let mut cards = first.cards;
+        for seat in [Seat(1), Seat(2), Seat(3)] {
+            assert_eq!(state.turn(), seat);
+            let legal = module.legal_actions(&state, &cards, seat);
+            assert_eq!(legal, vec![Action::Pass], "seat {seat:?} can only pass");
+            let next = module
+                .apply(&state, &cards, seat, &Action::Pass)
+                .expect("pass succeeds");
+            state = next.state;
+            cards = next.cards;
+        }
+        // All three passed: the lead reset to seat 0, the last player.
+        assert_eq!(state.turn(), Seat(0));
+        assert!(state.current_play().is_empty());
+        assert_eq!(state.current_owner(), None);
+        assert!(!state.has_passed(Seat(1)));
+        // Seat 0 may now lead anything, including a pass-free fresh lead.
+        assert_eq!(
+            module.apply(&state, &cards, Seat(0), &Action::Pass),
+            Err(BigTwoError::CannotPassOnLead)
+        );
+    }
+
+    #[test]
+    fn following_must_beat_with_the_same_count() {
+        let module = engine();
+        let cards = mockup_deal();
+        let state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
+        let first = module
+            .apply(
+                &state,
+                &cards,
+                Seat(0),
+                &Action::Play(vec![card(Rank::Three, Suit::Diamonds)]),
+            )
+            .expect("opening single 3♦");
+        let state = first.state;
+        let cards = first.cards;
+        // Seat 1's lowest single cannot beat 3♦... it can: any higher single
+        // beats it. A single 2♣ would, but a pair may not answer a single.
+        let pair = vec![
+            card(Rank::Three, Suit::Hearts),
+            card(Rank::Three, Suit::Spades),
+        ];
+        let pair_in_hand = pair
+            .iter()
+            .all(|card| cards_in(&cards, Seat(1)).contains(card));
+        if pair_in_hand {
+            assert_eq!(
+                module.apply(&state, &cards, Seat(1), &Action::Play(pair)),
+                Err(BigTwoError::WrongCardCount)
+            );
+        }
+        // Playing a card the seat does not hold is refused.
+        assert_eq!(
+            module.apply(
+                &state,
+                &cards,
+                Seat(1),
+                &Action::Play(vec![card(Rank::Three, Suit::Diamonds)])
+            ),
+            Err(BigTwoError::CardNotInHand(card(
+                Rank::Three,
+                Suit::Diamonds
+            )))
+        );
+        // A 4-card play is illegal, whatever the cards are: take four
+        // cards seat 1 actually holds.
+        let hand1 = cards_in(&cards, Seat(1));
+        let four: Vec<Card> = hand1.iter().take(4).copied().collect();
+        assert_eq!(four.len(), 4);
+        assert_eq!(
+            module.apply(&state, &cards, Seat(1), &Action::Play(four)),
+            Err(BigTwoError::IllegalCombination)
+        );
+    }
+
+    #[test]
+    fn legal_actions_cover_lead_follow_and_pass() {
+        let module = engine();
+        let cards = mockup_deal();
+        let state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
+        // On the opening lead only combinations containing 3♦ are legal.
+        let lead = module.legal_actions(&state, &cards, Seat(0));
+        assert!(!lead.is_empty());
+        assert!(lead.iter().all(|action| match action {
+            Action::Play(play) => play.contains(&opening_card()),
+            Action::Pass => false,
+        }));
+        assert!(lead.contains(&Action::Play(vec![card(Rank::Three, Suit::Diamonds)])));
+        assert!(lead.contains(&Action::Play(vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+        ])));
+        // Nobody else may act out of turn.
+        assert!(module.legal_actions(&state, &cards, Seat(1)).is_empty());
+        // After the opening single 3♦, seat 1 may play any higher single or
+        // pass, and nothing else.
+        let first = module
+            .apply(
+                &state,
+                &cards,
+                Seat(0),
+                &Action::Play(vec![card(Rank::Three, Suit::Diamonds)]),
+            )
+            .expect("opening single");
+        let follow = module.legal_actions(&first.state, &first.cards, Seat(1));
+        assert!(follow.contains(&Action::Pass));
+        assert!(follow.iter().all(|action| match action {
+            Action::Play(play) =>
+                play.len() == 1 && beats(play, &[card(Rank::Three, Suit::Diamonds)]),
+            Action::Pass => true,
+        }));
+        // The number of beating singles equals the number of cards in seat
+        // 1's hand above 3♦.
+        let hand1 = cards_in(&first.cards, Seat(1));
+        let expected = hand1
+            .iter()
+            .filter(|card| card_key(**card) > card_key(opening_card()))
+            .count();
+        assert_eq!(
+            follow
+                .iter()
+                .filter(|action| matches!(action, Action::Play(_)))
+                .count(),
+            expected
+        );
+    }
+
+    #[test]
+    fn automatic_action_is_the_lowest_legal_play_or_pass() {
+        let module = engine();
+        let cards = mockup_deal();
+        let state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
+        // Fresh lead: the lowest single card, 3♦.
+        assert_eq!(
+            module.automatic_action(&state, &cards, Seat(0)),
+            Some(Action::Play(vec![card(Rank::Three, Suit::Diamonds)]))
+        );
+        // Following a single 3♦: the lowest beating single in seat 1's hand.
+        let first = module
+            .apply(
+                &state,
+                &cards,
+                Seat(0),
+                &Action::Play(vec![card(Rank::Three, Suit::Diamonds)]),
+            )
+            .expect("opening single");
+        let hand1 = cards_in(&first.cards, Seat(1));
+        let lowest = hand1
+            .iter()
+            .copied()
+            .filter(|card| card_key(*card) > card_key(opening_card()))
+            .min_by_key(|card| card_key(*card))
+            .expect("seat 1 has a beating single");
+        assert_eq!(
+            module.automatic_action(&first.state, &first.cards, Seat(1)),
+            Some(Action::Play(vec![lowest]))
+        );
+        // Out of turn: no automatic action.
+        assert_eq!(module.automatic_action(&state, &cards, Seat(1)), None);
+    }
+
+    #[test]
+    fn finishing_order_is_a_permutation_and_hand_ends() {
+        let module = engine();
+        let cards = mockup_deal();
+        let mut state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
+        let mut cards = cards;
+        // Play a full hand with the automatic action until it completes.
+        // The automatic action is always legal, so this terminates.
+        for _ in 0..200 {
+            if state.is_complete() {
+                break;
+            }
+            let seat = state.turn();
+            let action = module
+                .automatic_action(&state, &cards, seat)
+                .expect("a seat to act always has an automatic action");
+            let next = module
+                .apply(&state, &cards, seat, &action)
+                .expect("automatic action is legal");
+            state = next.state;
+            cards = next.cards;
+        }
+        assert!(state.is_complete());
+        assert_eq!(state.finish_order().len(), 4);
+        let mut order: Vec<u8> = state.finish_order().iter().map(|seat| seat.0).collect();
+        order.sort_unstable();
+        assert_eq!(order, vec![0, 1, 2, 3]);
+        // The last finisher still holds cards; the first three hold none.
+        let left = cards_left(&cards);
+        assert_eq!(left[state.finish_order()[0].0 as usize], 0);
+        assert_eq!(left[state.finish_order()[1].0 as usize], 0);
+        assert_eq!(left[state.finish_order()[2].0 as usize], 0);
+        assert!(left[state.finish_order()[3].0 as usize] > 0);
+        let result = hand_result(&state, &cards).expect("hand is complete");
+        assert_eq!(result.finish_order, state.finish_order().to_vec());
+        assert_eq!(result.cards_left, left);
+        assert_eq!(
+            tally_wins(std::slice::from_ref(&result))[result.winner().expect("winner").0 as usize],
+            1
+        );
+        // No further actions once complete.
+        assert!(
+            module
+                .legal_actions(&state, &cards, state.turn())
+                .is_empty()
+        );
+        assert_eq!(
+            module.apply(&state, &cards, state.turn(), &Action::Pass),
+            Err(BigTwoError::HandComplete)
+        );
+    }
+
+    #[test]
+    fn lead_resets_to_last_player_after_a_flush() {
+        let module = engine();
+        let cards = tla_deal();
+        let state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
+        assert_eq!(state.turn(), Seat(0));
+        // Seat 0 opens with the 5-card straight containing 3♦.
+        let straight = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Six, Suit::Spades),
+            card(Rank::Seven, Suit::Diamonds),
+        ];
+        let first = module
+            .apply(&state, &cards, Seat(0), &Action::Play(straight))
+            .expect("opening straight");
+        // Seat 1 beats it with its flush; seats 2, 3 and 0 cannot beat a
+        // flush, so they pass; the lead resets to seat 1.
+        let second = module
+            .apply(
+                &first.state,
+                &first.cards,
+                Seat(1),
+                &Action::Play(vec![
+                    card(Rank::Four, Suit::Spades),
+                    card(Rank::Five, Suit::Spades),
+                    card(Rank::Seven, Suit::Spades),
+                    card(Rank::Eight, Suit::Spades),
+                    card(Rank::Nine, Suit::Spades),
+                ]),
+            )
+            .expect("seat 1 flush beats the straight");
+        let mut state = second.state;
+        let mut cards = second.cards;
+        for seat in [Seat(2), Seat(3), Seat(0)] {
+            assert_eq!(state.turn(), seat, "turn should reach {seat:?}");
+            let next = module
+                .apply(&state, &cards, seat, &Action::Pass)
+                .expect("pass succeeds");
+            state = next.state;
+            cards = next.cards;
+        }
+        // Everyone passed on seat 1's flush: the lead resets to seat 1.
+        assert_eq!(state.turn(), Seat(1));
+        assert!(state.current_play().is_empty());
+    }
+
+    #[test]
+    fn lead_passes_to_next_active_seat_when_last_player_goes_out() {
+        let module = engine();
+        // Mid-hand state: seat 0 holds only 2♠ (its other 12 cards were
+        // already played), the opening is done, and the lead has just reset
+        // to seat 0. Seat 0 plays 2♠ and goes out; nobody can beat 2♠, so
+        // all three pass and the fresh lead goes to the next active seat
+        // clockwise from seat 0 — seat 1.
+        let mut cards = mockup_deal();
+        // Move every card out of seat 0's hand except one 2, then move 2♠
+        // in from whichever seat holds it.
+        let holder = all_seats()
+            .iter()
+            .copied()
+            .find(|seat| cards_in(&cards, *seat).contains(&card(Rank::Two, Suit::Spades)))
+            .expect("2♠ is dealt");
+        for card in cards_in(&cards, Seat(0)) {
+            cards
+                .move_card(card, Zone::Hand(Seat(0)), Zone::Discard)
+                .expect("card is in seat 0's hand");
+        }
+        cards
+            .move_card(
+                card(Rank::Two, Suit::Spades),
+                Zone::Hand(holder),
+                Zone::Hand(Seat(0)),
+            )
+            .expect("2♠ is in its holder's hand");
+        assert_eq!(
+            cards_in(&cards, Seat(0)),
+            vec![card(Rank::Two, Suit::Spades)]
+        );
+        let state = BigTwoState {
+            opening: OpeningRule::ThreeOfDiamonds,
+            turn: Seat(0),
+            current_play: Vec::new(),
+            current_owner: None,
+            passed: [false; SEATS as usize],
+            finish_order: Vec::new(),
+            phase: Phase::Playing,
+            opening_done: true,
+        };
+        let first = module
+            .apply(
+                &state,
+                &cards,
+                Seat(0),
+                &Action::Play(vec![card(Rank::Two, Suit::Spades)]),
+            )
+            .expect("last card plays");
+        assert_eq!(first.state.finish_order(), &[Seat(0)]);
+        let mut state = first.state;
+        let mut cards = first.cards;
+        for seat in [Seat(1), Seat(2), Seat(3)] {
+            assert_eq!(state.turn(), seat, "turn should reach {seat:?}");
+            assert_eq!(
+                module.legal_actions(&state, &cards, seat),
+                vec![Action::Pass],
+                "nothing beats 2♠"
+            );
+            let next = module
+                .apply(&state, &cards, seat, &Action::Pass)
+                .expect("pass succeeds");
+            state = next.state;
+            cards = next.cards;
+        }
+        // The last player went out, so the fresh lead passes to the next
+        // active seat clockwise from seat 0: seat 1.
+        assert_eq!(state.turn(), Seat(1));
+        assert!(state.current_play().is_empty());
+        assert_eq!(state.finish_order(), &[Seat(0)]);
+    }
+
+    #[test]
+    fn view_shows_table_and_pattern_groups() {
+        let module = engine();
+        let cards = mockup_deal();
+        let state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
+        let view = state.view(&cards, Seat(0));
+        assert_eq!(view.turn, Seat(0));
+        assert!(view.current_play.is_empty());
+        assert_eq!(view.cards_left, [13, 13, 13, 13]);
+        assert!(!view.hand_complete);
+        assert!(view.opening_card_required);
+        assert_eq!(view.pattern_groups.len(), 5);
+        let _ = module;
+    }
+}

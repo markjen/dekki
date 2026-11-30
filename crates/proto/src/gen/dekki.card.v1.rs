@@ -552,6 +552,110 @@ impl ::prost::Name for BigTwoCommand {
 const NAME: &'static str = "BigTwoCommand";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.BigTwoCommand".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.BigTwoCommand".into() }}
+/// A rank-pattern group in a hand (docs/ui-design.md, "Big Two: group by
+/// rank pattern, not by legal play"). Patterns, not legal plays: grouping
+/// never plays a card.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct BigTwoPatternGroup {
+    /// Only PAIR, TRIPLE, FOUR_OF_A_KIND and STRAIGHT occur as patterns.
+    #[prost(enumeration="BigTwoCombination", tag="1")]
+    pub kind: i32,
+    /// Every concrete card set realizing the pattern. For example, straight
+    /// 8-Q has two options when the hand holds both 8 of hearts and 8 of
+    /// spades.
+    #[prost(message, repeated, tag="2")]
+    pub options: ::prost::alloc::vec::Vec<CardList>,
+}
+impl ::prost::Name for BigTwoPatternGroup {
+const NAME: &'static str = "BigTwoPatternGroup";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.BigTwoPatternGroup".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.BigTwoPatternGroup".into() }}
+/// The Big Two view of one hand, for the acting seat's client. Seats are
+/// numbered 0-3.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct BigTwoView {
+    /// The combination on the table; empty on a fresh lead.
+    #[prost(message, optional, tag="1")]
+    pub current_play: ::core::option::Option<CardList>,
+    /// The seat that played current_play; absent on a fresh lead.
+    #[prost(uint32, optional, tag="2")]
+    pub current_owner_seat: ::core::option::Option<u32>,
+    /// The seats that passed on the current combination.
+    #[prost(uint32, repeated, tag="3")]
+    pub passed_seats: ::prost::alloc::vec::Vec<u32>,
+    /// The seat whose turn it is.
+    #[prost(uint32, tag="4")]
+    pub turn_seat: u32,
+    /// The seats that have finished, in finish order.
+    #[prost(uint32, repeated, tag="5")]
+    pub finish_order: ::prost::alloc::vec::Vec<u32>,
+    /// Cards left per seat, in seat order.
+    #[prost(uint32, repeated, tag="6")]
+    pub cards_left: ::prost::alloc::vec::Vec<u32>,
+    /// True once the hand has a full finishing order.
+    #[prost(bool, tag="7")]
+    pub hand_complete: bool,
+    /// Rank-pattern groups in the viewer's hand.
+    #[prost(message, repeated, tag="8")]
+    pub pattern_groups: ::prost::alloc::vec::Vec<BigTwoPatternGroup>,
+    /// True while hand 1's opening play must still contain the 3 of diamonds.
+    #[prost(bool, tag="9")]
+    pub opening_card_required: bool,
+}
+impl ::prost::Name for BigTwoView {
+const NAME: &'static str = "BigTwoView";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.BigTwoView".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.BigTwoView".into() }}
+/// The kind of a Big Two combination (docs/rules/big-two.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum BigTwoCombination {
+    Unspecified = 0,
+    Single = 1,
+    Pair = 2,
+    Triple = 3,
+    Straight = 4,
+    Flush = 5,
+    FullHouse = 6,
+    FourOfAKind = 7,
+    StraightFlush = 8,
+}
+impl BigTwoCombination {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            BigTwoCombination::Unspecified => "BIG_TWO_COMBINATION_UNSPECIFIED",
+            BigTwoCombination::Single => "BIG_TWO_COMBINATION_SINGLE",
+            BigTwoCombination::Pair => "BIG_TWO_COMBINATION_PAIR",
+            BigTwoCombination::Triple => "BIG_TWO_COMBINATION_TRIPLE",
+            BigTwoCombination::Straight => "BIG_TWO_COMBINATION_STRAIGHT",
+            BigTwoCombination::Flush => "BIG_TWO_COMBINATION_FLUSH",
+            BigTwoCombination::FullHouse => "BIG_TWO_COMBINATION_FULL_HOUSE",
+            BigTwoCombination::FourOfAKind => "BIG_TWO_COMBINATION_FOUR_OF_A_KIND",
+            BigTwoCombination::StraightFlush => "BIG_TWO_COMBINATION_STRAIGHT_FLUSH",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "BIG_TWO_COMBINATION_UNSPECIFIED" => Some(Self::Unspecified),
+            "BIG_TWO_COMBINATION_SINGLE" => Some(Self::Single),
+            "BIG_TWO_COMBINATION_PAIR" => Some(Self::Pair),
+            "BIG_TWO_COMBINATION_TRIPLE" => Some(Self::Triple),
+            "BIG_TWO_COMBINATION_STRAIGHT" => Some(Self::Straight),
+            "BIG_TWO_COMBINATION_FLUSH" => Some(Self::Flush),
+            "BIG_TWO_COMBINATION_FULL_HOUSE" => Some(Self::FullHouse),
+            "BIG_TWO_COMBINATION_FOUR_OF_A_KIND" => Some(Self::FourOfAKind),
+            "BIG_TWO_COMBINATION_STRAIGHT_FLUSH" => Some(Self::StraightFlush),
+            _ => None,
+        }
+    }
+}
 /// Euchre rules for one game run (euchre v1). The fixed opposite teams
 /// (seats 1 and 3 vs 2 and 4), 24-card deck, two trump rounds, dealer
 /// pick-up and discard, bowers, going alone, and the scoring table are

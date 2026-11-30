@@ -1,0 +1,235 @@
+//! Seeded random walk over full Big Two hands.
+//!
+//! Deals a hand, then plays random legal actions until it completes,
+//! checking the `spec/BigTwo.tla` invariants after every step:
+//! `CardConservation`, `LeadResetExact`, `FinishingOrderValid`, the opening
+//! play containing 3♦, every play beating the current combination (or being
+//! a fresh lead), and `automatic_action` being a legal action or `None`.
+//! The seed is printed on failure, so a failing walk replays exactly.
+
+use dekki_game_bigtwo::{Action, BigTwo, BigTwoConfig, opening_card};
+use dekki_rules_core::{Card, DeterministicEntropy, GameModule, HandCards, Seat, Zone};
+
+/// SplitMix64: a small deterministic generator for choosing actions in the
+/// walk. Deals use [`DeterministicEntropy`]; this only picks actions.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+}
+
+fn active_seats(cards: &HandCards) -> [bool; 4] {
+    std::array::from_fn(|index| !cards.cards_in(Zone::Hand(Seat(index as u8))).is_empty())
+}
+
+/// The `BigTwo.tla` invariants, checked after every step of the walk.
+fn check_invariants(state: &dekki_game_bigtwo::BigTwoState, cards: &HandCards, seed: u64) {
+    // CardConservation: every card is in exactly one zone.
+    for card in Card::standard_deck() {
+        assert!(
+            cards.zone_of(card).is_some(),
+            "seed {seed}: {card} has no zone"
+        );
+    }
+    let mut total = 0;
+    for zone in [
+        Zone::Stock,
+        Zone::Burn,
+        Zone::Board,
+        Zone::Trick,
+        Zone::Discard,
+        Zone::Kitty,
+        Zone::Public,
+    ] {
+        total += cards.cards_in(zone).len();
+    }
+    for seat in [Seat(0), Seat(1), Seat(2), Seat(3)] {
+        total += cards.cards_in(Zone::Hand(seat)).len();
+    }
+    assert_eq!(total, 52, "seed {seed}: card conservation");
+
+    // The trick holds exactly the current play.
+    let mut trick = cards.cards_in(Zone::Trick);
+    trick.sort();
+    let mut current = state.current_play().to_vec();
+    current.sort();
+    assert_eq!(trick, current, "seed {seed}: trick is not the current play");
+
+    // LeadResetExact: the table is clear exactly when there is no owner,
+    // and a clear table means nobody has passed.
+    assert_eq!(
+        state.current_play().is_empty(),
+        state.current_owner().is_none(),
+        "seed {seed}: lead-reset exactness (play/owner)"
+    );
+    if state.current_play().is_empty() {
+        for seat in [Seat(0), Seat(1), Seat(2), Seat(3)] {
+            assert!(
+                !state.has_passed(seat),
+                "seed {seed}: a pass survives a lead reset"
+            );
+        }
+    } else {
+        let owner = state.current_owner().expect("a current play has an owner");
+        let active = active_seats(cards);
+        let mut passed_subset = true;
+        let mut all_others_passed = true;
+        for seat in [Seat(0), Seat(1), Seat(2), Seat(3)] {
+            if seat == owner {
+                assert!(
+                    !state.has_passed(seat),
+                    "seed {seed}: the owner passed on its own play"
+                );
+                continue;
+            }
+            if !active[seat.0 as usize] {
+                assert!(
+                    !state.has_passed(seat),
+                    "seed {seed}: a finished seat is marked passed"
+                );
+                continue;
+            }
+            if state.has_passed(seat) {
+                // Passed seats are active non-owners: fine.
+            } else {
+                all_others_passed = false;
+            }
+            if state.has_passed(seat) && !active[seat.0 as usize] {
+                passed_subset = false;
+            }
+        }
+        assert!(
+            passed_subset,
+            "seed {seed}: passed is not a subset of active"
+        );
+        assert!(
+            !all_others_passed,
+            "seed {seed}: everyone passed but the lead did not reset"
+        );
+    }
+
+    // FinishingOrderValid: no duplicates; finished seats hold no cards;
+    // while playing, the finished set is exactly the seats with empty hands.
+    let order = state.finish_order();
+    let mut seen = [false; 4];
+    for (index, seat) in order.iter().enumerate() {
+        assert!(
+            !seen[seat.0 as usize],
+            "seed {seed}: {seat:?} finishes twice"
+        );
+        seen[seat.0 as usize] = true;
+        // The last finisher keeps its cards: the hand ends when three seats
+        // have emptied theirs, and the last remaining seat is 4th.
+        let is_last_and_done = state.is_complete() && index == order.len() - 1;
+        if !is_last_and_done {
+            assert!(
+                cards.cards_in(Zone::Hand(*seat)).is_empty(),
+                "seed {seed}: finished seat {seat:?} still holds cards"
+            );
+        }
+    }
+    if !state.is_complete() {
+        for seat in [Seat(0), Seat(1), Seat(2), Seat(3)] {
+            let empty = cards.cards_in(Zone::Hand(seat)).is_empty();
+            assert_eq!(
+                empty, seen[seat.0 as usize],
+                "seed {seed}: finish order does not match empty hands"
+            );
+        }
+        // While playing, the turn belongs to an active seat.
+        let turn = state.turn();
+        assert!(
+            !cards.cards_in(Zone::Hand(turn)).is_empty(),
+            "seed {seed}: turn belongs to a finished seat"
+        );
+        if let Some(owner) = state.current_owner() {
+            assert_ne!(turn, owner, "seed {seed}: the owner is to act");
+        }
+    } else {
+        assert_eq!(order.len(), 4, "seed {seed}: complete hand has 4 finishers");
+        assert!(
+            state.current_play().is_empty(),
+            "seed {seed}: the table is not clear at the end"
+        );
+    }
+}
+
+#[test]
+fn random_walk_full_hands() {
+    let module = BigTwo;
+    for seed in 0..100u64 {
+        let mut entropy =
+            DeterministicEntropy::new(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(1));
+        let dealt = module
+            .deal(&BigTwoConfig::default(), 4, &mut entropy)
+            .unwrap_or_else(|error| panic!("seed {seed}: deal failed: {error}"));
+        let mut state = dealt.transition.state;
+        let mut cards = dealt.transition.cards;
+        let mut rng = Rng(seed.wrapping_add(0xD1B5_5A5A_5A5A_5A5A));
+        let mut first_play: Option<Vec<Card>> = None;
+        let mut steps = 0;
+        while !module.is_complete(&state) {
+            steps += 1;
+            assert!(steps <= 500, "seed {seed}: hand did not finish");
+            let seat = state.turn();
+            let legal = module.legal_actions(&state, &cards, seat);
+            assert!(
+                !legal.is_empty(),
+                "seed {seed}: seat {seat:?} has no legal action"
+            );
+            if let Some(auto) = module.automatic_action(&state, &cards, seat) {
+                assert!(
+                    legal.contains(&auto),
+                    "seed {seed}: automatic action is not legal"
+                );
+            }
+            let action = legal[rng.below(legal.len())].clone();
+            let previous_play = state.current_play().to_vec();
+            if let Action::Play(play) = &action {
+                if first_play.is_none() {
+                    first_play = Some(play.clone());
+                }
+                if previous_play.is_empty() {
+                    assert!(
+                        dekki_game_bigtwo::classify(play).is_some(),
+                        "seed {seed}: fresh lead is not a legal combination"
+                    );
+                } else {
+                    assert_eq!(
+                        play.len(),
+                        previous_play.len(),
+                        "seed {seed}: play has the wrong card count"
+                    );
+                    assert!(
+                        dekki_game_bigtwo::beats(play, &previous_play),
+                        "seed {seed}: play does not beat the current combination"
+                    );
+                }
+            }
+            let next = module
+                .apply(&state, &cards, seat, &action)
+                .unwrap_or_else(|error| panic!("seed {seed}: legal action refused: {error}"));
+            state = next.state;
+            cards = next.cards;
+            check_invariants(&state, &cards, seed);
+        }
+        // The opening play of hand 1 contains 3♦.
+        let first = first_play.expect("seed {seed}: no play happened");
+        assert!(
+            first.contains(&opening_card()),
+            "seed {seed}: the opening play misses 3♦"
+        );
+        assert_eq!(state.finish_order().len(), 4);
+        assert!(steps > 0);
+    }
+}
