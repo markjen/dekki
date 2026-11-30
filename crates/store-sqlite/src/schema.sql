@@ -21,3 +21,24 @@ CREATE TABLE receipts (
     body BLOB NOT NULL,
     PRIMARY KEY (table_id, principal, request_id)
 ) STRICT, WITHOUT ROWID;
+
+CREATE TABLE unique_indexes (
+    index_name TEXT NOT NULL,
+    key TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    PRIMARY KEY (index_name, key)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE counters (
+    counter_name TEXT NOT NULL,
+    window BLOB NOT NULL CHECK(length(window) = 8),
+    count INTEGER NOT NULL,
+    PRIMARY KEY (counter_name, window)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE keyed_entries (
+    index_name TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value BLOB NOT NULL,
+    PRIMARY KEY (index_name, key)
+) STRICT, WITHOUT ROWID;

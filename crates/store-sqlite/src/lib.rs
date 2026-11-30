@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use dekki_store::{Page, Store, StoreError, TableId, clamp_limit};
+use dekki_store::{IndexOp, Page, Store, StoreError, TableId, clamp_limit};
 use dekki_table::command::{Commit, Head, PayloadDigest, Receipt, ReceiptKey, Sequenced};
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRef};
 use rusqlite::{Connection, OptionalExtension, ToSql, TransactionBehavior, params};
@@ -193,6 +193,93 @@ fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, StoreError> {
         .map_err(|_| StoreError::Unavailable("SQLite record decoding failed".into()))
 }
 
+fn apply_index_op(tx: &rusqlite::Transaction<'_>, op: &IndexOp) -> Result<(), StoreError> {
+    match op {
+        IndexOp::Reserve {
+            index,
+            key,
+            aliases,
+            owner,
+        } => {
+            for candidate in std::iter::once(key).chain(aliases) {
+                let holder: Option<String> = tx
+                    .query_row(
+                        "SELECT owner FROM unique_indexes WHERE index_name = ?1 AND key = ?2",
+                        params![index, candidate],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .map_err(unavailable)?;
+                if holder.is_some_and(|existing| existing != owner.0) {
+                    return Err(StoreError::IndexConflict {
+                        index: index.clone(),
+                        key: candidate.clone(),
+                    });
+                }
+            }
+            tx.execute(
+                "INSERT INTO unique_indexes (index_name, key, owner) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(index_name, key) DO UPDATE SET owner = excluded.owner",
+                params![index, key, owner.0],
+            )
+            .map_err(unavailable)?;
+        }
+        IndexOp::Release { index, key, owner } => {
+            tx.execute(
+                "DELETE FROM unique_indexes WHERE index_name = ?1 AND key = ?2 AND owner = ?3",
+                params![index, key, owner.0],
+            )
+            .map_err(unavailable)?;
+        }
+        IndexOp::Count {
+            counter,
+            window,
+            limit,
+        } => {
+            let raw: Option<i64> = tx
+                .query_row(
+                    "SELECT count FROM counters WHERE counter_name = ?1 AND window = ?2",
+                    params![counter, SqlU64(*window)],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(unavailable)?;
+            let current = match raw {
+                None => 0u32,
+                Some(n) => u32::try_from(n)
+                    .map_err(|_| StoreError::Unavailable("corrupt counter".into()))?,
+            };
+            if current >= *limit {
+                return Err(StoreError::LimitExceeded {
+                    counter: counter.clone(),
+                });
+            }
+            tx.execute(
+                "INSERT INTO counters (counter_name, window, count) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(counter_name, window) DO UPDATE SET count = excluded.count",
+                params![counter, SqlU64(*window), i64::from(current + 1)],
+            )
+            .map_err(unavailable)?;
+        }
+        IndexOp::Put { index, key, value } => {
+            tx.execute(
+                "INSERT INTO keyed_entries (index_name, key, value) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(index_name, key) DO UPDATE SET value = excluded.value",
+                params![index, key, value],
+            )
+            .map_err(unavailable)?;
+        }
+        IndexOp::Delete { index, key } => {
+            tx.execute(
+                "DELETE FROM keyed_entries WHERE index_name = ?1 AND key = ?2",
+                params![index, key],
+            )
+            .map_err(unavailable)?;
+        }
+    }
+    Ok(())
+}
+
 impl<S, E, P> Store<S, E, P> for SqliteStore<S, E, P>
 where
     S: Serialize + DeserializeOwned,
@@ -242,11 +329,12 @@ where
             .transpose()
     }
 
-    fn commit(
+    fn commit_indexed(
         &self,
         table: &TableId,
         read_version: u64,
         commit: &Commit<S, E, P>,
+        ops: &[IndexOp],
     ) -> Result<(), StoreError> {
         let mut connection = self.lock()?;
         let tx = connection
@@ -285,6 +373,9 @@ where
         if version.0 != read_version {
             return Err(StoreError::Conflict);
         }
+        for op in ops {
+            apply_index_op(&tx, op)?;
+        }
         tx.execute(
             "UPDATE heads SET version = ?2, next_cursor = ?3, authority_epoch = ?4, state = ?5 WHERE table_id = ?1",
             params![table.0, SqlU64(commit.head.version), SqlU64(commit.head.next_cursor),
@@ -317,6 +408,47 @@ where
             return Err(StoreError::Unavailable("injected after commit".into()));
         }
         Ok(())
+    }
+
+    fn index_owner(&self, index: &str, key: &str) -> Result<Option<TableId>, StoreError> {
+        self.lock()?
+            .query_row(
+                "SELECT owner FROM unique_indexes WHERE index_name = ?1 AND key = ?2",
+                params![index, key],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(unavailable)
+            .map(|owner| owner.map(TableId))
+    }
+
+    fn count(&self, counter: &str, window: u64) -> Result<u32, StoreError> {
+        let raw: Option<i64> = self
+            .lock()?
+            .query_row(
+                "SELECT count FROM counters WHERE counter_name = ?1 AND window = ?2",
+                params![counter, SqlU64(window)],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(unavailable)?;
+        match raw {
+            None => Ok(0),
+            Some(n) => {
+                u32::try_from(n).map_err(|_| StoreError::Unavailable("corrupt counter".into()))
+            }
+        }
+    }
+
+    fn entry(&self, index: &str, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        self.lock()?
+            .query_row(
+                "SELECT value FROM keyed_entries WHERE index_name = ?1 AND key = ?2",
+                params![index, key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(unavailable)
     }
 
     fn events_after(&self, table: &TableId, after: u64, limit: u32) -> Result<Page<E>, StoreError> {
