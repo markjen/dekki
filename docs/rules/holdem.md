@@ -95,6 +95,10 @@ Let `currentBet` be the highest `streetBet` on the current street, `lastFullRais
   - Every non-folded contender with `stack > 0` has matched `currentBet` and (when 2+ contenders have chips) has voluntarily acted on the current street (`lastActedBet[p]` set).
 - **Uncalled excess**: At street close, if a single seat has a strictly higher `streetBet` than every other seat (e.g., an uncalled bet/raise after all opponents fold, or an over-bet against a shorter all-in call or short blind), the excess above the second-highest `streetBet` is returned immediately from hand escrow back to that seat's stack before advancing the street or settling the hand.
 
+### 4.4 Turn timer: automatic action
+
+- When a seat's turn timer expires, the table plays **Check** if it is free (`streetBet[p] == currentBet`), else **Fold**. The delivery follows the turn-token rules in `spec/Timers.tla`: a late or repeated delivery has no effect once the seat has acted.
+
 ## 5. Fold wins, showdown, mucking, and settlement
 
 - **Fold win**: If all opponents fold, any uncalled excess is returned to the last aggressor/blind, the remaining pot is awarded atomically to the sole remaining contender, and **no hole cards are revealed** (the winner's cards remain hidden in both live views and replays).

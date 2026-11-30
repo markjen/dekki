@@ -63,6 +63,8 @@ Any five-card combination in a higher category beats any five-card combination i
    - Normally, the **last player to play** leads the new round.
    - If the last player to play emptied their hand on that play and all remaining active players pass, the fresh lead passes to the **next active player clockwise** from the player who went out.
 
+**Turn timer:** When a seat's turn timer expires, the table plays its **lowest legal card** — the lowest legal combination on a fresh lead, the lowest legal combination that beats the current one when following — or **passes** when no legal play exists. The delivery follows the turn-token rules in `spec/Timers.tla`: a late or repeated delivery has no effect once the seat has acted.
+
 ## End of hand and finishing order
 
 - **End of hand (proposed default, pending owner decision):** Play continues until **3 players have emptied their hands**, producing a full finishing order (1st, 2nd, 3rd, and the last remaining player as 4th). This matches the `Finish` screen in [ui-design.md](../ui-design.md).
