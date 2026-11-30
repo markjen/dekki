@@ -8,6 +8,7 @@ on:
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
       - 'crates/games/holdem-eval/**'
+      - 'crates/store-sqlite/**'
   push:
     branches: [main]
     paths:
@@ -16,6 +17,7 @@ on:
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
       - 'crates/games/holdem-eval/**'
+      - 'crates/store-sqlite/**'
   workflow_dispatch:
 
 permissions:
@@ -48,5 +50,31 @@ jobs:
           path: |
             target/criterion/
             ${{ runner.temp }}/holdem-eval.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  sqlite-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Measure SQLite commits and logical writes
+        shell: bash
+        env:
+          CARGO_TERM_COLOR: never
+        run: |
+          set -euo pipefail
+          rustc --version | tee "$RUNNER_TEMP/sqlite-commit.txt"
+          cargo bench --locked -p dekki-store-sqlite --bench commit \
+            | tee -a "$RUNNER_TEMP/sqlite-commit.txt"
+
+      - name: Upload SQLite benchmark results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sqlite-commit-benchmark
+          path: ${{ runner.temp }}/sqlite-commit.txt
           if-no-files-found: error
           retention-days: 14
