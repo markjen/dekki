@@ -11,7 +11,7 @@ use dekki_proto::{
     prost::Message,
     v1::{
         ApplyCommandRequest, ApplyCommandResponse, CreateSessionRequest, CreateSessionResponse,
-        Game, GameRules, GetSessionRequest, GetSessionResponse, ReadEventsRequest,
+        ErrorInfo, Game, GameRules, GetSessionRequest, GetSessionResponse, ReadEventsRequest,
         ReadEventsResponse, apply_command_request,
     },
 };
@@ -288,4 +288,58 @@ async fn unimplemented_rpcs_answer_501() {
     assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
     let error: Value = serde_json::from_slice(&body).expect("error is JSON");
     assert_eq!(error["code"], "unimplemented");
+}
+
+/// The Connect error envelope carries one `ErrorInfo` detail naming the
+/// method, for both the catalog fixture and the service routes. Regression
+/// test for #214: generalizing `error` to an optional detail dropped the
+/// catalog detail, which the Connect interop check asserts on.
+#[tokio::test]
+async fn malformed_requests_carry_error_info() {
+    use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
+
+    fn error_info(body: &[u8]) -> ErrorInfo {
+        let error: Value = serde_json::from_slice(body).expect("error is JSON");
+        let details = error["details"].as_array().expect("details array");
+        assert_eq!(details.len(), 1, "one ErrorInfo detail");
+        assert_eq!(details[0]["type"], "dekki.card.v1.ErrorInfo");
+        let value = details[0]["value"].as_str().expect("detail value");
+        let bytes = STANDARD_NO_PAD.decode(value).expect("detail is base64");
+        ErrorInfo::decode(bytes.as_slice()).expect("detail decodes")
+    }
+
+    let app = router();
+    let (status, body) = call(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/GetRuleCatalog",
+        None,
+        "application/json",
+        b"{".to_vec(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let error: Value = serde_json::from_slice(&body).expect("error is JSON");
+    assert_eq!(error["code"], "invalid_argument");
+    let info = error_info(&body);
+    assert_eq!(info.domain, "dekki.card.v1");
+    assert_eq!(
+        info.metadata.get("method").map(String::as_str),
+        Some("GetRuleCatalog")
+    );
+
+    let (status, body) = call(
+        app,
+        "/dekki.card.v1.CardTableService/CreateSession",
+        Some(OWNER),
+        "application/json",
+        b"{".to_vec(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let info = error_info(&body);
+    assert_eq!(info.domain, "dekki.card.v1");
+    assert_eq!(
+        info.metadata.get("method").map(String::as_str),
+        Some("CreateSession")
+    );
 }

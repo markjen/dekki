@@ -32,7 +32,7 @@ use dekki_proto::{
     protojson,
     v1::{
         ApplyCommandRequest, ApplyCommandResponse, CreateSessionRequest, CreateSessionResponse,
-        ErrorInfo, Game, GameRules, GetRuleCatalogRequest, GetRuleCatalogResponse,
+        ErrorInfo, ErrorReason, Game, GameRules, GetRuleCatalogRequest, GetRuleCatalogResponse,
         GetSessionRequest, GetSessionResponse, HoldEmRules, ReadEventsRequest, ReadEventsResponse,
         RuleOption, game_rules::Settings,
     },
@@ -143,7 +143,7 @@ async fn catalog(headers: HeaderMap, body: Bytes) -> Response {
             StatusCode::BAD_REQUEST,
             "invalid_argument",
             "expected Connect protocol version 1",
-            None,
+            Some(error_info("GetRuleCatalog")),
         );
     }
     let content_type = headers
@@ -159,7 +159,7 @@ async fn catalog(headers: HeaderMap, body: Bytes) -> Response {
                     StatusCode::BAD_REQUEST,
                     "invalid_argument",
                     "invalid binary request",
-                    None,
+                    Some(error_info("GetRuleCatalog")),
                 );
             }
             (
@@ -174,7 +174,7 @@ async fn catalog(headers: HeaderMap, body: Bytes) -> Response {
                     StatusCode::BAD_REQUEST,
                     "invalid_argument",
                     "invalid JSON request",
-                    None,
+                    Some(error_info("GetRuleCatalog")),
                 );
             }
             match protojson::encode(&fixture()) {
@@ -183,7 +183,7 @@ async fn catalog(headers: HeaderMap, body: Bytes) -> Response {
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "internal",
                     "could not encode catalog response",
-                    None,
+                    Some(error_info("GetRuleCatalog")),
                 ),
             }
         }
@@ -191,7 +191,7 @@ async fn catalog(headers: HeaderMap, body: Bytes) -> Response {
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "invalid_argument",
             "expected application/proto or application/json",
-            None,
+            Some(error_info("GetRuleCatalog")),
         ),
     }
 }
@@ -235,7 +235,7 @@ where
     let started = Instant::now();
     let respond = |result: Result<Resp, ServiceError>, table_id: Option<&str>| {
         let response = match &result {
-            Ok(message) => encode_response(&headers, message),
+            Ok(message) => encode_response(&headers, message, method),
             Err(error) => service_error_response(error, method),
         };
         let code = match &result {
@@ -254,7 +254,7 @@ where
             StatusCode::BAD_REQUEST,
             "invalid_argument",
             "expected Connect protocol version 1",
-            None,
+            Some(error_info(method)),
         );
     }
     let content_type = headers
@@ -271,7 +271,7 @@ where
                     StatusCode::BAD_REQUEST,
                     "invalid_argument",
                     "invalid binary request",
-                    None,
+                    Some(error_info(method)),
                 );
             }
         },
@@ -282,7 +282,7 @@ where
                     StatusCode::BAD_REQUEST,
                     "invalid_argument",
                     "invalid JSON request",
-                    None,
+                    Some(error_info(method)),
                 );
             }
         },
@@ -291,7 +291,7 @@ where
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 "invalid_argument",
                 "expected application/proto or application/json",
-                None,
+                Some(error_info(method)),
             );
         }
     };
@@ -408,7 +408,7 @@ where
             StatusCode::BAD_REQUEST,
             "invalid_argument",
             "expected Connect protocol version 1",
-            None,
+            Some(error_info("Unimplemented")),
         );
     }
     match service.authenticate(bearer(&headers)) {
@@ -445,6 +445,7 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
 fn encode_response<Resp: Message + dekki_proto::prost::Name>(
     headers: &HeaderMap,
     message: &Resp,
+    method: &'static str,
 ) -> Response {
     let content_type = headers
         .get(CONTENT_TYPE)
@@ -458,7 +459,7 @@ fn encode_response<Resp: Message + dekki_proto::prost::Name>(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal",
                 "could not encode response",
-                None,
+                Some(error_info(method)),
             ),
         },
         _ => (
@@ -480,6 +481,20 @@ fn service_error_response(service_error: &ServiceError, method: &'static str) ->
         &service_error.to_string(),
         Some(service_error.error_info(method)),
     )
+}
+
+/// The `ErrorInfo` detail for a request-level failure on `method` (bad
+/// protocol version, undecodable body, unsupported media type, unencodable
+/// response). Same shape as [`ServiceError::error_info`]: domain
+/// `dekki.card.v1`, reason unspecified, `method` in the metadata — this is
+/// what the catalog route attached before the service routes generalized
+/// `error` to take an optional detail.
+fn error_info(method: &'static str) -> ErrorInfo {
+    ErrorInfo {
+        reason: ErrorReason::Unspecified as i32,
+        domain: "dekki.card.v1".to_owned(),
+        metadata: [("method".to_owned(), method.to_owned())].into(),
+    }
 }
 
 fn error(
