@@ -877,6 +877,65 @@ mod tests {
     }
 
     #[test]
+    fn leave_mid_hand_keeps_the_seat_pinned() {
+        let machine = TableMachine;
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let mut state = SessionState::create("Table".to_owned(), owner.clone(), "Owner".to_owned());
+        let joined = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest".to_owned(),
+            },
+        )
+        .expect("join succeeds");
+        state = joined.state;
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = moved.state;
+        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
+            .expect("hand starts with two seated");
+        assert_eq!(begun.state.lifecycle().phase(), Phase::Playing);
+        state = begun.state;
+        let ready = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::SetReady { ready: true },
+        )
+        .expect("guest marks ready");
+        state = ready.state;
+        let left = apply(&machine, &state, &guest, &TableCommand::Leave).expect("leave succeeds");
+        let seating = left.state.seating.as_ref().expect("seating exists");
+        assert!(
+            seating.seats().contains(&Some(MemberId(2))),
+            "the leaver's seat stays pinned mid-hand"
+        );
+        assert!(!left.state.ready.contains_key(&MemberId(2)));
+    }
+
+    #[test]
     fn non_member_cannot_act() {
         let machine = TableMachine;
         let owner = principal("owner");
