@@ -1,0 +1,313 @@
+//! Showdown: best-hand evaluation, show order, and reveal / muck rules
+//! (`docs/rules/holdem.md` §5).
+//!
+//! Each contender's best five-card hand comes from their two hole cards
+//! plus the five board cards, evaluated with `dekki-holdem-eval` (#50).
+//! Show order is the last river aggressor first when the river was bet,
+//! otherwise the first contender clockwise from the button. In an all-in
+//! showdown every contender's hole cards are revealed automatically; in a
+//! non-all-in showdown the first player to show reveals, and each later
+//! contender reveals only if their hand beats or ties the best hand shown
+//! so far — a strictly worse hand is mucked and stays hidden from other
+//! players (live views and replays; #55 consumes the module's
+//! `card_visible` for the projections).
+
+use dekki_holdem_eval::{Card as EvalCard, HandRank, evaluate_7};
+use dekki_rules_core::{Card, Seat};
+
+/// The outcome of evaluating one showdown, before pots are decomposed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShowdownResult {
+    /// Best hand per contender, in show order.
+    pub ranks: Vec<(Seat, HandRank)>,
+    /// Contenders in the order they show.
+    pub order: Vec<Seat>,
+    /// Contenders whose hole cards are revealed.
+    pub shown: Vec<Seat>,
+    /// Contenders whose hole cards stay hidden (non-all-in showdown, hand
+    /// strictly worse than the best shown so far).
+    pub mucked: Vec<Seat>,
+    /// Every contender was all-in, so all hands reveal automatically.
+    pub all_in: bool,
+}
+
+/// Next seat clockwise from `seat` among `1..=seat_count`.
+fn next_clockwise(seat: Seat, seat_count: u8) -> Seat {
+    Seat(if seat.0 >= seat_count { 1 } else { seat.0 + 1 })
+}
+
+/// Contenders in show order: starting at `first`, then clockwise.
+fn show_order(first: Seat, contenders: &[Seat], seat_count: u8) -> Vec<Seat> {
+    let mut order = Vec::with_capacity(contenders.len());
+    let mut seat = first;
+    while order.len() < contenders.len() {
+        if contenders.contains(&seat) {
+            order.push(seat);
+        }
+        seat = next_clockwise(seat, seat_count);
+    }
+    order
+}
+
+/// Convert a rules-core card to the evaluator's card. Both types use the
+/// same identifier: `suit * 13 + rank`, 0 is 2♣ and 51 is A♠.
+fn to_eval_card(card: Card) -> EvalCard {
+    EvalCard::from_index(card.id()).expect("rules-core card id is 0..52")
+}
+
+/// Evaluate the showdown.
+///
+/// `contenders` are the non-folded seats; `hole` holds each contender's
+/// two hole cards; `board` is the five community cards; `river_aggressor`
+/// is the seat that made the last bet or raise on the river, if any;
+/// `all_in` is true when every contender is all-in.
+///
+/// # Errors
+///
+/// The evaluator refuses a hand whose seven cards are not distinct; the
+/// engine only passes distinct cards, so this is unreachable in practice.
+pub fn evaluate_showdown(
+    contenders: &[Seat],
+    hole: &[(Seat, [Card; 2])],
+    board: &[Card; 5],
+    button: Seat,
+    river_aggressor: Option<Seat>,
+    all_in: bool,
+    seat_count: u8,
+) -> Result<ShowdownResult, dekki_holdem_eval::EvalError> {
+    let board_eval: [EvalCard; 5] = board.map(to_eval_card);
+    let mut ranked: Vec<(Seat, HandRank)> = Vec::with_capacity(contenders.len());
+    for &seat in contenders {
+        let Some((_, cards)) = hole.iter().find(|(holder, _)| *holder == seat) else {
+            continue;
+        };
+        let seven = [
+            to_eval_card(cards[0]),
+            to_eval_card(cards[1]),
+            board_eval[0],
+            board_eval[1],
+            board_eval[2],
+            board_eval[3],
+            board_eval[4],
+        ];
+        ranked.push((seat, evaluate_7(seven)?));
+    }
+
+    // Show order: the last river aggressor first when the river was bet,
+    // otherwise the first contender clockwise from the button.
+    let contender_seats: Vec<Seat> = ranked.iter().map(|(seat, _)| *seat).collect();
+    let first = match river_aggressor {
+        Some(aggressor) if contender_seats.contains(&aggressor) => aggressor,
+        _ => {
+            let mut seat = next_clockwise(button, seat_count);
+            while !contender_seats.contains(&seat) {
+                seat = next_clockwise(seat, seat_count);
+            }
+            seat
+        }
+    };
+    let order = show_order(first, &contender_seats, seat_count);
+
+    // Reveal: all-in shows everything; otherwise the first shower reveals
+    // and each later contender reveals only on beating or tying the best
+    // hand shown so far.
+    let mut shown = Vec::new();
+    let mut mucked = Vec::new();
+    let mut best_shown: Option<HandRank> = None;
+    for &seat in &order {
+        let rank = ranked
+            .iter()
+            .find(|(holder, _)| *holder == seat)
+            .map(|(_, rank)| *rank);
+        let Some(rank) = rank else {
+            continue;
+        };
+        if all_in || best_shown.is_none_or(|best| rank >= best) {
+            shown.push(seat);
+            best_shown = Some(best_shown.map_or(rank, |best| best.max(rank)));
+        } else {
+            mucked.push(seat);
+        }
+    }
+
+    Ok(ShowdownResult {
+        ranks: ranked,
+        order,
+        shown,
+        mucked,
+        all_in,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dekki_rules_core::Rank as CoreRank;
+    use dekki_rules_core::Suit as CoreSuit;
+
+    fn card(rank: CoreRank, suit: CoreSuit) -> Card {
+        Card::new(rank, suit)
+    }
+
+    fn hole(a: Card, b: Card) -> [Card; 2] {
+        [a, b]
+    }
+
+    fn board() -> [Card; 5] {
+        [
+            card(CoreRank::King, CoreSuit::Spades),
+            card(CoreRank::Queen, CoreSuit::Spades),
+            card(CoreRank::Jack, CoreSuit::Spades),
+            card(CoreRank::Nine, CoreSuit::Clubs),
+            card(CoreRank::Two, CoreSuit::Diamonds),
+        ]
+    }
+
+    #[test]
+    fn river_aggressor_shows_first() {
+        // Board K♠ Q♠ J♠ 9♣ 2♦. Seat 1 holds A♠ T♠ (royal), seat 2 holds
+        // A♥ K♥ (pair of kings), seat 3 holds 8♦ 7♦ (nothing).
+        let contenders = vec![Seat(1), Seat(2), Seat(3)];
+        let hole = vec![
+            (
+                Seat(1),
+                hole(
+                    card(CoreRank::Ace, CoreSuit::Spades),
+                    card(CoreRank::Ten, CoreSuit::Spades),
+                ),
+            ),
+            (
+                Seat(2),
+                hole(
+                    card(CoreRank::Ace, CoreSuit::Hearts),
+                    card(CoreRank::King, CoreSuit::Hearts),
+                ),
+            ),
+            (
+                Seat(3),
+                hole(
+                    card(CoreRank::Eight, CoreSuit::Diamonds),
+                    card(CoreRank::Seven, CoreSuit::Diamonds),
+                ),
+            ),
+        ];
+        let result = evaluate_showdown(
+            &contenders,
+            &hole,
+            &board(),
+            Seat(1),
+            Some(Seat(2)),
+            false,
+            3,
+        )
+        .expect("showdown");
+        assert_eq!(result.order, vec![Seat(2), Seat(3), Seat(1)]);
+        // Seat 2 shows a pair of kings; seat 3's hand is worse and mucks;
+        // seat 1's royal beats it and shows.
+        assert_eq!(result.shown, vec![Seat(2), Seat(1)]);
+        assert_eq!(result.mucked, vec![Seat(3)]);
+        assert_eq!(
+            result.ranks[0].1.category(),
+            dekki_holdem_eval::HandCategory::StraightFlush
+        );
+    }
+
+    #[test]
+    fn checked_river_shows_clockwise_from_the_button() {
+        let contenders = vec![Seat(1), Seat(2), Seat(3)];
+        let hole = vec![
+            (
+                Seat(1),
+                hole(
+                    card(CoreRank::Ace, CoreSuit::Spades),
+                    card(CoreRank::Ten, CoreSuit::Spades),
+                ),
+            ),
+            (
+                Seat(2),
+                hole(
+                    card(CoreRank::Ace, CoreSuit::Hearts),
+                    card(CoreRank::King, CoreSuit::Hearts),
+                ),
+            ),
+            (
+                Seat(3),
+                hole(
+                    card(CoreRank::Eight, CoreSuit::Diamonds),
+                    card(CoreRank::Seven, CoreSuit::Diamonds),
+                ),
+            ),
+        ];
+        let result = evaluate_showdown(&contenders, &hole, &board(), Seat(2), None, false, 3)
+            .expect("showdown");
+        assert_eq!(result.order, vec![Seat(3), Seat(1), Seat(2)]);
+        assert_eq!(result.shown, vec![Seat(3), Seat(1)]);
+        assert_eq!(result.mucked, vec![Seat(2)]);
+    }
+
+    #[test]
+    fn all_in_showdown_reveals_every_hand() {
+        let contenders = vec![Seat(1), Seat(2), Seat(3)];
+        let hole = vec![
+            (
+                Seat(1),
+                hole(
+                    card(CoreRank::Ace, CoreSuit::Spades),
+                    card(CoreRank::Ten, CoreSuit::Spades),
+                ),
+            ),
+            (
+                Seat(2),
+                hole(
+                    card(CoreRank::Ace, CoreSuit::Hearts),
+                    card(CoreRank::King, CoreSuit::Hearts),
+                ),
+            ),
+            (
+                Seat(3),
+                hole(
+                    card(CoreRank::Eight, CoreSuit::Diamonds),
+                    card(CoreRank::Seven, CoreSuit::Diamonds),
+                ),
+            ),
+        ];
+        let result = evaluate_showdown(&contenders, &hole, &board(), Seat(1), None, true, 3)
+            .expect("showdown");
+        assert_eq!(result.shown, vec![Seat(2), Seat(3), Seat(1)]);
+        assert!(result.mucked.is_empty());
+    }
+
+    #[test]
+    fn tying_hands_both_show() {
+        // Board plays a royal for everyone: all three tie and all show.
+        let board = [
+            card(CoreRank::Ace, CoreSuit::Spades),
+            card(CoreRank::King, CoreSuit::Spades),
+            card(CoreRank::Queen, CoreSuit::Spades),
+            card(CoreRank::Jack, CoreSuit::Spades),
+            card(CoreRank::Ten, CoreSuit::Spades),
+        ];
+        let contenders = vec![Seat(1), Seat(2)];
+        let hole = vec![
+            (
+                Seat(1),
+                hole(
+                    card(CoreRank::Two, CoreSuit::Clubs),
+                    card(CoreRank::Three, CoreSuit::Diamonds),
+                ),
+            ),
+            (
+                Seat(2),
+                hole(
+                    card(CoreRank::Four, CoreSuit::Hearts),
+                    card(CoreRank::Five, CoreSuit::Clubs),
+                ),
+            ),
+        ];
+        let result = evaluate_showdown(&contenders, &hole, &board, Seat(1), None, false, 2)
+            .expect("showdown");
+        assert_eq!(result.ranks[0].1, result.ranks[1].1);
+        assert_eq!(result.shown, vec![Seat(2), Seat(1)]);
+        assert!(result.mucked.is_empty());
+    }
+}

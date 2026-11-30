@@ -8,6 +8,7 @@ on:
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
       - 'crates/games/holdem-eval/**'
+      - 'crates/games/holdem/**'
       - 'crates/store-sqlite/**'
   push:
     branches: [main]
@@ -17,6 +18,7 @@ on:
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
       - 'crates/games/holdem-eval/**'
+      - 'crates/games/holdem/**'
       - 'crates/store-sqlite/**'
   workflow_dispatch:
 
@@ -50,6 +52,35 @@ jobs:
           path: |
             target/criterion/
             ${{ runner.temp }}/holdem-eval.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  holdem:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Run Hold'em full-hand and settlement benchmarks
+        shell: bash
+        env:
+          CARGO_TERM_COLOR: never
+          CARGO_TARGET_DIR: target
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo bench --locked -p dekki-game-holdem --bench hand -- --noplot \
+            | tee "$RUNNER_TEMP/holdem.txt"
+
+      - name: Upload Hold'em benchmark results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: holdem-benchmark
+          path: |
+            target/criterion/
+            ${{ runner.temp }}/holdem.txt
           if-no-files-found: error
           retention-days: 14
 

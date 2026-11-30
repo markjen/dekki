@@ -52,7 +52,7 @@ dekki-game-bigtwo = { path = "crates/games/bigtwo" }
 dekki-game-euchre = { path = "crates/games/euchre" }
 dekki-game-hearts = { path = "crates/games/hearts" }
 dekki-game-holdem = { path = "crates/games/holdem" }
-dekki-holdem-eval = { path = "crates/games/holdem-eval" }
+dekki-holdem-eval = { path = "crates/games/holdem-eval", version = "0.1.0" }
 dekki-host = { path = "crates/host" }
 dekki-invite = { path = "crates/invite" }
 dekki-ledger = { path = "crates/ledger", version = "0.1.0" }

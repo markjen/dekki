@@ -7,6 +7,10 @@ import "dekki/card/v1/common.proto";
 message HoldEmRules {
   uint64 small_blind = 1;
   uint64 big_blind = 2;
+  // Default per-seat stack for a hand dealt without explicit stacks;
+  // 0 uses the module default of 100. The run layer passes real
+  // per-seat stacks when it deals with them.
+  uint64 starting_stack = 3;
 }
 
 message Pot {
@@ -43,6 +47,84 @@ enum BetKind {
   BET_KIND_RAISE = 5;
   BET_KIND_FOLD = 6;
   BET_KIND_ALL_IN = 7;
+}
+
+enum HoldEmPhase {
+  HOLD_EM_PHASE_UNSPECIFIED = 0;
+  HOLD_EM_PHASE_PREFLOP = 1;
+  HOLD_EM_PHASE_FLOP = 2;
+  HOLD_EM_PHASE_TURN = 3;
+  HOLD_EM_PHASE_RIVER = 4;
+  HOLD_EM_PHASE_SHOWDOWN = 5;
+  HOLD_EM_PHASE_COMPLETE = 6;
+}
+
+// A legal action for the viewing seat, with the ranges the engine
+// computes (`LegalOptions`): the wager carries the minimum and maximum
+// cumulative street totals, the all-in carries its street total.
+message HoldEmLegalAction {
+  oneof action {
+    Empty check = 1;
+    CallOption call = 2;
+    WagerOption wager = 3;
+    Empty fold = 4;
+    AllInOption all_in = 5;
+  }
+}
+
+// One contender's hand at showdown.
+message HoldEmReveal {
+  // Seats are 1-based.
+  uint32 seat = 1;
+  repeated Card hole_cards = 2;
+  // Best-hand label, e.g. "Royal Flush"; empty when the hand is mucked.
+  string hand_name = 3;
+  // True when the hole cards are revealed to everyone; false when the
+  // hand was mucked and stays hidden from other players.
+  bool shown = 4;
+}
+
+// Chips awarded to one seat at settlement (pot credits, odd chips
+// included). Integral chips; the awards sum to the pot.
+message HoldEmAward {
+  uint32 seat = 1;
+  uint64 amount = 2;
+}
+
+// The Hold'em view for one seat: its own hand, the public state, the
+// legal actions with their ranges, and the showdown result once the hand
+// is complete. Burn cards stay hidden; folded and mucked hands show only
+// to their owner. All chip fields are integral (`uint64`); ProtoJSON
+// encodes 64-bit numbers as strings.
+message HoldEmView {
+  HoldEmPhase phase = 1;
+  // Seats are 1-based; 0 means no seat (turn while a street closes or
+  // the hand is complete; fold-win winner at showdown).
+  uint32 button_seat = 2;
+  uint32 small_blind_seat = 3;
+  uint32 big_blind_seat = 4;
+  uint32 turn_seat = 5;
+  uint64 current_bet = 6;
+  uint64 last_full_raise = 7;
+  uint64 small_blind = 8;
+  uint64 big_blind = 9;
+  // Community cards, in deal order.
+  repeated Card board = 10;
+  // The viewer's own hole cards.
+  repeated Card own_cards = 11;
+  // Main and side pots as they stand (amounts and eligible seats only
+  // mid-hand; the uncalled excess is not in any pot).
+  repeated Pot pots = 12;
+  // Legal actions for the viewing seat, with their ranges.
+  repeated HoldEmLegalAction legal_actions = 13;
+  // Current-street commitments by member, including paid blinds.
+  repeated MemberAmount street_commitments = 14;
+  // Showdown reveals, in show order; empty while the hand is in play.
+  repeated HoldEmReveal reveals = 15;
+  // Settlement awards; empty while the hand is in play.
+  repeated HoldEmAward awards = 16;
+  // The fold-win winner, when the hand ended by fold win; 0 otherwise.
+  uint32 fold_win_seat = 17;
 }
 
 message HoldEmCommand {

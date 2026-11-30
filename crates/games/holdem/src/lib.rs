@@ -1,4 +1,63 @@
-//! Texas Hold'em game module.
+//! Texas Hold'em game module (`holdem` v1).
+//!
+//! No-limit Hold'em per `docs/rules/holdem.md`, modeled in
+//! `spec/HoldemBetting.tla` (betting, streets, reopening, uncalled-excess
+//! return, fold wins), `spec/HoldemPots.tla` (pot decomposition, odd
+//! chips) and `spec/SettlementIntegration.tla` (settlement through the
+//! ledger). The models already cover this behaviour — #40 landed and
+//! checked them — so no model change was needed for this module; the code
+//! follows the models action for action (see the model-to-code mapping in
+//! `docs/rules/holdem.md` §6).
+//!
+//! The pure rules live in [`pots`] (decomposition) and [`showdown`]
+//! (evaluation, show order, reveal / muck); this module is the
+//! [`GameModule`] state machine over them, one hand at a time.
+//!
+//! # Scope notes
+//!
+//! * **Owner decision #161 is still open.** The blind structure (fixed
+//!   host-set blinds, no escalation), the dead-button rule, and the
+//!   standard TDA raise sizing are implemented here exactly as the
+//!   *proposed defaults* pinned in `docs/rules/holdem.md` and the merged
+//!   models — nothing was invented, and no alternative was chosen. If #161
+//!   changes any of the three, the corresponding code changes are: blinds
+//!   in [`Config`] / [`Holdem::deal_with_button`], button advance in the
+//!   run layer (this module deals one hand for an explicit button and
+//!   refuses a dead button; see [`Error::DeadButtonUnsupported`]), and
+//!   raise sizing in [`State::may_raise`] / [`Holdem::legal_options`].
+//! * **Visibility / replay (#55) is still open.** This module implements
+//!   the [`GameModule::card_visible`] hook #55 consumes (rule-authorized
+//!   showdown reveals, folded and mucked hands hidden); the projections
+//!   and replay machinery themselves belong to #55.
+//! * **Verus pot proofs (#79 acceptance) are still open.** Pot
+//!   decomposition and payout arithmetic live in [`pots`] as pure
+//!   functions with proptest checks of the model invariants (the
+//!   proptest-only fallback from #46); the Verus proof in
+//!   `crates/ledger/src/verified/` needs the ledger owner and is not
+//!   attempted here. Settlement executes inside this module's state
+//!   (awards credited to stacks, escrow emptied); the ledger write-through
+//!   belongs to the table / service layer.
+//! * **Run-layer wiring is a follow-up.** The run layer (`dekki-table`,
+//!   #64) calls [`GameModule::deal`], which deals a fresh hand with equal
+//!   stacks ([`Config::starting_stack`]) and an entropy-drawn button. A
+//!   run that carries stacks and a rotating button between hands uses
+//!   [`Holdem::deal_with_button`] instead; the flow does not call it yet.
+//!   Seat counts are 2–10 in a hand; the host configures tables at 6, 9
+//!   or 10 seats (`docs/rules/holdem.md` §1).
+
+pub mod pots;
+pub mod showdown;
+
+use dekki_holdem_eval::HandRank;
+use dekki_rules_core::{
+    Card, CardError, Dealt, Entropy, GameModule, HandCards, Seat, Transition, Viewer, Zone,
+    uniform_below,
+};
+use pots::{Pot, PotsError};
+use showdown::evaluate_showdown;
+
+/// Maximum seats in a Hold'em hand.
+pub const MAX_SEATS: usize = 10;
 
 /// Returns the crate identifier for smoke verification.
 ///
@@ -10,12 +69,1751 @@ pub const fn crate_name() -> &'static str {
     "dekki-game-holdem"
 }
 
+/// The module: a unit struct; all state lives in [`State`] and
+/// [`HandCards`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Holdem;
+
+/// Variant options chosen with the game run.
+///
+/// The blind values are the proposed defaults from #161 (fixed host-set
+/// blinds, no automatic escalation in MVP); they are parameters here, not
+/// inventions — the host sets them per game run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Config {
+    /// Small blind in chips. Proposed default pending #161.
+    pub small_blind: u64,
+    /// Big blind in chips. Proposed default pending #161.
+    pub big_blind: u64,
+    /// Per-seat stack for a hand dealt through [`GameModule::deal`]
+    /// (equal stacks). The run layer passes real per-seat stacks via
+    /// [`Holdem::deal_with_button`].
+    pub starting_stack: u64,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            small_blind: 1,
+            big_blind: 2,
+            starting_stack: 100,
+        }
+    }
+}
+
+impl Config {
+    /// Check the config before dealing.
+    ///
+    /// # Errors
+    ///
+    /// The blinds break `0 < small_blind <= big_blind`, or the starting
+    /// stack is zero.
+    pub const fn validate(self) -> Result<(), Error> {
+        if self.small_blind == 0 || self.small_blind > self.big_blind {
+            return Err(Error::InvalidBlinds);
+        }
+        if self.starting_stack == 0 {
+            return Err(Error::InvalidStartingStack);
+        }
+        Ok(())
+    }
+}
+
+/// A betting street.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Street {
+    /// Blinds, hole cards, preflop betting.
+    Preflop,
+    /// Burn 1, deal 3 to the board.
+    Flop,
+    /// Burn 1, deal 1 to the board.
+    Turn,
+    /// Burn 1, deal 1 to the board.
+    River,
+}
+
+/// Which part of a hand the state machine is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// A betting street is in progress.
+    Betting,
+    /// The hand is over: fold win or showdown.
+    Complete,
+}
+
+/// What a completed hand settled to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// All opponents folded: the sole remaining contender takes the pot.
+    /// No hole cards are revealed.
+    FoldWin {
+        /// The sole remaining contender.
+        winner: Seat,
+        /// Chips awarded (the whole pot after the uncalled-excess return).
+        amount: u64,
+    },
+    /// The hand went to showdown.
+    Showdown(Showdown),
+}
+
+/// Showdown details, stored on the completed state for views and replays.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Showdown {
+    /// Main and side pots, in contribution order.
+    pub pots: Vec<Pot>,
+    /// Credits per seat: `(seat, chips)`, seats ascending, zero-credit
+    /// seats omitted.
+    pub awards: Vec<(Seat, u64)>,
+    /// Contenders in show order.
+    pub order: Vec<Seat>,
+    /// Contenders whose hole cards are revealed.
+    pub shown: Vec<Seat>,
+    /// Contenders whose hole cards stay hidden (mucked).
+    pub mucked: Vec<Seat>,
+    /// Best hand per contender.
+    pub ranks: Vec<(Seat, HandRank)>,
+}
+
+/// Per-hand game state. Cards live in [`HandCards`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct State {
+    /// The variant options pinned for this hand.
+    pub config: Config,
+    /// Seats in this hand, `2..=10`.
+    pub seat_count: u8,
+    /// The button seat for this hand.
+    pub button: Seat,
+    /// The current betting street.
+    pub street: Street,
+    /// Betting or complete.
+    pub phase: Phase,
+    /// Chips behind per seat: `stacks[i]` is seat `i + 1`'s stack.
+    pub stacks: [u64; MAX_SEATS],
+    /// Cumulative commitment on the current street per seat.
+    pub street_bet: [u64; MAX_SEATS],
+    /// Cumulative hand contribution (escrow) per seat.
+    pub contribution: [u64; MAX_SEATS],
+    /// Seats that folded.
+    pub folded: [bool; MAX_SEATS],
+    /// Highest `street_bet` on the current street.
+    pub current_bet: u64,
+    /// Size of the last full bet or raise; `big_blind` at the start of
+    /// every street.
+    pub last_full_raise: u64,
+    /// `street_bet` level at which each seat last voluntarily acted on
+    /// the current street, or `None` if it has not yet acted (posting a
+    /// blind does not count).
+    pub last_acted_bet: [Option<u64>; MAX_SEATS],
+    /// Seat that made the last bet or raise on the current street, if any.
+    pub last_aggressor: Option<Seat>,
+    /// Seat that made the last bet or raise on the river, if any (drives
+    /// showdown order; reset at every street close).
+    pub river_aggressor: Option<Seat>,
+    /// The seat whose action the hand waits for, or `None` while a street
+    /// is closing or the hand is complete.
+    pub turn: Option<Seat>,
+    /// How the hand ended, once complete.
+    pub outcome: Option<Outcome>,
+    /// Initial sum of stacks, for the conservation invariant: at every
+    /// step, `sum(stacks) + sum(contribution) == issued`.
+    pub issued: u64,
+}
+
+impl State {
+    /// Array index for `seat` (`seat.0 - 1`).
+    fn idx(seat: Seat) -> usize {
+        usize::from(seat.0 - 1)
+    }
+
+    /// Seats that have not folded.
+    #[must_use]
+    pub fn contenders(&self) -> Vec<Seat> {
+        (1..=self.seat_count)
+            .map(Seat)
+            .filter(|seat| !self.folded[Self::idx(*seat)])
+            .collect()
+    }
+
+    /// Contenders that still hold chips.
+    #[must_use]
+    pub fn can_act(&self) -> Vec<Seat> {
+        self.contenders()
+            .into_iter()
+            .filter(|seat| self.stacks[Self::idx(*seat)] > 0)
+            .collect()
+    }
+
+    /// Seats that still need to act on the current street (model
+    /// `NeedsAction`): when at most one contender holds chips, only a
+    /// seat that still owes chips to match `current_bet`; otherwise every
+    /// contender with chips that has not yet acted or still owes chips.
+    #[must_use]
+    pub fn needs_action(&self) -> Vec<Seat> {
+        let active = self.can_act();
+        if active.len() <= 1 {
+            active
+                .into_iter()
+                .filter(|seat| self.street_bet[Self::idx(*seat)] < self.current_bet)
+                .collect()
+        } else {
+            active
+                .into_iter()
+                .filter(|seat| {
+                    let i = Self::idx(*seat);
+                    self.last_acted_bet[i].is_none() || self.street_bet[i] < self.current_bet
+                })
+                .collect()
+        }
+    }
+
+    /// Whether the current street is ready to close (model
+    /// `StreetReadyToClose`): one contender left, or nobody needs to act.
+    #[must_use]
+    pub fn street_ready(&self) -> bool {
+        self.contenders().len() <= 1 || self.needs_action().is_empty()
+    }
+
+    /// Whether `seat` may bet or raise (model `MayRaise`, standard TDA
+    /// per-player reopening, proposed default pending #161): it has not
+    /// yet voluntarily acted on this street, or `current_bet` has risen
+    /// by at least `last_full_raise` since it last acted.
+    #[must_use]
+    pub fn may_raise(&self, seat: Seat) -> bool {
+        match self.last_acted_bet[Self::idx(seat)] {
+            None => true,
+            Some(last) => self.current_bet.saturating_sub(last) >= self.last_full_raise,
+        }
+    }
+
+    /// Any uncalled excess on the current street (model `UncalledInfo`):
+    /// a single seat strictly above every other seat's `street_bet`
+    /// holds the difference above the second-highest `street_bet`.
+    #[must_use]
+    pub fn uncalled_excess(&self) -> Option<(Seat, u64)> {
+        let mut top: u64 = 0;
+        let mut top_seat: Option<Seat> = None;
+        let mut tied = false;
+        let mut second: u64 = 0;
+        for seat in (1..=self.seat_count).map(Seat) {
+            let bet = self.street_bet[Self::idx(seat)];
+            if bet > top {
+                second = top;
+                top = bet;
+                top_seat = Some(seat);
+                tied = false;
+            } else if bet == top {
+                tied = true;
+            } else if bet > second {
+                second = bet;
+            }
+        }
+        if top > 0 && !tied {
+            top_seat.map(|seat| (seat, top - second))
+        } else {
+            None
+        }
+    }
+
+    /// The next seat clockwise from `seat` (wrapping within the hand).
+    fn next_clockwise(&self, seat: Seat) -> Seat {
+        Seat(if seat.0 >= self.seat_count {
+            1
+        } else {
+            seat.0 + 1
+        })
+    }
+
+    /// The first seat clockwise from `start` (inclusive) among
+    /// `candidates`.
+    fn first_clockwise_from(&self, start: Seat, candidates: &[Seat]) -> Option<Seat> {
+        let mut seat = start;
+        for _ in 0..self.seat_count {
+            if candidates.contains(&seat) {
+                return Some(seat);
+            }
+            seat = self.next_clockwise(seat);
+        }
+        None
+    }
+}
+
+/// The exact legal options for the turn seat, with the ranges the proto
+/// view carries (`holdem.proto`: `CallOption`, `WagerOption`,
+/// `AllInOption`). All amounts are cumulative street totals or additional
+/// chips, in integral chips.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LegalOptions {
+    /// Check is free: `street_bet == current_bet`.
+    pub check: bool,
+    /// Additional chips to call, if the seat owes chips. An all-in call
+    /// for less pays `min(stack, owed)`.
+    pub call_amount: Option<u64>,
+    /// Fold is legal exactly when a call is owed.
+    pub fold: bool,
+    /// `(min_target, max_target)` cumulative street totals for a bet or
+    /// raise, if one is legal. `min_target` is the minimum full bet or
+    /// raise, or the all-in total when only a short all-in raise is
+    /// possible.
+    pub wager: Option<(u64, u64)>,
+    /// Cumulative street total for going all-in, if the seat can put
+    /// chips in.
+    pub all_in_total: Option<u64>,
+}
+
+/// A player command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Check: only when the seat has matched `current_bet`.
+    Check,
+    /// Call `current_bet` (all-in for less when short).
+    Call,
+    /// Bet or raise to the cumulative street total `0`.
+    WagerTo(u64),
+    /// Fold: only when the seat owes chips.
+    Fold,
+    /// Commit the whole remaining stack: an all-in call when the total
+    /// does not exceed `current_bet`, otherwise an all-in bet or raise.
+    AllIn,
+}
+
+/// A typed game event.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// A hand was dealt: `button` deals, blinds posted.
+    Dealt {
+        /// The button seat.
+        button: Seat,
+        /// The small-blind seat.
+        small_blind: Seat,
+        /// The big-blind seat.
+        big_blind: Seat,
+    },
+    /// `seat` posted a blind of `amount` chips.
+    BlindPosted {
+        /// The seat posting.
+        seat: Seat,
+        /// Chips posted (the whole stack when short).
+        amount: u64,
+    },
+    /// `seat` checked.
+    Checked {
+        /// The checking seat.
+        seat: Seat,
+    },
+    /// `seat` called `amount` chips, reaching `street_total` on the
+    /// street.
+    Called {
+        /// The calling seat.
+        seat: Seat,
+        /// Additional chips paid.
+        amount: u64,
+        /// Cumulative street commitment after the call.
+        street_total: u64,
+        /// The call put the seat all-in.
+        all_in: bool,
+    },
+    /// `seat` bet or raised `amount` chips, reaching `street_total`.
+    Wagered {
+        /// The betting seat.
+        seat: Seat,
+        /// Additional chips paid.
+        amount: u64,
+        /// Cumulative street commitment after the wager.
+        street_total: u64,
+        /// The wager was a full bet or raise (not a short all-in).
+        full_raise: bool,
+        /// The wager put the seat all-in.
+        all_in: bool,
+    },
+    /// `seat` folded.
+    Folded {
+        /// The folding seat.
+        seat: Seat,
+    },
+    /// A street closed: the next street was dealt, the hand ran out, or
+    /// the hand ended. `uncalled_return` is the excess returned to its
+    /// owner at the close, if any.
+    StreetClosed {
+        /// The street that closed.
+        street: Street,
+        /// `(seat, chips)` returned, if any.
+        uncalled_return: Option<(Seat, u64)>,
+    },
+    /// The board was dealt for `street` (burn + community cards).
+    BoardDealt {
+        /// The street dealt.
+        street: Street,
+    },
+    /// The hand ended by fold win: `winner` takes `amount`.
+    FoldWin {
+        /// The sole remaining contender.
+        winner: Seat,
+        /// Chips awarded.
+        amount: u64,
+    },
+    /// The hand went to showdown.
+    Showdown {
+        /// Main and side pots, in contribution order.
+        pots: Vec<Pot>,
+        /// Credits per seat: `(seat, chips)`.
+        awards: Vec<(Seat, u64)>,
+        /// Contenders whose hole cards are revealed.
+        shown: Vec<Seat>,
+        /// Contenders whose hole cards stay hidden (mucked).
+        mucked: Vec<Seat>,
+    },
+}
+
+/// Why a deal or an action was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Error {
+    /// The blinds break `0 < small_blind <= big_blind`.
+    #[error("blinds must satisfy 0 < small_blind <= big_blind")]
+    InvalidBlinds,
+    /// The starting stack is zero.
+    #[error("the starting stack must be positive")]
+    InvalidStartingStack,
+    /// The seat count is outside `2..=10`.
+    #[error("hold'em needs 2 to 10 seats")]
+    WrongSeatCount,
+    /// Fewer than two seats hold chips.
+    #[error("at least two seats must hold chips")]
+    TooFewPlayers,
+    /// The stacks do not match the seats, or their sum overflows `u64`.
+    #[error("bad starting stacks")]
+    BadStacks,
+    /// The button seat holds no chips. The inter-hand dead-button advance
+    /// (which seat the button lands on when seats bust or leave) is the
+    /// owner decision in #161; this module deals one hand for an explicit
+    /// live button and refuses to guess the advance.
+    #[error("the button seat holds no chips (dead-button advance is #161)")]
+    DeadButtonUnsupported,
+    /// The seat is not in this hand.
+    #[error("seat {0:?} is not in this hand")]
+    NotSeated(Seat),
+    /// It is not this seat's turn.
+    #[error("it is not {0:?}'s turn")]
+    NotYourTurn(Seat),
+    /// That action is not legal now.
+    #[error("that action is not legal now")]
+    IllegalAction,
+    /// The hand is complete.
+    #[error("the hand is complete")]
+    HandComplete,
+    /// Checked chip arithmetic overflowed.
+    #[error("chip arithmetic overflowed")]
+    Overflow,
+    /// Pot decomposition failed.
+    #[error("pot decomposition failed")]
+    Pots(#[from] PotsError),
+    /// Hand evaluation failed (unreachable: the engine only evaluates
+    /// distinct cards).
+    #[error("hand evaluation failed")]
+    Eval(#[from] dekki_holdem_eval::EvalError),
+    /// A card operation failed.
+    #[error(transparent)]
+    Card(#[from] CardError),
+}
+
+/// Next seat clockwise from `seat` among `1..=seat_count` that is in
+/// `seats` (all seats are in `seats` at least once: `seat` itself when
+/// eligible).
+fn next_in(seat: Seat, seats: &[Seat], seat_count: u8) -> Seat {
+    let mut next = Seat(if seat.0 >= seat_count { 1 } else { seat.0 + 1 });
+    while !seats.contains(&next) {
+        next = Seat(if next.0 >= seat_count { 1 } else { next.0 + 1 });
+    }
+    next
+}
+
+impl Holdem {
+    /// The blind seats for a hand with `button` (`docs/rules/holdem.md`
+    /// §2.2): heads-up the button posts the small blind and the other
+    /// eligible seat posts the big blind; otherwise the small blind is the
+    /// first eligible seat clockwise from the button and the big blind the
+    /// next eligible seat clockwise after it. Seats with no chips are
+    /// skipped. The caller guarantees `button` is eligible; the inter-hand
+    /// advance that picks the next button is the #161 remainder (see
+    /// [`Error::DeadButtonUnsupported`]).
+    #[must_use]
+    pub fn blind_seats(button: Seat, eligible: &[Seat], seat_count: u8) -> (Seat, Seat) {
+        if eligible.len() == 2 {
+            let big = eligible
+                .iter()
+                .copied()
+                .find(|seat| *seat != button)
+                .expect("button is eligible");
+            (button, big)
+        } else {
+            let small = next_in(button, eligible, seat_count);
+            let big = next_in(small, eligible, seat_count);
+            (small, big)
+        }
+    }
+
+    /// Deal a hand with an explicit `button` and per-seat `stacks`. The run
+    /// layer calls this with the stacks it carries between hands and the
+    /// button it advanced; [`GameModule::deal`] is the equal-stacks,
+    /// entropy-drawn-button convenience over it.
+    ///
+    /// Seats with zero chips sit out (they are not dealt and never act);
+    /// at least two seats must hold chips. The hand runs out at once when
+    /// the blinds put everyone all-in.
+    ///
+    /// # Errors
+    ///
+    /// Bad config, seat count, stacks, too few players with chips, or a
+    /// button seat that holds no chips.
+    pub fn deal_with_button(
+        &self,
+        config: &Config,
+        seats: u8,
+        button: Seat,
+        stacks: &[u64],
+        entropy: &mut dyn Entropy,
+    ) -> Result<Dealt<State, Event>, Error> {
+        config.validate()?;
+        if !(2..=10).contains(&seats) {
+            return Err(Error::WrongSeatCount);
+        }
+        if stacks.len() != usize::from(seats) {
+            return Err(Error::BadStacks);
+        }
+        let eligible: Vec<Seat> = stacks
+            .iter()
+            .enumerate()
+            .filter(|&(_, &stack)| stack > 0)
+            .map(|(index, _)| Seat((index + 1) as u8))
+            .collect();
+        if eligible.len() < 2 {
+            return Err(Error::TooFewPlayers);
+        }
+        if button.0 < 1 || button.0 > seats || stacks[State::idx(button)] == 0 {
+            return Err(Error::DeadButtonUnsupported);
+        }
+        let issued = stacks
+            .iter()
+            .try_fold(0u64, |sum, &stack| sum.checked_add(stack))
+            .ok_or(Error::BadStacks)?;
+
+        let (mut cards, record) = HandCards::shuffle(&self.composition(config), entropy)?;
+        // Two hole cards each, one at a time clockwise starting left of
+        // the button (rules §3).
+        let mut deal_order = eligible.clone();
+        let deal_start = deal_order
+            .iter()
+            .position(|&seat| seat.0 > button.0)
+            .unwrap_or(0);
+        deal_order.rotate_left(deal_start);
+        for _ in 0..2 {
+            for &seat in &deal_order {
+                cards.draw(Zone::Hand(seat))?;
+            }
+        }
+
+        let mut state = State {
+            config: *config,
+            seat_count: seats,
+            button,
+            street: Street::Preflop,
+            phase: Phase::Betting,
+            stacks: [0; MAX_SEATS],
+            street_bet: [0; MAX_SEATS],
+            contribution: [0; MAX_SEATS],
+            folded: [false; MAX_SEATS],
+            current_bet: 0,
+            last_full_raise: config.big_blind,
+            last_acted_bet: [None; MAX_SEATS],
+            last_aggressor: None,
+            river_aggressor: None,
+            turn: None,
+            outcome: None,
+            issued,
+        };
+        for (index, &stack) in stacks.iter().enumerate() {
+            state.stacks[index] = stack;
+        }
+
+        let (small_seat, big_seat) = Self::blind_seats(button, &eligible, seats);
+        let mut events = vec![Event::Dealt {
+            button,
+            small_blind: small_seat,
+            big_blind: big_seat,
+        }];
+        for (seat, blind) in [
+            (small_seat, config.small_blind),
+            (big_seat, config.big_blind),
+        ] {
+            let amount = state.stacks[State::idx(seat)].min(blind);
+            self.move_to_pot(&mut state, seat, amount)?;
+            events.push(Event::BlindPosted { seat, amount });
+        }
+        state.current_bet = state
+            .street_bet
+            .iter()
+            .take(usize::from(seats))
+            .copied()
+            .max()
+            .unwrap_or(0);
+
+        // Preflop action starts with the button heads-up, otherwise the
+        // first active seat clockwise from the big blind (model
+        // `PreflopFirstStart`).
+        let first = if eligible.len() == 2 {
+            button
+        } else {
+            state.next_clockwise(big_seat)
+        };
+        state.turn = state.first_clockwise_from(first, &state.needs_action());
+        if state.turn.is_none() {
+            // Everyone is all-in from the blinds: run the hand out at once.
+            self.close_streets(&mut state, &mut cards, &mut events)?;
+        }
+        Ok(Dealt {
+            transition: Transition {
+                state,
+                cards,
+                events,
+            },
+            record,
+        })
+    }
+
+    /// The exact legal options for `seat` (see [`LegalOptions`]).
+    #[must_use]
+    pub fn legal_options(&self, state: &State, seat: Seat) -> LegalOptions {
+        if state.phase != Phase::Betting || state.turn != Some(seat) {
+            return LegalOptions::default();
+        }
+        let i = State::idx(seat);
+        let street_bet = state.street_bet[i];
+        let stack = state.stacks[i];
+        let check = street_bet == state.current_bet;
+        let call_amount = if street_bet < state.current_bet {
+            Some(stack.min(state.current_bet - street_bet))
+        } else {
+            None
+        };
+        let fold = call_amount.is_some();
+        let max_target = street_bet + stack;
+        let wager = if state.may_raise(seat)
+            && state.can_act().iter().any(|&other| other != seat)
+            && max_target > state.current_bet
+        {
+            // Minimum full bet/raise; when only a short all-in raise is
+            // possible the all-in total is the minimum.
+            let min_full = state.current_bet.saturating_add(state.last_full_raise);
+            Some((min_full.min(max_target), max_target))
+        } else {
+            None
+        };
+        // All-in is legal as a call when it does not exceed `current_bet`,
+        // and as a bet/raise exactly when a wager is legal.
+        let all_in_total = if stack > 0
+            && ((call_amount.is_some() && max_target <= state.current_bet) || wager.is_some())
+        {
+            Some(max_target)
+        } else {
+            None
+        };
+        LegalOptions {
+            check,
+            call_amount,
+            fold,
+            wager,
+            all_in_total,
+        }
+    }
+
+    /// The main and side pots as they stand mid-hand, for the view:
+    /// amounts and eligible seats only — no winners yet. The uncalled
+    /// excess is returned first (virtually): the model decomposes *final*
+    /// contributions, and mid-hand the top chip is not yet called, so it
+    /// is not in any pot.
+    #[must_use]
+    pub fn current_pots(&self, state: &State) -> Vec<Pot> {
+        let mut contributions: Vec<(Seat, u64)> = (1..=state.seat_count)
+            .map(|n| (Seat(n), state.contribution[State::idx(Seat(n))]))
+            .collect();
+        if let Some((seat, excess)) = state.uncalled_excess()
+            && let Some(entry) = contributions.iter_mut().find(|(holder, _)| *holder == seat)
+        {
+            entry.1 -= excess;
+        }
+        let folded: Vec<Seat> = (1..=state.seat_count)
+            .map(Seat)
+            .filter(|seat| state.folded[State::idx(*seat)])
+            .collect();
+        match pots::decompose(&contributions, &folded, &[], state.button, state.seat_count) {
+            Ok(mut pots) => {
+                for pot in &mut pots {
+                    pot.winners.clear();
+                }
+                pots
+            }
+            // Unreachable: the engine only passes in-range seats and
+            // contributions bounded by the deal-time stack check.
+            Err(_) => Vec::new(),
+        }
+    }
+
+    /// Move `amount` chips from `seat`'s stack into the hand escrow.
+    fn move_to_pot(&self, state: &mut State, seat: Seat, amount: u64) -> Result<(), Error> {
+        let i = State::idx(seat);
+        state.stacks[i] = state.stacks[i].checked_sub(amount).ok_or(Error::Overflow)?;
+        state.street_bet[i] = state.street_bet[i]
+            .checked_add(amount)
+            .ok_or(Error::Overflow)?;
+        state.contribution[i] = state.contribution[i]
+            .checked_add(amount)
+            .ok_or(Error::Overflow)?;
+        Ok(())
+    }
+
+    /// Check a bet/raise to `target` and return `(additional_chips,
+    /// is_full_raise)`.
+    fn check_wager(&self, state: &State, seat: Seat, target: u64) -> Result<(u64, bool), Error> {
+        let i = State::idx(seat);
+        if !state.may_raise(seat) {
+            return Err(Error::IllegalAction);
+        }
+        if !state.can_act().iter().any(|&other| other != seat) {
+            return Err(Error::IllegalAction);
+        }
+        let max_target = state.street_bet[i] + state.stacks[i];
+        if target <= state.current_bet || target > max_target {
+            return Err(Error::IllegalAction);
+        }
+        let min_full = state.current_bet.saturating_add(state.last_full_raise);
+        let is_full = target >= min_full;
+        let is_all_in = target == max_target;
+        if !is_full && !is_all_in {
+            return Err(Error::IllegalAction);
+        }
+        Ok((target - state.street_bet[i], is_full))
+    }
+
+    /// Record a legal wager: update `current_bet`, `last_full_raise` for a
+    /// full raise, and the aggressor tracking.
+    fn apply_wager(&self, state: &mut State, seat: Seat, target: u64, full_raise: bool) {
+        let i = State::idx(seat);
+        if full_raise {
+            state.last_full_raise = target - state.current_bet;
+        }
+        state.current_bet = target;
+        state.street_bet[i] = target;
+        state.last_acted_bet[i] = Some(target);
+        state.last_aggressor = Some(seat);
+        if state.street == Street::River {
+            state.river_aggressor = Some(seat);
+        }
+    }
+
+    /// Deal the board cards for the current street: burn one, then three
+    /// on the flop or one on the turn/river.
+    fn deal_board(&self, state: &State, cards: &mut HandCards) -> Result<(), Error> {
+        cards.draw(Zone::Burn)?;
+        let count = match state.street {
+            Street::Flop => 3,
+            Street::Preflop | Street::Turn | Street::River => 1,
+        };
+        for _ in 0..count {
+            cards.draw(Zone::Board)?;
+        }
+        Ok(())
+    }
+
+    /// Close streets until betting resumes or the hand ends. Called only
+    /// when the current street is ready to close (model `CloseStreet`,
+    /// executed atomically at the end of the closing command transaction).
+    fn close_streets(
+        &self,
+        state: &mut State,
+        cards: &mut HandCards,
+        events: &mut Vec<Event>,
+    ) -> Result<(), Error> {
+        loop {
+            debug_assert!(state.street_ready());
+            // Uncalled excess returns to its owner before anything else.
+            let excess = state.uncalled_excess();
+            if let Some((seat, amount)) = excess {
+                let i = State::idx(seat);
+                state.stacks[i] = state.stacks[i].checked_add(amount).ok_or(Error::Overflow)?;
+                state.contribution[i] = state.contribution[i]
+                    .checked_sub(amount)
+                    .ok_or(Error::Overflow)?;
+            }
+            events.push(Event::StreetClosed {
+                street: state.street,
+                uncalled_return: excess,
+            });
+            if state.contenders().len() == 1 {
+                self.fold_win(state, events)?;
+                return Ok(());
+            }
+            // Reset the street.
+            state.street_bet = [0; MAX_SEATS];
+            state.current_bet = 0;
+            state.last_full_raise = state.config.big_blind;
+            state.last_acted_bet = [None; MAX_SEATS];
+            state.last_aggressor = None;
+            state.river_aggressor = None;
+            if state.street == Street::River {
+                self.showdown(state, cards, events)?;
+                return Ok(());
+            }
+            state.street = match state.street {
+                Street::Preflop => Street::Flop,
+                Street::Flop => Street::Turn,
+                Street::Turn => Street::River,
+                Street::River => unreachable!("river handled above"),
+            };
+            self.deal_board(state, cards)?;
+            events.push(Event::BoardDealt {
+                street: state.street,
+            });
+            if state.can_act().len() >= 2 {
+                let first = state.next_clockwise(state.button);
+                state.turn = state.first_clockwise_from(first, &state.needs_action());
+                return Ok(());
+            }
+            // All-in runout: the new street closes at once.
+        }
+    }
+
+    /// Settle a fold win: the sole contender takes the whole pot.
+    fn fold_win(&self, state: &mut State, events: &mut Vec<Event>) -> Result<(), Error> {
+        let winner = state
+            .contenders()
+            .into_iter()
+            .next()
+            .expect("fold win has one contender");
+        let amount = state
+            .contribution
+            .iter()
+            .try_fold(0u64, |sum, &chips| sum.checked_add(chips))
+            .ok_or(Error::Overflow)?;
+        let i = State::idx(winner);
+        state.stacks[i] = state.stacks[i].checked_add(amount).ok_or(Error::Overflow)?;
+        state.contribution = [0; MAX_SEATS];
+        state.street_bet = [0; MAX_SEATS];
+        state.current_bet = 0;
+        state.turn = None;
+        state.phase = Phase::Complete;
+        state.outcome = Some(Outcome::FoldWin { winner, amount });
+        events.push(Event::FoldWin { winner, amount });
+        Ok(())
+    }
+
+    /// Settle a showdown: evaluate, decompose pots, credit stacks.
+    fn showdown(
+        &self,
+        state: &mut State,
+        cards: &HandCards,
+        events: &mut Vec<Event>,
+    ) -> Result<(), Error> {
+        let contenders = state.contenders();
+        let board_cards = cards.cards_in(Zone::Board);
+        let board: [Card; 5] = board_cards.try_into().map_err(|_| Error::IllegalAction)?;
+        let mut hole = Vec::with_capacity(contenders.len());
+        for &seat in &contenders {
+            let hand = cards.cards_in(Zone::Hand(seat));
+            let pair: [Card; 2] = hand.try_into().map_err(|_| Error::IllegalAction)?;
+            hole.push((seat, pair));
+        }
+        let all_in = contenders
+            .iter()
+            .all(|seat| state.stacks[State::idx(*seat)] == 0);
+        let result = evaluate_showdown(
+            &contenders,
+            &hole,
+            &board,
+            state.button,
+            state.river_aggressor,
+            all_in,
+            state.seat_count,
+        )?;
+        let contributions: Vec<(Seat, u64)> = (1..=state.seat_count)
+            .map(|n| (Seat(n), state.contribution[State::idx(Seat(n))]))
+            .collect();
+        let folded: Vec<Seat> = (1..=state.seat_count)
+            .map(Seat)
+            .filter(|seat| state.folded[State::idx(*seat)])
+            .collect();
+        let pot_list = pots::decompose(
+            &contributions,
+            &folded,
+            &result.ranks,
+            state.button,
+            state.seat_count,
+        )?;
+        let awards = pots::credits(&pot_list)?;
+        for (seat, amount) in &awards {
+            let i = State::idx(*seat);
+            state.stacks[i] = state.stacks[i]
+                .checked_add(*amount)
+                .ok_or(Error::Overflow)?;
+        }
+        state.contribution = [0; MAX_SEATS];
+        state.street_bet = [0; MAX_SEATS];
+        state.current_bet = 0;
+        state.turn = None;
+        state.phase = Phase::Complete;
+        state.outcome = Some(Outcome::Showdown(Showdown {
+            pots: pot_list.clone(),
+            awards: awards.clone(),
+            order: result.order,
+            shown: result.shown.clone(),
+            mucked: result.mucked.clone(),
+            ranks: result.ranks,
+        }));
+        events.push(Event::Showdown {
+            pots: pot_list,
+            awards,
+            shown: result.shown,
+            mucked: result.mucked,
+        });
+        Ok(())
+    }
+}
+
+impl GameModule for Holdem {
+    type Config = Config;
+    type State = State;
+    type Action = Action;
+    type Event = Event;
+    type Error = Error;
+
+    const NAME: &'static str = "holdem";
+    const RULES_VERSION: u32 = 1;
+
+    fn composition(&self, _config: &Self::Config) -> Vec<Card> {
+        Card::standard_deck()
+    }
+
+    fn deal(
+        &self,
+        config: &Self::Config,
+        seats: u8,
+        entropy: &mut dyn Entropy,
+    ) -> Result<Dealt<Self::State, Self::Event>, Self::Error> {
+        config.validate()?;
+        if !(2..=10).contains(&seats) {
+            return Err(Error::WrongSeatCount);
+        }
+        let stacks = vec![config.starting_stack; usize::from(seats)];
+        let button = Seat(
+            u8::try_from(uniform_below(entropy, u64::from(seats)).unwrap_or(0) + 1).unwrap_or(1),
+        );
+        self.deal_with_button(config, seats, button, &stacks, entropy)
+    }
+
+    /// The actions `seat` may take now. `WagerTo` carries the minimum
+    /// wager target; [`Holdem::legal_options`] (and the proto
+    /// `WagerOption`) carry the full range, and [`Self::apply`] accepts
+    /// any legal target — the range is not enumerated one action per chip.
+    fn legal_actions(
+        &self,
+        state: &Self::State,
+        _cards: &HandCards,
+        seat: Seat,
+    ) -> Vec<Self::Action> {
+        let options = self.legal_options(state, seat);
+        let mut actions = Vec::new();
+        if options.check {
+            actions.push(Action::Check);
+        }
+        if options.call_amount.is_some() {
+            actions.push(Action::Call);
+        }
+        if options.fold {
+            actions.push(Action::Fold);
+        }
+        if let Some((min_target, _)) = options.wager {
+            actions.push(Action::WagerTo(min_target));
+        }
+        if options.all_in_total.is_some() {
+            actions.push(Action::AllIn);
+        }
+        actions
+    }
+
+    /// Pinned fallback (#75): check if free, else fold (rules §4.4).
+    fn automatic_action(
+        &self,
+        state: &Self::State,
+        _cards: &HandCards,
+        seat: Seat,
+    ) -> Option<Self::Action> {
+        let options = self.legal_options(state, seat);
+        if options.check {
+            Some(Action::Check)
+        } else if options.fold {
+            Some(Action::Fold)
+        } else {
+            None
+        }
+    }
+
+    fn apply(
+        &self,
+        state: &Self::State,
+        cards: &HandCards,
+        seat: Seat,
+        action: &Self::Action,
+    ) -> Result<Transition<Self::State, Self::Event>, Self::Error> {
+        if state.phase == Phase::Complete {
+            return Err(Error::HandComplete);
+        }
+        if seat.0 < 1 || seat.0 > state.seat_count {
+            return Err(Error::NotSeated(seat));
+        }
+        if state.turn != Some(seat) {
+            return Err(Error::NotYourTurn(seat));
+        }
+        let mut next = state.clone();
+        let mut next_cards = cards.clone();
+        let mut events = Vec::new();
+        let i = State::idx(seat);
+        match action {
+            Action::Check => {
+                if next.street_bet[i] != next.current_bet {
+                    return Err(Error::IllegalAction);
+                }
+                next.last_acted_bet[i] = Some(next.street_bet[i]);
+                events.push(Event::Checked { seat });
+            }
+            Action::Call => {
+                if next.street_bet[i] >= next.current_bet {
+                    return Err(Error::IllegalAction);
+                }
+                let owed = next.current_bet - next.street_bet[i];
+                let paid = next.stacks[i].min(owed);
+                self.move_to_pot(&mut next, seat, paid)?;
+                next.last_acted_bet[i] = Some(next.street_bet[i]);
+                events.push(Event::Called {
+                    seat,
+                    amount: paid,
+                    street_total: next.street_bet[i],
+                    all_in: next.stacks[i] == 0,
+                });
+            }
+            Action::Fold => {
+                if next.street_bet[i] >= next.current_bet {
+                    return Err(Error::IllegalAction);
+                }
+                next.folded[i] = true;
+                next.last_acted_bet[i] = Some(next.street_bet[i]);
+                events.push(Event::Folded { seat });
+            }
+            Action::WagerTo(target) => {
+                let (delta, full_raise) = self.check_wager(&next, seat, *target)?;
+                self.move_to_pot(&mut next, seat, delta)?;
+                self.apply_wager(&mut next, seat, *target, full_raise);
+                events.push(Event::Wagered {
+                    seat,
+                    amount: delta,
+                    street_total: *target,
+                    full_raise,
+                    all_in: next.stacks[i] == 0,
+                });
+            }
+            Action::AllIn => {
+                let target = next.street_bet[i] + next.stacks[i];
+                if target <= next.current_bet {
+                    // All-in call (possibly short): the stack does not
+                    // cover what is owed.
+                    if next.street_bet[i] >= next.current_bet {
+                        return Err(Error::IllegalAction);
+                    }
+                    let paid = next.stacks[i];
+                    self.move_to_pot(&mut next, seat, paid)?;
+                    next.last_acted_bet[i] = Some(next.street_bet[i]);
+                    events.push(Event::Called {
+                        seat,
+                        amount: paid,
+                        street_total: next.street_bet[i],
+                        all_in: true,
+                    });
+                } else {
+                    let (delta, full_raise) = self.check_wager(&next, seat, target)?;
+                    self.move_to_pot(&mut next, seat, delta)?;
+                    self.apply_wager(&mut next, seat, target, full_raise);
+                    events.push(Event::Wagered {
+                        seat,
+                        amount: delta,
+                        street_total: target,
+                        full_raise,
+                        all_in: true,
+                    });
+                }
+            }
+        }
+        // Advance the turn, or close the street (and run out / settle)
+        // when it is ready.
+        if next.street_ready() {
+            self.close_streets(&mut next, &mut next_cards, &mut events)?;
+        } else {
+            next.turn = next.first_clockwise_from(next.next_clockwise(seat), &next.needs_action());
+        }
+        Ok(Transition {
+            state: next,
+            cards: next_cards,
+            events,
+        })
+    }
+
+    fn is_complete(&self, state: &Self::State) -> bool {
+        state.phase == Phase::Complete
+    }
+
+    /// Rule-authorized reveal: at showdown, hole cards in `shown` are
+    /// visible to everyone; mucked and folded hands stay visible only to
+    /// their owner. Everything else follows the default (own hand to its
+    /// owner, board and public zones to all, burn and stock hidden). The
+    /// projections and replays that consume this hook belong to #55.
+    fn card_visible(
+        &self,
+        state: &Self::State,
+        cards: &HandCards,
+        card: Card,
+        viewer: Viewer,
+    ) -> bool {
+        if let Some(Outcome::Showdown(showdown)) = &state.outcome
+            && let Some(Zone::Hand(owner)) = cards.zone_of(card)
+            && showdown.shown.contains(&owner)
+        {
+            return true;
+        }
+        match cards.zone_of(card) {
+            Some(Zone::Hand(owner)) => viewer == Viewer::Seat(owner),
+            Some(Zone::Board | Zone::Trick | Zone::Public) => true,
+            Some(Zone::Stock | Zone::Burn | Zone::Kitty | Zone::Discard) | None => false,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::crate_name;
+    use super::*;
+    use dekki_rules_core::DeterministicEntropy;
+
+    fn config() -> Config {
+        Config {
+            small_blind: 1,
+            big_blind: 2,
+            starting_stack: 100,
+        }
+    }
+
+    fn dealt(seed: u64, seats: u8, stacks: &[u64], button: Seat) -> (State, HandCards) {
+        let mut entropy = DeterministicEntropy::new(seed);
+        let dealt = Holdem
+            .deal_with_button(&config(), seats, button, stacks, &mut entropy)
+            .expect("deal");
+        (dealt.transition.state, dealt.transition.cards)
+    }
+
+    fn dealt_default(seed: u64, seats: u8) -> (State, HandCards) {
+        let mut entropy = DeterministicEntropy::new(seed);
+        let dealt = Holdem.deal(&config(), seats, &mut entropy).expect("deal");
+        (dealt.transition.state, dealt.transition.cards)
+    }
+
+    fn apply(
+        state: &State,
+        cards: &HandCards,
+        seat: Seat,
+        action: Action,
+    ) -> (State, HandCards, Vec<Event>) {
+        let transition = Holdem.apply(state, cards, seat, &action).expect("apply");
+        (transition.state, transition.cards, transition.events)
+    }
+
+    /// Model `ChipConservation`: stacks plus escrow equal the issued chips.
+    fn assert_conservation(state: &State) {
+        let stacks: u64 = state.stacks.iter().sum();
+        let escrow: u64 = state.contribution.iter().sum();
+        assert_eq!(
+            stacks + escrow,
+            state.issued,
+            "chips conserved: stacks {stacks} + escrow {escrow} != issued {}",
+            state.issued
+        );
+    }
+
+    /// Model `NoOutOfTurnAction` + `StreetCloseValid`: when betting, the
+    /// turn seat is one that needs to act.
+    fn assert_turn_valid(state: &State) {
+        if state.phase == Phase::Betting {
+            if state.street_ready() {
+                assert_eq!(state.turn, None, "ready street has no turn");
+            } else {
+                let turn = state.turn.expect("live street has a turn");
+                assert!(
+                    state.needs_action().contains(&turn),
+                    "turn seat {turn:?} needs to act"
+                );
+            }
+        } else {
+            assert_eq!(state.turn, None, "complete hand has no turn");
+            assert!(state.outcome.is_some(), "complete hand has an outcome");
+        }
+    }
+
+    /// Play a hand to completion with a deterministic pseudo-random policy
+    /// (check/call mostly, sometimes raise to the minimum or go all-in),
+    /// checking the model invariants after every step. Returns the final
+    /// state and cards.
+    fn play_hand(seed: u64, seats: u8, stacks: &[u64], button: Seat) -> (State, HandCards) {
+        play_hand_with(seed, seats, stacks, button, true)
+    }
+
+    /// [`play_hand`] with folding enabled or disabled. The showdown
+    /// recomputation test disables folding so the hand reaches showdown.
+    fn play_hand_with(
+        seed: u64,
+        seats: u8,
+        stacks: &[u64],
+        button: Seat,
+        allow_fold: bool,
+    ) -> (State, HandCards) {
+        let (mut state, mut cards) = dealt(seed, seats, stacks, button);
+        assert_conservation(&state);
+        assert_turn_valid(&state);
+        // Tiny LCG for action choices; the seed makes the walk repeatable.
+        let mut rng = seed ^ 0x9E37_79B9_7F4A_7C15;
+        let mut next_rand = move || {
+            rng = rng
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            rng
+        };
+        for _ in 0..500 {
+            if state.phase == Phase::Complete {
+                break;
+            }
+            let seat = state.turn.expect("live hand has a turn");
+            // The automatic fallback must be legal whenever it exists.
+            if let Some(fallback) = Holdem.automatic_action(&state, &cards, seat) {
+                assert!(
+                    Holdem
+                        .legal_actions(&state, &cards, seat)
+                        .contains(&fallback),
+                    "automatic action {fallback:?} is legal"
+                );
+            }
+            let options = Holdem.legal_options(&state, seat);
+            let roll = next_rand() % 100;
+            let action = if options.check && roll < 40 {
+                Action::Check
+            } else if let Some((min_target, max_target)) = options.wager
+                && roll < 55
+            {
+                // Raise to the minimum, or sometimes to a random target in
+                // range (exercising non-minimum raises and short all-ins).
+                let span = max_target - min_target;
+                let extra = if span == 0 {
+                    0
+                } else {
+                    next_rand() % (span + 1)
+                };
+                Action::WagerTo(min_target + extra)
+            } else if options.all_in_total.is_some() && roll < 60 {
+                Action::AllIn
+            } else if allow_fold && options.fold && roll >= 85 {
+                Action::Fold
+            } else if options.call_amount.is_some() {
+                Action::Call
+            } else if options.fold {
+                Action::Fold
+            } else if options.check {
+                Action::Check
+            } else {
+                panic!("turn seat {seat:?} has no legal action: {options:?}");
+            };
+            let (next_state, next_cards, _) = apply(&state, &cards, seat, action);
+            state = next_state;
+            cards = next_cards;
+            assert_conservation(&state);
+            assert_turn_valid(&state);
+        }
+        assert_eq!(state.phase, Phase::Complete, "hand ends within 500 actions");
+        assert!(state.contribution.iter().all(|&c| c == 0), "escrow emptied");
+        assert_eq!(
+            state.stacks.iter().sum::<u64>(),
+            state.issued,
+            "all chips back in stacks"
+        );
+        (state, cards)
+    }
 
     #[test]
     fn placeholder_smoke() {
         assert_eq!(crate_name(), "dekki-game-holdem");
+    }
+
+    #[test]
+    fn deal_posts_blinds_three_handed() {
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        assert_eq!(state.button, Seat(1));
+        assert_eq!(state.street, Street::Preflop);
+        assert_eq!(state.stacks[..3], [100, 99, 98]);
+        assert_eq!(state.street_bet[..3], [0, 1, 2]);
+        assert_eq!(state.contribution[..3], [0, 1, 2]);
+        assert_eq!(state.current_bet, 2);
+        assert_eq!(state.last_full_raise, 2);
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_eq!(state.issued, 300);
+        for seat in [Seat(1), Seat(2), Seat(3)] {
+            assert_eq!(cards.cards_in(Zone::Hand(seat)).len(), 2);
+        }
+        assert_eq!(cards.drawn(), 6);
+        assert_eq!(
+            Holdem.current_pots(&state),
+            vec![Pot {
+                // The big blind's second chip is uncalled, so it is not in
+                // any pot yet (virtually returned first).
+                amount: 2,
+                eligible: vec![Seat(2), Seat(3)],
+                winners: Vec::new(),
+                refund_to: None,
+            }]
+        );
+        assert_conservation(&state);
+    }
+
+    #[test]
+    fn deal_heads_up_button_posts_small_blind_and_acts_first() {
+        let (state, cards) = dealt(7, 2, &[100, 100], Seat(1));
+        assert_eq!(state.stacks[..2], [99, 98]);
+        assert_eq!(state.street_bet[..2], [1, 2]);
+        assert_eq!(state.current_bet, 2);
+        // Heads-up preflop action starts with the button (the small blind).
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_eq!(cards.cards_in(Zone::Hand(Seat(1))).len(), 2);
+        assert_eq!(cards.cards_in(Zone::Hand(Seat(2))).len(), 2);
+        assert_conservation(&state);
+    }
+
+    #[test]
+    fn deal_short_stack_blind_is_all_in_for_less() {
+        let (state, _) = dealt(7, 3, &[100, 1, 100], Seat(1));
+        assert_eq!(state.stacks[..3], [100, 0, 98]);
+        assert_eq!(state.street_bet[..3], [0, 1, 2]);
+        assert_eq!(state.current_bet, 2);
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_conservation(&state);
+    }
+
+    #[test]
+    fn deal_runs_out_at_once_when_blinds_put_everyone_all_in() {
+        let (state, cards) = dealt(7, 2, &[1, 2], Seat(1));
+        assert_eq!(state.phase, Phase::Complete);
+        assert!(matches!(state.outcome, Some(Outcome::Showdown(_))));
+        assert_eq!(cards.cards_in(Zone::Board).len(), 5);
+        assert_eq!(cards.cards_in(Zone::Burn).len(), 3);
+        assert_eq!(cards.drawn(), 2 * 2 + 8);
+        assert_conservation(&state);
+    }
+
+    #[test]
+    fn deal_rejects_bad_configs_stacks_and_dead_button() {
+        let mut entropy = DeterministicEntropy::new(1);
+        let no_blind = Config {
+            small_blind: 0,
+            ..config()
+        };
+        assert_eq!(
+            Holdem
+                .deal_with_button(&no_blind, 3, Seat(1), &[100, 100, 100], &mut entropy)
+                .unwrap_err(),
+            Error::InvalidBlinds
+        );
+        let inverted = Config {
+            small_blind: 5,
+            big_blind: 2,
+            ..config()
+        };
+        assert_eq!(
+            Holdem
+                .deal_with_button(&inverted, 3, Seat(1), &[100, 100, 100], &mut entropy)
+                .unwrap_err(),
+            Error::InvalidBlinds
+        );
+        assert_eq!(
+            Holdem
+                .deal_with_button(&config(), 1, Seat(1), &[100], &mut entropy)
+                .unwrap_err(),
+            Error::WrongSeatCount
+        );
+        assert_eq!(
+            Holdem
+                .deal_with_button(&config(), 3, Seat(1), &[100, 0, 0], &mut entropy)
+                .unwrap_err(),
+            Error::TooFewPlayers
+        );
+        assert_eq!(
+            Holdem
+                .deal_with_button(&config(), 3, Seat(2), &[100, 0, 100], &mut entropy)
+                .unwrap_err(),
+            Error::DeadButtonUnsupported
+        );
+        assert_eq!(
+            Holdem
+                .deal_with_button(&config(), 3, Seat(1), &[100, 100], &mut entropy)
+                .unwrap_err(),
+            Error::BadStacks
+        );
+        let zero_stack = Config {
+            starting_stack: 0,
+            ..config()
+        };
+        assert_eq!(
+            Holdem.deal(&zero_stack, 3, &mut entropy).unwrap_err(),
+            Error::InvalidStartingStack
+        );
+    }
+
+    #[test]
+    fn check_through_preflop_deals_the_flop() {
+        let (state, cards) = dealt(11, 3, &[100, 100, 100], Seat(1));
+        // UTG (seat 1) calls 2.
+        let (state, cards, _) = apply(&state, &cards, Seat(1), Action::Call);
+        assert_eq!(state.turn, Some(Seat(2)));
+        assert_eq!(state.street_bet[0], 2);
+        // Small blind (seat 2) calls 1.
+        let (state, cards, _) = apply(&state, &cards, Seat(2), Action::Call);
+        assert_eq!(state.turn, Some(Seat(3)));
+        // Big blind (seat 3) checks: the street closes and the flop deals.
+        let (state, cards, events) = apply(&state, &cards, Seat(3), Action::Check);
+        assert_eq!(state.street, Street::Flop);
+        assert_eq!(state.current_bet, 0);
+        assert_eq!(state.last_full_raise, 2);
+        assert!(state.last_acted_bet.iter().all(|lab| lab.is_none()));
+        assert_eq!(cards.cards_in(Zone::Board).len(), 3);
+        assert_eq!(cards.cards_in(Zone::Burn).len(), 1);
+        // Postflop action starts left of the button.
+        assert_eq!(state.turn, Some(Seat(2)));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            Event::StreetClosed {
+                street: Street::Preflop,
+                uncalled_return: None
+            }
+        )));
+        assert!(events.iter().any(|e| matches!(
+            e,
+            Event::BoardDealt {
+                street: Street::Flop
+            }
+        )));
+        assert_conservation(&state);
+        assert_turn_valid(&state);
+    }
+
+    #[test]
+    fn illegal_actions_are_refused() {
+        let (state, cards) = dealt(13, 3, &[100, 100, 100], Seat(1));
+        // Not your turn.
+        assert_eq!(
+            Holdem.apply(&state, &cards, Seat(2), &Action::Call),
+            Err(Error::NotYourTurn(Seat(2)))
+        );
+        // Check is not free preflop (UTG owes 2).
+        assert_eq!(
+            Holdem.apply(&state, &cards, Seat(1), &Action::Check),
+            Err(Error::IllegalAction)
+        );
+        // Raise below the minimum full raise and not all-in.
+        assert_eq!(
+            Holdem.apply(&state, &cards, Seat(1), &Action::WagerTo(3)),
+            Err(Error::IllegalAction)
+        );
+        // Raise above the stack.
+        assert_eq!(
+            Holdem.apply(&state, &cards, Seat(1), &Action::WagerTo(101)),
+            Err(Error::IllegalAction)
+        );
+        // A seat outside the hand.
+        assert_eq!(
+            Holdem.apply(&state, &cards, Seat(4), &Action::Call),
+            Err(Error::NotSeated(Seat(4)))
+        );
+        // Legal options for UTG: call 2, fold, wager 4..100, all-in 100.
+        let options = Holdem.legal_options(&state, Seat(1));
+        assert!(!options.check);
+        assert_eq!(options.call_amount, Some(2));
+        assert!(options.fold);
+        assert_eq!(options.wager, Some((4, 100)));
+        assert_eq!(options.all_in_total, Some(100));
+        assert!(Holdem.legal_options(&state, Seat(2)).call_amount.is_none());
+    }
+
+    #[test]
+    fn short_all_in_does_not_reopen_action_for_a_player_who_acted() {
+        // Counterexample replay for spec/alternatives/
+        // HoldemBettingShortAllInReopens.cfg (expects
+        // ActionReopensOnlyOnFullRaise): blinds 1/2, A raises to 6, B goes
+        // all-in for 8 (short — B holds 8 total, 7 behind after the small
+        // blind), C calls 8. A faces only a short all-in since acting, so
+        // A may call or fold — not raise.
+        let (state, cards) = dealt(17, 3, &[100, 8, 100], Seat(1));
+        let (state, cards, _) = apply(&state, &cards, Seat(1), Action::WagerTo(6));
+        assert_eq!(state.current_bet, 6);
+        assert_eq!(state.last_full_raise, 4);
+        let (state, cards, _) = apply(&state, &cards, Seat(2), Action::WagerTo(8));
+        assert_eq!(state.current_bet, 8);
+        assert_eq!(state.last_full_raise, 4);
+        let (state, cards, _) = apply(&state, &cards, Seat(3), Action::Call);
+        assert_eq!(state.turn, Some(Seat(1)));
+        let options = Holdem.legal_options(&state, Seat(1));
+        assert_eq!(options.call_amount, Some(2));
+        assert!(options.fold);
+        assert_eq!(options.wager, None);
+        assert_eq!(options.all_in_total, None);
+        assert_eq!(
+            Holdem.apply(&state, &cards, Seat(1), &Action::WagerTo(12)),
+            Err(Error::IllegalAction)
+        );
+        assert_eq!(
+            Holdem.apply(&state, &cards, Seat(1), &Action::AllIn),
+            Err(Error::IllegalAction)
+        );
+        assert_conservation(&state);
+    }
+
+    #[test]
+    fn full_raise_after_a_short_all_in_reopens_and_sizes_from_current_bet() {
+        // Worked example from docs/rules/holdem.md §4.2 (and #161): blinds
+        // 1/2, A raises to 6, B goes all-in for 8 (B holds 8 total), C
+        // raises to 12; C's raise size is 12 - 8 = 4, so the next minimum
+        // raise is to 16.
+        let (state, cards) = dealt(19, 3, &[100, 8, 100], Seat(1));
+        let (state, cards, _) = apply(&state, &cards, Seat(1), Action::WagerTo(6));
+        let (state, cards, _) = apply(&state, &cards, Seat(2), Action::WagerTo(8));
+        let (state, _cards, _) = apply(&state, &cards, Seat(3), Action::WagerTo(12));
+        assert_eq!(state.current_bet, 12);
+        assert_eq!(state.last_full_raise, 4);
+        assert_eq!(state.turn, Some(Seat(1)));
+        let options = Holdem.legal_options(&state, Seat(1));
+        assert_eq!(options.wager, Some((16, 100)));
+        assert_conservation(&state);
+    }
+
+    #[test]
+    fn uncalled_excess_returns_to_its_owner() {
+        // Counterexample replay for spec/alternatives/
+        // HoldemBettingNoUncalledReturn.cfg (expects
+        // UncalledExcessReturned): A raises to 10, B and C fold. The 8
+        // chips above the second-highest bet (2) return to A, and A wins
+        // the remaining 5-chip pot.
+        let (state, cards) = dealt(23, 3, &[100, 100, 100], Seat(1));
+        let (state, cards, _) = apply(&state, &cards, Seat(1), Action::WagerTo(10));
+        let (state, cards, _) = apply(&state, &cards, Seat(2), Action::Fold);
+        let (state, _cards, events) = apply(&state, &cards, Seat(3), Action::Fold);
+        assert_eq!(state.phase, Phase::Complete);
+        assert_eq!(
+            state.outcome,
+            Some(Outcome::FoldWin {
+                winner: Seat(1),
+                amount: 5
+            })
+        );
+        assert_eq!(state.stacks[..3], [103, 99, 98]);
+        assert!(events.iter().any(|e| matches!(
+            e,
+            Event::StreetClosed {
+                street: Street::Preflop,
+                uncalled_return: Some((Seat(1), 8))
+            }
+        )));
+        assert_conservation(&state);
+    }
+
+    #[test]
+    fn fold_win_hides_the_winners_cards() {
+        let (state, cards) = dealt(23, 3, &[100, 100, 100], Seat(1));
+        let (state, cards, _) = apply(&state, &cards, Seat(1), Action::WagerTo(10));
+        let (state, cards, _) = apply(&state, &cards, Seat(2), Action::Fold);
+        let (state, cards, _) = apply(&state, &cards, Seat(3), Action::Fold);
+        assert!(matches!(
+            state.outcome,
+            Some(Outcome::FoldWin {
+                winner: Seat(1),
+                ..
+            })
+        ));
+        let hole = cards.cards_in(Zone::Hand(Seat(1)));
+        assert_eq!(hole.len(), 2);
+        for card in hole {
+            assert!(!Holdem.card_visible(&state, &cards, card, Viewer::Rail));
+            assert!(Holdem.card_visible(&state, &cards, card, Viewer::Seat(Seat(1))));
+            assert!(!Holdem.card_visible(&state, &cards, card, Viewer::Seat(Seat(2))));
+        }
+        // Burn cards stay hidden from everyone.
+        for card in cards.cards_in(Zone::Burn) {
+            assert!(!Holdem.card_visible(&state, &cards, card, Viewer::Rail));
+        }
+    }
+
+    #[test]
+    fn all_in_preflop_runs_out_to_showdown() {
+        let (state, cards) = dealt(29, 3, &[10, 10, 10], Seat(1));
+        let (state, cards, _) = apply(&state, &cards, Seat(1), Action::WagerTo(10));
+        let (state, cards, _) = apply(&state, &cards, Seat(2), Action::Call);
+        let (state, cards, events) = apply(&state, &cards, Seat(3), Action::Fold);
+        assert_eq!(state.phase, Phase::Complete);
+        assert!(matches!(state.outcome, Some(Outcome::Showdown(_))));
+        assert_eq!(cards.cards_in(Zone::Board).len(), 5);
+        assert_eq!(cards.cards_in(Zone::Burn).len(), 3);
+        assert_eq!(cards.drawn(), 2 * 3 + 8);
+        assert!(events.iter().any(|e| matches!(
+            e,
+            Event::BoardDealt {
+                street: Street::River
+            }
+        )));
+        if let Some(Outcome::Showdown(showdown)) = &state.outcome {
+            let awarded: u64 = showdown.awards.iter().map(|(_, amount)| amount).sum();
+            assert_eq!(awarded, 22, "whole pot awarded");
+            // Both contenders were all-in, so both hands show.
+            assert_eq!(showdown.shown.len(), 2);
+            assert!(showdown.mucked.is_empty());
+        }
+        assert_eq!(state.stacks[..3].iter().sum::<u64>(), 30);
+        assert_conservation(&state);
+    }
+
+    #[test]
+    fn showdown_settlement_matches_an_independent_recomputation() {
+        // Play a full hand, then recompute the showdown from the cards
+        // with the `showdown` and `pots` modules and compare with the
+        // engine's stored outcome.
+        let (state, cards) = play_hand_with(41, 4, &[50, 80, 30, 100], Seat(2), false);
+        let Some(Outcome::Showdown(showdown)) = &state.outcome else {
+            panic!("expected a showdown, got {:?}", state.outcome);
+        };
+        // Recompute from the cards: every non-folded seat is a contender.
+        let contenders: Vec<Seat> = (1..=state.seat_count)
+            .map(Seat)
+            .filter(|seat| !state.folded[State::idx(*seat)])
+            .collect();
+        let board_cards = cards.cards_in(Zone::Board);
+        let board: [Card; 5] = board_cards.try_into().expect("five board cards");
+        let hole: Vec<(Seat, [Card; 2])> = contenders
+            .iter()
+            .map(|&seat| {
+                let hand = cards.cards_in(Zone::Hand(seat));
+                (seat, [hand[0], hand[1]])
+            })
+            .collect();
+        let all_in = contenders
+            .iter()
+            .all(|seat| state.stacks[State::idx(*seat)] == 0);
+        let recomputed = evaluate_showdown(
+            &contenders,
+            &hole,
+            &board,
+            state.button,
+            None,
+            all_in,
+            state.seat_count,
+        )
+        .expect("recompute showdown");
+        // The stored ranks and reveal sets match the recomputation (the
+        // river aggressor is not needed to check ranks).
+        assert_eq!(showdown.ranks, recomputed.ranks);
+        // Shown + mucked cover exactly the contenders.
+        let mut revealed: Vec<Seat> = showdown.shown.clone();
+        revealed.extend(showdown.mucked.iter().copied());
+        revealed.sort();
+        let mut expected = contenders.clone();
+        expected.sort();
+        assert_eq!(revealed, expected);
+        // Revealed hole cards are visible to the rail; mucked ones are not.
+        for seat in &showdown.shown {
+            for card in cards.cards_in(Zone::Hand(*seat)) {
+                assert!(Holdem.card_visible(&state, &cards, card, Viewer::Rail));
+            }
+        }
+        for seat in &showdown.mucked {
+            for card in cards.cards_in(Zone::Hand(*seat)) {
+                assert!(!Holdem.card_visible(&state, &cards, card, Viewer::Rail));
+                assert!(Holdem.card_visible(&state, &cards, card, Viewer::Seat(*seat)));
+            }
+        }
+        // Awards sum to the pot and stacks are conserved.
+        let awarded: u64 = showdown.awards.iter().map(|(_, amount)| amount).sum();
+        let pot: u64 = showdown.pots.iter().map(|pot| pot.amount).sum();
+        assert_eq!(awarded, pot);
+        assert_conservation(&state);
+    }
+
+    #[test]
+    fn automatic_action_is_check_when_free_and_fold_when_facing_a_bet() {
+        let (state, cards) = dealt(43, 3, &[100, 100, 100], Seat(1));
+        assert_eq!(
+            Holdem.automatic_action(&state, &cards, Seat(1)),
+            Some(Action::Fold)
+        );
+        // Check through preflop, then the flop turn seat checks for free.
+        let (state, cards, _) = apply(&state, &cards, Seat(1), Action::Call);
+        let (state, cards, _) = apply(&state, &cards, Seat(2), Action::Call);
+        let (state, cards, _) = apply(&state, &cards, Seat(3), Action::Check);
+        assert_eq!(state.street, Street::Flop);
+        assert_eq!(state.turn, Some(Seat(2)));
+        assert_eq!(
+            Holdem.automatic_action(&state, &cards, Seat(2)),
+            Some(Action::Check)
+        );
+        // No automatic action for a seat that is not to act, or after the
+        // hand is complete.
+        assert_eq!(Holdem.automatic_action(&state, &cards, Seat(1)), None);
+    }
+
+    #[test]
+    fn completed_hands_refuse_further_actions() {
+        let (state, cards) = play_hand(47, 3, &[20, 20, 20], Seat(1));
+        assert_eq!(state.phase, Phase::Complete);
+        assert_eq!(
+            Holdem.apply(&state, &cards, Seat(1), &Action::Check),
+            Err(Error::HandComplete)
+        );
+        assert!(Holdem.legal_actions(&state, &cards, Seat(1)).is_empty());
+        assert!(Holdem.is_complete(&state));
+    }
+
+    #[test]
+    fn trait_deal_draws_button_and_deals_equal_stacks() {
+        let (state, cards) = dealt_default(53, 6);
+        assert_eq!(state.seat_count, 6);
+        assert_eq!(state.issued, 600);
+        // Exactly one seat posted the small blind and one the big blind.
+        assert_eq!(state.street_bet.iter().filter(|&&bet| bet == 1).count(), 1);
+        assert_eq!(state.street_bet.iter().filter(|&&bet| bet == 2).count(), 1);
+        assert_eq!(state.contribution.iter().sum::<u64>(), 3);
+        assert_eq!(cards.cards_in(Zone::Board).len(), 0);
+        assert_conservation(&state);
+        assert_turn_valid(&state);
+    }
+
+    #[test]
+    fn random_walk_over_full_hands_with_random_stacks() {
+        // Seeded random walk (model-first §6): random seats, stacks and
+        // button, random legal actions, invariants after every step.
+        for hand in 0..200u64 {
+            let seats = 2 + (hand % 5) as u8; // 2..=6
+            let mut stacks = Vec::new();
+            let mut rng = hand ^ 0x51AB_3C9D_77AA_11E5;
+            for _ in 0..seats {
+                rng = rng
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                stacks.push(1 + (rng % 50));
+            }
+            let button = Seat(1 + (hand % u64::from(seats)) as u8);
+            play_hand(1000 + hand, seats, &stacks, button);
+        }
     }
 }

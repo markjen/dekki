@@ -4,7 +4,7 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv1";
 import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv1";
-import type { Empty } from "./common_pb";
+import type { Card, Empty, MemberAmount } from "./common_pb";
 import { file_dekki_card_v1_common } from "./common_pb";
 import type { Message } from "@bufbuild/protobuf";
 
@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file dekki/card/v1/holdem.proto.
  */
 export const file_dekki_card_v1_holdem: GenFile = /*@__PURE__*/
-  fileDesc("ChpkZWtraS9jYXJkL3YxL2hvbGRlbS5wcm90bxINZGVra2kuY2FyZC52MSI1CgtIb2xkRW1SdWxlcxITCgtzbWFsbF9ibGluZBgBIAEoBBIRCgliaWdfYmxpbmQYAiABKAQiMgoDUG90Eg4KBmFtb3VudBgBIAEoBBIbChNlbGlnaWJsZV9tZW1iZXJfaWRzGAIgAygJIiYKCkNhbGxPcHRpb24SGAoQYWRkaXRpb25hbF9jaGlwcxgBIAEoBCJBCgtXYWdlck9wdGlvbhIYChBtaW5fc3RyZWV0X3RvdGFsGAEgASgEEhgKEG1heF9zdHJlZXRfdG90YWwYAiABKAQiIwoLQWxsSW5PcHRpb24SFAoMc3RyZWV0X3RvdGFsGAEgASgEIncKDEJldHRpbmdFdmVudBIRCgltZW1iZXJfaWQYASABKAkSJAoEa2luZBgCIAEoDjIWLmRla2tpLmNhcmQudjEuQmV0S2luZBIYChBhZGRpdGlvbmFsX2NoaXBzGAMgASgEEhQKDHN0cmVldF90b3RhbBgEIAEoBCLIAQoNSG9sZEVtQ29tbWFuZBIlCgVjaGVjaxgBIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABIkCgRjYWxsGAIgASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEhIKCHdhZ2VyX3RvGAMgASgESAASJAoEZm9sZBgEIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABImCgZhbGxfaW4YBSABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SABCCAoGYWN0aW9uKqwBCgdCZXRLaW5kEhgKFEJFVF9LSU5EX1VOU1BFQ0lGSUVEEAASEgoOQkVUX0tJTkRfQkxJTkQQARISCg5CRVRfS0lORF9DSEVDSxACEhEKDUJFVF9LSU5EX0NBTEwQAxIQCgxCRVRfS0lORF9CRVQQBBISCg5CRVRfS0lORF9SQUlTRRAFEhEKDUJFVF9LSU5EX0ZPTEQQBhITCg9CRVRfS0lORF9BTExfSU4QB2IGcHJvdG8z", [file_dekki_card_v1_common]);
+  fileDesc("ChpkZWtraS9jYXJkL3YxL2hvbGRlbS5wcm90bxINZGVra2kuY2FyZC52MSJNCgtIb2xkRW1SdWxlcxITCgtzbWFsbF9ibGluZBgBIAEoBBIRCgliaWdfYmxpbmQYAiABKAQSFgoOc3RhcnRpbmdfc3RhY2sYAyABKAQiMgoDUG90Eg4KBmFtb3VudBgBIAEoBBIbChNlbGlnaWJsZV9tZW1iZXJfaWRzGAIgAygJIiYKCkNhbGxPcHRpb24SGAoQYWRkaXRpb25hbF9jaGlwcxgBIAEoBCJBCgtXYWdlck9wdGlvbhIYChBtaW5fc3RyZWV0X3RvdGFsGAEgASgEEhgKEG1heF9zdHJlZXRfdG90YWwYAiABKAQiIwoLQWxsSW5PcHRpb24SFAoMc3RyZWV0X3RvdGFsGAEgASgEIncKDEJldHRpbmdFdmVudBIRCgltZW1iZXJfaWQYASABKAkSJAoEa2luZBgCIAEoDjIWLmRla2tpLmNhcmQudjEuQmV0S2luZBIYChBhZGRpdGlvbmFsX2NoaXBzGAMgASgEEhQKDHN0cmVldF90b3RhbBgEIAEoBCLwAQoRSG9sZEVtTGVnYWxBY3Rpb24SJQoFY2hlY2sYASABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASKQoEY2FsbBgCIAEoCzIZLmRla2tpLmNhcmQudjEuQ2FsbE9wdGlvbkgAEisKBXdhZ2VyGAMgASgLMhouZGVra2kuY2FyZC52MS5XYWdlck9wdGlvbkgAEiQKBGZvbGQYBCABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASLAoGYWxsX2luGAUgASgLMhouZGVra2kuY2FyZC52MS5BbGxJbk9wdGlvbkgAQggKBmFjdGlvbiJnCgxIb2xkRW1SZXZlYWwSDAoEc2VhdBgBIAEoDRInCgpob2xlX2NhcmRzGAIgAygLMhMuZGVra2kuY2FyZC52MS5DYXJkEhEKCWhhbmRfbmFtZRgDIAEoCRINCgVzaG93bhgEIAEoCCIrCgtIb2xkRW1Bd2FyZBIMCgRzZWF0GAEgASgNEg4KBmFtb3VudBgCIAEoBCK4BAoKSG9sZEVtVmlldxIpCgVwaGFzZRgBIAEoDjIaLmRla2tpLmNhcmQudjEuSG9sZEVtUGhhc2USEwoLYnV0dG9uX3NlYXQYAiABKA0SGAoQc21hbGxfYmxpbmRfc2VhdBgDIAEoDRIWCg5iaWdfYmxpbmRfc2VhdBgEIAEoDRIRCgl0dXJuX3NlYXQYBSABKA0SEwoLY3VycmVudF9iZXQYBiABKAQSFwoPbGFzdF9mdWxsX3JhaXNlGAcgASgEEhMKC3NtYWxsX2JsaW5kGAggASgEEhEKCWJpZ19ibGluZBgJIAEoBBIiCgVib2FyZBgKIAMoCzITLmRla2tpLmNhcmQudjEuQ2FyZBImCglvd25fY2FyZHMYCyADKAsyEy5kZWtraS5jYXJkLnYxLkNhcmQSIAoEcG90cxgMIAMoCzISLmRla2tpLmNhcmQudjEuUG90EjcKDWxlZ2FsX2FjdGlvbnMYDSADKAsyIC5kZWtraS5jYXJkLnYxLkhvbGRFbUxlZ2FsQWN0aW9uEjcKEnN0cmVldF9jb21taXRtZW50cxgOIAMoCzIbLmRla2tpLmNhcmQudjEuTWVtYmVyQW1vdW50EiwKB3JldmVhbHMYDyADKAsyGy5kZWtraS5jYXJkLnYxLkhvbGRFbVJldmVhbBIqCgZhd2FyZHMYECADKAsyGi5kZWtraS5jYXJkLnYxLkhvbGRFbUF3YXJkEhUKDWZvbGRfd2luX3NlYXQYESABKA0iyAEKDUhvbGRFbUNvbW1hbmQSJQoFY2hlY2sYASABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASJAoEY2FsbBgCIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABISCgh3YWdlcl90bxgDIAEoBEgAEiQKBGZvbGQYBCABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASJgoGYWxsX2luGAUgASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAQggKBmFjdGlvbiqsAQoHQmV0S2luZBIYChRCRVRfS0lORF9VTlNQRUNJRklFRBAAEhIKDkJFVF9LSU5EX0JMSU5EEAESEgoOQkVUX0tJTkRfQ0hFQ0sQAhIRCg1CRVRfS0lORF9DQUxMEAMSEAoMQkVUX0tJTkRfQkVUEAQSEgoOQkVUX0tJTkRfUkFJU0UQBRIRCg1CRVRfS0lORF9GT0xEEAYSEwoPQkVUX0tJTkRfQUxMX0lOEAcqyAEKC0hvbGRFbVBoYXNlEh0KGUhPTERfRU1fUEhBU0VfVU5TUEVDSUZJRUQQABIZChVIT0xEX0VNX1BIQVNFX1BSRUZMT1AQARIWChJIT0xEX0VNX1BIQVNFX0ZMT1AQAhIWChJIT0xEX0VNX1BIQVNFX1RVUk4QAxIXChNIT0xEX0VNX1BIQVNFX1JJVkVSEAQSGgoWSE9MRF9FTV9QSEFTRV9TSE9XRE9XThAFEhoKFkhPTERfRU1fUEhBU0VfQ09NUExFVEUQBmIGcHJvdG8z", [file_dekki_card_v1_common]);
 
 /**
  * @generated from message dekki.card.v1.HoldEmRules
@@ -27,6 +27,15 @@ export type HoldEmRules = Message<"dekki.card.v1.HoldEmRules"> & {
    * @generated from field: uint64 big_blind = 2;
    */
   bigBlind: bigint;
+
+  /**
+   * Default per-seat stack for a hand dealt without explicit stacks;
+   * 0 uses the module default of 100. The run layer passes real
+   * per-seat stacks when it deals with them.
+   *
+   * @generated from field: uint64 starting_stack = 3;
+   */
+  startingStack: bigint;
 };
 
 /**
@@ -147,6 +156,246 @@ export const BettingEventSchema: GenMessage<BettingEvent> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_holdem, 5);
 
 /**
+ * A legal action for the viewing seat, with the ranges the engine
+ * computes (`LegalOptions`): the wager carries the minimum and maximum
+ * cumulative street totals, the all-in carries its street total.
+ *
+ * @generated from message dekki.card.v1.HoldEmLegalAction
+ */
+export type HoldEmLegalAction = Message<"dekki.card.v1.HoldEmLegalAction"> & {
+  /**
+   * @generated from oneof dekki.card.v1.HoldEmLegalAction.action
+   */
+  action: {
+    /**
+     * @generated from field: dekki.card.v1.Empty check = 1;
+     */
+    value: Empty;
+    case: "check";
+  } | {
+    /**
+     * @generated from field: dekki.card.v1.CallOption call = 2;
+     */
+    value: CallOption;
+    case: "call";
+  } | {
+    /**
+     * @generated from field: dekki.card.v1.WagerOption wager = 3;
+     */
+    value: WagerOption;
+    case: "wager";
+  } | {
+    /**
+     * @generated from field: dekki.card.v1.Empty fold = 4;
+     */
+    value: Empty;
+    case: "fold";
+  } | {
+    /**
+     * @generated from field: dekki.card.v1.AllInOption all_in = 5;
+     */
+    value: AllInOption;
+    case: "allIn";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message dekki.card.v1.HoldEmLegalAction.
+ * Use `create(HoldEmLegalActionSchema)` to create a new message.
+ */
+export const HoldEmLegalActionSchema: GenMessage<HoldEmLegalAction> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_holdem, 6);
+
+/**
+ * One contender's hand at showdown.
+ *
+ * @generated from message dekki.card.v1.HoldEmReveal
+ */
+export type HoldEmReveal = Message<"dekki.card.v1.HoldEmReveal"> & {
+  /**
+   * Seats are 1-based.
+   *
+   * @generated from field: uint32 seat = 1;
+   */
+  seat: number;
+
+  /**
+   * @generated from field: repeated dekki.card.v1.Card hole_cards = 2;
+   */
+  holeCards: Card[];
+
+  /**
+   * Best-hand label, e.g. "Royal Flush"; empty when the hand is mucked.
+   *
+   * @generated from field: string hand_name = 3;
+   */
+  handName: string;
+
+  /**
+   * True when the hole cards are revealed to everyone; false when the
+   * hand was mucked and stays hidden from other players.
+   *
+   * @generated from field: bool shown = 4;
+   */
+  shown: boolean;
+};
+
+/**
+ * Describes the message dekki.card.v1.HoldEmReveal.
+ * Use `create(HoldEmRevealSchema)` to create a new message.
+ */
+export const HoldEmRevealSchema: GenMessage<HoldEmReveal> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_holdem, 7);
+
+/**
+ * Chips awarded to one seat at settlement (pot credits, odd chips
+ * included). Integral chips; the awards sum to the pot.
+ *
+ * @generated from message dekki.card.v1.HoldEmAward
+ */
+export type HoldEmAward = Message<"dekki.card.v1.HoldEmAward"> & {
+  /**
+   * @generated from field: uint32 seat = 1;
+   */
+  seat: number;
+
+  /**
+   * @generated from field: uint64 amount = 2;
+   */
+  amount: bigint;
+};
+
+/**
+ * Describes the message dekki.card.v1.HoldEmAward.
+ * Use `create(HoldEmAwardSchema)` to create a new message.
+ */
+export const HoldEmAwardSchema: GenMessage<HoldEmAward> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_holdem, 8);
+
+/**
+ * The Hold'em view for one seat: its own hand, the public state, the
+ * legal actions with their ranges, and the showdown result once the hand
+ * is complete. Burn cards stay hidden; folded and mucked hands show only
+ * to their owner. All chip fields are integral (`uint64`); ProtoJSON
+ * encodes 64-bit numbers as strings.
+ *
+ * @generated from message dekki.card.v1.HoldEmView
+ */
+export type HoldEmView = Message<"dekki.card.v1.HoldEmView"> & {
+  /**
+   * @generated from field: dekki.card.v1.HoldEmPhase phase = 1;
+   */
+  phase: HoldEmPhase;
+
+  /**
+   * Seats are 1-based; 0 means no seat (turn while a street closes or
+   * the hand is complete; fold-win winner at showdown).
+   *
+   * @generated from field: uint32 button_seat = 2;
+   */
+  buttonSeat: number;
+
+  /**
+   * @generated from field: uint32 small_blind_seat = 3;
+   */
+  smallBlindSeat: number;
+
+  /**
+   * @generated from field: uint32 big_blind_seat = 4;
+   */
+  bigBlindSeat: number;
+
+  /**
+   * @generated from field: uint32 turn_seat = 5;
+   */
+  turnSeat: number;
+
+  /**
+   * @generated from field: uint64 current_bet = 6;
+   */
+  currentBet: bigint;
+
+  /**
+   * @generated from field: uint64 last_full_raise = 7;
+   */
+  lastFullRaise: bigint;
+
+  /**
+   * @generated from field: uint64 small_blind = 8;
+   */
+  smallBlind: bigint;
+
+  /**
+   * @generated from field: uint64 big_blind = 9;
+   */
+  bigBlind: bigint;
+
+  /**
+   * Community cards, in deal order.
+   *
+   * @generated from field: repeated dekki.card.v1.Card board = 10;
+   */
+  board: Card[];
+
+  /**
+   * The viewer's own hole cards.
+   *
+   * @generated from field: repeated dekki.card.v1.Card own_cards = 11;
+   */
+  ownCards: Card[];
+
+  /**
+   * Main and side pots as they stand (amounts and eligible seats only
+   * mid-hand; the uncalled excess is not in any pot).
+   *
+   * @generated from field: repeated dekki.card.v1.Pot pots = 12;
+   */
+  pots: Pot[];
+
+  /**
+   * Legal actions for the viewing seat, with their ranges.
+   *
+   * @generated from field: repeated dekki.card.v1.HoldEmLegalAction legal_actions = 13;
+   */
+  legalActions: HoldEmLegalAction[];
+
+  /**
+   * Current-street commitments by member, including paid blinds.
+   *
+   * @generated from field: repeated dekki.card.v1.MemberAmount street_commitments = 14;
+   */
+  streetCommitments: MemberAmount[];
+
+  /**
+   * Showdown reveals, in show order; empty while the hand is in play.
+   *
+   * @generated from field: repeated dekki.card.v1.HoldEmReveal reveals = 15;
+   */
+  reveals: HoldEmReveal[];
+
+  /**
+   * Settlement awards; empty while the hand is in play.
+   *
+   * @generated from field: repeated dekki.card.v1.HoldEmAward awards = 16;
+   */
+  awards: HoldEmAward[];
+
+  /**
+   * The fold-win winner, when the hand ended by fold win; 0 otherwise.
+   *
+   * @generated from field: uint32 fold_win_seat = 17;
+   */
+  foldWinSeat: number;
+};
+
+/**
+ * Describes the message dekki.card.v1.HoldEmView.
+ * Use `create(HoldEmViewSchema)` to create a new message.
+ */
+export const HoldEmViewSchema: GenMessage<HoldEmView> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_holdem, 9);
+
+/**
  * @generated from message dekki.card.v1.HoldEmCommand
  */
 export type HoldEmCommand = Message<"dekki.card.v1.HoldEmCommand"> & {
@@ -193,7 +442,7 @@ export type HoldEmCommand = Message<"dekki.card.v1.HoldEmCommand"> & {
  * Use `create(HoldEmCommandSchema)` to create a new message.
  */
 export const HoldEmCommandSchema: GenMessage<HoldEmCommand> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_holdem, 6);
+  messageDesc(file_dekki_card_v1_holdem, 10);
 
 /**
  * @generated from enum dekki.card.v1.BetKind
@@ -245,4 +494,50 @@ export enum BetKind {
  */
 export const BetKindSchema: GenEnum<BetKind> = /*@__PURE__*/
   enumDesc(file_dekki_card_v1_holdem, 0);
+
+/**
+ * @generated from enum dekki.card.v1.HoldEmPhase
+ */
+export enum HoldEmPhase {
+  /**
+   * @generated from enum value: HOLD_EM_PHASE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: HOLD_EM_PHASE_PREFLOP = 1;
+   */
+  PREFLOP = 1,
+
+  /**
+   * @generated from enum value: HOLD_EM_PHASE_FLOP = 2;
+   */
+  FLOP = 2,
+
+  /**
+   * @generated from enum value: HOLD_EM_PHASE_TURN = 3;
+   */
+  TURN = 3,
+
+  /**
+   * @generated from enum value: HOLD_EM_PHASE_RIVER = 4;
+   */
+  RIVER = 4,
+
+  /**
+   * @generated from enum value: HOLD_EM_PHASE_SHOWDOWN = 5;
+   */
+  SHOWDOWN = 5,
+
+  /**
+   * @generated from enum value: HOLD_EM_PHASE_COMPLETE = 6;
+   */
+  COMPLETE = 6,
+}
+
+/**
+ * Describes the enum dekki.card.v1.HoldEmPhase.
+ */
+export const HoldEmPhaseSchema: GenEnum<HoldEmPhase> = /*@__PURE__*/
+  enumDesc(file_dekki_card_v1_holdem, 1);
 
