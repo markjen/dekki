@@ -65,7 +65,7 @@ jobs:
           dart analyze --fatal-infos
           dart test
           dart run example/hearts_bot.dart
-          cd ../app
+          cd ../../app
           flutter test --no-pub --dart-define=DEKKI_INTEROP_URL=http://127.0.0.1:8080 \
             test/connect_catalog_interop_test.dart
       - name: Exercise Connect from Flutter in Chrome
