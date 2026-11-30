@@ -5,6 +5,7 @@ pub mod chips;
 pub mod command;
 pub mod flow;
 pub mod lifecycle;
+pub mod projection;
 pub mod seating;
 pub mod status;
 pub mod timer;

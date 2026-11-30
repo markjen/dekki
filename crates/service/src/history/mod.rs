@@ -1,0 +1,984 @@
+//! History reads: `ListHands`, `GetHand` and `ListChipEntries` over the
+//! committed event log, plus the `ListMySessions` placeholder.
+//!
+//! Every read verifies membership first, and accepts active, leaving or
+//! retired members: a retired member keeps access to the history they
+//! took part in (#70). Membership is scoped to the table, not to a single
+//! hand: the log does not yet record per-hand participants, so a retired
+//! member can read any hand on a table they belonged to. Per-hand
+//! participation scoping is a follow-up once hand starts record seats
+//! (#55/#70).
+//!
+//! The reads are read-time projections over the committed log (see
+//! `dekki_table::projection`): no worker, no second store. Hand summaries
+//! come from `HandStarted` events; a hand with no settlement event is in
+//! progress (outcome unspecified, `completed_at_unix_ms` 0) until the
+//! service machine runs game flow and emits settlements (#73). Chip rows
+//! come from chip-bearing events; none exists yet — the machine does not
+//! run chips (#63 service slice) — so `ListChipEntries` returns an empty
+//! page for members until then, and the mapping itself
+//! (`projection::chip_entry`) is tested against ledger entries.
+//!
+//! `GetHand` replays through a deny-by-default per-viewer projection:
+//! only whitelisted event kinds are emitted, and no card faces are ever
+//! constructed here. No stored event carries hidden cards today, so
+//! folded and burn cards cannot appear in a replay. The visibility
+//! function in #55 replaces this whitelist when it lands; this module
+//! invents no visibility rules.
+
+use dekki_auth::{Principal, Verifier};
+use dekki_proto::v1::{
+    ChipEntry, EventView, GameSelected, GetHandRequest, GetHandResponse, HandStarted,
+    ListChipEntriesRequest, ListChipEntriesResponse, ListHandsRequest, ListHandsResponse,
+    ListMySessionsRequest, ListMySessionsResponse, event_view,
+};
+use dekki_store::{Page, Store, TableId};
+use dekki_table::{
+    command::{CommandError, Head, Sequenced},
+    lifecycle::MemberId,
+    projection::{
+        HandStart, clamp_page_size, decode_cursor_token, hand_id_for, page, summarize_hand,
+    },
+};
+
+use crate::{
+    Service, ServiceError,
+    machine::{SessionState, TableError, TableEvent},
+};
+
+impl<St, V> Service<St, V>
+where
+    St: Store<SessionState, TableEvent, Principal>,
+    V: Verifier,
+{
+    /// List the hands on one table, newest first, with bounded paging.
+    ///
+    /// # Errors
+    ///
+    /// [`ServiceError::NotFound`] for an unknown session,
+    /// `PERMISSION_DENIED` for a non-member, or
+    /// [`ServiceError::InvalidArgument`] for a malformed page token.
+    pub fn list_hands(
+        &self,
+        principal: &Principal,
+        request: &ListHandsRequest,
+    ) -> Result<ListHandsResponse, ServiceError> {
+        let table = TableId(request.session_id.clone());
+        let head = self.store().head(&table)?;
+        let _member = self.history_member(&head, principal)?;
+        let events = self.read_all_events(&table)?;
+        let starts = hand_starts(&events);
+        // Newest first.
+        let mut starts: Vec<&HandStart> = starts.iter().collect();
+        starts.reverse();
+        let page_size = clamp_page_size(request.page_size);
+        let after = decode_page_token(&request.page_token)?;
+        let (items, next_page_token) = page(
+            &starts,
+            |start| start.started_cursor,
+            after,
+            true,
+            page_size,
+        );
+        Ok(ListHandsResponse {
+            hands: items
+                .iter()
+                .map(|start| summarize_hand(start, None))
+                .collect(),
+            next_page_token,
+        })
+    }
+
+    /// Replay one hand for a participant, paged by event cursor.
+    ///
+    /// # Errors
+    ///
+    /// [`ServiceError::NotFound`] for an unknown session or hand,
+    /// `PERMISSION_DENIED` for a non-member, or
+    /// [`ServiceError::InvalidArgument`] for a malformed page token.
+    pub fn get_hand(
+        &self,
+        principal: &Principal,
+        request: &GetHandRequest,
+    ) -> Result<GetHandResponse, ServiceError> {
+        let table = TableId(request.session_id.clone());
+        let head = self.store().head(&table)?;
+        let _member = self.history_member(&head, principal)?;
+        let events = self.read_all_events(&table)?;
+        let starts = hand_starts(&events);
+        let start = starts
+            .iter()
+            .find(|start| start.hand_id == request.hand_id)
+            .ok_or(ServiceError::NotFound)?;
+        let hand_events: Vec<&Sequenced<TableEvent>> = events
+            .iter()
+            .skip_while(|sequenced| sequenced.cursor < start.started_cursor)
+            .take_while(|sequenced| {
+                !matches!(&sequenced.event, TableEvent::HandStarted { .. })
+                    || sequenced.cursor == start.started_cursor
+            })
+            .collect();
+        let projected: Vec<EventView> = hand_events
+            .iter()
+            .filter_map(|sequenced| {
+                project_event(sequenced, head.version, Some(start.hand_id.clone()))
+            })
+            .collect();
+        let page_size = clamp_page_size(request.page_size);
+        let after = decode_page_token(&request.page_token)?;
+        let (items, next_page_token) =
+            page(&projected, |view| view.cursor, after, false, page_size);
+        Ok(GetHandResponse {
+            hand: Some(summarize_hand(start, None)),
+            events: items.into_iter().cloned().collect(),
+            next_page_token,
+        })
+    }
+
+    /// List the viewer's own chip ledger rows on one table, newest first.
+    ///
+    /// No chip-bearing event exists in the log yet (#63 service slice), so
+    /// this returns an empty page for members today; the rows themselves
+    /// are mapped by `dekki_table::projection::chip_entry` once they do.
+    ///
+    /// # Errors
+    ///
+    /// [`ServiceError::NotFound`] for an unknown session,
+    /// `PERMISSION_DENIED` for a non-member, or
+    /// [`ServiceError::InvalidArgument`] for a malformed page token.
+    pub fn list_chip_entries(
+        &self,
+        principal: &Principal,
+        request: &ListChipEntriesRequest,
+    ) -> Result<ListChipEntriesResponse, ServiceError> {
+        let table = TableId(request.session_id.clone());
+        let head = self.store().head(&table)?;
+        let viewer = self.history_member(&head, principal)?;
+        let _events = self.read_all_events(&table)?;
+        // No chip-bearing TableEvent variant exists yet: the service
+        // machine does not run chips (#63 service slice), so the ledger
+        // has no committed entries to project. When #63 lands a
+        // `TableEvent` chip variant, map it here through
+        // `projection::chip_entry` and keep the viewer-only filter below.
+        let entries: Vec<ChipEntry> = Vec::new();
+        let entries: Vec<&ChipEntry> = entries
+            .iter()
+            .filter(|entry| entry.member_id == viewer.0.to_string())
+            .collect();
+        let page_size = clamp_page_size(request.page_size);
+        let after = decode_page_token(&request.page_token)?;
+        let (items, next_page_token) =
+            page(&entries, |entry| entry.event_cursor, after, true, page_size);
+        Ok(ListChipEntriesResponse {
+            entries: items.into_iter().map(|entry| (*entry).clone()).collect(),
+            next_page_token,
+        })
+    }
+
+    /// `ListMySessions` is not implemented yet: the store contract has
+    /// point lookup only (`Store::entry`), no enumeration, and the account
+    /// table index is never populated. It needs a #65 follow-up — either a
+    /// store list method (trait plus the Memory/SQLite/Firestore adapters
+    /// and contract tests) or index-maintenance wiring in the #73 service
+    /// paths — before this RPC can return anything. See #86.
+    ///
+    /// # Errors
+    ///
+    /// Always [`ServiceError::Unimplemented`].
+    pub fn list_my_sessions(
+        &self,
+        _principal: &Principal,
+        _request: &ListMySessionsRequest,
+    ) -> Result<ListMySessionsResponse, ServiceError> {
+        Err(ServiceError::Unimplemented(
+            "list_my_sessions: blocked on store enumeration — the Store trait has point lookup only and the accounts index is never populated (see #86)",
+        ))
+    }
+
+    /// The caller's member ID for history reads: any member the table ever
+    /// had — active, leaving or retired. A stranger is not a member.
+    fn history_member(
+        &self,
+        head: &Head<SessionState>,
+        principal: &Principal,
+    ) -> Result<MemberId, ServiceError> {
+        head.state
+            .membership
+            .member_for(principal)
+            .ok_or(ServiceError::Refused(CommandError::Domain(
+                TableError::NotMember,
+            )))
+    }
+
+    /// Every committed event on the table, in cursor order.
+    fn read_all_events(&self, table: &TableId) -> Result<Vec<Sequenced<TableEvent>>, ServiceError> {
+        let mut after = 0u64;
+        let mut all = Vec::new();
+        loop {
+            match self
+                .store()
+                .events_after(table, after, dekki_store::MAX_PAGE_LIMIT)?
+            {
+                Page::Events {
+                    events,
+                    next_cursor,
+                    more,
+                } => {
+                    after = next_cursor;
+                    all.extend(events);
+                    if !more {
+                        break;
+                    }
+                }
+                Page::Reset { .. } => {
+                    return Err(ServiceError::Unavailable(
+                        "event log truncated; history beyond the retained log is unavailable"
+                            .to_owned(),
+                    ));
+                }
+            }
+        }
+        Ok(all)
+    }
+}
+
+/// The hand starts in an event log, in cursor order. The hand number
+/// counts starts within each game run, resetting when a new run begins.
+fn hand_starts(events: &[Sequenced<TableEvent>]) -> Vec<HandStart> {
+    let mut starts = Vec::new();
+    let mut current_run: Option<String> = None;
+    let mut hand_number = 0u64;
+    for sequenced in events {
+        match &sequenced.event {
+            TableEvent::GameSelected { game_run_id, .. } => {
+                if current_run.as_deref() != Some(game_run_id.as_str()) {
+                    current_run = Some(game_run_id.clone());
+                    hand_number = 0;
+                }
+            }
+            TableEvent::HandStarted { rules, game_run_id } => {
+                if current_run.as_deref() != Some(game_run_id.as_str()) {
+                    current_run = Some(game_run_id.clone());
+                    hand_number = 0;
+                }
+                hand_number += 1;
+                starts.push(HandStart {
+                    hand_id: hand_id_for(sequenced.cursor),
+                    hand_number,
+                    rules: rules.clone(),
+                    game_run_id: game_run_id.clone(),
+                    started_cursor: sequenced.cursor,
+                });
+            }
+            TableEvent::SessionChanged => {}
+        }
+    }
+    starts
+}
+
+/// Decode a history page token: empty means the first page.
+fn decode_page_token(token: &str) -> Result<Option<u64>, ServiceError> {
+    match token {
+        "" => Ok(None),
+        token => decode_cursor_token(token).map(Some).ok_or_else(|| {
+            ServiceError::InvalidArgument("page_token is not a valid history cursor".to_owned())
+        }),
+    }
+}
+
+/// The viewer-scoped projection of one stored event for a hand replay.
+///
+/// Only whitelisted kinds are emitted, and no card faces are ever
+/// constructed here. The exhaustive match fails compilation when a new
+/// `TableEvent` variant lands, so a future card-bearing event cannot slip
+/// into replays until #55 authorizes its projection. The shuffle
+/// commitment is never exposed: replay carries an empty commitment, as in
+/// the live event read.
+fn project_event(
+    sequenced: &Sequenced<TableEvent>,
+    head_version: u64,
+    hand_id: Option<String>,
+) -> Option<EventView> {
+    use event_view::Event as Wire;
+    let event = match &sequenced.event {
+        TableEvent::SessionChanged => Wire::SessionChanged(dekki_proto::v1::SessionChanged {}),
+        TableEvent::GameSelected { rules, game_run_id } => Wire::GameSelected(GameSelected {
+            rules: Some(rules.clone()),
+            game_run_id: game_run_id.clone(),
+        }),
+        TableEvent::HandStarted { rules, .. } => Wire::HandStarted(HandStarted {
+            rules: Some(rules.clone()),
+            shuffle_commitment: vec![],
+        }),
+    };
+    Some(EventView {
+        cursor: sequenced.cursor,
+        state_version: head_version,
+        hand_id,
+        event: Some(event),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dekki_auth::PrincipalKind;
+    use dekki_proto::v1::{CreateSessionRequest, Game as ProtoGame, GameRules};
+    use dekki_store::{MemoryStore, execute};
+    use dekki_table::command::{Context, PayloadDigest, ReceiptKey, Request, RequestId};
+    use event_view::Event as WireEvent;
+
+    use crate::machine::{TableCommand, TableMachine};
+
+    fn principal(subject: &str) -> Principal {
+        Principal {
+            issuer: "dekki-test".to_owned(),
+            subject: subject.to_owned(),
+            kind: PrincipalKind::Account {
+                provider: "test".to_owned(),
+            },
+        }
+    }
+
+    fn holdem_rules() -> GameRules {
+        GameRules {
+            game: ProtoGame::TexasHoldEm as i32,
+            rules_version: "1".to_owned(),
+            settings: None,
+        }
+    }
+
+    fn service()
+    -> Service<MemoryStore<SessionState, TableEvent, Principal>, dekki_auth::TestVerifier> {
+        Service::new(MemoryStore::default(), dekki_auth::TestVerifier)
+    }
+
+    fn ctx() -> Context {
+        Context {
+            now_ms: 1_000,
+            seed: [7; 32],
+        }
+    }
+
+    /// Run one machine command against the store, as `apply_command` does.
+    fn execute_command(
+        service: &Service<
+            MemoryStore<SessionState, TableEvent, Principal>,
+            dekki_auth::TestVerifier,
+        >,
+        table: &TableId,
+        who: &Principal,
+        command: TableCommand,
+        request_number: u128,
+    ) {
+        let head = service.store().head(table).expect("the table exists");
+        let request = Request {
+            key: ReceiptKey {
+                principal: who.clone(),
+                request_id: RequestId(request_number),
+            },
+            digest: PayloadDigest([request_number as u8; 32]),
+            expected_version: head.version,
+            expected_turn_token: 0,
+            authority_epoch: 0,
+            command,
+        };
+        let outcome = execute(service.store(), &TableMachine, table, &request, &ctx())
+            .expect("the store answers");
+        assert!(
+            matches!(outcome, dekki_store::Outcome::Committed(_)),
+            "command commits: {outcome:?}"
+        );
+    }
+
+    /// A session with owner + two guests, a game selected and a hand begun.
+    /// Returns the session ID.
+    fn session_with_hand(
+        service: &Service<
+            MemoryStore<SessionState, TableEvent, Principal>,
+            dekki_auth::TestVerifier,
+        >,
+    ) -> String {
+        let owner = principal("owner");
+        let created = service
+            .create_session(
+                &owner,
+                &CreateSessionRequest {
+                    request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+                    title: "Friday".to_owned(),
+                    display_name: "Owner".to_owned(),
+                },
+            )
+            .expect("create succeeds");
+        let session_id = created.session.expect("view").session_id;
+        let table = TableId(session_id.clone());
+        execute_command(
+            service,
+            &table,
+            &principal("guest-one"),
+            TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest One".to_owned(),
+            },
+            1,
+        );
+        execute_command(
+            service,
+            &table,
+            &principal("guest-two"),
+            TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest Two".to_owned(),
+            },
+            2,
+        );
+        execute_command(
+            service,
+            &table,
+            &owner,
+            TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+            3,
+        );
+        execute_command(service, &table, &owner, TableCommand::BeginHand, 4);
+        session_id
+    }
+
+    /// Append raw events to the log. The machine has no EndHand yet, so
+    /// multi-hand logs are seeded directly rather than played.
+    fn append_events(
+        service: &Service<
+            MemoryStore<SessionState, TableEvent, Principal>,
+            dekki_auth::TestVerifier,
+        >,
+        table: &TableId,
+        events: Vec<TableEvent>,
+    ) {
+        use dekki_table::command::{Commit, Receipt};
+
+        let head = service.store().head(table).expect("the table exists");
+        let mut cursor = head.next_cursor;
+        let sequenced: Vec<Sequenced<TableEvent>> = events
+            .into_iter()
+            .map(|event| {
+                let sequenced = Sequenced { cursor, event };
+                cursor += 1;
+                sequenced
+            })
+            .collect();
+        let receipt = Receipt {
+            key: ReceiptKey {
+                principal: principal("seeder"),
+                request_id: RequestId(999),
+            },
+            digest: PayloadDigest([9; 32]),
+            expected_version: head.version,
+            expected_turn_token: 0,
+            authority_epoch: 0,
+            committed_version: head.version + 1,
+            first_cursor: head.next_cursor,
+            end_cursor: cursor,
+            committed_at_ms: 1_000,
+        };
+        let next = Head {
+            state: head.state.clone(),
+            version: head.version + 1,
+            next_cursor: cursor,
+            authority_epoch: head.authority_epoch,
+        };
+        service
+            .store()
+            .commit(
+                table,
+                head.version,
+                &Commit {
+                    head: next,
+                    events: sequenced,
+                    receipt,
+                },
+            )
+            .expect("the seed commit lands");
+    }
+
+    fn hand_id_of(
+        service: &Service<
+            MemoryStore<SessionState, TableEvent, Principal>,
+            dekki_auth::TestVerifier,
+        >,
+        session_id: &str,
+    ) -> String {
+        service
+            .list_hands(
+                &principal("owner"),
+                &ListHandsRequest {
+                    session_id: session_id.to_owned(),
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("list succeeds")
+            .hands
+            .first()
+            .expect("one hand")
+            .hand_id
+            .clone()
+    }
+
+    #[test]
+    fn list_hands_returns_the_started_hand() {
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let listed = service
+            .list_hands(
+                &principal("guest-one"),
+                &ListHandsRequest {
+                    session_id: session_id.clone(),
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("list succeeds");
+        assert_eq!(listed.hands.len(), 1);
+        let hand = &listed.hands[0];
+        assert_eq!(hand.hand_number, 1);
+        assert_eq!(hand.rules, Some(holdem_rules()));
+        assert!(!hand.game_run_id.is_empty());
+        assert_eq!(
+            hand.outcome,
+            dekki_proto::v1::HandOutcome::Unspecified as i32
+        );
+        assert!(hand.awards.is_empty());
+        assert_eq!(hand.completed_at_unix_ms, 0);
+        assert_eq!(listed.next_page_token, "");
+    }
+
+    #[test]
+    fn list_hands_pages_newest_first_with_bounds() {
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let table = TableId(session_id.clone());
+        // Two more hands, seeded: the machine has no EndHand yet.
+        let run_id = service
+            .store()
+            .head(&table)
+            .expect("head")
+            .state
+            .game_run_id
+            .clone()
+            .expect("a run");
+        append_events(
+            &service,
+            &table,
+            vec![
+                TableEvent::HandStarted {
+                    rules: holdem_rules(),
+                    game_run_id: run_id.clone(),
+                },
+                TableEvent::HandStarted {
+                    rules: holdem_rules(),
+                    game_run_id: run_id,
+                },
+            ],
+        );
+        // page_size 0 means the default 50: all three hands, no next token.
+        let all = service
+            .list_hands(
+                &principal("owner"),
+                &ListHandsRequest {
+                    session_id: session_id.clone(),
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("list succeeds");
+        assert_eq!(all.hands.len(), 3);
+        assert_eq!(all.hands[0].hand_number, 3, "newest first");
+        assert_eq!(all.hands[2].hand_number, 1);
+        assert_eq!(all.next_page_token, "");
+        // page_size above the maximum clamps to 100: still one page.
+        let clamped = service
+            .list_hands(
+                &principal("owner"),
+                &ListHandsRequest {
+                    session_id: session_id.clone(),
+                    page_token: String::new(),
+                    page_size: 500,
+                },
+            )
+            .expect("list succeeds");
+        assert_eq!(clamped.hands.len(), 3);
+        // Two per page: first page holds hands 3 and 2 with a next token.
+        let first = service
+            .list_hands(
+                &principal("owner"),
+                &ListHandsRequest {
+                    session_id: session_id.clone(),
+                    page_token: String::new(),
+                    page_size: 2,
+                },
+            )
+            .expect("list succeeds");
+        assert_eq!(first.hands.len(), 2);
+        assert_eq!(first.hands[0].hand_number, 3);
+        assert!(!first.next_page_token.is_empty());
+        let second = service
+            .list_hands(
+                &principal("owner"),
+                &ListHandsRequest {
+                    session_id: session_id.clone(),
+                    page_token: first.next_page_token.clone(),
+                    page_size: 2,
+                },
+            )
+            .expect("list succeeds");
+        assert_eq!(second.hands.len(), 1);
+        assert_eq!(second.hands[0].hand_number, 1);
+        assert_eq!(second.next_page_token, "");
+        // A malformed token is refused, never a silent restart.
+        let bad = service.list_hands(
+            &principal("owner"),
+            &ListHandsRequest {
+                session_id,
+                page_token: "not-a-token".to_owned(),
+                page_size: 2,
+            },
+        );
+        assert!(matches!(bad, Err(ServiceError::InvalidArgument(_))));
+    }
+
+    #[test]
+    fn get_hand_replays_events_without_card_faces() {
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let hand_id = hand_id_of(&service, &session_id);
+        let replay = service
+            .get_hand(
+                &principal("guest-two"),
+                &GetHandRequest {
+                    session_id: session_id.clone(),
+                    hand_id: hand_id.clone(),
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("replay succeeds");
+        let hand = replay.hand.expect("summary");
+        assert_eq!(hand.hand_id, hand_id);
+        assert_eq!(hand.hand_number, 1);
+        // The replay holds the select and the hand start, and no event
+        // carries card faces: folded and burn cards cannot appear.
+        assert!(!replay.events.is_empty());
+        for view in &replay.events {
+            assert_eq!(view.hand_id.as_deref(), Some(hand_id.as_str()));
+            match view.event.as_ref().expect("an event") {
+                WireEvent::SessionChanged(_)
+                | WireEvent::GameSelected(_)
+                | WireEvent::HandStarted(_) => {}
+                WireEvent::CardsDealt(_)
+                | WireEvent::CardsPlayed(_)
+                | WireEvent::Wager(_)
+                | WireEvent::HandCompleted(_)
+                | WireEvent::ChipEntry(_)
+                | WireEvent::BoardRevealed(_)
+                | WireEvent::RuleProgress(_)
+                | WireEvent::CardsRevealed(_)
+                | WireEvent::PrivateCardMove(_) => {
+                    panic!("a card-bearing event reached the replay: {view:?}")
+                }
+            }
+            if let WireEvent::HandStarted(started) = view.event.as_ref().expect("an event") {
+                assert!(started.shuffle_commitment.is_empty());
+            }
+        }
+        assert_eq!(replay.next_page_token, "");
+    }
+
+    #[test]
+    fn get_hand_pages_events_by_cursor() {
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let table = TableId(session_id.clone());
+        let hand_id = hand_id_of(&service, &session_id);
+        // One more event inside the hand, seeded: a lifecycle change.
+        append_events(&service, &table, vec![TableEvent::SessionChanged]);
+        let first = service
+            .get_hand(
+                &principal("owner"),
+                &GetHandRequest {
+                    session_id: session_id.clone(),
+                    hand_id: hand_id.clone(),
+                    page_token: String::new(),
+                    page_size: 1,
+                },
+            )
+            .expect("replay succeeds");
+        assert_eq!(first.events.len(), 1);
+        assert!(!first.next_page_token.is_empty());
+        let second = service
+            .get_hand(
+                &principal("owner"),
+                &GetHandRequest {
+                    session_id,
+                    hand_id,
+                    page_token: first.next_page_token.clone(),
+                    page_size: 1,
+                },
+            )
+            .expect("replay succeeds");
+        assert_eq!(second.events.len(), 1);
+        assert_eq!(second.next_page_token, "");
+        assert_ne!(first.events[0].cursor, second.events[0].cursor);
+    }
+
+    #[test]
+    fn non_participant_cannot_fetch_history() {
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let hand_id = hand_id_of(&service, &session_id);
+        let stranger = principal("stranger");
+        let hands = service.list_hands(
+            &stranger,
+            &ListHandsRequest {
+                session_id: session_id.clone(),
+                page_token: String::new(),
+                page_size: 0,
+            },
+        );
+        assert!(matches!(
+            hands,
+            Err(ServiceError::Refused(CommandError::Domain(
+                TableError::NotMember
+            )))
+        ));
+        let replay = service.get_hand(
+            &stranger,
+            &GetHandRequest {
+                session_id: session_id.clone(),
+                hand_id,
+                page_token: String::new(),
+                page_size: 0,
+            },
+        );
+        assert!(matches!(
+            replay,
+            Err(ServiceError::Refused(CommandError::Domain(
+                TableError::NotMember
+            )))
+        ));
+        let chips = service.list_chip_entries(
+            &stranger,
+            &ListChipEntriesRequest {
+                session_id,
+                page_token: String::new(),
+                page_size: 0,
+            },
+        );
+        assert!(matches!(
+            chips,
+            Err(ServiceError::Refused(CommandError::Domain(
+                TableError::NotMember
+            )))
+        ));
+    }
+
+    #[test]
+    fn retired_member_keeps_history_access_but_not_live_access() {
+        let service = service();
+        let owner = principal("owner");
+        let created = service
+            .create_session(
+                &owner,
+                &CreateSessionRequest {
+                    request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+                    title: "Friday".to_owned(),
+                    display_name: "Owner".to_owned(),
+                },
+            )
+            .expect("create succeeds");
+        let session_id = created.session.expect("view").session_id;
+        let table = TableId(session_id.clone());
+        // Guest one joins, then leaves while idle: retired at once.
+        execute_command(
+            &service,
+            &table,
+            &principal("guest-one"),
+            TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest One".to_owned(),
+            },
+            1,
+        );
+        execute_command(
+            &service,
+            &table,
+            &principal("guest-one"),
+            TableCommand::Leave,
+            2,
+        );
+        // Guest two joins so a hand can start.
+        execute_command(
+            &service,
+            &table,
+            &principal("guest-two"),
+            TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest Two".to_owned(),
+            },
+            3,
+        );
+        execute_command(
+            &service,
+            &table,
+            &owner,
+            TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+            4,
+        );
+        execute_command(&service, &table, &owner, TableCommand::BeginHand, 5);
+        // The retired member reads history...
+        let hands = service
+            .list_hands(
+                &principal("guest-one"),
+                &ListHandsRequest {
+                    session_id: session_id.clone(),
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("a retired member keeps history access");
+        assert_eq!(hands.hands.len(), 1);
+        let hand_id = hands.hands[0].hand_id.clone();
+        service
+            .get_hand(
+                &principal("guest-one"),
+                &GetHandRequest {
+                    session_id: session_id.clone(),
+                    hand_id,
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("a retired member replays a hand");
+        // ...but not the live view.
+        let live = service.get_session(
+            &principal("guest-one"),
+            &dekki_proto::v1::GetSessionRequest {
+                session_id: session_id.clone(),
+            },
+        );
+        assert!(matches!(
+            live,
+            Err(ServiceError::Refused(CommandError::Domain(
+                TableError::NotMember
+            )))
+        ));
+    }
+
+    #[test]
+    fn list_chip_entries_is_empty_until_chips_land() {
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let listed = service
+            .list_chip_entries(
+                &principal("owner"),
+                &ListChipEntriesRequest {
+                    session_id,
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("list succeeds");
+        assert!(listed.entries.is_empty());
+        assert_eq!(listed.next_page_token, "");
+    }
+
+    #[test]
+    fn get_hand_for_an_unknown_hand_is_not_found() {
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let missing = service.get_hand(
+            &principal("owner"),
+            &GetHandRequest {
+                session_id,
+                hand_id: "hand-999".to_owned(),
+                page_token: String::new(),
+                page_size: 0,
+            },
+        );
+        assert!(matches!(missing, Err(ServiceError::NotFound)));
+    }
+
+    #[test]
+    fn list_my_sessions_is_unimplemented_with_its_blocker() {
+        let service = service();
+        let refused = service.list_my_sessions(
+            &principal("owner"),
+            &ListMySessionsRequest {
+                page_token: String::new(),
+                page_size: 0,
+            },
+        );
+        assert!(matches!(
+            refused,
+            Err(ServiceError::Unimplemented(message))
+                if message.contains("store enumeration")
+        ));
+    }
+
+    #[test]
+    fn hand_starts_count_within_each_run() {
+        let run_a = "run-a".to_owned();
+        let run_b = "run-b".to_owned();
+        let events = vec![
+            Sequenced {
+                cursor: 1,
+                event: TableEvent::GameSelected {
+                    rules: holdem_rules(),
+                    game_run_id: run_a.clone(),
+                },
+            },
+            Sequenced {
+                cursor: 2,
+                event: TableEvent::HandStarted {
+                    rules: holdem_rules(),
+                    game_run_id: run_a.clone(),
+                },
+            },
+            Sequenced {
+                cursor: 3,
+                event: TableEvent::HandStarted {
+                    rules: holdem_rules(),
+                    game_run_id: run_a.clone(),
+                },
+            },
+            Sequenced {
+                cursor: 4,
+                event: TableEvent::GameSelected {
+                    rules: holdem_rules(),
+                    game_run_id: run_b.clone(),
+                },
+            },
+            Sequenced {
+                cursor: 5,
+                event: TableEvent::HandStarted {
+                    rules: holdem_rules(),
+                    game_run_id: run_b.clone(),
+                },
+            },
+        ];
+        let starts = hand_starts(&events);
+        assert_eq!(
+            starts
+                .iter()
+                .map(|start| (start.hand_number, start.hand_id.clone()))
+                .collect::<Vec<_>>(),
+            vec![
+                (1, "hand-2".to_owned()),
+                (2, "hand-3".to_owned()),
+                (1, "hand-5".to_owned()),
+            ]
+        );
+    }
+}

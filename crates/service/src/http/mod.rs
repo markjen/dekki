@@ -32,9 +32,12 @@ use dekki_proto::{
     protojson,
     v1::{
         ApplyCommandRequest, ApplyCommandResponse, CreateSessionRequest, CreateSessionResponse,
-        ErrorInfo, ErrorReason, Game, GameRules, GetRuleCatalogRequest, GetRuleCatalogResponse,
-        GetSessionRequest, GetSessionResponse, HoldEmRules, ReadEventsRequest, ReadEventsResponse,
-        ReportNameRequest, ReportNameResponse, RuleOption, game_rules::Settings,
+        ErrorInfo, ErrorReason, Game, GameRules, GetHandRequest, GetHandResponse,
+        GetRuleCatalogRequest, GetRuleCatalogResponse, GetSessionRequest, GetSessionResponse,
+        HoldEmRules, ListChipEntriesRequest, ListChipEntriesResponse, ListHandsRequest,
+        ListHandsResponse, ListMySessionsRequest, ListMySessionsResponse, ReadEventsRequest,
+        ReadEventsResponse, ReportNameRequest, ReportNameResponse, RuleOption,
+        game_rules::Settings,
     },
 };
 use dekki_store::Store;
@@ -105,19 +108,16 @@ where
         )
         .route(
             &format!("{PATH_PREFIX}/ListMySessions"),
-            post(unimplemented_rpc::<St, V>),
+            post(list_my_sessions::<St, V>),
         )
         .route(
             &format!("{PATH_PREFIX}/ListHands"),
-            post(unimplemented_rpc::<St, V>),
+            post(list_hands::<St, V>),
         )
-        .route(
-            &format!("{PATH_PREFIX}/GetHand"),
-            post(unimplemented_rpc::<St, V>),
-        )
+        .route(&format!("{PATH_PREFIX}/GetHand"), post(get_hand::<St, V>))
         .route(
             &format!("{PATH_PREFIX}/ListChipEntries"),
-            post(unimplemented_rpc::<St, V>),
+            post(list_chip_entries::<St, V>),
         )
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(
@@ -411,9 +411,84 @@ where
     .await
 }
 
-/// RPCs that wait on other issues: invites on #60/#175, history on #24's
-/// history issue. They still decode and authenticate, then answer
-/// `UNIMPLEMENTED` naming the blocker.
+async fn list_my_sessions<St, V>(
+    state: State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    unary::<St, V, ListMySessionsRequest, ListMySessionsResponse>(
+        state,
+        headers,
+        body,
+        "ListMySessions",
+        |_| None,
+        |service, principal, request| service.list_my_sessions(principal, request),
+    )
+    .await
+}
+
+async fn list_hands<St, V>(
+    state: State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    unary::<St, V, ListHandsRequest, ListHandsResponse>(
+        state,
+        headers,
+        body,
+        "ListHands",
+        |request| Some(request.session_id.clone()),
+        |service, principal, request| service.list_hands(principal, request),
+    )
+    .await
+}
+
+async fn get_hand<St, V>(state: State<Service<St, V>>, headers: HeaderMap, body: Bytes) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    unary::<St, V, GetHandRequest, GetHandResponse>(
+        state,
+        headers,
+        body,
+        "GetHand",
+        |request| Some(request.session_id.clone()),
+        |service, principal, request| service.get_hand(principal, request),
+    )
+    .await
+}
+
+async fn list_chip_entries<St, V>(
+    state: State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    unary::<St, V, ListChipEntriesRequest, ListChipEntriesResponse>(
+        state,
+        headers,
+        body,
+        "ListChipEntries",
+        |request| Some(request.session_id.clone()),
+        |service, principal, request| service.list_chip_entries(principal, request),
+    )
+    .await
+}
+
+/// RPCs that wait on other issues: invites on #60/#175. They still decode
+/// and authenticate, then answer `UNIMPLEMENTED` naming the blocker.
 async fn unimplemented_rpc<St, V>(
     State(service): State<Service<St, V>>,
     headers: HeaderMap,
@@ -448,8 +523,7 @@ where
         }
     }
     let _ = body;
-    let error =
-        ServiceError::Unimplemented("this RPC waits on #60/#175 (invites) or #24 (history)");
+    let error = ServiceError::Unimplemented("this RPC waits on #60/#175 (invites)");
     crate::service::log_rpc(
         "Unimplemented",
         None,
