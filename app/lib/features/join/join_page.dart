@@ -141,6 +141,7 @@ class _JoinPageState extends State<JoinPage> {
       );
       if (!mounted) return;
       widget.onJoined?.call(joined);
+      if (!mounted) return;
       setState(() {
         _busy = false;
         _joined = joined;

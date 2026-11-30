@@ -102,7 +102,9 @@ class ShareInvitePage extends StatelessWidget {
                 Card(
                   child: ListTile(
                     leading: CircleAvatar(
-                      child: Text(hostName!.characters.first),
+                      child: Text(
+                        hostName!.isEmpty ? '?' : hostName!.characters.first,
+                      ),
                     ),
                     title: Text('$hostName (you)'),
                     subtitle: const Text('Host'),

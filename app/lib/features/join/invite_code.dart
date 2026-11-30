@@ -18,16 +18,18 @@ String formatInviteCode(String normalized) =>
 /// Normalizes pasted or typed input to its canonical `XXXX-XXXX` form.
 ///
 /// Returns `null` when the input is not an 8-character Crockford code
-/// after stripping ASCII whitespace and hyphens and applying the
-/// Crockford aliases (`O` -> `0`, `I`/`L` -> `1`).
+/// after stripping hyphens and ASCII whitespace and applying the
+/// Crockford aliases (`O` -> `0`, `I`/`L` -> `1`). Vertical tab (0x0B)
+/// is not a separator here: Rust's `u8::is_ascii_whitespace` excludes
+/// it, so a code containing one is refused, matching `InviteCode::parse`.
 String? normalizeInviteCode(String input) {
   final chars = <String>[];
   for (final unit in input.codeUnits) {
-    // ASCII whitespace and hyphens are separators, not code characters.
+    // ASCII whitespace (except vertical tab, 0x0B) and hyphens are
+    // separators, not code characters.
     if (unit == 0x2D ||
         unit == 0x09 ||
         unit == 0x0A ||
-        unit == 0x0B ||
         unit == 0x0C ||
         unit == 0x0D ||
         unit == 0x20) {

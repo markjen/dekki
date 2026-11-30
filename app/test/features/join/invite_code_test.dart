@@ -22,6 +22,9 @@ void main() {
       'K7QX-4MN!',
       'K7QX-4MN',
       '',
+      // Vertical tab is not ASCII whitespace to Rust's
+      // `u8::is_ascii_whitespace`, so it is refused, not stripped.
+      'K7QX\x0B4MND',
     ]) {
       expect(normalizeInviteCode(invalid), isNull, reason: invalid);
     }
