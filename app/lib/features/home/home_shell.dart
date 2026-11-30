@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/router.dart';
+import 'recent_tables.dart';
 
 enum _Destination {
   home('Home', Icons.home_outlined),
@@ -27,17 +28,22 @@ class RecentTable {
   final RecentTableStatus status;
 }
 
+/// Top-level navigation shell: Home · Table · History.
+///
+/// Home reads its recent tables from a [RecentTablesSource] — the
+/// `ListMySessions` shape from the sync layer (#67) — so the rows update
+/// once the table service (#73) lands without changing this widget.
 class HomeShell extends StatefulWidget {
   const HomeShell({
     required this.appName,
     required this.settingsBuilder,
-    this.recentTables = const [],
+    required this.recentTablesSource,
     super.key,
   });
 
   final String appName;
   final WidgetBuilder settingsBuilder;
-  final List<RecentTable> recentTables;
+  final RecentTablesSource recentTablesSource;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -46,6 +52,21 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   _Destination _selected = _Destination.home;
   RecentTable? _currentTable;
+  late Future<List<RecentTable>> _recentTables;
+
+  @override
+  void initState() {
+    super.initState();
+    _recentTables = _loadRecentTables();
+  }
+
+  Future<List<RecentTable>> _loadRecentTables() async {
+    final response = await widget.recentTablesSource.listMySessions();
+    return response.sessions.map(recentTableFromSummary).toList();
+  }
+
+  void _retryRecentTables() =>
+      setState(() => _recentTables = _loadRecentTables());
 
   void _select(int index) =>
       setState(() => _selected = _Destination.values[index]);
@@ -73,22 +94,38 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 720;
-    final body = switch (_selected) {
+    return FutureBuilder<List<RecentTable>>(
+      future: _recentTables,
+      builder: (context, snapshot) {
+        final tables = snapshot.data;
+        final body = switch (snapshot.connectionState) {
+          ConnectionState.waiting || ConnectionState.active => const Center(
+            child: CircularProgressIndicator(),
+          ),
+          _ when snapshot.hasError => _RecentTablesError(
+            onRetry: _retryRecentTables,
+          ),
+          _ => _buildBody(tables ?? const []),
+        };
+        return _buildShell(context, body);
+      },
+    );
+  }
+
+  Widget _buildBody(List<RecentTable> recentTables) {
+    return switch (_selected) {
       _Destination.home => _HomePage(
-        recentTables: widget.recentTables,
+        recentTables: recentTables,
         onOpenTable: _openTable,
       ),
       _Destination.table => Center(
         child: Text(_currentTable?.name ?? 'No active table'),
       ),
       _Destination.history =>
-        widget.recentTables.any(
-              (table) => table.status == RecentTableStatus.finished,
-            )
+        recentTables.any((table) => table.status == RecentTableStatus.finished)
             ? ListView(
                 children: [
-                  for (final table in widget.recentTables)
+                  for (final table in recentTables)
                     if (table.status == RecentTableStatus.finished)
                       ListTile(
                         title: Text(table.name),
@@ -98,6 +135,10 @@ class _HomeShellState extends State<HomeShell> {
               )
             : const Center(child: Text('No finished tables')),
     };
+  }
+
+  Widget _buildShell(BuildContext context, Widget body) {
+    final wide = MediaQuery.sizeOf(context).width >= 720;
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -151,6 +192,26 @@ class _HomeShellState extends State<HomeShell> {
   }
 }
 
+class _RecentTablesError extends StatelessWidget {
+  const _RecentTablesError({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text("Couldn't load your recent tables."),
+          const SizedBox(height: 12),
+          FilledButton(onPressed: onRetry, child: const Text('Retry')),
+        ],
+      ),
+    );
+  }
+}
+
 class _HomePage extends StatelessWidget {
   const _HomePage({required this.recentTables, required this.onOpenTable});
 
@@ -188,7 +249,13 @@ class _HomePage extends StatelessWidget {
                   for (final table in tables)
                     Card(
                       child: ListTile(
-                        leading: const Icon(Icons.table_bar_outlined),
+                        leading: CircleAvatar(
+                          child: Text(
+                            table.name.isEmpty
+                                ? '?'
+                                : table.name.characters.first,
+                          ),
+                        ),
                         title: Text(table.name),
                         subtitle: Text(table.summary),
                         trailing: switch (table.status) {
