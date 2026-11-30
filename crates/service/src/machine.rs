@@ -101,8 +101,9 @@ impl SessionState {
 
 /// One service-level command. The machine resolves the actor from the
 /// authenticated principal, so a client can never act as another member;
-/// [`TableCommand::SetSeat`] and [`TableCommand::RemoveMember`] name a
-/// *target* member, which are the variants that carry a member ID.
+/// [`TableCommand::SetSeat`] and [`TableCommand::RemoveMember`] name the
+/// *target* member the leader moves or the owner removes, which are the
+/// two variants that carry a member ID.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TableCommand {
     /// Admit the authenticated principal under an active invite.
@@ -538,10 +539,17 @@ impl Machine for TableMachine {
                     .ok_or(TableError::NotMember)?;
                 let mut next = state.clone();
                 next.membership.remove(actor, *member, entropy(ctx))?;
-                // Seat release follows the Leave pattern once the seating
-                // slice lands (#218): removal is always between hands, so
-                // the seat frees at once rather than waiting for settlement.
+                // Seat release mirrors the Leave arm: removal is refused
+                // during a hand, so between hands the seat frees at once
+                // and the ready flag drops with it.
                 next.display_names.remove(member);
+                let lifecycle = next.lifecycle().clone();
+                if lifecycle.phase() == Phase::Idle
+                    && let Some(seating) = next.seating.as_mut()
+                {
+                    let _ = seating.stand_up(&lifecycle, *member);
+                }
+                next.ready.remove(member);
                 Ok(Applied {
                     state: next,
                     events: vec![TableEvent::SessionChanged],
@@ -1344,10 +1352,102 @@ mod tests {
     }
 
     #[test]
-    fn non_leader_cannot_adjust_chips() {
-        let (machine, _owner, guest, state) = two_member_state();
+    fn remove_member_frees_the_seat_between_hands() {
+        let (machine, owner, guest, mut state) = two_member_state();
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = moved.state;
+        let ready = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::SetReady { ready: true },
+        )
+        .expect("guest marks ready");
+        state = ready.state;
+        let removed = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::RemoveMember {
+                member: MemberId(2),
+            },
+        )
+        .expect("owner removes between hands");
+        let seating = removed.state.seating.as_ref().expect("seating exists");
+        assert!(
+            seating
+                .seats()
+                .iter()
+                .all(|seat| *seat != Some(MemberId(2))),
+            "the removed member's seat is free"
+        );
+        assert!(!removed.state.ready.contains_key(&MemberId(2)));
+        // The freed seat can be retaken: the guest rejoins under a fresh
+        // invite, takes seat 2 again, and the hand starts.
+        state = removed.state;
+        let rotated =
+            apply(&machine, &state, &owner, &TableCommand::RotateInvite).expect("owner rotates");
+        state = rotated.state;
+        let rejoined = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::Join {
+                invite_epoch: 2,
+                display_name: "Guest".to_owned(),
+            },
+        )
+        .expect("a fresh invite admits a new membership");
+        state = rejoined.state;
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(3),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the rejoined guest");
+        state = moved.state;
+        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
+            .expect("hand starts with the retaken seat");
+        state = begun.state;
         let refused = apply(
             &machine,
+            &state,
+            &owner,
+            &TableCommand::RemoveMember {
+                member: MemberId(3),
+            },
+        )
+        .expect_err("removal is refused during a hand");
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+    }
+
+    #[test]
+    fn non_leader_cannot_adjust_chips() {
+        let (machine, _owner, guest, state) = two_member_state();
+        let refused = apply(            &machine,
             &state,
             &guest,
             &TableCommand::AdjustStack {
