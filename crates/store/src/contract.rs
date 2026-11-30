@@ -11,7 +11,10 @@ use dekki_table::command::{
 };
 use dekki_table::command::{Head, process};
 
-use crate::{Fault, MemoryStore, Outcome, Page, Store, StoreError, TableId, execute};
+use crate::{
+    Fault, IndexOp, MemoryStore, Outcome, Page, Store, StoreError, TableId, execute,
+    execute_indexed,
+};
 
 /// The contract's event type: `(principal, running total)`.
 pub type Event = (u8, u64);
@@ -120,6 +123,239 @@ pub fn run_all<St: ContractStore>(make: impl Fn() -> St) {
     pages_are_bounded_contiguous_and_resettable(&make());
     seeded_walk(&make(), 0x00DE_CC1A);
     seeded_walk(&make(), 0x5EED_0002);
+    reservations_are_unique_across_tables(&make());
+    rotation_keeps_codes_unique_across_key_versions(&make());
+    counters_stop_at_their_limit(&make());
+    index_ops_land_only_with_their_head(&make());
+    keyed_entries_put_and_delete_with_the_head(&make());
+}
+
+// ---- Secondary indexes (#175, spec/StoreIndexes.tla) ----
+
+const INVITES: &str = "invites";
+const GUESSES: &str = "guesses:ip";
+
+fn other_table() -> TableId {
+    TableId("contract-table-2".into())
+}
+
+fn setup_two<St: ContractStore>(store: &St) {
+    setup(store);
+    store
+        .create(&other_table(), Head::new(0, 1))
+        .expect("create the second table");
+}
+
+fn run_indexed<St: ContractStore>(
+    store: &St,
+    on: &TableId,
+    req: &Request<u8, u64>,
+    ops: &[IndexOp],
+) -> Result<Out, StoreError> {
+    execute_indexed(store, &Counter, on, req, &CTX, |_| ops.to_vec())
+}
+
+fn reserve(key: &str, aliases: &[&str], owner: &TableId) -> IndexOp {
+    IndexOp::Reserve {
+        index: INVITES.into(),
+        key: key.into(),
+        aliases: aliases.iter().map(|a| (*a).to_owned()).collect(),
+        owner: owner.clone(),
+    }
+}
+
+/// `UniqueCode`: two tables commit on independent heads, so only the live
+/// index check stops both from holding one code. The loser writes nothing.
+fn reservations_are_unique_across_tables<St: ContractStore>(store: &St) {
+    setup_two(store);
+    let a = table();
+    let b = other_table();
+    assert!(matches!(
+        run_indexed(store, &a, &request(1, 1, 1, 0), &[reserve("v1:K", &[], &a)]),
+        Ok(Outcome::Committed(_))
+    ));
+    assert_eq!(
+        run_indexed(store, &b, &request(1, 2, 1, 0), &[reserve("v1:K", &[], &b)]),
+        Err(StoreError::IndexConflict {
+            index: INVITES.into(),
+            key: "v1:K".into()
+        }),
+        "a second table cannot reserve a held code"
+    );
+    assert_eq!(store.index_owner(INVITES, "v1:K").unwrap(), Some(a.clone()));
+    assert_eq!(
+        store.head(&b).unwrap().version,
+        0,
+        "the refused commit wrote no head"
+    );
+    assert!(
+        matches!(
+            run_indexed(store, &a, &request(1, 3, 1, 1), &[reserve("v1:K", &[], &a)]),
+            Ok(Outcome::Committed(_))
+        ),
+        "re-reserving one's own code is allowed"
+    );
+}
+
+/// Codes stay unique across both HMAC key versions: aliases are checked,
+/// and a reindex (release, then reserve) moves an entry in one commit.
+fn rotation_keeps_codes_unique_across_key_versions<St: ContractStore>(store: &St) {
+    setup_two(store);
+    let a = table();
+    let b = other_table();
+    run_indexed(store, &a, &request(1, 1, 1, 0), &[reserve("v1:K", &[], &a)]).unwrap();
+    assert!(
+        matches!(
+            run_indexed(
+                store,
+                &b,
+                &request(1, 2, 1, 0),
+                &[reserve("v2:K", &["v1:K"], &b)]
+            ),
+            Err(StoreError::IndexConflict { .. })
+        ),
+        "the same code under the new key version is still held"
+    );
+    let reindex = [
+        IndexOp::Release {
+            index: INVITES.into(),
+            key: "v1:K".into(),
+            owner: a.clone(),
+        },
+        reserve("v2:K", &["v1:K"], &a),
+    ];
+    assert!(matches!(
+        run_indexed(store, &a, &request(1, 3, 1, 1), &reindex),
+        Ok(Outcome::Committed(_))
+    ));
+    assert_eq!(store.index_owner(INVITES, "v1:K").unwrap(), None);
+    assert_eq!(store.index_owner(INVITES, "v2:K").unwrap(), Some(a.clone()));
+    assert!(
+        matches!(
+            run_indexed(
+                store,
+                &b,
+                &request(1, 4, 1, 0),
+                &[reserve("v1:K", &["v2:K"], &b)]
+            ),
+            Err(StoreError::IndexConflict { .. })
+        ),
+        "after reindexing, the old-version key still conflicts through its alias"
+    );
+}
+
+/// `CounterBounded`: the window stops at its limit, even from two tables,
+/// and a refused increment writes nothing. A new window starts over.
+fn counters_stop_at_their_limit<St: ContractStore>(store: &St) {
+    setup_two(store);
+    let guess = |window| IndexOp::Count {
+        counter: GUESSES.into(),
+        window,
+        limit: 1,
+    };
+    assert!(matches!(
+        run_indexed(store, &table(), &request(1, 1, 1, 0), &[guess(10)]),
+        Ok(Outcome::Committed(_))
+    ));
+    assert_eq!(
+        run_indexed(store, &other_table(), &request(1, 2, 1, 0), &[guess(10)]),
+        Err(StoreError::LimitExceeded {
+            counter: GUESSES.into()
+        }),
+        "a second guess in the window is refused, from any table"
+    );
+    assert_eq!(store.count(GUESSES, 10).unwrap(), 1);
+    assert_eq!(store.head(&other_table()).unwrap().version, 0);
+    assert!(
+        matches!(
+            run_indexed(store, &other_table(), &request(1, 3, 1, 0), &[guess(11)]),
+            Ok(Outcome::Committed(_))
+        ),
+        "a new window starts over"
+    );
+}
+
+/// `IndexAtomic`: an index operation never lands without its head commit.
+/// A failed commit and a command refused after contention apply no ops; a
+/// lost response still committed its ops once, and the replay that recovers
+/// it does not apply them again.
+fn index_ops_land_only_with_their_head<St: ContractStore>(store: &St) {
+    setup(store);
+    let a = table();
+    let guess = [IndexOp::Count {
+        counter: GUESSES.into(),
+        window: 1,
+        limit: 5,
+    }];
+    store.inject(Fault::BeforeCommit);
+    assert!(matches!(
+        run_indexed(store, &a, &request(1, 1, 1, 0), &[reserve("v1:K", &[], &a)]),
+        Err(StoreError::Unavailable(_))
+    ));
+    assert_eq!(
+        store.index_owner(INVITES, "v1:K").unwrap(),
+        None,
+        "nothing lands when the commit fails"
+    );
+    store.inject(Fault::Contend);
+    assert!(matches!(
+        run_indexed(store, &a, &request(1, 2, 1, 0), &guess),
+        Ok(Outcome::Refused(_))
+    ));
+    assert_eq!(
+        store.count(GUESSES, 1).unwrap(),
+        0,
+        "a command refused after contention applies no ops"
+    );
+    let head = store.head(&a).unwrap();
+    let req = request(1, 3, 1, head.version);
+    store.inject(Fault::AfterCommit);
+    assert!(matches!(
+        run_indexed(store, &a, &req, &guess),
+        Err(StoreError::Unavailable(_))
+    ));
+    assert_eq!(
+        store.count(GUESSES, 1).unwrap(),
+        1,
+        "a lost response still committed its ops"
+    );
+    assert!(matches!(
+        run_indexed(store, &a, &req, &guess),
+        Ok(Outcome::Replayed(_))
+    ));
+    assert_eq!(
+        store.count(GUESSES, 1).unwrap(),
+        1,
+        "a replay commits nothing and re-applies no ops"
+    );
+}
+
+/// The account table index: keyed entries are set and removed with the head.
+fn keyed_entries_put_and_delete_with_the_head<St: ContractStore>(store: &St) {
+    setup(store);
+    let put = [IndexOp::Put {
+        index: "accounts".into(),
+        key: "principal-1/contract-table".into(),
+        value: b"member".to_vec(),
+    }];
+    run_indexed(store, &table(), &request(1, 1, 1, 0), &put).unwrap();
+    assert_eq!(
+        store
+            .entry("accounts", "principal-1/contract-table")
+            .unwrap(),
+        Some(b"member".to_vec())
+    );
+    let delete = [IndexOp::Delete {
+        index: "accounts".into(),
+        key: "principal-1/contract-table".into(),
+    }];
+    run_indexed(store, &table(), &request(1, 2, 1, 1), &delete).unwrap();
+    assert_eq!(
+        store
+            .entry("accounts", "principal-1/contract-table")
+            .unwrap(),
+        None
+    );
 }
 
 fn setup<St: ContractStore>(store: &St) {
