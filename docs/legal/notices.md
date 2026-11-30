@@ -54,9 +54,12 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `either` | `1.19.0` | MIT OR Apache-2.0 | https://github.com/rayon-rs/either |
 | `equivalent` | `1.0.3` | Apache-2.0 OR MIT | https://github.com/indexmap-rs/equivalent |
 | `errno` | `0.3.15` | MIT OR Apache-2.0 | https://github.com/lambda-fairy/rust-errno |
+| `fallible-iterator` | `0.3.0` | MIT/Apache-2.0 | https://github.com/sfackler/rust-fallible-iterator |
+| `fallible-streaming-iterator` | `0.1.9` | MIT/Apache-2.0 | https://github.com/sfackler/fallible-streaming-iterator |
 | `fastrand` | `2.5.0` | Apache-2.0 OR MIT | https://github.com/smol-rs/fastrand |
 | `find-msvc-tools` | `0.1.16` | MIT OR Apache-2.0 | https://github.com/rust-lang/cc-rs |
 | `fnv` | `1.0.7` | Apache-2.0 / MIT | https://github.com/servo/rust-fnv |
+| `foldhash` | `0.2.0` | Zlib | https://github.com/orlp/foldhash |
 | `futures-core` | `0.3.34` | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
 | `futures-task` | `0.3.34` | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
 | `futures-util` | `0.3.34` | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
@@ -65,6 +68,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `getrandom` | `0.4.3` | MIT OR Apache-2.0 | https://github.com/rust-random/getrandom |
 | `half` | `2.7.1` | MIT OR Apache-2.0 | https://github.com/VoidStarKat/half-rs |
 | `hashbrown` | `0.17.2` | MIT OR Apache-2.0 | https://github.com/rust-lang/hashbrown |
+| `hashlink` | `0.12.2` | MIT OR Apache-2.0 | https://github.com/djc/hashlink |
 | `hermit-abi` | `0.5.3` | MIT OR Apache-2.0 | https://github.com/hermit-os/hermit-rs |
 | `http` | `1.5.0` | MIT OR Apache-2.0 | https://github.com/hyperium/http |
 | `http-body` | `1.1.0` | MIT | https://github.com/hyperium/http-body |
@@ -82,6 +86,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `lazy_static` | `1.5.1` | MIT OR Apache-2.0 | https://github.com/rust-lang-nursery/lazy-static.rs |
 | `libc` | `0.2.191` | MIT OR Apache-2.0 | https://github.com/rust-lang/libc |
 | `libm` | `0.2.16` | MIT | https://github.com/rust-lang/compiler-builtins |
+| `libsqlite3-sys` | `0.40.0` | MIT | https://github.com/rusqlite/rusqlite |
 | `linux-raw-sys` | `0.12.1` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/sunfishcode/linux-raw-sys |
 | `matchit` | `0.8.4` | MIT AND BSD-3-Clause | https://github.com/ibraheemdev/matchit |
 | `memchr` | `2.8.3` | Unlicense OR MIT | https://github.com/BurntSushi/memchr |
@@ -102,6 +107,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `pin-project-lite` | `0.2.18` | Apache-2.0 OR MIT | https://github.com/taiki-e/pin-project-lite |
 | `pkcs1` | `0.7.5` | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats/tree/master/pkcs1 |
 | `pkcs8` | `0.10.2` | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats/tree/master/pkcs8 |
+| `pkg-config` | `0.3.34` | MIT OR Apache-2.0 | https://github.com/rust-lang/pkg-config-rs |
 | `plotters` | `0.3.7` | MIT | https://github.com/plotters-rs/plotters |
 | `plotters-backend` | `0.3.7` | MIT | https://github.com/plotters-rs/plotters |
 | `plotters-svg` | `0.3.7` | MIT | https://github.com/plotters-rs/plotters.git |
@@ -130,6 +136,8 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `regex-syntax` | `0.8.12` | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | `ring` | `0.17.14` | Apache-2.0 AND ISC | https://github.com/briansmith/ring |
 | `rsa` | `0.9.10` | MIT OR Apache-2.0 | https://github.com/RustCrypto/RSA |
+| `rsqlite-vfs` | `0.2.0` | MIT | https://github.com/Spxg/sqlite-wasm-rs |
+| `rusqlite` | `0.43.0` | MIT | https://github.com/rusqlite/rusqlite |
 | `rustix` | `1.1.6` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/rustix |
 | `rustversion` | `1.0.23` | MIT OR Apache-2.0 | https://github.com/dtolnay/rustversion |
 | `rusty-fork` | `0.3.1` | MIT/Apache-2.0 | https://github.com/altsysrq/rusty-fork |
@@ -149,6 +157,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `socket2` | `0.6.5` | MIT OR Apache-2.0 | https://github.com/rust-lang/socket2 |
 | `spin` | `0.9.9` | MIT | https://github.com/mvdnes/spin-rs.git |
 | `spki` | `0.7.3` | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats/tree/master/spki |
+| `sqlite-wasm-rs` | `0.6.3` | MIT | https://github.com/Spxg/sqlite-wasm-rs |
 | `subtle` | `2.6.1` | BSD-3-Clause | https://github.com/dalek-cryptography/subtle |
 | `syn` | `2.0.119` | MIT OR Apache-2.0 | https://github.com/dtolnay/syn |
 | `syn` | `3.0.10` | MIT OR Apache-2.0 | https://github.com/dtolnay/syn |
@@ -173,6 +182,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `unarray` | `0.1.4` | MIT OR Apache-2.0 | https://github.com/cameron1024/unarray |
 | `unicode-ident` | `1.0.27` | (MIT OR Apache-2.0) AND Unicode-3.0 | https://github.com/dtolnay/unicode-ident |
 | `untrusted` | `0.9.0` | ISC | https://github.com/briansmith/untrusted |
+| `vcpkg` | `0.2.15` | MIT/Apache-2.0 | https://github.com/mcgoo/vcpkg-rs |
 | `version_check` | `0.9.5` | MIT/Apache-2.0 | https://github.com/SergioBenitez/version_check |
 | `wait-timeout` | `0.2.1` | MIT/Apache-2.0 | https://github.com/alexcrichton/wait-timeout |
 | `walkdir` | `2.5.1` | Unlicense/MIT | https://github.com/BurntSushi/walkdir |
