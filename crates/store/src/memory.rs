@@ -219,12 +219,19 @@ impl<S: Clone, E: Clone, P: Ord + Clone> Store<S, E, P> for MemoryStore<S, E, P>
         // Check every index operation against the live indexes before writing
         // anything: a refusal leaves the head, events, receipt and indexes as
         // they were (`spec/StoreIndexes.tla`, `Commit` with `CheckAtCommit`).
-        let staged = indexes.staged(ops)?;
+        // An ordinary commit with no index operations skips the staged copy.
+        let staged = if ops.is_empty() {
+            None
+        } else {
+            Some(indexes.staged(ops)?)
+        };
         t.head = commit.head.clone();
         t.events.extend(commit.events.iter().cloned());
         t.receipts
             .insert(commit.receipt.key.clone(), commit.receipt.clone());
-        *indexes = staged;
+        if let Some(staged) = staged {
+            *indexes = staged;
+        }
         if fault == Some(Fault::AfterCommit) {
             return Err(StoreError::Unavailable("injected: after commit".into()));
         }
