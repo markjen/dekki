@@ -26,6 +26,7 @@ MODEL_STATE_BUDGET = {
     "Hearts": 40_000,
     "HoldemBetting": 16_000,
     "HoldemPots": 11_000,
+    "InviteLimits": 15_000,  # Rolling windows and join rotation, 10,300 states.
     "LocalAuthority": 4_000,
     "Membership": 8_000,
     "SettlementIntegration": 24_000,
