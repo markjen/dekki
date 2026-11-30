@@ -4,6 +4,19 @@ package dekki.card.v1;
 
 import "dekki/card/v1/common.proto";
 
+// The kind of a Big Two combination (docs/rules/big-two.md).
+enum BigTwoCombination {
+  BIG_TWO_COMBINATION_UNSPECIFIED = 0;
+  BIG_TWO_COMBINATION_SINGLE = 1;
+  BIG_TWO_COMBINATION_PAIR = 2;
+  BIG_TWO_COMBINATION_TRIPLE = 3;
+  BIG_TWO_COMBINATION_STRAIGHT = 4;
+  BIG_TWO_COMBINATION_FLUSH = 5;
+  BIG_TWO_COMBINATION_FULL_HOUSE = 6;
+  BIG_TWO_COMBINATION_FOUR_OF_A_KIND = 7;
+  BIG_TWO_COMBINATION_STRAIGHT_FLUSH = 8;
+}
+
 message BigTwoRules {}
 
 message BigTwoCommand {
@@ -11,4 +24,39 @@ message BigTwoCommand {
     CardList play_cards = 1;
     Empty pass_turn = 2;
   }
+}
+
+// A rank-pattern group in a hand (docs/ui-design.md, "Big Two: group by
+// rank pattern, not by legal play"). Patterns, not legal plays: grouping
+// never plays a card.
+message BigTwoPatternGroup {
+  // Only PAIR, TRIPLE, FOUR_OF_A_KIND and STRAIGHT occur as patterns.
+  BigTwoCombination kind = 1;
+  // Every concrete card set realizing the pattern. For example, straight
+  // 8-Q has two options when the hand holds both 8 of hearts and 8 of
+  // spades.
+  repeated CardList options = 2;
+}
+
+// The Big Two view of one hand, for the acting seat's client. Seats are
+// numbered 0-3.
+message BigTwoView {
+  // The combination on the table; empty on a fresh lead.
+  CardList current_play = 1;
+  // The seat that played current_play; absent on a fresh lead.
+  optional uint32 current_owner_seat = 2;
+  // The seats that passed on the current combination.
+  repeated uint32 passed_seats = 3;
+  // The seat whose turn it is.
+  uint32 turn_seat = 4;
+  // The seats that have finished, in finish order.
+  repeated uint32 finish_order = 5;
+  // Cards left per seat, in seat order.
+  repeated uint32 cards_left = 6;
+  // True once the hand has a full finishing order.
+  bool hand_complete = 7;
+  // Rank-pattern groups in the viewer's hand.
+  repeated BigTwoPatternGroup pattern_groups = 8;
+  // True while hand 1's opening play must still contain the 3 of diamonds.
+  bool opening_card_required = 9;
 }

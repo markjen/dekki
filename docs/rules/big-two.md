@@ -32,7 +32,7 @@ Players may play 1, 2, 3, or 5 cards at a time (4-card plays are illegal).
 | --- | --- | --- | --- |
 | 1 | **Single** | Any 1 card | Rank, then suit |
 | 2 | **Pair** | 2 cards of equal rank | Rank, then highest suit in the pair |
-| 3 | **Triple** | 3 cards of equal rank | Rank |
+| 3 | **Triple** | 3 cards of equal rank | Rank, then highest suit in the triple (the model compares the highest card, as for singles and pairs) |
 | 5 | **Straight** | 5 consecutive ranks (`3-4-5-6-7` through `10-J-Q-K-A`), not all the same suit | Highest card's rank, then that card's suit |
 | 5 | **Flush** | 5 cards of the same suit, not a straight | Ranks compared high-to-low in Big Two order (`2` high, `3` low), then suit |
 | 5 | **Full house** | 3 cards of one rank + 2 cards of another rank | Rank of the triple |
@@ -70,6 +70,10 @@ Any five-card combination in a higher category beats any five-card combination i
 - **End of hand (proposed default, pending owner decision):** Play continues until **3 players have emptied their hands**, producing a full finishing order (1st, 2nd, 3rd, and the last remaining player as 4th). This matches the `Finish` screen in [ui-design.md](../ui-design.md).
   - *Alternative for owner review:* Stop as soon as the first player empties their hand and rank the other three players by cards remaining.
 - The finishing order is always a permutation of the 4 seats.
+
+## Scoring
+
+- **Run score:** each hand's winner (1st place) records one win; run standings count hand wins (the Finish mockup: "Jo 1 win"). No chips move in a score-only run, and no per-card points rule is pinned.
 
 ## Model mapping
 

@@ -637,6 +637,11 @@ version = "0.1.0"
 [[package]]
 name = "dekki-game-bigtwo"
 version = "0.1.0"
+dependencies = [
+ "dekki-rules-core",
+ "proptest",
+ "thiserror",
+]
 
 [[package]]
 name = "dekki-game-euchre"

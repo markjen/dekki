@@ -1,0 +1,299 @@
+//! Rank-pattern grouping for the Big Two hand screen.
+//!
+//! From `docs/ui-design.md` ("Big Two: group by rank pattern, not by legal
+//! play"): the hand screen calculates the rank-pattern groups in the 13
+//! cards and offers them as groupings. These are patterns, not legal plays:
+//! grouping never plays a card, and a card sits in one group at a time.
+//!
+//! Groups, in the order they are returned (pairs, then triples, then fours,
+//! then straights; each by rank ascending):
+//!
+//! * a pair: a rank held exactly twice;
+//! * a triple: a rank held exactly three times;
+//! * a four of a kind: a rank held exactly four times;
+//! * a straight: five consecutive ranks (3-4-5-6-7 through 10-J-Q-K-A),
+//!   each held at least once. The rank 2 never appears in a straight.
+//!
+//! A group lists every concrete card set realizing the pattern: when a rank
+//! in a straight is held twice, the straight has two options. Flushes are
+//! suit patterns, not rank patterns, so they are not groups.
+
+use dekki_rules_core::{Card, Rank};
+
+use crate::combo::CombinationKind;
+use crate::order::{rank_value, sort_cards};
+
+/// The kind of a rank-pattern group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PatternKind {
+    /// A rank held exactly twice.
+    Pair,
+    /// A rank held exactly three times.
+    Triple,
+    /// A rank held exactly four times.
+    FourOfAKind,
+    /// Five consecutive ranks, each held at least once.
+    Straight,
+}
+
+/// One rank-pattern group in a hand.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatternGroup {
+    /// The kind of the pattern.
+    pub kind: PatternKind,
+    /// Every concrete card set realizing the pattern, each sorted ascending
+    /// by Big Two order. For example, straight 8–Q in a hand holding both
+    /// 8♥ and 8♠ has two options.
+    pub options: Vec<Vec<Card>>,
+}
+
+impl PatternGroup {
+    /// The combination kind this pattern plays as, when its cards are played
+    /// together. A pair pattern plays as a pair, a triple as a triple, a
+    /// four-of-a-kind pattern as a four of a kind + 1 only with a kicker
+    /// added, and a straight pattern as a straight.
+    #[must_use]
+    pub const fn combination_kind(self_kind: PatternKind) -> Option<CombinationKind> {
+        match self_kind {
+            PatternKind::Pair => Some(CombinationKind::Pair),
+            PatternKind::Triple => Some(CombinationKind::Triple),
+            PatternKind::FourOfAKind => None,
+            PatternKind::Straight => Some(CombinationKind::Straight),
+        }
+    }
+}
+
+/// The rank-pattern groups in `hand`, in display order: pairs, triples,
+/// fours (each by rank ascending), then straights (by low rank ascending).
+#[must_use]
+pub fn group_patterns(hand: &[Card]) -> Vec<PatternGroup> {
+    let mut sorted: Vec<Card> = hand.to_vec();
+    sort_cards(&mut sorted);
+    let mut groups = Vec::new();
+
+    // Same-rank groups: ranks held exactly 2, 3 or 4 times.
+    let mut index = 0;
+    while index < sorted.len() {
+        let mut end = index + 1;
+        while end < sorted.len() && sorted[end].rank() == sorted[index].rank() {
+            end += 1;
+        }
+        let count = end - index;
+        let kind = match count {
+            2 => Some(PatternKind::Pair),
+            3 => Some(PatternKind::Triple),
+            4 => Some(PatternKind::FourOfAKind),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            groups.push(PatternGroup {
+                kind,
+                options: vec![sorted[index..end].to_vec()],
+            });
+        }
+        index = end;
+    }
+
+    // Straight patterns: each 5-rank window from 3-4-5-6-7 to 10-J-Q-K-A
+    // whose every rank is held at least once. Options are the cartesian
+    // product of the cards held in each rank of the window.
+    for low in 0..=7u8 {
+        let window: Vec<Vec<Card>> = (low..low + 5)
+            .map(|rank| {
+                sorted
+                    .iter()
+                    .copied()
+                    .filter(|card| rank_value(card.rank()) == rank)
+                    .collect()
+            })
+            .collect();
+        if window.iter().any(Vec::is_empty) {
+            continue;
+        }
+        let mut options: Vec<Vec<Card>> = vec![Vec::new()];
+        for rank_cards in &window {
+            let mut next = Vec::with_capacity(options.len() * rank_cards.len());
+            for prefix in &options {
+                for card in rank_cards {
+                    let mut option = prefix.clone();
+                    option.push(*card);
+                    next.push(option);
+                }
+            }
+            options = next;
+        }
+        groups.push(PatternGroup {
+            kind: PatternKind::Straight,
+            options,
+        });
+    }
+
+    groups
+}
+
+/// The rank a straight pattern starts at, for a group whose kind is
+/// [`PatternKind::Straight`]. Returns `None` for other groups.
+#[must_use]
+pub fn straight_low_rank(group: &PatternGroup) -> Option<Rank> {
+    if group.kind != PatternKind::Straight {
+        return None;
+    }
+    group
+        .options
+        .first()
+        .and_then(|option| option.first())
+        .map(|card| card.rank())
+}
+
+#[cfg(test)]
+mod tests {
+    use dekki_rules_core::Suit;
+
+    use super::*;
+
+    fn card(rank: Rank, suit: Suit) -> Card {
+        Card::new(rank, suit)
+    }
+
+    /// The mockup hand from `docs/ui-mockups/index.html` (`b2-hand` /
+    /// `b2-groups`): 3♦ 3♣ 5♠ 6♠ 8♥ 8♠ 9♦ 10♥ J♦ Q♣ K♠ A♥ 2♣.
+    fn mockup_hand() -> Vec<Card> {
+        vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Five, Suit::Spades),
+            card(Rank::Six, Suit::Spades),
+            card(Rank::Eight, Suit::Hearts),
+            card(Rank::Eight, Suit::Spades),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Ten, Suit::Hearts),
+            card(Rank::Jack, Suit::Diamonds),
+            card(Rank::Queen, Suit::Clubs),
+            card(Rank::King, Suit::Spades),
+            card(Rank::Ace, Suit::Hearts),
+            card(Rank::Two, Suit::Clubs),
+        ]
+    }
+
+    #[test]
+    fn mockup_hand_groups() {
+        let groups = group_patterns(&mockup_hand());
+        assert_eq!(groups.len(), 5);
+
+        // Pair of 3s: 3♦ 3♣.
+        assert_eq!(groups[0].kind, PatternKind::Pair);
+        assert_eq!(
+            groups[0].options,
+            vec![vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Clubs),
+            ]]
+        );
+
+        // Pair of 8s: 8♥ 8♠.
+        assert_eq!(groups[1].kind, PatternKind::Pair);
+        assert_eq!(
+            groups[1].options,
+            vec![vec![
+                card(Rank::Eight, Suit::Hearts),
+                card(Rank::Eight, Suit::Spades),
+            ]]
+        );
+
+        // Straight 8–Q has two card combinations (8♥ or 8♠).
+        assert_eq!(groups[2].kind, PatternKind::Straight);
+        assert_eq!(straight_low_rank(&groups[2]), Some(Rank::Eight));
+        assert_eq!(
+            groups[2].options,
+            vec![
+                vec![
+                    card(Rank::Eight, Suit::Hearts),
+                    card(Rank::Nine, Suit::Diamonds),
+                    card(Rank::Ten, Suit::Hearts),
+                    card(Rank::Jack, Suit::Diamonds),
+                    card(Rank::Queen, Suit::Clubs),
+                ],
+                vec![
+                    card(Rank::Eight, Suit::Spades),
+                    card(Rank::Nine, Suit::Diamonds),
+                    card(Rank::Ten, Suit::Hearts),
+                    card(Rank::Jack, Suit::Diamonds),
+                    card(Rank::Queen, Suit::Clubs),
+                ],
+            ]
+        );
+
+        // Straight 9–K: 9♦ 10♥ J♦ Q♣ K♠.
+        assert_eq!(groups[3].kind, PatternKind::Straight);
+        assert_eq!(straight_low_rank(&groups[3]), Some(Rank::Nine));
+        assert_eq!(
+            groups[3].options,
+            vec![vec![
+                card(Rank::Nine, Suit::Diamonds),
+                card(Rank::Ten, Suit::Hearts),
+                card(Rank::Jack, Suit::Diamonds),
+                card(Rank::Queen, Suit::Clubs),
+                card(Rank::King, Suit::Spades),
+            ]]
+        );
+
+        // Straight 10–A: 10♥ J♦ Q♣ K♠ A♥.
+        assert_eq!(groups[4].kind, PatternKind::Straight);
+        assert_eq!(straight_low_rank(&groups[4]), Some(Rank::Ten));
+        assert_eq!(
+            groups[4].options,
+            vec![vec![
+                card(Rank::Ten, Suit::Hearts),
+                card(Rank::Jack, Suit::Diamonds),
+                card(Rank::Queen, Suit::Clubs),
+                card(Rank::King, Suit::Spades),
+                card(Rank::Ace, Suit::Hearts),
+            ]]
+        );
+    }
+
+    #[test]
+    fn no_groups_without_a_pattern() {
+        let hand = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Seven, Suit::Hearts),
+            card(Rank::Nine, Suit::Spades),
+            card(Rank::Jack, Suit::Diamonds),
+        ];
+        assert!(group_patterns(&hand).is_empty());
+    }
+
+    #[test]
+    fn triples_fours_and_two_high_straights() {
+        let hand = vec![
+            card(Rank::Four, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Nine, Suit::Hearts),
+            card(Rank::Nine, Suit::Spades),
+            card(Rank::Jack, Suit::Diamonds),
+            card(Rank::Queen, Suit::Clubs),
+            card(Rank::King, Suit::Hearts),
+            card(Rank::Ace, Suit::Spades),
+            card(Rank::Two, Suit::Diamonds),
+            card(Rank::Ten, Suit::Spades),
+        ];
+        let groups = group_patterns(&hand);
+        // Triple 4s, four 9s, straight 9–K, straight 10–A. No straight
+        // uses the 2: J-Q-K-A-2 is illegal.
+        assert_eq!(
+            groups.iter().map(|group| group.kind).collect::<Vec<_>>(),
+            vec![
+                PatternKind::Triple,
+                PatternKind::FourOfAKind,
+                PatternKind::Straight,
+                PatternKind::Straight,
+            ]
+        );
+        assert_eq!(straight_low_rank(&groups[2]), Some(Rank::Nine));
+        assert_eq!(straight_low_rank(&groups[3]), Some(Rank::Ten));
+    }
+}
