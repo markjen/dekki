@@ -103,6 +103,30 @@ impl Seating {
         Ok(())
     }
 
+    /// `Commit(rail)`: move a seated member back to the rail.
+    /// # Errors
+    /// Refuses stale leaders, nonmembers, non-idle phases and members
+    /// who are not seated. Follows `spec/TableSeating.tla` (`rail` request).
+    pub fn move_to_rail(
+        &mut self,
+        table: &TableLifecycle,
+        actor: MemberId,
+        member: MemberId,
+    ) -> Result<(), SeatingError> {
+        self.require_run_idle(table)?;
+        authorize(table, actor, Capability::MoveSeat)?;
+        if !table.members().contains(&member) {
+            return Err(LifecycleError::NotMember.into());
+        }
+        let seat = self
+            .seats
+            .iter_mut()
+            .find(|seat| **seat == Some(member))
+            .ok_or(SeatingError::NotSeated)?;
+        *seat = None;
+        Ok(())
+    }
+
     /// `Stand`: return the seated actor to the rail between hands.
     /// # Errors
     /// Refuses a non-idle table or an actor with no seat.
@@ -139,6 +163,21 @@ impl Seating {
         table: &TableLifecycle,
         actor: MemberId,
     ) -> Result<TableLifecycle, SeatingError> {
+        self.check_begin_hand(table, actor)?;
+        Ok(table.apply(LifecycleAction::BeginHand { actor })?)
+    }
+
+    /// The seat-map half of [`Self::begin_hand`]: the start preconditions
+    /// without applying the lifecycle step, so a caller that owns the
+    /// lifecycle (the table service) can check seats first and commit the
+    /// hand start through its own apply path.
+    /// # Errors
+    /// Refuses stale leaders, non-idle tables and seats that are not ready.
+    pub fn check_begin_hand(
+        &self,
+        table: &TableLifecycle,
+        actor: MemberId,
+    ) -> Result<(), SeatingError> {
         self.require_run_idle(table)?;
         authorize(table, actor, Capability::StartHand)?;
         if self.seats.iter().flatten().count() < 2 {
@@ -147,7 +186,7 @@ impl Seating {
         if self.seats.contains(&None) && self.connected_rail(table).next().is_some() {
             return Err(SeatingError::RailWaiting);
         }
-        Ok(table.apply(LifecycleAction::BeginHand { actor })?)
+        Ok(())
     }
 
     fn connected_rail<'a>(

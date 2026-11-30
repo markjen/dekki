@@ -71,6 +71,49 @@ fn rail_fill_start_and_stand_follow_lifecycle_phase() {
 }
 
 #[test]
+fn leader_rails_a_member_and_check_begin_hand_gates_start() {
+    let table = join(&join(&table(Game::Hearts), BOB), CAROL);
+    let mut seats = Seating::new(&table, 4).unwrap();
+    // A non-leader cannot rail anyone, even themselves.
+    assert_eq!(
+        seats.move_to_rail(&table, BOB, BOB),
+        Err(LifecycleError::PermissionDenied.into())
+    );
+    // Railing a member who is already on the rail is refused.
+    assert_eq!(
+        seats.move_to_rail(&table, OWNER, BOB),
+        Err(SeatingError::NotSeated)
+    );
+    seats.move_seat(&table, OWNER, BOB, 2).unwrap();
+    // Two seated, but Carol waits on the rail with an open seat.
+    assert_eq!(
+        seats.check_begin_hand(&table, OWNER),
+        Err(SeatingError::RailWaiting)
+    );
+    seats.move_to_rail(&table, OWNER, BOB).unwrap();
+    assert_eq!(seats.seats(), &[Some(OWNER), None, None, None]);
+    // One seated member cannot start a hand.
+    assert_eq!(
+        seats.check_begin_hand(&table, OWNER),
+        Err(SeatingError::NotEnoughSeated)
+    );
+    // check_begin_hand agrees with begin_hand on the refusal.
+    assert_eq!(
+        seats.begin_hand(&table, OWNER),
+        Err(SeatingError::NotEnoughSeated)
+    );
+}
+
+#[test]
+fn max_seats_matches_the_accepted_counts() {
+    for game in Game::ALL {
+        let table = table(game);
+        assert!(Seating::new(&table, game.max_seats()).is_ok());
+    }
+    assert_eq!(Game::Holdem.max_seats(), 10);
+    assert_eq!(Game::Hearts.max_seats(), 4);
+}
+#[test]
 fn no_recheck_counterexample_refuses_draft_after_owner_disconnects() {
     // TableSeatingNoRecheck.cfg emitted states 1–4: owner seated, draft a
     // move to seat two, owner disconnects, then the stale move commits.
@@ -95,7 +138,7 @@ proptest! {
     })]
 
     #[test]
-    fn seating_walk_matches_the_model(steps in prop::collection::vec((0u8..7, 0u64..3, 0usize..5), 0..80)) {
+    fn seating_walk_matches_the_model(steps in prop::collection::vec((0u8..8, 0u64..3, 0usize..5), 0..80)) {
         let mut table = join(&join(&table(Game::Hearts), BOB), CAROL);
         let mut seats = Seating::new(&table, 4).unwrap();
         let mut model = [Some(OWNER), None, None, None];
@@ -146,6 +189,14 @@ proptest! {
                     if let Ok(next) = next {
                         table = next;
                         playing = false;
+                    }
+                }
+                7 => {
+                    let old_seat = model.iter().position(|occupant| *occupant == Some(BOB));
+                    let allowed = !playing && leader == Some(member) && old_seat.is_some();
+                    prop_assert_eq!(seats.move_to_rail(&table, member, BOB).is_ok(), allowed);
+                    if allowed {
+                        model[old_seat.unwrap()] = None;
                     }
                 }
                 _ => {

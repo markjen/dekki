@@ -8,10 +8,11 @@
 //! their request ID, so retrying `CreateSession` with the same request ID
 //! returns the same session instead of creating a duplicate.
 //!
-//! Slices still to land in #73: seating (`set_seat`, `set_ready`),
-//! chips (`adjust_stack`, `set_default_stack`, `bulk_adjust_stack`), game
-//! flow (`act`, hand views), and invites (`ResolveInvite`, `JoinSession`,
-//! blocked on #60/#175). Those RPCs answer `UNIMPLEMENTED` until then.
+//! Slices still to land in #73: chips (`adjust_stack`,
+//! `set_default_stack`, `bulk_adjust_stack`, #63), game flow (`act`, hand
+//! views), and invites (`ResolveInvite`, `JoinSession`, blocked on
+//! #60/#175). Those RPCs answer `UNIMPLEMENTED` until then. Seating
+//! (`set_seat`, `set_ready`) landed in slice 2.
 //!
 //! [`CardTableService`]: dekki_proto::v1
 
@@ -535,10 +536,16 @@ where
             .map(|member| MemberView {
                 member_id: member.0.to_string(),
                 display_name: state.display_names.get(member).cloned().unwrap_or_default(),
-                seat_number: None,
+                seat_number: state.seating.as_ref().and_then(|seating| {
+                    seating
+                        .seats()
+                        .iter()
+                        .position(|seat| seat == &Some(*member))
+                        .map(|index| index as u32 + 1)
+                }),
                 // Stacks land with chips (#63); every member starts at 0.
                 stack: 0,
-                ready: false,
+                ready: state.ready.get(member).copied().unwrap_or(false),
             })
             .collect();
         Ok(SessionView {
@@ -651,12 +658,21 @@ fn command_for(request: &ApplyCommandRequest) -> Result<TableCommand, ServiceErr
         Some(Wire::Archive(_)) => Ok(TableCommand::Archive),
         Some(Wire::Restore(_)) => Ok(TableCommand::Restore),
         Some(Wire::LeaveSession(_)) => Ok(TableCommand::Leave),
-        Some(Wire::SetSeat(_)) => Err(unimplemented(
-            "set_seat: seating lands in the next #73 slice",
-        )),
-        Some(Wire::SetReady(_)) => Err(unimplemented(
-            "set_ready: seating lands in the next #73 slice",
-        )),
+        Some(Wire::SetSeat(change)) => {
+            let member = change.member_id.parse::<u64>().map(MemberId).map_err(|_| {
+                ServiceError::InvalidArgument("member_id must be a numeric member ID".to_owned())
+            })?;
+            let seat = change
+                .seat_number
+                .map(|number| {
+                    u8::try_from(number).map_err(|_| {
+                        ServiceError::InvalidArgument("seat_number out of range".to_owned())
+                    })
+                })
+                .transpose()?;
+            Ok(TableCommand::SetSeat { member, seat })
+        }
+        Some(Wire::SetReady(ready)) => Ok(TableCommand::SetReady { ready: ready.ready }),
         Some(Wire::AdjustStack(_)) => Err(unimplemented("adjust_stack: chips land with #63")),
         Some(Wire::Act(_)) => Err(unimplemented("act: game flow lands in the next #73 slice")),
         Some(Wire::SetDefaultStack(_)) => {

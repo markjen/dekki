@@ -61,6 +61,18 @@ pub enum Game {
 impl Game {
     /// Every game in catalog order.
     pub const ALL: [Self; 4] = [Self::Holdem, Self::Hearts, Self::BigTwo, Self::Euchre];
+
+    /// The seat count a fresh seat map uses for this game: the game's
+    /// maximum (Hold'em 10, every other game 4), matching the counts
+    /// [`Seating::new`](crate::seating::Seating::new) accepts. A future
+    /// per-table seat-count setting can narrow this; it cannot widen it.
+    #[must_use]
+    pub const fn max_seats(self) -> u8 {
+        match self {
+            Self::Holdem => 10,
+            Self::Hearts | Self::BigTwo | Self::Euchre => 4,
+        }
+    }
 }
 
 /// Lifecycle phase. Matches `Phases` in the model.

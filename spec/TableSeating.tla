@@ -6,7 +6,8 @@
 \* leads instead; when the leader drops, another connected member is chosen;
 \* when the owner reconnects, the owner leads again at once. The leader
 \* seats players: it moves a member to an open seat, and the table fills an
-\* open seat from the connected rail between hands. Seats are pinned while a
+\* open seat from the connected rail between hands. The leader can also move
+\* a seated member back to the rail. Seats are pinned while a
 \* hand is in play.
 \*
 \* A host command is drafted from the leader's view and committed later, so
@@ -30,7 +31,7 @@ SeatOf(p) == CHOOSE i \in Seats : seat[i] = p
 \* A rail member is waiting while a seat sits open.
 Waiting == OpenSeats # {} /\ (Rail \cap present) # {}
 
-Requests == [kind : {"move"}, who : Players, to : Seats] \cup [kind : {"start"}]
+Requests == [kind : {"move"}, who : Players, to : Seats] \cup [kind : {"rail"}, who : Players] \cup [kind : {"start"}]
 
 Init ==
   /\ members = {Owner} /\ present = {Owner} /\ leader = Owner
@@ -73,7 +74,9 @@ Draft(p, r) ==
   /\ p = leader /\ phase = "idle" /\ pending[p] = None
   /\ IF r.kind = "move"
        THEN r.who \in members /\ seat[r.to] = Empty
-       ELSE Cardinality(Seated) >= 2 /\ ~Waiting
+       ELSE IF r.kind = "rail"
+         THEN r.who \in members /\ r.who \in Seated
+         ELSE Cardinality(Seated) >= 2 /\ ~Waiting
   /\ pending' = [pending EXCEPT ![p] = r]
   /\ actor' = System
   /\ UNCHANGED <<members, present, leader, seat, phase>>
@@ -82,7 +85,9 @@ Valid(p, r) ==
   /\ p = leader /\ phase = "idle"
   /\ IF r.kind = "move"
        THEN r.who \in members /\ seat[r.to] = Empty
-       ELSE Cardinality(Seated) >= 2 /\ ~Waiting
+       ELSE IF r.kind = "rail"
+         THEN r.who \in members /\ r.who \in Seated
+         ELSE Cardinality(Seated) >= 2 /\ ~Waiting
 
 Apply(r) ==
   IF r.kind = "move"
@@ -90,7 +95,10 @@ Apply(r) ==
                        IF i = r.to THEN r.who
                        ELSE IF seat[i] = r.who THEN Empty ELSE seat[i]]
          /\ UNCHANGED phase
-    ELSE /\ phase' = "playing" /\ UNCHANGED seat
+    ELSE IF r.kind = "rail"
+      THEN /\ seat' = [seat EXCEPT ![SeatOf(r.who)] = Empty]
+           /\ UNCHANGED phase
+      ELSE /\ phase' = "playing" /\ UNCHANGED seat
 
 \* One transaction: re-check (built design) and apply, or refuse.
 Commit(p) ==
