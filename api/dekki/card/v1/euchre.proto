@@ -4,25 +4,119 @@ package dekki.card.v1;
 
 import "dekki/card/v1/common.proto";
 
+// Euchre rules for one game run (euchre v1). The fixed opposite teams
+// (seats 1 and 3 vs 2 and 4), 24-card deck, two trump rounds, dealer
+// pick-up and discard, bowers, going alone, and the scoring table are
+// pinned in docs/rules/euchre.md and modeled in spec/Euchre.tla.
 message EuchreRules {
+  // Match target in team points; the first team to reach it wins the
+  // run. Default 10.
   uint32 target_score = 1;
+  // When the second trump round passes out, the dealer must name trump.
+  // When false, the hand is thrown in and redealt instead. Provisional
+  // default pending the owner decision in #42; the module implements
+  // both behaviours.
+  bool stick_the_dealer = 2;
+  // Whether a defending player may also go alone. Pinned default in
+  // #42: false — only the maker may go alone. The v1 module refuses
+  // runs that set this: no defend-alone flow is pinned yet.
+  bool allow_defend_alone = 3;
 }
 
+// The suits a player may name as trump in the second trump round:
+// every suit except the upcard's suit.
 message TrumpOptions {
   repeated Suit eligible_suits = 1;
+  // The maker may go alone once trump is named.
   bool may_go_alone = 2;
 }
 
+// Name a trump suit in the second trump round.
 message TrumpChoice {
   Suit suit = 1;
-  bool go_alone = 2;
 }
 
 message EuchreCommand {
   oneof action {
-    TrumpChoice choose_trump = 1;
-    Empty pass_turn = 2;
+    // Round 1: accept the upcard's suit as trump. The dealer then
+    // picks up the upcard and discards.
+    Empty order_up = 1;
+    // Pass in either trump round, or decline to go alone.
+    Empty pass = 2;
+    // Dealer only: discard one card after picking up the upcard.
     Card discard = 3;
+    // Play a card to the current trick.
     Card play_card = 4;
+    // Round 2: name a suit other than the upcard's suit as trump.
+    TrumpChoice name_trump = 5;
+    // Maker only, before the first lead: play this hand without your
+    // partner. The partner sits out.
+    Empty go_alone = 6;
   }
+}
+
+enum EuchrePhase {
+  EUCHRE_PHASE_UNSPECIFIED = 0;
+  // First trump round: order up the upcard's suit, or pass.
+  EUCHRE_PHASE_BID_ROUND_ONE = 1;
+  // Second trump round: name another suit, or pass.
+  EUCHRE_PHASE_BID_ROUND_TWO = 2;
+  // The dealer picked up the upcard and must discard one card.
+  EUCHRE_PHASE_DEALER_DISCARD = 3;
+  // The maker decides whether to play alone.
+  EUCHRE_PHASE_DECLARE_ALONE = 4;
+  // Trick play.
+  EUCHRE_PHASE_PLAY = 5;
+  // Scored, or thrown in.
+  EUCHRE_PHASE_COMPLETE = 6;
+}
+
+// One card in the viewer's hand, with the flags the UI needs to show
+// the bowers: the left bower is the jack of the suit of the same
+// colour as trump, and it counts as trump.
+message EuchreHandCard {
+  Card card = 1;
+  // The jack of the suit of the same colour as trump.
+  bool is_left_bower = 2;
+  // The card's effective suit is trump (either bower, or a card of the
+  // trump suit).
+  bool counts_as_trump = 3;
+}
+
+// A legal move for the viewing seat, with the explanation the UI
+// shows for it.
+message EuchreLegalMove {
+  EuchreCommand command = 1;
+  // Why this move is legal, in UI copy.
+  string explanation = 2;
+}
+
+// The Euchre view for one seat: its own hand (with bower flags), the
+// public state, and its legal moves. The kitty stays hidden; the
+// upcard shows while it is still on the table.
+message EuchreView {
+  EuchrePhase phase = 1;
+  // Trump once named; SUIT_UNSPECIFIED while bidding.
+  Suit trump = 2;
+  // The turned-up card, while it is still on the table.
+  optional Card upcard = 3;
+  // Seats are 1-based; 0 means no seat (maker/alone while bidding).
+  uint32 dealer_seat = 4;
+  uint32 turn_seat = 5;
+  uint32 maker_seat = 6;
+  uint32 alone_seat = 7;
+  // The viewer's own hand, with bower flags.
+  repeated EuchreHandCard hand = 8;
+  // Cards played to the current trick, in play order.
+  repeated Card current_trick = 9;
+  // Tricks won by each team this hand: index 0 is seats 1 and 3.
+  repeated uint32 team_tricks = 10;
+  // Team points from this hand once complete; empty while playing.
+  repeated uint32 hand_points = 11;
+  // The match target from EuchreRules.
+  uint32 target_score = 12;
+  // Legal moves for the viewing seat, with explanations.
+  repeated EuchreLegalMove legal_moves = 13;
+  // True when the hand was thrown in (second round passed out, redeal).
+  bool thrown_in = 14;
 }
