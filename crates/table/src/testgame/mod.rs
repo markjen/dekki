@@ -156,6 +156,17 @@ impl GameModule for TestGame {
         }
     }
 
+    /// The mini-game has one action, so a timeout reveals the seat's card
+    /// when it is still hidden, and does nothing once it is revealed.
+    fn automatic_action(
+        &self,
+        state: &Self::State,
+        cards: &HandCards,
+        seat: Seat,
+    ) -> Option<Self::Action> {
+        self.legal_actions(state, cards, seat).into_iter().next()
+    }
+
     fn apply(
         &self,
         state: &Self::State,
@@ -193,5 +204,45 @@ impl GameModule for TestGame {
 
     fn is_complete(&self, state: &Self::State) -> bool {
         state.revealed == [true, true]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dekki_rules_core::DeterministicEntropy;
+
+    fn dealt() -> (State, HandCards) {
+        let mut entropy = DeterministicEntropy::new(7);
+        let dealt = TestGame
+            .deal(&Config, 2, &mut entropy)
+            .expect("two-seat deal");
+        (dealt.transition.state, dealt.transition.cards)
+    }
+
+    #[test]
+    fn timeout_reveals_an_unrevealed_seat_and_nothing_after() {
+        let (state, cards) = dealt();
+        assert_eq!(
+            TestGame.automatic_action(&state, &cards, Seat(1)),
+            Some(Action::Reveal)
+        );
+        assert_eq!(
+            TestGame.automatic_action(&state, &cards, Seat(2)),
+            Some(Action::Reveal)
+        );
+        assert_eq!(TestGame.automatic_action(&state, &cards, Seat(3)), None);
+
+        let revealed = TestGame
+            .apply(&state, &cards, Seat(1), &Action::Reveal)
+            .expect("seat 1 reveals");
+        assert_eq!(
+            TestGame.automatic_action(&revealed.state, &revealed.cards, Seat(1)),
+            None
+        );
+        assert_eq!(
+            TestGame.automatic_action(&revealed.state, &revealed.cards, Seat(2)),
+            Some(Action::Reveal)
+        );
     }
 }

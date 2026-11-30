@@ -81,6 +81,38 @@ pub trait GameModule {
         seat: Seat,
     ) -> Vec<Self::Action>;
 
+    /// The action the table plays for `seat` when its turn timer expires.
+    ///
+    /// The scheduler delivers the deadline through the command processor
+    /// (`spec/Timers.tla` proves at most one of {player move, timeout}
+    /// applies per turn token); this chooses *which* action fires. The
+    /// returned action must be one of [`Self::legal_actions`] for this
+    /// state, or `None` when the seat has no automatic action — the
+    /// delivery then has no effect. The default is `None`: a module opts
+    /// in by overriding it. The table service calls this from
+    /// `TimeoutMachine::automatic_action` (#73). Each module (#76–#79)
+    /// must include a test, ideally a property test over reachable states,
+    /// that `automatic_action` is `None` or a member of `legal_actions`,
+    /// so the contract is checked rather than assumed: an illegal fallback
+    /// is refused by [`Self::apply`], the delivery has no effect, and the
+    /// turn never advances.
+    ///
+    /// Pinned per-game fallbacks (#75), covering play and bidding:
+    /// - Hold'em: check if free, else fold.
+    /// - Hearts and Big Two: lowest legal card when playing, or pass.
+    /// - Euchre: pass when bidding, or the lowest legal card when playing.
+    ///
+    /// The Hearts three-card passing-phase fallback and the Euchre dealer
+    /// discard after an order-up are pinned with their modules (#76, #78).
+    fn automatic_action(
+        &self,
+        _state: &Self::State,
+        _cards: &HandCards,
+        _seat: Seat,
+    ) -> Option<Self::Action> {
+        None
+    }
+
     /// Apply `action` by `seat`.
     ///
     /// # Errors
