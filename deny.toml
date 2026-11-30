@@ -3,6 +3,13 @@ all-features = true
 
 [advisories]
 yanked = "deny"
+ignore = [
+    # Marvin timing side-channel in the `rsa` crate (no fixed release). `rsa`
+    # is only a dev-dependency of dekki-auth, used to generate a throwaway
+    # RS256 key in tests; production verification uses jsonwebtoken + ring.
+    # The `bans.deny` entry below keeps `rsa` from entering any other graph.
+    { id = "RUSTSEC-2023-0071", reason = "dev-only test key generation in dekki-auth (#59)" },
+]
 
 [licenses]
 allow = [
@@ -19,6 +26,10 @@ confidence-threshold = 0.8
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+deny = [
+    # Only dekki-auth's tests may use `rsa` (see the advisory ignore above).
+    { crate = "rsa", wrappers = ["dekki-auth"], reason = "RUSTSEC-2023-0071; dev-only in dekki-auth" },
+]
 
 [sources]
 unknown-registry = "deny"
