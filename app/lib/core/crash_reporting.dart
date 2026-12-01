@@ -314,7 +314,9 @@ String _scrubJwt(String input) {
 
 /// Scrubs a crash-report context map: values under denylisted keys are
 /// redacted wholesale, other string values pass through [scrubCrashText],
-/// and non-string values pass through unchanged.
+/// and non-string values are stringified and scrubbed as free text, so
+/// a future caller passing a Card or model object cannot leak it
+/// through the sink's string interpolation. Null values stay null.
 Map<String, Object?> scrubCrashContext(Map<String, Object?> context) {
   final scrubbed = <String, Object?>{};
   for (final entry in context.entries) {
@@ -323,8 +325,10 @@ Map<String, Object?> scrubCrashContext(Map<String, Object?> context) {
       scrubbed[entry.key] = redactedToken;
     } else if (entry.value is String) {
       scrubbed[entry.key] = scrubCrashText(entry.value as String);
+    } else if (entry.value == null) {
+      scrubbed[entry.key] = null;
     } else {
-      scrubbed[entry.key] = entry.value;
+      scrubbed[entry.key] = scrubCrashText(entry.value.toString());
     }
   }
   return scrubbed;

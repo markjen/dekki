@@ -1,0 +1,50 @@
+# On-call runbook
+
+How alerts reach on-call and what to do when one fires (#101). The
+alerts, dashboard and budget are declared in
+`infra/modules/observability` and instantiated per environment by
+`infra/envs/<env>/observability.tf`; this runbook is the human side
+of that wiring.
+
+## Routing
+
+- **Channel:** email, to the address in `observability_alert_email`
+  for the environment. The module creates one Google Monitoring
+  notification channel (`Dekki <env> alerts`) and attaches it to
+  every alert policy — but only when the variable is set. **Empty
+  means alerts have no recipient**: the policies still exist and
+  still fire in Cloud Monitoring, but nobody is paged. Before an
+  environment goes live, confirm the variable is set (never commit
+  a real value; pass it with `-var` or a tfvars file — see
+  `infra/README.md`).
+- **Billing budget:** one per project, notifying at 50/90/100% of
+  current spend. Budget alerts go to the same billing notification
+  setup as the project, not to the alert email above.
+
+## The four alerts
+
+All thresholds are placeholders tuned from staging traffic, not
+measured figures (defaults in
+`infra/modules/observability/variables.tf`).
+
+| Alert | Fires when | First check |
+| --- | --- | --- |
+| RPC errors | More than 10 RPC errors in 5 minutes (default) | Cloud Logging: `jsonPayload.event="rpc"` with `code != ok`; the operations dashboard ("Dekki `<env>` — operations") shows the error breakdown by method. |
+| RPC p95 latency | RPC p95 above 2000 ms over 10 minutes (default) | Compare with the Cloud Run request-latency panel on the same dashboard; a service-side p95 far above the Cloud Run p95 points at Firestore commit latency (see the cost metrics in `docs/architecture.md`). |
+| Invite-lockout spikes | More than 5 lockouts in 10 minutes (default) | Possible credential-stuffing against join codes. Note the metric has no events yet: nothing emits `event="invite_lockout"` until the invite admission slice (#60) lands, so until then this policy stays quiet. |
+| Uptime-check failures | A public host is down | Check the uptime-check panel and the Cloud Run service before touching DNS (#53). Uptime checks are off by default (`observability_enable_uptime_checks = false`) until play., api. and the info site answer (#53/#61). |
+
+## Reading the logs
+
+The service emits one JSON line per RPC (`event="rpc"`, `method`,
+`code`, `latency_ms`, hashed `table`), one per filed report
+(`event="report_filed"`) and one per started hand
+(`event="hand_started"`). Filter in Cloud Logging on
+`jsonPayload.event`. Table IDs appear only as truncated hashes and
+free text is scrubbed of cards, invite codes, bearer <redacted> and JWTs
+(`crates/service/src/logging.rs`); the redaction test in CI
+(`crates/service/tests/redaction.rs`) runs a hand and greps the
+emitted logs and crash payloads for card and code patterns. Client
+crashes are scrubbed the same way before they reach the sink
+(`app/lib/core/crash_reporting.dart`); until the Crashlytics backend
+lands (see #101) they only log locally and never leave the device.

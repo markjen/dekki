@@ -807,10 +807,12 @@ fn event_view(
 }
 
 /// A structured log line for a filed report: everything ops needs to
-/// triage it — report ID, session ID, reported member, reported name,
-/// reason and detail — plus truncated hashes of the session and reporter
-/// for correlation with the RPC access logs. Tokens, invite codes and
-/// cards are never logged: the free-text `detail` passes through the
+/// triage it — report ID, reported member, reported name, reason and
+/// detail — plus truncated hashes of the session (the table) and
+/// reporter for correlation with the RPC access logs. The raw session
+/// ID never appears: it is the table ID, and table IDs appear only as
+/// truncated hashes (see `logging.rs`). Tokens, invite codes and cards
+/// are never logged: the free-text `detail` passes through the
 /// redaction scrubber first. The reported name stays: the log line is
 /// the ops queue for the MVP (see `docs/runbooks/reports.md`); the
 /// in-memory queue behind it is what makes retries idempotent and
@@ -830,7 +832,6 @@ fn log_report(report: &Report) {
         "report_filed",
         &[
             ("report_id", json!(report.report_id)),
-            ("session_id", json!(report.session_id)),
             ("table", json!(table)),
             ("reporter", json!(reporter)),
             ("reported_member_id", json!(report.reported_member_id)),

@@ -1,5 +1,6 @@
 //! Redaction test (#101): run a hand, then grep the emitted logs and
-//! crash payloads for card and code patterns.
+//! crash payloads for card and code patterns — and for the raw session
+//! ID, which is the table ID and may appear only as a truncated hash.
 //!
 //! The service's only free-text log field is the report `detail`, and
 //! the only card-bearing values in the process are the dealt cards
@@ -498,11 +499,30 @@ async fn emitted_logs_and_crash_payloads_carry_no_cards_or_codes() {
         assert!(!line.contains("hunter2token"), "token in log line: {line}");
         assert!(!line.contains("eyJhbGciOi"), "JWT in log line: {line}");
     }
+    // The raw session ID is the table ID, and table IDs appear only
+    // as truncated hashes: no captured line may carry it raw.
+    for line in &lines {
+        assert!(
+            !line.contains(&session_id),
+            "raw session id in log line: {line}"
+        );
+    }
     let report_line = lines
         .iter()
         .find(|line| line.contains("\"event\":\"report_filed\""))
         .expect("report line");
     let report: Value = serde_json::from_str(report_line).expect("report line is JSON");
+    assert!(
+        report.get("session_id").is_none(),
+        "report line carries a raw session id: {report_line}"
+    );
+    let table_hash = report["table"].as_str().expect("table hash is a string");
+    assert_eq!(
+        table_hash.len(),
+        12,
+        "table hash is truncated: {table_hash}"
+    );
+    assert_ne!(table_hash, session_id, "table hash is the raw id");
     let logged_detail = report["detail"].as_str().expect("detail is a string");
     assert!(
         logged_detail.contains("[redacted-card]"),

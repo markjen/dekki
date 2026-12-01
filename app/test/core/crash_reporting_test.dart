@@ -54,13 +54,20 @@ void main() {
         'tableId': 'table-1',
         'detail': 'showed A♠ at seat 1',
         'handNo': 3,
+        // Non-string values are stringified and scrubbed, so an object
+        // carrying a card cannot leak through the sink's interpolation.
+        'shown': ['A♠', 'K♦'],
+        'note': null,
       });
       expect(scrubbed['displayName'], redactedToken);
       expect(scrubbed['inviteCode'], redactedToken);
       expect(scrubbed['authToken'], redactedToken);
       expect(scrubbed['tableId'], 'table-1');
       expect(scrubbed['detail'], contains(redactedCard));
-      expect(scrubbed['handNo'], 3);
+      expect(scrubbed['handNo'], '3');
+      expect(scrubbed['shown'], contains(redactedCard));
+      expect(scrubbed['shown'], isNot(contains('♠')));
+      expect(scrubbed['note'], isNull);
     });
   });
 
