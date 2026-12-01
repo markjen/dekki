@@ -1,0 +1,173 @@
+# Local host release (#95): Linux, macOS and Windows binaries plus the
+# Linux container image, built on `host/v*` tags. Pull requests touching
+# the host only build and smoke-test the image (the Rust workflow already
+# compiles the host crate on Linux); the full binary matrix runs on tags
+# and manual runs, and the publish job attaches the binaries to the
+# GitHub release and pushes the image to GHCR.
+name: Release host
+
+on:
+  push:
+    tags:
+      - "host/v*"
+  pull_request:
+    paths:
+      - "Dockerfile.host"
+      - ".github/workflows/release-host.yml"
+      - "crates/host/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-host-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  binaries:
+    # Release binaries for all three desktop OSes. Skipped on pull
+    # requests: the image job below validates the Linux release build.
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - os: macos-14
+            target: aarch64-apple-darwin
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Cache Cargo registry and build artifacts
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust-toolchain.toml', '**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Build dekki-host
+        shell: bash
+        run: cargo build --release -p dekki-host --bin dekki-host
+
+      - name: Smoke-test the binary
+        shell: bash
+        run: './target/release/dekki-host --help | grep -q "dekki-host: the local Dekki host daemon"'
+
+      - name: Package the binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            version="${GITHUB_REF_NAME#host/}"
+          else
+            version="dev"
+          fi
+          mkdir -p dist
+          binary="dekki-host"
+          if [ "${{ matrix.os }}" = "windows-2022" ]; then binary="dekki-host.exe"; fi
+          tar -czf "dist/dekki-host-${version}-${{ matrix.target }}.tar.gz" \
+            -C target/release "$binary"
+
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dekki-host-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Build dekki-host image
+        run: docker build -f Dockerfile.host -t dekki-host:ci .
+
+      - name: Smoke-test the image
+        run: |
+          set -euo pipefail
+          volume="$(docker volume create)"
+          trap 'docker stop dekki-host-ci >/dev/null 2>&1 || true; docker volume rm "$volume" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name dekki-host-ci -p 18443:8443 \
+            -v "$volume:/var/lib/dekki-host" \
+            dekki-host:ci
+          # The host serves HTTPS with its own key; -k skips verification
+          # against the self-signed certificate.
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -kfsS https://127.0.0.1:18443/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -kfsS https://127.0.0.1:18443/health | grep -q '"status":"ok"'
+          curl -kfsS https://127.0.0.1:18443/healthz | grep -q '"status":"ok"'
+          docker logs dekki-host-ci | grep -q '"event":"host_started"'
+          docker stop dekki-host-ci
+
+      - name: Push the image
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#host/}"
+          image="ghcr.io/markjen/dekki-host"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag dekki-host:ci "$image:$version"
+          docker tag dekki-host:ci "$image:latest"
+          docker push "$image:$version"
+          docker push "$image:latest"
+
+  publish:
+    needs: [binaries, image]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download release binaries
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for name in dekki-host-x86_64-unknown-linux-gnu dekki-host-aarch64-apple-darwin dekki-host-x86_64-pc-windows-msvc; do
+            gh run download "${{ github.run_id }}" --name "$name" --dir dist
+          done
+          (cd dist && sha256sum dekki-host-*.tar.gz > SHA256SUMS)
+
+      - name: Create the release and attach binaries
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#host/}"
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" dist/* --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" --title "dekki-host ${version}" \
+              --notes "Local host daemon ${version}. See docs/local-host.md for how to run it; the Linux container image is ghcr.io/markjen/dekki-host:${version}." \
+              dist/*
+          fi

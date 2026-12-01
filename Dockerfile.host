@@ -1,0 +1,35 @@
+# syntax=docker/dockerfile:1
+
+# dekki-host container image. The builder uses the toolchain pinned in
+# rust-toolchain.toml so the image builds with the same compiler as CI.
+FROM rust:1.100.0-bookworm AS builder
+WORKDIR /work
+
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY crates ./crates
+COPY api ./api
+
+RUN cargo build --release -p dekki-host --bin dekki-host \
+    && cp target/release/dekki-host /usr/local/bin/dekki-host
+
+FROM debian:bookworm-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN useradd --uid 1000 --create-home --home-dir /var/lib/dekki-host \
+    --shell /usr/sbin/nologin dekki
+COPY --from=builder /usr/local/bin/dekki-host /usr/local/bin/dekki-host
+RUN mkdir -p /var/lib/dekki-host && chown dekki:dekki /var/lib/dekki-host
+USER dekki
+
+# The host listens on 8443 by default; override with DEKKI_HOST_ADDR.
+# The data directory holds host-key.der (0600) and host.json: back it
+# with a volume, or the host identity resets when the container is
+# removed. mDNS discovery is best-effort: without multicast (or
+# --network host) the daemon still serves clients that connect by
+# address and local code.
+ENV DEKKI_HOST_DATA_DIR=/var/lib/dekki-host
+ENV DEKKI_HOST_ADDR=0.0.0.0:8443
+VOLUME /var/lib/dekki-host
+EXPOSE 8443
+ENTRYPOINT ["dekki-host"]
