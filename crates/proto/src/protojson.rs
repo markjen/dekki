@@ -173,6 +173,10 @@ mod tests {
                 assert_rpc_round_trip::<v1::ResolveAccountLinkConflictResponse>(seed),
                 assert_rpc_round_trip::<v1::GetAccountLinkStatusRequest>(seed),
                 assert_rpc_round_trip::<v1::GetAccountLinkStatusResponse>(seed),
+                assert_rpc_round_trip::<v1::DeleteAccountRequest>(seed),
+                assert_rpc_round_trip::<v1::DeleteAccountResponse>(seed),
+                assert_rpc_round_trip::<v1::GetAccountDeletionStatusRequest>(seed),
+                assert_rpc_round_trip::<v1::GetAccountDeletionStatusResponse>(seed),
             ].into_iter().collect();
             let expected: BTreeSet<_> = SCHEMA.services()
                 .flat_map(|service| service.methods().collect::<Vec<_>>())
