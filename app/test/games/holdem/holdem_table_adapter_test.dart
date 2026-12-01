@@ -4,6 +4,7 @@ import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
 import 'package:dekki/api/table_command_sync.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:protobuf/protobuf.dart';
 
 import 'holdem_test_fakes.dart';
 
@@ -112,6 +113,39 @@ void main() {
         submittedHoldem(server.requests.single).whichAction(),
         HoldEmCommand_Action.check_1,
       );
+    });
+  });
+
+  group('folded-seat inference', () {
+    testWidgets('a fold with no street commitment shows once the seat '
+        'was seen eligible', (tester) async {
+      final first = holdemTableScenario();
+      final earlyView = first.view.deepCopy()
+        ..pots[0].eligibleMemberIds.add('jo')
+        ..streetCommitments.removeWhere(
+          (commitment) => commitment.memberId == 'jo',
+        );
+      final server = HoldemFakeServer(
+        session: first.session,
+        holdem: earlyView,
+      );
+      final syncs = await showHoldemTable(tester, server);
+
+      // Jo committed nothing this street and is still eligible: no
+      // folded marker yet.
+      expect(find.text('Jo folded'), findsNothing);
+
+      // Later view: Jo is eligible for no pot and committed nothing.
+      // The adapter saw Jo eligible earlier in this hand, so the
+      // lost eligibility is a fold.
+      server.holdem = first.view.deepCopy()
+        ..streetCommitments.removeWhere(
+          (commitment) => commitment.memberId == 'jo',
+        );
+      await syncs.reads.refresh();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Jo folded'), findsOneWidget);
     });
   });
 
@@ -337,6 +371,37 @@ void main() {
       expect(find.byType(TextField), findsNothing);
     });
 
+    testWidgets('a fold in flight disables the action bar until it lands', (
+      tester,
+    ) async {
+      final server = serverFor(holdemYourTurnScenario());
+      server.applyGate = Completer<void>();
+      await showHoldemTable(tester, server);
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Fold'));
+      await tester.pump();
+      await tester.pump();
+
+      // The submit nudges a sync refresh, so the bar rebuilds with
+      // the command pending and Fold renders disabled mid-flight.
+      final fold = tester.widget<OutlinedButton>(
+        find.widgetWithText(OutlinedButton, 'Fold'),
+      );
+      expect(fold.onPressed, isNull);
+
+      // A second tap on the disabled button sends nothing more.
+      await tester.tap(
+        find.widgetWithText(OutlinedButton, 'Fold'),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(server.requests, hasLength(1));
+
+      server.applyGate!.complete();
+      await tester.pumpAndSettle();
+      expect(server.requests, hasLength(1));
+    });
+
     testWidgets('a refused wager shows the table changed and keeps a '
         'legal draft', (tester) async {
       final server = serverFor(holdemYourTurnScenario());
@@ -483,6 +548,23 @@ void main() {
       expect(server.requests, isEmpty);
     });
 
+    testWidgets('amounts force a multi-pot showdown attribution', (
+      tester,
+    ) async {
+      final server = serverFor(holdemForcedShowdownScenario());
+      await showHoldemTable(tester, server);
+
+      expect(find.text('Priya wins 250 with Pair of Kings'), findsOneWidget);
+      expect(
+        find.text('Main pot 200 · Priya, Mia — Priya wins 150, Mia wins 50'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Side pot 100 · Priya — Priya wins 100'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('a fold win names the winner without revealing cards', (
       tester,
     ) async {
@@ -499,6 +581,27 @@ void main() {
       final ready = find.widgetWithText(FilledButton, 'Ready');
       expect(ready, findsOneWidget);
       expect(tester.widget<FilledButton>(ready).onPressed, isNull);
+    });
+  });
+
+  group('player details', () {
+    testWidgets('details show the street bet, never a hand total', (
+      tester,
+    ) async {
+      final server = serverFor(holdemTableScenario());
+      await showHoldemTable(tester, server);
+
+      // Jo's seat (seat 3) opens the details sheet.
+      await tapPanelButton(tester, find.byKey(const ValueKey('table-seat-3')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Jo'), findsOneWidget);
+      expect(find.text('Bet this street'), findsOneWidget);
+      expect(find.text('30'), findsWidgets);
+      // The view carries current-street commitments only: no hand
+      // total ("In this hand") and no refund line are ever shown.
+      expect(find.text('In this hand'), findsNothing);
+      expect(find.textContaining('refund'), findsNothing);
     });
   });
 

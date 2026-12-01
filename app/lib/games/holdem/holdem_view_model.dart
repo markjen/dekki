@@ -15,19 +15,29 @@ import '../../core/models/playing_card.dart';
 ///
 /// Known view gaps (need #79 view fields; the UI infers what it can and
 /// says so where it cannot):
-/// - The view carries no folded-seat list. A seat is shown as folded only
-///   when it is ineligible for every pot and either committed chips on the
-///   current street or the hand is at showdown (where every contender
-///   still in is eligible, and mucked contenders still carry a reveal).
-///   A player who folds having committed nothing on the current street
-///   reads as still in until showdown.
+/// - The view carries no folded-seat list. A seat is shown as folded when
+///   it is ineligible for every pot and either committed chips on the
+///   current street, the hand is at showdown (where every contender
+///   still in is eligible, and mucked contenders still carry a reveal),
+///   or it was eligible for a pot earlier in this hand: mid-hand a live
+///   seat never loses eligibility without folding — contributions only
+///   grow, and the virtually returned uncalled excess never empties a
+///   live seat's eligibility — so eligibility lost mid-hand is a fold.
+///   A fold is still invisible when the client's first view of the hand
+///   is already after it (no earlier eligibility seen); that needs a
+///   `folded_seats` field from #79.
 /// - The view carries no per-pot winners, no per-player total hand
-///   contributions and no uncalled-excess refund. A pot's winner is
-///   attributed only when the view determines it exactly: a single pot,
-///   or a winner eligible for exactly that one pot. Awards and reveals
-///   are always shown in full alongside the pots.
+///   contributions and no uncalled-excess refund. A pot's winners are
+///   attributed only when the view determines them exactly: the
+///   [holdemPotShares] solver attributes forced shares from pot amounts,
+///   eligibility and awards, and attributes nothing when the view leaves
+///   the split undetermined. Refund pots (no eligible seats: the refund
+///   went to a folded sole contributor) are never attributed — the view
+///   does not say which pot refunded to whom. Awards and reveals are
+///   always shown in full alongside the pots.
 /// - Street commitments are current-street only, so "bet this street"
-///   is exact but "in this hand" is not shown.
+///   is exact but "in this hand" is not shown; total hand contributions
+///   need a #79 view field.
 
 /// The [CardSuit] for a wire [wire.Suit], or null when unspecified.
 CardSuit? holdemWireSuit(wire.Suit suit) {
@@ -131,7 +141,20 @@ bool holdemIsEligible(HoldEmView view, String memberId) {
 /// Whether [memberId] has folded, as far as the view can tell (see the
 /// file doc comment). Folded players keep their committed chips in the
 /// pots but lose eligibility for all of them.
-bool holdemIsFolded(SessionView session, HoldEmView view, String memberId) {
+///
+/// [everEligible] is the set of member ids seen eligible for a pot
+/// earlier in this hand (the adapter accumulates it across views of
+/// the same hand). A seat in it that is eligible for no pot now has
+/// folded, even with no current-street commitment: mid-hand a live
+/// seat never loses eligibility without folding. A seat never seen
+/// eligible — a fold before the client's first view of the hand, or a
+/// seat never dealt in — still reads as in.
+bool holdemIsFolded(
+  SessionView session,
+  HoldEmView view,
+  String memberId, {
+  Set<String> everEligible = const {},
+}) {
   if (view.pots.isEmpty || holdemIsEligible(view, memberId)) {
     return false;
   }
@@ -146,7 +169,7 @@ bool holdemIsFolded(SessionView session, HoldEmView view, String memberId) {
     final seat = holdemSeatOfMember(session, memberId);
     return !view.reveals.any((reveal) => reveal.seat == seat);
   }
-  return false;
+  return everEligible.contains(memberId);
 }
 
 /// Whether [memberId] is all-in: out of chips, committed this street,
@@ -280,14 +303,32 @@ HoldEmAward? holdemAwardForSeat(HoldEmView view, int seat) {
   return null;
 }
 
-/// The seats that won [potIndex], given [memberIdOfSeat] mapping award
-/// seats to member ids. Attribution is exact only when the view
-/// determines it: every award seat eligible for the pot when it is the
-/// only pot, otherwise only award seats eligible for exactly that one
-/// pot (a winner eligible for several pots may have won any of them, so
-/// no winner line is shown for those pots). Returns an empty list when
-/// the winners cannot be attributed from the view.
-List<int> holdemPotWinnersWithSeats(
+/// The forced shares of [potIndex] won by each seat, given
+/// [memberIdOfSeat] mapping award seats to member ids. Attribution is
+/// exact only: a share is listed only when pot amounts, eligibility
+/// and awards force it, so the returned shares never invent a winner.
+///
+/// The solver works from what the settlement model guarantees — every
+/// pot is paid in full to its eligible winners (a lone contributor's
+/// uncalled excess refunds to them, and refunds are included in the
+/// awards), so the awards sum to the pots — and propagates the two
+/// forced moves to a fixpoint:
+/// - a pot whose only remaining eligible winner takes the whole of
+///   what is left of it (their remaining award covers it);
+/// - a winner with only one pot left to draw from takes what they are
+///   still owed from it.
+///
+/// A pot with no eligible seats is a refund to a folded sole
+/// contributor: the view does not say which pot refunded to whom, so
+/// it is never attributed and its amount never enters the solver.
+/// When the awards do not sum to the pots the view is inconsistent
+/// with the model (for example awards not yet populated) and nothing
+/// is attributed. A zero award wins nothing and is ignored.
+///
+/// Returns an empty list when the winners cannot be attributed from
+/// the view — the caller shows the pot without a winner line rather
+/// than guessing.
+List<({int seat, int amount})> holdemPotShares(
   HoldEmView view,
   int potIndex,
   String? Function(int seat) memberIdOfSeat,
@@ -295,25 +336,106 @@ List<int> holdemPotWinnersWithSeats(
   if (potIndex < 0 || potIndex >= view.pots.length) {
     return const [];
   }
-  final pot = view.pots[potIndex];
-  final winners = <int>[];
+  // Awards by member id, positive amounts only; seats with no award
+  // (or a zero one) won nothing.
+  final awardByMember = <String, int>{};
+  final seatByMember = <String, int>{};
   for (final award in view.awards) {
+    final amount = award.amount.toInt();
+    if (amount <= 0) {
+      continue;
+    }
     final memberId = memberIdOfSeat(award.seat);
-    if (memberId == null || !holdemPotEligible(pot, memberId)) {
+    if (memberId == null) {
       continue;
     }
-    if (view.pots.length == 1) {
-      winners.add(award.seat);
-      continue;
+    awardByMember[memberId] = (awardByMember[memberId] ?? 0) + amount;
+    seatByMember[memberId] = award.seat;
+  }
+  final potTotal = view.pots.fold(0, (sum, pot) => sum + pot.amount.toInt());
+  final awardTotal = awardByMember.values.fold(
+    0,
+    (sum, amount) => sum + amount,
+  );
+  if (awardTotal != potTotal) {
+    // Inconsistent with the settlement model: attribute nothing
+    // rather than a share the view does not determine.
+    return const [];
+  }
+  // Pots with no eligible seats are refunds; they pay a folded sole
+  // contributor the view does not name, so they never attribute.
+  final potRemaining = [
+    for (final pot in view.pots)
+      pot.eligibleMemberIds.isEmpty ? 0 : pot.amount.toInt(),
+  ];
+  final awardRemaining = Map<String, int>.of(awardByMember);
+  // (pot index, seat) -> forced share.
+  final shares = <(int, int), int>{};
+  void take(int pot, String memberId, int amount) {
+    if (amount <= 0) {
+      return;
     }
-    final eligiblePots = view.pots
-        .where((other) => holdemPotEligible(other, memberId))
-        .length;
-    if (eligiblePots == 1) {
-      winners.add(award.seat);
+    potRemaining[pot] -= amount;
+    awardRemaining[memberId] = awardRemaining[memberId]! - amount;
+    final seat = seatByMember[memberId]!;
+    final key = (pot, seat);
+    shares[key] = (shares[key] ?? 0) + amount;
+  }
+
+  var progress = true;
+  while (progress) {
+    progress = false;
+    for (var i = 0; i < view.pots.length; i++) {
+      if (potRemaining[i] <= 0) {
+        continue;
+      }
+      final candidates = [
+        for (final memberId in view.pots[i].eligibleMemberIds)
+          if ((awardRemaining[memberId] ?? 0) > 0) memberId,
+      ];
+      if (candidates.length != 1) {
+        continue;
+      }
+      final memberId = candidates.single;
+      if (awardRemaining[memberId]! < potRemaining[i]) {
+        // The pot cannot be paid in full to this seat alone, and
+        // another eligible winner may still take part of it: not
+        // forced, so leave the pot for the other move.
+        continue;
+      }
+      take(i, memberId, potRemaining[i]);
+      progress = true;
+    }
+    for (final memberId in awardRemaining.keys.toList()) {
+      final owed = awardRemaining[memberId]!;
+      if (owed <= 0) {
+        continue;
+      }
+      final available = [
+        for (var i = 0; i < view.pots.length; i++)
+          if (potRemaining[i] > 0 && holdemPotEligible(view.pots[i], memberId))
+            i,
+      ];
+      if (available.length != 1) {
+        continue;
+      }
+      final pot = available.single;
+      if (owed > potRemaining[pot]) {
+        // More owed than this, their only remaining pot, holds:
+        // inconsistent with the model, so attribute nothing more
+        // for this seat.
+        continue;
+      }
+      take(pot, memberId, owed);
+      progress = true;
     }
   }
-  return winners;
+  final result = [
+    for (final entry in shares.entries)
+      if (entry.key.$1 == potIndex) (seat: entry.key.$2, amount: entry.value),
+  ];
+  result.sort((a, b) => a.seat.compareTo(b.seat));
+  return result;
 }
 
 /// The member whose street commitment equals the current bet, when

@@ -92,10 +92,44 @@ void main() {
 
     test('a seat that folded without committing reads as still in', () {
       // The view carries no folded-seat list: without a current-street
-      // commitment the fold is invisible until showdown.
+      // commitment — and no earlier view of the hand — the fold is
+      // invisible until showdown.
       final scenario = holdemTableScenario();
       final view = scenario.view.deepCopy()..streetCommitments.clear();
       expect(holdemIsFolded(scenario.session, view, 'jo'), isFalse);
+    });
+
+    test('a seat eligible earlier in the hand reads as folded', () {
+      // Jo was eligible for the pot in an earlier view of this hand
+      // and is eligible for no pot now: mid-hand only a fold removes
+      // eligibility, even with no current-street commitment.
+      final scenario = holdemTableScenario();
+      final view = scenario.view.deepCopy()..streetCommitments.clear();
+      expect(
+        holdemIsFolded(scenario.session, view, 'jo', everEligible: {'jo'}),
+        isTrue,
+      );
+      expect(
+        holdemIsFolded(scenario.session, view, 'priya', everEligible: {'jo'}),
+        isFalse,
+      );
+    });
+
+    test('a seat never seen eligible is not marked folded', () {
+      // A seat the client never saw eligible — a fold before its
+      // first view of the hand, or a seat never dealt in — still
+      // reads as in, even when other seats were eligible.
+      final scenario = holdemTableScenario();
+      final view = scenario.view.deepCopy()..streetCommitments.clear();
+      expect(
+        holdemIsFolded(
+          scenario.session,
+          view,
+          'jo',
+          everEligible: {'priya', 'sam'},
+        ),
+        isFalse,
+      );
     });
 
     test('at showdown an ineligible seat with no reveal has folded', () {
@@ -121,12 +155,12 @@ void main() {
   group('showdown attribution', () {
     test('single pot: every award seat won it', () {
       final scenario = holdemShowdownScenario();
-      final winners = holdemPotWinnersWithSeats(
+      final shares = holdemPotShares(
         scenario.view,
         0,
         (seat) => holdemMemberIdOnSeat(scenario.session, seat),
       );
-      expect(winners, [6]);
+      expect(shares, [(seat: 6, amount: 510)]);
       expect(holdemAwardForSeat(scenario.view, 6)?.amount.toInt(), 510);
     });
 
@@ -148,20 +182,156 @@ void main() {
       );
       final scenario = holdemTableScenario();
       expect(
-        holdemPotWinnersWithSeats(
+        holdemPotShares(
           view,
           0,
           (seat) => holdemMemberIdOnSeat(scenario.session, seat),
         ),
-        [4],
+        [(seat: 4, amount: 100)],
       );
       expect(
-        holdemPotWinnersWithSeats(
+        holdemPotShares(
           view,
           1,
           (seat) => holdemMemberIdOnSeat(scenario.session, seat),
         ),
-        [1],
+        [(seat: 1, amount: 50)],
+      );
+    });
+
+    test('amounts force a winner eligible for both pots', () {
+      // Priya is eligible for both pots, Mia for the main only. Mia's
+      // 50 can only come from the main, so the rest of the main and
+      // the whole side are forced to Priya — even though Priya is
+      // eligible for both.
+      final view = HoldEmView(
+        phase: HoldEmPhase.HOLD_EM_PHASE_COMPLETE,
+        pots: [
+          Pot(amount: Int64(200), eligibleMemberIds: ['priya', 'mia']),
+          Pot(amount: Int64(100), eligibleMemberIds: ['priya']),
+        ],
+        awards: [
+          HoldEmAward(seat: 1, amount: Int64(250)),
+          HoldEmAward(seat: 4, amount: Int64(50)),
+        ],
+      );
+      final scenario = holdemTableScenario();
+      expect(
+        holdemPotShares(
+          view,
+          0,
+          (seat) => holdemMemberIdOnSeat(scenario.session, seat),
+        ),
+        [(seat: 1, amount: 150), (seat: 4, amount: 50)],
+      );
+      expect(
+        holdemPotShares(
+          view,
+          1,
+          (seat) => holdemMemberIdOnSeat(scenario.session, seat),
+        ),
+        [(seat: 1, amount: 100)],
+      );
+    });
+
+    test('an undetermined split attributes nothing', () {
+      // Both winners are eligible for both pots and the amounts admit
+      // more than one split, so no winner line is shown for either.
+      final view = HoldEmView(
+        phase: HoldEmPhase.HOLD_EM_PHASE_COMPLETE,
+        pots: [
+          Pot(amount: Int64(400), eligibleMemberIds: ['priya', 'mia']),
+          Pot(amount: Int64(240), eligibleMemberIds: ['priya', 'mia']),
+        ],
+        awards: [
+          HoldEmAward(seat: 1, amount: Int64(340)),
+          HoldEmAward(seat: 4, amount: Int64(300)),
+        ],
+      );
+      final scenario = holdemTableScenario();
+      for (var i = 0; i < 2; i++) {
+        expect(
+          holdemPotShares(
+            view,
+            i,
+            (seat) => holdemMemberIdOnSeat(scenario.session, seat),
+          ),
+          isEmpty,
+        );
+      }
+    });
+
+    test('a refund pot is never attributed', () {
+      // The side pot has no eligible seats: it refunded to a folded
+      // sole contributor the view does not name. The main pot still
+      // attributes exactly; the refund winner's award is not attached
+      // to any pot.
+      final view = HoldEmView(
+        phase: HoldEmPhase.HOLD_EM_PHASE_COMPLETE,
+        pots: [
+          Pot(amount: Int64(200), eligibleMemberIds: ['priya', 'mia']),
+          Pot(amount: Int64(50), eligibleMemberIds: []),
+        ],
+        awards: [
+          HoldEmAward(seat: 1, amount: Int64(150)),
+          HoldEmAward(seat: 4, amount: Int64(50)),
+          HoldEmAward(seat: 3, amount: Int64(50)),
+        ],
+      );
+      final scenario = holdemTableScenario();
+      expect(
+        holdemPotShares(
+          view,
+          0,
+          (seat) => holdemMemberIdOnSeat(scenario.session, seat),
+        ),
+        [(seat: 1, amount: 150), (seat: 4, amount: 50)],
+      );
+      expect(
+        holdemPotShares(
+          view,
+          1,
+          (seat) => holdemMemberIdOnSeat(scenario.session, seat),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('awards that do not sum to the pots attribute nothing', () {
+      // Awards not yet populated (or otherwise inconsistent with the
+      // settlement model): attribute nothing rather than a share the
+      // view does not determine.
+      final view = HoldEmView(
+        phase: HoldEmPhase.HOLD_EM_PHASE_SHOWDOWN,
+        pots: [
+          Pot(amount: Int64(510), eligibleMemberIds: ['rowan']),
+        ],
+        awards: const [],
+      );
+      final scenario = holdemShowdownScenario();
+      expect(
+        holdemPotShares(
+          view,
+          0,
+          (seat) => holdemMemberIdOnSeat(scenario.session, seat),
+        ),
+        isEmpty,
+      );
+      expect(
+        holdemPotShares(
+          view,
+          1,
+          (seat) => holdemMemberIdOnSeat(scenario.session, seat),
+        ),
+        isEmpty,
+      );
+      expect(
+        holdemPotShares(
+          view,
+          -1,
+          (seat) => holdemMemberIdOnSeat(scenario.session, seat),
+        ),
+        isEmpty,
       );
     });
 
