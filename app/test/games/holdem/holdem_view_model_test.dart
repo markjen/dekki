@@ -261,6 +261,53 @@ void main() {
       }
     });
 
+    test('a partially-forced split attributes only the forced share', () {
+      // Rowan's 300 can only come from the main pot (Rowan is not
+      // eligible for either side pot), so the main pot shows Rowan's
+      // forced 300 even though the priya/mia split of the remaining
+      // 300 main + 300 side is undetermined and shows no line. The
+      // small side pot is forced to Priya: she is its only eligible
+      // winner, so she takes the whole 100.
+      final view = HoldEmView(
+        phase: HoldEmPhase.HOLD_EM_PHASE_COMPLETE,
+        pots: [
+          Pot(amount: Int64(600), eligibleMemberIds: ['priya', 'mia', 'rowan']),
+          Pot(amount: Int64(300), eligibleMemberIds: ['priya', 'mia']),
+          Pot(amount: Int64(100), eligibleMemberIds: ['priya']),
+        ],
+        awards: [
+          HoldEmAward(seat: 1, amount: Int64(400)),
+          HoldEmAward(seat: 4, amount: Int64(300)),
+          HoldEmAward(seat: 6, amount: Int64(300)),
+        ],
+      );
+      final scenario = holdemTableScenario();
+      expect(
+        holdemPotShares(
+          view,
+          0,
+          (seat) => holdemMemberIdOnSeat(scenario.session, seat),
+        ),
+        [(seat: 6, amount: 300)],
+      );
+      expect(
+        holdemPotShares(
+          view,
+          1,
+          (seat) => holdemMemberIdOnSeat(scenario.session, seat),
+        ),
+        isEmpty,
+      );
+      expect(
+        holdemPotShares(
+          view,
+          2,
+          (seat) => holdemMemberIdOnSeat(scenario.session, seat),
+        ),
+        [(seat: 1, amount: 100)],
+      );
+    });
+
     test('a refund pot is never attributed', () {
       // The side pot has no eligible seats: it refunded to a folded
       // sole contributor the view does not name. The main pot still
