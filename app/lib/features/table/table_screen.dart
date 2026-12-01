@@ -59,6 +59,7 @@ class TableScreen extends StatefulWidget {
     required this.adapter,
     this.peekMode = TablePeekMode.nearby,
     this.handSortOrder = HandSortOrder.suitHighToLow,
+    this.onUnplayableCardTap,
     super.key,
   });
 
@@ -67,6 +68,11 @@ class TableScreen extends StatefulWidget {
   final GameTableAdapter adapter;
   final TablePeekMode peekMode;
   final HandSortOrder handSortOrder;
+
+  /// Called with a card the player cannot select, when the game
+  /// explains why (Hearts #89). Null keeps unplayable cards inert, as
+  /// before. Games that explain wire their adapter's handler here.
+  final ValueChanged<PlayingCard>? onUnplayableCardTap;
 
   @override
   State<TableScreen> createState() => _TableScreenState();
@@ -329,6 +335,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                                     eligibleCards: eligibleCards,
                                     selectedCards: selection,
                                     maxSelection: maxSelection,
+                                    onUnplayableTap: widget.onUnplayableCardTap,
                                     onSelectionChanged: (cards) =>
                                         setState(() => _selection = cards),
                                   ),

@@ -19,6 +19,7 @@ class TablePrivateHand extends StatefulWidget {
     required this.selectedCards,
     required this.maxSelection,
     required this.onSelectionChanged,
+    this.onUnplayableTap,
     super.key,
   });
 
@@ -30,6 +31,11 @@ class TablePrivateHand extends StatefulWidget {
   final Set<PlayingCard> selectedCards;
   final int maxSelection;
   final ValueChanged<Set<PlayingCard>> onSelectionChanged;
+
+  /// Called with a card the player cannot select, when the game
+  /// explains why (Hearts #89). Null keeps unplayable cards inert, as
+  /// before.
+  final ValueChanged<PlayingCard>? onUnplayableTap;
 
   @override
   State<TablePrivateHand> createState() => _TablePrivateHandState();
@@ -78,7 +84,24 @@ class _TablePrivateHandState extends State<TablePrivateHand> {
           ? PlayingCardVisualState.selected
           : PlayingCardVisualState.normal,
     );
-    if (!canSelect) return tile;
+    if (!canSelect) {
+      // Face-down cards have nothing to explain. Face-up unplayable
+      // cards explain themselves when the game supplies the callback.
+      final explain = showFace ? widget.onUnplayableTap : null;
+      if (explain == null) {
+        return tile;
+      }
+      return Semantics(
+        label: '${card.accessibleName}, not playable',
+        excludeSemantics: true,
+        onTap: () => explain(card),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => explain(card),
+          child: tile,
+        ),
+      );
+    }
 
     return Semantics(
       checked: selected,
@@ -124,6 +147,7 @@ class _TablePrivateHandState extends State<TablePrivateHand> {
           sortOrder: widget.sortOrder,
           maxSelection: widget.maxSelection,
           unplayableCards: cards.toSet().difference(widget.eligibleCards),
+          onUnplayableTap: widget.onUnplayableTap,
           onSelectionChanged: widget.onSelectionChanged,
         ),
       );
