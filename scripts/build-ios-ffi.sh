@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the embedded-host `cdylib` for iOS and assemble the
 # `DekkiFfi.xcframework` the Flutter plugin vendors
-# (`app/packages/dekki_host/ios/DekkiFfi.xcframework`).
+# (`app/packages/dekki_host/ios/dekki_host/DekkiFfi.xcframework`).
 #
 #   scripts/build-ios-ffi.sh
 #
@@ -16,7 +16,7 @@
 set -euo pipefail
 
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-out="$repo_dir/app/packages/dekki_host/ios/DekkiFfi.xcframework"
+out="$repo_dir/app/packages/dekki_host/ios/dekki_host/DekkiFfi.xcframework"
 
 [[ "$(uname -s)" == "Darwin" ]] || {
   echo "build-ios-ffi.sh runs on macOS only" >&2

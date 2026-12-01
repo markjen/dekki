@@ -23,13 +23,18 @@ narrow C ABI (crates/ffi), so a phone can host a local table.
   s.swift_version = '5.0'
 
   # The Rust FFI is built into DekkiFfi.xcframework by
-  # scripts/build-ios-ffi.sh. The plain `flutter-ios` CI job has no Rust
-  # toolchain, so the framework is only vendored when the file exists:
-  # without it the Dart side still builds (the iOS loader uses
-  # DynamicLibrary.process, which resolves the symbols at runtime), and
-  # the mobile-native workflow builds the app with the framework.
-  if File.exist?(File.expand_path('DekkiFfi.xcframework', __dir__))
-    s.vendored_frameworks = 'DekkiFfi.xcframework'
+  # scripts/build-ios-ffi.sh, next to this manifest
+  # (`dekki_host/DekkiFfi.xcframework`). The plain `flutter-ios` CI
+  # job has no Rust toolchain, so the framework is only vendored when
+  # the file exists: without it the Dart side still builds (the iOS
+  # loader uses DynamicLibrary.process, which resolves the symbols at
+  # runtime), and the mobile-native workflow builds the app with the
+  # framework. (This app integrates plugins through Swift Package
+  # Manager, so the vendoring that matters is the conditional
+  # binaryTarget in `dekki_host/Package.swift`; this podspec entry is
+  # for CocoaPods consumers.)
+  if File.exist?(File.expand_path('dekki_host/DekkiFfi.xcframework', __dir__))
+    s.vendored_frameworks = 'dekki_host/DekkiFfi.xcframework'
   end
 
   s.resource_bundles = {'dekki_host_privacy' => ['dekki_host/Sources/dekki_host/PrivacyInfo.xcprivacy']}

@@ -244,6 +244,7 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
           script: |
+            cd app
             flutter pub get
             flutter test integration_test/embedded_host_test.dart
 
@@ -296,8 +297,8 @@ jobs:
             echo ''
             echo '| Artifact | Size |'
             echo '| --- | ---: |'
-            echo "| DekkiFfi.xcframework | $(du -sh ../app/packages/dekki_host/ios/DekkiFfi.xcframework | cut -f1) |"
-            echo "| libdekki_ffi.dylib (device arm64) | $(du -h ../app/packages/dekki_host/ios/DekkiFfi.xcframework/ios-arm64/libdekki_ffi.dylib | cut -f1) |"
+            echo "| DekkiFfi.xcframework | $(du -sh ../app/packages/dekki_host/ios/dekki_host/DekkiFfi.xcframework | cut -f1) |"
+            echo "| libdekki_ffi.dylib (device arm64) | $(du -h ../app/packages/dekki_host/ios/dekki_host/DekkiFfi.xcframework/ios-arm64/libdekki_ffi.dylib | cut -f1) |"
             echo "| Runner.app (with plugin) | $(du -sh build/ios/iphoneos/Runner.app | cut -f1) |"
           } >> "$GITHUB_STEP_SUMMARY"
 

@@ -71,9 +71,11 @@ The `.so` / `.xcframework` are build artifacts, never committed:
   (`ANDROID_NDK_HOME`) and `cargo-ndk`; copies the arm64-v8a and
   x86_64 `.so` files into `android/src/main/jniLibs/`.
 - iOS: `scripts/build-ios-ffi.sh` — macOS only; builds the device and
-  simulator slices and assembles `ios/DekkiFfi.xcframework`. The
-  podspec vendors it only when the file exists, so the plain iOS build
-  stays green without a Rust toolchain.
+  simulator slices and assembles `ios/dekki_host/DekkiFfi.xcframework`.
+  The plugin's `Package.swift` vendors it as a binary target only when
+  the file exists, so the plain iOS build stays green without a Rust
+  toolchain (after building the framework for the first time locally,
+  clean the build folder so Xcode re-resolves the package).
 
 CI (`mobile-native`) builds both, runs the plugin tests against the
 host `cdylib`, and runs the on-device integration test
