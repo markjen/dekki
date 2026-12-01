@@ -2,7 +2,7 @@
 
 Status: pinned variant for Dekki ([#41](https://github.com/markjen/dekki/issues/41)). Formalized in [BigTwo.tla](../../spec/BigTwo.tla).
 
-Two rules marked **proposed default** below are pending owner confirmation in [#41](https://github.com/markjen/dekki/issues/41); the rest of the variant is pinned.
+Two rules below were proposed defaults in [#41](https://github.com/markjen/dekki/issues/41); the owner confirmed both in [#158](https://github.com/markjen/dekki/issues/158) (2026-11-29), so the variant is fully pinned.
 
 ## Table and deal
 
@@ -21,8 +21,7 @@ Two rules marked **proposed default** below are pending owner confirmation in [#
 ## Opening lead
 
 - **Hand 1:** The player holding `3♦` leads the first round, and the opening play must contain `3♦` (as a single, pair, triple, or five-card combination).
-- **Hand 2 and later (proposed default, pending owner decision):** The 1st-place winner of the previous hand leads and may open with any legal combination (no `3♦` requirement).
-  - *Alternative for owner review:* `3♦` opens every hand.
+- **Hand 2 and later:** The 1st-place winner of the previous hand leads and may open with any legal combination (no `3♦` requirement). Implemented in the run layer (`BigTwoRun` in `crates/games/bigtwo/src/run.rs`), which picks the opening rule per hand.
 
 ## Legal combinations
 
@@ -67,8 +66,7 @@ Any five-card combination in a higher category beats any five-card combination i
 
 ## End of hand and finishing order
 
-- **End of hand (proposed default, pending owner decision):** Play continues until **3 players have emptied their hands**, producing a full finishing order (1st, 2nd, 3rd, and the last remaining player as 4th). This matches the `Finish` screen in [ui-design.md](../ui-design.md).
-  - *Alternative for owner review:* Stop as soon as the first player empties their hand and rank the other three players by cards remaining.
+- **End of hand:** Play continues until **3 players have emptied their hands**, producing a full finishing order (1st, 2nd, 3rd, and the last remaining player as 4th). This matches the `Finish` screen in [ui-design.md](../ui-design.md).
 - The finishing order is always a permutation of the 4 seats.
 
 ## Scoring
