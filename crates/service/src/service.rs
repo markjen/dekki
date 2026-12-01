@@ -45,6 +45,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::{
+    logging,
     machine::{SessionState, TableCommand, TableError, TableEvent, TableMachine, wire_phase},
     safety::{
         names::{NameKind, NameRejection, validate_name},
@@ -54,6 +55,10 @@ use crate::{
         },
     },
 };
+
+/// The RPC access log lives in [`crate::logging`]; re-exported here so
+/// the HTTP and timer call sites keep their `crate::service::log_rpc` path.
+pub use crate::logging::log_rpc;
 
 /// How a refusal maps onto the wire: Connect code, HTTP status, reason.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -457,6 +462,9 @@ where
     ) -> Result<ApplyCommandResponse, ServiceError> {
         let request_id = parse_request_id(&request.request_id)?;
         let command = command_for(request)?;
+        // A committed hand start is the "hands" counter the cost
+        // dashboard divides by (#101): replays do not count twice.
+        let is_begin_hand = matches!(command, TableCommand::BeginHand);
         let table = TableId(request.session_id.clone());
         let store_request = Request {
             key: ReceiptKey {
@@ -471,11 +479,18 @@ where
         };
         let ctx = new_context();
         let outcome = execute(&*self.store, &self.machine, &table, &store_request, &ctx)?;
+        let committed = matches!(outcome, Outcome::Committed(_));
         let receipt = match outcome {
             Outcome::Committed(commit) => commit.receipt,
             Outcome::Replayed(receipt) => receipt,
             Outcome::Refused(error) => return Err(ServiceError::Refused(error)),
         };
+        if is_begin_hand && committed {
+            logging::emit(
+                "hand_started",
+                &[("table", json!(logging::table_hash(&request.session_id)))],
+            );
+        }
         let head = self.store.head(&table)?;
         Ok(ApplyCommandResponse {
             committed_state_version: receipt.committed_version,
@@ -795,9 +810,11 @@ fn event_view(
 /// triage it — report ID, session ID, reported member, reported name,
 /// reason and detail — plus truncated hashes of the session and reporter
 /// for correlation with the RPC access logs. Tokens, invite codes and
-/// cards are never logged. The log line is the ops queue for the MVP
-/// (see `docs/runbooks/reports.md`); the in-memory queue behind it is
-/// what makes retries idempotent and rate-limited.
+/// cards are never logged: the free-text `detail` passes through the
+/// redaction scrubber first. The reported name stays: the log line is
+/// the ops queue for the MVP (see `docs/runbooks/reports.md`); the
+/// in-memory queue behind it is what makes retries idempotent and
+/// rate-limited.
 fn log_report(report: &Report) {
     let digest = Sha256::digest(report.session_id.as_bytes());
     let mut table = String::with_capacity(12);
@@ -809,39 +826,19 @@ fn log_report(report: &Report) {
     for byte in reporter_digest.iter().take(6) {
         reporter.push_str(&format!("{byte:02x}"));
     }
-    let line = json!({
-        "event": "report_filed",
-        "report_id": report.report_id,
-        "session_id": report.session_id,
-        "table": table,
-        "reporter": reporter,
-        "reported_member_id": report.reported_member_id,
-        "reported_name": report.reported_name,
-        "reason": report.reason.as_str_name(),
-        "detail": report.detail,
-    });
-    println!("{line}");
-}
-
-/// A structured log line for one RPC: method, outcome, latency. Table IDs
-/// are logged as a truncated hash, and tokens, codes and cards never are.
-pub fn log_rpc(method: &'static str, table_id: Option<&str>, code: &str, latency_ms: u128) {
-    let table = table_id.map(|id| {
-        let digest = Sha256::digest(id.as_bytes());
-        let mut hash = String::with_capacity(12);
-        for byte in digest.iter().take(6) {
-            hash.push_str(&format!("{byte:02x}"));
-        }
-        hash
-    });
-    let line = json!({
-        "event": "rpc",
-        "method": method,
-        "table": table,
-        "code": code,
-        "latency_ms": latency_ms,
-    });
-    println!("{line}");
+    logging::emit(
+        "report_filed",
+        &[
+            ("report_id", json!(report.report_id)),
+            ("session_id", json!(report.session_id)),
+            ("table", json!(table)),
+            ("reporter", json!(reporter)),
+            ("reported_member_id", json!(report.reported_member_id)),
+            ("reported_name", json!(report.reported_name)),
+            ("reason", json!(report.reason.as_str_name())),
+            ("detail", json!(logging::scrub_text(&report.detail))),
+        ],
+    );
 }
 
 #[cfg(test)]

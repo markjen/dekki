@@ -498,6 +498,60 @@ binding at all. Verify with a fresh `terraform plan` in each root:
 both must show no changes. Drift on the binding is this root's
 plan to catch, not the app root's.
 
+## Operations (#101)
+
+Observability lives in `infra/modules/observability`, instantiated
+per environment by `infra/envs/<env>/observability.tf`. It only
+observes: the Cloud Run table service, Firestore and the public
+hosts. What it creates:
+
+- **Log-based metrics** over the service's structured JSON logs:
+  `dekki_rpc_total`, `dekki_rpc_errors`, `dekki_rpc_latency_ms`
+  (distribution), `dekki_hands_started` (committed hand starts only),
+  `dekki_invite_lockouts` (no events until the invite admission
+  slice, #60, emits `event="invite_lockout"`).
+- **Operations dashboard** per environment: RPC rate/errors, latency
+  p95, Firestore reads/writes, hands started and invite lockouts,
+  plus the cost-metric formulas (dollars per 1,000 hands, cost per
+  idle table-hour) as a text tile. No cost figure on it is measured
+  until staging traffic produces one — see the cost metrics section
+  in `docs/architecture.md`.
+- **Alerts**: RPC errors above threshold in 5 minutes, RPC p95
+  latency above threshold, invite-lockout spikes, uptime-check
+  failures. Thresholds are placeholders tuned from staging traffic.
+- **Billing budget**: one per project, 50/90/100% of current spend.
+  The amount is a placeholder until staging measures it.
+- **Uptime checks** for play., api. and the info site — disabled by
+  default (`enable_uptime_checks = false`) until those hosts answer
+  (#53/#61).
+
+### Enabling per environment
+
+The env root's `observability.tf` declares its own variables; pass
+them with `-var` or a tfvars file (never commit a real value):
+
+| Variable | Meaning |
+| --- | --- |
+| `observability_billing_account_id` | Required, no default — the budget cannot apply without it. |
+| `observability_alert_email` | Email for alert notifications; empty means alerts have no recipient. |
+| `observability_monthly_budget_usd` | Placeholder budget amount (default 100). |
+| `observability_enable_uptime_checks` | `true` only once play., api. and the info site answer. |
+
+### Reading the logs
+
+The service emits one JSON line per RPC (`event="rpc"`, `method`,
+`code`, `latency_ms`, hashed `table`), one per filed report
+(`event="report_filed"`) and one per started hand
+(`event="hand_started"`). Filter in Cloud Logging on
+`jsonPayload.event`. Table IDs appear only as truncated hashes and
+free text is scrubbed of cards, invite codes, bearer tokens and JWTs
+(`crates/service/src/logging.rs`); the redaction test in CI
+(`crates/service/tests/redaction.rs`) runs a hand and greps the
+emitted logs and crash payloads for card and code patterns. Client
+crash reports go through the scrubbing reporter
+(`app/lib/core/crash_reporting.dart`); the Crashlytics backend lands
+as a follow-up once the Firebase app configuration exists.
+
 ### Apply record (operator root)
 
 State move, 2026-11-29 ~17:58 UTC, operator (repository owner)

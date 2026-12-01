@@ -35,6 +35,7 @@ use dekki_auth::{AuthError, IdentityPlatformVerifier, Principal, Verifier};
 use dekki_service::{
     Service,
     http::{catalog_router, health_router, service_router},
+    logging::{emit_warn, scrub_text},
     machine::{SessionState, TableEvent},
     timer_gcp::{TaskOidcVerifier, TimerConfig, timer_router},
 };
@@ -70,8 +71,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "test" => {
             #[cfg(feature = "test-principal")]
             {
-                eprintln!(
-                    "WARNING: dekki-server is running with the test verifier; never use this in production"
+                emit_warn(
+                    "test_verifier_enabled",
+                    &[(
+                        "detail",
+                        serde_json::json!(
+                            "dekki-server is running with the test verifier; never use this in production"
+                        ),
+                    )],
                 );
                 AnyVerifier::Test(dekki_auth::TestVerifier)
             }
@@ -116,8 +123,14 @@ fn timer_app(
     let config = match TimerConfig::from_env() {
         Ok(config) => config,
         Err(error) => {
-            eprintln!(
-                "WARNING: timer callback disabled ({error}); set the DEKKI_TIMER_* env vars to enable it"
+            emit_warn(
+                "timer_disabled",
+                &[(
+                    "reason",
+                    serde_json::json!(scrub_text(&format!(
+                        "{error}; set the DEKKI_TIMER_* env vars to enable it"
+                    ))),
+                )],
             );
             return None;
         }
@@ -127,8 +140,14 @@ fn timer_app(
         Err(_) => std::env::var("DEKKI_TASK_JWKS_JSON").ok(),
     };
     let Some(jwks) = jwks else {
-        eprintln!(
-            "WARNING: timer callback disabled (no task OIDC keys: set DEKKI_TASK_JWKS_PATH or DEKKI_TASK_JWKS_JSON)"
+        emit_warn(
+            "timer_disabled",
+            &[(
+                "reason",
+                serde_json::json!(
+                    "no task OIDC keys: set DEKKI_TASK_JWKS_PATH or DEKKI_TASK_JWKS_JSON"
+                ),
+            )],
         );
         return None;
     };
@@ -137,7 +156,13 @@ fn timer_app(
         config.invoker_service_account.clone(),
     );
     if let Err(error) = verifier.replace_keys(&jwks) {
-        eprintln!("WARNING: timer callback disabled (bad task OIDC keys: {error})");
+        emit_warn(
+            "timer_disabled",
+            &[(
+                "reason",
+                serde_json::json!(scrub_text(&format!("bad task OIDC keys: {error}"))),
+            )],
+        );
         return None;
     }
     Some(timer_router(service.clone(), verifier))
@@ -161,9 +186,15 @@ fn load_keys(verifier: &mut IdentityPlatformVerifier) -> Result<(), Box<dyn std:
             Ok(())
         }
         None => {
-            eprintln!(
-                "WARNING: no Identity Platform signing keys configured \
-                 (DEKKI_IDP_JWKS_PATH or DEKKI_IDP_JWKS_JSON); all credentials will fail verification"
+            emit_warn(
+                "idp_keys_missing",
+                &[(
+                    "reason",
+                    serde_json::json!(
+                        "no Identity Platform signing keys configured \
+                         (DEKKI_IDP_JWKS_PATH or DEKKI_IDP_JWKS_JSON); all credentials will fail verification"
+                    ),
+                )],
             );
             Ok(())
         }

@@ -1,0 +1,39 @@
+output "dashboard_id" {
+  description = "Operations dashboard ID."
+  value       = google_monitoring_dashboard.dekki.id
+}
+
+output "alert_policies" {
+  description = "Alert policy IDs by purpose."
+  value = {
+    rpc_errors     = google_monitoring_alert_policy.rpc_errors.id
+    rpc_latency    = google_monitoring_alert_policy.rpc_latency.id
+    invite_lockout = google_monitoring_alert_policy.invite_lockouts.id
+    uptime         = var.enable_uptime_checks ? google_monitoring_alert_policy.uptime[0].id : null
+  }
+}
+
+output "log_based_metrics" {
+  description = "Log-based metric names."
+  value = {
+    rpc_total       = google_logging_metric.rpc_total.name
+    rpc_errors      = google_logging_metric.rpc_errors.name
+    rpc_latency_ms  = google_logging_metric.rpc_latency.name
+    hands_started   = google_logging_metric.hands_started.name
+    invite_lockouts = google_logging_metric.invite_lockouts.name
+  }
+}
+
+output "billing_budget" {
+  description = "Billing budget resource name."
+  value       = google_billing_budget.dekki.name
+}
+
+output "uptime_checks" {
+  description = "Uptime check IDs by host (empty when disabled)."
+  value = {
+    play = var.enable_uptime_checks ? google_monitoring_uptime_check_config.play[0].uptime_check_id : null
+    api  = var.enable_uptime_checks ? google_monitoring_uptime_check_config.api[0].uptime_check_id : null
+    info = var.enable_uptime_checks ? google_monitoring_uptime_check_config.info[0].uptime_check_id : null
+  }
+}

@@ -738,6 +738,7 @@ dependencies = [
  "dekki-auth",
  "dekki-ledger",
  "dekki-proto",
+ "dekki-rules-core",
  "dekki-store",
  "dekki-table",
  "jsonwebtoken 9.3.1",

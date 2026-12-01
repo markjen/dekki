@@ -1,8 +1,15 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
 import 'app_config.dart';
+import 'core/crash_reporting.dart';
 
 void main() {
-  runApp(DekkiApp(config: AppConfig.forFlavor(AppFlavor.dev)));
+  final reporter = installCrashReporting();
+  runZonedGuarded(
+    () => runApp(DekkiApp(config: AppConfig.forFlavor(AppFlavor.dev))),
+    reporter.report,
+  );
 }
