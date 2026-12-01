@@ -488,6 +488,69 @@ HoldemScenario holdemShowdownScenario() {
   );
 }
 
+/// Two-pot showdown where the amounts force the attribution: Priya is
+/// eligible for both pots, Mia for the main only. Mia's 50 can only
+/// come from the main, so the rest of the main (150) and the whole
+/// side (100) are forced to Priya.
+HoldemScenario holdemForcedShowdownScenario() {
+  final board = [
+    ..._flop,
+    hCard(wire.Rank.RANK_ACE, wire.Suit.SUIT_HEARTS),
+    hCard(wire.Rank.RANK_NINE, wire.Suit.SUIT_DIAMONDS),
+  ];
+  final view = HoldEmView(
+    phase: HoldEmPhase.HOLD_EM_PHASE_SHOWDOWN,
+    buttonSeat: 5,
+    smallBlindSeat: 1,
+    bigBlindSeat: 2,
+    turnSeat: 0,
+    currentBet: Int64(120),
+    lastFullRaise: Int64(60),
+    smallBlind: Int64(10),
+    bigBlind: Int64(20),
+    board: board,
+    ownCards: _aces,
+    pots: [
+      Pot(amount: Int64(200), eligibleMemberIds: ['priya', 'mia']),
+      Pot(amount: Int64(100), eligibleMemberIds: ['priya']),
+    ],
+    legalActions: const [],
+    streetCommitments: [
+      _commit('priya', 120),
+      _commit('mia', 120),
+      _commit('rowan', 120),
+    ],
+    reveals: [
+      HoldEmReveal(
+        seat: 1,
+        holeCards: [
+          hCard(wire.Rank.RANK_KING, wire.Suit.SUIT_SPADES),
+          hCard(wire.Rank.RANK_QUEEN, wire.Suit.SUIT_SPADES),
+        ],
+        handName: 'Pair of Kings',
+        shown: true,
+      ),
+      HoldEmReveal(
+        seat: 4,
+        holeCards: [
+          hCard(wire.Rank.RANK_NINE, wire.Suit.SUIT_HEARTS),
+          hCard(wire.Rank.RANK_NINE, wire.Suit.SUIT_CLUBS),
+        ],
+        handName: 'Three 9s',
+        shown: true,
+      ),
+    ],
+    awards: [
+      HoldEmAward(seat: 1, amount: Int64(250)),
+      HoldEmAward(seat: 4, amount: Int64(50)),
+    ],
+  );
+  return (
+    session: _session(actingMemberId: '', ownCards: _aces, includeHand: false),
+    view: view,
+  );
+}
+
 /// The hand ends by fold win: everyone else folded, Rowan takes 180.
 HoldemScenario holdemFoldWinScenario() {
   final table = holdemTableScenario(turnSeat: 0);

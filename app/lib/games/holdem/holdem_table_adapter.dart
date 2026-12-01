@@ -41,12 +41,21 @@ import 'holdem_view_model.dart';
 /// Out of turn the Fold and Call/Check buttons stay visible but
 /// disabled (the framework disables them), as in the mockups; Raise is
 /// not offered out of turn because whether a raise will be legal is
-/// not in the view. While a wager is in flight the panel shows
-/// `Sending …` with every input disabled; a second submit is rejected
-/// by [TableCommandSync] itself, so a double tap cannot send twice.
-/// The framework action bar cannot be rebuilt from the adapter
-/// mid-flight, so its buttons stay enabled-looking until the next sync
-/// update — the sync layer still refuses the duplicate.
+/// not in the view. While a command is in flight the panel shows
+/// `Sending …` with every input disabled, the action bar specs come
+/// back disabled (`TableCommandSync.hasPending`, which also covers a
+/// lost response awaiting retry), and the adapter nudges a sync
+/// refresh when the command starts so the framework rebuilds the bar
+/// promptly instead of waiting for the next poll; a second submit is
+/// refused by [TableCommandSync] itself, so a double tap cannot send
+/// twice.
+///
+/// Folded seats are inferred, including a fold with no current-street
+/// commitment: the adapter remembers which seats were eligible for a
+/// pot earlier in the hand, and a seat that loses eligibility mid-hand
+/// has folded (see [holdemIsFolded]). A fold before the client's first
+/// view of the hand stays invisible — that needs a `folded_seats`
+/// field from #79.
 ///
 /// No model is needed: this is presentation only. No game rule or
 /// shared state changes; the adapter only renders the server's view
@@ -77,12 +86,24 @@ class HoldemTableAdapter implements GameTableAdapter {
   /// stale notice after a refused retry.
   int? _lastWagerTarget;
 
+  /// Member ids seen eligible for a pot in the current hand, for the
+  /// folded-seat inference: a seat that was eligible and is eligible
+  /// for no pot now has folded (see [holdemIsFolded]). Cleared when
+  /// the hand changes.
+  final Set<String> _everEligible = {};
+
   void _syncState(SessionView session, HoldEmView? view) {
     final handId = session.hasActiveHand() ? session.activeHand.handId : null;
     if (handId != _handId) {
       _handId = handId;
       _lastWagerTarget = null;
+      _everEligible.clear();
       _betting.resetForHand();
+    }
+    if (view != null) {
+      for (final pot in view.pots) {
+        _everEligible.addAll(pot.eligibleMemberIds);
+      }
     }
   }
 
@@ -100,11 +121,18 @@ class HoldemTableAdapter implements GameTableAdapter {
       return null;
     }
     try {
-      final result = await commands.submit(
+      final pending = commands.submit(
         ApplyCommandRequest(
           act: TurnCommand(handId: session.activeHand.handId, holdEm: command),
         ),
       );
+      // The framework rebuilds the action bar only on a sync update,
+      // so nudge one now: the next build reads `hasPending` and the
+      // bar renders disabled while this command is in flight, instead
+      // of staying enabled-looking until the next poll. The refresh
+      // is best-effort — a failed read must not fail the submit.
+      reads.refresh().ignore();
+      final result = await pending;
       if (result.outcome == TableCommandOutcome.committed) {
         await reads.refresh();
       }
@@ -118,9 +146,13 @@ class HoldemTableAdapter implements GameTableAdapter {
 
   Future<void> _submitReady() async {
     try {
-      final result = await commands.submit(
+      final pending = commands.submit(
         ApplyCommandRequest(setReady: SetReady(ready: true)),
       );
+      // As in [_submit]: nudge a rebuild so the bar renders disabled
+      // while the Ready is in flight.
+      reads.refresh().ignore();
+      final result = await pending;
       if (result.outcome == TableCommandOutcome.committed) {
         await reads.refresh();
       }
@@ -188,7 +220,11 @@ class HoldemTableAdapter implements GameTableAdapter {
   Future<HoldemSubmitOutcome> _retryWager(SessionView session) async {
     _betting.setSending(true);
     try {
-      final result = await commands.retryPending();
+      final pending = commands.retryPending();
+      // As in [_submit]: nudge a rebuild so the bar renders disabled
+      // while the retry is in flight.
+      reads.refresh().ignore();
+      final result = await pending;
       if (result.outcome == TableCommandOutcome.committed) {
         await reads.refresh();
       }
@@ -278,7 +314,12 @@ class HoldemTableAdapter implements GameTableAdapter {
         continue;
       }
       final commitment = holdemCommitmentOf(view, member.memberId);
-      if (holdemIsFolded(session, view, member.memberId)) {
+      if (holdemIsFolded(
+        session,
+        view,
+        member.memberId,
+        everEligible: _everEligible,
+      )) {
         chips.add(Text('${_name(session, member.memberId)} folded'));
       } else if (commitment > 0) {
         chips.add(Text('${_name(session, member.memberId)} $commitment'));
@@ -483,17 +524,15 @@ class HoldemTableAdapter implements GameTableAdapter {
 
   Widget _showdownPotRow(SessionView session, HoldEmView view, int index) {
     final pot = view.pots[index];
-    final winners = holdemPotWinnersWithSeats(
+    final shares = holdemPotShares(
       view,
       index,
       (seat) => holdemMemberIdOnSeat(session, seat),
     );
-    final winnerText = winners.isEmpty
+    final winnerText = shares.isEmpty
         ? ''
-        : ' — ${winners.map((seat) {
-            final award = holdemAwardForSeat(view, seat);
-            final amount = award == null ? '' : ' ${award.amount}';
-            return '${_seatName(session, seat)} win${seat == holdemViewerSeat(session) ? '' : 's'}$amount';
+        : ' — ${shares.map((share) {
+            return '${_seatName(session, share.seat)} win${share.seat == holdemViewerSeat(session) ? '' : 's'} ${share.amount}';
           }).join(', ')}';
     return Text(
       '${_potLabel(index, view.pots.length)} pot ${pot.amount} · '
@@ -543,7 +582,9 @@ class HoldemTableAdapter implements GameTableAdapter {
       return [
         DekkiActionSpec(
           label: 'Ready',
-          onPressed: () => unawaited(_submitReady()),
+          onPressed: commands.hasPending
+              ? null
+              : () => unawaited(_submitReady()),
         ),
       ];
     }
@@ -557,13 +598,18 @@ class HoldemTableAdapter implements GameTableAdapter {
     }
     final viewerId = session.viewerMemberId;
     if (viewerId.isEmpty ||
-        holdemIsFolded(session, view, viewerId) ||
+        holdemIsFolded(session, view, viewerId, everEligible: _everEligible) ||
         holdemIsAllIn(session, view, viewerId) ||
         holdemStackOf(session, viewerId) == 0) {
       return const [];
     }
     final viewerTurn = _isViewerTurn(session);
-    final sending = _betting.sending;
+    // Honest mid-flight state: while a command is in flight — or a
+    // lost response is still pending a retry — every action comes back
+    // disabled, so the bar cannot offer a second submit. The submit
+    // paths nudge a sync refresh when the command starts, so the
+    // framework rebuilds the bar promptly.
+    final sending = _betting.sending || commands.hasPending;
     if (!viewerTurn) {
       // Out of turn the buttons stay visible but disabled, as in the
       // mockups; the framework disables them. Raise is not offered:
@@ -679,7 +725,12 @@ class HoldemTableAdapter implements GameTableAdapter {
     final memberId = player.memberId;
     final stack = player.stack.toInt();
     final commitment = holdemCommitmentOf(view, memberId);
-    final folded = holdemIsFolded(session, view, memberId);
+    final folded = holdemIsFolded(
+      session,
+      view,
+      memberId,
+      everEligible: _everEligible,
+    );
     final allIn = holdemIsAllIn(session, view, memberId);
     final status = folded
         ? SeatStatus.folded
