@@ -284,14 +284,19 @@ needed for the 411 workarounds above).
 
 Open: Claude's re-review of PR #178 asked for the timer-queue grant
 at resource level (`google_cloud_tasks_queue_iam_member`) instead of
-the project-level conditional binding. NOT switched: the provider's
-queue `getIamPolicy` is an empty-body POST and 411s through this
-VM's egress path (evidence above), so the operator apply — the only
-apply path until #93 exists — cannot create or import the
-resource-level grant. The binding stays project-level conditional
-until the apply runs from an environment where the provider call
-succeeds (e.g. the #93 GitHub Actions apply); revisit then, per the
-note on `timers_enqueuer` in `infra/modules/app/main.tf`.
+the project-level conditional binding. Switched in PR #254 (#194):
+the module now grants `roles/cloudtasks.enqueuer` on the timer queue
+itself, replacing the project-level conditional binding (which the
+#93 WIF apply identity cannot create — its conditional
+projectIamAdmin allows only the three telemetry roles — and which
+widened the open owner question beyond datastore.user). Still
+pending: the GitHub Actions apply must confirm the provider's queue
+`getIamPolicy`/`setIamPolicy` (empty-body POSTs that 411 through the
+operator VM's egress path, evidence above) succeed from GitHub
+Actions, and record a no-drift post-apply plan in the staging apply
+record — see the note on `timers_enqueuer` in
+`infra/modules/app/main.tf`. Until #93 lands and that proof runs,
+#194 stays open.
 
 ### Non-automatable steps
 
