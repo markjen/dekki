@@ -243,10 +243,10 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
-          script: |
-            cd app
-            flutter pub get
-            flutter test integration_test/embedded_host_test.dart
+          # One line: the action runs each script line as a separate
+          # `sh -c` invocation, so a bare `cd app` line would not carry
+          # over to the next line.
+          script: cd app && flutter pub get && flutter test integration_test/embedded_host_test.dart
 
   ios-native:
     runs-on: macos-15
