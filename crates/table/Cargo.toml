@@ -23,3 +23,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+# Counting allocator for crates/table/benches/allocations.rs (#109). The
+# workspace forbids `unsafe_code`, so the counting `GlobalAlloc` cannot live
+# in bench code itself; this crate carries the `unsafe impl` instead.
+stats_alloc = "0.1"
