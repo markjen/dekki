@@ -723,6 +723,7 @@ fn command_for(request: &ApplyCommandRequest) -> Result<TableCommand, ServiceErr
             rules: rules.clone(),
         }),
         Some(Wire::StartHand(_)) => Ok(TableCommand::BeginHand),
+        Some(Wire::EndHand(_)) => Ok(TableCommand::EndHand),
         Some(Wire::RotateInvite(_)) => Ok(TableCommand::RotateInvite),
         Some(Wire::Archive(_)) => Ok(TableCommand::Archive),
         Some(Wire::Restore(_)) => Ok(TableCommand::Restore),
@@ -940,6 +941,24 @@ mod tests {
             ..select.clone()
         };
         assert_ne!(command_digest(&select), command_digest(&different));
+    }
+
+    #[test]
+    fn end_hand_wire_command_maps_to_machine_command() {
+        let request = ApplyCommandRequest {
+            session_id: "session".to_owned(),
+            request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+            expected_state_version: 3,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::EndHand(
+                dekki_proto::v1::Empty {},
+            )),
+        };
+        assert_eq!(
+            command_for(&request).expect("end_hand maps"),
+            TableCommand::EndHand
+        );
     }
 
     #[test]

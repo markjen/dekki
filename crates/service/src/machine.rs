@@ -5,9 +5,9 @@
 //! binds authenticated principals to stable member IDs) plus the
 //! service-owned session data: title, display names, the selected rules and
 //! game-run ID, the seat map and per-member ready flags, and the chip ledger
-//! ([`Chips`]) with its default stack. Game flow (hands, turn actions) wires
-//! in as a later slice; the machine refuses those commands until they land,
-//! and [`TableMachine::turn_token`] stays `None` until a hand is in progress.
+//! ([`Chips`]) with its default stack. Turn actions wire in as a later
+//! slice; the machine refuses those commands until they land, and
+//! [`TableMachine::turn_token`] stays `None` until a hand is in progress.
 //!
 //! Member IDs are allocated by the service: the creator is [`OWNER_ID`];
 //! joins take the next ID from [`SessionState::next_member_id`].
@@ -168,6 +168,10 @@ pub enum TableCommand {
     },
     /// Start a hand, pinning the selected game.
     BeginHand,
+    /// Settle the hand in progress (current leader only, #58). Members
+    /// who left mid-hand retire now: no seat, no live views, and their
+    /// stacks stay frozen; rejoining needs a fresh invite and a new ID.
+    EndHand,
     /// Invalidate the active invite and issue the next epoch (owner only).
     RotateInvite,
     /// Archive the table (owner only, between hands).
@@ -492,6 +496,29 @@ impl Machine for TableMachine {
                     }],
                 })
             }
+            TableCommand::EndHand => {
+                let actor = state
+                    .active_member(principal)
+                    .ok_or(TableError::NotMember)?;
+                let mut next = state.clone();
+                // Settlement: the leader ends the hand, and members who
+                // left mid-hand retire now. Their seats free in the same
+                // commit, and their ready flags drop with them (#58).
+                let retired = next
+                    .membership
+                    .apply(LifecycleAction::EndHand { actor }, entropy(ctx))?;
+                let lifecycle = next.lifecycle().clone();
+                for member in retired {
+                    if let Some(seating) = next.seating.as_mut() {
+                        let _ = seating.stand_up(&lifecycle, member);
+                    }
+                    next.ready.remove(&member);
+                }
+                Ok(Applied {
+                    state: next,
+                    events: vec![TableEvent::SessionChanged],
+                })
+            }
             TableCommand::RotateInvite => {
                 let actor = state
                     .active_member(principal)
@@ -536,8 +563,8 @@ impl Machine for TableMachine {
                 next.membership.leave(member, entropy(ctx))?;
                 next.display_names.remove(&member);
                 // Between hands the leaver's seat frees at once; during a
-                // hand the seat stays pinned until settlement retires them
-                // (game-flow slice clears seats of retired members then).
+                // hand the seat stays pinned until EndHand retires them at
+                // settlement (which frees the seat in the same commit).
                 let lifecycle = next.lifecycle().clone();
                 if lifecycle.phase() == Phase::Idle
                     && let Some(seating) = next.seating.as_mut()
@@ -1127,6 +1154,142 @@ mod tests {
             "the leaver's seat is free"
         );
         assert!(!left.state.ready.contains_key(&MemberId(2)));
+    }
+
+    #[test]
+    fn end_hand_settles_a_mid_hand_leave() {
+        let (machine, owner, guest, mut state) = two_member_state();
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = moved.state;
+        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
+            .expect("hand starts with two seated");
+        assert_eq!(begun.state.lifecycle().phase(), Phase::Playing);
+        state = begun.state;
+        let ready = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::SetReady { ready: true },
+        )
+        .expect("guest marks ready");
+        state = ready.state;
+        let left = apply(&machine, &state, &guest, &TableCommand::Leave).expect("leave succeeds");
+        assert_eq!(
+            left.state.membership.state(MemberId(2)),
+            Some(MemberState::Leaving),
+            "a mid-hand leave goes Away, not retired yet"
+        );
+        let seating = left.state.seating.as_ref().expect("seating exists");
+        assert!(
+            seating.seats().contains(&Some(MemberId(2))),
+            "the leaver's seat stays pinned mid-hand"
+        );
+        state = left.state;
+        let ended = apply(&machine, &state, &owner, &TableCommand::EndHand)
+            .expect("the leader settles the hand");
+        assert_eq!(ended.state.lifecycle().phase(), Phase::Idle);
+        assert_eq!(
+            ended.state.membership.state(MemberId(2)),
+            Some(MemberState::Retired),
+            "settlement retires the Away member"
+        );
+        let seating = ended.state.seating.as_ref().expect("seating exists");
+        assert!(
+            seating
+                .seats()
+                .iter()
+                .all(|seat| *seat != Some(MemberId(2))),
+            "the retired member's seat is free"
+        );
+        assert!(!ended.state.ready.contains_key(&MemberId(2)));
+        let refused = apply(&machine, &ended.state, &guest, &TableCommand::Leave)
+            .expect_err("a retired member cannot act");
+        assert_eq!(refused, TableError::NotMember);
+        // The freed seat can be retaken: the guest rejoins under a fresh
+        // invite, takes seat 2 again, and the next hand starts.
+        state = ended.state;
+        let rotated =
+            apply(&machine, &state, &owner, &TableCommand::RotateInvite).expect("owner rotates");
+        state = rotated.state;
+        let rejoined = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::Join {
+                invite_epoch: 2,
+                display_name: "Guest".to_owned(),
+            },
+        )
+        .expect("a fresh invite admits a new membership");
+        state = rejoined.state;
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(3),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the rejoined guest");
+        state = moved.state;
+        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
+            .expect("the next hand starts with the retaken seat");
+        assert_eq!(begun.state.lifecycle().phase(), Phase::Playing);
+    }
+
+    #[test]
+    fn end_hand_is_leader_only_and_requires_a_hand() {
+        let (machine, owner, guest, mut state) = two_member_state();
+        let refused = apply(&machine, &state, &owner, &TableCommand::EndHand)
+            .expect_err("ending a hand between hands is refused");
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = moved.state;
+        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
+            .expect("hand starts with two seated");
+        state = begun.state;
+        let refused = apply(&machine, &state, &guest, &TableCommand::EndHand)
+            .expect_err("a non-leader cannot settle the hand");
+        assert_eq!(refused.status(), StatusClass::PermissionDenied);
     }
 
     #[test]
