@@ -31,6 +31,12 @@
 //! head, its events, its receipt and every [`IndexOp`] together, or nothing.
 //! [`execute_indexed`] derives the operations from each decided commit, so a
 //! retry after a conflict recomputes them with no side effects.
+//!
+//! [`Store::list_entries`] scans one keyed index by key prefix, bounded
+//! and paged, so `ListMySessions` (#86) can enumerate a principal's
+//! tables from the account table index (#257). The scan is a
+//! point-in-time read of the index; the caller verifies each entry
+//! against its table's head, so a stale entry cannot grant access.
 
 #[cfg(feature = "contract")]
 pub mod contract;
@@ -60,6 +66,50 @@ pub fn clamp_limit(requested: Option<u32>) -> u32 {
     match requested {
         None | Some(0) => DEFAULT_PAGE_LIMIT,
         Some(n) => n.min(MAX_PAGE_LIMIT),
+    }
+}
+
+/// A page of a keyed-index prefix scan ([`Store::list_entries`]): the
+/// entries in key order, and the key to pass as `after` for the next page,
+/// or `None` when the scan is complete.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IndexPage {
+    /// `(key, value)` pairs in ascending key order, at most the clamped limit.
+    pub entries: Vec<(String, Vec<u8>)>,
+    /// The last key returned, to resume after; `None` when no entries remain.
+    pub next_after: Option<String>,
+}
+
+/// The exclusive upper bound of a prefix scan: the smallest string
+/// strictly greater than every string starting with `prefix`, or `None`
+/// when no such bound exists (an empty prefix, or one of all maximum
+/// scalars). Incrementing the last scalar, carrying past the maximum
+/// scalar and skipping the surrogate block, which has no scalar values.
+/// String order here is code-point order, which is UTF-8 byte order —
+/// the order every adapter scans in.
+#[must_use]
+pub fn prefix_end(prefix: &str) -> Option<String> {
+    let mut chars: Vec<char> = prefix.chars().collect();
+    loop {
+        let last = chars.last_mut()?;
+        let next = (*last as u32) + 1;
+        match char::from_u32(next) {
+            Some(next) => {
+                *last = next;
+                return Some(chars.into_iter().collect());
+            }
+            // The increment landed in the surrogate block
+            // (`0xD800..=0xDFFF`), which holds no scalar values: the
+            // next scalar is `0xE000`.
+            None if (0xD800..=0xDFFF).contains(&next) => {
+                *last = '\u{E000}';
+                return Some(chars.into_iter().collect());
+            }
+            // Past the maximum scalar: drop this char and carry.
+            None => {
+                chars.pop();
+            }
+        }
     }
 }
 
@@ -180,7 +230,25 @@ pub trait Store<S, E, P> {
     /// # Errors
     ///
     /// [`StoreError::AlreadyExists`] or [`StoreError::Unavailable`].
-    fn create(&self, table: &TableId, head: Head<S>) -> Result<(), StoreError>;
+    fn create(&self, table: &TableId, head: Head<S>) -> Result<(), StoreError> {
+        self.create_indexed(table, head, &[])
+    }
+
+    /// [`Store::create`] plus `ops`, all in one atomic step: the head and
+    /// every [`IndexOp`] land together, or nothing does. A refused
+    /// operation (for example, reserving a key another table holds)
+    /// refuses the whole create, so the table does not exist afterwards.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::create`], plus [`StoreError::IndexConflict`] and
+    /// [`StoreError::LimitExceeded`] (both create nothing).
+    fn create_indexed(
+        &self,
+        table: &TableId,
+        head: Head<S>,
+        ops: &[IndexOp],
+    ) -> Result<(), StoreError>;
 
     /// Read the current head.
     ///
@@ -266,6 +334,31 @@ pub trait Store<S, E, P> {
     ///
     /// [`StoreError::Unavailable`].
     fn put_entry(&self, index: &str, key: &str, value: &[u8]) -> Result<(), StoreError>;
+
+    /// Up to `limit` entries of keyed index `index` whose keys start with
+    /// `prefix`, in ascending key order, resuming after `after` (an
+    /// exclusive cursor: the `next_after` of the previous page). The
+    /// limit is clamped by [`clamp_limit`]. The scan is a point-in-time
+    /// read of the index, not a snapshot across tables: a caller that
+    /// needs a consistent view verifies each entry against its table's
+    /// head, as `ListMySessions` does (#86).
+    ///
+    /// Key-space rule: a future keyed index must keep its keys out of
+    /// the account prefix space — account keys start with an issuer
+    /// URL (`{issuer}/{subject}/{table}`), which no other keyed index
+    /// uses, so a scan of another index's prefix can never return
+    /// account entries.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`].
+    fn list_entries(
+        &self,
+        index: &str,
+        prefix: &str,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<IndexPage, StoreError>;
 
     /// Up to `limit` events with cursors greater than `after`.
     ///
@@ -370,5 +463,28 @@ mod tests {
         assert_eq!(clamp_limit(Some(0)), 100);
         assert_eq!(clamp_limit(Some(7)), 7);
         assert_eq!(clamp_limit(Some(10_000)), 500);
+    }
+
+    #[test]
+    fn prefix_bounds_are_the_smallest_greater_string() {
+        assert_eq!(prefix_end("abc"), Some("abd".to_owned()));
+        assert_eq!(prefix_end("abz"), Some("ab{".to_owned()));
+        assert_eq!(prefix_end("a"), Some("b".to_owned()));
+        assert_eq!(prefix_end(""), None);
+        // Trailing maximum scalars carry: "a\u{10FFFF}" is bounded by "b".
+        assert_eq!(prefix_end("a\u{10FFFF}"), Some("b".to_owned()));
+        assert_eq!(prefix_end("\u{10FFFF}"), None);
+        // The surrogate block holds no scalars: "\u{D7FF}" is bounded
+        // by "\u{E000}" (its successor lands in the block).
+        assert_eq!(prefix_end("\u{D7FF}"), Some("\u{E000}".to_owned()));
+        // Every string with the prefix sorts below the bound, and the
+        // bound itself does not start with the prefix.
+        for prefix in ["abc", "a/", "https://example.test/u1/", "é"] {
+            let bound = prefix_end(prefix).expect("a bound exists");
+            assert!(bound.as_str() > prefix, "{prefix} < {bound}");
+            assert!(!bound.starts_with(prefix), "{bound} starts with {prefix}");
+            assert!(format!("{prefix}anything").as_str() < bound.as_str());
+            assert!(format!("{prefix}\u{10FFFF}").as_str() < bound.as_str());
+        }
     }
 }

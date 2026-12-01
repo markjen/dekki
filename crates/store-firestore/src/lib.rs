@@ -61,12 +61,12 @@ use std::time::{Duration, SystemTime};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
-use dekki_store::{IndexOp, Page, Store, StoreError, TableId, clamp_limit};
+use dekki_store::{IndexOp, IndexPage, Page, Store, StoreError, TableId, clamp_limit, prefix_end};
 use dekki_table::command::{
     Commit, Head, PayloadDigest, RECEIPT_RETENTION_MS, Receipt, ReceiptKey, Sequenced,
 };
 use firestore::{
-    FirestoreDb, FirestoreDbOptions, FirestoreTimestamp,
+    FirestoreDb, FirestoreDbOptions, FirestoreTimestamp, FirestoreTransaction,
     errors::{FirestoreError, FirestoreSerializationError},
 };
 use futures::FutureExt;
@@ -201,7 +201,7 @@ fn decode<T: DeserializeOwned>(bytes: &Bytes) -> Result<T, StoreError> {
 }
 
 /// The head document: `tables/{table}`.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct HeadDoc {
     version: String,
     next_cursor: String,
@@ -415,6 +415,136 @@ async fn read_entry(
         .await
 }
 
+/// Check every index operation against the live indexes inside this
+/// transaction, then queue the index writes. The caller's head, event
+/// and receipt writes are queued separately, so a refusal here writes
+/// nothing at all. A counter named twice in one commit increments
+/// twice: the running total is the check's baseline. Returns the
+/// refusal, if any; the index writes land only when the transaction
+/// commits, together with the caller's writes.
+async fn apply_index_ops(
+    tx_db: &FirestoreDb,
+    txn: &mut FirestoreTransaction<'_>,
+    ops: &[IndexOp],
+) -> Result<Option<StoreError>, FirestoreError> {
+    let mut increments: Vec<(String, u64, i64)> = Vec::new();
+    for op in ops {
+        match op {
+            IndexOp::Reserve {
+                index,
+                key,
+                aliases,
+                owner,
+            } => {
+                for candidate in std::iter::once(key).chain(aliases) {
+                    if let Some(doc) = read_unique(tx_db, index, candidate).await?
+                        && doc.owner != owner.0
+                    {
+                        return Ok(Some(StoreError::IndexConflict {
+                            index: index.clone(),
+                            key: candidate.clone(),
+                        }));
+                    }
+                }
+            }
+            IndexOp::Release { .. } => {}
+            IndexOp::Count {
+                counter,
+                window,
+                limit,
+            } => {
+                let stored = read_counter(tx_db, counter, *window)
+                    .await?
+                    .map_or(0, |doc| doc.count);
+                let current = increments
+                    .iter()
+                    .find(|(held, held_window, _)| held == counter && *held_window == *window)
+                    .map_or(stored, |(_, _, n)| *n);
+                if current >= i64::from(*limit) {
+                    return Ok(Some(StoreError::LimitExceeded {
+                        counter: counter.clone(),
+                    }));
+                }
+                match increments
+                    .iter_mut()
+                    .find(|(held, held_window, _)| held == counter && *held_window == *window)
+                {
+                    Some((_, _, n)) => *n = current + 1,
+                    None => increments.push(((*counter).clone(), *window, current + 1)),
+                }
+            }
+            IndexOp::Put { .. } | IndexOp::Delete { .. } => {}
+        }
+    }
+    for op in ops {
+        match op {
+            IndexOp::Reserve {
+                index, key, owner, ..
+            } => {
+                tx_db
+                    .fluent()
+                    .update()
+                    .in_col(UNIQUE)
+                    .document_id(unique_doc(index, key))
+                    .object(&UniqueDoc {
+                        index: index.clone(),
+                        key: key.clone(),
+                        owner: owner.0.clone(),
+                    })
+                    .add_to_transaction(txn)?;
+            }
+            IndexOp::Release { index, key, .. } => {
+                tx_db
+                    .fluent()
+                    .delete()
+                    .from(UNIQUE)
+                    .document_id(unique_doc(index, key))
+                    .add_to_transaction(txn)?;
+            }
+            IndexOp::Count { .. } => {
+                // Queued below from `increments`, once per counter and
+                // window, so a counter named twice in one commit
+                // increments twice.
+            }
+            IndexOp::Put { index, key, value } => {
+                tx_db
+                    .fluent()
+                    .update()
+                    .in_col(KEYED)
+                    .document_id(keyed_doc(index, key))
+                    .object(&KeyedDoc {
+                        index: index.clone(),
+                        key: key.clone(),
+                        value: Bytes::copy_from_slice(value),
+                    })
+                    .add_to_transaction(txn)?;
+            }
+            IndexOp::Delete { index, key } => {
+                tx_db
+                    .fluent()
+                    .delete()
+                    .from(KEYED)
+                    .document_id(keyed_doc(index, key))
+                    .add_to_transaction(txn)?;
+            }
+        }
+    }
+    for (counter, window, count) in &increments {
+        tx_db
+            .fluent()
+            .update()
+            .in_col(COUNTERS)
+            .document_id(counter_doc(counter, *window))
+            .object(&CounterDoc {
+                counter: counter.clone(),
+                window: enc_u64(*window),
+                count: *count,
+            })
+            .add_to_transaction(txn)?;
+    }
+    Ok(None)
+}
+
 /// What one [`FirestoreStore::trim_pass`] transaction decided.
 enum TrimOutcome {
     /// It deleted events; another pass may still be needed.
@@ -578,32 +708,19 @@ where
     E: Serialize + DeserializeOwned + Clone + Send + Sync + 'static,
     P: Serialize + Clone + Send + Sync + 'static,
 {
-    fn create(&self, table: &TableId, head: Head<S>) -> Result<(), StoreError> {
+    fn create_indexed(
+        &self,
+        table: &TableId,
+        head: Head<S>,
+        ops: &[IndexOp],
+    ) -> Result<(), StoreError> {
+        if ops.len() + 1 > MAX_COMMIT_WRITES {
+            return Err(StoreError::Unavailable(
+                "create exceeds the Firestore transaction write limit".into(),
+            ));
+        }
         let doc = HeadDoc::from_head(&head)?;
-        block_on(&self.handle, async {
-            let created = self
-                .db
-                .fluent()
-                .insert()
-                .into(HEADS)
-                .document_id(table_doc(table))
-                .object(&doc)
-                .execute::<HeadDoc>()
-                .await;
-            match created {
-                Ok(_) => Ok(()),
-                Err(error) => {
-                    // A failed create may still mean the table exists
-                    // (a concurrent create won); re-read to tell a
-                    // genuine duplicate from an unavailable database.
-                    match read_head(&self.db, table).await {
-                        Ok(Some(_)) => Err(StoreError::AlreadyExists),
-                        Ok(None) => Err(unavailable(error)),
-                        Err(read) => Err(unavailable(read)),
-                    }
-                }
-            }
-        })
+        block_on(&self.handle, self.create_transaction(table, doc, ops))
     }
 
     fn head(&self, table: &TableId) -> Result<Head<S>, StoreError> {
@@ -729,6 +846,70 @@ where
         }
     }
 
+    fn list_entries(
+        &self,
+        index: &str,
+        prefix: &str,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<IndexPage, StoreError> {
+        let limit = clamp_limit(Some(limit));
+        let upper = prefix_end(prefix);
+        let index = index.to_owned();
+        let prefix = prefix.to_owned();
+        let after = after.map(str::to_owned);
+        block_on(&self.handle, async {
+            // One range on the `key` field, ordered by it: the automatic
+            // single-field index serves it, so no composite index is
+            // needed and no Terraform change comes with this method. The
+            // `index` match is checked in Rust below: account keys start
+            // with an issuer URL, which no other keyed index uses, so no
+            // other index's entries fall in the range — the check is
+            // defense in depth. A future keyed index must keep its keys
+            // out of the account prefix space (see the store docs).
+            let docs: Vec<KeyedDoc> = self
+                .db
+                .fluent()
+                .select()
+                .from(KEYED)
+                .filter(|f| {
+                    let lower = match after.as_deref() {
+                        Some(cursor) => f.field("key").greater_than(cursor.to_owned()),
+                        None => f.field("key").greater_than_or_equal(prefix.clone()),
+                    };
+                    let upper = upper
+                        .as_deref()
+                        .and_then(|bound| f.field("key").less_than(bound.to_owned()));
+                    // The scan never goes below the prefix, so a cursor
+                    // from another scan cannot widen it.
+                    let floor = f.field("key").greater_than_or_equal(prefix.clone());
+                    f.for_all([lower, upper, floor])
+                })
+                .order(|o| o.fields([o.field("key").asc()]))
+                .limit(limit + 1)
+                .obj()
+                .query()
+                .await
+                .map_err(unavailable)?;
+            let more = docs.len() > limit as usize;
+            let entries: Vec<(String, Vec<u8>)> = docs
+                .into_iter()
+                .filter(|doc| doc.index == index)
+                .take(limit as usize)
+                .map(|doc| (doc.key, doc.value.to_vec()))
+                .collect();
+            let next_after = if more {
+                entries.last().map(|(key, _)| key.clone())
+            } else {
+                None
+            };
+            Ok(IndexPage {
+                entries,
+                next_after,
+            })
+        })
+    }
+
     fn events_after(&self, table: &TableId, after: u64, limit: u32) -> Result<Page<E>, StoreError> {
         block_on(&self.handle, async {
             let head = read_head(&self.db, table)
@@ -818,6 +999,48 @@ where
         })
     }
 
+    /// One create as a Firestore transaction: refuse when the table
+    /// already exists, else write the head and every index operation
+    /// together, or nothing.
+    async fn create_transaction(
+        &self,
+        table: &TableId,
+        doc: HeadDoc,
+        ops: &[IndexOp],
+    ) -> Result<(), StoreError> {
+        let outcome = self
+            .db
+            .run_transaction(|tx_db, txn| {
+                // See `trim_pass`: the returned future must own its data.
+                let table = table.clone();
+                let doc = doc.clone();
+                let ops = ops.to_vec();
+                async move {
+                    if read_head(&tx_db, &table).await?.is_some() {
+                        return Ok(Some(StoreError::AlreadyExists));
+                    }
+                    if let Some(refusal) = apply_index_ops(&tx_db, txn, &ops).await? {
+                        return Ok(Some(refusal));
+                    }
+                    tx_db
+                        .fluent()
+                        .update()
+                        .in_col(HEADS)
+                        .document_id(table_doc(&table))
+                        .object(&doc)
+                        .add_to_transaction(txn)?;
+                    Ok(None)
+                }
+                .boxed()
+            })
+            .await
+            .map_err(unavailable)?;
+        match outcome {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
     /// One commit as a Firestore transaction: check the head version and
     /// every index operation against the live state, then write the head,
     /// its events, its receipt and every index operation together.
@@ -872,61 +1095,10 @@ where
                     };
                     head_doc.oldest_retained = head.oldest_retained;
                     // Check every index operation against the live indexes
-                    // before writing anything, collecting the counter
-                    // increments to queue with the writes. A counter named
-                    // twice in one commit increments twice: the running
-                    // total is the check's baseline.
-                    let mut increments: Vec<(String, u64, i64)> = Vec::new();
-                    for op in &ops {
-                        match op {
-                            IndexOp::Reserve {
-                                index,
-                                key,
-                                aliases,
-                                owner,
-                            } => {
-                                for candidate in std::iter::once(key).chain(aliases) {
-                                    if let Some(doc) = read_unique(&tx_db, index, candidate).await?
-                                        && doc.owner != owner.0
-                                    {
-                                        return Ok(Some(StoreError::IndexConflict {
-                                            index: index.clone(),
-                                            key: candidate.clone(),
-                                        }));
-                                    }
-                                }
-                            }
-                            IndexOp::Release { .. } => {}
-                            IndexOp::Count {
-                                counter,
-                                window,
-                                limit,
-                            } => {
-                                let stored = read_counter(&tx_db, counter, *window)
-                                    .await?
-                                    .map_or(0, |doc| doc.count);
-                                let current = increments
-                                    .iter()
-                                    .find(|(held, held_window, _)| {
-                                        held == counter && *held_window == *window
-                                    })
-                                    .map_or(stored, |(_, _, n)| *n);
-                                if current >= i64::from(*limit) {
-                                    return Ok(Some(StoreError::LimitExceeded {
-                                        counter: counter.clone(),
-                                    }));
-                                }
-                                match increments.iter_mut().find(|(held, held_window, _)| {
-                                    held == counter && *held_window == *window
-                                }) {
-                                    Some((_, _, n)) => *n = current + 1,
-                                    None => {
-                                        increments.push(((*counter).clone(), *window, current + 1))
-                                    }
-                                }
-                            }
-                            IndexOp::Put { .. } | IndexOp::Delete { .. } => {}
-                        }
+                    // before writing anything, and queue the index writes
+                    // with them. A refusal writes nothing at all.
+                    if let Some(refusal) = apply_index_ops(&tx_db, txn, &ops).await? {
+                        return Ok(Some(refusal));
                     }
                     tx_db
                         .fluent()
@@ -953,72 +1125,6 @@ where
                         .parent(table_parent(&tx_db, &table))
                         .object(&receipt_doc)
                         .add_to_transaction(txn)?;
-                    for op in &ops {
-                        match op {
-                            IndexOp::Reserve {
-                                index, key, owner, ..
-                            } => {
-                                tx_db
-                                    .fluent()
-                                    .update()
-                                    .in_col(UNIQUE)
-                                    .document_id(unique_doc(index, key))
-                                    .object(&UniqueDoc {
-                                        index: index.clone(),
-                                        key: key.clone(),
-                                        owner: owner.0.clone(),
-                                    })
-                                    .add_to_transaction(txn)?;
-                            }
-                            IndexOp::Release { index, key, .. } => {
-                                tx_db
-                                    .fluent()
-                                    .delete()
-                                    .from(UNIQUE)
-                                    .document_id(unique_doc(index, key))
-                                    .add_to_transaction(txn)?;
-                            }
-                            IndexOp::Count { .. } => {
-                                // Queued below from `increments`, once per
-                                // counter and window, so a counter named
-                                // twice in one commit increments twice.
-                            }
-                            IndexOp::Put { index, key, value } => {
-                                tx_db
-                                    .fluent()
-                                    .update()
-                                    .in_col(KEYED)
-                                    .document_id(keyed_doc(index, key))
-                                    .object(&KeyedDoc {
-                                        index: index.clone(),
-                                        key: key.clone(),
-                                        value: Bytes::copy_from_slice(value),
-                                    })
-                                    .add_to_transaction(txn)?;
-                            }
-                            IndexOp::Delete { index, key } => {
-                                tx_db
-                                    .fluent()
-                                    .delete()
-                                    .from(KEYED)
-                                    .document_id(keyed_doc(index, key))
-                                    .add_to_transaction(txn)?;
-                            }
-                        }
-                    }
-                    for (counter, window, count) in &increments {
-                        tx_db
-                            .fluent()
-                            .update()
-                            .in_col(COUNTERS)
-                            .document_id(counter_doc(counter, *window))
-                            .object(&CounterDoc {
-                                counter: counter.clone(),
-                                window: enc_u64(*window),
-                                count: *count,
-                            })
-                            .add_to_transaction(txn)?;
-                    }
                     Ok(None)
                 }
                 .boxed()

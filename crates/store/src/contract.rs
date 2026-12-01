@@ -129,6 +129,9 @@ pub fn run_all<St: ContractStore>(make: impl Fn() -> St) {
     index_ops_land_only_with_their_head(&make());
     keyed_entries_put_and_delete_with_the_head(&make());
     keyed_entries_put_standalone(&make());
+    keyed_entries_list_by_prefix(&make());
+    keyed_entries_list_is_bounded(&make());
+    create_indexed_writes_head_and_ops_together(&make());
 }
 
 // ---- Secondary indexes (#175, spec/StoreIndexes.tla) ----
@@ -378,6 +381,171 @@ fn keyed_entries_put_standalone<St: ContractStore>(store: &St) {
         Some(b"second".to_vec()),
         "a retry overwrites the same entry"
     );
+}
+
+/// The account table index is enumerable by key prefix: one principal's
+/// tables, in key order, paged by cursor, without entries from another
+/// principal, another index, or outside the prefix.
+fn keyed_entries_list_by_prefix<St: ContractStore>(store: &St) {
+    setup(store);
+    let a = table();
+    let put = |key: &str, value: &str| IndexOp::Put {
+        index: "accounts".into(),
+        key: key.into(),
+        value: value.as_bytes().to_vec(),
+    };
+    let ops = vec![
+        put("principal-1/t1", "member"),
+        put("principal-1/t2", "member"),
+        put("principal-1/t3", "retired"),
+        put("principal-2/t1", "member"),
+        // "principal-1" is a string prefix of "principal-10", but the
+        // "principal-1/" scan must not match it: the "/" delimits.
+        put("principal-10/t1", "member"),
+        // Same key shape in another index: the scan is per index.
+        IndexOp::Put {
+            index: "invite-failures".into(),
+            key: "principal-1/t9".into(),
+            value: b"x".to_vec(),
+        },
+        put("other/t1", "member"),
+    ];
+    run_indexed(store, &a, &request(1, 1, 0, 0), &ops).unwrap();
+
+    // Two per page: the first page ends mid-list with a cursor.
+    let page = store
+        .list_entries("accounts", "principal-1/", None, 2)
+        .unwrap();
+    assert_eq!(
+        page.entries,
+        vec![
+            ("principal-1/t1".to_owned(), b"member".to_vec()),
+            ("principal-1/t2".to_owned(), b"member".to_vec()),
+        ]
+    );
+    assert_eq!(page.next_after.as_deref(), Some("principal-1/t2"));
+    let next = store
+        .list_entries("accounts", "principal-1/", page.next_after.as_deref(), 2)
+        .unwrap();
+    assert_eq!(
+        next.entries,
+        vec![("principal-1/t3".to_owned(), b"retired".to_vec())]
+    );
+    assert_eq!(next.next_after, None);
+
+    // A zero limit takes the default: the whole list in one page.
+    let whole = store
+        .list_entries("accounts", "principal-1/", None, 0)
+        .unwrap();
+    assert_eq!(whole.entries.len(), 3);
+    assert_eq!(whole.next_after, None);
+
+    // Resuming past the last key reads an empty page.
+    let past = store
+        .list_entries("accounts", "principal-1/", Some("principal-1/t3"), 2)
+        .unwrap();
+    assert_eq!(past.entries, Vec::<(String, Vec<u8>)>::new());
+    assert_eq!(past.next_after, None);
+
+    // An empty prefix scans the whole index, in key order, without the
+    // other index's entries.
+    let all = store.list_entries("accounts", "", None, 0).unwrap();
+    assert_eq!(
+        all.entries
+            .iter()
+            .map(|(key, _)| key.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "other/t1",
+            "principal-1/t1",
+            "principal-1/t2",
+            "principal-1/t3",
+            "principal-10/t1",
+            "principal-2/t1",
+        ]
+    );
+
+    // A deleted entry leaves the list; an overwritten entry keeps its
+    // place with the new value.
+    let delete = [IndexOp::Delete {
+        index: "accounts".into(),
+        key: "principal-1/t2".into(),
+    }];
+    run_indexed(store, &a, &request(1, 2, 0, 1), &delete).unwrap();
+    let overwrite = [put("principal-1/t1", "retired")];
+    run_indexed(store, &a, &request(1, 3, 0, 2), &overwrite).unwrap();
+    let after = store
+        .list_entries("accounts", "principal-1/", None, 0)
+        .unwrap();
+    assert_eq!(
+        after.entries,
+        vec![
+            ("principal-1/t1".to_owned(), b"retired".to_vec()),
+            ("principal-1/t3".to_owned(), b"retired".to_vec()),
+        ]
+    );
+}
+
+/// A prefix scan never returns more than the clamped limit, however many
+/// entries match: the cap is 500, and the cursor resumes after it.
+fn keyed_entries_list_is_bounded<St: ContractStore>(store: &St) {
+    setup(store);
+    let a = table();
+    let put = |n: u32| IndexOp::Put {
+        index: "accounts".into(),
+        key: format!("cap/{n:04}"),
+        value: b"member".to_vec(),
+    };
+    let first: Vec<IndexOp> = (0..300).map(put).collect();
+    run_indexed(store, &a, &request(1, 1, 0, 0), &first).unwrap();
+    let second: Vec<IndexOp> = (300..600).map(put).collect();
+    run_indexed(store, &a, &request(1, 2, 0, 1), &second).unwrap();
+    let page = store
+        .list_entries("accounts", "cap/", None, 10_000)
+        .unwrap();
+    assert_eq!(page.entries.len(), 500, "the scan is capped at 500");
+    assert_eq!(page.next_after.as_deref(), Some("cap/0499"));
+    let rest = store
+        .list_entries("accounts", "cap/", page.next_after.as_deref(), 10_000)
+        .unwrap();
+    assert_eq!(rest.entries.len(), 100);
+    assert_eq!(rest.next_after, None);
+}
+
+/// A create carries index operations atomically: the head and the entry
+/// land together, and a refused operation creates nothing at all.
+fn create_indexed_writes_head_and_ops_together<St: ContractStore>(store: &St) {
+    let a = table();
+    let put = IndexOp::Put {
+        index: "accounts".into(),
+        key: "principal-1/contract-table".into(),
+        value: b"member".to_vec(),
+    };
+    store.create_indexed(&a, Head::new(0, 1), &[put]).unwrap();
+    assert_eq!(store.head(&a).unwrap().version, 0);
+    assert_eq!(
+        store
+            .entry("accounts", "principal-1/contract-table")
+            .unwrap(),
+        Some(b"member".to_vec())
+    );
+    // A plain duplicate create still refuses.
+    assert_eq!(
+        store.create_indexed(&a, Head::new(0, 1), &[]),
+        Err(StoreError::AlreadyExists)
+    );
+    // A create whose reservation clashes with a held key refuses, and
+    // the table does not exist afterwards.
+    run_indexed(store, &a, &request(1, 1, 0, 0), &[reserve("v1:K", &[], &a)]).unwrap();
+    let b = other_table();
+    assert_eq!(
+        store.create_indexed(&b, Head::new(0, 1), &[reserve("v1:K", &[], &b)]),
+        Err(StoreError::IndexConflict {
+            index: INVITES.into(),
+            key: "v1:K".into()
+        })
+    );
+    assert_eq!(store.head(&b), Err(StoreError::NotFound));
 }
 
 fn setup<St: ContractStore>(store: &St) {

@@ -42,7 +42,7 @@ use dekki_proto::{
     },
 };
 use dekki_rules_core::{Card, Seat};
-use dekki_store::{Outcome, Page, Store, StoreError, TableId, clamp_limit, execute};
+use dekki_store::{Outcome, Page, Store, StoreError, TableId, clamp_limit, execute_indexed};
 use dekki_table::{
     StatusClass,
     chips::Adjustment,
@@ -55,6 +55,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::{
+    accounts::{AccountMembership, accounts_ops, put_op},
     flow::{TurnAction, card_from_proto, suit_from_proto},
     jwks_refresh::JwksRefresher,
     logging,
@@ -431,7 +432,14 @@ where
         let table = session_id_for(principal, &request.request_id);
         let state = SessionState::create(title, principal.clone(), display_name, table.0.clone());
         let head = Head::new(state, 0);
-        match self.store.create(&table, head) {
+        // The creator's account entry lands in the same atomic step as
+        // the head (#257): a table is never listed without its creator,
+        // and a create that fails writes no entry.
+        match self.store.create_indexed(
+            &table,
+            head,
+            &[put_op(principal, &table, AccountMembership::Member)],
+        ) {
             Ok(()) => {}
             Err(StoreError::AlreadyExists) => {
                 // A retry of the same create: return the existing session.
@@ -597,7 +605,18 @@ where
             command,
         };
         let ctx = new_context();
-        let outcome = execute(&*self.store, &self.machine, &table, &store_request, &ctx)?;
+        // The account table index is maintained with the head (#257):
+        // `accounts_ops` derives the membership operations from each
+        // decided commit, so a retried command re-derives them from the
+        // fresh commit and a replayed request applies none.
+        let outcome = execute_indexed(
+            &*self.store,
+            &self.machine,
+            &table,
+            &store_request,
+            &ctx,
+            |commit| accounts_ops(&table, &store_request.command, principal, commit),
+        )?;
         let committed = matches!(outcome, Outcome::Committed(_));
         let receipt = match outcome {
             Outcome::Committed(commit) => commit.receipt,
@@ -1095,6 +1114,7 @@ mod tests {
     use crate::safety::reports::MAX_REPORTS_PER_HOUR;
     use dekki_auth::PrincipalKind;
     use dekki_store::MemoryStore;
+    use dekki_store::execute;
 
     fn principal(subject: &str) -> Principal {
         Principal {
@@ -1232,6 +1252,164 @@ mod tests {
             .create_session(&owner, &request)
             .expect("retry returns the same session");
         assert_eq!(first, second);
+    }
+
+    #[test]
+    fn create_records_the_creator_and_archive_leaves_the_entry() {
+        use crate::accounts::{ACCOUNTS_INDEX, account_key, account_key_prefix};
+
+        let store = MemoryStore::default();
+        let service = Service::new(store, dekki_auth::TestVerifier);
+        let owner = principal("owner");
+        let created = service
+            .create_session(
+                &owner,
+                &CreateSessionRequest {
+                    request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+                    title: "Friday".to_owned(),
+                    display_name: "Owner".to_owned(),
+                },
+            )
+            .expect("create succeeds");
+        let session_id = created.session.expect("view").session_id;
+        let table = TableId(session_id.clone());
+        let key = account_key(&owner, &table);
+        // The creator's entry lands with the head, as a member.
+        assert_eq!(
+            service.store().entry(ACCOUNTS_INDEX, &key).unwrap(),
+            Some(AccountMembership::Member.as_bytes().to_vec())
+        );
+        // It is enumerable under the owner's prefix.
+        let page = service
+            .store()
+            .list_entries(ACCOUNTS_INDEX, &account_key_prefix(&owner), None, 0)
+            .unwrap();
+        assert_eq!(page.entries.len(), 1);
+        assert_eq!(page.entries[0].0, key);
+        // Archiving and restoring the table leave the entry alone: the
+        // head's phase is what makes the table archived for the list.
+        let archive = |version: u64, request_id: &str| ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: request_id.to_owned(),
+            expected_state_version: version,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::Archive(
+                dekki_proto::v1::Empty {},
+            )),
+        };
+        service
+            .apply_command(&owner, &archive(0, "123e4567-e89b-12d3-a456-426614174001"))
+            .expect("owner archives");
+        assert_eq!(
+            service.store().entry(ACCOUNTS_INDEX, &key).unwrap(),
+            Some(AccountMembership::Member.as_bytes().to_vec())
+        );
+        let restore = ApplyCommandRequest {
+            command: Some(apply_command_request::Command::Restore(
+                dekki_proto::v1::Empty {},
+            )),
+            ..archive(1, "123e4567-e89b-12d3-a456-426614174002")
+        };
+        service
+            .apply_command(&owner, &restore)
+            .expect("owner restores");
+        assert_eq!(
+            service.store().entry(ACCOUNTS_INDEX, &key).unwrap(),
+            Some(AccountMembership::Member.as_bytes().to_vec())
+        );
+    }
+
+    #[test]
+    fn leave_marks_the_leaver_retired_but_keeps_the_entry_listed() {
+        use crate::accounts::{ACCOUNTS_INDEX, account_key, account_key_prefix};
+
+        let store = MemoryStore::default();
+        let service = Service::new(store, dekki_auth::TestVerifier);
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let created = service
+            .create_session(
+                &owner,
+                &CreateSessionRequest {
+                    request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+                    title: "Friday".to_owned(),
+                    display_name: "Owner".to_owned(),
+                },
+            )
+            .expect("create succeeds");
+        let session_id = created.session.expect("view").session_id;
+        let table = TableId(session_id.clone());
+        // JoinSession is not wired in the service yet, so seed the guest
+        // through the store's own execute path with the same Put the
+        // service will derive for Join; the leave below still goes
+        // through the service and its `execute_indexed` wiring.
+        let join = Request {
+            key: ReceiptKey {
+                principal: guest.clone(),
+                request_id: RequestId(1),
+            },
+            digest: PayloadDigest([0; 32]),
+            expected_version: 0,
+            expected_turn_token: 0,
+            authority_epoch: 0,
+            command: TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest".to_owned(),
+            },
+        };
+        let joined = dekki_store::execute_indexed(
+            service.store(),
+            &TableMachine,
+            &table,
+            &join,
+            &new_context(),
+            |_| vec![put_op(&guest, &table, AccountMembership::Member)],
+        )
+        .expect("guest joins");
+        assert!(matches!(joined, Outcome::Committed(_)));
+        let key = account_key(&guest, &table);
+        assert_eq!(
+            service.store().entry(ACCOUNTS_INDEX, &key).unwrap(),
+            Some(AccountMembership::Member.as_bytes().to_vec()),
+            "the seeded join put the guest's entry"
+        );
+        // Leaving between hands retires the member, and the entry flips
+        // to `retired` instead of disappearing: the table stays listed
+        // as history-only per #70.
+        let leave = ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174001".to_owned(),
+            expected_state_version: 1,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::LeaveSession(
+                dekki_proto::v1::Empty {},
+            )),
+        };
+        // The leave commits, but the response view refuses the leaver:
+        // `view` needs a live member and the leaver is retired now. That
+        // is a pre-existing #73 response-path quirk, not this issue's
+        // scope: the entry below proves the commit landed with its ops.
+        let left = service.apply_command(&guest, &leave);
+        assert!(matches!(
+            left,
+            Err(ServiceError::Refused(CommandError::Domain(
+                TableError::NotMember
+            )))
+        ));
+        assert_eq!(
+            service.store().entry(ACCOUNTS_INDEX, &key).unwrap(),
+            Some(AccountMembership::Retired.as_bytes().to_vec())
+        );
+        let page = service
+            .store()
+            .list_entries(ACCOUNTS_INDEX, &account_key_prefix(&guest), None, 0)
+            .unwrap();
+        assert_eq!(
+            page.entries,
+            vec![(key, AccountMembership::Retired.as_bytes().to_vec())]
+        );
     }
 
     #[test]

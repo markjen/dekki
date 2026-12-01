@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use dekki_store::{IndexOp, Page, Store, StoreError, TableId, clamp_limit};
+use dekki_store::{IndexOp, IndexPage, Page, Store, StoreError, TableId, clamp_limit, prefix_end};
 use dekki_table::command::{Commit, Head, PayloadDigest, Receipt, ReceiptKey, Sequenced};
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRef};
 use rusqlite::{Connection, OptionalExtension, ToSql, TransactionBehavior, params};
@@ -286,16 +286,33 @@ where
     E: Serialize + DeserializeOwned,
     P: Serialize + Clone,
 {
-    fn create(&self, table: &TableId, head: Head<S>) -> Result<(), StoreError> {
-        let changed = self.lock()?.execute(
-            "INSERT INTO heads (table_id, version, next_cursor, oldest_retained, authority_epoch, state)
-             VALUES (?1, ?2, ?3, ?3, ?4, ?5) ON CONFLICT(table_id) DO NOTHING",
-            params![table.0, SqlU64(head.version), SqlU64(head.next_cursor),
-                    SqlU64(head.authority_epoch), encode(&head.state)?],
-        ).map_err(unavailable)?;
+    fn create_indexed(
+        &self,
+        table: &TableId,
+        head: Head<S>,
+        ops: &[IndexOp],
+    ) -> Result<(), StoreError> {
+        let mut connection = self.lock()?;
+        let tx = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(unavailable)?;
+        let changed = tx
+            .execute(
+                "INSERT INTO heads (table_id, version, next_cursor, oldest_retained, authority_epoch, state)
+                 VALUES (?1, ?2, ?3, ?3, ?4, ?5) ON CONFLICT(table_id) DO NOTHING",
+                params![table.0, SqlU64(head.version), SqlU64(head.next_cursor),
+                        SqlU64(head.authority_epoch), encode(&head.state)?],
+            )
+            .map_err(unavailable)?;
         if changed == 0 {
             return Err(StoreError::AlreadyExists);
         }
+        // A refused operation rolls the whole create back with it: the
+        // table does not exist afterwards.
+        for op in ops {
+            apply_index_op(&tx, op)?;
+        }
+        tx.commit().map_err(unavailable)?;
         Ok(())
     }
 
@@ -460,6 +477,53 @@ where
             )
             .map_err(unavailable)?;
         Ok(())
+    }
+
+    fn list_entries(
+        &self,
+        index: &str,
+        prefix: &str,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<IndexPage, StoreError> {
+        let limit = clamp_limit(Some(limit));
+        let upper = prefix_end(prefix);
+        // The lower bound is exclusive past a cursor, inclusive at the
+        // prefix; the scan never goes below the prefix, so a cursor from
+        // another scan cannot widen it. The upper bound is the prefix
+        // successor, when one exists.
+        let (comparison, lower) = match after {
+            Some(after) => (">", after),
+            None => (">=", prefix),
+        };
+        let sql = format!(
+            "SELECT key, value FROM keyed_entries WHERE index_name = ?1 AND key >= ?5 \
+             AND key {comparison} ?2 AND (?3 IS NULL OR key < ?3) ORDER BY key LIMIT ?4"
+        );
+        let connection = self.lock()?;
+        let mut statement = connection.prepare_cached(&sql).map_err(unavailable)?;
+        let mut rows = statement
+            .query(params![index, lower, upper, i64::from(limit) + 1, prefix])
+            .map_err(unavailable)?;
+        let mut entries = Vec::new();
+        while let Some(row) = rows.next().map_err(unavailable)? {
+            let key: String = row.get(0).map_err(unavailable)?;
+            let value: Vec<u8> = row.get(1).map_err(unavailable)?;
+            entries.push((key, value));
+        }
+        let more = entries.len() > limit as usize;
+        if more {
+            entries.pop();
+        }
+        let next_after = if more {
+            entries.last().map(|(key, _)| key.clone())
+        } else {
+            None
+        };
+        Ok(IndexPage {
+            entries,
+            next_after,
+        })
     }
 
     fn events_after(&self, table: &TableId, after: u64, limit: u32) -> Result<Page<E>, StoreError> {
