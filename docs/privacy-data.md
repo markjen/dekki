@@ -139,6 +139,16 @@ Chips are conserved across the race in both cases: retirement freezes
 the stack, and settlement of the in-progress hand pays out through
 the ledger before the pending deletion completes.
 
+Deletion spans every table the account is a member of, not just one:
+the cross-table sequence — retire per table as each hand settles, and
+remove the account index entry and credentials only after every
+retirement has committed — is pinned by
+[PrivacyData](../spec/PrivacyData.tla) (`AccountDeletionOrdered`,
+`DeletionDefersWhilePlaying`, checked by TLC). Its alternative
+[PrivacyDataEarlyCreds](../spec/alternatives/PrivacyDataEarlyCreds.cfg)
+completes after the first table retires; TLC rejects it, which is why
+the index and credentials wait for all tables.
+
 ## 5. Export and deletion requests
 
 - **Where to request.** A signed-in player requests deletion from
@@ -190,14 +200,16 @@ removed when guest data is cleared.
   crash logs 30 days) awaits the owner's decision. Until confirmed,
   #70 stays open; this document records the proposals, not settled
   values.
-- **Depends on unlanded work — member removal RPC.** The policy
-  matches the removal mechanics as specified in
-  [#58](https://github.com/markjen/dekki/issues/58) and
-  [PR #225](https://github.com/markjen/dekki/pull/225) (owner-only,
-  between hands, retired with a frozen stack, rejoin needs a fresh
-  invite and a new ID). PR #225 is open at the time of writing; if it
-  lands with different mechanics, this policy must be re-checked
-  against it.
+- **Member removal RPC — re-checked against landed PR #225.** PR #225
+  merged after this policy was written; the landed mechanics match what
+  the policy assumed: removal is owner-only
+  (`Capability::RemoveMember`; a non-owner, or the owner removing
+  themself, gets `PermissionDenied`), refused during a hand
+  (`require_idle`; `FailedPrecondition`), `retire()` touches no ledger
+  entry so the stack stays frozen, and `retired_at` records the invite
+  epoch so rejoining needs a fresh invite and creates a new member ID
+  (the service test rejoins as a new `MemberId`). No policy change was
+  needed.
 - **Crash-reporting detail is owned by #101.** The 30-day crash-log
   proposal here is a placeholder until #101 pins what crash data is
   collected.
@@ -209,7 +221,9 @@ removed when guest data is cleared.
   later, its retention must be documented here before it ships; no
   such copy is asserted to exist today.
 - **Implementation is #97.** It builds the `DeleteAccount` RPC, the
-  Settings UI, and the web deletion page against this policy and the
-  [Membership](../spec/Membership.tla) model, including the
-  end-to-end staging test: create, play, delete, then other players'
+  Settings UI, and the web deletion page against this policy, the
+  [Membership](../spec/Membership.tla) model, and the
+  [PrivacyData](../spec/PrivacyData.tla) model for the cross-table
+  retirement sequence and the all-tables-committed ordering, including
+  the end-to-end staging test: create, play, delete, then other players'
   history still renders with the tombstone name.

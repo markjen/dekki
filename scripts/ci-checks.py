@@ -42,6 +42,11 @@ MODEL_STATE_BUDGET = {
     # credentials) joined the model; the 12,000 budget leaves headroom for
     # one more deletion-related field.
     "Membership": 12_000,
+    # #70: the account-level deletion coordinator across tables — the
+    # retirement sequence, the all-tables-committed ordering, and the
+    # deferral while any hand is in progress. 96 distinct states for two
+    # tables; the 500 budget leaves headroom for a third table.
+    "PrivacyData": 500,
     "SettlementIntegration": 24_000,
     # Two tables racing index-carrying commits on independent heads (#175).
     "StoreIndexes": 250_000,
