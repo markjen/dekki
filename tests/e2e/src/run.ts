@@ -1,0 +1,547 @@
+// End-to-end suite against a deployed Dekki table service (#191).
+//
+// Steps, in gate order:
+//
+// 1. health — GET /health and /healthz.
+// 2. catalog-binary — GetRuleCatalog over binary protobuf via the #181 Node client.
+// 3. catalog-protojson — the same call over ProtoJSON; the two must decode identically.
+// 4. auth-anonymous — two test principals sign in through the normal flow
+//    (test tokens locally, anonymous Identity Platform sign-in on staging, #173).
+// 5. create-table — the owner creates an `e2e-` table.
+// 6. join-by-invite — the second principal resolves the invite and joins (#60).
+// 7. seat-and-ready — both members take seats and ready up (#218).
+// 8. select-game-start-hand — Hearts is selected and a hand starts.
+// 9. play-hand-hearts — both bots play one scripted Hearts hand to completion.
+// 10. cursor-resume — a fresh client resumes from the head cursor without replay.
+//
+// Steps 6–9 grow with their features (#191: "add each step as its feature
+// lands"). Until a step's feature is served, the step records SKIP with the
+// blocking issue instead of failing the gate. A step that is served and
+// misbehaves FAILS, and a failed run blocks promotion.
+//
+// Data hygiene: every table title and display name carries the `e2e-<runId>`
+// prefix, and cleanup archives the table at the end. Staging data from real
+// testers is never touched.
+//
+// Usage:
+//   DEKKI_E2E_URL=http://127.0.0.1:8080 npm run run          # local, test auth
+//   DEKKI_E2E_URL=https://<staging> DEKKI_E2E_AUTH=identity-platform \
+//     DEKKI_E2E_IDENTITY_API_KEY=<key> npm run run           # staging
+import { create, fromJsonString, toBinary } from '@bufbuild/protobuf';
+import {
+  DekkiClient,
+  DekkiError,
+  Rank,
+  Suit,
+  chooseHeartsCard,
+  heartsRules,
+  type Card,
+} from '../../../clients/ts/src/index';
+import { CardListSchema, EmptySchema } from '../../../clients/ts/src/gen/dekki/card/v1/common_pb';
+import { TurnCommandSchema } from '../../../clients/ts/src/gen/dekki/card/v1/commands_pb';
+import { HeartsCommandSchema } from '../../../clients/ts/src/gen/dekki/card/v1/hearts_pb';
+import { GetRuleCatalogResponseSchema } from '../../../clients/ts/src/gen/dekki/card/v1/table_pb';
+import type { SessionView } from '../../../clients/ts/src/gen/dekki/card/v1/table_pb';
+import { signInAnonymous, testPrincipalToken, type TestPrincipal } from './auth';
+import { loadConfig, type E2EConfig } from './config';
+import { StepLedger, withOneRetry } from './report';
+
+const GAME_HEARTS = 'hearts';
+const MAX_HAND_ACTIONS = 60;
+
+function isUnimplemented(error: unknown): error is DekkiError {
+  return error instanceof DekkiError && error.code === 'unimplemented';
+}
+
+function describe(error: unknown): string {
+  if (error instanceof DekkiError) {
+    return `${error.code} (HTTP ${error.httpStatus}): ${error.message}`;
+  }
+  return String(error);
+}
+
+/** Fresh authorized view of the table, for optimistic-concurrency versions. */
+async function freshView(client: DekkiClient, sessionId: string): Promise<SessionView> {
+  const view = await client.getSession(sessionId);
+  if (!view.session) {
+    throw new Error(`GetSession ${sessionId} returned no session`);
+  }
+  return view.session;
+}
+
+async function apply(
+  client: DekkiClient,
+  sessionId: string,
+  command: Parameters<DekkiClient['applyCommand']>[0]['command'],
+): Promise<bigint> {
+  const session = await freshView(client, sessionId);
+  const response = await client.applyCommand({
+    sessionId,
+    requestId: globalThis.crypto.randomUUID(),
+    expectedStateVersion: session.stateVersion,
+    authorityEpoch: session.authorityEpoch,
+    expectedTurnToken: 0n,
+    command,
+  });
+  return response.committedStateVersion;
+}
+
+async function main(): Promise<number> {
+  const config: E2EConfig = loadConfig();
+  const ledger = new StepLedger(config.runId, config.url, config.imageDigest);
+  const prefix = `e2e-${config.runId}`;
+  let sessionId = '';
+  let owner: TestPrincipal | undefined;
+  let joiner: TestPrincipal | undefined;
+  let ownerClient: DekkiClient | undefined;
+  let joinerClient: DekkiClient | undefined;
+  let handStarted = false;
+
+  try {
+    // 1. Health -----------------------------------------------------------------
+    ledger.start('health');
+    try {
+      const { retried } = await withOneRetry(async () => {
+        for (const path of ['/health', '/healthz']) {
+          const response = await fetch(`${config.url}${path}`);
+          if (!response.ok) {
+            throw new Error(`GET ${path} answered HTTP ${response.status}`);
+          }
+          const body = (await response.json()) as { status?: string };
+          if (body.status !== 'ok') {
+            throw new Error(`GET ${path} answered ${JSON.stringify(body)}`);
+          }
+        }
+      }, true);
+      ledger.pass('GET /health and /healthz both answer {"status":"ok"}', { retried });
+    } catch (error) {
+      ledger.fail(`health check failed: ${describe(error)}`);
+    }
+
+    // 2. Catalog over binary protobuf -------------------------------------------
+    let binaryCatalog: Uint8Array | undefined;
+    ledger.start('catalog-binary');
+    try {
+      const probe = new DekkiClient(config.url);
+      const { value: catalog, retried } = await withOneRetry(
+        () => probe.getRuleCatalog(),
+        true,
+      );
+      if (catalog.options.length === 0) {
+        throw new Error('catalog is empty');
+      }
+      binaryCatalog = toBinary(GetRuleCatalogResponseSchema, catalog);
+      ledger.pass(
+        `${catalog.options.length} catalog option(s) over binary protobuf`,
+        { retried },
+      );
+    } catch (error) {
+      ledger.fail(`binary catalog call failed: ${describe(error)}`);
+    }
+
+    // 3. Catalog over ProtoJSON --------------------------------------------------
+    ledger.start('catalog-protojson');
+    try {
+      if (!binaryCatalog) {
+        ledger.skip('binary catalog step failed, nothing to compare against', 'catalog-binary');
+      } else {
+        const { value: body, retried } = await withOneRetry(async () => {
+          const response = await fetch(
+            `${config.url}/dekki.card.v1.CardTableService/GetRuleCatalog`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Connect-Protocol-Version': '1',
+              },
+              body: '{}',
+            },
+          );
+          if (response.status !== 200) {
+            throw new Error(`ProtoJSON catalog call answered HTTP ${response.status}`);
+          }
+          return response.text();
+        }, true);
+        const decoded = fromJsonString(GetRuleCatalogResponseSchema, body);
+        const jsonBytes = toBinary(GetRuleCatalogResponseSchema, decoded);
+        if (
+          jsonBytes.length !== binaryCatalog.length ||
+          !jsonBytes.every((byte, i) => byte === binaryCatalog![i])
+        ) {
+          throw new Error('ProtoJSON catalog response differs from the binary response');
+        }
+        ledger.pass('ProtoJSON catalog decodes identically to the binary response', { retried });
+      }
+    } catch (error) {
+      ledger.fail(`ProtoJSON catalog call failed: ${describe(error)}`);
+    }
+
+    // 4. Anonymous sign-in ------------------------------------------------------
+    ledger.start('auth-anonymous');
+    try {
+      if (config.authMode === 'test') {
+        owner = testPrincipalToken(config.runId, 'owner');
+        joiner = testPrincipalToken(config.runId, 'joiner');
+        ledger.pass(
+          `test-verifier principals ${owner.subject} and ${joiner.subject}`,
+        );
+      } else {
+        owner = await signInAnonymous(config.identityApiKey!, config.identityBaseUrl);
+        joiner = await signInAnonymous(config.identityApiKey!, config.identityBaseUrl);
+        ledger.pass(
+          `anonymous Identity Platform sign-in for ${owner.subject} and ${joiner.subject}`,
+        );
+      }
+      ownerClient = new DekkiClient(config.url, { token: owner.token });
+      joinerClient = new DekkiClient(config.url, { token: joiner.token });
+    } catch (error) {
+      ledger.fail(`sign-in failed: ${describe(error)}`);
+    }
+
+    // 5. Create a table ----------------------------------------------------------
+    let joinCode = '';
+    ledger.start('create-table');
+    try {
+      if (!ownerClient) {
+        ledger.skip('no signed-in owner', 'auth-anonymous');
+      } else {
+        const created = await ownerClient.createSession({
+          title: prefix,
+          displayName: `${prefix}-owner`,
+        });
+        if (!created.session) {
+          throw new Error('CreateSession returned no session');
+        }
+        sessionId = created.session.sessionId;
+        joinCode = created.joinCode;
+        ledger.pass(
+          `created table ${sessionId}${joinCode ? ` with join code` : ' (no join code issued yet)'}`,
+        );
+      }
+    } catch (error) {
+      ledger.fail(`create table failed: ${describe(error)}`);
+    }
+
+    // 6. Join by invite ----------------------------------------------------------
+    let joined = false;
+    ledger.start('join-by-invite');
+    try {
+      if (!sessionId || !joinerClient) {
+        ledger.skip('no table to join', 'create-table');
+      } else if (joinCode === '') {
+        ledger.skip('CreateSession issued no join code', '#60 invites');
+      } else {
+        const resolved = await joinerClient.resolveInvite(joinCode);
+        if (resolved.title !== prefix) {
+          throw new Error(`ResolveInvite answered title ${JSON.stringify(resolved.title)}`);
+        }
+        const joinedResponse = await joinerClient.joinSession({
+          joinCode,
+          displayName: `${prefix}-joiner`,
+        });
+        if (!joinedResponse.session) {
+          throw new Error('JoinSession returned no session');
+        }
+        joined = true;
+        ledger.pass(`second principal joined by invite code (${joinCode})`);
+      }
+    } catch (error) {
+      if (isUnimplemented(error)) {
+        ledger.skip(`join is not served yet: ${describe(error)}`, '#73 invites slice');
+      } else {
+        ledger.fail(`join by invite failed: ${describe(error)}`);
+      }
+    }
+
+    // 7. Seat both members and ready up ------------------------------------------
+    ledger.start('seat-and-ready');
+    try {
+      if (!joined || !ownerClient || !joinerClient) {
+        ledger.skip('needs a joined second member', 'join-by-invite');
+      } else {
+        const view = await freshView(ownerClient, sessionId);
+        const ownerMember = view.members.find((m) => m.memberId === view.ownerMemberId);
+        const joinerMember = view.members.find((m) => m.memberId !== view.ownerMemberId);
+        if (!ownerMember || !joinerMember) {
+          throw new Error(`expected two members, saw ${view.members.length}`);
+        }
+        await apply(ownerClient, sessionId, {
+          case: 'setSeat',
+          value: { memberId: ownerMember.memberId, seatNumber: 1 },
+        });
+        await apply(ownerClient, sessionId, {
+          case: 'setSeat',
+          value: { memberId: joinerMember.memberId, seatNumber: 2 },
+        });
+        await apply(ownerClient, sessionId, {
+          case: 'setReady',
+          value: { ready: true },
+        });
+        await apply(joinerClient, sessionId, {
+          case: 'setReady',
+          value: { ready: true },
+        });
+        ledger.pass('owner seated 1, joiner seated 2, both ready');
+      }
+    } catch (error) {
+      if (isUnimplemented(error)) {
+        ledger.skip(`seating is not served yet: ${describe(error)}`, '#218 seating slice');
+      } else {
+        ledger.fail(`seating failed: ${describe(error)}`);
+      }
+    }
+
+    // 8. Select Hearts and start a hand -------------------------------------------
+    ledger.start('select-game-start-hand');
+    try {
+      if (!sessionId || !ownerClient) {
+        ledger.skip('no table', 'create-table');
+      } else if (!joined) {
+        ledger.skip('a hand needs two seated members', 'join-by-invite');
+      } else {
+        await apply(ownerClient, sessionId, {
+          case: 'selectGame',
+          value: heartsRules(),
+        });
+        try {
+          await apply(ownerClient, sessionId, {
+            case: 'startHand',
+            value: create(EmptySchema, {}),
+          });
+          handStarted = true;
+          ledger.pass('Hearts selected, hand started');
+        } catch (error) {
+          if (error instanceof DekkiError && error.code === 'failed_precondition') {
+            ledger.skip(`hand start refused: ${describe(error)}`, 'seat-and-ready');
+          } else if (isUnimplemented(error)) {
+            ledger.skip(`hand start is not served yet: ${describe(error)}`, '#73 game-flow slice');
+          } else {
+            throw error;
+          }
+        }
+      }
+    } catch (error) {
+      ledger.fail(`select game / start hand failed: ${describe(error)}`);
+    }
+
+    // 9. Play one scripted Hearts hand ---------------------------------------------
+    ledger.start('play-hand-hearts');
+    try {
+      if (!handStarted || !ownerClient || !joinerClient) {
+        ledger.skip('no hand in progress', 'select-game-start-hand');
+      } else {
+        let actions = 0;
+        let complete = false;
+        for (let step = 0; step < MAX_HAND_ACTIONS; step++) {
+          const ownerView = await freshView(ownerClient, sessionId);
+          const hand = ownerView.activeHand;
+          if (!hand || !hand.handId) {
+            complete = true;
+            break;
+          }
+          const actorId = hand.actingMemberId;
+          const actorClient = actorId === ownerView.viewerMemberId ? ownerClient : joinerClient;
+          const actorView =
+            actorClient === ownerClient
+              ? ownerView
+              : await freshView(joinerClient, sessionId);
+          const actorHand = actorView.activeHand;
+          if (!actorHand || actorHand.actingMemberId !== actorView.viewerMemberId) {
+            throw new Error('no bot is the acting member, but a hand is active');
+          }
+          const play = actorHand.legalActions.find(
+            (action) => action.action.case === 'playCards',
+          );
+          const pass = actorHand.legalActions.find(
+            (action) => action.action.case === 'passCards',
+          );
+          if (play?.action.case === 'playCards') {
+            const eligible = play.action.value.eligibleCards;
+            const own = actorHand.ownCards.filter((card) =>
+              eligible.some(
+                (e) => e.rank === card.rank && e.suit === card.suit,
+              ),
+            );
+            const pool = own.length > 0 ? own : eligible;
+            const pick = chooseHeartsCard(pool);
+            await submitHearts(actorClient, sessionId, actorHand.handId, {
+              case: 'playCard',
+              value: pick,
+            });
+            actions += 1;
+          } else if (pass?.action.case === 'passCards') {
+            const eligible = pass.action.value.eligibleCards;
+            const count = Math.max(1, pass.action.value.minCards);
+            const picked = [...eligible]
+              .sort((a, b) => heartsPointsOf(b) - heartsPointsOf(a))
+              .slice(0, count);
+            await submitHearts(actorClient, sessionId, actorHand.handId, {
+              case: 'passCards',
+              value: create(CardListSchema, { cards: picked }),
+            });
+            actions += 1;
+          } else {
+            throw new Error(
+              `acting member has no play/pass legal action (saw ${actorHand.legalActions.map((a) => a.action.case).join(', ') || 'none'})`,
+            );
+          }
+        }
+        if (!complete) {
+          throw new Error(`hand did not complete within ${MAX_HAND_ACTIONS} actions`);
+        }
+        ledger.pass(`played one scripted ${GAME_HEARTS} hand (${actions} actions)`);
+      }
+    } catch (error) {
+      if (isUnimplemented(error)) {
+        ledger.skip(`card play is not served yet: ${describe(error)}`, '#73 game-flow slice');
+      } else {
+        ledger.fail(`scripted Hearts hand failed: ${describe(error)}`);
+      }
+    }
+
+    // 10. Restart / reconnect resume from the cursor --------------------------------
+    ledger.start('cursor-resume');
+    try {
+      if (!sessionId || !ownerClient) {
+        ledger.skip('no table', 'create-table');
+      } else {
+        // Table creation alone emits no event, so the log can be empty even
+        // on a healthy table. Selecting a game emits `gameSelected` and is
+        // served on current main, so seed the log with it when needed.
+        let first = await ownerClient.readEvents(sessionId, { afterCursor: 0n });
+        let seeded = first.events.length > 0;
+        // True when the seed's selectGame was unserved and the step was
+        // already recorded as skipped below; the else after `if (seeded)`
+        // must not record a second outcome for the step then.
+        let seedSkipped = false;
+        if (!seeded) {
+          try {
+            await apply(ownerClient, sessionId, {
+              case: 'selectGame',
+              value: heartsRules(),
+            });
+            first = await ownerClient.readEvents(sessionId, { afterCursor: 0n });
+            seeded = first.events.length > 0;
+          } catch (error) {
+            if (isUnimplemented(error)) {
+              ledger.skip(
+                `no event to resume from: ${describe(error)}`,
+                '#73 game-flow slice',
+              );
+              seedSkipped = true;
+            } else {
+              throw error;
+            }
+          }
+        }
+        if (seeded) {
+          const head = first.nextCursor;
+          // A fresh client instance, as after a restart, resumes from the head.
+          const resumed = new DekkiClient(config.url, { token: owner!.token });
+          const tail = await resumed.readEvents(sessionId, { afterCursor: head });
+          if (tail.events.length !== 0 || tail.nextCursor !== head) {
+            throw new Error(
+              `resume from head cursor replayed ${tail.events.length} event(s) (nextCursor ${tail.nextCursor}, head ${head})`,
+            );
+          }
+          const replay = await resumed.readEvents(sessionId, { afterCursor: 0n });
+          if (replay.nextCursor !== head || replay.events.length === 0) {
+            throw new Error('replay from cursor 0 did not reach the same head');
+          }
+          const kinds = first.events.map((event) => event.event.case).join(', ');
+          ledger.pass(
+            `fresh client resumed from head cursor ${head} without replay; events: ${kinds}`,
+          );
+        } else if (!seedSkipped) {
+          // The selectGame seed succeeded but the log is still empty, so
+          // there is nothing to resume from. Fail explicitly rather than
+          // letting the run pass with this step never recorded.
+          ledger.fail(
+            'selectGame seed succeeded but readEvents still returned 0 events; nothing to resume from',
+          );
+        }
+      }
+    } catch (error) {
+      ledger.fail(`cursor resume failed: ${describe(error)}`);
+    }
+  } catch (error) {
+    // An unexpected throw outside a step: fail the run rather than crashing silently.
+    ledger.fail(`suite error: ${describe(error)}`);
+  } finally {
+    // Cleanup (best effort, never gates the run): the joiner leaves, the
+    // owner archives the `e2e-` table so staging keeps no test residue.
+    if (sessionId && ownerClient) {
+      try {
+        if (joinerClient) {
+          await apply(joinerClient, sessionId, {
+            case: 'leaveSession',
+            value: create(EmptySchema, {}),
+          });
+          ledger.cleanupNote('joiner left the table');
+        }
+      } catch (error) {
+        ledger.cleanupNote(`joiner leave failed (ignored): ${describe(error)}`);
+      }
+      try {
+        await apply(ownerClient, sessionId, {
+          case: 'archive',
+          value: create(EmptySchema, {}),
+        });
+        ledger.cleanupNote(`archived table ${sessionId}`);
+      } catch (error) {
+        ledger.cleanupNote(`archive failed (ignored): ${describe(error)}`);
+      }
+    }
+  }
+
+  const report = ledger.writeReport(config.reportPath);
+  ledger.printSummary();
+  console.log(`Report: ${config.reportPath}`);
+  if (isRetryableReport(report)) {
+    console.log('Note: one or more steps passed only after the single allowed retry.');
+  }
+  return report.verdict === 'pass' ? 0 : 1;
+}
+
+function heartsPointsOf(card: Card): number {
+  // Hearts 1, queen of spades 13 — the same valuation as the #96 bot.
+  if (card.suit === Suit.HEARTS) {
+    return 1;
+  }
+  if (card.suit === Suit.SPADES && card.rank === Rank.QUEEN) {
+    return 13;
+  }
+  return 0;
+}
+
+function isRetryableReport(report: ReturnType<StepLedger['report']>): boolean {
+  return report.steps.some((step) => step.retried);
+}
+
+async function submitHearts(
+  client: DekkiClient,
+  sessionId: string,
+  handId: string,
+  action: { case: 'playCard'; value: Card } | { case: 'passCards'; value: { cards: Card[] } },
+): Promise<void> {
+  const session = await freshView(client, sessionId);
+  await client.applyCommand({
+    sessionId,
+    requestId: globalThis.crypto.randomUUID(),
+    expectedStateVersion: session.stateVersion,
+    authorityEpoch: session.authorityEpoch,
+    expectedTurnToken: 0n,
+    command: {
+      case: 'act',
+      value: create(TurnCommandSchema, {
+        handId,
+        action: {
+          case: 'hearts',
+          value: create(HeartsCommandSchema, { action }),
+        },
+      }),
+    },
+  });
+}
+
+process.exitCode = await main();
