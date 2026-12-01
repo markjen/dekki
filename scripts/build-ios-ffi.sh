@@ -26,6 +26,13 @@ command -v xcodebuild >/dev/null || {
 }
 
 cd "$repo_dir"
+# Match the app's deployment target (15.0): without it rustc links
+# the iOS slices for iOS 10.0, and the link fails with an undefined
+# `___chkstk_darwin` from aws-lc-sys — the compiler-rt runtime for
+# that deployment target does not provide the symbol. The `cc` crate
+# (aws-lc-sys's C build) reads the same variable, so the C objects
+# are built for 15.0 too instead of the SDK default.
+export IPHONEOS_DEPLOYMENT_TARGET=15.0
 # The Intel simulator target is `x86_64-apple-ios`, not
 # `x86_64-apple-ios-sim`: the `-sim` triple does not exist in Rust
 # 1.100 (`rustup target list` has no such target; `rustup target add`
