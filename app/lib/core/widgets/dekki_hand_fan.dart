@@ -14,6 +14,13 @@ import 'suit_pip.dart';
 ///   exposed strip per card is under 48dp (e.g. 7+ cards on a 328dp phone fan).
 /// - Enforces [maxSelection] when selecting cards.
 /// - Respects reduced motion preferences.
+/// - When [onUnplayableTap] is set, unplayable cards explain themselves:
+///   tapping one (or activating it from the keyboard) calls the callback
+///   with the card, playable cards get a dashed outline, and unplayable
+///   cards are struck through as well as dimmed. The legality visuals
+///   render only while at least one card is unplayable, so a game that
+///   passes no callback — or a phase where every card is playable, such
+///   as a Hearts pass — keeps today's rendering exactly.
 class DekkiHandFan extends StatefulWidget {
   const DekkiHandFan({
     required this.cards,
@@ -22,6 +29,7 @@ class DekkiHandFan extends StatefulWidget {
     this.sortOrder = HandSortOrder.suitHighToLow,
     this.maxSelection,
     this.unplayableCards = const <PlayingCard>{},
+    this.onUnplayableTap,
     this.cardWidth = defaultCardWidth,
     this.cardHeight = defaultCardHeight,
     this.semanticLabel = 'Your hand',
@@ -46,6 +54,11 @@ class DekkiHandFan extends StatefulWidget {
   final HandSortOrder sortOrder;
   final int? maxSelection;
   final Set<PlayingCard> unplayableCards;
+
+  /// Called with an unplayable card when the player taps it (or
+  /// activates it from the keyboard). Games use it to explain why the
+  /// card cannot be played; see [DekkiHandFan].
+  final ValueChanged<PlayingCard>? onUnplayableTap;
   final double cardWidth;
   final double cardHeight;
   final String semanticLabel;
@@ -198,6 +211,13 @@ class _DekkiHandFanState extends State<DekkiHandFan> {
               : cardWidth + (count - 1) * stepX;
           final startX = math.max(0.0, (maxWidth - totalRowWidth) / 2);
 
+          // Legality visuals (dashed playable outline, struck-through
+          // unplayable cards) render only for a game that explains
+          // unplayable taps and while some card is unplayable.
+          final showLegality =
+              widget.onUnplayableTap != null &&
+              widget.unplayableCards.isNotEmpty;
+
           final stack = SizedBox(
             width: maxWidth,
             height: cardHeight + 12,
@@ -214,9 +234,13 @@ class _DekkiHandFanState extends State<DekkiHandFan> {
                       height: cardHeight,
                       selected: widget.selectedCards.contains(sorted[i]),
                       unplayable: widget.unplayableCards.contains(sorted[i]),
+                      showLegality: showLegality,
                       reduceMotion: reduceMotion,
                       enableTap: !isDrag,
                       onToggle: () => _toggleCard(sorted[i]),
+                      onUnplayableTap: widget.onUnplayableTap == null
+                          ? null
+                          : () => widget.onUnplayableTap!(sorted[i]),
                     ),
                   ),
                 if (_loupeIndex != null &&
@@ -264,6 +288,13 @@ class _DekkiHandFanState extends State<DekkiHandFan> {
               }
               _workingSelection = Set<PlayingCard>.of(widget.selectedCards);
               final card = sorted[hit];
+              // An unplayable card explains itself instead of starting
+              // a drag selection.
+              if (widget.unplayableCards.contains(card) &&
+                  widget.onUnplayableTap != null) {
+                widget.onUnplayableTap!(card);
+                return;
+              }
               final targetState = !_workingSelection.contains(card);
               setState(() {
                 _dragTargetSelected = targetState;
@@ -310,9 +341,11 @@ class _FanCardTile extends StatefulWidget {
     required this.height,
     required this.selected,
     required this.unplayable,
+    required this.showLegality,
     required this.reduceMotion,
     required this.enableTap,
     required this.onToggle,
+    required this.onUnplayableTap,
   });
 
   final PlayingCard card;
@@ -320,9 +353,17 @@ class _FanCardTile extends StatefulWidget {
   final double height;
   final bool selected;
   final bool unplayable;
+
+  /// Whether legality visuals render: dashed outline on playable
+  /// cards, strike-through on unplayable ones.
+  final bool showLegality;
   final bool reduceMotion;
   final bool enableTap;
   final VoidCallback onToggle;
+
+  /// Explains the unplayable card; null when the game does not explain
+  /// unplayable taps, in which case the card stays inert.
+  final VoidCallback? onUnplayableTap;
 
   @override
   State<_FanCardTile> createState() => _FanCardTileState();
@@ -408,12 +449,38 @@ class _FanCardTileState extends State<_FanCardTile> {
                 child: DrawnCheck(size: 10, color: colors.onGold),
               ),
             ),
+          // Struck through, as well as dimmed, when the game explains
+          // legality (mirrors DekkiPlayingCard's unplayable state).
+          if (widget.unplayable && widget.showLegality)
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _FanStrikeThroughPainter(
+                  color: colors.cardInk.withValues(alpha: 0.55),
+                ),
+              ),
+            ),
         ],
       ),
     );
 
     if (widget.unplayable) {
       cardBox = Opacity(opacity: 0.4, child: cardBox);
+    }
+
+    // A playable card gets a dashed outline when the game explains
+    // legality; a selected card keeps its gold outline instead.
+    final playable =
+        widget.showLegality && !widget.unplayable && !widget.selected;
+    if (playable) {
+      cardBox = CustomPaint(
+        foregroundPainter: _FanDashedRRectPainter(
+          color: scheme.primary,
+          strokeWidth: 2,
+          radius: 9,
+          outset: 2,
+        ),
+        child: cardBox,
+      );
     }
 
     final lifted = AnimatedContainer(
@@ -429,15 +496,18 @@ class _FanCardTileState extends State<_FanCardTile> {
         ? '${widget.card.accessibleName}, not playable'
         : widget.card.accessibleName;
 
+    // An unplayable card is focusable and tappable when the game
+    // explains it; activating it explains why instead of toggling.
+    final explain = widget.unplayable ? widget.onUnplayableTap : null;
     final semanticCard = Semantics(
       checked: widget.selected,
-      enabled: !widget.unplayable,
+      enabled: !widget.unplayable || explain != null,
       label: semanticLabel,
       excludeSemantics: true,
-      onTap: widget.unplayable ? null : widget.onToggle,
+      onTap: explain ?? (widget.unplayable ? null : widget.onToggle),
       child: widget.enableTap
           ? GestureDetector(
-              onTap: widget.unplayable ? null : widget.onToggle,
+              onTap: explain ?? (widget.unplayable ? null : widget.onToggle),
               behavior: HitTestBehavior.opaque,
               child: lifted,
             )
@@ -445,12 +515,16 @@ class _FanCardTileState extends State<_FanCardTile> {
     );
 
     return FocusableActionDetector(
-      enabled: !widget.unplayable,
+      enabled: !widget.unplayable || explain != null,
       shortcuts: _shortcuts,
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(
           onInvoke: (_) {
-            widget.onToggle();
+            if (explain != null) {
+              explain();
+            } else {
+              widget.onToggle();
+            }
             return null;
           },
         ),
@@ -511,5 +585,85 @@ class _FanLoupe extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Diagonal strike-through for an unplayable fan card. Mirrors the
+/// strike-through in `playing_card_widget.dart` (`_StrikeThroughPainter`);
+/// kept local because that painter is private to its file.
+class _FanStrikeThroughPainter extends CustomPainter {
+  const _FanStrikeThroughPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      Offset(4, size.height - 4),
+      Offset(size.width - 4, 4),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_FanStrikeThroughPainter oldDelegate) {
+    return oldDelegate.color != color;
+  }
+}
+
+/// Dashed rounded-rectangle outline for a playable fan card. Mirrors
+/// the dashed outline in `playing_card_widget.dart`
+/// (`_DashedRRectPainter`); kept local because that painter is private
+/// to its file.
+class _FanDashedRRectPainter extends CustomPainter {
+  const _FanDashedRRectPainter({
+    required this.color,
+    required this.strokeWidth,
+    required this.radius,
+    required this.outset,
+  });
+
+  final Color color;
+  final double strokeWidth;
+  final double radius;
+  final double outset;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Rect.fromLTWH(
+      -outset,
+      -outset,
+      size.width + outset * 2,
+      size.height + outset * 2,
+    );
+    final path = Path()
+      ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+
+    const dashLength = 5.0;
+    const gapLength = 3.0;
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        final end = math.min(distance + dashLength, metric.length);
+        canvas.drawPath(metric.extractPath(distance, end), paint);
+        distance += dashLength + gapLength;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FanDashedRRectPainter oldDelegate) {
+    return oldDelegate.color != color ||
+        oldDelegate.strokeWidth != strokeWidth ||
+        oldDelegate.radius != radius ||
+        oldDelegate.outset != outset;
   }
 }
