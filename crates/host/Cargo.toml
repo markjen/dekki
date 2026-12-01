@@ -10,10 +10,33 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+axum-server = { version = "0.7", features = ["tls-rustls"] }
+base64 = "0.22"
+dekki-auth = { workspace = true }
+dekki-invite = { workspace = true }
 dekki-proto = { workspace = true }
+dekki-service = { workspace = true }
+dekki-store = { workspace = true }
+dekki-table = { workspace = true }
+mdns-sd = "0.13"
+rcgen = "0.14"
+ring = "0.17"
+rustls-pki-types = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+thiserror = { workspace = true }
+time = "0.3"
+tower-http = { version = "0.6", features = ["cors"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 
 [dev-dependencies]
 proptest = { workspace = true }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+rustls = "0.23"
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
 
 [[bin]]
 name = "dekki-host"
