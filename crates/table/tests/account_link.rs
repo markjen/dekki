@@ -1,9 +1,16 @@
-//! Seeded random walk: the link engine and an independent reference model
-//! take the same random operations and must agree after every step.
+//! Seeded random walk: the link engine and a reference model take the same
+//! random operations and must agree after every step.
 //!
 //! The reference is a direct transcription of `spec/AccountLink.tla`
 //! (begin, transfer, resolve, hand phase), written without calling the
-//! engine. Each seed runs one link over two tables with random membership
+//! engine — but its decision function, `ref_plan`, mirrors the engine's
+//! `plan_link` in `mod.rs`: both transcribe the same TLA+ decision rules.
+//! The walk therefore checks the engine's state bookkeeping (status,
+//! kept/retired members, held conflicts, phase) and the model invariants
+//! against the reference, not the decision tree itself; a bug shared by
+//! both transcriptions would not show up here. The decision rules are
+//! covered instead by TLC against the spec and by the unit tests in
+//! `mod.rs`.
 //! snapshots, hand toggles, member leaves, explicit choices (sometimes
 //! stale), retries, and store round-trips. After every step the test
 //! compares per-table status, kept/retired members, held conflicts and
@@ -241,7 +248,10 @@ impl RefLink {
     }
 }
 
-/// The decision rules, transcribed from `spec/AccountLink.tla`.
+/// The decision rules, transcribed from `spec/AccountLink.tla`. This mirrors
+/// `plan_link` in `mod.rs` line for line — both transcribe the same rules —
+/// so the walk validates the engine's state bookkeeping, not this decision
+/// tree; see the file header.
 fn ref_plan(
     guest: Option<LinkMember>,
     account: Option<LinkMember>,
@@ -539,11 +549,13 @@ fn eager_merge_counterexample_replays_as_a_hold() {
     // TLC trace for spec/alternatives/AccountLinkEagerMerge.cfg
     // (HoldConflicts = FALSE), states 1-3:
     //   State 1: table 2 holds guest member <<2, "guest">> and account
-    //     member <<2, "account">>; the account member owns the table.
+    //     member <<2, "account">>, with conflictOwner = <<2, "guest">>.
     //   State 2: Begin, after both identities are verified.
     //   State 3: Transfer(2) eagerly binds the guest member to the
     //     account, leaving two active members bound to "account" and
     //     violating NoDuplicateMembership.
+    // The test below replays the account-owner variant of the same shape
+    // (here the account member owns the table, so the owner must be kept).
     // The engine must hold the pair instead of merging it.
     let guest = LinkMember {
         id: MemberId(2),

@@ -283,10 +283,10 @@ impl<S: Ord + Clone, P: Clone> Link<S, P> {
             .tables
             .get_mut(session)
             .ok_or(LinkError::UnknownSession)?;
-        table.hand_in_progress = hand_in_progress;
         if table.status == TableLinkStatus::Done {
             return Ok(LinkDecision::NoChange);
         }
+        table.hand_in_progress = hand_in_progress;
         let decision = plan_link(guest_member, account_member, hand_in_progress, None);
         match decision {
             LinkDecision::Apply { keep, retire } => {

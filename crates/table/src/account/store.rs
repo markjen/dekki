@@ -12,9 +12,9 @@
 //!
 //! [`MemoryLinkStore`] is the in-memory implementation for tests and local
 //! hosts. A durable adapter (SQLite, Firestore) implements the same trait
-//! and runs the same contract: insert refuses a duplicate link ID, save
-//! refuses an unknown link, and [`LinkStore::begin_idempotent`] replays a
-//! repeated `request_id`.
+//! and runs the same contract: insert refuses a duplicate link ID or a
+//! `request_id` already bound to another link, save refuses an unknown link,
+//! and [`LinkStore::begin_idempotent`] replays a repeated `request_id`.
 
 use std::collections::HashMap;
 
@@ -26,6 +26,9 @@ pub enum LinkStoreError {
     /// A link with this ID already exists.
     #[error("a link with this ID already exists")]
     DuplicateLinkId,
+    /// A link with this `request_id` already exists under another ID.
+    #[error("a link with this request_id already exists under another ID")]
+    DuplicateRequestId,
     /// No link with this ID exists.
     #[error("no link with this ID exists")]
     UnknownLink,
@@ -34,11 +37,15 @@ pub enum LinkStoreError {
 /// The link record store. `S` is the session key and `P` the principal type
 /// of the [`Link`]s it holds.
 pub trait LinkStore<S: Ord + Clone, P: Clone> {
-    /// Store a new link. Refuses a duplicate link ID.
+    /// Store a new link. Refuses a duplicate link ID, and a `request_id`
+    /// already bound to another link ID, so a second link can never
+    /// silently rebind the idempotency index.
     ///
     /// # Errors
     ///
     /// [`LinkStoreError::DuplicateLinkId`] when the ID is already stored.
+    /// [`LinkStoreError::DuplicateRequestId`] when the `request_id` is
+    /// already bound to another link ID.
     fn insert(&mut self, link: Link<S, P>) -> Result<(), LinkStoreError>;
 
     /// The link with this ID, if stored.
@@ -108,6 +115,11 @@ impl<S: Ord + Clone, P: Clone> LinkStore<S, P> for MemoryLinkStore<S, P> {
     fn insert(&mut self, link: Link<S, P>) -> Result<(), LinkStoreError> {
         if self.links.contains_key(link.id()) {
             return Err(LinkStoreError::DuplicateLinkId);
+        }
+        if let Some(bound) = self.by_request_id.get(link.request_id())
+            && bound != link.id()
+        {
+            return Err(LinkStoreError::DuplicateRequestId);
         }
         self.by_request_id
             .insert(link.request_id().to_string(), link.id().to_string());
@@ -180,6 +192,22 @@ mod tests {
             store.save(link("link-9", "req-9")),
             Err(LinkStoreError::UnknownLink)
         );
+    }
+
+    #[test]
+    fn insert_refuses_a_request_id_bound_to_another_link() {
+        let mut store = MemoryLinkStore::new();
+        store.insert(link("link-1", "req-1")).unwrap();
+        assert_eq!(
+            store.insert(link("link-2", "req-1")),
+            Err(LinkStoreError::DuplicateRequestId)
+        );
+        assert_eq!(
+            store.get_by_request_id("req-1").map(|l| l.id().to_string()),
+            Some("link-1".to_string()),
+            "the index still points at the first link"
+        );
+        assert_eq!(store.len(), 1);
     }
 
     #[test]
