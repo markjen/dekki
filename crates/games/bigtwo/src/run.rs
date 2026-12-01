@@ -29,12 +29,18 @@ use dekki_rules_core::HandCards;
 /// The run owns nothing but the hand results: the table drives the
 /// current hand through [`BigTwo`] and folds each completed hand back
 /// in with [`Self::finish_hand`].
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BigTwoRun {
     /// Completed hands, in order.
     pub results: Vec<HandResult>,
     /// The next hand to play (1-based).
     pub hand_number: u32,
+}
+
+impl Default for BigTwoRun {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl BigTwoRun {
