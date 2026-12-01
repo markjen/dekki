@@ -489,7 +489,7 @@ Run on 2026-11-30 at this review (see
 
 | Package | Current | Resolvable | Notes |
 | --- | --- | --- | --- |
-| material_ui | 1.11.1 | 1.12.0 | Minor; upgraded in this review (`flutter pub upgrade`) |
+| material_ui | 1.11.1 | 1.12.0 | Minor; NOT upgraded — 1.12.0 changes rendering (goldens fail at 45-73% diff); revisit separately |
 | cupertino_icons | 1.0.9 | 2.0.0 | Major; needs a deliberate upgrade, not bundled here |
 | protobuf | 3.1.0 | 6.1.0 | Major; generated Dart bindings are produced against protobuf 3.x — upgrading needs a bindings regeneration and compatibility check, not bundled here |
 | vector_math, web, cross_file, material_color_utilities, qr, test_api | — | patch/minor | Transitive; picked up by `flutter pub upgrade` where the constraints allow |
