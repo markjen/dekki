@@ -960,20 +960,25 @@ class _GoAloneSwitchState extends State<_GoAloneSwitch> {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Go alone'),
-              Text('${widget.partnerName} sits out · all 5 alone scores 4'),
-            ],
+    // Merge the label column and the switch into one semantics node so
+    // the switch carries its label ('Go alone' + what it means) for
+    // screen readers and the labelled-tap-target guideline (#115).
+    return MergeSemantics(
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Go alone'),
+                Text('${widget.partnerName} sits out · all 5 alone scores 4'),
+              ],
+            ),
           ),
-        ),
-        Switch(value: _on, onChanged: (value) => unawaited(_toggle(value))),
-      ],
+          Switch(value: _on, onChanged: (value) => unawaited(_toggle(value))),
+        ],
+      ),
     );
   }
 }
