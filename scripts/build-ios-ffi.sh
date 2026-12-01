@@ -6,11 +6,13 @@
 #   scripts/build-ios-ffi.sh
 #
 # macOS only: builds the device (arm64) and simulator (arm64 + x86_64)
-# slices, then combines them with `xcodebuild -create-xcframework`
-# using the C header in `crates/ffi/include`. The `.xcframework` is a
-# build artifact, not committed: the plugin's podspec vendors it when
-# present (see the podspec) and builds without it otherwise, so the
-# plain iOS build job stays green without a Rust toolchain.
+# slices, merges the two simulator slices into one universal binary
+# with `lipo`, then combines device + simulator with
+# `xcodebuild -create-xcframework` using the C header in
+# `crates/ffi/include`. The `.xcframework` is a build artifact, not
+# committed: the plugin's podspec vendors it when present (see the
+# podspec) and builds without it otherwise, so the plain iOS build job
+# stays green without a Rust toolchain.
 set -euo pipefail
 
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -44,12 +46,20 @@ cargo build --release --target aarch64-apple-ios-sim -p dekki-ffi
 cargo build --release --target x86_64-apple-ios -p dekki-ffi
 
 rm -rf "$out"
+# An xcframework holds one binary per platform variant: the two
+# simulator slices must first be merged into a universal binary —
+# passing them as two `-library` arguments fails with "Both
+# 'ios-x86_64-simulator' and 'ios-arm64-simulator' represent two
+# equivalent library definitions".
+sim_universal="$repo_dir/target/ios-simulator-universal/libdekki_ffi.dylib"
+mkdir -p "$(dirname "$sim_universal")"
+lipo -create -output "$sim_universal" \
+  target/aarch64-apple-ios-sim/release/libdekki_ffi.dylib \
+  target/x86_64-apple-ios/release/libdekki_ffi.dylib
 xcodebuild -create-xcframework \
   -library target/aarch64-apple-ios/release/libdekki_ffi.dylib \
   -headers crates/ffi/include \
-  -library target/aarch64-apple-ios-sim/release/libdekki_ffi.dylib \
-  -headers crates/ffi/include \
-  -library target/x86_64-apple-ios/release/libdekki_ffi.dylib \
+  -library "$sim_universal" \
   -headers crates/ffi/include \
   -output "$out"
 
