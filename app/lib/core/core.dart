@@ -1,3 +1,4 @@
+export 'crash_reporting.dart';
 export 'gallery/component_gallery_page.dart';
 export 'models/playing_card.dart';
 export 'theme/dekki_theme.dart';

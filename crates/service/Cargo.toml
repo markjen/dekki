@@ -42,6 +42,11 @@ unicode-normalization = "0.1"
 [dev-dependencies]
 base64 = "0.22"
 dekki-auth = { workspace = true, features = ["test-principal"] }
+dekki-rules-core = { workspace = true }
+# The redaction test (#101) plays a real hand through the scripted
+# mini-game, so it needs the `testgame` feature. The module never
+# appears in the production rule catalog.
+dekki-table = { workspace = true, features = ["testgame"] }
 rsa = { version = "0.9", features = ["pem"] }
 tower = { version = "0.5", features = ["util"] }
 

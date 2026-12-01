@@ -2,6 +2,7 @@
 
 pub mod history;
 pub mod http;
+pub mod logging;
 pub mod machine;
 pub mod safety;
 pub mod service;
