@@ -271,6 +271,41 @@ void main() {
       ];
       expect(bigtwoBeats(high, low), isTrue);
       expect(bigtwoBeats(low, high), isFalse);
+      // Ranks compared high-to-low: a flush with a 2 beats one whose
+      // second-highest card is lower, even if its top cards tie.
+      final withTwo = [
+        card(CardRank.two, CardSuit.clubs),
+        card(CardRank.three, CardSuit.clubs),
+        card(CardRank.five, CardSuit.clubs),
+        card(CardRank.seven, CardSuit.clubs),
+        card(CardRank.nine, CardSuit.clubs),
+      ];
+      final withoutTwo = [
+        card(CardRank.ace, CardSuit.clubs),
+        card(CardRank.three, CardSuit.clubs),
+        card(CardRank.five, CardSuit.clubs),
+        card(CardRank.seven, CardSuit.clubs),
+        card(CardRank.nine, CardSuit.clubs),
+      ];
+      expect(bigtwoBeats(withTwo, withoutTwo), isTrue);
+      expect(bigtwoBeats(withoutTwo, withTwo), isFalse);
+      // Same ranks, different suits: spades beat diamonds.
+      final diamonds = [
+        card(CardRank.three, CardSuit.diamonds),
+        card(CardRank.five, CardSuit.diamonds),
+        card(CardRank.seven, CardSuit.diamonds),
+        card(CardRank.nine, CardSuit.diamonds),
+        card(CardRank.jack, CardSuit.diamonds),
+      ];
+      final spades = [
+        card(CardRank.three, CardSuit.spades),
+        card(CardRank.five, CardSuit.spades),
+        card(CardRank.seven, CardSuit.spades),
+        card(CardRank.nine, CardSuit.spades),
+        card(CardRank.jack, CardSuit.spades),
+      ];
+      expect(bigtwoBeats(spades, diamonds), isTrue);
+      expect(bigtwoBeats(diamonds, spades), isFalse);
     });
   });
 
