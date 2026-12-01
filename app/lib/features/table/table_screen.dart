@@ -9,6 +9,7 @@ import '../../api/table_read_sync.dart';
 import '../../core/core.dart';
 import 'table_action_summary.dart';
 import 'table_private_hand.dart';
+import 'turn_timer.dart';
 
 export 'table_private_hand.dart' show TablePeekMode;
 
@@ -240,6 +241,18 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
               style: Theme.of(context).textTheme.titleMedium,
             ),
           ),
+          // The optional turn timer (#231): shown only when the hand
+          // carries a turn deadline. Absence means no timer is running,
+          // never an expired turn.
+          if (hand != null && hand.hasTurnDeadlineUnixMs()) ...[
+            const SizedBox(height: 4),
+            TurnTimer(
+              deadline: DateTime.fromMillisecondsSinceEpoch(
+                hand.turnDeadlineUnixMs.toInt(),
+                isUtc: true,
+              ),
+            ),
+          ],
           if (_recentAction case final recentAction?) ...[
             const SizedBox(height: 8),
             Semantics(liveRegion: true, child: Text(recentAction)),

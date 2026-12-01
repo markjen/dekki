@@ -139,6 +139,13 @@ message HandView {
   repeated MemberAmount street_commitments = 11;
   repeated GameScore scores = 12;
   string game_run_id = 13;
+  // Unix-millisecond deadline for the acting member's turn, when the host
+  // has set a turn timer (#231). Absent when no turn timer is running; the
+  // table screen shows the optional turn timer only when present. Live
+  // population awaits the host timer (#75): the service leaves it absent
+  // until a deadline source exists, so clients must treat absence as "no
+  // timer", never as an expired turn.
+  optional uint64 turn_deadline_unix_ms = 14;
 }
 
 message LegalAction {

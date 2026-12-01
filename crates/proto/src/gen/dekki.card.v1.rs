@@ -1923,6 +1923,14 @@ pub struct HandView {
     pub scores: ::prost::alloc::vec::Vec<GameScore>,
     #[prost(string, tag="13")]
     pub game_run_id: ::prost::alloc::string::String,
+    /// Unix-millisecond deadline for the acting member's turn, when the host
+    /// has set a turn timer (#231). Absent when no turn timer is running; the
+    /// table screen shows the optional turn timer only when present. Live
+    /// population awaits the host timer (#75): the service leaves it absent
+    /// until a deadline source exists, so clients must treat absence as "no
+    /// timer", never as an expired turn.
+    #[prost(uint64, optional, tag="14")]
+    pub turn_deadline_unix_ms: ::core::option::Option<u64>,
 }
 impl ::prost::Name for HandView {
 const NAME: &'static str = "HandView";

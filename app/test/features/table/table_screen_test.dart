@@ -4,6 +4,7 @@ import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
 import 'package:dekki/api/table_read_sync.dart';
 import 'package:dekki/core/core.dart';
 import 'package:dekki/features/table/table_screen.dart';
+import 'package:dekki/features/table/turn_timer.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -207,6 +208,55 @@ void main() {
     await sync.dispose();
   });
 
+  testWidgets('shows the turn timer only when the hand carries a deadline', (
+    tester,
+  ) async {
+    final transport = _Transport()
+      ..deadline = Int64(
+        DateTime.now().add(const Duration(seconds: 90)).millisecondsSinceEpoch,
+      );
+    final sync = _sync(transport);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DekkiTheme.light(),
+        home: TableScreen(
+          sync: sync,
+          seatCount: TableSeatCount.four,
+          adapter: _Adapter(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    // The exact countdown text depends on the wall clock, so the screen
+    // test asserts presence; the ticking itself is covered by
+    // turn_timer_test with a controllable clock.
+    expect(find.byType(TurnTimer), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.byType(TurnTimer), findsOneWidget);
+
+    transport.deadline = null;
+    await sync.refetchSnapshot();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(TurnTimer), findsNothing);
+
+    transport.deadline = Int64(
+      DateTime.now()
+          .subtract(const Duration(seconds: 1))
+          .millisecondsSinceEpoch,
+    );
+    await sync.refetchSnapshot();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text("Time's up"), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('gates actions on actor and connection state', (tester) async {
     final transport = _Transport();
     final sync = _sync(transport);
@@ -300,6 +350,7 @@ class _Transport implements TableReadTransport {
   var snapshots = 0;
   var events = <EventView>[];
   var waitingForHost = false;
+  Int64? deadline;
 
   @override
   Future<SessionView> getSession(String sessionId, String? token) async {
@@ -309,7 +360,11 @@ class _Transport implements TableReadTransport {
       title: 'Scripted table',
       viewerMemberId: 'viewer',
       authority: authority,
-      activeHand: HandView(actingMemberId: actor, ownCards: ownCards),
+      activeHand: HandView(
+        actingMemberId: actor,
+        ownCards: ownCards,
+        turnDeadlineUnixMs: deadline,
+      ),
       members: [
         MemberView(memberId: 'viewer', displayName: 'Jordan', seatNumber: 1),
         MemberView(memberId: 'other', displayName: 'Taylor', seatNumber: 2),

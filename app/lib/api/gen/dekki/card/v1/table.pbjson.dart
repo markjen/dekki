@@ -552,9 +552,19 @@ const HandView$json = {
       '10': 'scores'
     },
     {'1': 'game_run_id', '3': 13, '4': 1, '5': 9, '10': 'gameRunId'},
+    {
+      '1': 'turn_deadline_unix_ms',
+      '3': 14,
+      '4': 1,
+      '5': 4,
+      '9': 1,
+      '10': 'turnDeadlineUnixMs',
+      '17': true
+    },
   ],
   '8': [
     {'1': '_acting_member_id'},
+    {'1': '_turn_deadline_unix_ms'},
   ],
 };
 
@@ -571,7 +581,9 @@ final $typed_data.Uint8List handViewDescriptor = $convert.base64Decode(
     'aHVmZmxlQ29tbWl0bWVudBJKChJzdHJlZXRfY29tbWl0bWVudHMYCyADKAsyGy5kZWtraS5jYX'
     'JkLnYxLk1lbWJlckFtb3VudFIRc3RyZWV0Q29tbWl0bWVudHMSMAoGc2NvcmVzGAwgAygLMhgu'
     'ZGVra2kuY2FyZC52MS5HYW1lU2NvcmVSBnNjb3JlcxIeCgtnYW1lX3J1bl9pZBgNIAEoCVIJZ2'
-    'FtZVJ1bklkQhMKEV9hY3RpbmdfbWVtYmVyX2lk');
+    'FtZVJ1bklkEjYKFXR1cm5fZGVhZGxpbmVfdW5peF9tcxgOIAEoBEgBUhJ0dXJuRGVhZGxpbmVV'
+    'bml4TXOIAQFCEwoRX2FjdGluZ19tZW1iZXJfaWRCGAoWX3R1cm5fZGVhZGxpbmVfdW5peF9tcw'
+    '==');
 
 @$core.Deprecated('Use legalActionDescriptor instead')
 const LegalAction$json = {
