@@ -485,8 +485,8 @@ mod tests {
         session_id
     }
 
-    /// Append raw events to the log. The machine has no EndHand yet, so
-    /// multi-hand logs are seeded directly rather than played.
+    /// Append raw events to the log. Multi-hand logs are seeded directly
+    /// rather than played, as a deliberate test shortcut.
     fn append_events(
         service: &Service<
             MemoryStore<SessionState, TableEvent, Principal>,
@@ -598,7 +598,7 @@ mod tests {
         let service = service();
         let session_id = session_with_hand(&service);
         let table = TableId(session_id.clone());
-        // Two more hands, seeded: the machine has no EndHand yet.
+        // Two more hands, seeded directly as a test shortcut.
         let run_id = service
             .store()
             .head(&table)
