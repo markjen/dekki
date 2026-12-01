@@ -246,7 +246,11 @@ jobs:
           # One line: the action runs each script line as a separate
           # `sh -c` invocation, so a bare `cd app` line would not carry
           # over to the next line.
-          script: cd app && flutter pub get && flutter test integration_test/embedded_host_test.dart
+          # --flavor dev: without a flavor, Gradle builds
+          # app-{dev,staging,prod}-debug.apk and flutter looks for
+          # app-debug.apk, which does not exist ("Gradle build failed to
+          # produce an .apk file" with no Gradle error).
+          script: cd app && flutter pub get && flutter test --flavor dev integration_test/embedded_host_test.dart
 
   ios-native:
     runs-on: macos-15
