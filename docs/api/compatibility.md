@@ -60,14 +60,12 @@ lint:
 ```
 
 `buf lint api` runs in CI (`scripts/ci-checks.py`, `protobuf-lint`
-check). The four files other workers own — `table.proto`,
-`history.proto`, `account.proto`, `big_two.proto` — are temporarily
-exempt from the comment rules only, via `ignore_only` in
-`api/buf.yaml`; `STANDARD` still applies to them. Their comments are a
-follow-up to #105: remove each path from `ignore_only` when its file is
-fully commented, and delete `ignore_only` entirely once it is empty.
-At that point every RPC and message in the module has both a doc comment
-and a section in [reference](reference.md).
+check). `account.proto` is temporarily exempt from the comment rules
+only, via `ignore_only` in `api/buf.yaml`; `STANDARD` still applies to
+it. Its comments are the last follow-up to #105: remove its path from
+`ignore_only` when it is fully commented, and delete `ignore_only`
+entirely once it is empty. At that point every RPC and message in the
+module has both a doc comment and a section in [reference](reference.md).
 
 Comment-only changes do not alter the wire: comments are source info,
 and the checked-in descriptor
@@ -97,11 +95,12 @@ stale.
   value in `common.proto`, `commands.proto`, `euchre.proto`,
   `hearts.proto`, `holdem.proto`, `service.proto` and
   `nearby/v1/envelope.proto` (249 lint findings fixed).
-- **Follow-up (not in this PR):** doc comments for `table.proto`
-  (96 findings), `history.proto` (106), `account.proto` (32) and
-  `big_two.proto` (14) — 248 findings in files other workers own — and
-  removing their `ignore_only` entries. The reference page already
-  documents those messages; only the proto comments are outstanding.
+- **Follow-up (not in this PR):** doc comments for `account.proto`
+  (32 findings) and removing its `ignore_only` entry. The reference
+  page already documents those messages; only the proto comments are
+  outstanding. Doc comments for `table.proto` (96), `history.proto`
+  (106) and `big_two.proto` (14) — 216 findings — are a separate
+  #105 follow-up PR.
 
 ### Earlier (pre-release, documented for context)
 

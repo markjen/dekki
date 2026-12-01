@@ -5,23 +5,40 @@ package dekki.card.v1;
 import "dekki/card/v1/common.proto";
 
 // The kind of a Big Two combination (docs/rules/big-two.md).
+// Combinations are listed in ascending strength: a higher category beats
+// any combination in a lower category.
 enum BigTwoCombination {
+  // No combination. Never sent as a played combination.
   BIG_TWO_COMBINATION_UNSPECIFIED = 0;
+  // A single card.
   BIG_TWO_COMBINATION_SINGLE = 1;
+  // Two cards of the same rank.
   BIG_TWO_COMBINATION_PAIR = 2;
+  // Three cards of the same rank.
   BIG_TWO_COMBINATION_TRIPLE = 3;
+  // Five cards of consecutive ranks, not all the same suit.
   BIG_TWO_COMBINATION_STRAIGHT = 4;
+  // Five cards of the same suit, not in sequence.
   BIG_TWO_COMBINATION_FLUSH = 5;
+  // Three cards of one rank plus two of another.
   BIG_TWO_COMBINATION_FULL_HOUSE = 6;
+  // Four cards of one rank plus any kicker card.
   BIG_TWO_COMBINATION_FOUR_OF_A_KIND = 7;
+  // Five consecutive ranks of the same suit; the strongest combination.
   BIG_TWO_COMBINATION_STRAIGHT_FLUSH = 8;
 }
 
+// Rule settings for a Big Two run. Big Two has no configurable options;
+// the pinned ruleset is docs/rules/big-two.md.
 message BigTwoRules {}
 
+// A Big Two command: play a combination or pass the turn.
 message BigTwoCommand {
+  // The command. Exactly one field is set.
   oneof action {
+    // Play a legal combination from hand.
     CardList play_cards = 1;
+    // Pass the turn; not allowed on a fresh lead.
     Empty pass_turn = 2;
   }
 }

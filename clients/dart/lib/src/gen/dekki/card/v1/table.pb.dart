@@ -26,6 +26,8 @@ export 'table.pbenum.dart';
 
 enum GameRules_Settings { holdEm, hearts, bigTwo, euchre, notSet }
 
+/// The rules for one game run: which game, which pinned rules version,
+/// and that game's settings. Exactly one settings field is set.
 class GameRules extends $pb.GeneratedMessage {
   factory GameRules({
     $1.Game? game,
@@ -117,6 +119,7 @@ class GameRules extends $pb.GeneratedMessage {
       _GameRules_SettingsByTag[$_whichOneof(0)]!;
   void clearSettings() => clearField($_whichOneof(0));
 
+  /// The game this run plays.
   @$pb.TagNumber(1)
   $1.Game get game => $_getN(0);
   @$pb.TagNumber(1)
@@ -129,6 +132,7 @@ class GameRules extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearGame() => clearField(1);
 
+  /// The pinned rules version, for example the rules document's version.
   @$pb.TagNumber(2)
   $core.String get rulesVersion => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -141,6 +145,7 @@ class GameRules extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearRulesVersion() => clearField(2);
 
+  /// Texas Hold'em settings.
   @$pb.TagNumber(3)
   $2.HoldEmRules get holdEm => $_getN(2);
   @$pb.TagNumber(3)
@@ -155,6 +160,7 @@ class GameRules extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   $2.HoldEmRules ensureHoldEm() => $_ensure(2);
 
+  /// Hearts settings.
   @$pb.TagNumber(4)
   $3.HeartsRules get hearts => $_getN(3);
   @$pb.TagNumber(4)
@@ -169,6 +175,7 @@ class GameRules extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   $3.HeartsRules ensureHearts() => $_ensure(3);
 
+  /// Big Two settings.
   @$pb.TagNumber(5)
   $4.BigTwoRules get bigTwo => $_getN(4);
   @$pb.TagNumber(5)
@@ -183,6 +190,7 @@ class GameRules extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   $4.BigTwoRules ensureBigTwo() => $_ensure(4);
 
+  /// Euchre settings.
   @$pb.TagNumber(6)
   $5.EuchreRules get euchre => $_getN(5);
   @$pb.TagNumber(6)
@@ -198,6 +206,7 @@ class GameRules extends $pb.GeneratedMessage {
   $5.EuchreRules ensureEuchre() => $_ensure(5);
 }
 
+/// Request to create a new session (table). The caller becomes its owner.
 class CreateSessionRequest extends $pb.GeneratedMessage {
   factory CreateSessionRequest({
     $core.String? requestId,
@@ -257,6 +266,8 @@ class CreateSessionRequest extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<CreateSessionRequest>(create);
   static CreateSessionRequest? _defaultInstance;
 
+  /// Idempotency key for this request. Must be a UUID; reusing one with a
+  /// different payload is an idempotency conflict.
   @$pb.TagNumber(1)
   $core.String get requestId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -269,6 +280,7 @@ class CreateSessionRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearRequestId() => clearField(1);
 
+  /// The table's title, shown in invites and session lists.
   @$pb.TagNumber(2)
   $core.String get title => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -281,6 +293,7 @@ class CreateSessionRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearTitle() => clearField(2);
 
+  /// The creating member's display name.
   @$pb.TagNumber(3)
   $core.String get displayName => $_getSZ(2);
   @$pb.TagNumber(3)
@@ -294,6 +307,7 @@ class CreateSessionRequest extends $pb.GeneratedMessage {
   void clearDisplayName() => clearField(3);
 }
 
+/// Response to creating a session: the new session view and its invite code.
 class CreateSessionResponse extends $pb.GeneratedMessage {
   factory CreateSessionResponse({
     SessionView? session,
@@ -350,6 +364,7 @@ class CreateSessionResponse extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<CreateSessionResponse>(create);
   static CreateSessionResponse? _defaultInstance;
 
+  /// The created session.
   @$pb.TagNumber(1)
   SessionView get session => $_getN(0);
   @$pb.TagNumber(1)
@@ -364,6 +379,7 @@ class CreateSessionResponse extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   SessionView ensureSession() => $_ensure(0);
 
+  /// The invite code for this session; share it to let others join.
   @$pb.TagNumber(2)
   $core.String get joinCode => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -377,6 +393,7 @@ class CreateSessionResponse extends $pb.GeneratedMessage {
   void clearJoinCode() => clearField(2);
 }
 
+/// Request to resolve an invite code to the session it names.
 class ResolveInviteRequest extends $pb.GeneratedMessage {
   factory ResolveInviteRequest({
     $core.String? joinCode,
@@ -426,6 +443,7 @@ class ResolveInviteRequest extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<ResolveInviteRequest>(create);
   static ResolveInviteRequest? _defaultInstance;
 
+  /// The invite code to resolve.
   @$pb.TagNumber(1)
   $core.String get joinCode => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -439,6 +457,7 @@ class ResolveInviteRequest extends $pb.GeneratedMessage {
   void clearJoinCode() => clearField(1);
 }
 
+/// Response to resolving an invite code: the session title and authority.
 class ResolveInviteResponse extends $pb.GeneratedMessage {
   factory ResolveInviteResponse({
     $core.String? title,
@@ -497,6 +516,7 @@ class ResolveInviteResponse extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<ResolveInviteResponse>(create);
   static ResolveInviteResponse? _defaultInstance;
 
+  /// The session's title.
   @$pb.TagNumber(1)
   $core.String get title => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -509,6 +529,7 @@ class ResolveInviteResponse extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearTitle() => clearField(1);
 
+  /// Where the session's authoritative state lives.
   @$pb.TagNumber(2)
   $1.Authority get authority => $_getN(1);
   @$pb.TagNumber(2)
@@ -522,6 +543,7 @@ class ResolveInviteResponse extends $pb.GeneratedMessage {
   void clearAuthority() => clearField(2);
 }
 
+/// Request to join a session with an invite code.
 class JoinSessionRequest extends $pb.GeneratedMessage {
   factory JoinSessionRequest({
     $core.String? requestId,
@@ -580,6 +602,8 @@ class JoinSessionRequest extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<JoinSessionRequest>(create);
   static JoinSessionRequest? _defaultInstance;
 
+  /// Idempotency key for this request. Must be a UUID; reusing one with a
+  /// different payload is an idempotency conflict.
   @$pb.TagNumber(1)
   $core.String get requestId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -592,6 +616,7 @@ class JoinSessionRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearRequestId() => clearField(1);
 
+  /// The invite code for the session to join.
   @$pb.TagNumber(2)
   $core.String get joinCode => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -604,6 +629,7 @@ class JoinSessionRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearJoinCode() => clearField(2);
 
+  /// The joining member's display name.
   @$pb.TagNumber(3)
   $core.String get displayName => $_getSZ(2);
   @$pb.TagNumber(3)
@@ -617,6 +643,7 @@ class JoinSessionRequest extends $pb.GeneratedMessage {
   void clearDisplayName() => clearField(3);
 }
 
+/// Response to joining a session: the session view for the new member.
 class JoinSessionResponse extends $pb.GeneratedMessage {
   factory JoinSessionResponse({
     SessionView? session,
@@ -666,6 +693,7 @@ class JoinSessionResponse extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<JoinSessionResponse>(create);
   static JoinSessionResponse? _defaultInstance;
 
+  /// The joined session, as seen by the new member.
   @$pb.TagNumber(1)
   SessionView get session => $_getN(0);
   @$pb.TagNumber(1)
@@ -681,6 +709,7 @@ class JoinSessionResponse extends $pb.GeneratedMessage {
   SessionView ensureSession() => $_ensure(0);
 }
 
+/// Request for the rule catalog: the games and rule options a table can run.
 class GetRuleCatalogRequest extends $pb.GeneratedMessage {
   factory GetRuleCatalogRequest() => create();
   GetRuleCatalogRequest._() : super();
@@ -723,6 +752,7 @@ class GetRuleCatalogRequest extends $pb.GeneratedMessage {
   static GetRuleCatalogRequest? _defaultInstance;
 }
 
+/// Response to the rule catalog request.
 class GetRuleCatalogResponse extends $pb.GeneratedMessage {
   factory GetRuleCatalogResponse({
     $core.Iterable<RuleOption>? options,
@@ -774,10 +804,12 @@ class GetRuleCatalogResponse extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<GetRuleCatalogResponse>(create);
   static GetRuleCatalogResponse? _defaultInstance;
 
+  /// One option per playable game and rules variant.
   @$pb.TagNumber(1)
   $core.List<RuleOption> get options => $_getList(0);
 }
 
+/// One playable option in the rule catalog.
 class RuleOption extends $pb.GeneratedMessage {
   factory RuleOption({
     GameRules? defaults,
@@ -840,6 +872,7 @@ class RuleOption extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<RuleOption>(create);
   static RuleOption? _defaultInstance;
 
+  /// The default rules for this option.
   @$pb.TagNumber(1)
   GameRules get defaults => $_getN(0);
   @$pb.TagNumber(1)
@@ -854,6 +887,7 @@ class RuleOption extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   GameRules ensureDefaults() => $_ensure(0);
 
+  /// The fewest players this option supports.
   @$pb.TagNumber(2)
   $core.int get minPlayers => $_getIZ(1);
   @$pb.TagNumber(2)
@@ -866,6 +900,7 @@ class RuleOption extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearMinPlayers() => clearField(2);
 
+  /// The most players this option supports.
   @$pb.TagNumber(3)
   $core.int get maxPlayers => $_getIZ(2);
   @$pb.TagNumber(3)
@@ -878,6 +913,7 @@ class RuleOption extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearMaxPlayers() => clearField(3);
 
+  /// Whether this option uses chip betting.
   @$pb.TagNumber(4)
   $core.bool get usesBetting => $_getBF(3);
   @$pb.TagNumber(4)
@@ -891,6 +927,7 @@ class RuleOption extends $pb.GeneratedMessage {
   void clearUsesBetting() => clearField(4);
 }
 
+/// Request for the current view of one session.
 class GetSessionRequest extends $pb.GeneratedMessage {
   factory GetSessionRequest({
     $core.String? sessionId,
@@ -939,6 +976,7 @@ class GetSessionRequest extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<GetSessionRequest>(create);
   static GetSessionRequest? _defaultInstance;
 
+  /// The session to fetch.
   @$pb.TagNumber(1)
   $core.String get sessionId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -1027,6 +1065,8 @@ class ReportNameRequest extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<ReportNameRequest>(create);
   static ReportNameRequest? _defaultInstance;
 
+  /// Idempotency key for this request. Must be a UUID; reusing one with a
+  /// different payload is an idempotency conflict.
   @$pb.TagNumber(1)
   $core.String get requestId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -1039,6 +1079,7 @@ class ReportNameRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearRequestId() => clearField(1);
 
+  /// The session the report is about.
   @$pb.TagNumber(2)
   $core.String get sessionId => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -1051,6 +1092,7 @@ class ReportNameRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearSessionId() => clearField(2);
 
+  /// The reported member; empty when the report targets the table title.
   @$pb.TagNumber(3)
   $core.String get reportedMemberId => $_getSZ(2);
   @$pb.TagNumber(3)
@@ -1063,6 +1105,7 @@ class ReportNameRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearReportedMemberId() => clearField(3);
 
+  /// Why the name is being reported.
   @$pb.TagNumber(4)
   ReportReason get reason => $_getN(3);
   @$pb.TagNumber(4)
@@ -1075,6 +1118,7 @@ class ReportNameRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   void clearReason() => clearField(4);
 
+  /// Free-text detail, at most 500 characters.
   @$pb.TagNumber(5)
   $core.String get detail => $_getSZ(4);
   @$pb.TagNumber(5)
@@ -1088,6 +1132,7 @@ class ReportNameRequest extends $pb.GeneratedMessage {
   void clearDetail() => clearField(5);
 }
 
+/// Response to reporting a name: the report's identifier.
 class ReportNameResponse extends $pb.GeneratedMessage {
   factory ReportNameResponse({
     $core.String? reportId,
@@ -1136,6 +1181,7 @@ class ReportNameResponse extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<ReportNameResponse>(create);
   static ReportNameResponse? _defaultInstance;
 
+  /// The identifier of the recorded report.
   @$pb.TagNumber(1)
   $core.String get reportId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -1149,6 +1195,7 @@ class ReportNameResponse extends $pb.GeneratedMessage {
   void clearReportId() => clearField(1);
 }
 
+/// Response to fetching a session: the current session view.
 class GetSessionResponse extends $pb.GeneratedMessage {
   factory GetSessionResponse({
     SessionView? session,
@@ -1198,6 +1245,7 @@ class GetSessionResponse extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<GetSessionResponse>(create);
   static GetSessionResponse? _defaultInstance;
 
+  /// The requested session.
   @$pb.TagNumber(1)
   SessionView get session => $_getN(0);
   @$pb.TagNumber(1)
@@ -1213,6 +1261,9 @@ class GetSessionResponse extends $pb.GeneratedMessage {
   SessionView ensureSession() => $_ensure(0);
 }
 
+/// The current view of a session, as seen by the requesting member. Hidden
+/// information (other members' cards, the join code for members without
+/// invite-management permission) is omitted or redacted.
 class SessionView extends $pb.GeneratedMessage {
   factory SessionView({
     $core.String? sessionId,
@@ -1354,6 +1405,7 @@ class SessionView extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<SessionView>(create);
   static SessionView? _defaultInstance;
 
+  /// The session's identifier.
   @$pb.TagNumber(1)
   $core.String get sessionId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -1366,6 +1418,7 @@ class SessionView extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearSessionId() => clearField(1);
 
+  /// The table's title.
   @$pb.TagNumber(2)
   $core.String get title => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -1378,6 +1431,7 @@ class SessionView extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearTitle() => clearField(2);
 
+  /// Monotonic version of the session state; increments on every accepted change.
   @$pb.TagNumber(3)
   $fixnum.Int64 get stateVersion => $_getI64(2);
   @$pb.TagNumber(3)
@@ -1390,6 +1444,7 @@ class SessionView extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearStateVersion() => clearField(3);
 
+  /// Cursor of the latest event; pass as `after_cursor` to read newer events.
   @$pb.TagNumber(4)
   $fixnum.Int64 get eventCursor => $_getI64(3);
   @$pb.TagNumber(4)
@@ -1402,6 +1457,8 @@ class SessionView extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   void clearEventCursor() => clearField(4);
 
+  /// Epoch of the session's authority, incremented when authority moves; a
+  /// deadline or view from an older epoch is stale.
   @$pb.TagNumber(5)
   $fixnum.Int64 get authorityEpoch => $_getI64(4);
   @$pb.TagNumber(5)
@@ -1414,6 +1471,7 @@ class SessionView extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   void clearAuthorityEpoch() => clearField(5);
 
+  /// Where the session's authoritative state lives.
   @$pb.TagNumber(6)
   $1.Authority get authority => $_getN(5);
   @$pb.TagNumber(6)
@@ -1426,6 +1484,7 @@ class SessionView extends $pb.GeneratedMessage {
   @$pb.TagNumber(6)
   void clearAuthority() => clearField(6);
 
+  /// The session's lifecycle phase.
   @$pb.TagNumber(7)
   $1.Phase get phase => $_getN(6);
   @$pb.TagNumber(7)
@@ -1438,6 +1497,7 @@ class SessionView extends $pb.GeneratedMessage {
   @$pb.TagNumber(7)
   void clearPhase() => clearField(7);
 
+  /// The member id of the session owner.
   @$pb.TagNumber(8)
   $core.String get ownerMemberId => $_getSZ(7);
   @$pb.TagNumber(8)
@@ -1450,6 +1510,7 @@ class SessionView extends $pb.GeneratedMessage {
   @$pb.TagNumber(8)
   void clearOwnerMemberId() => clearField(8);
 
+  /// The member id of the requesting member (the viewer).
   @$pb.TagNumber(9)
   $core.String get viewerMemberId => $_getSZ(8);
   @$pb.TagNumber(9)
@@ -1462,9 +1523,11 @@ class SessionView extends $pb.GeneratedMessage {
   @$pb.TagNumber(9)
   void clearViewerMemberId() => clearField(9);
 
+  /// The session's members.
   @$pb.TagNumber(10)
   $core.List<MemberView> get members => $_getList(9);
 
+  /// The rules of the selected game.
   @$pb.TagNumber(11)
   GameRules get selectedRules => $_getN(10);
   @$pb.TagNumber(11)
@@ -1479,6 +1542,7 @@ class SessionView extends $pb.GeneratedMessage {
   @$pb.TagNumber(11)
   GameRules ensureSelectedRules() => $_ensure(10);
 
+  /// The hand in progress, when a hand is running.
   @$pb.TagNumber(12)
   HandView get activeHand => $_getN(11);
   @$pb.TagNumber(12)
@@ -1506,6 +1570,7 @@ class SessionView extends $pb.GeneratedMessage {
   @$pb.TagNumber(13)
   void clearJoinCode() => clearField(13);
 
+  /// The default chip stack for members of this session.
   @$pb.TagNumber(14)
   $fixnum.Int64 get defaultStack => $_getI64(13);
   @$pb.TagNumber(14)
@@ -1518,6 +1583,7 @@ class SessionView extends $pb.GeneratedMessage {
   @$pb.TagNumber(14)
   void clearDefaultStack() => clearField(14);
 
+  /// The identifier of the current game run, when a game is selected.
   @$pb.TagNumber(15)
   $core.String get gameRunId => $_getSZ(14);
   @$pb.TagNumber(15)
@@ -1530,10 +1596,12 @@ class SessionView extends $pb.GeneratedMessage {
   @$pb.TagNumber(15)
   void clearGameRunId() => clearField(15);
 
+  /// Scores per game, shared by the members listed in each score.
   @$pb.TagNumber(16)
   $core.List<$1.GameScore> get gameScores => $_getList(15);
 }
 
+/// One member of a session, as seen by the viewer.
 class MemberView extends $pb.GeneratedMessage {
   factory MemberView({
     $core.String? memberId,
@@ -1601,6 +1669,7 @@ class MemberView extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<MemberView>(create);
   static MemberView? _defaultInstance;
 
+  /// The member's identifier.
   @$pb.TagNumber(1)
   $core.String get memberId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -1613,6 +1682,7 @@ class MemberView extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearMemberId() => clearField(1);
 
+  /// The member's display name.
   @$pb.TagNumber(2)
   $core.String get displayName => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -1625,6 +1695,7 @@ class MemberView extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearDisplayName() => clearField(2);
 
+  /// The member's seat number, when seated.
   @$pb.TagNumber(3)
   $core.int get seatNumber => $_getIZ(2);
   @$pb.TagNumber(3)
@@ -1637,6 +1708,7 @@ class MemberView extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearSeatNumber() => clearField(3);
 
+  /// The member's chip stack.
   @$pb.TagNumber(4)
   $fixnum.Int64 get stack => $_getI64(3);
   @$pb.TagNumber(4)
@@ -1649,6 +1721,7 @@ class MemberView extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   void clearStack() => clearField(4);
 
+  /// Whether the member is ready to play.
   @$pb.TagNumber(5)
   $core.bool get ready => $_getBF(4);
   @$pb.TagNumber(5)
@@ -1662,6 +1735,9 @@ class MemberView extends $pb.GeneratedMessage {
   void clearReady() => clearField(5);
 }
 
+/// The view of the hand in progress, as seen by the requesting member.
+/// Other members' hidden cards are omitted; only the viewer's own cards
+/// appear in `own_cards`.
 class HandView extends $pb.GeneratedMessage {
   factory HandView({
     $core.String? handId,
@@ -1787,6 +1863,7 @@ class HandView extends $pb.GeneratedMessage {
       _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<HandView>(create);
   static HandView? _defaultInstance;
 
+  /// The hand's identifier.
   @$pb.TagNumber(1)
   $core.String get handId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -1799,6 +1876,7 @@ class HandView extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearHandId() => clearField(1);
 
+  /// The rules of this hand.
   @$pb.TagNumber(2)
   GameRules get rules => $_getN(1);
   @$pb.TagNumber(2)
@@ -1826,6 +1904,7 @@ class HandView extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearStage() => clearField(3);
 
+  /// The member whose turn it is to act, when a member is to act.
   @$pb.TagNumber(4)
   $core.String get actingMemberId => $_getSZ(3);
   @$pb.TagNumber(4)
@@ -1838,21 +1917,27 @@ class HandView extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   void clearActingMemberId() => clearField(4);
 
+  /// The viewer's own cards.
   @$pb.TagNumber(5)
   $core.List<$1.Card> get ownCards => $_getList(4);
 
+  /// The shared board cards, when the game has a board.
   @$pb.TagNumber(6)
   $core.List<$1.Card> get board => $_getList(5);
 
+  /// The cards currently played on the table, per member.
   @$pb.TagNumber(7)
   $core.List<$1.PlayedCards> get currentPlay => $_getList(6);
 
+  /// The actions the acting member may legally take now.
   @$pb.TagNumber(8)
   $core.List<LegalAction> get legalActions => $_getList(7);
 
+  /// The pots in play, including side pots.
   @$pb.TagNumber(9)
   $core.List<$2.Pot> get pots => $_getList(8);
 
+  /// Commitment to the shuffle for this hand, for later verification.
   @$pb.TagNumber(10)
   $core.List<$core.int> get shuffleCommitment => $_getN(9);
   @$pb.TagNumber(10)
@@ -1869,9 +1954,11 @@ class HandView extends $pb.GeneratedMessage {
   @$pb.TagNumber(11)
   $core.List<$1.MemberAmount> get streetCommitments => $_getList(10);
 
+  /// Scores for this hand, shared by the members listed in each score.
   @$pb.TagNumber(12)
   $core.List<$1.GameScore> get scores => $_getList(11);
 
+  /// The identifier of the game run this hand belongs to.
   @$pb.TagNumber(13)
   $core.String get gameRunId => $_getSZ(12);
   @$pb.TagNumber(13)
@@ -1917,6 +2004,7 @@ enum LegalAction_Action {
   notSet
 }
 
+/// One action the acting member may take. Exactly one field is set.
 class LegalAction extends $pb.GeneratedMessage {
   factory LegalAction({
     $1.CardSelection? playCards,
@@ -2038,6 +2126,7 @@ class LegalAction extends $pb.GeneratedMessage {
       _LegalAction_ActionByTag[$_whichOneof(0)]!;
   void clearAction() => clearField($_whichOneof(0));
 
+  /// Play cards from hand (card games).
   @$pb.TagNumber(1)
   $1.CardSelection get playCards => $_getN(0);
   @$pb.TagNumber(1)
@@ -2052,6 +2141,7 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   $1.CardSelection ensurePlayCards() => $_ensure(0);
 
+  /// Pass cards to another player (Hearts).
   @$pb.TagNumber(2)
   $1.CardSelection get passCards => $_getN(1);
   @$pb.TagNumber(2)
@@ -2066,6 +2156,7 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   $1.CardSelection ensurePassCards() => $_ensure(1);
 
+  /// Pass the turn without playing (Big Two).
   @$pb.TagNumber(3)
   $1.Empty get passTurn => $_getN(2);
   @$pb.TagNumber(3)
@@ -2080,6 +2171,7 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   $1.Empty ensurePassTurn() => $_ensure(2);
 
+  /// Choose the trump suit (Euchre).
   @$pb.TagNumber(4)
   $5.TrumpOptions get chooseTrump => $_getN(3);
   @$pb.TagNumber(4)
@@ -2094,6 +2186,7 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   $5.TrumpOptions ensureChooseTrump() => $_ensure(3);
 
+  /// Discard a card (Euchre dealer pickup).
   @$pb.TagNumber(5)
   $1.CardSelection get discard => $_getN(4);
   @$pb.TagNumber(5)
@@ -2108,6 +2201,7 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   $1.CardSelection ensureDiscard() => $_ensure(4);
 
+  /// Check (Hold'em).
   @$pb.TagNumber(6)
   $1.Empty get check_6 => $_getN(5);
   @$pb.TagNumber(6)
@@ -2122,6 +2216,7 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(6)
   $1.Empty ensureCheck_6() => $_ensure(5);
 
+  /// Call the current wager (Hold'em).
   @$pb.TagNumber(7)
   $2.CallOption get call => $_getN(6);
   @$pb.TagNumber(7)
@@ -2136,6 +2231,7 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(7)
   $2.CallOption ensureCall() => $_ensure(6);
 
+  /// Raise or bet (Hold'em).
   @$pb.TagNumber(8)
   $2.WagerOption get wager => $_getN(7);
   @$pb.TagNumber(8)
@@ -2150,6 +2246,7 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(8)
   $2.WagerOption ensureWager() => $_ensure(7);
 
+  /// Fold (Hold'em).
   @$pb.TagNumber(9)
   $1.Empty get fold => $_getN(8);
   @$pb.TagNumber(9)
@@ -2164,6 +2261,7 @@ class LegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(9)
   $1.Empty ensureFold() => $_ensure(8);
 
+  /// Go all in (Hold'em).
   @$pb.TagNumber(10)
   $2.AllInOption get allIn => $_getN(9);
   @$pb.TagNumber(10)

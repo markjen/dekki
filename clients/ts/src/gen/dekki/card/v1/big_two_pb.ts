@@ -15,6 +15,9 @@ export const file_dekki_card_v1_big_two: GenFile = /*@__PURE__*/
   fileDesc("ChtkZWtraS9jYXJkL3YxL2JpZ190d28ucHJvdG8SDWRla2tpLmNhcmQudjEiDQoLQmlnVHdvUnVsZXMicwoNQmlnVHdvQ29tbWFuZBItCgpwbGF5X2NhcmRzGAEgASgLMhcuZGVra2kuY2FyZC52MS5DYXJkTGlzdEgAEikKCXBhc3NfdHVybhgCIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIAEIICgZhY3Rpb24ibgoSQmlnVHdvUGF0dGVybkdyb3VwEi4KBGtpbmQYASABKA4yIC5kZWtraS5jYXJkLnYxLkJpZ1R3b0NvbWJpbmF0aW9uEigKB29wdGlvbnMYAiADKAsyFy5kZWtraS5jYXJkLnYxLkNhcmRMaXN0IrcCCgpCaWdUd29WaWV3Ei0KDGN1cnJlbnRfcGxheRgBIAEoCzIXLmRla2tpLmNhcmQudjEuQ2FyZExpc3QSHwoSY3VycmVudF9vd25lcl9zZWF0GAIgASgNSACIAQESFAoMcGFzc2VkX3NlYXRzGAMgAygNEhEKCXR1cm5fc2VhdBgEIAEoDRIUCgxmaW5pc2hfb3JkZXIYBSADKA0SEgoKY2FyZHNfbGVmdBgGIAMoDRIVCg1oYW5kX2NvbXBsZXRlGAcgASgIEjkKDnBhdHRlcm5fZ3JvdXBzGAggAygLMiEuZGVra2kuY2FyZC52MS5CaWdUd29QYXR0ZXJuR3JvdXASHQoVb3BlbmluZ19jYXJkX3JlcXVpcmVkGAkgASgIQhUKE19jdXJyZW50X293bmVyX3NlYXQqywIKEUJpZ1R3b0NvbWJpbmF0aW9uEiMKH0JJR19UV09fQ09NQklOQVRJT05fVU5TUEVDSUZJRUQQABIeChpCSUdfVFdPX0NPTUJJTkFUSU9OX1NJTkdMRRABEhwKGEJJR19UV09fQ09NQklOQVRJT05fUEFJUhACEh4KGkJJR19UV09fQ09NQklOQVRJT05fVFJJUExFEAMSIAocQklHX1RXT19DT01CSU5BVElPTl9TVFJBSUdIVBAEEh0KGUJJR19UV09fQ09NQklOQVRJT05fRkxVU0gQBRIiCh5CSUdfVFdPX0NPTUJJTkFUSU9OX0ZVTExfSE9VU0UQBhImCiJCSUdfVFdPX0NPTUJJTkFUSU9OX0ZPVVJfT0ZfQV9LSU5EEAcSJgoiQklHX1RXT19DT01CSU5BVElPTl9TVFJBSUdIVF9GTFVTSBAIYgZwcm90bzM", [file_dekki_card_v1_common]);
 
 /**
+ * Rule settings for a Big Two run. Big Two has no configurable options;
+ * the pinned ruleset is docs/rules/big-two.md.
+ *
  * @generated from message dekki.card.v1.BigTwoRules
  */
 export type BigTwoRules = Message<"dekki.card.v1.BigTwoRules"> & {
@@ -28,20 +31,28 @@ export const BigTwoRulesSchema: GenMessage<BigTwoRules> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_big_two, 0);
 
 /**
+ * A Big Two command: play a combination or pass the turn.
+ *
  * @generated from message dekki.card.v1.BigTwoCommand
  */
 export type BigTwoCommand = Message<"dekki.card.v1.BigTwoCommand"> & {
   /**
+   * The command. Exactly one field is set.
+   *
    * @generated from oneof dekki.card.v1.BigTwoCommand.action
    */
   action: {
     /**
+     * Play a legal combination from hand.
+     *
      * @generated from field: dekki.card.v1.CardList play_cards = 1;
      */
     value: CardList;
     case: "playCards";
   } | {
     /**
+     * Pass the turn; not allowed on a fresh lead.
+     *
      * @generated from field: dekki.card.v1.Empty pass_turn = 2;
      */
     value: Empty;
@@ -168,51 +179,71 @@ export const BigTwoViewSchema: GenMessage<BigTwoView> = /*@__PURE__*/
 
 /**
  * The kind of a Big Two combination (docs/rules/big-two.md).
+ * Combinations are listed in ascending strength: a higher category beats
+ * any combination in a lower category.
  *
  * @generated from enum dekki.card.v1.BigTwoCombination
  */
 export enum BigTwoCombination {
   /**
+   * No combination. Never sent as a played combination.
+   *
    * @generated from enum value: BIG_TWO_COMBINATION_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * A single card.
+   *
    * @generated from enum value: BIG_TWO_COMBINATION_SINGLE = 1;
    */
   SINGLE = 1,
 
   /**
+   * Two cards of the same rank.
+   *
    * @generated from enum value: BIG_TWO_COMBINATION_PAIR = 2;
    */
   PAIR = 2,
 
   /**
+   * Three cards of the same rank.
+   *
    * @generated from enum value: BIG_TWO_COMBINATION_TRIPLE = 3;
    */
   TRIPLE = 3,
 
   /**
+   * Five cards of consecutive ranks, not all the same suit.
+   *
    * @generated from enum value: BIG_TWO_COMBINATION_STRAIGHT = 4;
    */
   STRAIGHT = 4,
 
   /**
+   * Five cards of the same suit, not in sequence.
+   *
    * @generated from enum value: BIG_TWO_COMBINATION_FLUSH = 5;
    */
   FLUSH = 5,
 
   /**
+   * Three cards of one rank plus two of another.
+   *
    * @generated from enum value: BIG_TWO_COMBINATION_FULL_HOUSE = 6;
    */
   FULL_HOUSE = 6,
 
   /**
+   * Four cards of one rank plus any kicker card.
+   *
    * @generated from enum value: BIG_TWO_COMBINATION_FOUR_OF_A_KIND = 7;
    */
   FOUR_OF_A_KIND = 7,
 
   /**
+   * Five consecutive ranks of the same suit; the strongest combination.
+   *
    * @generated from enum value: BIG_TWO_COMBINATION_STRAIGHT_FLUSH = 8;
    */
   STRAIGHT_FLUSH = 8,

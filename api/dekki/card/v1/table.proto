@@ -8,70 +8,114 @@ import "dekki/card/v1/euchre.proto";
 import "dekki/card/v1/hearts.proto";
 import "dekki/card/v1/holdem.proto";
 
+// The rules for one game run: which game, which pinned rules version,
+// and that game's settings. Exactly one settings field is set.
 message GameRules {
+  // The game this run plays.
   Game game = 1;
+  // The pinned rules version, for example the rules document's version.
   string rules_version = 2;
+  // Per-game settings. Exactly one field is set, matching `game`.
   oneof settings {
+    // Texas Hold'em settings.
     HoldEmRules hold_em = 3;
+    // Hearts settings.
     HeartsRules hearts = 4;
+    // Big Two settings.
     BigTwoRules big_two = 5;
+    // Euchre settings.
     EuchreRules euchre = 6;
   }
 }
 
+// Request to create a new session (table). The caller becomes its owner.
 message CreateSessionRequest {
+  // Idempotency key for this request. Must be a UUID; reusing one with a
+  // different payload is an idempotency conflict.
   string request_id = 1;
+  // The table's title, shown in invites and session lists.
   string title = 2;
+  // The creating member's display name.
   string display_name = 3;
 }
 
+// Response to creating a session: the new session view and its invite code.
 message CreateSessionResponse {
+  // The created session.
   SessionView session = 1;
+  // The invite code for this session; share it to let others join.
   string join_code = 2;
 }
 
+// Request to resolve an invite code to the session it names.
 message ResolveInviteRequest {
+  // The invite code to resolve.
   string join_code = 1;
 }
 
+// Response to resolving an invite code: the session title and authority.
 message ResolveInviteResponse {
+  // The session's title.
   string title = 1;
+  // Where the session's authoritative state lives.
   Authority authority = 2;
 }
 
+// Request to join a session with an invite code.
 message JoinSessionRequest {
+  // Idempotency key for this request. Must be a UUID; reusing one with a
+  // different payload is an idempotency conflict.
   string request_id = 1;
+  // The invite code for the session to join.
   string join_code = 2;
+  // The joining member's display name.
   string display_name = 3;
 }
 
+// Response to joining a session: the session view for the new member.
 message JoinSessionResponse {
+  // The joined session, as seen by the new member.
   SessionView session = 1;
 }
 
+// Request for the rule catalog: the games and rule options a table can run.
 message GetRuleCatalogRequest {}
 
+// Response to the rule catalog request.
 message GetRuleCatalogResponse {
+  // One option per playable game and rules variant.
   repeated RuleOption options = 1;
 }
 
+// One playable option in the rule catalog.
 message RuleOption {
+  // The default rules for this option.
   GameRules defaults = 1;
+  // The fewest players this option supports.
   uint32 min_players = 2;
+  // The most players this option supports.
   uint32 max_players = 3;
+  // Whether this option uses chip betting.
   bool uses_betting = 4;
 }
 
+// Request for the current view of one session.
 message GetSessionRequest {
+  // The session to fetch.
   string session_id = 1;
 }
 
 // Why a name was reported (#71).
 enum ReportReason {
+  // No reason given. Never sent as a report's reason.
   REPORT_REASON_UNSPECIFIED = 0;
+  // The reported name is offensive.
   REPORT_REASON_OFFENSIVE_NAME = 1;
+  // The reported name impersonates someone.
   REPORT_REASON_IMPERSONATION = 2;
+  // The reported name is spam.
   REPORT_REASON_SPAM = 3;
+  // Some other reason; explain it in `detail`.
   REPORT_REASON_OTHER = 4;
 }
 
@@ -80,64 +124,113 @@ enum ReportReason {
 // invite codes. `reported_member_id` empty means the report targets the
 // table title itself. `detail` is free text, at most 500 characters.
 message ReportNameRequest {
+  // Idempotency key for this request. Must be a UUID; reusing one with a
+  // different payload is an idempotency conflict.
   string request_id = 1;
+  // The session the report is about.
   string session_id = 2;
+  // The reported member; empty when the report targets the table title.
   string reported_member_id = 3;
+  // Why the name is being reported.
   ReportReason reason = 4;
+  // Free-text detail, at most 500 characters.
   string detail = 5;
 }
 
+// Response to reporting a name: the report's identifier.
 message ReportNameResponse {
+  // The identifier of the recorded report.
   string report_id = 1;
 }
 
+// Response to fetching a session: the current session view.
 message GetSessionResponse {
+  // The requested session.
   SessionView session = 1;
 }
 
+// The current view of a session, as seen by the requesting member. Hidden
+// information (other members' cards, the join code for members without
+// invite-management permission) is omitted or redacted.
 message SessionView {
+  // The session's identifier.
   string session_id = 1;
+  // The table's title.
   string title = 2;
+  // Monotonic version of the session state; increments on every accepted change.
   uint64 state_version = 3;
+  // Cursor of the latest event; pass as `after_cursor` to read newer events.
   uint64 event_cursor = 4;
+  // Epoch of the session's authority, incremented when authority moves; a
+  // deadline or view from an older epoch is stale.
   uint64 authority_epoch = 5;
+  // Where the session's authoritative state lives.
   Authority authority = 6;
+  // The session's lifecycle phase.
   Phase phase = 7;
+  // The member id of the session owner.
   string owner_member_id = 8;
+  // The member id of the requesting member (the viewer).
   string viewer_member_id = 9;
+  // The session's members.
   repeated MemberView members = 10;
+  // The rules of the selected game.
   GameRules selected_rules = 11;
+  // The hand in progress, when a hand is running.
   HandView active_hand = 12;
   // Available only to members with invite-management permission.
   optional string join_code = 13;
+  // The default chip stack for members of this session.
   uint64 default_stack = 14;
+  // The identifier of the current game run, when a game is selected.
   optional string game_run_id = 15;
+  // Scores per game, shared by the members listed in each score.
   repeated GameScore game_scores = 16;
 }
 
+// One member of a session, as seen by the viewer.
 message MemberView {
+  // The member's identifier.
   string member_id = 1;
+  // The member's display name.
   string display_name = 2;
+  // The member's seat number, when seated.
   optional uint32 seat_number = 3;
+  // The member's chip stack.
   uint64 stack = 4;
+  // Whether the member is ready to play.
   bool ready = 5;
 }
 
+// The view of the hand in progress, as seen by the requesting member.
+// Other members' hidden cards are omitted; only the viewer's own cards
+// appear in `own_cards`.
 message HandView {
+  // The hand's identifier.
   string hand_id = 1;
+  // The rules of this hand.
   GameRules rules = 2;
   // Documented per rule version, e.g. preflop, flop, turn, river.
   string stage = 3;
+  // The member whose turn it is to act, when a member is to act.
   optional string acting_member_id = 4;
+  // The viewer's own cards.
   repeated Card own_cards = 5;
+  // The shared board cards, when the game has a board.
   repeated Card board = 6;
+  // The cards currently played on the table, per member.
   repeated PlayedCards current_play = 7;
+  // The actions the acting member may legally take now.
   repeated LegalAction legal_actions = 8;
+  // The pots in play, including side pots.
   repeated Pot pots = 9;
+  // Commitment to the shuffle for this hand, for later verification.
   bytes shuffle_commitment = 10;
   // Current-street commitments by member, including paid blinds.
   repeated MemberAmount street_commitments = 11;
+  // Scores for this hand, shared by the members listed in each score.
   repeated GameScore scores = 12;
+  // The identifier of the game run this hand belongs to.
   string game_run_id = 13;
   // Unix-millisecond deadline for the acting member's turn, when the host
   // has set a turn timer (#231). Absent when no turn timer is running; the
@@ -148,17 +241,29 @@ message HandView {
   optional uint64 turn_deadline_unix_ms = 14;
 }
 
+// One action the acting member may take. Exactly one field is set.
 message LegalAction {
+  // The action being offered.
   oneof action {
+    // Play cards from hand (card games).
     CardSelection play_cards = 1;
+    // Pass cards to another player (Hearts).
     CardSelection pass_cards = 2;
+    // Pass the turn without playing (Big Two).
     Empty pass_turn = 3;
+    // Choose the trump suit (Euchre).
     TrumpOptions choose_trump = 4;
+    // Discard a card (Euchre dealer pickup).
     CardSelection discard = 5;
+    // Check (Hold'em).
     Empty check = 6;
+    // Call the current wager (Hold'em).
     CallOption call = 7;
+    // Raise or bet (Hold'em).
     WagerOption wager = 8;
+    // Fold (Hold'em).
     Empty fold = 9;
+    // Go all in (Hold'em).
     AllInOption all_in = 10;
   }
 }

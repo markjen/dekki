@@ -13,6 +13,7 @@ import 'dart:core' as $core;
 
 import 'package:protobuf/protobuf.dart' as $pb;
 
+/// The outcome of a completed hand.
 class HandOutcome extends $pb.ProtobufEnum {
   static const HandOutcome HAND_OUTCOME_UNSPECIFIED =
       HandOutcome._(0, _omitEnumNames ? '' : 'HAND_OUTCOME_UNSPECIFIED');
@@ -34,6 +35,7 @@ class HandOutcome extends $pb.ProtobufEnum {
   const HandOutcome._($core.int v, $core.String n) : super(v, n);
 }
 
+/// Why a chip ledger entry was recorded.
 class ChipEntryKind extends $pb.ProtobufEnum {
   static const ChipEntryKind CHIP_ENTRY_KIND_UNSPECIFIED =
       ChipEntryKind._(0, _omitEnumNames ? '' : 'CHIP_ENTRY_KIND_UNSPECIFIED');

@@ -23,42 +23,59 @@ export const file_dekki_card_v1_table: GenFile = /*@__PURE__*/
   fileDesc("ChlkZWtraS9jYXJkL3YxL3RhYmxlLnByb3RvEg1kZWtraS5jYXJkLnYxIosCCglHYW1lUnVsZXMSIQoEZ2FtZRgBIAEoDjITLmRla2tpLmNhcmQudjEuR2FtZRIVCg1ydWxlc192ZXJzaW9uGAIgASgJEi0KB2hvbGRfZW0YAyABKAsyGi5kZWtraS5jYXJkLnYxLkhvbGRFbVJ1bGVzSAASLAoGaGVhcnRzGAQgASgLMhouZGVra2kuY2FyZC52MS5IZWFydHNSdWxlc0gAEi0KB2JpZ190d28YBSABKAsyGi5kZWtraS5jYXJkLnYxLkJpZ1R3b1J1bGVzSAASLAoGZXVjaHJlGAYgASgLMhouZGVra2kuY2FyZC52MS5FdWNocmVSdWxlc0gAQgoKCHNldHRpbmdzIk8KFENyZWF0ZVNlc3Npb25SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDQoFdGl0bGUYAiABKAkSFAoMZGlzcGxheV9uYW1lGAMgASgJIlcKFUNyZWF0ZVNlc3Npb25SZXNwb25zZRIrCgdzZXNzaW9uGAEgASgLMhouZGVra2kuY2FyZC52MS5TZXNzaW9uVmlldxIRCglqb2luX2NvZGUYAiABKAkiKQoUUmVzb2x2ZUludml0ZVJlcXVlc3QSEQoJam9pbl9jb2RlGAEgASgJIlMKFVJlc29sdmVJbnZpdGVSZXNwb25zZRINCgV0aXRsZRgBIAEoCRIrCglhdXRob3JpdHkYAiABKA4yGC5kZWtraS5jYXJkLnYxLkF1dGhvcml0eSJRChJKb2luU2Vzc2lvblJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRIRCglqb2luX2NvZGUYAiABKAkSFAoMZGlzcGxheV9uYW1lGAMgASgJIkIKE0pvaW5TZXNzaW9uUmVzcG9uc2USKwoHc2Vzc2lvbhgBIAEoCzIaLmRla2tpLmNhcmQudjEuU2Vzc2lvblZpZXciFwoVR2V0UnVsZUNhdGFsb2dSZXF1ZXN0IkQKFkdldFJ1bGVDYXRhbG9nUmVzcG9uc2USKgoHb3B0aW9ucxgBIAMoCzIZLmRla2tpLmNhcmQudjEuUnVsZU9wdGlvbiJ4CgpSdWxlT3B0aW9uEioKCGRlZmF1bHRzGAEgASgLMhguZGVra2kuY2FyZC52MS5HYW1lUnVsZXMSEwoLbWluX3BsYXllcnMYAiABKA0SEwoLbWF4X3BsYXllcnMYAyABKA0SFAoMdXNlc19iZXR0aW5nGAQgASgIIicKEUdldFNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkilAEKEVJlcG9ydE5hbWVSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRIaChJyZXBvcnRlZF9tZW1iZXJfaWQYAyABKAkSKwoGcmVhc29uGAQgASgOMhsuZGVra2kuY2FyZC52MS5SZXBvcnRSZWFzb24SDgoGZGV0YWlsGAUgASgJIicKElJlcG9ydE5hbWVSZXNwb25zZRIRCglyZXBvcnRfaWQYASABKAkiQQoSR2V0U2Vzc2lvblJlc3BvbnNlEisKB3Nlc3Npb24YASABKAsyGi5kZWtraS5jYXJkLnYxLlNlc3Npb25WaWV3Ip0ECgtTZXNzaW9uVmlldxISCgpzZXNzaW9uX2lkGAEgASgJEg0KBXRpdGxlGAIgASgJEhUKDXN0YXRlX3ZlcnNpb24YAyABKAQSFAoMZXZlbnRfY3Vyc29yGAQgASgEEhcKD2F1dGhvcml0eV9lcG9jaBgFIAEoBBIrCglhdXRob3JpdHkYBiABKA4yGC5kZWtraS5jYXJkLnYxLkF1dGhvcml0eRIjCgVwaGFzZRgHIAEoDjIULmRla2tpLmNhcmQudjEuUGhhc2USFwoPb3duZXJfbWVtYmVyX2lkGAggASgJEhgKEHZpZXdlcl9tZW1iZXJfaWQYCSABKAkSKgoHbWVtYmVycxgKIAMoCzIZLmRla2tpLmNhcmQudjEuTWVtYmVyVmlldxIwCg5zZWxlY3RlZF9ydWxlcxgLIAEoCzIYLmRla2tpLmNhcmQudjEuR2FtZVJ1bGVzEiwKC2FjdGl2ZV9oYW5kGAwgASgLMhcuZGVra2kuY2FyZC52MS5IYW5kVmlldxIWCglqb2luX2NvZGUYDSABKAlIAIgBARIVCg1kZWZhdWx0X3N0YWNrGA4gASgEEhgKC2dhbWVfcnVuX2lkGA8gASgJSAGIAQESLQoLZ2FtZV9zY29yZXMYECADKAsyGC5kZWtraS5jYXJkLnYxLkdhbWVTY29yZUIMCgpfam9pbl9jb2RlQg4KDF9nYW1lX3J1bl9pZCJ9CgpNZW1iZXJWaWV3EhEKCW1lbWJlcl9pZBgBIAEoCRIUCgxkaXNwbGF5X25hbWUYAiABKAkSGAoLc2VhdF9udW1iZXIYAyABKA1IAIgBARINCgVzdGFjaxgEIAEoBBINCgVyZWFkeRgFIAEoCEIOCgxfc2VhdF9udW1iZXIirAQKCEhhbmRWaWV3Eg8KB2hhbmRfaWQYASABKAkSJwoFcnVsZXMYAiABKAsyGC5kZWtraS5jYXJkLnYxLkdhbWVSdWxlcxINCgVzdGFnZRgDIAEoCRIdChBhY3RpbmdfbWVtYmVyX2lkGAQgASgJSACIAQESJgoJb3duX2NhcmRzGAUgAygLMhMuZGVra2kuY2FyZC52MS5DYXJkEiIKBWJvYXJkGAYgAygLMhMuZGVra2kuY2FyZC52MS5DYXJkEjAKDGN1cnJlbnRfcGxheRgHIAMoCzIaLmRla2tpLmNhcmQudjEuUGxheWVkQ2FyZHMSMQoNbGVnYWxfYWN0aW9ucxgIIAMoCzIaLmRla2tpLmNhcmQudjEuTGVnYWxBY3Rpb24SIAoEcG90cxgJIAMoCzISLmRla2tpLmNhcmQudjEuUG90EhoKEnNodWZmbGVfY29tbWl0bWVudBgKIAEoDBI3ChJzdHJlZXRfY29tbWl0bWVudHMYCyADKAsyGy5kZWtraS5jYXJkLnYxLk1lbWJlckFtb3VudBIoCgZzY29yZXMYDCADKAsyGC5kZWtraS5jYXJkLnYxLkdhbWVTY29yZRITCgtnYW1lX3J1bl9pZBgNIAEoCRIiChV0dXJuX2RlYWRsaW5lX3VuaXhfbXMYDiABKARIAYgBAUITChFfYWN0aW5nX21lbWJlcl9pZEIYChZfdHVybl9kZWFkbGluZV91bml4X21zIuMDCgtMZWdhbEFjdGlvbhIyCgpwbGF5X2NhcmRzGAEgASgLMhwuZGVra2kuY2FyZC52MS5DYXJkU2VsZWN0aW9uSAASMgoKcGFzc19jYXJkcxgCIAEoCzIcLmRla2tpLmNhcmQudjEuQ2FyZFNlbGVjdGlvbkgAEikKCXBhc3NfdHVybhgDIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABIzCgxjaG9vc2VfdHJ1bXAYBCABKAsyGy5kZWtraS5jYXJkLnYxLlRydW1wT3B0aW9uc0gAEi8KB2Rpc2NhcmQYBSABKAsyHC5kZWtraS5jYXJkLnYxLkNhcmRTZWxlY3Rpb25IABIlCgVjaGVjaxgGIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABIpCgRjYWxsGAcgASgLMhkuZGVra2kuY2FyZC52MS5DYWxsT3B0aW9uSAASKwoFd2FnZXIYCCABKAsyGi5kZWtraS5jYXJkLnYxLldhZ2VyT3B0aW9uSAASJAoEZm9sZBgJIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABIsCgZhbGxfaW4YCiABKAsyGi5kZWtraS5jYXJkLnYxLkFsbEluT3B0aW9uSABCCAoGYWN0aW9uKqEBCgxSZXBvcnRSZWFzb24SHQoZUkVQT1JUX1JFQVNPTl9VTlNQRUNJRklFRBAAEiAKHFJFUE9SVF9SRUFTT05fT0ZGRU5TSVZFX05BTUUQARIfChtSRVBPUlRfUkVBU09OX0lNUEVSU09OQVRJT04QAhIWChJSRVBPUlRfUkVBU09OX1NQQU0QAxIXChNSRVBPUlRfUkVBU09OX09USEVSEARiBnByb3RvMw", [file_dekki_card_v1_big_two, file_dekki_card_v1_common, file_dekki_card_v1_euchre, file_dekki_card_v1_hearts, file_dekki_card_v1_holdem]);
 
 /**
+ * The rules for one game run: which game, which pinned rules version,
+ * and that game's settings. Exactly one settings field is set.
+ *
  * @generated from message dekki.card.v1.GameRules
  */
 export type GameRules = Message<"dekki.card.v1.GameRules"> & {
   /**
+   * The game this run plays.
+   *
    * @generated from field: dekki.card.v1.Game game = 1;
    */
   game: Game;
 
   /**
+   * The pinned rules version, for example the rules document's version.
+   *
    * @generated from field: string rules_version = 2;
    */
   rulesVersion: string;
 
   /**
+   * Per-game settings. Exactly one field is set, matching `game`.
+   *
    * @generated from oneof dekki.card.v1.GameRules.settings
    */
   settings: {
     /**
+     * Texas Hold'em settings.
+     *
      * @generated from field: dekki.card.v1.HoldEmRules hold_em = 3;
      */
     value: HoldEmRules;
     case: "holdEm";
   } | {
     /**
+     * Hearts settings.
+     *
      * @generated from field: dekki.card.v1.HeartsRules hearts = 4;
      */
     value: HeartsRules;
     case: "hearts";
   } | {
     /**
+     * Big Two settings.
+     *
      * @generated from field: dekki.card.v1.BigTwoRules big_two = 5;
      */
     value: BigTwoRules;
     case: "bigTwo";
   } | {
     /**
+     * Euchre settings.
+     *
      * @generated from field: dekki.card.v1.EuchreRules euchre = 6;
      */
     value: EuchreRules;
@@ -74,20 +91,29 @@ export const GameRulesSchema: GenMessage<GameRules> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_table, 0);
 
 /**
+ * Request to create a new session (table). The caller becomes its owner.
+ *
  * @generated from message dekki.card.v1.CreateSessionRequest
  */
 export type CreateSessionRequest = Message<"dekki.card.v1.CreateSessionRequest"> & {
   /**
+   * Idempotency key for this request. Must be a UUID; reusing one with a
+   * different payload is an idempotency conflict.
+   *
    * @generated from field: string request_id = 1;
    */
   requestId: string;
 
   /**
+   * The table's title, shown in invites and session lists.
+   *
    * @generated from field: string title = 2;
    */
   title: string;
 
   /**
+   * The creating member's display name.
+   *
    * @generated from field: string display_name = 3;
    */
   displayName: string;
@@ -101,15 +127,21 @@ export const CreateSessionRequestSchema: GenMessage<CreateSessionRequest> = /*@_
   messageDesc(file_dekki_card_v1_table, 1);
 
 /**
+ * Response to creating a session: the new session view and its invite code.
+ *
  * @generated from message dekki.card.v1.CreateSessionResponse
  */
 export type CreateSessionResponse = Message<"dekki.card.v1.CreateSessionResponse"> & {
   /**
+   * The created session.
+   *
    * @generated from field: dekki.card.v1.SessionView session = 1;
    */
   session?: SessionView;
 
   /**
+   * The invite code for this session; share it to let others join.
+   *
    * @generated from field: string join_code = 2;
    */
   joinCode: string;
@@ -123,10 +155,14 @@ export const CreateSessionResponseSchema: GenMessage<CreateSessionResponse> = /*
   messageDesc(file_dekki_card_v1_table, 2);
 
 /**
+ * Request to resolve an invite code to the session it names.
+ *
  * @generated from message dekki.card.v1.ResolveInviteRequest
  */
 export type ResolveInviteRequest = Message<"dekki.card.v1.ResolveInviteRequest"> & {
   /**
+   * The invite code to resolve.
+   *
    * @generated from field: string join_code = 1;
    */
   joinCode: string;
@@ -140,15 +176,21 @@ export const ResolveInviteRequestSchema: GenMessage<ResolveInviteRequest> = /*@_
   messageDesc(file_dekki_card_v1_table, 3);
 
 /**
+ * Response to resolving an invite code: the session title and authority.
+ *
  * @generated from message dekki.card.v1.ResolveInviteResponse
  */
 export type ResolveInviteResponse = Message<"dekki.card.v1.ResolveInviteResponse"> & {
   /**
+   * The session's title.
+   *
    * @generated from field: string title = 1;
    */
   title: string;
 
   /**
+   * Where the session's authoritative state lives.
+   *
    * @generated from field: dekki.card.v1.Authority authority = 2;
    */
   authority: Authority;
@@ -162,20 +204,29 @@ export const ResolveInviteResponseSchema: GenMessage<ResolveInviteResponse> = /*
   messageDesc(file_dekki_card_v1_table, 4);
 
 /**
+ * Request to join a session with an invite code.
+ *
  * @generated from message dekki.card.v1.JoinSessionRequest
  */
 export type JoinSessionRequest = Message<"dekki.card.v1.JoinSessionRequest"> & {
   /**
+   * Idempotency key for this request. Must be a UUID; reusing one with a
+   * different payload is an idempotency conflict.
+   *
    * @generated from field: string request_id = 1;
    */
   requestId: string;
 
   /**
+   * The invite code for the session to join.
+   *
    * @generated from field: string join_code = 2;
    */
   joinCode: string;
 
   /**
+   * The joining member's display name.
+   *
    * @generated from field: string display_name = 3;
    */
   displayName: string;
@@ -189,10 +240,14 @@ export const JoinSessionRequestSchema: GenMessage<JoinSessionRequest> = /*@__PUR
   messageDesc(file_dekki_card_v1_table, 5);
 
 /**
+ * Response to joining a session: the session view for the new member.
+ *
  * @generated from message dekki.card.v1.JoinSessionResponse
  */
 export type JoinSessionResponse = Message<"dekki.card.v1.JoinSessionResponse"> & {
   /**
+   * The joined session, as seen by the new member.
+   *
    * @generated from field: dekki.card.v1.SessionView session = 1;
    */
   session?: SessionView;
@@ -206,6 +261,8 @@ export const JoinSessionResponseSchema: GenMessage<JoinSessionResponse> = /*@__P
   messageDesc(file_dekki_card_v1_table, 6);
 
 /**
+ * Request for the rule catalog: the games and rule options a table can run.
+ *
  * @generated from message dekki.card.v1.GetRuleCatalogRequest
  */
 export type GetRuleCatalogRequest = Message<"dekki.card.v1.GetRuleCatalogRequest"> & {
@@ -219,10 +276,14 @@ export const GetRuleCatalogRequestSchema: GenMessage<GetRuleCatalogRequest> = /*
   messageDesc(file_dekki_card_v1_table, 7);
 
 /**
+ * Response to the rule catalog request.
+ *
  * @generated from message dekki.card.v1.GetRuleCatalogResponse
  */
 export type GetRuleCatalogResponse = Message<"dekki.card.v1.GetRuleCatalogResponse"> & {
   /**
+   * One option per playable game and rules variant.
+   *
    * @generated from field: repeated dekki.card.v1.RuleOption options = 1;
    */
   options: RuleOption[];
@@ -236,25 +297,35 @@ export const GetRuleCatalogResponseSchema: GenMessage<GetRuleCatalogResponse> = 
   messageDesc(file_dekki_card_v1_table, 8);
 
 /**
+ * One playable option in the rule catalog.
+ *
  * @generated from message dekki.card.v1.RuleOption
  */
 export type RuleOption = Message<"dekki.card.v1.RuleOption"> & {
   /**
+   * The default rules for this option.
+   *
    * @generated from field: dekki.card.v1.GameRules defaults = 1;
    */
   defaults?: GameRules;
 
   /**
+   * The fewest players this option supports.
+   *
    * @generated from field: uint32 min_players = 2;
    */
   minPlayers: number;
 
   /**
+   * The most players this option supports.
+   *
    * @generated from field: uint32 max_players = 3;
    */
   maxPlayers: number;
 
   /**
+   * Whether this option uses chip betting.
+   *
    * @generated from field: bool uses_betting = 4;
    */
   usesBetting: boolean;
@@ -268,10 +339,14 @@ export const RuleOptionSchema: GenMessage<RuleOption> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_table, 9);
 
 /**
+ * Request for the current view of one session.
+ *
  * @generated from message dekki.card.v1.GetSessionRequest
  */
 export type GetSessionRequest = Message<"dekki.card.v1.GetSessionRequest"> & {
   /**
+   * The session to fetch.
+   *
    * @generated from field: string session_id = 1;
    */
   sessionId: string;
@@ -294,26 +369,37 @@ export const GetSessionRequestSchema: GenMessage<GetSessionRequest> = /*@__PURE_
  */
 export type ReportNameRequest = Message<"dekki.card.v1.ReportNameRequest"> & {
   /**
+   * Idempotency key for this request. Must be a UUID; reusing one with a
+   * different payload is an idempotency conflict.
+   *
    * @generated from field: string request_id = 1;
    */
   requestId: string;
 
   /**
+   * The session the report is about.
+   *
    * @generated from field: string session_id = 2;
    */
   sessionId: string;
 
   /**
+   * The reported member; empty when the report targets the table title.
+   *
    * @generated from field: string reported_member_id = 3;
    */
   reportedMemberId: string;
 
   /**
+   * Why the name is being reported.
+   *
    * @generated from field: dekki.card.v1.ReportReason reason = 4;
    */
   reason: ReportReason;
 
   /**
+   * Free-text detail, at most 500 characters.
+   *
    * @generated from field: string detail = 5;
    */
   detail: string;
@@ -327,10 +413,14 @@ export const ReportNameRequestSchema: GenMessage<ReportNameRequest> = /*@__PURE_
   messageDesc(file_dekki_card_v1_table, 11);
 
 /**
+ * Response to reporting a name: the report's identifier.
+ *
  * @generated from message dekki.card.v1.ReportNameResponse
  */
 export type ReportNameResponse = Message<"dekki.card.v1.ReportNameResponse"> & {
   /**
+   * The identifier of the recorded report.
+   *
    * @generated from field: string report_id = 1;
    */
   reportId: string;
@@ -344,10 +434,14 @@ export const ReportNameResponseSchema: GenMessage<ReportNameResponse> = /*@__PUR
   messageDesc(file_dekki_card_v1_table, 12);
 
 /**
+ * Response to fetching a session: the current session view.
+ *
  * @generated from message dekki.card.v1.GetSessionResponse
  */
 export type GetSessionResponse = Message<"dekki.card.v1.GetSessionResponse"> & {
   /**
+   * The requested session.
+   *
    * @generated from field: dekki.card.v1.SessionView session = 1;
    */
   session?: SessionView;
@@ -361,65 +455,94 @@ export const GetSessionResponseSchema: GenMessage<GetSessionResponse> = /*@__PUR
   messageDesc(file_dekki_card_v1_table, 13);
 
 /**
+ * The current view of a session, as seen by the requesting member. Hidden
+ * information (other members' cards, the join code for members without
+ * invite-management permission) is omitted or redacted.
+ *
  * @generated from message dekki.card.v1.SessionView
  */
 export type SessionView = Message<"dekki.card.v1.SessionView"> & {
   /**
+   * The session's identifier.
+   *
    * @generated from field: string session_id = 1;
    */
   sessionId: string;
 
   /**
+   * The table's title.
+   *
    * @generated from field: string title = 2;
    */
   title: string;
 
   /**
+   * Monotonic version of the session state; increments on every accepted change.
+   *
    * @generated from field: uint64 state_version = 3;
    */
   stateVersion: bigint;
 
   /**
+   * Cursor of the latest event; pass as `after_cursor` to read newer events.
+   *
    * @generated from field: uint64 event_cursor = 4;
    */
   eventCursor: bigint;
 
   /**
+   * Epoch of the session's authority, incremented when authority moves; a
+   * deadline or view from an older epoch is stale.
+   *
    * @generated from field: uint64 authority_epoch = 5;
    */
   authorityEpoch: bigint;
 
   /**
+   * Where the session's authoritative state lives.
+   *
    * @generated from field: dekki.card.v1.Authority authority = 6;
    */
   authority: Authority;
 
   /**
+   * The session's lifecycle phase.
+   *
    * @generated from field: dekki.card.v1.Phase phase = 7;
    */
   phase: Phase;
 
   /**
+   * The member id of the session owner.
+   *
    * @generated from field: string owner_member_id = 8;
    */
   ownerMemberId: string;
 
   /**
+   * The member id of the requesting member (the viewer).
+   *
    * @generated from field: string viewer_member_id = 9;
    */
   viewerMemberId: string;
 
   /**
+   * The session's members.
+   *
    * @generated from field: repeated dekki.card.v1.MemberView members = 10;
    */
   members: MemberView[];
 
   /**
+   * The rules of the selected game.
+   *
    * @generated from field: dekki.card.v1.GameRules selected_rules = 11;
    */
   selectedRules?: GameRules;
 
   /**
+   * The hand in progress, when a hand is running.
+   *
    * @generated from field: dekki.card.v1.HandView active_hand = 12;
    */
   activeHand?: HandView;
@@ -432,16 +555,22 @@ export type SessionView = Message<"dekki.card.v1.SessionView"> & {
   joinCode?: string;
 
   /**
+   * The default chip stack for members of this session.
+   *
    * @generated from field: uint64 default_stack = 14;
    */
   defaultStack: bigint;
 
   /**
+   * The identifier of the current game run, when a game is selected.
+   *
    * @generated from field: optional string game_run_id = 15;
    */
   gameRunId?: string;
 
   /**
+   * Scores per game, shared by the members listed in each score.
+   *
    * @generated from field: repeated dekki.card.v1.GameScore game_scores = 16;
    */
   gameScores: GameScore[];
@@ -455,30 +584,42 @@ export const SessionViewSchema: GenMessage<SessionView> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_table, 14);
 
 /**
+ * One member of a session, as seen by the viewer.
+ *
  * @generated from message dekki.card.v1.MemberView
  */
 export type MemberView = Message<"dekki.card.v1.MemberView"> & {
   /**
+   * The member's identifier.
+   *
    * @generated from field: string member_id = 1;
    */
   memberId: string;
 
   /**
+   * The member's display name.
+   *
    * @generated from field: string display_name = 2;
    */
   displayName: string;
 
   /**
+   * The member's seat number, when seated.
+   *
    * @generated from field: optional uint32 seat_number = 3;
    */
   seatNumber?: number;
 
   /**
+   * The member's chip stack.
+   *
    * @generated from field: uint64 stack = 4;
    */
   stack: bigint;
 
   /**
+   * Whether the member is ready to play.
+   *
    * @generated from field: bool ready = 5;
    */
   ready: boolean;
@@ -492,15 +633,23 @@ export const MemberViewSchema: GenMessage<MemberView> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_table, 15);
 
 /**
+ * The view of the hand in progress, as seen by the requesting member.
+ * Other members' hidden cards are omitted; only the viewer's own cards
+ * appear in `own_cards`.
+ *
  * @generated from message dekki.card.v1.HandView
  */
 export type HandView = Message<"dekki.card.v1.HandView"> & {
   /**
+   * The hand's identifier.
+   *
    * @generated from field: string hand_id = 1;
    */
   handId: string;
 
   /**
+   * The rules of this hand.
+   *
    * @generated from field: dekki.card.v1.GameRules rules = 2;
    */
   rules?: GameRules;
@@ -513,36 +662,50 @@ export type HandView = Message<"dekki.card.v1.HandView"> & {
   stage: string;
 
   /**
+   * The member whose turn it is to act, when a member is to act.
+   *
    * @generated from field: optional string acting_member_id = 4;
    */
   actingMemberId?: string;
 
   /**
+   * The viewer's own cards.
+   *
    * @generated from field: repeated dekki.card.v1.Card own_cards = 5;
    */
   ownCards: Card[];
 
   /**
+   * The shared board cards, when the game has a board.
+   *
    * @generated from field: repeated dekki.card.v1.Card board = 6;
    */
   board: Card[];
 
   /**
+   * The cards currently played on the table, per member.
+   *
    * @generated from field: repeated dekki.card.v1.PlayedCards current_play = 7;
    */
   currentPlay: PlayedCards[];
 
   /**
+   * The actions the acting member may legally take now.
+   *
    * @generated from field: repeated dekki.card.v1.LegalAction legal_actions = 8;
    */
   legalActions: LegalAction[];
 
   /**
+   * The pots in play, including side pots.
+   *
    * @generated from field: repeated dekki.card.v1.Pot pots = 9;
    */
   pots: Pot[];
 
   /**
+   * Commitment to the shuffle for this hand, for later verification.
+   *
    * @generated from field: bytes shuffle_commitment = 10;
    */
   shuffleCommitment: Uint8Array;
@@ -555,11 +718,15 @@ export type HandView = Message<"dekki.card.v1.HandView"> & {
   streetCommitments: MemberAmount[];
 
   /**
+   * Scores for this hand, shared by the members listed in each score.
+   *
    * @generated from field: repeated dekki.card.v1.GameScore scores = 12;
    */
   scores: GameScore[];
 
   /**
+   * The identifier of the game run this hand belongs to.
+   *
    * @generated from field: string game_run_id = 13;
    */
   gameRunId: string;
@@ -585,68 +752,92 @@ export const HandViewSchema: GenMessage<HandView> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_table, 16);
 
 /**
+ * One action the acting member may take. Exactly one field is set.
+ *
  * @generated from message dekki.card.v1.LegalAction
  */
 export type LegalAction = Message<"dekki.card.v1.LegalAction"> & {
   /**
+   * The action being offered.
+   *
    * @generated from oneof dekki.card.v1.LegalAction.action
    */
   action: {
     /**
+     * Play cards from hand (card games).
+     *
      * @generated from field: dekki.card.v1.CardSelection play_cards = 1;
      */
     value: CardSelection;
     case: "playCards";
   } | {
     /**
+     * Pass cards to another player (Hearts).
+     *
      * @generated from field: dekki.card.v1.CardSelection pass_cards = 2;
      */
     value: CardSelection;
     case: "passCards";
   } | {
     /**
+     * Pass the turn without playing (Big Two).
+     *
      * @generated from field: dekki.card.v1.Empty pass_turn = 3;
      */
     value: Empty;
     case: "passTurn";
   } | {
     /**
+     * Choose the trump suit (Euchre).
+     *
      * @generated from field: dekki.card.v1.TrumpOptions choose_trump = 4;
      */
     value: TrumpOptions;
     case: "chooseTrump";
   } | {
     /**
+     * Discard a card (Euchre dealer pickup).
+     *
      * @generated from field: dekki.card.v1.CardSelection discard = 5;
      */
     value: CardSelection;
     case: "discard";
   } | {
     /**
+     * Check (Hold'em).
+     *
      * @generated from field: dekki.card.v1.Empty check = 6;
      */
     value: Empty;
     case: "check";
   } | {
     /**
+     * Call the current wager (Hold'em).
+     *
      * @generated from field: dekki.card.v1.CallOption call = 7;
      */
     value: CallOption;
     case: "call";
   } | {
     /**
+     * Raise or bet (Hold'em).
+     *
      * @generated from field: dekki.card.v1.WagerOption wager = 8;
      */
     value: WagerOption;
     case: "wager";
   } | {
     /**
+     * Fold (Hold'em).
+     *
      * @generated from field: dekki.card.v1.Empty fold = 9;
      */
     value: Empty;
     case: "fold";
   } | {
     /**
+     * Go all in (Hold'em).
+     *
      * @generated from field: dekki.card.v1.AllInOption all_in = 10;
      */
     value: AllInOption;
@@ -668,26 +859,36 @@ export const LegalActionSchema: GenMessage<LegalAction> = /*@__PURE__*/
  */
 export enum ReportReason {
   /**
+   * No reason given. Never sent as a report's reason.
+   *
    * @generated from enum value: REPORT_REASON_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * The reported name is offensive.
+   *
    * @generated from enum value: REPORT_REASON_OFFENSIVE_NAME = 1;
    */
   OFFENSIVE_NAME = 1,
 
   /**
+   * The reported name impersonates someone.
+   *
    * @generated from enum value: REPORT_REASON_IMPERSONATION = 2;
    */
   IMPERSONATION = 2,
 
   /**
+   * The reported name is spam.
+   *
    * @generated from enum value: REPORT_REASON_SPAM = 3;
    */
   SPAM = 3,
 
   /**
+   * Some other reason; explain it in `detail`.
+   *
    * @generated from enum value: REPORT_REASON_OTHER = 4;
    */
   OTHER = 4,
