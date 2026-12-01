@@ -307,14 +307,9 @@ HoldemScenario holdemNineTableScenario() {
     for (final member in holdemTenMembers)
       if (member.memberId != 'leo') member,
   ];
-  final view = full.view.deepCopy()
-    ..pots[0].eligibleMemberIds.remove('leo');
+  final view = full.view.deepCopy()..pots[0].eligibleMemberIds.remove('leo');
   return (
-    session: _session(
-      actingMemberId: 'sam',
-      members: members,
-      ownCards: _aces,
-    ),
+    session: _session(actingMemberId: 'sam', members: members, ownCards: _aces),
     view: view,
   );
 }

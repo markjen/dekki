@@ -141,13 +141,19 @@ void main() {
       await showHoldemTable(tester, server);
       await openPanel(tester);
 
-      await tapPanelButton(tester, find.widgetWithText(OutlinedButton, 'Pot 240'));
+      await tapPanelButton(
+        tester,
+        find.widgetWithText(OutlinedButton, 'Pot 240'),
+      );
       await tester.pumpAndSettle();
       expect(panelFieldText(tester), '240');
       expect(find.text('Adds 240 · Stack after 520'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Raise to 240'), findsOneWidget);
 
-      await tapPanelButton(tester, find.widgetWithText(OutlinedButton, 'Min 60'));
+      await tapPanelButton(
+        tester,
+        find.widgetWithText(OutlinedButton, 'Min 60'),
+      );
       await tester.pumpAndSettle();
       expect(panelFieldText(tester), '60');
 
@@ -183,7 +189,10 @@ void main() {
 
       await tester.enterText(find.byType(TextField), '120');
       await tester.pumpAndSettle();
-      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'Raise to 120'));
+      await tapPanelButton(
+        tester,
+        find.widgetWithText(FilledButton, 'Raise to 120'),
+      );
       await tester.pumpAndSettle();
 
       expect(server.requests, hasLength(1));
@@ -199,7 +208,10 @@ void main() {
 
       await tester.enterText(find.byType(TextField), '120');
       await tester.pumpAndSettle();
-      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'Raise to 120'));
+      await tapPanelButton(
+        tester,
+        find.widgetWithText(FilledButton, 'Raise to 120'),
+      );
       await tester.pumpAndSettle();
 
       expect(find.byType(TextField), findsNothing);
@@ -212,7 +224,10 @@ void main() {
       await showHoldemTable(tester, server);
       await openPanel(tester);
 
-      await tapPanelButton(tester, find.widgetWithText(OutlinedButton, 'All-in'));
+      await tapPanelButton(
+        tester,
+        find.widgetWithText(OutlinedButton, 'All-in'),
+      );
       await tester.pumpAndSettle();
 
       expect(panelFieldText(tester), '760');
@@ -225,9 +240,15 @@ void main() {
       await showHoldemTable(tester, server);
       await openPanel(tester);
 
-      await tapPanelButton(tester, find.widgetWithText(OutlinedButton, 'All-in'));
+      await tapPanelButton(
+        tester,
+        find.widgetWithText(OutlinedButton, 'All-in'),
+      );
       await tester.pumpAndSettle();
-      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'All-in 760'));
+      await tapPanelButton(
+        tester,
+        find.widgetWithText(FilledButton, 'All-in 760'),
+      );
       await tester.pumpAndSettle();
 
       expect(server.requests, isEmpty);
@@ -236,7 +257,10 @@ void main() {
         findsOneWidget,
       );
 
-      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'Confirm all-in 760'));
+      await tapPanelButton(
+        tester,
+        find.widgetWithText(FilledButton, 'Confirm all-in 760'),
+      );
       await tester.pumpAndSettle();
 
       expect(server.requests, hasLength(1));
@@ -253,9 +277,15 @@ void main() {
       await showHoldemTable(tester, server);
       await openPanel(tester);
 
-      await tapPanelButton(tester, find.widgetWithText(OutlinedButton, 'All-in'));
+      await tapPanelButton(
+        tester,
+        find.widgetWithText(OutlinedButton, 'All-in'),
+      );
       await tester.pumpAndSettle();
-      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'All-in 760'));
+      await tapPanelButton(
+        tester,
+        find.widgetWithText(FilledButton, 'All-in 760'),
+      );
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '120');
       await tester.pumpAndSettle();
@@ -280,7 +310,10 @@ void main() {
 
       await tester.enterText(find.byType(TextField), '120');
       await tester.pumpAndSettle();
-      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'Raise to 120'));
+      await tapPanelButton(
+        tester,
+        find.widgetWithText(FilledButton, 'Raise to 120'),
+      );
       await tester.pump();
 
       final sending = tester.widget<FilledButton>(
@@ -319,7 +352,10 @@ void main() {
 
       await tester.enterText(find.byType(TextField), '120');
       await tester.pumpAndSettle();
-      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'Raise to 120'));
+      await tapPanelButton(
+        tester,
+        find.widgetWithText(FilledButton, 'Raise to 120'),
+      );
       await tester.pumpAndSettle();
 
       expect(find.textContaining('The table changed'), findsOneWidget);
@@ -331,7 +367,10 @@ void main() {
 
       // The draft was not sent for the player: a fresh tap sends it.
       server.commandFailure = null;
-      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'Raise to 120'));
+      await tapPanelButton(
+        tester,
+        find.widgetWithText(FilledButton, 'Raise to 120'),
+      );
       await tester.pumpAndSettle();
       expect(server.requests, hasLength(2));
       expect(submittedHoldem(server.requests.last).wagerTo.toInt(), 120);
@@ -352,7 +391,10 @@ void main() {
 
       await tester.enterText(find.byType(TextField), '65');
       await tester.pumpAndSettle();
-      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'Raise to 65'));
+      await tapPanelButton(
+        tester,
+        find.widgetWithText(FilledButton, 'Raise to 65'),
+      );
       await tester.pumpAndSettle();
 
       expect(find.textContaining('The table changed'), findsOneWidget);
@@ -370,7 +412,10 @@ void main() {
 
       await tester.enterText(find.byType(TextField), '120');
       await tester.pumpAndSettle();
-      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'Raise to 120'));
+      await tapPanelButton(
+        tester,
+        find.widgetWithText(FilledButton, 'Raise to 120'),
+      );
       await tester.pumpAndSettle();
 
       expect(

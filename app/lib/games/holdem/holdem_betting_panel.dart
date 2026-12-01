@@ -352,10 +352,7 @@ class _HoldemBettingPanelState extends State<HoldemBettingPanel> {
                         ),
                 ),
                 IconButton(
-                  icon: DrawnCross(
-                    size: 14,
-                    color: scheme.onSurface,
-                  ),
+                  icon: DrawnCross(size: 14, color: scheme.onSurface),
                   tooltip: 'Cancel ${_verb.toLowerCase()}',
                   onPressed: sending ? null : widget.onClose,
                 ),
