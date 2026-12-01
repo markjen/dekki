@@ -192,7 +192,7 @@ where
                 self.pairing.clone(),
                 self.config.origin.clone(),
             ))
-            .merge(health_router())
+            .merge(health_router(self.service.clone()))
     }
 
     /// Serve until Ctrl-C or SIGTERM: HTTPS on the bind address, the
