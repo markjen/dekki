@@ -128,7 +128,7 @@ fn code_bucket_locks_out() -> Result<(), String> {
     };
     let (mut code_bucket, mut ip_bucket) = fresh_buckets();
     let start = 10_000;
-    for attempt in 0..10 {
+    for attempt in 0..10u64 {
         let mut buckets = Buckets {
             code: &mut code_bucket,
             ip: &mut ip_bucket,
@@ -140,7 +140,7 @@ fn code_bucket_locks_out() -> Result<(), String> {
             current,
             "203.0.113.1",
             &mut buckets,
-            start + u64::from(attempt),
+            start + attempt,
         ) {
             GuessDecision::Counted { .. } => {}
             other => {
@@ -233,7 +233,7 @@ fn ip_bucket_locks_out() -> Result<(), String> {
     };
     let (mut code_bucket, mut ip_bucket) = fresh_buckets();
     let start = 20_000;
-    for attempt in 0..50 {
+    for attempt in 0..50u64 {
         // A fresh code each time, so the code bucket never fills first.
         let text = format!("{attempt:08}");
         let code = InviteCode::parse(&text).expect("test code parses");
@@ -249,7 +249,7 @@ fn ip_bucket_locks_out() -> Result<(), String> {
             current,
             "203.0.113.2",
             &mut buckets,
-            start + u64::from(attempt),
+            start + attempt,
         ) {
             GuessDecision::Counted { .. } => {}
             other => {

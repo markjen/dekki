@@ -126,9 +126,11 @@ pub async fn competing_writes(cfg: &Config) -> SResult {
     let session_b = session_id.clone();
     let owner_a = owner.clone();
     let owner_b = owner.clone();
+    let apply_a = set_ready(&session_a, new_request_id(), 0, true);
+    let apply_b = set_ready(&session_b, new_request_id(), 0, false);
     let (first, second) = tokio::join!(
-        client_a.apply_command(&owner_a, &set_ready(&session_a, new_request_id(), 0, true),),
-        client_b.apply_command(&owner_b, &set_ready(&session_b, new_request_id(), 0, false),),
+        client_a.apply_command(&owner_a, &apply_a),
+        client_b.apply_command(&owner_b, &apply_b),
     );
     let (winner, loser) = match (first, second) {
         (Ok(winner), Err(loser)) | (Err(loser), Ok(winner)) => (winner, loser),
@@ -718,14 +720,15 @@ pub async fn cost(cfg: &Config) -> SResult {
             .map(|v| format!("${v:.4}"))
             .unwrap_or_else(|| "n/a".to_owned());
         return Ok(format!(
-            "measured: {} commands, {} polls in {:.0}s; \
+            "measured: {} commands ({:.1} hands), {} polls in {:.0}s; \
              {per_hand} per 1,000 hands vs ${:.4} architecture estimate (Firestore only, rates as of {}); \
              ${:.4} per idle table-hour extrapolated from a {:.0}s idle window",
             metrics.usage.commands,
+            report.hands_measured,
             metrics.usage.polls,
             metrics.usage.elapsed_secs,
             report.estimate_per_1000_hands_usd,
-            rates.as_of,
+            report.rates.as_of,
             report.cost_per_idle_table_hour_usd,
             metrics.usage.elapsed_secs
         ));

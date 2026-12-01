@@ -311,6 +311,15 @@ jobs:
                   line = line.strip()
                   if line:
                       rows.append(json.loads(line))
+          # The cost scenario can run twice (workload pass, then the
+          # metrics pass); keep the latest row per scenario.
+          latest = {}
+          order = []
+          for row in rows:
+              if row["scenario"] not in latest:
+                  order.append(row["scenario"])
+              latest[row["scenario"]] = row
+          rows = [latest[s] for s in order]
           summary = ["## Staging verification (#118)", ""]
           if not rows:
               summary.append("No scenario results were recorded (the suite never ran).")
