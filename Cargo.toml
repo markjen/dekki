@@ -48,10 +48,10 @@ unused_workspace_dependencies = "allow"
 dekki-auth = { path = "crates/auth", version = "0.1.0" }
 dekki-cli = { path = "crates/cli" }
 dekki-ffi = { path = "crates/ffi" }
-dekki-game-bigtwo = { path = "crates/games/bigtwo" }
-dekki-game-euchre = { path = "crates/games/euchre" }
-dekki-game-hearts = { path = "crates/games/hearts" }
-dekki-game-holdem = { path = "crates/games/holdem" }
+dekki-game-bigtwo = { path = "crates/games/bigtwo", version = "0.1.0" }
+dekki-game-euchre = { path = "crates/games/euchre", version = "0.1.0" }
+dekki-game-hearts = { path = "crates/games/hearts", version = "0.1.0" }
+dekki-game-holdem = { path = "crates/games/holdem", version = "0.1.0" }
 dekki-holdem-eval = { path = "crates/games/holdem-eval", version = "0.1.0" }
 dekki-host = { path = "crates/host" }
 dekki-invite = { path = "crates/invite", version = "0.1.0" }

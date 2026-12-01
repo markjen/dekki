@@ -9,15 +9,17 @@
 // ApplyCommand (select game, start hand) and ReadEvents polling, with the
 // trivial bot from lib/src/hearts_bot.dart.
 //
-// Two steps are blocked on the server today, and the example asserts the
-// blockers instead of pretending they work:
+// One step is blocked on the server today, and the example asserts the
+// blocker instead of pretending it works:
 // - joining with a second player answers `unimplemented` until invites land
-//   (#60);
-// - playing a card answers `unimplemented` until the #73 game-flow slice
-//   lands, and no cards are dealt until then either. When the hand view
-//   deals cards, the bot submits its own pick; until then it demonstrates
-//   the call shape with the canonical opening lead (2 of clubs), which the
-//   server refuses before validating the play.
+//   (#60).
+// Playing a card is live since the #73 game-flow slice landed, but no cards
+// are dealt yet: a hand needs two seated members and the second member
+// cannot join until #60, so the hand start is refused and the play below is
+// rejected with `invalid_argument` (no hand, so no hand_id). When the hand
+// view deals cards, the bot submits its own pick; until then it demonstrates
+// the call shape with the canonical opening lead (2 of clubs), which the
+// server refuses before validating the play.
 
 import 'dart:io';
 
@@ -35,6 +37,18 @@ void expectUnimplemented(Object error, String blocker) {
     'expected code unimplemented, got ${e.code}',
   );
   assert(e.message.contains(blocker), 'expected $blocker in ${e.message}');
+  assert(e.errorInfo?.domain == 'dekki.card.v1');
+}
+
+void expectInvalidArgument(Object error, String message) {
+  assert(error is DekkiException, 'expected a DekkiException, got $error');
+  final e = error as DekkiException;
+  assert(e.httpStatus == 400, 'expected HTTP 400, got ${e.httpStatus}');
+  assert(
+    e.code == 'invalid_argument',
+    'expected code invalid_argument, got ${e.code}',
+  );
+  assert(e.message.contains(message), 'expected $message in ${e.message}');
   assert(e.errorInfo?.domain == 'dekki.card.v1');
 }
 
@@ -160,7 +174,9 @@ Future<void> main() async {
 
     // Play a card. With no cards dealt yet the bot demonstrates the call
     // with the canonical opening lead; once hands are dealt it plays its
-    // own pick.
+    // own pick. No hand is dealt in this run (the hand start needs a
+    // second seated member, blocked on #60), so the server rejects the
+    // play: hand_id is required.
     final view = await alice.getSession(sessionId);
     final ownCards = view.hasSession() && view.session.hasActiveHand()
         ? view.session.activeHand.ownCards
@@ -175,7 +191,7 @@ Future<void> main() async {
       ownCards.isNotEmpty
           ? 'Bot holds ${ownCards.map(formatCard).join(' ')} '
                 'and plays ${formatCard(playCard)}.'
-          : 'No cards dealt yet (game flow lands with #73); '
+          : 'No cards dealt yet (a second member cannot join until #60); '
                 'demonstrating the play call with 2♣.',
     );
     try {
@@ -194,19 +210,19 @@ Future<void> main() async {
       );
       assert(false, 'playing a card unexpectedly succeeded');
     } catch (error) {
-      expectUnimplemented(error, '#73');
+      expectInvalidArgument(error, 'hand_id is required');
       assert(
         (error as DekkiException).errorInfo?.metadata['method'] ==
             'ApplyCommand',
       );
       print(
-        'Card play blocked as expected: ${(error as DekkiException).message}',
+        'Card play rejected as expected: ${(error as DekkiException).message}',
       );
     }
 
     print(
       'Hearts starter example passed '
-      '(lifecycle live; join and play blocked, see above).',
+      '(lifecycle live; join blocked, play rejected without a hand, see above).',
     );
   } finally {
     alice.close();
