@@ -75,18 +75,15 @@ message BulkAdjustStack {
 
 message TurnCommand {
   string hand_id = 1;
+  // The generic turn actions (tags 2-11) were retired in #168: each game
+  // sends its turn action through its own per-game slot below, so there is
+  // exactly one way to send each action. The tags and names are reserved
+  // so they can never be reused. Pre-release break, before the first
+  // public tag (#121); see docs/architecture.md (public contract).
+  reserved 2 to 11;
+  reserved "play_cards", "pass_cards", "pass_turn", "choose_trump",
+    "discard", "check", "call", "wager_to", "fold", "all_in";
   oneof action {
-    CardList play_cards = 2;
-    CardList pass_cards = 3;
-    Empty pass_turn = 4;
-    TrumpChoice choose_trump = 5;
-    Card discard = 6;
-    Empty check = 7;
-    Empty call = 8;
-    // Total chips committed by this player on the current street.
-    uint64 wager_to = 9;
-    Empty fold = 10;
-    Empty all_in = 11;
     HeartsCommand hearts = 12;
     HoldEmCommand hold_em = 13;
     BigTwoCommand big_two = 14;

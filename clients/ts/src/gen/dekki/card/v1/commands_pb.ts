@@ -6,9 +6,9 @@ import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv1"
 import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv1";
 import type { BigTwoCommand } from "./big_two_pb";
 import { file_dekki_card_v1_big_two } from "./big_two_pb";
-import type { Card, CardList, Empty } from "./common_pb";
+import type { Empty } from "./common_pb";
 import { file_dekki_card_v1_common } from "./common_pb";
-import type { EuchreCommand, TrumpChoice } from "./euchre_pb";
+import type { EuchreCommand } from "./euchre_pb";
 import { file_dekki_card_v1_euchre } from "./euchre_pb";
 import type { HeartsCommand } from "./hearts_pb";
 import { file_dekki_card_v1_hearts } from "./hearts_pb";
@@ -22,7 +22,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file dekki/card/v1/commands.proto.
  */
 export const file_dekki_card_v1_commands: GenFile = /*@__PURE__*/
-  fileDesc("ChxkZWtraS9jYXJkL3YxL2NvbW1hbmRzLnByb3RvEg1kZWtraS5jYXJkLnYxIsEFChNBcHBseUNvbW1hbmRSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSEgoKcmVxdWVzdF9pZBgCIAEoCRIeChZleHBlY3RlZF9zdGF0ZV92ZXJzaW9uGAMgASgEEhcKD2F1dGhvcml0eV9lcG9jaBgEIAEoBBIbChNleHBlY3RlZF90dXJuX3Rva2VuGBAgASgEEi8KC3NlbGVjdF9nYW1lGAUgASgLMhguZGVra2kuY2FyZC52MS5HYW1lUnVsZXNIABItCghzZXRfc2VhdBgGIAEoCzIZLmRla2tpLmNhcmQudjEuU2VhdENoYW5nZUgAEiwKCXNldF9yZWFkeRgHIAEoCzIXLmRla2tpLmNhcmQudjEuU2V0UmVhZHlIABIqCgpzdGFydF9oYW5kGAggASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEjIKDGFkanVzdF9zdGFjaxgJIAEoCzIaLmRla2tpLmNhcmQudjEuQWRqdXN0U3RhY2tIABIpCgNhY3QYCiABKAsyGi5kZWtraS5jYXJkLnYxLlR1cm5Db21tYW5kSAASLQoNcm90YXRlX2ludml0ZRgLIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABInCgdhcmNoaXZlGAwgASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEhsKEXNldF9kZWZhdWx0X3N0YWNrGA0gASgESAASJwoHcmVzdG9yZRgOIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABItCg1sZWF2ZV9zZXNzaW9uGA8gASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEjsKEWJ1bGtfYWRqdXN0X3N0YWNrGBEgASgLMh4uZGVra2kuY2FyZC52MS5CdWxrQWRqdXN0U3RhY2tIAEIJCgdjb21tYW5kIkkKClNlYXRDaGFuZ2USEQoJbWVtYmVyX2lkGAEgASgJEhgKC3NlYXRfbnVtYmVyGAIgASgNSACIAQFCDgoMX3NlYXRfbnVtYmVyIhkKCFNldFJlYWR5Eg0KBXJlYWR5GAEgASgIImgKC0FkanVzdFN0YWNrEhEKCW1lbWJlcl9pZBgBIAEoCRINCgVkZWx0YRgCIAEoEhIOCgZyZWFzb24YAyABKAkSJwoEa2luZBgEIAEoDjIZLmRla2tpLmNhcmQudjEuQWRqdXN0S2luZCJCCg9CdWxrQWRqdXN0U3RhY2sSLwoLYWRqdXN0bWVudHMYASADKAsyGi5kZWtraS5jYXJkLnYxLkFkanVzdFN0YWNrIv4ECgtUdXJuQ29tbWFuZBIPCgdoYW5kX2lkGAEgASgJEi0KCnBsYXlfY2FyZHMYAiABKAsyFy5kZWtraS5jYXJkLnYxLkNhcmRMaXN0SAASLQoKcGFzc19jYXJkcxgDIAEoCzIXLmRla2tpLmNhcmQudjEuQ2FyZExpc3RIABIpCglwYXNzX3R1cm4YBCABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASMgoMY2hvb3NlX3RydW1wGAUgASgLMhouZGVra2kuY2FyZC52MS5UcnVtcENob2ljZUgAEiYKB2Rpc2NhcmQYBiABKAsyEy5kZWtraS5jYXJkLnYxLkNhcmRIABIlCgVjaGVjaxgHIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABIkCgRjYWxsGAggASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEhIKCHdhZ2VyX3RvGAkgASgESAASJAoEZm9sZBgKIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABImCgZhbGxfaW4YCyABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASLgoGaGVhcnRzGAwgASgLMhwuZGVra2kuY2FyZC52MS5IZWFydHNDb21tYW5kSAASLwoHaG9sZF9lbRgNIAEoCzIcLmRla2tpLmNhcmQudjEuSG9sZEVtQ29tbWFuZEgAEi8KB2JpZ190d28YDiABKAsyHC5kZWtraS5jYXJkLnYxLkJpZ1R3b0NvbW1hbmRIABIuCgZldWNocmUYDyABKAsyHC5kZWtraS5jYXJkLnYxLkV1Y2hyZUNvbW1hbmRIAEIICgZhY3Rpb24ihAEKFEFwcGx5Q29tbWFuZFJlc3BvbnNlEh8KF2NvbW1pdHRlZF9zdGF0ZV92ZXJzaW9uGAEgASgEEh4KFmNvbW1pdHRlZF9ldmVudF9jdXJzb3IYAiABKAQSKwoHc2Vzc2lvbhgDIAEoCzIaLmRla2tpLmNhcmQudjEuU2Vzc2lvblZpZXcqdQoKQWRqdXN0S2luZBIbChdBREpVU1RfS0lORF9VTlNQRUNJRklFRBAAEhUKEUFESlVTVF9LSU5EX0dSQU5UEAESGgoWQURKVVNUX0tJTkRfQ09SUkVDVElPThACEhcKE0FESlVTVF9LSU5EX1JFTU9WQUwQA2IGcHJvdG8z", [file_dekki_card_v1_big_two, file_dekki_card_v1_common, file_dekki_card_v1_euchre, file_dekki_card_v1_hearts, file_dekki_card_v1_holdem, file_dekki_card_v1_table]);
+  fileDesc("ChxkZWtraS9jYXJkL3YxL2NvbW1hbmRzLnByb3RvEg1kZWtraS5jYXJkLnYxIsEFChNBcHBseUNvbW1hbmRSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSEgoKcmVxdWVzdF9pZBgCIAEoCRIeChZleHBlY3RlZF9zdGF0ZV92ZXJzaW9uGAMgASgEEhcKD2F1dGhvcml0eV9lcG9jaBgEIAEoBBIbChNleHBlY3RlZF90dXJuX3Rva2VuGBAgASgEEi8KC3NlbGVjdF9nYW1lGAUgASgLMhguZGVra2kuY2FyZC52MS5HYW1lUnVsZXNIABItCghzZXRfc2VhdBgGIAEoCzIZLmRla2tpLmNhcmQudjEuU2VhdENoYW5nZUgAEiwKCXNldF9yZWFkeRgHIAEoCzIXLmRla2tpLmNhcmQudjEuU2V0UmVhZHlIABIqCgpzdGFydF9oYW5kGAggASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEjIKDGFkanVzdF9zdGFjaxgJIAEoCzIaLmRla2tpLmNhcmQudjEuQWRqdXN0U3RhY2tIABIpCgNhY3QYCiABKAsyGi5kZWtraS5jYXJkLnYxLlR1cm5Db21tYW5kSAASLQoNcm90YXRlX2ludml0ZRgLIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABInCgdhcmNoaXZlGAwgASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEhsKEXNldF9kZWZhdWx0X3N0YWNrGA0gASgESAASJwoHcmVzdG9yZRgOIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABItCg1sZWF2ZV9zZXNzaW9uGA8gASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEjsKEWJ1bGtfYWRqdXN0X3N0YWNrGBEgASgLMh4uZGVra2kuY2FyZC52MS5CdWxrQWRqdXN0U3RhY2tIAEIJCgdjb21tYW5kIkkKClNlYXRDaGFuZ2USEQoJbWVtYmVyX2lkGAEgASgJEhgKC3NlYXRfbnVtYmVyGAIgASgNSACIAQFCDgoMX3NlYXRfbnVtYmVyIhkKCFNldFJlYWR5Eg0KBXJlYWR5GAEgASgIImgKC0FkanVzdFN0YWNrEhEKCW1lbWJlcl9pZBgBIAEoCRINCgVkZWx0YRgCIAEoEhIOCgZyZWFzb24YAyABKAkSJwoEa2luZBgEIAEoDjIZLmRla2tpLmNhcmQudjEuQWRqdXN0S2luZCJCCg9CdWxrQWRqdXN0U3RhY2sSLwoLYWRqdXN0bWVudHMYASADKAsyGi5kZWtraS5jYXJkLnYxLkFkanVzdFN0YWNrIs8CCgtUdXJuQ29tbWFuZBIPCgdoYW5kX2lkGAEgASgJEi4KBmhlYXJ0cxgMIAEoCzIcLmRla2tpLmNhcmQudjEuSGVhcnRzQ29tbWFuZEgAEi8KB2hvbGRfZW0YDSABKAsyHC5kZWtraS5jYXJkLnYxLkhvbGRFbUNvbW1hbmRIABIvCgdiaWdfdHdvGA4gASgLMhwuZGVra2kuY2FyZC52MS5CaWdUd29Db21tYW5kSAASLgoGZXVjaHJlGA8gASgLMhwuZGVra2kuY2FyZC52MS5FdWNocmVDb21tYW5kSABCCAoGYWN0aW9uSgQIAhAMUgpwbGF5X2NhcmRzUgpwYXNzX2NhcmRzUglwYXNzX3R1cm5SDGNob29zZV90cnVtcFIHZGlzY2FyZFIFY2hlY2tSBGNhbGxSCHdhZ2VyX3RvUgRmb2xkUgZhbGxfaW4ihAEKFEFwcGx5Q29tbWFuZFJlc3BvbnNlEh8KF2NvbW1pdHRlZF9zdGF0ZV92ZXJzaW9uGAEgASgEEh4KFmNvbW1pdHRlZF9ldmVudF9jdXJzb3IYAiABKAQSKwoHc2Vzc2lvbhgDIAEoCzIaLmRla2tpLmNhcmQudjEuU2Vzc2lvblZpZXcqdQoKQWRqdXN0S2luZBIbChdBREpVU1RfS0lORF9VTlNQRUNJRklFRBAAEhUKEUFESlVTVF9LSU5EX0dSQU5UEAESGgoWQURKVVNUX0tJTkRfQ09SUkVDVElPThACEhcKE0FESlVTVF9LSU5EX1JFTU9WQUwQA2IGcHJvdG8z", [file_dekki_card_v1_big_two, file_dekki_card_v1_common, file_dekki_card_v1_euchre, file_dekki_card_v1_hearts, file_dekki_card_v1_holdem, file_dekki_card_v1_table]);
 
 /**
  * @generated from message dekki.card.v1.ApplyCommandRequest
@@ -257,68 +257,6 @@ export type TurnCommand = Message<"dekki.card.v1.TurnCommand"> & {
    * @generated from oneof dekki.card.v1.TurnCommand.action
    */
   action: {
-    /**
-     * @generated from field: dekki.card.v1.CardList play_cards = 2;
-     */
-    value: CardList;
-    case: "playCards";
-  } | {
-    /**
-     * @generated from field: dekki.card.v1.CardList pass_cards = 3;
-     */
-    value: CardList;
-    case: "passCards";
-  } | {
-    /**
-     * @generated from field: dekki.card.v1.Empty pass_turn = 4;
-     */
-    value: Empty;
-    case: "passTurn";
-  } | {
-    /**
-     * @generated from field: dekki.card.v1.TrumpChoice choose_trump = 5;
-     */
-    value: TrumpChoice;
-    case: "chooseTrump";
-  } | {
-    /**
-     * @generated from field: dekki.card.v1.Card discard = 6;
-     */
-    value: Card;
-    case: "discard";
-  } | {
-    /**
-     * @generated from field: dekki.card.v1.Empty check = 7;
-     */
-    value: Empty;
-    case: "check";
-  } | {
-    /**
-     * @generated from field: dekki.card.v1.Empty call = 8;
-     */
-    value: Empty;
-    case: "call";
-  } | {
-    /**
-     * Total chips committed by this player on the current street.
-     *
-     * @generated from field: uint64 wager_to = 9;
-     */
-    value: bigint;
-    case: "wagerTo";
-  } | {
-    /**
-     * @generated from field: dekki.card.v1.Empty fold = 10;
-     */
-    value: Empty;
-    case: "fold";
-  } | {
-    /**
-     * @generated from field: dekki.card.v1.Empty all_in = 11;
-     */
-    value: Empty;
-    case: "allIn";
-  } | {
     /**
      * @generated from field: dekki.card.v1.HeartsCommand hearts = 12;
      */

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dekki/api/gen/dekki/card/v1/commands.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart' as wire;
+import 'package:dekki/api/gen/dekki/card/v1/hearts.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
 import 'package:dekki/api/table_command_sync.dart';
@@ -57,7 +58,7 @@ void main() {
     expect(submitted.expectedStateVersion, Int64.ONE);
     expect(submitted.authorityEpoch, Int64.ONE);
     expect(submitted.act.handId, 'hand-1');
-    expect(submitted.act.playCards.cards.single.rank, wire.Rank.RANK_THREE);
+    expect(submitted.act.hearts.playCard.rank, wire.Rank.RANK_THREE);
     expect(find.text('Taylor is to act'), findsOneWidget);
     expect(find.text('Jordan revealed a card'), findsOneWidget);
     expect(find.byType(DekkiHandFan), findsNothing);
@@ -123,11 +124,14 @@ class _HighCardAdapter implements GameTableAdapter {
           card.rank.value == selection.rank.index + 2 &&
           card.suit.value == selection.suit.index + 1,
     );
+    // The high-card fixture has no per-game slot of its own, so it submits
+    // through the Hearts play-card slot: TurnCommand carries per-game slots
+    // only (#168), never a generic play-cards field.
     final result = await commands.submit(
       ApplyCommandRequest(
         act: TurnCommand(
           handId: hand.handId,
-          playCards: wire.CardList(cards: [selected]),
+          hearts: HeartsCommand(playCard: selected),
         ),
       ),
     );
@@ -228,9 +232,9 @@ class _HighCardServer implements TableReadTransport, TableCommandTransport {
     if (_played.isNotEmpty ||
         request.expectedStateVersion != _version ||
         request.act.handId != 'hand-1' ||
-        !request.act.hasPlayCards() ||
-        request.act.playCards.cards.length != 1 ||
-        request.act.playCards.cards.single != _cards['jordan']) {
+        !request.act.hasHearts() ||
+        !request.act.hearts.hasPlayCard() ||
+        request.act.hearts.playCard != _cards['jordan']) {
       throw TableCommandFailure.rejected;
     }
     _reveal('jordan');
