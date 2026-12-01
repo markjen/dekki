@@ -98,7 +98,7 @@ an operator who needs them again later.
 The data directory holds three files, all created owner-only (0600 on
 Unix) except the public certificate:
 
-- `host-key.der` — the long-lived Ed25519 host key pair (PKCS#8 DER);
+- `host-key.der` — the long-lived ECDSA P-256 host key pair (PKCS#8 DER);
   its SHA-256 is the host fingerprint.
 - `host.json` — the local code (`{"code": "ABCD-EFGH"}`). Deleting it
   generates a fresh code on the next start.
@@ -106,16 +106,20 @@ Unix) except the public certificate:
 
 A corrupt key or code file is a startup error, not a silent re-key:
 the daemon never silently replaces an identity, because every paired
-client pins the old fingerprint.
+client pins the old fingerprint. A key file from before the P-256
+switch holds an Ed25519 key and is refused with an explicit error
+naming the retired format: delete `host-key.der` to generate a fresh
+P-256 identity on the next start, then re-pair clients (nothing is
+deployed yet, so the blast radius is dev machines).
 
 Back up the data directory if the host's identity matters: there is
 no recovery for a lost key.
 
 ## Identities
 
-* **Host key.** One long-lived Ed25519 key pair per host. Its
-  fingerprint is the SHA-256 of the raw 32-byte public key, lowercase
-  hex (`dekki_auth::host_fingerprint`).
+* **Host key.** One long-lived ECDSA P-256 key pair per host. Its
+  fingerprint is the SHA-256 of the raw 65-byte public key (the
+  uncompressed point), lowercase hex (`dekki_auth::host_fingerprint`).
 * **Fingerprint.** The host identity clients pin. It is public: it is
   served by `GET /local/v1/info`, carried in the mDNS TXT records,
   and printed at startup. It is never a secret, and it never
@@ -126,7 +130,7 @@ no recovery for a lost key.
   *client* to the host at `POST /local/v1/pair`. It never
   authenticates the host, and it is never served by any endpoint.
 * **Local principal.** The client's identity on the host, issued as an
-  EdDSA JWT (`iss = dekki-host:<fingerprint>`, `aud = dekki-local`,
+  ES256 JWT (`iss = dekki-host:<fingerprint>`, `aud = dekki-local`,
   30-day TTL) and presented as a bearer token on reconnect. The client
   keeps the principal and its credential in secure device storage
   (Keychain on iOS, Keystore on Android), never in plain preferences
@@ -254,7 +258,7 @@ whitespace, hyphens and Crockford aliases, the same as invite codes).
 On success the host issues the reconnect credential:
 
 ```json
-{"credential": "<EdDSA JWT>", "expires_in_s": 2592000}
+{"credential": "<ES256 JWT>", "expires_in_s": 2592000}
 ```
 
 Failures: wrong code is `401 unauthenticated`; ten failures in a
@@ -286,29 +290,33 @@ unreachable host. The host name is not checked separately: the caller
 dials the endpoint it was given, and the pinned key is what
 identifies the host.
 
-### Blocked: Dart cannot handshake with the daemon's Ed25519 key
+### Identity key: ECDSA P-256 (decision, Dec 1, 2026)
 
-The pinned client is implemented and tested, but it does **not** yet
-talk to the live daemon — and neither can any `dart:io` client. The
-daemon's only TLS key is Ed25519, and Dart's TLS client never offers
-Ed25519 (0x0807) in its ClientHello `signature_algorithms`
-(verified by capturing the ClientHello: it offers RSA-PSS, RSA-PKCS#1
-and ECDSA P-256/P-384, but no Ed25519), so the server has no
-mutually supported signature scheme for its CertificateVerify and the
-handshake fails before any certificate is validated. An OpenSSL
-client negotiates TLS 1.3 with the same daemon without trouble, and a
-Dart client handshakes fine with an RSA or P-256 server, so the
-failure is specific to Dart clients against Ed25519 server keys.
+The host identity key is ECDSA P-256. It was Ed25519 until this
+decision, and no `dart:io` client could handshake with the daemon:
+Dart's TLS client never offers Ed25519 (0x0807) in its ClientHello
+`signature_algorithms` (verified by capturing the ClientHello: it
+offers RSA-PSS, RSA-PKCS#1 and ECDSA P-256/P-384, but no Ed25519), so
+the server had no mutually supported signature scheme for its
+CertificateVerify and the handshake failed before any certificate was
+validated. An OpenSSL client negotiates TLS 1.3 with the same daemon
+without trouble, and a Dart client handshakes fine with an RSA or
+P-256 server, so the failure was specific to Dart clients against
+Ed25519 server keys.
 
-The pinning mechanics are therefore tested against a P-256 loopback
-server (`test/api/local_tls_test.dart`, right fingerprint connects,
-wrong fingerprint is rejected as `LocalTlsRejected`) and against the
-daemon's Ed25519 certificate offline (the DER walk over it produces
-exactly the fingerprint the daemon's clients pin). Talking to the
-live daemon needs a decision: the candidates are a second,
-Dart-compatible TLS key on the daemon bound to the host key, or a
-different TLS stack on the client. That decision is recorded on #103
-and is out of scope for this slice.
+Mark chose P-256 over the alternatives (a second, Dart-compatible TLS
+key bound to the host key; a different TLS stack on the client). The
+switch is Rust-only — the host key, the reconnect-credential JWTs
+(EdDSA → ES256) and the TLS certificate — and the Dart client needed
+no code changes: it pins the fingerprint, which is key-type agnostic.
+The one-key design is preserved (the certificate's public key is the
+host key, the QR fingerprint is the TLS fingerprint).
+
+Migration: a `host-key.der` from before the switch holds an Ed25519
+key and is refused at startup with an explicit error naming the
+retired format. Delete it to generate a fresh P-256 identity, then
+re-pair clients. Nothing is deployed yet, so the blast radius is dev
+machines.
 
 The pairing flow itself is `app/lib/features/local/pairing/`:
 `LocalPairingService` (QR vs discovery trust paths, the SAS gate, the

@@ -71,7 +71,7 @@ the guest.
 ## Local play: host-issued credentials
 
 A device-hosted table has one authoritative host. The host issues
-Ed25519-signed reconnect credentials to its members:
+P-256-signed (ES256) reconnect credentials to its members:
 
 | Claim | Required value |
 | --- | --- |

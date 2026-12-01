@@ -207,17 +207,24 @@ fn errors_never_echo_the_credential() {
     );
 }
 
-fn ed25519() -> (Vec<u8>, Vec<u8>) {
-    use ring::signature::KeyPair;
+fn p256() -> (Vec<u8>, Vec<u8>) {
+    use ring::signature::{EcdsaKeyPair, KeyPair};
     let rng = ring::rand::SystemRandom::new();
-    let pkcs8 = ring::signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
-    let pair = ring::signature::Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+    let pkcs8 =
+        EcdsaKeyPair::generate_pkcs8(&ring::signature::ECDSA_P256_SHA256_FIXED_SIGNING, &rng)
+            .unwrap();
+    let pair = EcdsaKeyPair::from_pkcs8(
+        &ring::signature::ECDSA_P256_SHA256_FIXED_SIGNING,
+        pkcs8.as_ref(),
+        &rng,
+    )
+    .unwrap();
     (pkcs8.as_ref().to_vec(), pair.public_key().as_ref().to_vec())
 }
 
 #[test]
 fn local_credentials_round_trip_and_pin_the_host() {
-    let (private, public) = ed25519();
+    let (private, public) = p256();
     let issuer = LocalCredentialIssuer::new(&private, &public);
     let verifier = LocalHostVerifier::new(&public);
     let token = issuer.issue("local-7", NOW, 86_400).unwrap();
@@ -236,7 +243,7 @@ fn local_credentials_round_trip_and_pin_the_host() {
         verifier.verify(&token, NOW + 86_400 + 60),
         Err(AuthError::Expired)
     );
-    let (_, other_public) = ed25519();
+    let (_, other_public) = p256();
     let impostor = LocalHostVerifier::new(&other_public);
     assert!(
         matches!(
@@ -266,7 +273,7 @@ fn test_principals_parse() {
 
 #[test]
 fn every_verifier_is_usable_through_the_service_trait() {
-    let (private, public) = ed25519();
+    let (private, public) = p256();
     let local_token = LocalCredentialIssuer::new(&private, &public)
         .issue("local-1", NOW, 600)
         .unwrap();
@@ -291,7 +298,7 @@ proptest! {
     #[test]
     fn arbitrary_input_never_panics_or_verifies(token in ".{0,300}") {
         prop_assert!(verifier().verify(&token, NOW).is_err());
-        let (_, public) = ed25519();
+        let (_, public) = p256();
         prop_assert!(LocalHostVerifier::new(&public).verify(&token, NOW).is_err());
     }
 }

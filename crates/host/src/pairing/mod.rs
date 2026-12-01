@@ -3,7 +3,7 @@
 //! A client that discovers the host over mDNS pairs with it by
 //! presenting the local code its owner shows. The daemon checks the
 //! code (constant-time, against the persisted code) and issues a
-//! signed reconnect credential: an EdDSA JWT (`iss =
+//! signed reconnect credential: an ES256 JWT (`iss =
 //! dekki-host:<fingerprint>`, `aud = dekki-local`, `sub = <local
 //! principal ID>`) from [`dekki_auth::LocalCredentialIssuer`]. The
 //! client keeps it in secure storage and presents it as a bearer

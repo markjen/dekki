@@ -12,7 +12,7 @@
 //! | Verifier | Credential | Issuer and audience |
 //! | --- | --- | --- |
 //! | [`IdentityPlatformVerifier`] | Firebase / Identity Platform ID token (RS256) | `iss = https://securetoken.google.com/<project>`, `aud = <project>` |
-//! | [`LocalHostVerifier`] | Reconnect credential signed by a local host's Ed25519 key | `iss = dekki-host:<fingerprint>`, `aud = dekki-local` |
+//! | [`LocalHostVerifier`] | Reconnect credential signed by a local host's ECDSA P-256 key | `iss = dekki-host:<fingerprint>`, `aud = dekki-local` |
 //! | `TestVerifier` (feature `test-principal`) | `test:<subject>` or `test-guest:<subject>` | `iss = dekki-test` |
 //!
 //! Third-party clients sign users in with Identity Platform for the target

@@ -40,7 +40,7 @@ State at review time, because it changes what "verified" means:
 | Invite codes (40-bit) | HMAC index + envelope-encrypted code (`crates/invite`) | Anyone who is not invited; never in logs |
 | Deck order + per-hand salt | Restricted audit storage only (`docs/privacy-data.md`) | All players and all logs; only the salted commitment may be published |
 | Identity Platform ID tokens, local reconnect credentials | Client memory / secure storage (planned) | Anyone else; never in logs or link records |
-| Host Ed25519 private key | Local host device | Anyone but the host |
+| Host P-256 private key | Local host device | Anyone but the host |
 | KMS keys (HMAC, envelope, audit) | Cloud KMS, `dekki-prod` / `dekki-staging` | Anyone but the runtime service account |
 | Firestore table state, event log, receipts | Firestore via the runtime service account | Non-members |
 | Terraform state / plan artifacts | Operator only | Anyone outside the operator set |
@@ -55,7 +55,7 @@ State at review time, because it changes what "verified" means:
 - **Cloud runtime**: the `dekki-runtime-<env>` service account. It holds all
   data access; callers hold none.
 - **Local host**: a player's device acting as authority for its own tables.
-  Its Ed25519 key is the root of trust for its tables; clients pin the key
+  Its P-256 key is the root of trust for its tables; clients pin the key
   fingerprint at pairing.
 - **CI / deploy identities**: GitHub Actions via Workload Identity Federation.
   Plan identities read; apply identities write; the two are separated by WIF
@@ -127,7 +127,7 @@ Verified in `crates/service/src/http/mod.rs`, `service.rs`,
   `iss = https://securetoken.google.com/<project>`, and `exp`/`iat`/
   `auth_time` checked against the injected clock with a bounded skew
   (`crates/auth/src/identity_platform.rs`). Local reconnect credentials
-  are EdDSA JWTs with `aud = dekki-local` and
+  are ES256 JWTs with `aud = dekki-local` and
   `iss = dekki-host:<fingerprint>` (`crates/auth/src/local.rs`). Cloud
   Tasks timer callbacks verify RS256 OIDC tokens with issuer
   `accounts.google.com`, audience = the callback URL, and `email` exactly
@@ -337,7 +337,7 @@ Findings:
 Verified in `crates/auth/src/local.rs`, `docs/nearby-envelope.md`,
 `api/dekki/nearby/v1/envelope.proto`:
 
-- **Host identity is a long-lived Ed25519 key; the fingerprint is the
+- **Host identity is a long-lived ECDSA P-256 key; the fingerprint is the
   trust anchor.** The fingerprint is the lowercase hex SHA-256 of the raw
   public key, shown in the pairing QR and compared during pairing. The
   pairing layer must authenticate the host key against the expected
@@ -345,7 +345,7 @@ Verified in `crates/auth/src/local.rs`, `docs/nearby-envelope.md`,
   traffic; the fingerprint comes from the paired key, never from a
   peer-supplied envelope field. If pairing fails or the fingerprint
   changes, the connection closes and the player pairs again.
-- **Reconnect credentials** are EdDSA JWTs (`iss = dekki-host:<fp>`,
+- **Reconnect credentials** are ES256 JWTs (`iss = dekki-host:<fp>`,
   `aud = dekki-local`, `sub` = local principal, `exp` from a TTL) and are
   verified against the pinned host key only.
 - **Envelope bounds** (spec): 64 KiB frames, 1 MiB reassembled payload
@@ -371,7 +371,7 @@ Findings:
   platform secure storage (Keychain / EncryptedSharedPreferences) and
   record it here; do not store tokens in `shared_preferences`.
 - **F-17 (unverified): host key storage and rotation.** Where the host's
-  Ed25519 private key is stored on device, how it is protected, and what
+  P-256 private key is stored on device, how it is protected, and what
   happens on key rotation (every paired client pins the old fingerprint)
   are not specified anywhere found. Specify them in #103.
 

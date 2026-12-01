@@ -11,13 +11,13 @@ import 'package:flutter_test/flutter_test.dart';
 /// The live server uses a self-signed P-256 certificate: Dart's TLS
 /// client offers `ecdsa_secp256r1_sha256` in its ClientHello, so the
 /// handshake succeeds, and the test proves the pinning mechanics end
-/// to end. The daemon itself serves an Ed25519 certificate, which a
-/// Dart client cannot handshake with at all — its ClientHello never
-/// offers Ed25519 (0x0807) — so the Ed25519 path is covered offline
-/// instead: the same DER walk over the Ed25519 fixture certificate,
-/// whose fingerprint is the SHA-256 of its 32-byte key, exactly the
-/// fingerprint the daemon's clients pin. See `fixtures/README.md`
-/// and the blocker recorded on #103.
+/// to end. The daemon serves the same kind of P-256 certificate since
+/// the #103 identity-key switch (it was Ed25519 before, which a Dart
+/// client could not handshake with at all — its ClientHello never
+/// offers Ed25519 (0x0807)). The Ed25519 fixture below stays as an
+/// offline check that the DER walk is key-type agnostic: the same walk
+/// over the Ed25519 fixture certificate, whose fingerprint is the
+/// SHA-256 of its 32-byte key. See `fixtures/README.md` and #103.
 void main() {
   // SHA-256 of the raw public key in `localhost-p256-cert.pem` (the
   // 65-byte uncompressed P-256 point).
@@ -68,7 +68,7 @@ void main() {
   );
 
   test(
-    'fingerprintOfCertificateDer reads the daemon-shaped Ed25519 key',
+    'fingerprintOfCertificateDer reads an Ed25519 certificate offline',
     () async {
       final pem = await File('test/api/fixtures/localhost-ed25519-cert.pem')
           .readAsString();
