@@ -1,0 +1,445 @@
+//! End-to-end tests for the local host daemon (#95).
+//!
+//! The real `dekki-host` binary is spawned with a temporary data
+//! directory, and two clients talk to it over HTTPS with reconnect
+//! credentials from the pairing endpoint — the same path a LAN client
+//! takes. The scripted sequence is the lobby prelude to the mini-game:
+//! create, select a game, fund the table, ready up, start a hand, and
+//! read the event log. The full mini-game (a second member joining and
+//! the two `Reveal` actions) needs `JoinSession` (#60/#175) and the
+//! `Act` game-flow wiring (#73), so until those land the second client
+//! proves the negative: it pairs, but it is not a member and cannot
+//! read the table.
+//!
+//! The kill/restart resume test is `#[ignore]`d: it needs the SQLite
+//! store, which is blocked on #72 (serde for `SessionState`,
+//! `TableEvent`, `Principal`). Un-ignore it when the binary switches
+//! stores.
+
+use std::net::TcpListener;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
+
+use dekki_proto::prost::Message;
+use dekki_proto::v1::{
+    AdjustKind, AdjustStack, ApplyCommandRequest, ApplyCommandResponse, CreateSessionRequest,
+    CreateSessionResponse, Empty, Game, GameRules, GetSessionRequest, GetSessionResponse,
+    ReadEventsRequest, ReadEventsResponse, apply_command_request,
+};
+use reqwest::StatusCode;
+use ring::signature::{Ed25519KeyPair, KeyPair};
+use serde_json::Value;
+
+const BIN: &str = env!("CARGO_BIN_EXE_dekki-host");
+
+/// A running daemon: the child process, its HTTPS base URL, its local
+/// code (read from the temp dir it owns) and its fingerprint.
+struct Daemon {
+    child: Child,
+    base: String,
+    code: String,
+    fingerprint: String,
+}
+
+impl Daemon {
+    fn start(data_dir: &Path) -> Self {
+        Self::start_on(data_dir, None)
+    }
+
+    fn start_on(data_dir: &Path, port: Option<u16>) -> Self {
+        let port = port.unwrap_or_else(free_port);
+        let mut child = Command::new(BIN)
+            .arg("run")
+            .arg("--data-dir")
+            .arg(data_dir)
+            .arg("--addr")
+            .arg(format!("127.0.0.1:{port}"))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("dekki-host starts");
+        let base = format!("https://127.0.0.1:{port}");
+        let client = insecure_client();
+        let mut last_error = String::new();
+        for _ in 0..100 {
+            match client.get(format!("{base}/health")).send() {
+                Ok(response) if response.status().is_success() => break,
+                Ok(response) => last_error = format!("health: {}", response.status()),
+                Err(error) => last_error = error.to_string(),
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if !health_ok(&client, &base) {
+            let _ = child.kill();
+            panic!("daemon did not become healthy: {last_error}");
+        }
+        let code = read_code(data_dir);
+        let fingerprint = read_fingerprint(data_dir);
+        Self {
+            child,
+            base,
+            code,
+            fingerprint,
+        }
+    }
+
+    fn stop(mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn health_ok(client: &reqwest::blocking::Client, base: &str) -> bool {
+    client
+        .get(format!("{base}/health"))
+        .send()
+        .is_ok_and(|response| response.status().is_success())
+}
+
+/// A free loopback port, picked by binding `:0` and releasing it.
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0")
+        .expect("bind for a free port")
+        .local_addr()
+        .expect("port")
+        .port()
+}
+
+/// A test-only HTTPS client: the daemon's certificate is self-signed,
+/// so the test accepts it and pins the host by the fingerprint it
+/// reads from the data directory instead.
+fn insecure_client() -> reqwest::blocking::Client {
+    reqwest::blocking::Client::builder()
+        .danger_accept_invalid_certs(true)
+        .timeout(Duration::from_secs(10))
+        .build()
+        .expect("test client")
+}
+
+/// The local code the daemon persisted.
+fn read_code(data_dir: &Path) -> String {
+    let text = std::fs::read_to_string(data_dir.join("host.json")).expect("host.json");
+    serde_json::from_str::<Value>(&text).expect("host.json parses")["code"]
+        .as_str()
+        .expect("code")
+        .to_owned()
+}
+
+/// The host fingerprint, from the persisted private key.
+fn read_fingerprint(data_dir: &Path) -> String {
+    let der = std::fs::read(data_dir.join("host-key.der")).expect("host-key.der");
+    let pair = Ed25519KeyPair::from_pkcs8(&der).expect("host key parses");
+    dekki_auth::host_fingerprint(pair.public_key().as_ref())
+}
+
+/// Pair with `code` and return the reconnect credential.
+fn pair(client: &reqwest::blocking::Client, daemon: &Daemon, subject: &str) -> String {
+    let response = client
+        .post(format!("{}/local/v1/pair", daemon.base))
+        .json(&serde_json::json!({"code": daemon.code, "subject": subject}))
+        .send()
+        .expect("pair request");
+    assert_eq!(response.status(), StatusCode::OK, "pairing succeeds");
+    let body: Value = response.json().expect("pair body");
+    body["credential"].as_str().expect("credential").to_owned()
+}
+
+/// One Connect unary call: binary protobuf in, binary protobuf or a
+/// Connect JSON error out.
+fn rpc<Req: Message, Resp: Message + Default>(
+    client: &reqwest::blocking::Client,
+    daemon: &Daemon,
+    credential: &str,
+    method: &str,
+    request: &Req,
+) -> Result<Resp, (StatusCode, Value)> {
+    let response = client
+        .post(format!(
+            "{}/dekki.card.v1.CardTableService/{method}",
+            daemon.base
+        ))
+        .header("content-type", "application/proto")
+        .header("connect-protocol-version", "1")
+        .header("authorization", format!("Bearer {credential}"))
+        .body(request.encode_to_vec())
+        .send()
+        .expect("rpc request");
+    let status = response.status();
+    let bytes = response.bytes().expect("rpc body").to_vec();
+    if status.is_success() {
+        Ok(Resp::decode(bytes.as_slice()).expect("rpc response decodes"))
+    } else {
+        Err((
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        ))
+    }
+}
+
+fn request_id(n: u128) -> String {
+    let hex = format!("{n:032x}");
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
+}
+
+fn holdem_rules() -> GameRules {
+    GameRules {
+        game: Game::TexasHoldEm as i32,
+        rules_version: "1".to_owned(),
+        settings: None,
+    }
+}
+
+#[test]
+fn two_clients_play_the_lobby_script_through_the_daemon() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let daemon = Daemon::start(dir.path());
+    let client = insecure_client();
+
+    // The info endpoint serves the fingerprint the key file implies —
+    // the certificate and the pairing identity are the same host.
+    let info: Value = client
+        .get(format!("{}/local/v1/info", daemon.base))
+        .send()
+        .expect("info request")
+        .json()
+        .expect("info body");
+    assert_eq!(info["fingerprint"], daemon.fingerprint);
+    assert_eq!(info["service"], "dekki-host");
+
+    // A wrong code does not pair.
+    let refused = client
+        .post(format!("{}/local/v1/pair", daemon.base))
+        .json(&serde_json::json!({"code": "0000-0000", "subject": "mallory"}))
+        .send()
+        .expect("bad pair request");
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+
+    // Client A pairs and creates the table.
+    let alice = pair(&client, &daemon, "alice");
+    let created: CreateSessionResponse = rpc(
+        &client,
+        &daemon,
+        &alice,
+        "CreateSession",
+        &CreateSessionRequest {
+            request_id: request_id(1),
+            title: "Friday".to_owned(),
+            display_name: "Alice".to_owned(),
+        },
+    )
+    .expect("create succeeds");
+    let session = created.session.expect("session view");
+    let session_id = session.session_id.clone();
+    assert_eq!(session.title, "Friday");
+    assert_eq!(session.members.len(), 1);
+    assert_eq!(session.members[0].display_name, "Alice");
+    assert_eq!(session.state_version, 0);
+    assert_eq!(session.event_cursor, 0);
+
+    // Client B pairs, but it is not a member: invites (#60) do not
+    // exist yet, so the table stays closed to it.
+    let bob = pair(&client, &daemon, "bob");
+    let refused = rpc::<GetSessionRequest, GetSessionResponse>(
+        &client,
+        &daemon,
+        &bob,
+        "GetSession",
+        &GetSessionRequest {
+            session_id: session_id.clone(),
+        },
+    );
+    let (status, error) = refused.expect_err("a non-member cannot read the table");
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(error["code"], "permission_denied");
+
+    // The lobby script, as Alice: select the game, fund the table,
+    // ready up. Each commit advances the version and the cursor.
+    let mut version = session.state_version;
+    let mut cursor = session.event_cursor;
+    let mut apply = |n: u128, command: apply_command_request::Command| {
+        let response: ApplyCommandResponse = rpc(
+            &client,
+            &daemon,
+            &alice,
+            "ApplyCommand",
+            &ApplyCommandRequest {
+                session_id: session_id.clone(),
+                request_id: request_id(n),
+                expected_state_version: version,
+                authority_epoch: 0,
+                expected_turn_token: 0,
+                command: Some(command),
+            },
+        )
+        .unwrap_or_else(|error| panic!("apply {n} succeeds: {error:?}"));
+        assert_eq!(response.committed_state_version, version + 1);
+        assert_eq!(response.committed_event_cursor, cursor + 1);
+        version = response.committed_state_version;
+        cursor = response.committed_event_cursor;
+    };
+    apply(
+        2,
+        apply_command_request::Command::SelectGame(holdem_rules()),
+    );
+    apply(3, apply_command_request::Command::SetDefaultStack(1_000));
+    apply(
+        4,
+        apply_command_request::Command::AdjustStack(AdjustStack {
+            member_id: "1".to_owned(),
+            kind: AdjustKind::Grant as i32,
+            delta: 1_000,
+            reason: "starting stack".to_owned(),
+        }),
+    );
+    apply(
+        5,
+        apply_command_request::Command::SetReady(dekki_proto::v1::SetReady { ready: true }),
+    );
+
+    // One member cannot start a hand: the seat check refuses it.
+    let refused = rpc::<ApplyCommandRequest, ApplyCommandResponse>(
+        &client,
+        &daemon,
+        &alice,
+        "ApplyCommand",
+        &ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: request_id(6),
+            expected_state_version: version,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::StartHand(Empty {})),
+        },
+    );
+    let (status, error) = refused.expect_err("one member cannot start a hand");
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["code"], "failed_precondition");
+
+    // The event log replays the script in order, with monotonic
+    // cursors; a retry of a committed command replays its receipt
+    // instead of committing twice.
+    let events: ReadEventsResponse = rpc(
+        &client,
+        &daemon,
+        &alice,
+        "ReadEvents",
+        &ReadEventsRequest {
+            session_id: session_id.clone(),
+            after_cursor: 0,
+            limit: 100,
+        },
+    )
+    .expect("read events succeeds");
+    assert_eq!(events.events.len(), 4, "one event per committed command");
+    let cursors: Vec<u64> = events.events.iter().map(|event| event.cursor).collect();
+    assert_eq!(cursors, vec![1, 2, 3, 4]);
+    assert_eq!(events.next_cursor, 4);
+    assert!(!events.has_more);
+
+    let replayed: ApplyCommandResponse = rpc(
+        &client,
+        &daemon,
+        &alice,
+        "ApplyCommand",
+        &ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: request_id(5),
+            expected_state_version: 3,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::SetReady(
+                dekki_proto::v1::SetReady { ready: true },
+            )),
+        },
+    )
+    .expect("retry replays the receipt");
+    assert_eq!(replayed.committed_state_version, 4);
+    assert_eq!(replayed.committed_event_cursor, 4);
+
+    // A stale write is a conflict, not a silent overwrite.
+    let stale = rpc::<ApplyCommandRequest, ApplyCommandResponse>(
+        &client,
+        &daemon,
+        &alice,
+        "ApplyCommand",
+        &ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: request_id(7),
+            expected_state_version: 0,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::SetReady(
+                dekki_proto::v1::SetReady { ready: false },
+            )),
+        },
+    );
+    let (status, error) = stale.expect_err("a stale write conflicts");
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["code"], "aborted");
+
+    daemon.stop();
+}
+
+/// Kill and restart the daemon: both clients resume from committed
+/// state (per #43: recovery reloads strictly from the durable log).
+/// Ignored until the binary runs on the SQLite store — the memory
+/// store forgets every table on restart, so this fails today. The
+/// remainder is #72 (serde for the service types) plus the one-line
+/// store switch in the binary.
+#[test]
+#[ignore = "needs the SQLite store (#72 serde + #95 remainder)"]
+fn restart_resumes_from_committed_state() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let daemon = Daemon::start(dir.path());
+    let client = insecure_client();
+    let alice = pair(&client, &daemon, "alice");
+    let created: CreateSessionResponse = rpc(
+        &client,
+        &daemon,
+        &alice,
+        "CreateSession",
+        &CreateSessionRequest {
+            request_id: request_id(1),
+            title: "Friday".to_owned(),
+            display_name: "Alice".to_owned(),
+        },
+    )
+    .expect("create succeeds");
+    let session_id = created.session.expect("view").session_id;
+    let port = daemon.base.rsplit(':').next().expect("port").to_owned();
+    daemon.stop();
+
+    // Same data directory, same port: the host identity and the table
+    // both survive the restart.
+    let data_dir = dir.path().to_path_buf();
+    let restarted = Daemon::start_on(&data_dir, Some(port.parse().expect("port")));
+    assert_eq!(restarted.fingerprint, read_fingerprint(&data_dir));
+    assert_eq!(
+        restarted.base,
+        format!("https://127.0.0.1:{port}"),
+        "the test restarts on the same port"
+    );
+    let resumed: GetSessionResponse = rpc(
+        &client,
+        &restarted,
+        &alice,
+        "GetSession",
+        &GetSessionRequest {
+            session_id: session_id.clone(),
+        },
+    )
+    .expect("the session resumes after restart");
+    let view = resumed.session.expect("view");
+    assert_eq!(view.session_id, session_id);
+    assert_eq!(view.title, "Friday");
+    assert_eq!(view.state_version, 0);
+    restarted.stop();
+}
