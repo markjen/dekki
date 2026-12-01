@@ -1,0 +1,285 @@
+import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
+import 'package:dekki/features/table/table_private_hand.dart';
+import 'package:fixnum/fixnum.dart';
+
+/// Display name for a game's rules, from the wire `Game` only.
+String gameName(GameRules rules) {
+  return switch (rules.game) {
+    Game.GAME_TEXAS_HOLD_EM => "Texas Hold'em",
+    Game.GAME_HEARTS => 'Hearts',
+    Game.GAME_BIG_TWO => 'Big Two',
+    Game.GAME_EUCHRE => 'Euchre',
+    _ => 'Unknown game',
+  };
+}
+
+/// Short date label, e.g. `Nov 27, 2026`.
+String formatHistoryDate(DateTime date) {
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  return '${months[date.month - 1]} ${date.day}, ${date.year}';
+}
+
+/// Date and time label, e.g. `Nov 27, 2026 · 9:04 PM`.
+String formatHistoryDateTime(DateTime date) {
+  final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
+  final meridiem = date.hour < 12 ? 'AM' : 'PM';
+  final minute = date.minute.toString().padLeft(2, '0');
+  return '${formatHistoryDate(date)} · $hour:$minute $meridiem';
+}
+
+/// Local date/time of a hand's completion, or null while it is in progress.
+DateTime? handCompletedAt(HandSummary hand) {
+  if (hand.completedAtUnixMs == Int64.ZERO) {
+    return null;
+  }
+  return DateTime.fromMillisecondsSinceEpoch(
+    hand.completedAtUnixMs.toInt(),
+    isUtc: true,
+  ).toLocal();
+}
+
+/// Local date/time a session was last updated, or null when unset.
+DateTime? sessionUpdatedAt(SessionSummary session) {
+  if (session.updatedAtUnixMs == Int64.ZERO) {
+    return null;
+  }
+  return DateTime.fromMillisecondsSinceEpoch(
+    session.updatedAtUnixMs.toInt(),
+    isUtc: true,
+  ).toLocal();
+}
+
+/// Phase label for a table row. Mirrors the Home mapping: a table is
+/// resumable while it is playing or waiting between hands, and archived
+/// once finished.
+String sessionPhaseLabel(Phase phase) {
+  return switch (phase) {
+    Phase.PHASE_PLAYING => 'In progress',
+    Phase.PHASE_ARCHIVED => 'Finished',
+    _ => 'Waiting for host',
+  };
+}
+
+/// Whether a session belongs in the resumable section of the tables list
+/// (as opposed to the archived section).
+bool sessionIsResumable(SessionSummary session) {
+  return session.phase != Phase.PHASE_ARCHIVED;
+}
+
+/// Outcome label for a hand row.
+String handOutcomeLabel(HandSummary hand) {
+  return switch (hand.outcome) {
+    HandOutcome.HAND_OUTCOME_PLAYED => 'Played',
+    HandOutcome.HAND_OUTCOME_VOID => 'Void',
+    _ => 'In progress',
+  };
+}
+
+/// One-line result for a hand row, from the awards/scores the API
+/// returns. Member IDs are shown verbatim: the history API carries no
+/// display names (see `history_source.dart`).
+String handResultLabel(HandSummary hand) {
+  if (hand.outcome == HandOutcome.HAND_OUTCOME_UNSPECIFIED) {
+    return 'In progress';
+  }
+  if (hand.awards.isNotEmpty) {
+    return hand.awards
+        .map((award) => '${award.memberId} ${formatChipDelta(award.amount)}')
+        .join(', ');
+  }
+  if (hand.scores.isNotEmpty) {
+    return hand.scores
+        .map((score) => '${score.memberIds.join(', ')}: ${score.points} pts')
+        .join(', ');
+  }
+  return handOutcomeLabel(hand);
+}
+
+/// Signed chip amount, e.g. `+510`, `−140`, `0`.
+String formatChipDelta(Int64 delta) {
+  if (delta == Int64.ZERO) {
+    return '0';
+  }
+  if (delta < Int64.ZERO) {
+    return '−${-delta}';
+  }
+  return '+$delta';
+}
+
+/// Short label for a chip entry kind.
+String chipKindLabel(ChipEntryKind kind) {
+  return switch (kind) {
+    ChipEntryKind.CHIP_ENTRY_KIND_HOST_ADJUSTMENT => 'Host adjustment',
+    ChipEntryKind.CHIP_ENTRY_KIND_CONTRIBUTION => 'Contribution',
+    ChipEntryKind.CHIP_ENTRY_KIND_AWARD => 'Pot award',
+    ChipEntryKind.CHIP_ENTRY_KIND_REFUND => 'Refund',
+    _ => 'Chip change',
+  };
+}
+
+/// Title for a chip ledger row: the entry's own reason when the server
+/// supplied one, otherwise the kind plus the linked hand when known.
+String chipEntryTitle(ChipEntry entry, {int? handNumber}) {
+  if (entry.reason.isNotEmpty) {
+    return entry.reason;
+  }
+  final kind = chipKindLabel(entry.kind);
+  if (handNumber != null) {
+    return '$kind · Hand $handNumber';
+  }
+  return kind;
+}
+
+/// One group of hands sharing a game and a completion date, in the order
+/// the API returned them (newest first).
+typedef HandGroup = ({String game, DateTime? date, List<HandSummary> hands});
+
+/// Groups hands by game and completion date, preserving API order.
+/// In-progress hands (no completion time) group under a null date.
+List<HandGroup> groupHandsByGameAndDate(List<HandSummary> hands) {
+  final groups = <HandGroup>[];
+  for (final hand in hands) {
+    final completed = handCompletedAt(hand);
+    final date = completed == null
+        ? null
+        : DateTime(completed.year, completed.month, completed.day);
+    final game = gameName(hand.rules);
+    final index = groups.indexWhere(
+      (group) => group.game == game && group.date == date,
+    );
+    if (index < 0) {
+      groups.add((game: game, date: date, hands: [hand]));
+    } else {
+      groups[index].hands.add(hand);
+    }
+  }
+  return groups;
+}
+
+/// Header label for a [HandGroup]: `Texas Hold'em · Nov 27, 2026`, or
+/// `Texas Hold'em · In progress` for hands with no completion time.
+String handGroupLabel(HandGroup group) {
+  if (group.date == null) {
+    return '${group.game} · In progress';
+  }
+  return '${group.game} · ${formatHistoryDate(group.date!)}';
+}
+
+/// Short card label, e.g. `A♣`, from the wire card. Returns `??` for a
+/// card the client cannot map (defensive: the API should never send one).
+String cardShortLabel(Card card) {
+  final playing = tablePlayingCard(card);
+  return playing?.shortLabel ?? '??';
+}
+
+/// One-line, human-readable description of a replay event, using only
+/// what the event carries. Member IDs are shown verbatim: the history
+/// API carries no display names.
+///
+/// This is the only text the replay viewer shows per step. It never
+/// invents card faces: a deal renders the faces in `visibleCards` as
+/// "your cards" only when the deal's member is [viewerMemberId] — the
+/// server populates `visibleCards` only for the receiving player
+/// (api/dekki/card/v1/history.proto) — and only a count otherwise.
+String replayEventDescription(EventView event, {String? viewerMemberId}) {
+  return switch (event.whichEvent()) {
+    EventView_Event.gameSelected =>
+      'Game selected: ${gameName(event.gameSelected.rules)}',
+    EventView_Event.handStarted => 'Hand started',
+    EventView_Event.cardsDealt => _describeDealt(
+      event.cardsDealt,
+      viewerMemberId,
+    ),
+    EventView_Event.cardsPlayed => _describePlayed(event.cardsPlayed),
+    EventView_Event.wager => _describeWager(event.wager),
+    EventView_Event.handCompleted =>
+      'Hand completed · ${handResultLabel(event.handCompleted.summary)}',
+    EventView_Event.chipEntry =>
+      'Chip entry ${formatChipDelta(event.chipEntry.delta)}'
+          '${event.chipEntry.reason.isEmpty ? '' : ' · ${event.chipEntry.reason}'}',
+    EventView_Event.sessionChanged => 'Table updated',
+    EventView_Event.boardRevealed =>
+      'Board: ${event.boardRevealed.cards.map(cardShortLabel).join(' ')}',
+    EventView_Event.ruleProgress => _describeProgress(event.ruleProgress),
+    EventView_Event.cardsRevealed =>
+      '${event.cardsRevealed.memberId} showed '
+          '${event.cardsRevealed.cards.map(cardShortLabel).join(' ')}',
+    EventView_Event.privateCardMove => _describePrivateMove(
+      event.privateCardMove,
+    ),
+    EventView_Event.notSet => 'Event ${event.cursor}',
+  };
+}
+
+String _describeDealt(CardsDealt dealt, String? viewerMemberId) {
+  final count = '${dealt.count} card${dealt.count == 1 ? '' : 's'}';
+  if (dealt.visibleCards.isEmpty) {
+    return '${dealt.memberId} dealt $count';
+  }
+  // Faces are "your cards" only when this deal is the viewer's. Faces
+  // on any other member's deal are never labeled as the viewer's —
+  // without a known viewer they render as a count only.
+  if (viewerMemberId == null || dealt.memberId != viewerMemberId) {
+    return '${dealt.memberId} dealt $count';
+  }
+  final faces = dealt.visibleCards.map(cardShortLabel).join(' ');
+  return '${dealt.memberId} dealt $count · your cards: $faces';
+}
+
+String _describePlayed(PlayedCards played) {
+  final faces = played.cards.map(cardShortLabel).join(' ');
+  return '${played.memberId} played $faces';
+}
+
+String _describeWager(BettingEvent wager) {
+  final verb = switch (wager.kind) {
+    BetKind.BET_KIND_BLIND => 'posts blind',
+    BetKind.BET_KIND_CHECK => 'checks',
+    BetKind.BET_KIND_CALL => 'calls',
+    BetKind.BET_KIND_BET => 'bets',
+    BetKind.BET_KIND_RAISE => 'raises to',
+    BetKind.BET_KIND_FOLD => 'folds',
+    BetKind.BET_KIND_ALL_IN => 'goes all-in',
+    _ => 'wagers',
+  };
+  final amount = wager.additionalChips == Int64.ZERO
+      ? ''
+      : ' ${wager.additionalChips}';
+  return '${wager.memberId} $verb$amount';
+}
+
+String _describeProgress(RuleProgress progress) {
+  final actor = progress.hasActingMemberId()
+      ? ' · ${progress.actingMemberId} to act'
+      : '';
+  final trump = progress.hasTrump() ? ' · trump ${progress.trump.name}' : '';
+  return 'Stage: ${progress.stage}$actor$trump';
+}
+
+String _describePrivateMove(PrivateCardMove move) {
+  final count = '${move.count} card${move.count == 1 ? '' : 's'}';
+  final recipient = move.hasRecipientMemberId()
+      ? ' to ${move.recipientMemberId}'
+      : '';
+  if (move.visibleCards.isEmpty) {
+    return '${move.memberId} passed $count$recipient';
+  }
+  final faces = move.visibleCards.map(cardShortLabel).join(' ');
+  return '${move.memberId} passed $count$recipient · $faces';
+}

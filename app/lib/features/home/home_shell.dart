@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../history/history_page.dart';
+import '../history/history_source.dart';
 import '../join/invite_resolution.dart';
 import '../join/join_page.dart';
 import 'create_table_page.dart';
@@ -40,6 +42,7 @@ class HomeShell extends StatefulWidget {
     required this.appName,
     required this.settingsBuilder,
     required this.recentTablesSource,
+    this.historySource = const UnavailableHistorySource(),
     this.inviteResolver = const UnavailableInviteServices(),
     this.tableCreator = const UnavailableInviteServices(),
     this.tableJoiner = const UnavailableInviteServices(),
@@ -49,6 +52,11 @@ class HomeShell extends StatefulWidget {
   final String appName;
   final WidgetBuilder settingsBuilder;
   final RecentTablesSource recentTablesSource;
+
+  /// History reads for the History tab (#99); the app wires the dev
+  /// fake in the dev flavor. Defaults to unavailable: the tab shows its
+  /// error state rather than fake tables.
+  final HistorySource historySource;
 
   /// Invite collaborators for the create/join flows (#81); the app wires
   /// the dev fakes in the dev flavor.
@@ -135,19 +143,7 @@ class _HomeShellState extends State<HomeShell> {
       _Destination.table => Center(
         child: Text(_currentTable?.name ?? 'No active table'),
       ),
-      _Destination.history =>
-        recentTables.any((table) => table.status == RecentTableStatus.finished)
-            ? ListView(
-                children: [
-                  for (final table in recentTables)
-                    if (table.status == RecentTableStatus.finished)
-                      ListTile(
-                        title: Text(table.name),
-                        subtitle: Text(table.summary),
-                      ),
-                ],
-              )
-            : const Center(child: Text('No finished tables')),
+      _Destination.history => HistoryPage(source: widget.historySource),
     };
   }
 

@@ -184,7 +184,7 @@ where
 
     /// `ListMySessions` is not implemented yet: the store contract has
     /// point lookup only (`Store::entry`), no enumeration, and the account
-    /// table index is never populated. It needs a #65 follow-up — either a
+    /// table index is never populated. It needs a #257 follow-up — either a
     /// store list method (trait plus the Memory/SQLite/Firestore adapters
     /// and contract tests) or index-maintenance wiring in the #73 service
     /// paths — before this RPC can return anything. See #86.

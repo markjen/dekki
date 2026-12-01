@@ -1,0 +1,259 @@
+import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
+import 'package:dekki/features/history/history_formatting.dart';
+import 'package:fixnum/fixnum.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('gameName', () {
+    test('names each game', () {
+      expect(
+        gameName(GameRules(game: Game.GAME_TEXAS_HOLD_EM)),
+        "Texas Hold'em",
+      );
+      expect(gameName(GameRules(game: Game.GAME_HEARTS)), 'Hearts');
+      expect(gameName(GameRules(game: Game.GAME_BIG_TWO)), 'Big Two');
+      expect(gameName(GameRules(game: Game.GAME_EUCHRE)), 'Euchre');
+      expect(gameName(GameRules()), 'Unknown game');
+    });
+  });
+
+  group('formatHistoryDate', () {
+    test('formats a local date', () {
+      expect(formatHistoryDate(DateTime(2026, 11, 27)), 'Nov 27, 2026');
+      expect(formatHistoryDate(DateTime(2026, 1, 3)), 'Jan 3, 2026');
+    });
+  });
+
+  group('formatChipDelta', () {
+    test('signs deltas like the mockup', () {
+      expect(formatChipDelta(Int64(510)), '+510');
+      expect(formatChipDelta(Int64(-140)), '−140');
+      expect(formatChipDelta(Int64.ZERO), '0');
+    });
+  });
+
+  group('chipKindLabel', () {
+    test('labels each kind', () {
+      expect(
+        chipKindLabel(ChipEntryKind.CHIP_ENTRY_KIND_HOST_ADJUSTMENT),
+        'Host adjustment',
+      );
+      expect(
+        chipKindLabel(ChipEntryKind.CHIP_ENTRY_KIND_CONTRIBUTION),
+        'Contribution',
+      );
+      expect(chipKindLabel(ChipEntryKind.CHIP_ENTRY_KIND_AWARD), 'Pot award');
+      expect(chipKindLabel(ChipEntryKind.CHIP_ENTRY_KIND_REFUND), 'Refund');
+    });
+  });
+
+  group('chipEntryTitle', () {
+    test('prefers the server reason', () {
+      final entry = ChipEntry(reason: 'top-up to 1,000');
+      expect(chipEntryTitle(entry), 'top-up to 1,000');
+    });
+
+    test('falls back to kind and hand number', () {
+      final entry = ChipEntry(
+        handId: 'hand-12',
+        kind: ChipEntryKind.CHIP_ENTRY_KIND_AWARD,
+      );
+      expect(chipEntryTitle(entry, handNumber: 12), 'Pot award · Hand 12');
+      expect(chipEntryTitle(entry), 'Pot award');
+    });
+  });
+
+  group('handResultLabel', () {
+    test('in-progress hands have no result', () {
+      final hand = HandSummary(
+        handNumber: Int64(10),
+        rules: GameRules(game: Game.GAME_TEXAS_HOLD_EM),
+      );
+      expect(handResultLabel(hand), 'In progress');
+    });
+
+    test('awards list winners with signed amounts', () {
+      final hand = HandSummary(
+        handNumber: Int64(12),
+        rules: GameRules(game: Game.GAME_TEXAS_HOLD_EM),
+        outcome: HandOutcome.HAND_OUTCOME_PLAYED,
+        awards: [MemberAmount(memberId: 'rowan', amount: Int64(510))],
+      );
+      expect(handResultLabel(hand), 'rowan +510');
+    });
+
+    test('scores list points for score-only games', () {
+      final hand = HandSummary(
+        handNumber: Int64(3),
+        rules: GameRules(game: Game.GAME_HEARTS),
+        outcome: HandOutcome.HAND_OUTCOME_PLAYED,
+        scores: [
+          GameScore(memberIds: ['rowan'], points: Int64(12)),
+        ],
+      );
+      expect(handResultLabel(hand), 'rowan: 12 pts');
+    });
+  });
+
+  group('groupHandsByGameAndDate', () {
+    test('groups by game and completion date, preserving order', () {
+      final hands = [
+        HandSummary(
+          handId: 'h12',
+          handNumber: Int64(12),
+          rules: GameRules(game: Game.GAME_TEXAS_HOLD_EM),
+          outcome: HandOutcome.HAND_OUTCOME_PLAYED,
+          completedAtUnixMs: Int64(
+            DateTime.utc(2026, 11, 27, 21).millisecondsSinceEpoch,
+          ),
+        ),
+        HandSummary(
+          handId: 'h11',
+          handNumber: Int64(11),
+          rules: GameRules(game: Game.GAME_TEXAS_HOLD_EM),
+          outcome: HandOutcome.HAND_OUTCOME_PLAYED,
+          completedAtUnixMs: Int64(
+            DateTime.utc(2026, 11, 27, 20).millisecondsSinceEpoch,
+          ),
+        ),
+        HandSummary(
+          handId: 'h10',
+          handNumber: Int64(10),
+          rules: GameRules(game: Game.GAME_TEXAS_HOLD_EM),
+        ),
+      ];
+      final groups = groupHandsByGameAndDate(hands);
+      expect(groups, hasLength(2));
+      expect(groups[0].hands, hasLength(2));
+      expect(handGroupLabel(groups[0]), contains("Texas Hold'em"));
+      expect(handGroupLabel(groups[0]), contains('Nov 27, 2026'));
+      expect(groups[1].hands, hasLength(1));
+      expect(handGroupLabel(groups[1]), contains('In progress'));
+    });
+  });
+
+  group('replayEventDescription', () {
+    test('describes a deal with the viewer faces only', () {
+      final own = EventView(
+        cardsDealt: CardsDealt(
+          memberId: 'rowan',
+          count: 2,
+          visibleCards: [
+            Card(rank: Rank.RANK_ACE, suit: Suit.SUIT_SPADES),
+            Card(rank: Rank.RANK_KING, suit: Suit.SUIT_SPADES),
+          ],
+        ),
+      );
+      expect(
+        replayEventDescription(own, viewerMemberId: 'rowan'),
+        'rowan dealt 2 cards · your cards: A♠ K♠',
+      );
+
+      final other = EventView(
+        cardsDealt: CardsDealt(memberId: 'priya', count: 2),
+      );
+      expect(
+        replayEventDescription(other, viewerMemberId: 'rowan'),
+        'priya dealt 2 cards',
+      );
+    });
+
+    test('never labels another member\'s dealt faces as your cards', () {
+      final otherFaces = EventView(
+        cardsDealt: CardsDealt(
+          memberId: 'priya',
+          count: 2,
+          visibleCards: [
+            Card(rank: Rank.RANK_ACE, suit: Suit.SUIT_SPADES),
+            Card(rank: Rank.RANK_KING, suit: Suit.SUIT_SPADES),
+          ],
+        ),
+      );
+      // Faces on a non-viewer's deal render as a count only, even
+      // when the server populated them.
+      expect(
+        replayEventDescription(otherFaces, viewerMemberId: 'rowan'),
+        'priya dealt 2 cards',
+      );
+      // Without a known viewer, faces are never "your cards".
+      expect(replayEventDescription(otherFaces), 'priya dealt 2 cards');
+    });
+
+    test('describes wagers, board, reveals and completion', () {
+      expect(
+        replayEventDescription(
+          EventView(
+            wager: BettingEvent(
+              memberId: 'priya',
+              kind: BetKind.BET_KIND_BET,
+              additionalChips: Int64(30),
+              streetTotal: Int64(30),
+            ),
+          ),
+        ),
+        'priya bets 30',
+      );
+      expect(
+        replayEventDescription(
+          EventView(
+            boardRevealed: CardList(
+              cards: [
+                Card(rank: Rank.RANK_ACE, suit: Suit.SUIT_CLUBS),
+                Card(rank: Rank.RANK_KING, suit: Suit.SUIT_DIAMONDS),
+                Card(rank: Rank.RANK_FIVE, suit: Suit.SUIT_HEARTS),
+              ],
+            ),
+          ),
+        ),
+        'Board: A♣ K♦ 5♥',
+      );
+      expect(
+        replayEventDescription(
+          EventView(
+            cardsRevealed: CardsRevealed(
+              memberId: 'sam',
+              cards: [
+                Card(rank: Rank.RANK_QUEEN, suit: Suit.SUIT_HEARTS),
+                Card(rank: Rank.RANK_QUEEN, suit: Suit.SUIT_DIAMONDS),
+              ],
+            ),
+          ),
+        ),
+        'sam showed Q♥ Q♦',
+      );
+      expect(
+        replayEventDescription(
+          EventView(
+            handCompleted: HandCompleted(
+              summary: HandSummary(
+                handNumber: Int64(12),
+                rules: GameRules(game: Game.GAME_TEXAS_HOLD_EM),
+                outcome: HandOutcome.HAND_OUTCOME_PLAYED,
+                awards: [MemberAmount(memberId: 'rowan', amount: Int64(510))],
+              ),
+            ),
+          ),
+        ),
+        'Hand completed · rowan +510',
+      );
+    });
+
+    test('never invents faces for a private move', () {
+      expect(
+        replayEventDescription(
+          EventView(
+            privateCardMove: PrivateCardMove(
+              memberId: 'priya',
+              recipientMemberId: 'sam',
+              count: 3,
+            ),
+          ),
+        ),
+        'priya passed 3 cards to sam',
+      );
+    });
+  });
+}

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app/router.dart';
 import 'app_config.dart';
 import 'core/core.dart';
+import 'features/history/history_source.dart';
 import 'features/home/home_shell.dart';
 import 'features/home/recent_tables.dart';
 import 'features/join/invite_resolution.dart';
@@ -95,6 +96,11 @@ class _DekkiAppState extends State<DekkiApp> {
         recentTablesSource: isDev
             ? FakeRecentTablesSource()
             : const EmptyRecentTablesSource(),
+        // History reads (#99): fake data in dev, unavailable elsewhere
+        // until a live transport exists and ListMySessions lands (#257).
+        historySource: isDev
+            ? FakeHistorySource()
+            : const UnavailableHistorySource(),
         inviteResolver: inviteServices,
         tableCreator: inviteServices,
         tableJoiner: inviteServices,

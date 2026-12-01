@@ -1,0 +1,468 @@
+import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
+import 'package:dekki/core/theme/dekki_theme.dart';
+import 'package:fixnum/fixnum.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'hand_replay_page.dart';
+import 'history_formatting.dart';
+import 'history_source.dart';
+import 'history_views.dart';
+
+enum _Section { hands, chips }
+
+/// One table's history: its hands and its chip ledger.
+///
+/// Hands are grouped by game and date (newest first, as the API
+/// returns them); tapping a hand opens the step-through replay.
+/// Chips show the running balance — the newest entry's `balanceAfter`
+/// is the current balance — with each row's reason and linked hand;
+/// tapping a row linked to a hand opens that hand's replay.
+class TableHistoryPage extends StatefulWidget {
+  const TableHistoryPage({
+    required this.source,
+    required this.session,
+    super.key,
+  });
+
+  final HistorySource source;
+  final SessionSummary session;
+
+  @override
+  State<TableHistoryPage> createState() => _TableHistoryPageState();
+}
+
+class _TableHistoryPageState extends State<TableHistoryPage> {
+  _Section _section = _Section.hands;
+
+  final _hands = <HandSummary>[];
+  String _handsToken = '';
+  bool _handsHasMore = true;
+  bool _handsLoading = false;
+  bool _handsLoadingMore = false;
+  Object? _handsError;
+
+  final _entries = <ChipEntry>[];
+  String _entriesToken = '';
+  bool _entriesHasMore = true;
+  bool _entriesLoading = false;
+  bool _entriesLoadingMore = false;
+  Object? _entriesError;
+  bool _entriesLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadHandsFirstPage();
+  }
+
+  String get _sessionId => widget.session.sessionId;
+
+  Future<void> _loadHandsFirstPage() async {
+    setState(() {
+      _handsLoading = true;
+      _handsError = null;
+    });
+    try {
+      final response = await widget.source.listHands(
+        sessionId: _sessionId,
+        pageSize: 20,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _hands
+          ..clear()
+          ..addAll(response.hands);
+        _handsToken = response.nextPageToken;
+        _handsHasMore = response.nextPageToken.isNotEmpty;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _handsError = error);
+    } finally {
+      if (mounted) {
+        setState(() => _handsLoading = false);
+      }
+    }
+  }
+
+  Future<void> _loadHandsMore() async {
+    if (_handsLoadingMore || !_handsHasMore) {
+      return;
+    }
+    setState(() {
+      _handsLoadingMore = true;
+      _handsError = null;
+    });
+    try {
+      final response = await widget.source.listHands(
+        sessionId: _sessionId,
+        pageToken: _handsToken,
+        pageSize: 20,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _hands.addAll(response.hands);
+        _handsToken = response.nextPageToken;
+        _handsHasMore = response.nextPageToken.isNotEmpty;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _handsError = error);
+    } finally {
+      if (mounted) {
+        setState(() => _handsLoadingMore = false);
+      }
+    }
+  }
+
+  Future<void> _loadEntriesFirstPage() async {
+    setState(() {
+      _entriesLoading = true;
+      _entriesError = null;
+    });
+    try {
+      final response = await widget.source.listChipEntries(
+        sessionId: _sessionId,
+        pageSize: 20,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _entries
+          ..clear()
+          ..addAll(response.entries);
+        _entriesToken = response.nextPageToken;
+        _entriesHasMore = response.nextPageToken.isNotEmpty;
+        _entriesLoaded = true;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _entriesError = error);
+    } finally {
+      if (mounted) {
+        setState(() => _entriesLoading = false);
+      }
+    }
+  }
+
+  Future<void> _loadEntriesMore() async {
+    if (_entriesLoadingMore || !_entriesHasMore) {
+      return;
+    }
+    setState(() {
+      _entriesLoadingMore = true;
+      _entriesError = null;
+    });
+    try {
+      final response = await widget.source.listChipEntries(
+        sessionId: _sessionId,
+        pageToken: _entriesToken,
+        pageSize: 20,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _entries.addAll(response.entries);
+        _entriesToken = response.nextPageToken;
+        _entriesHasMore = response.nextPageToken.isNotEmpty;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _entriesError = error);
+    } finally {
+      if (mounted) {
+        setState(() => _entriesLoadingMore = false);
+      }
+    }
+  }
+
+  void _selectSection(_Section section) {
+    setState(() => _section = section);
+    if (section == _Section.chips && !_entriesLoaded && !_entriesLoading) {
+      _loadEntriesFirstPage();
+    }
+  }
+
+  void _openReplay(HandSummary hand) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => HandReplayPage(
+          source: widget.source,
+          sessionId: _sessionId,
+          handId: hand.handId,
+          hand: hand,
+        ),
+      ),
+    );
+  }
+
+  void _openReplayById(String handId) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => HandReplayPage(
+          source: widget.source,
+          sessionId: _sessionId,
+          handId: handId,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.session.title),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(24),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              'History · ${sessionPhaseLabel(widget.session.phase)}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        ),
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: SegmentedButton<_Section>(
+              segments: const [
+                ButtonSegment(value: _Section.hands, label: Text('Hands')),
+                ButtonSegment(value: _Section.chips, label: Text('Chips')),
+              ],
+              selected: {_section},
+              onSelectionChanged: (selected) => _selectSection(selected.single),
+            ),
+          ),
+          Expanded(
+            child: switch (_section) {
+              _Section.hands => _HandsView(
+                hands: _hands,
+                loading: _handsLoading,
+                loadingMore: _handsLoadingMore,
+                hasMore: _handsHasMore,
+                error: _handsError,
+                onRetry: _loadHandsFirstPage,
+                onLoadMore: _loadHandsMore,
+                onOpenHand: _openReplay,
+              ),
+              _Section.chips => _ChipsView(
+                entries: _entries,
+                hands: _hands,
+                loading: _entriesLoading,
+                loadingMore: _entriesLoadingMore,
+                hasMore: _entriesHasMore,
+                error: _entriesError,
+                onRetry: _loadEntriesFirstPage,
+                onLoadMore: _loadEntriesMore,
+                onOpenHand: _openReplayById,
+              ),
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HandsView extends StatelessWidget {
+  const _HandsView({
+    required this.hands,
+    required this.loading,
+    required this.loadingMore,
+    required this.hasMore,
+    required this.error,
+    required this.onRetry,
+    required this.onLoadMore,
+    required this.onOpenHand,
+  });
+
+  final List<HandSummary> hands;
+  final bool loading;
+  final bool loadingMore;
+  final bool hasMore;
+  final Object? error;
+  final VoidCallback onRetry;
+  final VoidCallback onLoadMore;
+  final ValueChanged<HandSummary> onOpenHand;
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (error != null && hands.isEmpty) {
+      return HistoryErrorView(message: _message(error!), onRetry: onRetry);
+    }
+    if (hands.isEmpty) {
+      return const HistoryEmptyView(message: 'No hands yet.');
+    }
+    final groups = groupHandsByGameAndDate(hands);
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        for (final group in groups) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 8, bottom: 4),
+            child: Text(
+              handGroupLabel(group),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          for (final hand in group.hands)
+            Card(
+              child: ListTile(
+                title: Text('Hand ${hand.handNumber}'),
+                subtitle: Text(handResultLabel(hand)),
+                trailing: TextButton(
+                  onPressed: () => onOpenHand(hand),
+                  child: const Text('Replay'),
+                ),
+                onTap: () => onOpenHand(hand),
+              ),
+            ),
+        ],
+        if (error != null)
+          HistoryErrorView(message: _message(error!), onRetry: onLoadMore)
+        else if (hasMore)
+          HistoryLoadMoreButton(onPressed: onLoadMore, loading: loadingMore),
+      ],
+    );
+  }
+}
+
+class _ChipsView extends StatelessWidget {
+  const _ChipsView({
+    required this.entries,
+    required this.hands,
+    required this.loading,
+    required this.loadingMore,
+    required this.hasMore,
+    required this.error,
+    required this.onRetry,
+    required this.onLoadMore,
+    required this.onOpenHand,
+  });
+
+  final List<ChipEntry> entries;
+  final List<HandSummary> hands;
+  final bool loading;
+  final bool loadingMore;
+  final bool hasMore;
+  final Object? error;
+  final VoidCallback onRetry;
+  final VoidCallback onLoadMore;
+  final ValueChanged<String> onOpenHand;
+
+  @override
+  Widget build(BuildContext context) {
+    if (loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (error != null && entries.isEmpty) {
+      return HistoryErrorView(message: _message(error!), onRetry: onRetry);
+    }
+    if (entries.isEmpty) {
+      return const HistoryEmptyView(
+        message:
+            'No chip activity yet.\nGrants, contributions and awards '
+            'will appear here.',
+      );
+    }
+    // Entries arrive newest first, so the first row's balanceAfter is the
+    // current running balance.
+    final balance = entries.first.balanceAfter;
+    final handNumbers = {
+      for (final hand in hands) hand.handId: hand.handNumber.toInt(),
+    };
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: ListTile(
+            title: const Text('Balance'),
+            trailing: Text(
+              balance.toString(),
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        for (final entry in entries)
+          _ChipRow(
+            entry: entry,
+            handNumber: entry.hasHandId() ? handNumbers[entry.handId] : null,
+            onOpenHand: onOpenHand,
+          ),
+        if (error != null)
+          HistoryErrorView(message: _message(error!), onRetry: onLoadMore)
+        else if (hasMore)
+          HistoryLoadMoreButton(onPressed: onLoadMore, loading: loadingMore),
+      ],
+    );
+  }
+}
+
+class _ChipRow extends StatelessWidget {
+  const _ChipRow({
+    required this.entry,
+    required this.handNumber,
+    required this.onOpenHand,
+  });
+
+  final ChipEntry entry;
+  final int? handNumber;
+  final ValueChanged<String> onOpenHand;
+
+  @override
+  Widget build(BuildContext context) {
+    final delta = formatChipDelta(entry.delta);
+    final isPositive = entry.delta > Int64.ZERO;
+    final title = chipEntryTitle(entry, handNumber: handNumber);
+    final subtitle = [
+      chipKindLabel(entry.kind),
+      'Balance ${entry.balanceAfter}',
+    ].join(' · ');
+    final row = ListTile(
+      title: Text(title),
+      subtitle: Text(subtitle),
+      trailing: Text(
+        delta,
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+          color: isPositive
+              ? context.dekkiColors.positive
+              : entry.delta < Int64.ZERO
+              ? Theme.of(context).colorScheme.error
+              : null,
+        ),
+      ),
+      onTap: entry.hasHandId() ? () => onOpenHand(entry.handId) : null,
+    );
+    return row;
+  }
+}
+
+String _message(Object error) {
+  if (error is HistoryUnavailable) {
+    return error.message;
+  }
+  return "Couldn't load this table's history.";
+}
