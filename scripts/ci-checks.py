@@ -50,6 +50,12 @@ MODEL_STATE_BUDGET = {
     # host command alongside move/start: 374,056 distinct states locally.
     # The 500,000 budget leaves headroom for one more seat or player.
     "TableSeating": 500_000,
+    # Game switching (#84): 499,275 states. Five seats and five
+    # members (a larger Hold'em table switching to a 4-seat game, with
+    # someone going to the rail), versioned drafts, stacks, run totals
+    # and per-game history, bounded by MaxOps = 5. The 600,000 budget
+    # leaves headroom for one more switch cycle, not a larger table.
+    "TableSwitch": 600_000,
     "Timers": 500,  # 127 distinct states for the three-turn model.
 }
 STATE_COUNT = re.compile(r"([\d,]+) distinct states found, 0 states left on queue")

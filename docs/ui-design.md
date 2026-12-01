@@ -170,7 +170,14 @@ Modelled in [TableSeating](../spec/TableSeating.tla).
   leader's command commits, the command is refused while the owner leads.
 
 The current leader confirms a game switch. Members see a read-only preview naming
-who would play a 4-seat game. The rule for choosing those seats is open.
+who would play a 4-seat game. The rule for choosing those seats is decided
+([#84](https://github.com/markjen/dekki/issues/84), modelled in
+[TableSwitch](../spec/TableSwitch.tla)): the preview is pre-filled with seats
+1–4 in clockwise order from the button, and everyone else goes to the rail.
+Switching to Hold'em keeps every seated member, in the same clockwise order,
+and leaves the rest of the larger seat map open for the rail to fill. Stacks
+are untouched by the switch, so poker resumes with them; each game's own
+score history is kept, and the new run starts at zero.
 
 ### Accessibility in the mockup
 
@@ -205,8 +212,9 @@ button with an inert visual preview.
   rest by cards left), pending owner confirmation
   ([#41](https://github.com/markjen/dekki/issues/41)).
 - **Which seats play a 4-seat game** after switching from a larger Hold'em
-  table. The mockup shows one example lineup while the selection rule is
-  still open ([#84](https://github.com/markjen/dekki/issues/84)).
+  table. Decided ([#84](https://github.com/markjen/dekki/issues/84)): the
+  switch preview is pre-filled with seats 1–4 in clockwise order from the
+  button, and everyone else goes to the rail.
 - **Leadership on a Nearby table.** The leader role is separate from the
   device that holds authority; moving authority between devices is out of
   scope until it is modelled. The local authority model
