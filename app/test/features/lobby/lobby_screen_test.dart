@@ -134,7 +134,7 @@ void main() {
     final transport = _Transport()
       ..viewerId = 'ana'
       ..phase = wire.Phase.PHASE_PLAYING
-      ..members = _members(rail: ['ana']);
+      ..members = _members(seated: 3, rail: ['ana']);
     final commands = _CommandTransport();
     final sync = _sync(transport);
     await _show(
@@ -149,6 +149,7 @@ void main() {
         ],
         pot: 180,
         actingMemberId: 'sam',
+        handSizes: {'priya': 2, 'sam': 2, 'jo': 2},
       ),
     );
 
@@ -164,6 +165,19 @@ void main() {
     expect(find.text('Start hand'), findsNothing);
     expect(find.text('Ready'), findsNothing);
     expect(find.text('How seating works'), findsOneWidget);
+    // Private-card counts render per seated member in the rail view.
+    expect(find.textContaining('2 cards'), findsNWidgets(3));
+
+    // Seats stay pinned during the hand: seat rows are inert, so
+    // tapping a seated member opens no member sheet and tapping the
+    // open seat opens no seat picker, and nothing is submitted.
+    await tester.tap(find.text('Priya'));
+    await tester.pumpAndSettle();
+    expect(find.text('Move to rail'), findsNothing);
+    await tester.tap(find.text('Seat 4 open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Seat a member'), findsNothing);
+    expect(commands.submitted, isEmpty);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await sync.dispose();
@@ -226,7 +240,11 @@ void main() {
     await sync.dispose();
   });
 
-  testWidgets('seated member stands up to the rail', (tester) async {
+  // Coverage limit: the viewer here is the acting leader, so this only
+  // exercises the leader's own stand-up — the only one the server
+  // allows today. A non-leader's Stand up is refused (gap 5 in the PR
+  // body) until self-rail moves route through `Seating::stand_up`.
+  testWidgets('seated leader stands up to the rail', (tester) async {
     final transport = _Transport()..viewerId = 'sam';
     final commands = _CommandTransport();
     final sync = _sync(transport);

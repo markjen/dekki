@@ -710,7 +710,12 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     return names;
   }
 
-  Widget _seatRow(LobbyViewModel model, LobbySeat seat) {
+  Widget _seatRow(
+    LobbyViewModel model,
+    LobbySeat seat, {
+    int? handSize,
+    bool interactive = true,
+  }) {
     final member = seat.member;
     if (member == null) {
       return ListTile(
@@ -718,24 +723,41 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
         leading: const CircleAvatar(child: Text('·')),
         title: Text('Seat ${seat.seatNumber} open'),
         subtitle: const Text('Open seat'),
-        onTap: model.viewerIsLeader
+        onTap: interactive && model.viewerIsLeader
             ? () => unawaited(
                 _seatMemberPicker(model, seatNumber: seat.seatNumber),
               )
             : null,
       );
     }
-    return _memberRow(model, member, seatNumber: seat.seatNumber);
+    return _memberRow(
+      model,
+      member,
+      seatNumber: seat.seatNumber,
+      handSize: handSize,
+      interactive: interactive,
+    );
   }
 
-  Widget _railRow(LobbyViewModel model, MemberView member) {
-    return _memberRow(model, member, seatNumber: null);
+  Widget _railRow(
+    LobbyViewModel model,
+    MemberView member, {
+    bool interactive = true,
+  }) {
+    return _memberRow(
+      model,
+      member,
+      seatNumber: null,
+      interactive: interactive,
+    );
   }
 
   Widget _memberRow(
     LobbyViewModel model,
     MemberView member, {
     required int? seatNumber,
+    int? handSize,
+    bool interactive = true,
   }) {
     final isLeader = member.memberId == model.leaderMemberId;
     final isViewer = member.memberId == model.session.viewerMemberId;
@@ -752,6 +774,9 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
       meta.write(' · seat $seatNumber');
     }
     if (member.ready) meta.write(' · Ready');
+    if (handSize != null) {
+      meta.write(' · $handSize ${handSize == 1 ? 'card' : 'cards'}');
+    }
     return ListTile(
       key: key,
       leading: CircleAvatar(child: Text(_initials(member.displayName))),
@@ -766,7 +791,9 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
       ),
       subtitle: Text(meta.toString()),
       trailing: Chip(label: Text(formatChips(member.stack.toInt()))),
-      onTap: () => unawaited(_showMemberSheet(model, member)),
+      onTap: interactive
+          ? () => unawaited(_showMemberSheet(model, member))
+          : null,
     );
   }
 
@@ -829,6 +856,11 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
   }
 
   /// The rail view during a hand: public plays only, seats pinned.
+  ///
+  /// Rows are inert here: seats stay fixed during the hand, so no
+  /// seat-picker tap and no member-sheet move actions. The server
+  /// refuses such moves mid-hand (`require_run_idle`); the UI now
+  /// agrees instead of offering them.
   Widget _railBody(LobbyViewModel model) {
     final railHand = model.railHand;
     final acting = railHand?.actingMemberId;
@@ -893,12 +925,21 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
           ],
           const SizedBox(height: 8),
           _sectionHeader('Seats', 'Pinned during the hand'),
-          for (final seat in model.seats) _seatRow(model, seat),
+          for (final seat in model.seats)
+            _seatRow(
+              model,
+              seat,
+              handSize: seat.member == null
+                  ? null
+                  : railHand?.handSizes[seat.member!.memberId],
+              interactive: false,
+            ),
           _sectionHeader('On the rail', _railSummary(model)),
           if (model.rail.isEmpty)
             const ListTile(title: Text('Nobody is waiting on the rail.'))
           else
-            for (final member in model.rail) _railRow(model, member),
+            for (final member in model.rail)
+              _railRow(model, member, interactive: false),
         ],
       ),
     );
