@@ -179,10 +179,7 @@ void main() {
         'priya dealt 2 cards',
       );
       // Without a known viewer, faces are never "your cards".
-      expect(
-        replayEventDescription(otherFaces),
-        'priya dealt 2 cards',
-      );
+      expect(replayEventDescription(otherFaces), 'priya dealt 2 cards');
     });
 
     test('describes wagers, board, reveals and completion', () {

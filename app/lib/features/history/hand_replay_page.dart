@@ -429,9 +429,8 @@ class _StepList extends StatelessWidget {
           leading: CircleAvatar(radius: 14, child: Text('${index + 1}')),
           title: Text(
             replayEventDescription(event, viewerMemberId: viewerMemberId),
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              fontWeight: current ? FontWeight.bold : null,
-            ),
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(fontWeight: current ? FontWeight.bold : null),
           ),
           onTap: () => onStepChanged(index + 1),
         );

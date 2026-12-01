@@ -86,8 +86,7 @@ class ReplayState {
     // never adopted as own cards: a future projection (#55) returning
     // another member's faces must not silently show them as "Your
     // cards".
-    final isViewer =
-        viewerMemberId != null && dealt.memberId == viewerMemberId;
+    final isViewer = viewerMemberId != null && dealt.memberId == viewerMemberId;
     final faces = isViewer
         ? dealt.visibleCards
               .map(tablePlayingCard)
