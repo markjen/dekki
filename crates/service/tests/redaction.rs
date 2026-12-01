@@ -60,8 +60,11 @@ const OWNER: &str = "test:owner";
 fn router() -> Router {
     let service = Service::new(MemoryStore::default(), TestVerifier);
     catalog_router(HeaderValue::from_static(ORIGIN))
-        .merge(service_router(service, HeaderValue::from_static(ORIGIN)))
-        .merge(health_router())
+        .merge(service_router(
+            service.clone(),
+            HeaderValue::from_static(ORIGIN),
+        ))
+        .merge(health_router(service))
 }
 
 async fn call(

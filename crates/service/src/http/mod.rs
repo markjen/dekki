@@ -129,16 +129,58 @@ where
         .with_state(service)
 }
 
-/// Liveness and readiness probes. Readiness is the store answering; the
-/// memory store always answers, and the SQLite/Firestore adapters will
-/// fail it when they cannot reach their backend.
-pub fn health_router() -> Router {
+/// Liveness and readiness probes. `/health` and `/healthz` are liveness:
+/// the process answers. `/readyz` is readiness: the store answers a
+/// probe read ([`Service::ready`]), so a backend outage fails it with
+/// 503 while liveness still answers.
+pub fn health_router<St, V>(service: Service<St, V>) -> Router
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+    Service<St, V>: Clone + Send + Sync + 'static,
+{
     Router::new()
         .route("/health", get(|| async { Json(json!({"status": "ok"})) }))
         .route("/healthz", get(|| async { Json(json!({"status": "ok"})) }))
+        .route("/readyz", get(ready::<St, V>))
+        .with_state(service)
+}
+
+/// The readiness probe: 200 when the store answers, 503 when it does not.
+async fn ready<St, V>(State(service): State<Service<St, V>>) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    match service.ready() {
+        Ok(()) => (StatusCode::OK, Json(json!({"status": "ok"}))).into_response(),
+        Err(_) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"status": "unavailable"})),
+        )
+            .into_response(),
+    }
 }
 
 async fn catalog(headers: HeaderMap, body: Bytes) -> Response {
+    let started = Instant::now();
+    let response = catalog_inner(headers, body).await;
+    let code = match response.status() {
+        StatusCode::OK => "ok",
+        StatusCode::INTERNAL_SERVER_ERROR => "internal",
+        _ => "invalid_argument",
+    };
+    crate::service::log_rpc_with_request(
+        "GetRuleCatalog",
+        None,
+        None,
+        code,
+        started.elapsed().as_millis(),
+    );
+    response
+}
+
+async fn catalog_inner(headers: HeaderMap, body: Bytes) -> Response {
     if headers
         .get(PROTOCOL_VERSION)
         .is_some_and(|version| version != "1")
@@ -222,13 +264,15 @@ fn fixture() -> GetRuleCatalogResponse {
 /// One Connect unary call: protocol-version and content-type checks, decode,
 /// auth, the RPC, encode. `call` runs the service method and returns the
 /// response or a [`ServiceError`]. `table_id` names the request's table for
-/// the access log, if it has one.
+/// the access log, if it has one; `request_id` names the client's request
+/// ID, if the request carries one.
 async fn unary<St, V, Req, Resp>(
     State(service): State<Service<St, V>>,
     headers: HeaderMap,
     body: Bytes,
     method: &'static str,
     table_id: impl FnOnce(&Req) -> Option<String>,
+    request_id: impl FnOnce(&Req) -> Option<String>,
     call: impl FnOnce(&Service<St, V>, &Principal, &Req) -> Result<Resp, ServiceError>,
 ) -> Response
 where
@@ -238,23 +282,43 @@ where
     Resp: Message + dekki_proto::prost::Name,
 {
     let started = Instant::now();
-    let respond = |result: Result<Resp, ServiceError>, table_id: Option<&str>| {
-        let response = match &result {
-            Ok(message) => encode_response(&headers, message, method),
-            Err(error) => service_error_response(error, method),
+    let respond =
+        |result: Result<Resp, ServiceError>, table_id: Option<&str>, request_id: Option<&str>| {
+            let response = match &result {
+                Ok(message) => encode_response(&headers, message, method),
+                Err(error) => service_error_response(error, method),
+            };
+            let code = match &result {
+                Ok(_) => "ok",
+                Err(error) => error.wire().code,
+            };
+            crate::service::log_rpc_with_request(
+                method,
+                table_id,
+                request_id,
+                code,
+                started.elapsed().as_millis(),
+            );
+            response
         };
-        let code = match &result {
-            Ok(_) => "ok",
-            Err(error) => error.wire().code,
-        };
-        crate::service::log_rpc(method, table_id, code, started.elapsed().as_millis());
-        response
+    // Request-level failures have no decoded request to name a table or
+    // request ID from, but they still get a log line: the RPC, the code
+    // and the latency.
+    let request_error = |code: &'static str| {
+        crate::service::log_rpc_with_request(
+            method,
+            None,
+            None,
+            code,
+            started.elapsed().as_millis(),
+        );
     };
 
     if headers
         .get(PROTOCOL_VERSION)
         .is_some_and(|version| version != "1")
     {
+        request_error("invalid_argument");
         return error(
             StatusCode::BAD_REQUEST,
             "invalid_argument",
@@ -272,6 +336,7 @@ where
         Some("application/proto") => match Req::decode(body) {
             Ok(request) => request,
             Err(_) => {
+                request_error("invalid_argument");
                 return error(
                     StatusCode::BAD_REQUEST,
                     "invalid_argument",
@@ -283,6 +348,7 @@ where
         Some("application/json") => match protojson::decode::<Req>(&body) {
             Ok(request) => request,
             Err(_) => {
+                request_error("invalid_argument");
                 return error(
                     StatusCode::BAD_REQUEST,
                     "invalid_argument",
@@ -292,6 +358,7 @@ where
             }
         },
         _ => {
+            request_error("invalid_argument");
             return error(
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 "invalid_argument",
@@ -301,15 +368,16 @@ where
         }
     };
     let id = table_id(&request);
+    let request_id = request_id(&request);
     let credential = bearer(&headers);
     let principal = match service.authenticate(credential) {
         Ok(principal) => principal,
         Err(error) => {
-            return respond(Err(error), id.as_deref());
+            return respond(Err(error), id.as_deref(), request_id.as_deref());
         }
     };
     let result = call(&service, &principal, &request);
-    respond(result, id.as_deref())
+    respond(result, id.as_deref(), request_id.as_deref())
 }
 
 async fn create_session<St, V>(
@@ -327,6 +395,7 @@ where
         body,
         "CreateSession",
         |_| None,
+        |request| Some(request.request_id.clone()),
         |service, principal, request| service.create_session(principal, request),
     )
     .await
@@ -347,6 +416,7 @@ where
         body,
         "GetSession",
         |request| Some(request.session_id.clone()),
+        |_| None,
         |service, principal, request| service.get_session(principal, request),
     )
     .await
@@ -367,6 +437,7 @@ where
         body,
         "ApplyCommand",
         |request| Some(request.session_id.clone()),
+        |request| Some(request.request_id.clone()),
         |service, principal, request| service.apply_command(principal, request),
     )
     .await
@@ -387,6 +458,7 @@ where
         body,
         "ReadEvents",
         |request| Some(request.session_id.clone()),
+        |_| None,
         |service, principal, request| service.read_events(principal, request),
     )
     .await
@@ -407,6 +479,7 @@ where
         body,
         "ReportName",
         |request| Some(request.session_id.clone()),
+        |request| Some(request.request_id.clone()),
         |service, principal, request| service.report_name(principal, request),
     )
     .await
@@ -426,6 +499,7 @@ where
         headers,
         body,
         "ListMySessions",
+        |_| None,
         |_| None,
         |service, principal, request| service.list_my_sessions(principal, request),
     )
@@ -447,6 +521,7 @@ where
         body,
         "ListHands",
         |request| Some(request.session_id.clone()),
+        |_| None,
         |service, principal, request| service.list_hands(principal, request),
     )
     .await
@@ -463,6 +538,7 @@ where
         body,
         "GetHand",
         |request| Some(request.session_id.clone()),
+        |_| None,
         |service, principal, request| service.get_hand(principal, request),
     )
     .await
@@ -483,13 +559,17 @@ where
         body,
         "ListChipEntries",
         |request| Some(request.session_id.clone()),
+        |_| None,
         |service, principal, request| service.list_chip_entries(principal, request),
     )
     .await
 }
 
-/// RPCs that wait on other issues: invites on #60/#175. They still decode
-/// and authenticate, then answer `UNIMPLEMENTED` naming the blocker.
+/// RPCs that wait on the #73 invites slice: `ResolveInvite` and
+/// `JoinSession` need the code minting, envelope storage and KMS config
+/// that #60/#175 built the pieces for but never wired into the service.
+/// They still decode and authenticate, then answer `UNIMPLEMENTED`
+/// naming the blocker.
 async fn unimplemented_rpc<St, V>(
     State(service): State<Service<St, V>>,
     headers: HeaderMap,
@@ -514,8 +594,9 @@ where
     match service.authenticate(bearer(&headers)) {
         Ok(_) => {}
         Err(error) => {
-            crate::service::log_rpc(
+            crate::service::log_rpc_with_request(
                 "Unimplemented",
+                None,
                 None,
                 error.wire().code,
                 started.elapsed().as_millis(),
@@ -524,9 +605,12 @@ where
         }
     }
     let _ = body;
-    let error = ServiceError::Unimplemented("this RPC waits on #60/#175 (invites)");
-    crate::service::log_rpc(
+    let error = ServiceError::Unimplemented(
+        "invites land in the next #73 slice (ResolveInvite/JoinSession), blocked on #60",
+    );
+    crate::service::log_rpc_with_request(
         "Unimplemented",
+        None,
         None,
         error.wire().code,
         started.elapsed().as_millis(),

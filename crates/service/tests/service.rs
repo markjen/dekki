@@ -6,7 +6,7 @@ use axum::{
     body::Body,
     http::{HeaderValue, Request, StatusCode, header::CONTENT_TYPE},
 };
-use dekki_auth::TestVerifier;
+use dekki_auth::{Principal, TestVerifier};
 use dekki_proto::{
     prost::Message,
     v1::{
@@ -19,8 +19,10 @@ use dekki_proto::{
 use dekki_service::{
     Service,
     http::{catalog_router, health_router, service_router},
+    machine::{SessionState, TableEvent},
 };
-use dekki_store::MemoryStore;
+use dekki_store::{IndexOp, MemoryStore, Page, Store, StoreError, TableId};
+use dekki_table::command::{Commit, Head, Receipt, ReceiptKey};
 use serde_json::Value;
 use tower::ServiceExt;
 
@@ -31,8 +33,75 @@ const GUEST: &str = "test:guest";
 fn router() -> Router {
     let service = Service::new(MemoryStore::default(), TestVerifier);
     catalog_router(HeaderValue::from_static(ORIGIN))
-        .merge(service_router(service, HeaderValue::from_static(ORIGIN)))
-        .merge(health_router())
+        .merge(service_router(
+            service.clone(),
+            HeaderValue::from_static(ORIGIN),
+        ))
+        .merge(health_router(service))
+}
+
+/// A store that delegates to the memory store but fails the counter read
+/// the readiness probe uses, so `/readyz` can be shown to fail closed
+/// while liveness still answers.
+struct FailingCountStore(MemoryStore<SessionState, TableEvent, Principal>);
+
+impl Store<SessionState, TableEvent, Principal> for FailingCountStore {
+    fn create(&self, table: &TableId, head: Head<SessionState>) -> Result<(), StoreError> {
+        self.0.create(table, head)
+    }
+
+    fn head(&self, table: &TableId) -> Result<Head<SessionState>, StoreError> {
+        self.0.head(table)
+    }
+
+    fn receipt(
+        &self,
+        table: &TableId,
+        key: &ReceiptKey<Principal>,
+    ) -> Result<Option<Receipt<Principal>>, StoreError> {
+        self.0.receipt(table, key)
+    }
+
+    fn commit_indexed(
+        &self,
+        table: &TableId,
+        read_version: u64,
+        commit: &Commit<SessionState, TableEvent, Principal>,
+        ops: &[IndexOp],
+    ) -> Result<(), StoreError> {
+        self.0.commit_indexed(table, read_version, commit, ops)
+    }
+
+    fn index_owner(&self, index: &str, key: &str) -> Result<Option<TableId>, StoreError> {
+        self.0.index_owner(index, key)
+    }
+
+    fn count(&self, _counter: &str, _window: u64) -> Result<u32, StoreError> {
+        Err(StoreError::Unavailable("injected probe failure".to_owned()))
+    }
+
+    fn entry(&self, index: &str, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        self.0.entry(index, key)
+    }
+
+    fn events_after(
+        &self,
+        table: &TableId,
+        after: u64,
+        limit: u32,
+    ) -> Result<Page<TableEvent>, StoreError> {
+        self.0.events_after(table, after, limit)
+    }
+}
+
+fn failing_router() -> Router {
+    let service = Service::new(FailingCountStore(MemoryStore::default()), TestVerifier);
+    catalog_router(HeaderValue::from_static(ORIGIN))
+        .merge(service_router(
+            service.clone(),
+            HeaderValue::from_static(ORIGIN),
+        ))
+        .merge(health_router(service))
 }
 
 async fn call(
@@ -87,6 +156,21 @@ fn create_request(request_id: &str) -> CreateSessionRequest {
         title: "Friday game".to_owned(),
         display_name: "Owner".to_owned(),
     }
+}
+
+async fn get(router: Router, path: &str) -> (StatusCode, Vec<u8>) {
+    let request = Request::builder()
+        .method("GET")
+        .uri(path)
+        .body(Body::empty())
+        .expect("request builds");
+    let response = router.oneshot(request).await.expect("router responds");
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body reads")
+        .to_vec();
+    (status, bytes)
 }
 
 #[tokio::test]
@@ -827,4 +911,112 @@ async fn host_chip_commands_round_trip() {
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn readiness_answers_from_the_store() {
+    let (status, body) = get(router(), "/readyz").await;
+    assert_eq!(status, StatusCode::OK);
+    let json: Value = serde_json::from_slice(&body).expect("ready body is JSON");
+    assert_eq!(json["status"], "ok");
+
+    // The probe fails closed when the store cannot answer.
+    let (status, body) = get(failing_router(), "/readyz").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    let json: Value = serde_json::from_slice(&body).expect("not-ready body is JSON");
+    assert_eq!(json["status"], "unavailable");
+
+    // Liveness still answers on the failing store: the process is up,
+    // only its backend is down.
+    let (status, _) = get(failing_router(), "/health").await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn read_events_clamps_oversized_limits() {
+    let app = router();
+    let (_, created) = proto::<CreateSessionRequest, CreateSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/CreateSession",
+        Some(OWNER),
+        &create_request("123e4567-e89b-12d3-a456-426614174000"),
+    )
+    .await;
+    let session_id = created
+        .session
+        .expect("create returns a session")
+        .session_id;
+
+    // One game selection plus 501 invite rotations: 502 events.
+    let (status, _) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(OWNER),
+        &ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174001".to_owned(),
+            expected_state_version: 0,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::SelectGame(GameRules {
+                game: Game::TexasHoldEm as i32,
+                rules_version: "1".to_owned(),
+                settings: None,
+            })),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    for i in 0..501u64 {
+        let (status, applied) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
+            app.clone(),
+            "/dekki.card.v1.CardTableService/ApplyCommand",
+            Some(OWNER),
+            &ApplyCommandRequest {
+                session_id: session_id.clone(),
+                request_id: format!("123e4567-e89b-12d3-a456-42661417{i:04}"),
+                expected_state_version: 1 + i,
+                authority_epoch: 0,
+                expected_turn_token: 0,
+                command: Some(apply_command_request::Command::RotateInvite(
+                    dekki_proto::v1::Empty {},
+                )),
+            },
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(applied.committed_state_version, 2 + i);
+    }
+
+    // A limit above the 500 maximum is clamped to one full page.
+    let (status, first) = proto::<ReadEventsRequest, ReadEventsResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ReadEvents",
+        Some(OWNER),
+        &ReadEventsRequest {
+            session_id: session_id.clone(),
+            after_cursor: 0,
+            limit: 10_000,
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(first.events.len(), 500);
+    assert!(first.has_more);
+
+    // The next page carries the remaining two events.
+    let (status, rest) = proto::<ReadEventsRequest, ReadEventsResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ReadEvents",
+        Some(OWNER),
+        &ReadEventsRequest {
+            session_id: session_id.clone(),
+            after_cursor: first.next_cursor,
+            limit: 10_000,
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(rest.events.len(), 2);
+    assert!(!rest.has_more);
 }
