@@ -472,25 +472,21 @@ resource "google_cloud_tasks_queue" "timers" {
   }
 }
 
-# Queue-level IAM is NOT used here: the provider's Cloud Tasks
-# getIamPolicy call carries an empty body, and the Google frontends
-# answer 411 (Length Required) for empty-body POSTs through this
-# VM's egress path (proven: curl with Content-Length 0 also 411s,
-# chunked encoding and a 2-byte body succeed). Same pattern as the
-# Firestore binding above — a project-level grant conditioned on
-# this one queue, which the provider can read and write normally.
-# Revisit when the #93 apply runs from GitHub Actions (a different
-# egress path): if the provider's getIamPolicy no longer 411s there,
-# switch to google_cloud_tasks_queue_iam_member and delete this
-# binding, so the open owner decision covers only datastore.user.
-resource "google_project_iam_member" "timers_enqueuer" {
-  project = var.project_id
-  role    = "roles/cloudtasks.enqueuer"
-  member  = "serviceAccount:${google_service_account.runtime.email}"
-
-  condition {
-    title       = "dekki-runtime-${var.env} Cloud Tasks enqueue"
-    description = "Restrict dekki-runtime-${var.env} cloudtasks.enqueuer to the timers queue."
-    expression  = "resource.name == \"projects/${var.project_id}/locations/${var.region}/queues/${google_cloud_tasks_queue.timers.name}\""
-  }
+# Queue-level IAM for the timer queue (#194): the runtime identity
+# may enqueue on dekki-timers-<env> and nowhere else. This replaces
+# the project-level conditional binding, which the #93 WIF apply
+# identity cannot create (its conditional projectIamAdmin only
+# allows the three telemetry roles) and which widened the open owner
+# question beyond datastore.user. #178 held the switch back because
+# the provider's queue getIamPolicy (an empty-body POST) returns 411
+# through the operator VM's egress path; #93 is still open, so the
+# GitHub Actions apply must still confirm getIamPolicy/setIamPolicy
+# succeed there and record a no-drift post-apply plan in the staging
+# apply record.
+resource "google_cloud_tasks_queue_iam_member" "timers_enqueuer" {
+  project  = var.project_id
+  location = var.region
+  name     = google_cloud_tasks_queue.timers.name
+  role     = "roles/cloudtasks.enqueuer"
+  member   = "serviceAccount:${google_service_account.runtime.email}"
 }
