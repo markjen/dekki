@@ -324,11 +324,11 @@ pub async fn receipt_expiry(cfg: &Config) -> SResult {
         if age_ms > 24 * 60 * 60 * 1000 {
             return recheck_receipt(cfg, &probe).await;
         }
-        // Probe not yet expired: plant a fresh one below and report the
-        // wait that remains instead of claiming the check passed.
-        plant_receipt(cfg).await?;
+        // Probe not yet expired: leave it alone so it can age past 24h
+        // by the next daily run. Re-planting here would reset the clock
+        // every run and the recheck could never fire on schedule.
         return Err(Pending(format!(
-            "receipt probe planted; the previous probe is {}h old and expires in {}h; recheck runs once a probe is older than 24h",
+            "receipt probe still aging: the probe is {}h old and expires in {}h; recheck runs once a probe is older than 24h",
             age_ms / 3_600_000,
             (24 * 3_600_000 - age_ms) / 3_600_000
         )));
@@ -423,8 +423,12 @@ async fn recheck_receipt(cfg: &Config, probe: &ReceiptProbe) -> SResult {
             session.state_version + 1
         )));
     }
+    // Plant a fresh probe so the plant -> age -> recheck cycle repeats
+    // on the next daily runs instead of rechecking this stale receipt
+    // forever.
+    plant_receipt(cfg).await?;
     Ok(format!(
-        "expired receipt refused (HTTP 400 failed_precondition); client reconciled at v{} and committed a fresh request at v{}",
+        "expired receipt refused (HTTP 400 failed_precondition); client reconciled at v{} and committed a fresh request at v{}; fresh receipt probe planted for the next cycle",
         session.state_version, fresh.committed_state_version
     ))
 }
@@ -757,7 +761,7 @@ pub async fn cost(cfg: &Config) -> SResult {
         return Ok(format!(
             "measured: {} commands ({:.1} hands), {} polls in {:.0}s; \
              {per_hand} per 1,000 hands vs ${:.4} architecture estimate (Firestore only, rates as of {}); \
-             ${:.4} per idle table-hour extrapolated from a {:.0}s idle window",
+             ${:.4} per idle table-hour extrapolated from the {:.0}s measured window (idle window {:.0}s; window cost and elapsed time include the 30-command workload)",
             metrics.usage.commands,
             report.hands_measured,
             metrics.usage.polls,
@@ -765,7 +769,8 @@ pub async fn cost(cfg: &Config) -> SResult {
             report.estimate_per_1000_hands_usd,
             report.rates.as_of,
             report.cost_per_idle_table_hour_usd,
-            metrics.usage.elapsed_secs
+            metrics.usage.elapsed_secs,
+            cfg.idle_seconds
         ));
     }
     let client = Client::new(&cfg.base_url);
