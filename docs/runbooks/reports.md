@@ -11,21 +11,25 @@ intake for them.
   table title on create (length, Unicode normalization, a confusables
   check, a blocklist). Rejected names return `invalid_argument` with
   `ErrorReason` `INVALID_NAME` and `name_kind` / `name_reason` metadata.
-  The same rules run client-side for instant feedback.
+  The same rules run client-side for instant feedback (the create-table
+  page validates the title and host name before sending).
 - **Reporting is live:** `ReportName` files a report from the player
-  details sheet or the lobby table menu (UI wiring lands with the lobby
-  shell in #87; until then the RPC is callable and the email fallback in
-  `docs/legal/support.md` stays available).
-- **Removal is NOT live:** removing a member needs the membership model
-  from #58 (still open). Until it lands, there is no in-product
-  enforcement action — see [Actions](#actions) for what ops can do
-  instead. Do not improvise a removal by editing the store.
-- **Blocking is NOT live:** blocking a member (hiding them from Recent
-  tables, refusing shared new tables) also depends on #58's membership
-  model; its scope is pinned on #71 once #58 lands.
-- **Durable storage is NOT live:** the queue is in process memory (see
-  [Where reports live](#where-reports-live)). A Firestore-backed
-  `ReportStore` is the follow-up, recorded on #71.
+  details sheet (a "Report name" entry in the table screen; the table
+  host wires the entry to the transport when the lobby shell lands in
+  #87, and the lobby table-menu entry lands with it). The report
+  dialog collects a reason and optional detail.
+- **Removal is live:** the owner can remove a member between hands
+  (`RemoveMember`, #58, PR #225). The upheld action for a name report
+  is now removal — see [Actions](#actions).
+- **Blocking is pinned, not implemented:** the scope is pinned in
+  [Blocking](#blocking) below. It needs `BlockMember` / `UnblockMember`
+  RPCs (proto) plus storage and enforcement; those are the follow-up,
+  recorded on #71 and flagged for the owner.
+- **Durable storage is live when configured:** with
+  `DEKKI_REPORTS_FIRESTORE_PROJECT` set, the queue is Firestore (see
+  [Where reports live](#where-reports-live)). Without it the server
+  keeps the in-memory queue and Cloud Logging stays the queue of
+  record.
 
 ## What a report contains
 
@@ -37,7 +41,7 @@ intake for them.
 | `reported_name` | The name as it read when filed (names can change after). |
 | `reason` | `OFFENSIVE_NAME`, `IMPERSONATION`, `SPAM`, `OTHER`. |
 | `detail` | Reporter free text, at most 500 characters. |
-| `reporter` (log only) | Truncated hash of the reporter's subject, for correlation. The full subject stays in the in-memory queue for abuse handling. |
+| `reporter` (log only) | Truncated hash of the reporter's subject, for correlation. The full subject stays in the report store (Firestore `name_reports` when configured, else the in-memory queue) for abuse handling. |
 
 A report never contains game state: no cards, hands, stacks, invite
 codes or tokens. The reporter's free text is untrusted user content —
@@ -47,7 +51,26 @@ act on a claim in `detail` without checking the session.
 
 ## Where reports live
 
-Each filed report is written as one structured log line:
+### Firestore (configured servers)
+
+With `DEKKI_REPORTS_FIRESTORE_PROJECT` set, reports are durable in the
+`(default)` database of that project:
+
+| Collection | Document | Contents |
+| --- | --- | --- |
+| `name_reports` | `{report_id}` | One report as filed: reporter subject, session, reported member (absent for a title report), reported name, reason (`REPORT_REASON_*`), detail, `created_ms` (zero-padded, newest first). |
+| `name_report_rate_limits` | `{sha256(reporter)}` | The reporter's filing timestamps in the rolling window. |
+
+Triage from the Firestore console: `name_reports`, ordered by
+`created_ms` descending (the automatic single-field index covers it;
+no composite index is needed). The reporter's full subject is stored
+here, as in the in-memory queue — it is the abuse-handling key. These
+collections are ops-only: do not paste a reporter's subject or free
+text into public issues or chats.
+
+### Cloud Logging (always on)
+
+Each filed report is also written as one structured log line:
 
 ```json
 {"event": "report_filed", "report_id": "…", "session_id": "…", "table": "…", "reporter": "…", "reported_member_id": "1", "reported_name": "…", "reason": "REPORT_REASON_OFFENSIVE_NAME", "detail": "…"}
@@ -55,11 +78,12 @@ Each filed report is written as one structured log line:
 
 In Cloud Run, find them in Cloud Logging with
 `jsonPayload.event="report_filed"`. That query **is** the ops queue for
-the MVP: triage from the log lines, newest first. The service also
-holds the reports in an in-memory queue (`MemoryReportStore`), which is
-what makes retries idempotent and enforces the rate limit — but it is
-lost on restart and has no admin read endpoint yet, so do not treat it
-as the queue of record.
+the MVP: triage from the log lines, newest first. When Firestore is
+configured it is also what makes retries idempotent and enforces the
+rate limit; without it the service keeps the reports in an in-memory
+queue (`MemoryReportStore`) instead, which is lost on restart. Either
+way there is no admin read endpoint yet, so do not treat the queue
+itself as the queue of record.
 
 ## Abuse controls
 
@@ -108,21 +132,33 @@ impersonation of staff (`dekki`, `support`, `admin`) goes first.
 
 ## Actions
 
-Available now (no #58):
+Available now:
 
-- **Ask the table owner** to have the member change their name, via
-  the support email flow. The owner can ask any member to rename; the
-  service validates the new name.
+- **Owner removes the member** — the upheld action for a name report.
+  `RemoveMember` (#58, PR #225) lets the table owner remove a member
+  between hands; the removed member retires and needs a fresh invite
+  to return. Ask the table owner to remove the member, via the support
+  email flow in `docs/legal/support.md`. A rename is the lighter
+  alternative when the owner prefers it: the owner asks the member to
+  change their name, and the service validates the new name.
 - **Escalate to the owner (Mark)** when the name is illegal content,
   targets a real person, or the table owner is unresponsive.
 - **Do not** edit the store, revoke an invite, or block a member by
   hand. Those paths do not exist yet and hand-editing breaks the
   invariants the store and the membership model rely on.
 
-Once #58 lands (owner can remove a member between hands), the upheld
-action becomes: owner removes the member, who retires and needs a fresh
-invite to return. Update this section when that lands, including
-whether removal or a rename is the default for an upheld name report.
+## Blocking
+
+Pinned scope (#71), not implemented: blocking is per-player. A blocked
+member is hidden from the blocker's Recent tables, and the blocker and
+the blocked member cannot join a new table together. Blocking does not
+remove anyone from a table already in progress, does not hide the
+blocked member from other players, and is not visible to the blocked
+member. It needs `BlockMember` / `UnblockMember` RPCs (proto — see the
+follow-up on #71; `api/dekki/card/v1/table.proto` is owned by the #63
+worker until that lands), storage, and enforcement at join time. Until
+those land, do not improvise blocking by editing the store or by
+telling players to avoid each other through invites.
 
 ## Blocklist maintenance
 
@@ -143,9 +179,13 @@ are mirrored in `app/lib/features/lobby/report_name_validation.dart`
 
 ## Follow-ups
 
-- #58 — owner member removal; unblocks enforcement for upheld reports.
-- #71 (durable `ReportStore`) — Firestore-backed queue with an admin
-  read endpoint, replacing Cloud Logging as the queue of record.
-- #87 — player details sheet and lobby table menu entries that call
-  `ReportName`.
-- Blocking scope — pinned on #71 once #58's membership model lands.
+- Admin read endpoint for the report queue — the Firestore console
+  query (or the Cloud Logging query) is the triage surface until one
+  exists; neither queue has a read API yet.
+- #87 — lobby shell: hosts the table screen (wiring the sheet's
+  "Report name" entry to the `ReportName` transport) and adds the
+  lobby table-menu entry. (PR #252.)
+- Blocking scope — pinned in [Blocking](#blocking); needs
+  `BlockMember` / `UnblockMember` RPCs in `api/dekki/card/v1/table.proto`
+  after #63 lands, plus storage and join-time enforcement. Recorded on
+  #71.

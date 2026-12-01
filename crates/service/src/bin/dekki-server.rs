@@ -23,6 +23,11 @@
 //!   (`#291`); either value may be given, and the file wins when both
 //!   are set. Without keys the server starts unready and every
 //!   credential fails until the first fetch lands.
+//! * `DEKKI_REPORTS_FIRESTORE_PROJECT` — the Firestore project holding
+//!   the durable name-report queue (#71). When set, reports go to
+//!   Firestore (`name_reports` / `name_report_rate_limits`); when unset
+//!   they stay in process memory. A set-but-unreachable project fails
+//!   startup rather than silently losing reports.
 //! * `DEKKI_TIMER_PROJECT_ID`, `DEKKI_TIMER_LOCATION`, `DEKKI_TIMER_QUEUE`,
 //!   `DEKKI_TIMER_CALLBACK_URL`, `DEKKI_TIMER_INVOKER_EMAIL` — the Cloud
 //!   Tasks timer config (#94), set by Terraform on Cloud Run. When any
@@ -56,6 +61,7 @@ use dekki_service::{
     jwks_refresh::{IDP_JWKS_URL, JwksRefresher, TASK_JWKS_URL, http_fetch},
     logging::{emit_warn, scrub_text},
     machine::{SessionState, TableEvent},
+    safety::FirestoreReportStore,
     timer_gcp::{TaskOidcVerifier, TimerConfig, timer_router},
 };
 use dekki_store::MemoryStore;
@@ -161,7 +167,7 @@ async fn run(http_client: reqwest::blocking::Client) -> Result<(), Box<dyn std::
             return Err(format!("unknown DEKKI_AUTH_MODE: {other}").into());
         }
     };
-    let service = Service::new(MemoryStore::default(), verifier);
+    let service = reports_service(verifier)?;
     let service = match idp_refresher {
         Some(refresher) => service.with_key_refresher(refresher),
         None => service,
@@ -213,6 +219,30 @@ fn required_env(name: &str) -> Result<String, Box<dyn std::error::Error>> {
     match std::env::var(name) {
         Ok(value) if !value.is_empty() => Ok(value),
         _ => Err(format!("{name} is required in identity-platform mode; set it (Terraform sets it per environment)").into()),
+    }
+}
+
+/// The service this binary serves: in-memory tables with the configured
+/// verifier. Naming it keeps the `reports_service` return type under
+/// clippy's complexity limit.
+type DekkiService = Service<MemoryStore<SessionState, TableEvent, Principal>, AnyVerifier>;
+
+/// Build the service: reports go to Firestore when
+/// `DEKKI_REPORTS_FIRESTORE_PROJECT` names a project, and stay in process
+/// memory otherwise (#71). A configured-but-unreachable project fails
+/// startup rather than silently losing reports.
+fn reports_service(verifier: AnyVerifier) -> Result<DekkiService, Box<dyn std::error::Error>> {
+    match std::env::var("DEKKI_REPORTS_FIRESTORE_PROJECT") {
+        Ok(project) if !project.trim().is_empty() => {
+            let reports = FirestoreReportStore::open(project.trim())
+                .map_err(|error| format!("report store unavailable: {error}"))?;
+            Ok(Service::with_report_store(
+                MemoryStore::default(),
+                verifier,
+                Arc::new(reports),
+            ))
+        }
+        _ => Ok(Service::new(MemoryStore::default(), verifier)),
     }
 }
 

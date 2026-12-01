@@ -99,6 +99,36 @@ void main() {
     expect(find.text('Nearby'), findsOneWidget);
   });
 
+  testWidgets('over-long table name is rejected before creating', (
+    tester,
+  ) async {
+    final creator = _TestCreator();
+    await _pumpCreatePage(tester, creator: creator);
+
+    await tester.enterText(find.byType(TextField).first, 'x' * 65);
+    await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
+    await tester.pumpAndSettle();
+
+    expect(creator.calls, 0);
+    expect(find.text('Keep it under 64 characters.'), findsOneWidget);
+  });
+
+  testWidgets('reserved host name is rejected before creating', (tester) async {
+    final creator = _TestCreator();
+    await _pumpCreatePage(tester, creator: creator);
+
+    await tester.enterText(find.byType(TextField).first, 'Friday cards');
+    await tester.enterText(find.byType(TextField).last, 'admin');
+    await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
+    await tester.pumpAndSettle();
+
+    expect(creator.calls, 0);
+    expect(
+      find.text('That name looks like Dekki or support \u2014 pick another.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('online failure keeps the values for retry', (tester) async {
     final creator = _TestCreator(failure: InviteFailure.unavailable);
     await _pumpCreatePage(tester, creator: creator);

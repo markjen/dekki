@@ -559,6 +559,7 @@ where
             Err(ReportStoreError::RateLimited) => {
                 Err(ServiceError::RateLimited("reports".to_owned()))
             }
+            Err(ReportStoreError::Unavailable(message)) => Err(ServiceError::Unavailable(message)),
         }
     }
 
@@ -1926,5 +1927,51 @@ mod tests {
             stale,
             Err(ServiceError::Refused(CommandError::StaleTurn))
         ));
+    }
+
+    #[test]
+    fn report_store_unavailable_is_a_retryable_503() {
+        use crate::safety::reports::{Report, ReportStoreError, SubmitOutcome};
+
+        /// A report store whose backend is down: every submit fails.
+        struct DownStore;
+
+        impl crate::safety::reports::ReportStore for DownStore {
+            fn submit(
+                &self,
+                _report: Report,
+                _request_id: &str,
+                _now_ms: u64,
+            ) -> Result<SubmitOutcome, ReportStoreError> {
+                Err(ReportStoreError::Unavailable(
+                    "Firestore operation failed: down".to_owned(),
+                ))
+            }
+
+            fn list(&self, _limit: usize) -> Vec<Report> {
+                Vec::new()
+            }
+        }
+
+        let store = MemoryStore::default();
+        let service = Service::with_report_store(
+            store,
+            dekki_auth::TestVerifier,
+            std::sync::Arc::new(DownStore),
+        );
+        let session_id = session_for_reporting(&service);
+        let owner = principal("owner");
+        let failed = service.report_name_at(
+            &owner,
+            &report_request(&session_id, "123e4567-e89b-12d3-a456-426614176000"),
+            1_000,
+        );
+        assert_eq!(
+            failed,
+            Err(ServiceError::Unavailable(
+                "Firestore operation failed: down".to_owned()
+            ))
+        );
+        assert_eq!(failed.expect_err("unavailable").wire().code, "unavailable");
     }
 }

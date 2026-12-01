@@ -7,6 +7,7 @@ import '../../api/gen/dekki/card/v1/common.pb.dart' as wire;
 import '../../api/gen/dekki/card/v1/table.pb.dart';
 import '../../api/table_read_sync.dart';
 import '../../core/core.dart';
+import 'report_name_dialog.dart';
 import 'table_action_summary.dart';
 import 'table_private_hand.dart';
 import 'turn_timer.dart';
@@ -61,6 +62,7 @@ class TableScreen extends StatefulWidget {
     this.peekMode = TablePeekMode.nearby,
     this.handSortOrder = HandSortOrder.suitHighToLow,
     this.onUnplayableCardTap,
+    this.onReportPlayer,
     super.key,
   });
 
@@ -74,6 +76,13 @@ class TableScreen extends StatefulWidget {
   /// explains why (Hearts #89). Null keeps unplayable cards inert, as
   /// before. Games that explain wire their adapter's handler here.
   final ValueChanged<PlayingCard>? onUnplayableCardTap;
+
+  /// Files a report for another player's display name (#71). Null shows
+  /// no report entry: the sheet keeps its current rows only. The host
+  /// supplies this once the table page wires the `ReportName` transport;
+  /// until then the RPC is callable and the email fallback in
+  /// `docs/legal/support.md` stays available.
+  final Future<void> Function(ReportNameSubmission submission)? onReportPlayer;
 
   @override
   State<TableScreen> createState() => _TableScreenState();
@@ -422,6 +431,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
         .take(2)
         .join()
         .toUpperCase();
+    final reportAction = _reportNameAction(session, player, actorId);
     return DekkiSeat(
       key: key,
       playerName: player.displayName,
@@ -438,8 +448,43 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
           avatarColorIndex: number - 1,
           statusSummary: status.spokenName,
           rows: details.rows,
+          actions: [?reportAction],
         ),
       ),
+    );
+  }
+
+  /// The "Report name" entry for another player's details sheet (#71).
+  ///
+  /// Null when the host did not wire a report handler, or for the
+  /// actor's own seat: players do not report themselves.
+  Widget? _reportNameAction(
+    SessionView session,
+    MemberView player,
+    String actorId,
+  ) {
+    final onReportPlayer = widget.onReportPlayer;
+    if (onReportPlayer == null) return null;
+    if (actorId.isNotEmpty && player.memberId == actorId) return null;
+    return OutlinedButton(
+      onPressed: () async {
+        Navigator.of(context).pop();
+        final submitted = await showReportNameDialog(
+          context: context,
+          sessionId: session.sessionId,
+          reportedMemberId: player.memberId,
+          reportedName: player.displayName,
+          onSubmit: onReportPlayer,
+        );
+        if (submitted && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Report sent. Thanks for flagging it.'),
+            ),
+          );
+        }
+      },
+      child: const Text('Report name'),
     );
   }
 }

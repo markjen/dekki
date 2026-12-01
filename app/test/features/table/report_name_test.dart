@@ -1,0 +1,194 @@
+import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
+import 'package:dekki/api/table_read_sync.dart';
+import 'package:dekki/core/core.dart';
+import 'package:dekki/features/table/report_name_dialog.dart';
+import 'package:dekki/features/table/table_screen.dart';
+import 'package:fixnum/fixnum.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  testWidgets('player details sheet reports another player', (tester) async {
+    final transport = _Transport();
+    final sync = _sync(transport);
+    final submissions = <ReportNameSubmission>[];
+    await _show(
+      tester,
+      sync,
+      TableSeatCount.four,
+      onReportPlayer: (submission) async {
+        submissions.add(submission);
+      },
+    );
+
+    // Taylor sits in seat 2; the sheet offers a report entry.
+    await tester.tap(find.byKey(const ValueKey('table-seat-2')));
+    await tester.pumpAndSettle();
+    expect(find.text('Taylor'), findsWidgets);
+    expect(find.text('Report name'), findsOneWidget);
+
+    await tester.tap(find.text('Report name'));
+    await tester.pumpAndSettle();
+    expect(find.text('Report Taylor'), findsOneWidget);
+
+    // The dialog defaults to Offensive; pick Spam and add detail.
+    await tester.tap(find.text('Spam'));
+    await tester.enterText(find.byType(TextField), 'keeps shouting ads');
+    await tester.tap(find.widgetWithText(FilledButton, 'Report'));
+    await tester.pumpAndSettle();
+
+    expect(submissions, hasLength(1));
+    final submission = submissions.single;
+    expect(submission.sessionId, 'table');
+    expect(submission.reportedMemberId, 'other');
+    expect(submission.reportedName, 'Taylor');
+    expect(submission.reason, ReportReason.REPORT_REASON_SPAM);
+    expect(submission.detail, 'keeps shouting ads');
+    expect(find.text('Report sent. Thanks for flagging it.'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('a failed report stays in the dialog with the error', (
+    tester,
+  ) async {
+    final transport = _Transport();
+    final sync = _sync(transport);
+    await _show(
+      tester,
+      sync,
+      TableSeatCount.four,
+      onReportPlayer: (_) async => throw StateError('offline'),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('table-seat-2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Report name'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Report'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Report Taylor'), findsOneWidget);
+    expect(
+      find.textContaining('Couldn\u2019t send the report'),
+      findsOneWidget,
+    );
+    expect(find.text('Report sent. Thanks for flagging it.'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('own seat and unwired screens show no report entry', (
+    tester,
+  ) async {
+    final transport = _Transport();
+    final sync = _sync(transport);
+    await _show(
+      tester,
+      sync,
+      TableSeatCount.four,
+      onReportPlayer: (_) async {},
+    );
+
+    // Jordan is the viewer in seat 1: no report entry for yourself.
+    await tester.tap(find.byKey(const ValueKey('table-seat-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Report name'), findsNothing);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+
+    // Without a report handler, nobody gets a report entry.
+    final unwiredSync = _sync(_Transport());
+    await _show(tester, unwiredSync, TableSeatCount.four);
+    await tester.tap(find.byKey(const ValueKey('table-seat-2')));
+    await tester.pumpAndSettle();
+    expect(find.text('Report name'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await unwiredSync.dispose();
+  });
+}
+
+TableReadSync _sync(_Transport transport) =>
+    TableReadSync(sessionId: 'table', transport: transport, tokens: _Tokens());
+
+Future<void> _show(
+  WidgetTester tester,
+  TableReadSync sync,
+  TableSeatCount capacity, {
+  Future<void> Function(ReportNameSubmission submission)? onReportPlayer,
+}) async {
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: DekkiTheme.light(),
+      home: TableScreen(
+        sync: sync,
+        seatCount: capacity,
+        adapter: _Adapter(),
+        onReportPlayer: onReportPlayer,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+class _Adapter implements GameTableAdapter {
+  @override
+  Widget buildCenter(BuildContext context, SessionView session) =>
+      const Text('Game center');
+
+  @override
+  List<DekkiActionSpec> actions(
+    SessionView session,
+    Set<PlayingCard> selection,
+  ) => const [];
+
+  @override
+  TablePlayerDetails playerDetails(SessionView session, MemberView player) =>
+      const TablePlayerDetails(
+        rows: [DekkiDetailRow(label: 'Score', value: '12')],
+      );
+}
+
+class _Tokens implements TableTokenProvider {
+  @override
+  Future<String?> token({required bool refresh}) async => 'token';
+}
+
+class _Transport implements TableReadTransport {
+  var snapshots = 0;
+
+  @override
+  Future<SessionView> getSession(String sessionId, String? token) async {
+    snapshots++;
+    return SessionView(
+      sessionId: sessionId,
+      title: 'Scripted table',
+      viewerMemberId: 'viewer',
+      activeHand: HandView(actingMemberId: 'viewer'),
+      members: [
+        MemberView(memberId: 'viewer', displayName: 'Jordan', seatNumber: 1),
+        MemberView(memberId: 'other', displayName: 'Taylor', seatNumber: 2),
+      ],
+    );
+  }
+
+  @override
+  Future<ReadEventsResponse> readEvents(
+    ReadEventsRequest request,
+    String? token,
+  ) async => ReadEventsResponse(events: const []);
+
+  @override
+  Future<({Int64 cursor, Int64 version})> readHead(
+    String sessionId,
+    String? token,
+  ) async => (cursor: Int64.ZERO, version: Int64.ZERO);
+}

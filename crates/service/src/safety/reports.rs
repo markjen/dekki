@@ -7,14 +7,14 @@
 //! [`crate::service::log_rpc`]).
 //!
 //! [`ReportStore`] is the seam for the durable adapter: the MVP queue is
-//! [`MemoryReportStore`], held in process memory by the service. A
-//! Firestore-backed implementation replaces it without changing the RPC
-//! or the runbook's triage flow; that follow-up is recorded on #71.
-//! Until the durable adapter lands, each filed report is also written as
-//! a structured `report_filed` log line carrying the full report (see
-//! `docs/runbooks/reports.md`): Cloud Logging is the ops queue for the
-//! MVP, and the in-memory queue is what makes retries idempotent and
-//! rate-limited.
+//! [`MemoryReportStore`], held in process memory by the service, and
+//! [`super::firestore::FirestoreReportStore`] is the Firestore-backed
+//! implementation the server uses when `DEKKI_REPORTS_FIRESTORE_PROJECT`
+//! is set (see `docs/runbooks/reports.md`). Either store answers the same
+//! RPC; the in-memory queue is what tests and local runs use. Each filed
+//! report is also written as a structured `report_filed` log line
+//! carrying the full report: Cloud Logging stays the alertable signal,
+//! and Firestore is the queue of record once the adapter is configured.
 //!
 //! Abuse controls, all inside [`MemoryReportStore::submit`]:
 //!
@@ -79,6 +79,11 @@ pub enum ReportStoreError {
     /// The reporter is over [`MAX_REPORTS_PER_HOUR`] in the window.
     #[error("reporter is over the report rate limit")]
     RateLimited,
+    /// The durable backend could not be reached, or a stored record is
+    /// corrupt. The caller retries the exact request: the outcome is
+    /// unknown, so a retry is idempotent by `request_id`.
+    #[error("report store unavailable: {0}")]
+    Unavailable(String),
 }
 
 /// The append-only report queue.
@@ -90,7 +95,9 @@ pub trait ReportStore: Send + Sync {
     ///
     /// # Errors
     ///
-    /// [`ReportStoreError::RateLimited`] when the reporter is over quota.
+    /// [`ReportStoreError::RateLimited`] when the reporter is over quota,
+    /// [`ReportStoreError::Unavailable`] when the backend cannot be
+    /// reached or a stored record is corrupt.
     fn submit(
         &self,
         report: Report,
