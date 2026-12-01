@@ -3,6 +3,7 @@
 //! ```text
 //! dekki-host [run] [--data-dir DIR] [--addr ADDR] [--origin ORIGIN]
 //! dekki-host issue-credential --subject SUBJECT [--ttl-secs SECONDS]
+//! dekki-host pairing-qr [--data-dir DIR] [--addr ADDR]
 //! ```
 //!
 //! `run` (the default) starts the daemon: HTTPS on the bind address,
@@ -13,6 +14,11 @@
 //! operator (the same issuer the pairing endpoint uses, without the
 //! code check — the operator holds the data directory). Default TTL is
 //! 30 days.
+//!
+//! `pairing-qr` prints the QR payload for this host (endpoint plus
+//! fingerprint plus local code, #103) and its short authentication
+//! string, so the operator can show them to a pairing client without
+//! restarting the daemon.
 //!
 //! Configuration via environment, overridden by flags:
 //!
@@ -30,8 +36,8 @@
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use dekki_host::pairing::CREDENTIAL_TTL_S;
-use dekki_host::{HostConfig, HostError, HostKey, ensure_data_dir, memory_host};
+use dekki_host::pairing::{CREDENTIAL_TTL_S, Pairing, qr_host};
+use dekki_host::{HostConfig, HostError, HostKey, LocalCode, ensure_data_dir, memory_host};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -44,7 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
-            "run" | "issue-credential" => command = args[index].as_str(),
+            "run" | "issue-credential" | "pairing-qr" => command = args[index].as_str(),
             "--data-dir" => {
                 index += 1;
                 data_dir_arg = Some(arg_value(&args, index, "--data-dir")?);
@@ -103,6 +109,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("{credential}");
             Ok(())
         }
+        "pairing-qr" => {
+            let key = HostKey::load_or_create(&config.data_dir)?;
+            let code = LocalCode::load_or_create(&config.data_dir)?;
+            let pairing = Pairing::new(key, code);
+            let payload = pairing.qr_payload(&qr_host(config.addr))?;
+            println!("{}", payload.encode());
+            println!("sas: {}", pairing.sas());
+            Ok(())
+        }
         _ => {
             let host = memory_host(config)?;
             let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -129,7 +144,8 @@ fn print_usage() {
         "dekki-host: the local Dekki host daemon\n\n\
          Usage:\n  \
          dekki-host [run] [--data-dir DIR] [--addr ADDR] [--origin ORIGIN]\n  \
-         dekki-host issue-credential --subject SUBJECT [--ttl-secs SECONDS]\n\n\
+         dekki-host issue-credential --subject SUBJECT [--ttl-secs SECONDS]\n  \
+         dekki-host pairing-qr [--data-dir DIR] [--addr ADDR]\n\n\
          Environment: DEKKI_HOST_DATA_DIR, DEKKI_HOST_ADDR (default 0.0.0.0:8443),\n  \
          DEKKI_HOST_ORIGIN (default http://localhost:8081)"
     );

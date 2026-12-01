@@ -162,6 +162,25 @@ where
         self.code.for_sharing()
     }
 
+    /// The short authentication string for this host (#103): what the
+    /// host owner shows and a pairing client compares on its screen.
+    #[must_use]
+    pub fn sas(&self) -> String {
+        self.pairing.sas()
+    }
+
+    /// The QR payload for this host on its bind address (#103):
+    /// endpoint plus fingerprint plus local code. A daemon bound to
+    /// `0.0.0.0` advertises its LAN address, never `0.0.0.0`.
+    #[must_use]
+    pub fn pairing_qr(&self) -> String {
+        let host = crate::pairing::qr_host(self.config.addr);
+        self.pairing
+            .qr_payload(&host)
+            .expect("the bind address, fingerprint and code build a payload")
+            .encode()
+    }
+
     /// The bind address the daemon serves on.
     #[must_use]
     pub const fn addr(&self) -> SocketAddr {
@@ -280,7 +299,10 @@ async fn wait_shutdown_signal() {
 
 /// The startup line: fingerprint, address and local code. The code is
 /// the operator's own pairing secret — the UI shows it by design — so
-/// it is printed here for the operator, and never in request logs.
+/// it is printed here for the operator, and never in request logs. The
+/// SAS and the QR payload are printed alongside: both are
+/// host-authentication values the operator shows to a pairing client,
+/// not secrets.
 fn print_startup<St>(host: &Host<St>)
 where
     St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
@@ -290,6 +312,8 @@ where
         "fingerprint": host.fingerprint(),
         "address": host.config.addr.to_string(),
         "local_code": host.local_code(),
+        "sas": host.sas(),
+        "pairing_qr": host.pairing_qr(),
         "data_dir": host.config.data_dir.to_string_lossy(),
     });
     println!("{line}");
