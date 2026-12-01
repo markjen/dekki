@@ -1,0 +1,259 @@
+import 'package:dekki/api/gen/dekki/card/v1/commands.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
+import 'package:dekki/core/core.dart';
+import 'package:dekki/features/lobby/chips/host_chips_sheet.dart';
+import 'package:fixnum/fixnum.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+final _members = [
+  MemberView(
+    memberId: 'priya',
+    displayName: 'Priya',
+    stack: Int64(2000),
+    seatNumber: 1,
+  ),
+  MemberView(
+    memberId: 'leo',
+    displayName: 'Leo',
+    seatNumber: 3,
+  ),
+  MemberView(
+    memberId: 'jo',
+    displayName: 'Jo',
+    stack: Int64(900),
+    seatNumber: 2,
+  ),
+  MemberView(memberId: 'sam', displayName: 'Sam', stack: Int64(1150)),
+];
+
+Future<void> _pump(
+  WidgetTester tester,
+  List<ApplyCommandRequest> captured, {
+  bool handInProgress = false,
+  String viewerMemberId = 'priya',
+  int defaultStack = 1000,
+}) async {
+  tester.view.physicalSize = const Size(390, 1200);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: DekkiTheme.light(),
+      home: Scaffold(
+        body: HostChipsSheet(
+          tableTitle: 'Friday cards',
+          members: _members,
+          defaultStack: defaultStack,
+          viewerMemberId: viewerMemberId,
+          leaderMemberId: 'priya',
+          handInProgress: handInProgress,
+          onSubmit: captured.add,
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _selectLeo(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('host-chips-member-leo')));
+  await tester.pumpAndSettle();
+  expect(find.text('Adjust Leo'), findsOneWidget);
+}
+
+void main() {
+  testWidgets('per-member edit shows before, change and after', (tester) async {
+    final captured = <ApplyCommandRequest>[];
+    await _pump(tester, captured);
+    await _selectLeo(tester);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('host-chips-amount')),
+      '1000',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Before'), findsOneWidget);
+    expect(find.text('+1,000'), findsOneWidget);
+    expect(find.text('1,000'), findsWidgets);
+  });
+
+  testWidgets('reason is required before Apply', (tester) async {
+    final captured = <ApplyCommandRequest>[];
+    await _pump(tester, captured);
+    await _selectLeo(tester);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('host-chips-amount')),
+      '1000',
+    );
+    await tester.pumpAndSettle();
+    // The mockup's help: the disabled Apply says why.
+    expect(find.text('Add a reason first'), findsOneWidget);
+    final apply = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('host-chips-apply')),
+    );
+    expect(apply.onPressed, isNull);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('host-chips-reason')),
+      'rebuy',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Add a reason first'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('host-chips-apply')));
+    await tester.pumpAndSettle();
+
+    expect(captured.length, 1);
+    final request = captured.single;
+    expect(request.whichCommand(), ApplyCommandRequest_Command.adjustStack);
+    expect(request.adjustStack.memberId, 'leo');
+    expect(request.adjustStack.delta, Int64(1000));
+    expect(request.adjustStack.reason, 'rebuy');
+    expect(request.adjustStack.kind, AdjustKind.ADJUST_KIND_GRANT);
+  });
+
+  testWidgets('a removal past the stack is refused in the sheet', (
+    tester,
+  ) async {
+    final captured = <ApplyCommandRequest>[];
+    await _pump(tester, captured);
+    await tester.tap(find.byKey(const ValueKey('host-chips-member-jo')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Removal'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('host-chips-amount')),
+      '1000',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('host-chips-reason')),
+      'mistake',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('That takes 1,000 more than the stack holds'),
+      findsOneWidget,
+    );
+    final apply = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('host-chips-apply')),
+    );
+    expect(apply.onPressed, isNull);
+    expect(captured, isEmpty);
+  });
+
+  testWidgets('bulk top-up goes through a review list first', (tester) async {
+    final captured = <ApplyCommandRequest>[];
+    await _pump(tester, captured);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('host-chips-bulk-threshold')),
+      '1000',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('host-chips-bulk-reason')),
+      'top-up to 1,000',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Review 2'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('host-chips-bulk-review')));
+    await tester.pumpAndSettle();
+    // The review step lists every change before anything is submitted.
+    expect(find.text('Review 2 changes'), findsOneWidget);
+    expect(find.text('0 → 1,000'), findsOneWidget);
+    expect(find.text('900 → 1,000'), findsOneWidget);
+    expect(captured, isEmpty);
+
+    await tester.tap(find.byKey(const ValueKey('host-chips-bulk-apply')));
+    await tester.pumpAndSettle();
+    expect(captured.length, 1);
+    final request = captured.single;
+    expect(request.whichCommand(), ApplyCommandRequest_Command.bulkAdjustStack);
+    final adjustments = request.bulkAdjustStack.adjustments;
+    expect(adjustments.map((adjustment) => adjustment.memberId), ['leo', 'jo']);
+    expect(adjustments[0].delta, Int64(1000));
+    expect(adjustments[1].delta, Int64(100));
+    expect(adjustments.map((adjustment) => adjustment.reason).toSet(), {
+      'top-up to 1,000',
+    });
+    expect(adjustments.map((adjustment) => adjustment.kind).toSet(), {
+      AdjustKind.ADJUST_KIND_GRANT,
+    });
+  });
+
+  testWidgets('bulk review can go back without submitting', (tester) async {
+    final captured = <ApplyCommandRequest>[];
+    await _pump(tester, captured);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('host-chips-bulk-threshold')),
+      '1000',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('host-chips-bulk-reason')),
+      'top-up to 1,000',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('host-chips-bulk-review')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('host-chips-bulk-back')));
+    await tester.pumpAndSettle();
+    expect(find.text('Top up everyone below'), findsOneWidget);
+    expect(captured, isEmpty);
+  });
+
+  testWidgets('default stack submits set_default_stack', (tester) async {
+    final captured = <ApplyCommandRequest>[];
+    await _pump(tester, captured, defaultStack: 0);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('host-chips-default-stack')),
+      '1500',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('host-chips-set-default-stack')),
+    );
+    await tester.pumpAndSettle();
+    expect(captured.length, 1);
+    final request = captured.single;
+    expect(request.whichCommand(), ApplyCommandRequest_Command.setDefaultStack);
+    expect(request.setDefaultStack, Int64(1500));
+  });
+
+  testWidgets('during a hand editing is disabled with a note', (tester) async {
+    final captured = <ApplyCommandRequest>[];
+    await _pump(tester, captured, handInProgress: true);
+
+    expect(
+      find.text('Chips change between hands — available when this hand ends.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('host-chips-member-leo')));
+    await tester.pumpAndSettle();
+    expect(find.text('Adjust Leo'), findsNothing);
+    final setDefault = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('host-chips-set-default-stack')),
+    );
+    expect(setDefault.onPressed, isNull);
+    final review = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('host-chips-bulk-review')),
+    );
+    expect(review.onPressed, isNull);
+    expect(captured, isEmpty);
+  });
+
+  testWidgets('a non-leader sees stacks but no editing', (tester) async {
+    final captured = <ApplyCommandRequest>[];
+    await _pump(tester, captured, viewerMemberId: 'jo');
+
+    expect(find.text('Only the host adjusts chips.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('host-chips-member-leo')));
+    await tester.pumpAndSettle();
+    expect(find.text('Adjust Leo'), findsNothing);
+    expect(captured, isEmpty);
+  });
+}
