@@ -234,18 +234,30 @@ where
         let serve = axum_server::bind_rustls(addr, rustls_config)
             .handle(handle.clone())
             .serve(router.into_make_service());
-        let serve_task = tokio::spawn(serve);
-        wait_shutdown_signal().await;
-        handle.graceful_shutdown(Some(Duration::from_secs(5)));
-        shutdown.notify_waiters();
-        let _ = serve_task.await;
+        let mut serve_task = tokio::spawn(serve);
+        // A listener failure fails the daemon instead of hanging until
+        // the shutdown signal and then exiting 0: the serve task is
+        // awaited alongside the signal, and its error surfaces as
+        // `HostError::Serve`.
+        let serve_outcome = tokio::select! {
+            result = &mut serve_task => result,
+            () = wait_shutdown_signal() => {
+                handle.graceful_shutdown(Some(Duration::from_secs(5)));
+                shutdown.notify_waiters();
+                serve_task.await
+            }
+        };
         timer_task.abort();
         if let Some(advertisement) = advertisement
             && let Err(error) = advertisement.unregister()
         {
             eprintln!("warning: mDNS unregister failed: {error}");
         }
-        Ok(())
+        match serve_outcome {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) => Err(HostError::Serve(error.to_string())),
+            Err(error) => Err(HostError::Serve(error.to_string())),
+        }
     }
 }
 

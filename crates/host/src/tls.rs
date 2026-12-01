@@ -11,9 +11,10 @@
 //!
 //! Subject alternative names cover the ways a client reaches the
 //! daemon: `localhost`, loopback IPs, and the mDNS host name
-//! `dekki-<fingerprint-8>.local`, which is deterministic from the key,
-//! so the name a client resolves from the advertisement always matches
-//! the certificate.
+//! `dekki-host-<fingerprint-8>.local`, which is deterministic from the
+//! key, so the name a client resolves from the advertisement always
+//! matches the certificate. The shorter `dekki-<fingerprint-8>.local`
+//! is covered as well, for clients that address the host that way.
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::Path;
@@ -61,6 +62,7 @@ impl TlsIdentity {
             Ipv4Addr::LOCALHOST.to_string(),
             Ipv6Addr::LOCALHOST.to_string(),
             format!("dekki-{short}.local"),
+            format!("dekki-host-{short}.local"),
         ])
         .map_err(|error| HostError::Tls(error.to_string()))?;
         params
@@ -155,11 +157,17 @@ mod tests {
         let identity = TlsIdentity::from_host_key(&key).expect("TLS identity");
         let der = &identity.cert_der;
         assert!(der.windows(9).any(|w| w == b"localhost"), "SAN localhost");
-        let mdns_name = format!("dekki-{}.local", key.short_fingerprint());
+        let mdns_name = format!("dekki-host-{}.local", key.short_fingerprint());
         assert!(
             der.windows(mdns_name.len())
                 .any(|w| w == mdns_name.as_bytes()),
-            "SAN {mdns_name}"
+            "SAN {mdns_name} (the mDNS host name)"
+        );
+        let short_name = format!("dekki-{}.local", key.short_fingerprint());
+        assert!(
+            der.windows(short_name.len())
+                .any(|w| w == short_name.as_bytes()),
+            "SAN {short_name}"
         );
     }
 }

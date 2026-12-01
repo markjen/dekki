@@ -58,7 +58,7 @@ dekki-invite = { path = "crates/invite", version = "0.1.0" }
 dekki-ledger = { path = "crates/ledger", version = "0.1.0" }
 dekki-proto = { path = "crates/proto", version = "0.1.0" }
 dekki-rules-core = { path = "crates/rules-core", version = "0.1.0" }
-dekki-service = { path = "crates/service" }
+dekki-service = { path = "crates/service", version = "0.1.0" }
 dekki-store = { path = "crates/store", version = "0.1.0" }
 dekki-store-firestore = { path = "crates/store-firestore" }
 dekki-store-sqlite = { path = "crates/store-sqlite" }

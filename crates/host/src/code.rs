@@ -11,13 +11,14 @@
 //! pin the host fingerprint for that — but guessing it is rate-limited
 //! by the pairing guard.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use dekki_invite::InviteCode;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 
 use crate::error::HostError;
+use crate::key::write_restricted;
 
 /// The file name of the persisted local code inside the data directory.
 pub const HOST_CODE_FILE: &str = "host.json";
@@ -114,30 +115,6 @@ impl LocalCode {
 #[derive(Serialize, Deserialize)]
 struct StoredCode {
     code: String,
-}
-
-/// Write `bytes` to `path`, creating it owner-only on Unix (see
-/// [`crate::key`] for the same helper's rationale). Kept local: the key
-/// module's writer is private to that module.
-fn write_restricted(path: &PathBuf, bytes: &[u8]) -> std::io::Result<()> {
-    use std::fs::OpenOptions;
-    use std::io::Write;
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -132,7 +132,9 @@ impl HostKey {
 /// On Unix the file is created mode 0600 before any byte is written, so
 /// the key is never briefly world-readable; on other platforms the OS
 /// default applies and the data directory itself carries the restriction.
-fn write_restricted(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+/// Shared with [`crate::code`], whose `host.json` needs the same
+/// treatment.
+pub(crate) fn write_restricted(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
