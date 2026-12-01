@@ -2265,7 +2265,7 @@ pub struct ApplyCommandRequest {
     pub expected_turn_token: u64,
     /// The one command to apply. Leader-only and owner-only variants are
     /// refused for other callers; see docs/api/permissions.md.
-    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18")]
+    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19")]
     pub command: ::core::option::Option<apply_command_request::Command>,
 }
 /// Nested message and enum types in `ApplyCommandRequest`.
@@ -2320,6 +2320,11 @@ pub mod apply_command_request {
         /// stack is frozen; rejoining needs a fresh invite and a new ID.
         #[prost(message, tag="18")]
         RemoveMember(super::RemoveMember),
+        /// Settles the hand in progress (current leader only, #58): members
+        /// who left mid-hand retire, their seats free and the table returns
+        /// to idle, so the next hand can start.
+        #[prost(message, tag="19")]
+        EndHand(super::Empty),
     }
 }
 impl ::prost::Name for ApplyCommandRequest {

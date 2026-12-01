@@ -167,6 +167,15 @@ const ApplyCommandRequest$json = {
       '9': 0,
       '10': 'removeMember'
     },
+    {
+      '1': 'end_hand',
+      '3': 19,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.Empty',
+      '9': 0,
+      '10': 'endHand'
+    },
   ],
   '8': [
     {'1': 'command'},
@@ -192,7 +201,8 @@ final $typed_data.Uint8List applyCommandRequestDescriptor = $convert.base64Decod
     'DWxlYXZlX3Nlc3Npb24YDyABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SABSDGxlYXZlU2Vzc2'
     'lvbhJMChFidWxrX2FkanVzdF9zdGFjaxgRIAEoCzIeLmRla2tpLmNhcmQudjEuQnVsa0FkanVz'
     'dFN0YWNrSABSD2J1bGtBZGp1c3RTdGFjaxJCCg1yZW1vdmVfbWVtYmVyGBIgASgLMhsuZGVra2'
-    'kuY2FyZC52MS5SZW1vdmVNZW1iZXJIAFIMcmVtb3ZlTWVtYmVyQgkKB2NvbW1hbmQ=');
+    'kuY2FyZC52MS5SZW1vdmVNZW1iZXJIAFIMcmVtb3ZlTWVtYmVyEjEKCGVuZF9oYW5kGBMgASgL'
+    'MhQuZGVra2kuY2FyZC52MS5FbXB0eUgAUgdlbmRIYW5kQgkKB2NvbW1hbmQ=');
 
 @$core.Deprecated('Use seatChangeDescriptor instead')
 const SeatChange$json = {

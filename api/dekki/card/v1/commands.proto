@@ -68,6 +68,10 @@ message ApplyCommandRequest {
     // removed member becomes retired: no seat, no live views, and its
     // stack is frozen; rejoining needs a fresh invite and a new ID.
     RemoveMember remove_member = 18;
+    // Settles the hand in progress (current leader only, #58): members
+    // who left mid-hand retire, their seats free and the table returns
+    // to idle, so the next hand can start.
+    Empty end_hand = 19;
   }
 }
 

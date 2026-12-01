@@ -38,6 +38,7 @@ enum ApplyCommandRequest_Command {
   leaveSession,
   bulkAdjustStack,
   removeMember,
+  endHand,
   notSet
 }
 
@@ -66,6 +67,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     $fixnum.Int64? expectedTurnToken,
     BulkAdjustStack? bulkAdjustStack,
     RemoveMember? removeMember,
+    $1.Empty? endHand,
   }) {
     final $result = create();
     if (sessionId != null) {
@@ -122,6 +124,9 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     if (removeMember != null) {
       $result.removeMember = removeMember;
     }
+    if (endHand != null) {
+      $result.endHand = endHand;
+    }
     return $result;
   }
   ApplyCommandRequest._() : super();
@@ -147,13 +152,14 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     15: ApplyCommandRequest_Command.leaveSession,
     17: ApplyCommandRequest_Command.bulkAdjustStack,
     18: ApplyCommandRequest_Command.removeMember,
+    19: ApplyCommandRequest_Command.endHand,
     0: ApplyCommandRequest_Command.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'ApplyCommandRequest',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
-    ..oo(0, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18])
+    ..oo(0, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19])
     ..aOS(1, _omitFieldNames ? '' : 'sessionId')
     ..aOS(2, _omitFieldNames ? '' : 'requestId')
     ..a<$fixnum.Int64>(
@@ -192,6 +198,8 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
         subBuilder: BulkAdjustStack.create)
     ..aOM<RemoveMember>(18, _omitFieldNames ? '' : 'removeMember',
         subBuilder: RemoveMember.create)
+    ..aOM<$1.Empty>(19, _omitFieldNames ? '' : 'endHand',
+        subBuilder: $1.Empty.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -492,6 +500,23 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   void clearRemoveMember() => clearField(18);
   @$pb.TagNumber(18)
   RemoveMember ensureRemoveMember() => $_ensure(17);
+
+  /// Settles the hand in progress (current leader only, #58): members
+  /// who left mid-hand retire, their seats free and the table returns
+  /// to idle, so the next hand can start.
+  @$pb.TagNumber(19)
+  $1.Empty get endHand => $_getN(18);
+  @$pb.TagNumber(19)
+  set endHand($1.Empty v) {
+    setField(19, v);
+  }
+
+  @$pb.TagNumber(19)
+  $core.bool hasEndHand() => $_has(18);
+  @$pb.TagNumber(19)
+  void clearEndHand() => clearField(19);
+  @$pb.TagNumber(19)
+  $1.Empty ensureEndHand() => $_ensure(18);
 }
 
 /// Move a member to a seat, or back to the rail. Leader only.
