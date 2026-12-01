@@ -606,7 +606,7 @@ where
     }
     let _ = body;
     let error = ServiceError::Unimplemented(
-        "invites land in the next #73 slice (ResolveInvite/JoinSession)",
+        "invites land in the next #73 slice (ResolveInvite/JoinSession), blocked on #60",
     );
     crate::service::log_rpc_with_request(
         "Unimplemented",

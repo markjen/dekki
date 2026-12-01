@@ -8,8 +8,8 @@
 //! their request ID, so retrying `CreateSession` with the same request ID
 //! returns the same session instead of creating a duplicate.
 //!
-//! Slices still to land in #73: game flow (`act`, hand views, blocked on
-//! #168) and invites (`ResolveInvite`, `JoinSession`: #60/#175 closed, but
+//! Slices still to land in #73: game flow (`act`, hand views — unblocked by
+//! #229 now that #168 merged, but still a full slice) and invites (`ResolveInvite`, `JoinSession`: #60/#175 closed, but
 //! the wiring — code minting, envelope storage, create-time index
 //! reservation and KMS config — is still open). Those RPCs answer
 //! `UNIMPLEMENTED` until then. Seating (`set_seat`, `set_ready`) landed in
@@ -1231,9 +1231,11 @@ mod tests {
 
     #[test]
     fn rpc_log_line_never_carries_codes_tokens_or_cards() {
-        // A join code as the table ID, a bearer token and a card face as
-        // the request ID: the line must hold only the table hash and the
-        // (UUID-shaped) request ID, never the secrets themselves.
+        // A join code as the table ID: the line must hold only the table hash
+        // and the (UUID-shaped) request ID, never the raw code. The request
+        // ID is echoed verbatim, so the field must hold exactly the UUID
+        // passed — nothing smuggled alongside it — and callers must only
+        // pass UUID-shaped IDs.
         let line = rpc_log_line(
             "ResolveInvite",
             Some("ABCD-EFGH"),
@@ -1244,7 +1246,10 @@ mod tests {
         let serialized = line.to_string();
         assert!(!serialized.contains("ABCD-EFGH"));
         assert!(!serialized.contains("Bearer"));
-        assert!(!serialized.contains("AH"), "no card face leaks");
+        assert_eq!(
+            line["request_id"], "123e4567-e89b-12d3-a456-426614174000",
+            "request ID echoed exactly, nothing else in the field"
+        );
         assert!(serialized.contains("123e4567-e89b-12d3-a456-426614174000"));
     }
 
