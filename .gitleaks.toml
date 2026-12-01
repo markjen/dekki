@@ -8,10 +8,10 @@
 regexes = [
     # The jwt.io debugger example token (HS256, subject "1234567890",
     # signed with the documented example secret "your-256-bit-secret").
-    # It is a redaction-test fixture, not a credential: #101 uses it in
-    # `crates/service/tests/redaction.rs`,
-    # `crates/service/src/logging.rs` and
-    # `app/test/core/crash_reporting_test.dart` to prove JWT-shaped
-    # text is scrubbed from logs. The token grants nothing.
+    # It is a redaction-test fixture, not a credential: #101 used it to
+    # prove JWT-shaped text is scrubbed from logs. Those fixture files
+    # no longer exist at HEAD — the token now lives only in git history
+    # (plus this allowlist regex itself), and gitleaks scans history,
+    # so the allowlist stays. The token grants nothing.
     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\\.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
 ]

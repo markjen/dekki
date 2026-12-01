@@ -513,9 +513,9 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `url_launcher_web` | `2.4.3` | hosted | `LICENSE` |
 | `url_launcher_windows` | `3.1.6` | hosted | `LICENSE` |
 | `uuid` | `4.6.0` | hosted | `LICENSE` |
-| `vector_math` | `2.4.3` | hosted | `LICENSE` |
+| `vector_math` | `2.4.4` | hosted | `LICENSE` |
 | `vm_service` | `15.4.0` | hosted | `LICENSE` |
-| `web` | `1.1.1` | hosted | `LICENSE` |
+| `web` | `1.1.2` | hosted | `LICENSE` |
 | `webdriver` | `3.2.0` | hosted | `LICENSE` |
 | `win32` | `6.4.0` | hosted | `LICENSE` |
 | `xdg_directories` | `1.1.0` | hosted | `LICENSE` |
