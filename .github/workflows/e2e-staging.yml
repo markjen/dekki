@@ -59,7 +59,9 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: clients/ts/package-lock.json
+          cache-dependency-path: |
+            clients/ts/package-lock.json
+            tests/e2e/package-lock.json
       - run: npm --prefix clients/ts ci
       - run: npm --prefix tests/e2e ci
       - run: npm --prefix tests/e2e run check
@@ -110,7 +112,9 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: clients/ts/package-lock.json
+          cache-dependency-path: |
+            clients/ts/package-lock.json
+            tests/e2e/package-lock.json
       - run: npm --prefix clients/ts ci
       - run: npm --prefix tests/e2e ci
       - name: Resolve the staging endpoint and image digest
@@ -155,7 +159,10 @@ jobs:
         with:
           name: e2e-staging-report
           path: ${{ runner.temp }}/e2e-report.json
-          if-no-files-found: error
+          # Warn, don't error, when the report is absent: a resolve-step
+          # failure means no report was ever written, and the upload
+          # failing too must not stop the tracking issue below.
+          if-no-files-found: warn
           retention-days: 7
 
   report-failure:
@@ -169,6 +176,10 @@ jobs:
       issues: write
     steps:
       - name: Download the report
+        # The report artifact is absent when the run failed before the
+        # suite wrote one (e.g. the resolve step failed). The download
+        # failing must not stop the tracking issue below from being filed.
+        continue-on-error: true
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -184,8 +195,16 @@ jobs:
         run: |
           set -euo pipefail
           report="$RUNNER_TEMP/e2e-report/e2e-report.json"
-          failed=$(node -e "const r = require(process.env.REPORT); console.log(r.steps.filter((s) => s.status === 'fail').map((s) => '- ' + s.name + ': ' + s.detail).join('\n') || '(no failed step recorded)')" REPORT="$report")
-          skipped=$(node -e "const r = require(process.env.REPORT); console.log(r.steps.filter((s) => s.status === 'skip').map((s) => '- ' + s.name + ' (blocked: ' + (s.blockedBy ?? '?') + ')').join('\n') || '(none)')" REPORT="$report")
+          if [[ -f "$report" ]]; then
+            failed=$(node -e "const r = require(process.env.REPORT); console.log(r.steps.filter((s) => s.status === 'fail').map((s) => '- ' + s.name + ': ' + s.detail).join('\n') || '(no failed step recorded)')" REPORT="$report")
+            skipped=$(node -e "const r = require(process.env.REPORT); console.log(r.steps.filter((s) => s.status === 'skip').map((s) => '- ' + s.name + ' (blocked: ' + (s.blockedBy ?? '?') + ')').join('\n') || '(none)')" REPORT="$report")
+          else
+            # No report artifact: the run failed before the suite wrote
+            # one (e.g. the resolve step failed). File the issue anyway
+            # from the run logs.
+            failed='- (no report artifact: the run failed before the suite wrote a report — see the run logs)'
+            skipped='- (unknown — no report artifact)'
+          fi
           body=$(cat <<EOF
           The staging gate failed: the e2e suite against staging is red, so the digest below must NOT be promoted to production. Production stays on its current revision.
           - Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -195,7 +214,7 @@ jobs:
           ${failed}
           - Skipped steps (not yet shipped):
           ${skipped}
-          - Full report and logs: the \`e2e-staging-report\` artifact on the run above (7-day retention).
+          - Full report and logs: the \`e2e-staging-report\` artifact on the run above (7-day retention; absent if the run failed before the suite wrote a report).
           EOF
           )
           title='[e2e-staging] staging gate failure'

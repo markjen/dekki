@@ -285,7 +285,7 @@ async function main(): Promise<number> {
       }
     } catch (error) {
       if (isUnimplemented(error)) {
-        ledger.skip(`seating is not served yet: ${describe(error)}`, '#73 seating slice');
+        ledger.skip(`seating is not served yet: ${describe(error)}`, '#218 seating slice');
       } else {
         ledger.fail(`seating failed: ${describe(error)}`);
       }
@@ -312,7 +312,7 @@ async function main(): Promise<number> {
           ledger.pass('Hearts selected, hand started');
         } catch (error) {
           if (error instanceof DekkiError && error.code === 'failed_precondition') {
-            ledger.skip(`hand start refused: ${describe(error)}`, 'join-by-invite');
+            ledger.skip(`hand start refused: ${describe(error)}`, 'seat-and-ready');
           } else if (isUnimplemented(error)) {
             ledger.skip(`hand start is not served yet: ${describe(error)}`, '#73 game-flow slice');
           } else {
@@ -410,6 +410,10 @@ async function main(): Promise<number> {
         // served on current main, so seed the log with it when needed.
         let first = await ownerClient.readEvents(sessionId, { afterCursor: 0n });
         let seeded = first.events.length > 0;
+        // True when the seed's selectGame was unserved and the step was
+        // already recorded as skipped below; the else after `if (seeded)`
+        // must not record a second outcome for the step then.
+        let seedSkipped = false;
         if (!seeded) {
           try {
             await apply(ownerClient, sessionId, {
@@ -424,6 +428,7 @@ async function main(): Promise<number> {
                 `no event to resume from: ${describe(error)}`,
                 '#73 game-flow slice',
               );
+              seedSkipped = true;
             } else {
               throw error;
             }
@@ -446,6 +451,13 @@ async function main(): Promise<number> {
           const kinds = first.events.map((event) => event.event.case).join(', ');
           ledger.pass(
             `fresh client resumed from head cursor ${head} without replay; events: ${kinds}`,
+          );
+        } else if (!seedSkipped) {
+          // The selectGame seed succeeded but the log is still empty, so
+          // there is nothing to resume from. Fail explicitly rather than
+          // letting the run pass with this step never recorded.
+          ledger.fail(
+            'selectGame seed succeeded but readEvents still returned 0 events; nothing to resume from',
           );
         }
       }
