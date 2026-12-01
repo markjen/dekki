@@ -3,14 +3,21 @@
 #   lychee --config site/lychee.toml --root-dir "$PWD/site/_site" site/_site
 #
 # Be polite to github.com: the default 128 concurrent requests trip
-# GitHub's abuse limit, which answers blob pages with 503s (seen on
-# the first CI run of this workflow). Four at a time is fast enough
-# for a site this size and keeps the check green.
+# GitHub's abuse limit on some pages. Four at a time is fast enough
+# for a site this size.
 max_concurrency = 4
 #
 # Exclusions (each is a known pending decision, not a dead link to hide):
 # - play.dekki.games does not resolve until the domain is delegated (#53).
+# - github.com/.../blob/main/... links are NOT checked by lychee:
+#   GitHub answers automated checks of blob pages with 503 even at
+#   low concurrency (bot mitigation on the blob renderer), so lychee
+#   can never pass on them. They all point at files in this same
+#   repository, so they are verified locally instead by
+#   scripts/check-repo-links.mjs (file must exist; a #fragment on a
+#   Markdown file must match one of its headings).
 
 exclude = [
   "https://play\\.dekki\\.games.*",
+  "https://github\\.com/markjen/dekki/blob/main/.*",
 ]

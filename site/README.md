@@ -67,7 +67,7 @@ Deliberate placeholders, all documented on the pages themselves:
 ## Checks
 
 ```sh
-npm run check   # build + pa11y-ci accessibility check (WCAG2AA)
+npm run check   # build + repo-link check + pa11y-ci accessibility check (WCAG2AA)
 ```
 
 CI (`.github/workflows/site.yml`) builds the site and runs:
@@ -75,6 +75,12 @@ CI (`.github/workflows/site.yml`) builds the site and runs:
 - **lychee** — link check over the built HTML (`lychee.toml` excludes
   `play.dekki.games`, pending #53). Needs the lychee binary locally;
   see the workflow for the pinned action version.
+- **check-repo-links** — `scripts/check-repo-links.mjs` verifies every
+  `github.com/markjen/dekki/blob/main/...` link in the built HTML
+  against the checkout (the file must exist; a `#fragment` on a
+  Markdown file must match one of its headings). GitHub answers
+  automated checks of blob pages with 503, so lychee cannot check
+  those links; they are excluded from lychee and covered here instead.
 - **pa11y-ci** — accessibility check (WCAG2AA) over every page
   (`.pa11yci.json`), served from the built output.
 
