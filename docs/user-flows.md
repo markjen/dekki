@@ -48,7 +48,7 @@ A former member who returns needs an invite issued after their retirement and re
 
 Display names and table titles are user-generated content, so any player can report one that looks abusive. From a seat's player details sheet, or from the table menu for the table title, choose **Report name**, pick a reason (offensive name, impersonation, spam, other) and optionally add a short note. The report goes to an ops queue with the reported name and the reason — never with cards, hands, stacks or invite codes. The reporter gets a plain confirmation and the report cannot be edited afterwards.
 
-Reports are rate-limited (at most 10 per hour per player) and retrying the same report returns the same confirmation. Ops triage the queue under `docs/runbooks/reports.md`. Until member removal lands (#58), there is no in-product enforcement action: an upheld report is handled by asking the table owner to have the member rename. Blocking a member — hiding them from Recent tables and refusing shared new tables — is also decided with #58's membership model; its exact scope is pinned on #71 once that model lands.
+Reports are rate-limited (at most 10 per hour per player) and retrying the same report returns the same confirmation. Ops triage the queue under `docs/runbooks/reports.md`. Member removal is live (#58, PR #225), so the upheld action for a name report is removal by the table owner. Blocking a member — hiding them from your Recent tables and refusing shared new tables — has its scope pinned by #71 but is not implemented yet.
 
 ## Stack setup and betting
 

@@ -84,7 +84,7 @@ void main() {
   testWidgets('own seat and unwired screens show no report entry', (
     tester,
   ) async {
-    final transport = _Transport();
+    final transport = _Transport(actingMemberId: 'other');
     final sync = _sync(transport);
     await _show(
       tester,
@@ -93,10 +93,19 @@ void main() {
       onReportPlayer: (_) async {},
     );
 
-    // Jordan is the viewer in seat 1: no report entry for yourself.
+    // Jordan is the viewer in seat 1: no report entry for yourself,
+    // even when it is someone else's turn (acting != viewer).
     await tester.tap(find.byKey(const ValueKey('table-seat-1')));
     await tester.pumpAndSettle();
     expect(find.text('Report name'), findsNothing);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    // Taylor is the actor in seat 2: the player to act still gets a
+    // report entry — the guard is about the viewer, not the actor.
+    await tester.tap(find.byKey(const ValueKey('table-seat-2')));
+    await tester.pumpAndSettle();
+    expect(find.text('Report name'), findsOneWidget);
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
 
@@ -163,6 +172,9 @@ class _Tokens implements TableTokenProvider {
 }
 
 class _Transport implements TableReadTransport {
+  _Transport({this.actingMemberId = 'viewer'});
+
+  final String actingMemberId;
   var snapshots = 0;
 
   @override
@@ -172,7 +184,7 @@ class _Transport implements TableReadTransport {
       sessionId: sessionId,
       title: 'Scripted table',
       viewerMemberId: 'viewer',
-      activeHand: HandView(actingMemberId: 'viewer'),
+      activeHand: HandView(actingMemberId: actingMemberId),
       members: [
         MemberView(memberId: 'viewer', displayName: 'Jordan', seatNumber: 1),
         MemberView(memberId: 'other', displayName: 'Taylor', seatNumber: 2),

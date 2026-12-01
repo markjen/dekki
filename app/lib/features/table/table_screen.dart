@@ -431,7 +431,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
         .take(2)
         .join()
         .toUpperCase();
-    final reportAction = _reportNameAction(session, player, actorId);
+    final reportAction = _reportNameAction(session, player);
     return DekkiSeat(
       key: key,
       playerName: player.displayName,
@@ -457,15 +457,11 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
   /// The "Report name" entry for another player's details sheet (#71).
   ///
   /// Null when the host did not wire a report handler, or for the
-  /// actor's own seat: players do not report themselves.
-  Widget? _reportNameAction(
-    SessionView session,
-    MemberView player,
-    String actorId,
-  ) {
+  /// viewer's own seat: players do not report themselves.
+  Widget? _reportNameAction(SessionView session, MemberView player) {
     final onReportPlayer = widget.onReportPlayer;
     if (onReportPlayer == null) return null;
-    if (actorId.isNotEmpty && player.memberId == actorId) return null;
+    if (player.memberId == session.viewerMemberId) return null;
     return OutlinedButton(
       onPressed: () async {
         Navigator.of(context).pop();
