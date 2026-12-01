@@ -1,0 +1,477 @@
+import 'dart:async';
+
+import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
+import 'package:dekki/api/table_command_sync.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'holdem_test_fakes.dart';
+
+void main() {
+  HoldemFakeServer serverFor(HoldemScenario scenario) =>
+      HoldemFakeServer(session: scenario.session, holdem: scenario.view);
+
+  String panelFieldText(WidgetTester tester) {
+    final field = tester.widget<TextField>(find.byType(TextField));
+    return field.controller?.text ?? '';
+  }
+
+  Future<void> openPanel(WidgetTester tester) async {
+    await tester.tap(find.widgetWithText(FilledButton, 'Raise'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+  }
+
+  /// Taps a widget inside the scrollable felt, scrolling it into view
+  /// first. Leaves the test to pump afterwards.
+  Future<void> tapPanelButton(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+    await tester.tap(finder);
+  }
+
+  group('table and actions', () {
+    testWidgets('out of turn the buttons are disabled and Sam is to act', (
+      tester,
+    ) async {
+      final server = serverFor(holdemTableScenario());
+      await showHoldemTable(tester, server);
+
+      expect(find.text('Sam is to act'), findsOneWidget);
+      expect(find.text('POT 180'), findsOneWidget);
+      expect(find.text('Priya 30'), findsOneWidget);
+      expect(find.text('Sam 30'), findsOneWidget);
+      expect(find.text('Jo folded'), findsOneWidget);
+      final fold = tester.widget<OutlinedButton>(
+        find.widgetWithText(OutlinedButton, 'Fold'),
+      );
+      expect(fold.onPressed, isNull);
+      final call = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Call 30'),
+      );
+      expect(call.onPressed, isNull);
+      expect(find.widgetWithText(FilledButton, 'Raise'), findsNothing);
+      expect(server.requests, isEmpty);
+    });
+
+    testWidgets('on your turn Fold, Call and Raise are live', (tester) async {
+      final server = serverFor(holdemYourTurnScenario());
+      await showHoldemTable(tester, server);
+
+      expect(find.text('Your turn'), findsOneWidget);
+      expect(find.text('Flop · your turn'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Call 30'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Raise'), findsOneWidget);
+    });
+
+    testWidgets('calling submits a call for the additional chips', (
+      tester,
+    ) async {
+      final server = serverFor(holdemYourTurnScenario());
+      await showHoldemTable(tester, server);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Call 30'));
+      await tester.pumpAndSettle();
+
+      expect(server.requests, hasLength(1));
+      expect(
+        submittedHoldem(server.requests.single).whichAction(),
+        HoldEmCommand_Action.call,
+      );
+    });
+
+    testWidgets('folding submits a fold', (tester) async {
+      final server = serverFor(holdemYourTurnScenario());
+      await showHoldemTable(tester, server);
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Fold'));
+      await tester.pumpAndSettle();
+
+      expect(server.requests, hasLength(1));
+      expect(
+        submittedHoldem(server.requests.single).whichAction(),
+        HoldEmCommand_Action.fold,
+      );
+    });
+
+    testWidgets('with nothing due the action is Check, not Call', (
+      tester,
+    ) async {
+      final server = serverFor(holdemCheckScenario());
+      await showHoldemTable(tester, server);
+
+      expect(find.widgetWithText(FilledButton, 'Check'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Call'), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Bet'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Check'));
+      await tester.pumpAndSettle();
+
+      expect(server.requests, hasLength(1));
+      expect(
+        submittedHoldem(server.requests.single).whichAction(),
+        HoldEmCommand_Action.check_1,
+      );
+    });
+  });
+
+  group('betting panel', () {
+    testWidgets('Raise opens the panel with the mockup defaults', (
+      tester,
+    ) async {
+      final server = serverFor(holdemYourTurnScenario());
+      await showHoldemTable(tester, server);
+
+      expect(find.byType(TextField), findsNothing);
+      await openPanel(tester);
+
+      expect(panelFieldText(tester), '60');
+      expect(find.text('Adds 60 · Stack after 700'), findsOneWidget);
+      expect(find.text('Min 60'), findsOneWidget);
+      expect(find.text('Pot 240'), findsOneWidget);
+      expect(find.text('All-in'), findsOneWidget);
+      expect(find.text('Call 30 · min 60 · max 760'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Raise to 60'), findsOneWidget);
+    });
+
+    testWidgets('field, slider and quick amounts edit one value', (
+      tester,
+    ) async {
+      final server = serverFor(holdemYourTurnScenario());
+      await showHoldemTable(tester, server);
+      await openPanel(tester);
+
+      await tapPanelButton(tester, find.widgetWithText(OutlinedButton, 'Pot 240'));
+      await tester.pumpAndSettle();
+      expect(panelFieldText(tester), '240');
+      expect(find.text('Adds 240 · Stack after 520'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Raise to 240'), findsOneWidget);
+
+      await tapPanelButton(tester, find.widgetWithText(OutlinedButton, 'Min 60'));
+      await tester.pumpAndSettle();
+      expect(panelFieldText(tester), '60');
+
+      await tester.enterText(find.byType(TextField), '120');
+      await tester.pumpAndSettle();
+      expect(find.text('Adds 120 · Stack after 640'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Raise to 120'), findsOneWidget);
+    });
+
+    testWidgets('only legal amounts submit', (tester) async {
+      final server = serverFor(holdemYourTurnScenario());
+      await showHoldemTable(tester, server);
+      await openPanel(tester);
+
+      await tester.enterText(find.byType(TextField), '59');
+      await tester.pumpAndSettle();
+      expect(find.text('Enter 60 to 760'), findsOneWidget);
+      final low = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Raise to 59'),
+      );
+      expect(low.onPressed, isNull);
+
+      await tester.enterText(find.byType(TextField), '761');
+      await tester.pumpAndSettle();
+      final high = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Raise to 761'),
+      );
+      expect(high.onPressed, isNull);
+
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle();
+      expect(find.text('Enter an amount from 60 to 760'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), '120');
+      await tester.pumpAndSettle();
+      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'Raise to 120'));
+      await tester.pumpAndSettle();
+
+      expect(server.requests, hasLength(1));
+      final command = submittedHoldem(server.requests.single);
+      expect(command.whichAction(), HoldEmCommand_Action.wagerTo);
+      expect(command.wagerTo.toInt(), 120);
+    });
+
+    testWidgets('submitting closes the panel once committed', (tester) async {
+      final server = serverFor(holdemYourTurnScenario());
+      await showHoldemTable(tester, server);
+      await openPanel(tester);
+
+      await tester.enterText(find.byType(TextField), '120');
+      await tester.pumpAndSettle();
+      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'Raise to 120'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+    });
+  });
+
+  group('two-tap all-in', () {
+    testWidgets('All-in quick amount only sets the amount', (tester) async {
+      final server = serverFor(holdemYourTurnScenario());
+      await showHoldemTable(tester, server);
+      await openPanel(tester);
+
+      await tapPanelButton(tester, find.widgetWithText(OutlinedButton, 'All-in'));
+      await tester.pumpAndSettle();
+
+      expect(panelFieldText(tester), '760');
+      expect(server.requests, isEmpty);
+      expect(find.widgetWithText(FilledButton, 'All-in 760'), findsOneWidget);
+    });
+
+    testWidgets('all-in takes two taps on the main button', (tester) async {
+      final server = serverFor(holdemYourTurnScenario());
+      await showHoldemTable(tester, server);
+      await openPanel(tester);
+
+      await tapPanelButton(tester, find.widgetWithText(OutlinedButton, 'All-in'));
+      await tester.pumpAndSettle();
+      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'All-in 760'));
+      await tester.pumpAndSettle();
+
+      expect(server.requests, isEmpty);
+      expect(
+        find.widgetWithText(FilledButton, 'Confirm all-in 760'),
+        findsOneWidget,
+      );
+
+      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'Confirm all-in 760'));
+      await tester.pumpAndSettle();
+
+      expect(server.requests, hasLength(1));
+      expect(
+        submittedHoldem(server.requests.single).whichAction(),
+        HoldEmCommand_Action.allIn,
+      );
+    });
+
+    testWidgets('changing the amount after arming disarms the confirm', (
+      tester,
+    ) async {
+      final server = serverFor(holdemYourTurnScenario());
+      await showHoldemTable(tester, server);
+      await openPanel(tester);
+
+      await tapPanelButton(tester, find.widgetWithText(OutlinedButton, 'All-in'));
+      await tester.pumpAndSettle();
+      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'All-in 760'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '120');
+      await tester.pumpAndSettle();
+
+      expect(
+        find.widgetWithText(FilledButton, 'Confirm all-in 760'),
+        findsNothing,
+      );
+      expect(find.widgetWithText(FilledButton, 'Raise to 120'), findsOneWidget);
+      expect(server.requests, isEmpty);
+    });
+  });
+
+  group('sending and stale', () {
+    testWidgets('a wager in flight shows Sending… and cannot double-send', (
+      tester,
+    ) async {
+      final server = serverFor(holdemYourTurnScenario());
+      server.applyGate = Completer<void>();
+      await showHoldemTable(tester, server);
+      await openPanel(tester);
+
+      await tester.enterText(find.byType(TextField), '120');
+      await tester.pumpAndSettle();
+      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'Raise to 120'));
+      await tester.pump();
+
+      final sending = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Sending raise to 120…'),
+      );
+      expect(sending.onPressed, isNull);
+      expect(find.byType(TextField), findsOneWidget);
+      final field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.enabled, isFalse);
+
+      // A second tap on the disabled button sends nothing more.
+      await tester.tap(
+        find.widgetWithText(FilledButton, 'Sending raise to 120…'),
+        warnIfMissed: false,
+      );
+      await tester.pump();
+      expect(server.requests, hasLength(1));
+
+      server.applyGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+    });
+
+    testWidgets('a refused wager shows the table changed and keeps a '
+        'legal draft', (tester) async {
+      final server = serverFor(holdemYourTurnScenario());
+      server.commandFailure = TableCommandFailure.aborted;
+      server.onApply = (request) {
+        expect(submittedHoldem(request).wagerTo.toInt(), 120);
+        final next = holdemStaleScenario();
+        server.session = next.session;
+        server.holdem = next.view;
+      };
+      await showHoldemTable(tester, server);
+      await openPanel(tester);
+
+      await tester.enterText(find.byType(TextField), '120');
+      await tester.pumpAndSettle();
+      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'Raise to 120'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('The table changed'), findsOneWidget);
+      expect(find.textContaining('Mia raised to 60'), findsOneWidget);
+      expect(find.textContaining('kept — still legal'), findsOneWidget);
+      expect(panelFieldText(tester), '120');
+      expect(find.text('Call 60 · min 90 · max 760'), findsOneWidget);
+      expect(find.text('POT 270'), findsOneWidget);
+
+      // The draft was not sent for the player: a fresh tap sends it.
+      server.commandFailure = null;
+      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'Raise to 120'));
+      await tester.pumpAndSettle();
+      expect(server.requests, hasLength(2));
+      expect(submittedHoldem(server.requests.last).wagerTo.toInt(), 120);
+    });
+
+    testWidgets('a refused wager with an illegal draft resets to the '
+        'minimum', (tester) async {
+      final server = serverFor(holdemYourTurnScenario());
+      server.commandFailure = TableCommandFailure.aborted;
+      server.onApply = (request) {
+        expect(submittedHoldem(request).wagerTo.toInt(), 65);
+        final next = holdemStaleScenario();
+        server.session = next.session;
+        server.holdem = next.view;
+      };
+      await showHoldemTable(tester, server);
+      await openPanel(tester);
+
+      await tester.enterText(find.byType(TextField), '65');
+      await tester.pumpAndSettle();
+      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'Raise to 65'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('The table changed'), findsOneWidget);
+      expect(find.textContaining('no longer legal'), findsOneWidget);
+      expect(panelFieldText(tester), '90');
+    });
+
+    testWidgets('a lost response offers a retry that resends once', (
+      tester,
+    ) async {
+      final server = serverFor(holdemYourTurnScenario());
+      server.commandFailure = TableCommandFailure.responseLost;
+      await showHoldemTable(tester, server);
+      await openPanel(tester);
+
+      await tester.enterText(find.byType(TextField), '120');
+      await tester.pumpAndSettle();
+      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'Raise to 120'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('Couldn’t confirm your wager'),
+        findsOneWidget,
+      );
+      expect(server.requests, hasLength(1));
+
+      server.commandFailure = null;
+      await tapPanelButton(tester, find.widgetWithText(FilledButton, 'Retry'));
+      await tester.pumpAndSettle();
+
+      // Retry resends the same payload: two recorded requests with
+      // identical bytes (the request id makes the retry safe).
+      expect(server.requests, hasLength(2));
+      expect(
+        server.requests[0].writeToBuffer(),
+        server.requests[1].writeToBuffer(),
+      );
+      expect(find.byType(TextField), findsNothing);
+    });
+  });
+
+  group('side pots and showdown', () {
+    testWidgets('side pots expand with eligibility', (tester) async {
+      final server = serverFor(holdemSidePotsScenario());
+      await showHoldemTable(tester, server);
+
+      expect(find.text('POTS 1695'), findsOneWidget);
+      expect(find.text('Main 1455 · Mia, Priya, you'), findsNothing);
+
+      await tapPanelButton(tester, find.byKey(const ValueKey('holdem-pots')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Main 1455 · Priya, Mia, you'), findsOneWidget);
+      expect(find.text('Side 240 · Priya, you'), findsOneWidget);
+      expect(find.text('You are all-in.'), findsNothing);
+      expect(find.text('Mia folded'), findsNothing);
+    });
+
+    testWidgets('showdown shows reveals, the winner and Ready', (tester) async {
+      final server = serverFor(holdemShowdownScenario());
+      await showHoldemTable(tester, server);
+
+      expect(find.text('You win 510 with Three Aces'), findsOneWidget);
+      expect(
+        find.text('Main pot 510 · Priya, Sam, you — You win 510'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Pair of Kings'), findsOneWidget);
+      expect(find.textContaining('Three 9s'), findsOneWidget);
+      expect(find.textContaining('Three Aces'), findsNWidgets(2));
+      // Folded hands stay hidden.
+      expect(find.textContaining('Mia shows'), findsNothing);
+      expect(find.textContaining('Leo shows'), findsNothing);
+
+      // The Ready button renders, but the table screen gates every action
+      // on activeHand.actingMemberId == viewer, so with the hand over it
+      // is disabled and the SetReady submit cannot fire yet. That is a
+      // #80 framework gap; the adapter itself returns the Ready action
+      // without an active hand.
+      final ready = find.widgetWithText(FilledButton, 'Ready');
+      expect(ready, findsOneWidget);
+      expect(tester.widget<FilledButton>(ready).onPressed, isNull);
+      expect(server.requests, isEmpty);
+    });
+
+    testWidgets('a fold win names the winner without revealing cards', (
+      tester,
+    ) async {
+      final server = serverFor(holdemFoldWinScenario());
+      await showHoldemTable(tester, server);
+
+      expect(
+        find.text('You take the pot — everyone else folded'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('shows'), findsNothing);
+      // Ready renders disabled at hand-complete: the table screen gates
+      // every action on the acting seat (see the showdown test above).
+      final ready = find.widgetWithText(FilledButton, 'Ready');
+      expect(ready, findsOneWidget);
+      expect(tester.widget<FilledButton>(ready).onPressed, isNull);
+    });
+  });
+
+  group('zero stack', () {
+    testWidgets('a zero stack asks the host for chips', (tester) async {
+      final server = serverFor(holdemZeroStackScenario());
+      await showHoldemTable(tester, server);
+
+      expect(
+        find.text('You’re out of chips. Ask the host for chips.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Only the host can add chips, between hands.'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(FilledButton, 'Fold'), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Call 30'), findsNothing);
+    });
+  });
+}
