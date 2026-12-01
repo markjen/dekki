@@ -62,6 +62,32 @@ mod tests {
     }
 
     #[test]
+    fn turn_deadline_unix_ms_roundtrip() {
+        // #231: the optional deadline survives the wire, and absence stays
+        // absent (no timer) instead of decoding as a zero deadline.
+        let with_deadline = v1::HandView {
+            hand_id: "hand_1".to_owned(),
+            acting_member_id: Some("member_1".to_owned()),
+            turn_deadline_unix_ms: Some(1_800_000_000_000),
+            ..Default::default()
+        };
+        let bytes = with_deadline.encode_to_vec();
+        let decoded = v1::HandView::decode(bytes.as_slice()).expect("decode HandView");
+        assert_eq!(decoded, with_deadline);
+        assert_eq!(decoded.turn_deadline_unix_ms, Some(1_800_000_000_000));
+
+        let without_deadline = v1::HandView {
+            hand_id: "hand_1".to_owned(),
+            acting_member_id: Some("member_1".to_owned()),
+            ..Default::default()
+        };
+        let bytes = without_deadline.encode_to_vec();
+        let decoded = v1::HandView::decode(bytes.as_slice()).expect("decode HandView");
+        assert_eq!(decoded, without_deadline);
+        assert_eq!(decoded.turn_deadline_unix_ms, None);
+    }
+
+    #[test]
     fn turn_command_per_game_slots_roundtrip() {
         let card = v1::Card {
             rank: v1::Rank::Two as i32,

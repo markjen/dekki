@@ -578,6 +578,13 @@ where
             viewer_member_id: viewer_member.0.to_string(),
             members,
             selected_rules: state.selected_rules.clone(),
+            // No live hand view exists yet (#73 game-flow slice): until it
+            // lands there is no HandView to carry a turn deadline. When it
+            // does, `turn_deadline_unix_ms` comes from the machine's
+            // `active_deadline` (crates/service/src/timer_gcp.rs), which
+            // reports no active deadline until the host timer lands (#75) —
+            // so the field stays absent, meaning "no timer", never an
+            // invented deadline.
             active_hand: None,
             join_code: None,
             default_stack: state.chips.default_stack(),

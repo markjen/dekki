@@ -1677,6 +1677,7 @@ class HandView extends $pb.GeneratedMessage {
     $core.Iterable<$1.MemberAmount>? streetCommitments,
     $core.Iterable<$1.GameScore>? scores,
     $core.String? gameRunId,
+    $fixnum.Int64? turnDeadlineUnixMs,
   }) {
     final $result = create();
     if (handId != null) {
@@ -1718,6 +1719,9 @@ class HandView extends $pb.GeneratedMessage {
     if (gameRunId != null) {
       $result.gameRunId = gameRunId;
     }
+    if (turnDeadlineUnixMs != null) {
+      $result.turnDeadlineUnixMs = turnDeadlineUnixMs;
+    }
     return $result;
   }
   HandView._() : super();
@@ -1757,6 +1761,9 @@ class HandView extends $pb.GeneratedMessage {
     ..pc<$1.GameScore>(12, _omitFieldNames ? '' : 'scores', $pb.PbFieldType.PM,
         subBuilder: $1.GameScore.create)
     ..aOS(13, _omitFieldNames ? '' : 'gameRunId')
+    ..a<$fixnum.Int64>(
+        14, _omitFieldNames ? '' : 'turnDeadlineUnixMs', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -1876,6 +1883,24 @@ class HandView extends $pb.GeneratedMessage {
   $core.bool hasGameRunId() => $_has(12);
   @$pb.TagNumber(13)
   void clearGameRunId() => clearField(13);
+
+  /// Unix-millisecond deadline for the acting member's turn, when the host
+  /// has set a turn timer (#231). Absent when no turn timer is running; the
+  /// table screen shows the optional turn timer only when present. Live
+  /// population awaits the host timer (#75): the service leaves it absent
+  /// until a deadline source exists, so clients must treat absence as "no
+  /// timer", never as an expired turn.
+  @$pb.TagNumber(14)
+  $fixnum.Int64 get turnDeadlineUnixMs => $_getI64(13);
+  @$pb.TagNumber(14)
+  set turnDeadlineUnixMs($fixnum.Int64 v) {
+    $_setInt64(13, v);
+  }
+
+  @$pb.TagNumber(14)
+  $core.bool hasTurnDeadlineUnixMs() => $_has(13);
+  @$pb.TagNumber(14)
+  void clearTurnDeadlineUnixMs() => clearField(14);
 }
 
 enum LegalAction_Action {

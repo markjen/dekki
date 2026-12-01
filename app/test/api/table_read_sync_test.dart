@@ -249,4 +249,32 @@ void main() {
     );
     expect(transport.commands, isEmpty);
   });
+
+  test('publishes the turn deadline when the snapshot carries one', () async {
+    // #231: the optional deadline survives the snapshot copy/freeze so the
+    // table screen can render the turn timer from the synced view.
+    transport.snapshot = SessionView(
+      sessionId: 'table',
+      eventCursor: Int64(4),
+      stateVersion: Int64(4),
+      activeHand: HandView(turnDeadlineUnixMs: Int64(1800000000000)),
+    );
+    await sync.show(TablePollMode.playing);
+    final hand = sync.current.session?.activeHand;
+    expect(hand?.hasTurnDeadlineUnixMs(), isTrue);
+    expect(hand?.turnDeadlineUnixMs, Int64(1800000000000));
+  });
+
+  test('publishes no turn deadline when the snapshot omits one', () async {
+    transport.snapshot = SessionView(
+      sessionId: 'table',
+      eventCursor: Int64(4),
+      stateVersion: Int64(4),
+      activeHand: HandView(),
+    );
+    await sync.show(TablePollMode.playing);
+    final hand = sync.current.session?.activeHand;
+    expect(hand, isNotNull);
+    expect(hand?.hasTurnDeadlineUnixMs(), isFalse);
+  });
 }
