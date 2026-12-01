@@ -1,6 +1,16 @@
 //! Per-table decisions for an authenticated account link. The caller verifies
 //! control of both identities, reads current memberships and commits the
 //! decision under the table head version (`spec/AccountLink.tla`).
+//!
+//! [`Link`](link::Link) carries one link across the guest's tables;
+//! [`LinkStore`](store::LinkStore) persists its records, replaying an exact
+//! `request_id` retry instead of creating a second link.
+
+pub mod link;
+pub mod store;
+
+pub use link::{Conflict, Link, LinkError, LinkPhase, TableLink, TableLinkStatus};
+pub use store::{LinkStore, LinkStoreError, MemoryLinkStore};
 
 use crate::lifecycle::MemberId;
 
@@ -14,7 +24,7 @@ pub struct LinkMember {
 }
 
 /// Which membership the account holder explicitly wants to keep.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum KeepMembership {
     /// Keep the guest's membership and bind it to the account.
     Guest,
