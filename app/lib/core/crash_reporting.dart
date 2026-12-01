@@ -137,8 +137,7 @@ String _scrubCardsUnicode(String input) {
         input[index - 1] == '0') {
       rankStart = index - 2;
     }
-    if (rankStart < 0 ||
-        (rankStart > 0 && _isWordChar(input[rankStart - 1]))) {
+    if (rankStart < 0 || (rankStart > 0 && _isWordChar(input[rankStart - 1]))) {
       buffer.write(char);
       index++;
       continue;
@@ -207,13 +206,12 @@ String _scrubInviteCodes(String input) {
     final token = input.substring(start, index);
     var isCode = false;
     if (token.length == 9 && token[4] == '-') {
-      isCode = token
-              .substring(0, 4)
-              .codeUnits
-              .every(_isCrockford) &&
+      isCode =
+          token.substring(0, 4).codeUnits.every(_isCrockford) &&
           token.substring(5).codeUnits.every(_isCrockford);
     } else if (token.length == 8) {
-      isCode = token.codeUnits.every(_isCrockford) &&
+      isCode =
+          token.codeUnits.every(_isCrockford) &&
           token.codeUnits.any((c) => c >= 0x30 && c <= 0x39);
     }
     buffer.write(isCode ? redactedCode : token);
@@ -277,7 +275,8 @@ String _scrubJwt(String input) {
   while (index < input.length) {
     var isJwt = false;
     var end = index;
-    if (index + 3 < input.length && input.substring(index, index + 3) == 'eyJ') {
+    if (index + 3 < input.length &&
+        input.substring(index, index + 3) == 'eyJ') {
       var cursor = index;
       var segments = 0;
       while (segments < 3) {

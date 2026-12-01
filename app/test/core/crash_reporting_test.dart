@@ -67,9 +67,7 @@ void main() {
   group('CrashReporter', () {
     test('records only scrubbed payloads', () {
       final recorded = <Map<String, Object?>>[];
-      final reporter = CrashReporter(
-        sink: _RecordingSink(recorded.add),
-      );
+      final reporter = CrashReporter(sink: _RecordingSink(recorded.add));
       reporter.report(
         Exception('failed with A♠ and code 011Z-2ABY'),
         StackTrace.fromString('at table Bearer hunter2'),
@@ -101,10 +99,6 @@ class _RecordingSink implements CrashSink {
     required String stackTrace,
     required Map<String, Object?> context,
   }) {
-    onRecord({
-      'error': error,
-      'stackTrace': stackTrace,
-      'context': context,
-    });
+    onRecord({'error': error, 'stackTrace': stackTrace, 'context': context});
   }
 }
