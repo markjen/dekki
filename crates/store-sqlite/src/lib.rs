@@ -451,6 +451,17 @@ where
             .map_err(unavailable)
     }
 
+    fn put_entry(&self, index: &str, key: &str, value: &[u8]) -> Result<(), StoreError> {
+        self.lock()?
+            .execute(
+                "INSERT INTO keyed_entries (index_name, key, value) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(index_name, key) DO UPDATE SET value = excluded.value",
+                params![index, key, value],
+            )
+            .map_err(unavailable)?;
+        Ok(())
+    }
+
     fn events_after(&self, table: &TableId, after: u64, limit: u32) -> Result<Page<E>, StoreError> {
         let mut connection = self.lock()?;
         let tx = connection.transaction().map_err(unavailable)?;

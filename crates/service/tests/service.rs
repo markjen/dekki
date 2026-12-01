@@ -84,6 +84,10 @@ impl Store<SessionState, TableEvent, Principal> for FailingCountStore {
         self.0.entry(index, key)
     }
 
+    fn put_entry(&self, index: &str, key: &str, value: &[u8]) -> Result<(), StoreError> {
+        self.0.put_entry(index, key, value)
+    }
+
     fn events_after(
         &self,
         table: &TableId,

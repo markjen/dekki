@@ -698,6 +698,37 @@ where
         })
     }
 
+    fn put_entry(&self, index: &str, key: &str, value: &[u8]) -> Result<(), StoreError> {
+        let index = index.to_owned();
+        let key = key.to_owned();
+        let value = Bytes::copy_from_slice(value);
+        let outcome = block_on(&self.handle, async {
+            self.db
+                .run_transaction(|tx_db, txn| {
+                    let index = index.clone();
+                    let key = key.clone();
+                    let value = value.clone();
+                    async move {
+                        tx_db
+                            .fluent()
+                            .update()
+                            .in_col(KEYED)
+                            .document_id(keyed_doc(&index, &key))
+                            .object(&KeyedDoc { index, key, value })
+                            .add_to_transaction(txn)?;
+                        Ok(None)
+                    }
+                    .boxed()
+                })
+                .await
+                .map_err(unavailable)
+        })?;
+        match outcome {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
     fn events_after(&self, table: &TableId, after: u64, limit: u32) -> Result<Page<E>, StoreError> {
         block_on(&self.handle, async {
             let head = read_head(&self.db, table)
