@@ -90,6 +90,18 @@ fn lock_hosts() -> std::sync::MutexGuard<'static, HashMap<i64, RunningHost>> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// A panic payload as a message: the `&str` / `String` a panic was
+/// raised with, or a fallback when the payload carries no message.
+fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
+    if let Some(message) = payload.downcast_ref::<&str>() {
+        (*message).to_owned()
+    } else if let Some(message) = payload.downcast_ref::<String>() {
+        message.clone()
+    } else {
+        "unknown panic".to_owned()
+    }
+}
+
 /// Invoke the status callback, if one was registered. The message is
 /// copied to a fresh `CString` for the call, so an interior NUL in an
 /// error message degrades to an empty message instead of truncating
@@ -250,12 +262,32 @@ pub unsafe extern "C" fn dekki_host_start(
             return DEKKI_HOST_ERR_RUNTIME;
         }
     };
-    let bound = match runtime.block_on(host.bind()) {
-        Ok(bound) => bound,
-        Err(error) => {
+    let bound = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        runtime.block_on(host.bind())
+    })) {
+        // A panic must never cross the FFI boundary: this runs on the
+        // caller's thread (Dart), where an uncaught panic aborts the
+        // whole process instead of unwinding. Report it as a runtime
+        // failure and let the caller retry or report it.
+        Ok(Ok(bound)) => bound,
+        Ok(Err(error)) => {
             // SAFETY: the caller guarantees the error buffer (see above).
             unsafe { write_error(err_buf, err_len, &error.to_string()) };
             return DEKKI_HOST_ERR_BIND;
+        }
+        Err(payload) => {
+            // SAFETY: the caller guarantees the error buffer (see above).
+            unsafe {
+                write_error(
+                    err_buf,
+                    err_len,
+                    &format!(
+                        "embedded host panicked while binding: {}",
+                        panic_message(&payload)
+                    ),
+                );
+            }
+            return DEKKI_HOST_ERR_RUNTIME;
         }
     };
     let port = bound.addr().port();
@@ -265,14 +297,27 @@ pub unsafe extern "C" fn dekki_host_start(
     let thread = std::thread::Builder::new()
         .name(format!("dekki-host-{handle}"))
         .spawn(move || {
-            let outcome = runtime.block_on(bound.run_until(serve_shutdown));
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                runtime.block_on(bound.run_until(serve_shutdown))
+            }));
             match outcome {
-                Ok(()) => report(callback, handle, DEKKI_HOST_STATUS_STOPPED, None),
-                Err(error) => report(
+                Ok(Ok(())) => report(callback, handle, DEKKI_HOST_STATUS_STOPPED, None),
+                Ok(Err(error)) => report(
                     callback,
                     handle,
                     DEKKI_HOST_STATUS_ERROR,
                     Some(&error.to_string()),
+                ),
+                // As in `dekki_host_start`: a serve panic is reported
+                // as an error, never left to abort the process.
+                Err(payload) => report(
+                    callback,
+                    handle,
+                    DEKKI_HOST_STATUS_ERROR,
+                    Some(&format!(
+                        "embedded host serve thread panicked: {}",
+                        panic_message(&payload)
+                    )),
                 ),
             }
         });

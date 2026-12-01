@@ -170,14 +170,16 @@ where
     }
 
     /// The QR payload for this host on its bind address (#103):
-    /// endpoint plus fingerprint plus local code. A daemon bound to
-    /// `0.0.0.0` advertises its LAN address, never `0.0.0.0`.
+    /// endpoint plus fingerprint plus local code. `addr` is the bound
+    /// address — the OS-assigned port when the config bound port `0` —
+    /// so the QR carries a port clients can reach. A port-`0` address
+    /// cannot build a payload: the caller must pass the bound address.
     #[must_use]
-    pub fn pairing_qr(&self) -> String {
-        let host = crate::pairing::qr_host(self.config.addr);
+    pub fn pairing_qr(&self, addr: SocketAddr) -> String {
+        let host = crate::pairing::qr_host(addr);
         self.pairing
             .qr_payload(&host)
-            .expect("the bind address, fingerprint and code build a payload")
+            .expect("the bound address, fingerprint and code build a payload")
             .encode()
     }
 
@@ -266,10 +268,10 @@ where
         listener
             .set_nonblocking(true)
             .map_err(|error| HostError::Serve(error.to_string()))?;
-        let port = listener
+        let bound_addr = listener
             .local_addr()
-            .map_err(|error| HostError::Serve(error.to_string()))?
-            .port();
+            .map_err(|error| HostError::Serve(error.to_string()))?;
+        let port = bound_addr.port();
         // Discovery is best-effort: a host on a network without
         // multicast (or in a sandbox that blocks UDP sends) still serves
         // its tables — clients connect by address and local code — so a
@@ -283,7 +285,7 @@ where
                 None
             }
         };
-        print_startup(&self);
+        print_startup(&self, bound_addr);
         Ok(BoundHost {
             host: self,
             listener,
@@ -402,18 +404,19 @@ async fn wait_shutdown_signal() {
 /// it is printed here for the operator, and never in request logs. The
 /// SAS and the QR payload are printed alongside: both are
 /// host-authentication values the operator shows to a pairing client,
-/// not secrets.
-fn print_startup<St>(host: &Host<St>)
+/// not secrets. `addr` is the bound address, so the line and the QR
+/// carry the real port when the config bound port `0`.
+fn print_startup<St>(host: &Host<St>, addr: SocketAddr)
 where
     St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
 {
     let line = serde_json::json!({
         "event": "host_started",
         "fingerprint": host.fingerprint(),
-        "address": host.config.addr.to_string(),
+        "address": addr.to_string(),
         "local_code": host.local_code(),
         "sas": host.sas(),
-        "pairing_qr": host.pairing_qr(),
+        "pairing_qr": host.pairing_qr(addr),
         "data_dir": host.config.data_dir.to_string_lossy(),
     });
     println!("{line}");
