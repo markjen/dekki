@@ -1,0 +1,451 @@
+import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
+import 'package:dekki/core/theme/dekki_theme.dart';
+import 'package:dekki/core/widgets/playing_card_widget.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'history_formatting.dart';
+import 'history_source.dart';
+import 'history_views.dart';
+import 'replay_state.dart';
+
+/// Step-through replay of one hand, read-only.
+///
+/// Loads `GetHand` (all event pages) and walks the returned [EventView]s
+/// one step at a time. The felt reuses the shared table framework
+/// ([DekkiFeltSurface] and [DekkiPlayingCard]) with no actions, no
+/// polling, and no live sync: a full [TableScreen] reuse would need a
+/// replay-backed `TableReadSync`, which is out of scope for this slice.
+///
+/// The replay shows only what the API returns — the same visibility as
+/// live play. Card faces come from `visibleCards` (the viewer's own
+/// cards) and `cardsRevealed` (showdown); every other member is shown
+/// by dealt count with face-down backs. Nothing here reveals a card the
+/// server did not return.
+class HandReplayPage extends StatefulWidget {
+  const HandReplayPage({
+    required this.source,
+    required this.sessionId,
+    required this.handId,
+    this.hand,
+    super.key,
+  });
+
+  final HistorySource source;
+  final String sessionId;
+  final String handId;
+
+  /// The hand summary when the caller already has it (e.g. from the
+  /// hands list), used for the title while events load. `GetHand` still
+  /// supplies the authoritative summary.
+  final HandSummary? hand;
+
+  @override
+  State<HandReplayPage> createState() => _HandReplayPageState();
+}
+
+class _HandReplayPageState extends State<HandReplayPage> {
+  HandSummary? _hand;
+  final _events = <EventView>[];
+  int _step = 0;
+  bool _loading = false;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _hand = widget.hand;
+    _loadEvents();
+  }
+
+  Future<void> _loadEvents() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      var pageToken = '';
+      HandSummary? hand;
+      final events = <EventView>[];
+      do {
+        final response = await widget.source.getHand(
+          sessionId: widget.sessionId,
+          handId: widget.handId,
+          pageToken: pageToken,
+        );
+        hand = response.hand;
+        events.addAll(response.events);
+        pageToken = response.nextPageToken;
+      } while (pageToken.isNotEmpty);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _hand = hand;
+        _events
+          ..clear()
+          ..addAll(events);
+        _step = 0;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _error = error);
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  void _setStep(int step) {
+    setState(() => _step = step.clamp(0, _events.length));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hand = _hand;
+    final title = hand == null ? 'Hand' : 'Hand ${hand.handNumber}';
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(title),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(24),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              hand == null
+                  ? 'Replay · read-only'
+                  : '${gameName(hand.rules)} · Replay · read-only',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        ),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null && _events.isEmpty
+          ? HistoryErrorView(
+              message: _error is HistoryUnavailable
+                  ? (_error! as HistoryUnavailable).message
+                  : "Couldn't load this hand's replay.",
+              onRetry: _loadEvents,
+            )
+          : _events.isEmpty
+          ? const HistoryEmptyView(
+              message: 'This hand has no recorded events yet.',
+            )
+          : _ReplayBody(
+              events: _events,
+              step: _step,
+              completed: hand,
+              onStepChanged: _setStep,
+            ),
+    );
+  }
+}
+
+class _ReplayBody extends StatelessWidget {
+  const _ReplayBody({
+    required this.events,
+    required this.step,
+    required this.completed,
+    required this.onStepChanged,
+  });
+
+  final List<EventView> events;
+  final int step;
+  final HandSummary? completed;
+  final ValueChanged<int> onStepChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ReplayState.fold(events, step);
+    // The felt takes its natural height up to 45% of the screen and
+    // scrolls internally past that, so the step list and (at the end)
+    // the result footer always fit — even on short screens where the
+    // full felt (board, own cards, dealt counts, showdown) is taller
+    // than the viewport.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final feltCap = constraints.maxHeight.isFinite
+            ? constraints.maxHeight * 0.45
+            : 400.0;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: feltCap),
+              child: SingleChildScrollView(
+                child: _ReplayFelt(state: state, step: step),
+              ),
+            ),
+            _StepControls(
+              step: step,
+              total: events.length,
+              onStepChanged: onStepChanged,
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: _StepList(
+                events: events,
+                step: step,
+                onStepChanged: onStepChanged,
+              ),
+            ),
+            if (state.completed != null)
+              _CompletionFooter(hand: state.completed!),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ReplayFelt extends StatelessWidget {
+  const _ReplayFelt({required this.state, required this.step});
+
+  final ReplayState state;
+  final int step;
+
+  @override
+  Widget build(BuildContext context) {
+    final revealed = state.revealedCards.entries
+        .expand((entry) => entry.value.map((card) => (entry.key, card)))
+        .toList();
+    return DekkiFeltSurface(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              step == 0 ? 'Before the hand' : 'Board',
+              style: Theme.of(context).textTheme.titleSmall,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 58,
+              child: Center(
+                child: state.boardCards.isEmpty
+                    ? const Text('No board cards yet')
+                    : Wrap(
+                        spacing: 6,
+                        children: [
+                          for (final card in state.boardCards)
+                            DekkiPlayingCard(card: card),
+                        ],
+                      ),
+              ),
+            ),
+            if (state.ownCards.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Your cards',
+                style: Theme.of(context).textTheme.titleSmall,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Center(
+                child: Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final card in state.ownCards)
+                      DekkiPlayingCard(card: card),
+                  ],
+                ),
+              ),
+            ],
+            if (state.dealtCounts.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Dealt',
+                style: Theme.of(context).textTheme.titleSmall,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 16,
+                runSpacing: 8,
+                children: [
+                  for (final entry in state.dealtCounts.entries)
+                    _DealtCount(memberId: entry.key, count: entry.value),
+                ],
+              ),
+            ],
+            if (revealed.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Shown at showdown',
+                style: Theme.of(context).textTheme.titleSmall,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 16,
+                runSpacing: 8,
+                children: [
+                  for (final (memberId, card) in revealed)
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        DekkiPlayingCard(
+                          card: card,
+                          size: PlayingCardSize.small,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(memberId),
+                      ],
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DealtCount extends StatelessWidget {
+  const _DealtCount({required this.memberId, required this.count});
+
+  final String memberId;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < count; i++)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 1),
+                child: DekkiPlayingCard(
+                  faceDown: true,
+                  size: PlayingCardSize.small,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Text(memberId),
+      ],
+    );
+  }
+}
+
+class _StepControls extends StatelessWidget {
+  const _StepControls({
+    required this.step,
+    required this.total,
+    required this.onStepChanged,
+  });
+
+  final int step;
+  final int total;
+  final ValueChanged<int> onStepChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              OutlinedButton(
+                onPressed: step > 0 ? () => onStepChanged(step - 1) : null,
+                child: const Text('Previous'),
+              ),
+              Expanded(
+                child: Text(
+                  'Step $step of $total',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              FilledButton(
+                onPressed: step < total ? () => onStepChanged(step + 1) : null,
+                child: const Text('Next'),
+              ),
+            ],
+          ),
+          Slider(
+            value: step.toDouble(),
+            max: total.toDouble(),
+            divisions: total == 0 ? null : total,
+            label: 'Step $step of $total',
+            onChanged: (value) => onStepChanged(value.round()),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StepList extends StatelessWidget {
+  const _StepList({
+    required this.events,
+    required this.step,
+    required this.onStepChanged,
+  });
+
+  final List<EventView> events;
+  final int step;
+  final ValueChanged<int> onStepChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      itemCount: events.length,
+      itemBuilder: (context, index) {
+        final event = events[index];
+        final current = index + 1 == step;
+        final seen = index + 1 < step;
+        return ListTile(
+          selected: current,
+          leading: CircleAvatar(radius: 14, child: Text('${index + 1}')),
+          title: Text(
+            replayEventDescription(event),
+            style: seen
+                ? Theme.of(context).textTheme.bodyMedium
+                : Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(fontWeight: current ? FontWeight.bold : null),
+          ),
+          onTap: () => onStepChanged(index + 1),
+        );
+      },
+    );
+  }
+}
+
+class _CompletionFooter extends StatelessWidget {
+  const _CompletionFooter({required this.hand});
+
+  final HandSummary hand;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
+      ),
+      child: Text(
+        'Result: ${handResultLabel(hand)}',
+        style: Theme.of(context).textTheme.titleMedium,
+        textAlign: TextAlign.center,
+      ),
+    );
+  }
+}

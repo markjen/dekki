@@ -1,0 +1,398 @@
+import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
+import 'package:dekki/core/widgets/dekki_action_bar.dart';
+import 'package:dekki/core/widgets/playing_card_widget.dart';
+import 'package:dekki/features/history/hand_replay_page.dart';
+import 'package:dekki/features/history/history_page.dart';
+import 'package:dekki/features/history/history_source.dart';
+import 'package:dekki/features/history/table_history_page.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/test_helpers.dart';
+
+void main() {
+  setUpAll(loadTestFonts);
+
+  group('HistoryPage', () {
+    testWidgets('lists resumable and archived tables', (tester) async {
+      await tester.pumpWidget(
+        buildDekkiTestApp(child: HistoryPage(source: FakeHistorySource())),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Resumable'), findsOneWidget);
+      expect(find.text('Friday cards'), findsOneWidget);
+      expect(find.text('Sunday Hearts'), findsOneWidget);
+      expect(find.text('Archived'), findsOneWidget);
+      expect(find.text('Family Big Two'), findsOneWidget);
+    });
+
+    testWidgets('loads more tables across pages', (tester) async {
+      final sessions = [
+        for (var i = 0; i < 25; i++)
+          SessionSummary(
+            sessionId: 'table-$i',
+            title: 'Table $i',
+            phase: Phase.PHASE_ARCHIVED,
+          ),
+      ];
+      await tester.pumpWidget(
+        buildDekkiTestApp(
+          child: HistoryPage(source: FakeHistorySource(sessions: sessions)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(find.text('Table 19'), 100);
+      expect(find.text('Table 19'), findsOneWidget);
+      expect(find.text('Table 20'), findsNothing);
+      await tester.scrollUntilVisible(find.text('Load more'), 100);
+      await tester.tap(find.text('Load more'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Table 24'), 100);
+      expect(find.text('Table 20'), findsOneWidget);
+      expect(find.text('Table 24'), findsOneWidget);
+      expect(find.text('Load more'), findsNothing);
+    });
+
+    testWidgets('shows an empty state with no tables', (tester) async {
+      await tester.pumpWidget(
+        buildDekkiTestApp(
+          child: HistoryPage(source: FakeHistorySource.empty()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('No tables yet'), findsOneWidget);
+    });
+
+    testWidgets('shows an error state and retries', (tester) async {
+      final source = _FlakyHistorySource();
+      await tester.pumpWidget(
+        buildDekkiTestApp(child: HistoryPage(source: source)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text("Couldn't load your tables."), findsOneWidget);
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Friday cards'), findsOneWidget);
+    });
+
+    testWidgets('opening a table shows its hands', (tester) async {
+      await tester.pumpWidget(
+        buildDekkiTestApp(child: HistoryPage(source: FakeHistorySource())),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Friday cards'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Hands'), findsOneWidget);
+      expect(find.text('Hand 12'), findsOneWidget);
+    });
+  });
+
+  group('TableHistoryPage', () {
+    Future<void> pumpTable(WidgetTester tester) async {
+      final source = FakeHistorySource();
+      final sessions = await source.listMySessions();
+      await tester.pumpWidget(
+        buildDekkiTestApp(
+          child: TableHistoryPage(
+            source: source,
+            session: sessions.sessions.first,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('groups hands by game and date', (tester) async {
+      await pumpTable(tester);
+
+      expect(find.textContaining("Texas Hold'em · "), findsNWidgets(2));
+      expect(find.text('Hand 12'), findsOneWidget);
+      expect(find.text('Hand 11'), findsOneWidget);
+      expect(find.text('Hand 10'), findsOneWidget);
+      expect(find.text('rowan +510'), findsOneWidget);
+      expect(find.text('In progress'), findsOneWidget);
+    });
+
+    testWidgets('chips show the running balance and reasons', (tester) async {
+      await pumpTable(tester);
+
+      await tester.tap(find.text('Chips'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Balance'), findsOneWidget);
+      expect(find.text('1150'), findsOneWidget);
+      expect(find.text('Pot award · Hand 12'), findsOneWidget);
+      expect(find.text('top-up to 1,000'), findsOneWidget);
+      expect(find.text('+510'), findsOneWidget);
+      expect(find.text('−140'), findsOneWidget);
+    });
+
+    testWidgets('tapping a linked chip row opens the replay', (tester) async {
+      await pumpTable(tester);
+
+      await tester.tap(find.text('Chips'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pot award · Hand 12'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Hand 12'), findsWidgets);
+      expect(find.text('Step 0 of 16'), findsOneWidget);
+    });
+
+    testWidgets('shows an empty state with no hands', (tester) async {
+      final source = FakeHistorySource(
+        sessions: [
+          SessionSummary(
+            sessionId: 'empty-table',
+            title: 'Empty table',
+            phase: Phase.PHASE_ARCHIVED,
+          ),
+        ],
+        handsBySession: const {},
+      );
+      await tester.pumpWidget(
+        buildDekkiTestApp(
+          child: TableHistoryPage(
+            source: source,
+            session: SessionSummary(
+              sessionId: 'empty-table',
+              title: 'Empty table',
+              phase: Phase.PHASE_ARCHIVED,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('No hands yet.'), findsOneWidget);
+    });
+
+    testWidgets('shows an error state and retries', (tester) async {
+      final source = _FlakyHistorySource();
+      final sessions = await FakeHistorySource().listMySessions();
+      await tester.pumpWidget(
+        buildDekkiTestApp(
+          child: TableHistoryPage(
+            source: source,
+            session: sessions.sessions.first,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text("Couldn't load this table's history."), findsOneWidget);
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hand 12'), findsOneWidget);
+    });
+  });
+
+  group('HandReplayPage', () {
+    Future<void> pumpReplay(WidgetTester tester) async {
+      final source = FakeHistorySource();
+      final hands = await source.listHands(sessionId: 'friday-cards');
+      await tester.pumpWidget(
+        buildDekkiTestApp(
+          child: HandReplayPage(
+            source: source,
+            sessionId: 'friday-cards',
+            handId: 'hand-12',
+            hand: hands.hands.first,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('steps through events with prev/next', (tester) async {
+      await pumpReplay(tester);
+
+      expect(find.text('Step 0 of 16'), findsOneWidget);
+      expect(find.text('Before the hand'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Next'));
+      await tester.pumpAndSettle();
+      expect(find.text('Step 1 of 16'), findsOneWidget);
+      expect(find.text('Hand started'), findsOneWidget);
+
+      // Step to the flop (event 8): the board shows three cards.
+      for (var i = 0; i < 7; i++) {
+        await tester.tap(find.widgetWithText(FilledButton, 'Next'));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Step 8 of 16'), findsOneWidget);
+      // scrollUntilVisible (not ensureVisible: the tile is not built yet —
+      // ListView.builder only builds visible rows — and not the default
+      // scrollable: the replay page has two Scrollables, the felt's and
+      // the step list's, so the list's own Scrollable is named here).
+      await tester.scrollUntilVisible(
+        find.text('Board: A♣ K♦ 5♥'),
+        200,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(find.text('Board: A♣ K♦ 5♥'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Previous'));
+      await tester.pumpAndSettle();
+      expect(find.text('Step 7 of 16'), findsOneWidget);
+    });
+
+    testWidgets('shows only the faces the API returned', (tester) async {
+      await pumpReplay(tester);
+
+      // Step to the end: every event applied.
+      for (var i = 0; i < 16; i++) {
+        await tester.tap(find.widgetWithText(FilledButton, 'Next'));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Step 16 of 16'), findsOneWidget);
+      expect(find.text('Result: rowan +510'), findsOneWidget);
+
+      // Face-up cards: 5 board + 2 own + 4 shown at showdown.
+      // Face-down cards: 2 per member dealt (rowan, priya, sam).
+      final cards = tester.widgetList<DekkiPlayingCard>(
+        find.byType(DekkiPlayingCard),
+      );
+      expect(cards.where((card) => !card.faceDown), hasLength(11));
+      expect(cards.where((card) => card.faceDown), hasLength(6));
+
+      // The viewer's own cards render face-up; nobody else's faces do.
+      expect(find.text('Your cards'), findsOneWidget);
+      expect(find.text('Shown at showdown'), findsOneWidget);
+    });
+
+    testWidgets('is read-only: no table actions', (tester) async {
+      await pumpReplay(tester);
+
+      expect(find.byType(DekkiActionBar), findsNothing);
+      expect(find.text('Play'), findsNothing);
+      expect(find.text('Bet'), findsNothing);
+      expect(find.text('Raise'), findsNothing);
+      expect(find.textContaining('Replay · read-only'), findsOneWidget);
+    });
+
+    testWidgets('tapping a step jumps to it', (tester) async {
+      await pumpReplay(tester);
+
+      await tester.scrollUntilVisible(
+        find.text('Board: A♣ K♦ 5♥'),
+        200,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.tap(find.text('Board: A♣ K♦ 5♥'));
+      await tester.pumpAndSettle();
+      expect(find.text('Step 8 of 16'), findsOneWidget);
+    });
+
+    testWidgets('shows an error state and retries', (tester) async {
+      final source = _FlakyHistorySource();
+      await tester.pumpWidget(
+        buildDekkiTestApp(
+          child: HandReplayPage(
+            source: source,
+            sessionId: 'friday-cards',
+            handId: 'hand-12',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining("Couldn't load this hand's replay."),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Step 0 of 16'), findsOneWidget);
+    });
+  });
+}
+
+/// A [HistorySource] that fails its first call of each method, then
+/// delegates to the fake. Used to exercise error states and retry.
+final class _FlakyHistorySource implements HistorySource {
+  _FlakyHistorySource() : _fake = FakeHistorySource();
+
+  final FakeHistorySource _fake;
+  var _failuresLeft = 1;
+
+  Future<T> _maybeFail<T>(Future<T> Function() run) {
+    if (_failuresLeft > 0) {
+      _failuresLeft--;
+      return Future<T>.error(StateError('boom'));
+    }
+    return run();
+  }
+
+  @override
+  Future<ListMySessionsResponse> listMySessions({
+    String pageToken = '',
+    int pageSize = 50,
+  }) {
+    return _maybeFail(
+      () => _fake.listMySessions(pageToken: pageToken, pageSize: pageSize),
+    );
+  }
+
+  @override
+  Future<ListHandsResponse> listHands({
+    required String sessionId,
+    String pageToken = '',
+    int pageSize = 50,
+  }) {
+    return _maybeFail(
+      () => _fake.listHands(
+        sessionId: sessionId,
+        pageToken: pageToken,
+        pageSize: pageSize,
+      ),
+    );
+  }
+
+  @override
+  Future<GetHandResponse> getHand({
+    required String sessionId,
+    required String handId,
+    String pageToken = '',
+    int pageSize = 50,
+  }) {
+    return _maybeFail(
+      () => _fake.getHand(
+        sessionId: sessionId,
+        handId: handId,
+        pageToken: pageToken,
+        pageSize: pageSize,
+      ),
+    );
+  }
+
+  @override
+  Future<ListChipEntriesResponse> listChipEntries({
+    required String sessionId,
+    String pageToken = '',
+    int pageSize = 50,
+  }) {
+    return _maybeFail(
+      () => _fake.listChipEntries(
+        sessionId: sessionId,
+        pageToken: pageToken,
+        pageSize: pageSize,
+      ),
+    );
+  }
+}
