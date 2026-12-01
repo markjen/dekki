@@ -1,0 +1,486 @@
+//! Contention test: N clients committing to one table on real Firestore (#74).
+//!
+//! This is the credentialed staging measurement for issue #74: it reports
+//! p95 commit latency and reads/writes per hand for N concurrent clients on
+//! a single table, against the staging Firestore database (or the emulator,
+//! for a smoke run). It is a binary, not a test, because the credentialed
+//! staging run invokes it as a command with credentials.
+//!
+//! A "hand" is one version-conditioned commit of `--events-per-commit`
+//! events on the shared table, built the way [`dekki_store::execute`]
+//! builds one (same [`Commit`] shape: new head at version + 1, cursors
+//! from `next_cursor`, receipt under the hand's request key). Clients race
+//! the same head; a commit that loses the race returns [`StoreError::Conflict`]
+//! and the client re-reads and retries, so contention shows up as extra
+//! attempts and higher hand latency. The loop drives the raw [`Store`]
+//! trait (rather than `execute`) so every store call is visible to the
+//! counters below.
+//!
+//! What is counted, per completed hand:
+//!
+//! * commit latency: wall time of one [`Store::commit`] call — one
+//!   Firestore transaction — in milliseconds.
+//! * hand latency: wall time of the whole retry loop for the hand.
+//! * reads: one [`Store::head`] read plus one head read inside the
+//!   transaction, per attempt (2 per attempt).
+//! * writes: one head + `--events-per-commit` events + one receipt, on the
+//!   successful attempt only; a conflicted attempt writes nothing.
+//!
+//! Two caveats, both from the adapter's shape:
+//!
+//! * The Firestore client's `run_transaction` retries an `ABORTED`
+//!   transaction internally (up to four times), re-reading the head each
+//!   time, invisibly to this binary. Reported reads are therefore a lower
+//!   bound on billed document reads.
+//! * An attempt that fails `Unavailable` may or may not have read the head
+//!   inside its transaction, so its transaction read is not counted; and
+//!   the production path ([`dekki_store::execute`]) reads the receipt
+//!   before committing, one extra read per attempt. A production hand
+//!   costs one more read per attempt than this test reports.
+//!
+//! The run leaves its table behind (`tables/{table}`, `contention-*` by
+//! default): the head and events stay, the receipts expire after 24h by
+//! the TTL Terraform declares. Remove a run's table by deleting that
+//! document tree; the table ID is printed in the report.
+//!
+//! Run against the emulator (smoke run, no credentials):
+//!
+//! ```sh
+//! FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 cargo run -p dekki-store-firestore \
+//!   --bin firestore-contention -- --project dekki-test --clients 4 --hands 10
+//! ```
+//!
+//! Run against staging (needs Application Default Credentials for an
+//! identity with `roles/datastore.user` on the staging database):
+//!
+//! ```sh
+//! cargo run -p dekki-store-firestore --bin firestore-contention -- \
+//!   --project dekki-staging --clients 8 --hands 50
+//! ```
+//!
+//! No CI identity holds that grant today, so there is no credentialed
+//! staging workflow for this binary yet — issue #74 records the
+//! blocker. The only holders on `dekki-staging` are
+//! `dekki-runtime-staging` (`roles/datastore.user`, operator root)
+//! and `dekki-apply-staging` (`roles/datastore.owner`, bootstrap),
+//! and the only workload-identity bindings accept the terraform
+//! plan/apply workflows. A credentialed run needs a new
+//! identity/binding (operator decision) or a local run with an
+//! operator's ADC. Until then, no staging numbers are reported —
+//! nothing here is faked.
+//!
+//! Exit code is 0 only when every hand committed with no unavailable
+//! error; 1 when any hand failed or setup failed; 2 on a usage error.
+//!
+//! [`Store`]: dekki_store::Store
+//! [`StoreError::Conflict`]: dekki_store::StoreError::Conflict
+//! [`Store::commit`]: dekki_store::Store::commit
+//! [`Store::head`]: dekki_store::Store::head
+
+use std::env;
+use std::process::ExitCode;
+use std::sync::{Arc, Barrier};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use dekki_store::{Store, StoreError, TableId};
+use dekki_store_firestore::FirestoreStore;
+use dekki_table::command::{
+    Commit, Head, PayloadDigest, Receipt, ReceiptKey, RequestId, Sequenced,
+};
+
+/// The store types: a `u64` counter state, `(principal, total)` events
+/// (the contract's event shape), `u8` principals.
+type ContentionStore = FirestoreStore<u64, (u8, u64), u8>;
+
+/// How many conflicting attempts one hand tolerates before failing.
+const DEFAULT_MAX_ATTEMPTS: u32 = 32;
+
+/// Principals are `u8`, so at most 255 clients fit distinct principals
+/// (client 0 is reserved for table setup, which runs before the clients).
+const MAX_CLIENTS: usize = 255;
+
+struct Args {
+    project: String,
+    clients: usize,
+    hands: usize,
+    events_per_commit: usize,
+    table: String,
+    max_attempts: u32,
+}
+
+const USAGE: &str = "usage: firestore-contention --project <project> [--clients N] [--hands N] \
+     [--events-per-commit N] [--table <id>] [--max-attempts N]";
+
+fn usage() -> ! {
+    eprintln!("{USAGE}");
+    std::process::exit(2);
+}
+
+fn help() -> ! {
+    println!("{USAGE}");
+    std::process::exit(0);
+}
+
+fn parse_usize(raw: &str) -> usize {
+    raw.parse::<usize>().unwrap_or_else(|_| usage())
+}
+
+fn parse_args() -> Args {
+    let mut project = env::var("DEKKI_FIRESTORE_PROJECT").ok();
+    let mut clients = 8_usize;
+    let mut hands = 50_usize;
+    let mut events_per_commit = 1_usize;
+    let mut table: Option<String> = None;
+    let mut max_attempts = DEFAULT_MAX_ATTEMPTS;
+    let mut argv = env::args().skip(1);
+    while let Some(arg) = argv.next() {
+        if arg == "--help" || arg == "-h" {
+            help();
+        }
+        let (flag, inline) = match arg.split_once('=') {
+            Some((flag, value)) => (flag, Some(value.to_owned())),
+            None => (arg.as_str(), None),
+        };
+        let value = inline.or_else(|| argv.next()).unwrap_or_else(|| usage());
+        match flag {
+            "--project" => project = Some(value),
+            "--clients" => clients = parse_usize(&value),
+            "--hands" => hands = parse_usize(&value),
+            "--events-per-commit" => events_per_commit = parse_usize(&value),
+            "--table" => table = Some(value),
+            "--max-attempts" => {
+                max_attempts = value.parse::<u32>().unwrap_or_else(|_| usage());
+            }
+            _ => usage(),
+        }
+    }
+    let Some(project) = project else { usage() };
+    if clients == 0
+        || clients > MAX_CLIENTS
+        || hands == 0
+        || events_per_commit == 0
+        || max_attempts == 0
+    {
+        usage();
+    }
+    let table = table.unwrap_or_else(|| {
+        format!(
+            "contention-{}-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis()),
+            std::process::id()
+        )
+    });
+    Args {
+        project,
+        clients,
+        hands,
+        events_per_commit,
+        table,
+        max_attempts,
+    }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// Build the commit for `hand` from the head `client` just read: add
+/// `events` increments, one event each, mirroring `dekki_table::command::process`.
+fn build_commit(
+    head: &Head<u64>,
+    client: u8,
+    hand: u128,
+    events: usize,
+) -> Commit<u64, (u8, u64), u8> {
+    let key = ReceiptKey {
+        principal: client,
+        request_id: RequestId((u128::from(client) << 64) | hand),
+    };
+    let mut digest = [0_u8; 32];
+    digest[0] = client;
+    // Low eight bytes of the hand number; the full `to_be_bytes()` is
+    // sixteen bytes and does not fit the eight-byte slice.
+    digest[1..9].copy_from_slice(&hand.to_be_bytes()[8..]);
+    let mut cursor = head.next_cursor;
+    let mut sequenced = Vec::with_capacity(events);
+    for i in 0..events {
+        sequenced.push(Sequenced {
+            cursor,
+            event: (client, head.state + (i as u64) + 1),
+        });
+        cursor += 1;
+    }
+    Commit {
+        head: Head {
+            state: head.state + events as u64,
+            version: head.version + 1,
+            next_cursor: cursor,
+            authority_epoch: head.authority_epoch,
+        },
+        events: sequenced,
+        receipt: Receipt {
+            key,
+            digest: PayloadDigest(digest),
+            expected_version: head.version,
+            expected_turn_token: 0,
+            authority_epoch: head.authority_epoch,
+            committed_version: head.version + 1,
+            first_cursor: head.next_cursor,
+            end_cursor: cursor,
+            committed_at_ms: now_ms(),
+        },
+    }
+}
+
+#[derive(Default)]
+struct ClientStats {
+    hands_completed: usize,
+    hands_failed: usize,
+    /// [`Store::commit`] calls made.
+    commit_calls: usize,
+    /// Commit calls that returned `Conflict`.
+    conflicts: usize,
+    /// Store calls that returned an error other than `Conflict`.
+    unavailable: usize,
+    /// Reads spent on completed hands (head reads + transaction head reads).
+    reads: u64,
+    /// Writes spent on completed hands (head + events + receipt per commit).
+    writes: u64,
+    /// Reads spent on hands that failed (reported separately).
+    failed_reads: u64,
+    commit_latencies: Vec<Duration>,
+    hand_latencies: Vec<Duration>,
+}
+
+fn run_client(
+    project: &str,
+    table: &TableId,
+    client: u8,
+    hands: usize,
+    events_per_commit: usize,
+    max_attempts: u32,
+    start: &Barrier,
+) -> ClientStats {
+    let store = match ContentionStore::open(project) {
+        Ok(store) => store,
+        Err(error) => {
+            eprintln!("client {client}: cannot open store: {error}");
+            // Still arrive at the barrier: the other clients wait for
+            // all of us, and one failed open must not strand them.
+            start.wait();
+            return ClientStats {
+                hands_failed: hands,
+                unavailable: 1,
+                ..Default::default()
+            };
+        }
+    };
+    // All clients start together so the contention is real, not staggered
+    // by client construction.
+    start.wait();
+    let mut stats = ClientStats::default();
+    for hand in 0..hands {
+        let hand_started = Instant::now();
+        let mut attempts: u32 = 0;
+        let mut hand_reads: u64 = 0;
+        loop {
+            attempts += 1;
+            let head = match store.head(table) {
+                Ok(head) => {
+                    hand_reads += 1;
+                    head
+                }
+                Err(error) => {
+                    eprintln!("client {client} hand {hand}: head failed: {error}");
+                    stats.unavailable += 1;
+                    stats.hands_failed += 1;
+                    stats.failed_reads += hand_reads;
+                    break;
+                }
+            };
+            let commit = build_commit(&head, client, hand as u128, events_per_commit);
+            let commit_started = Instant::now();
+            match store.commit(table, head.version, &commit) {
+                Ok(()) => {
+                    // One head read inside the transaction, plus the
+                    // head + events + receipt writes.
+                    hand_reads += 1;
+                    stats.commit_calls += 1;
+                    stats.commit_latencies.push(commit_started.elapsed());
+                    stats.reads += hand_reads;
+                    stats.writes += (events_per_commit as u64) + 2;
+                    stats.hands_completed += 1;
+                    stats.hand_latencies.push(hand_started.elapsed());
+                    break;
+                }
+                Err(StoreError::Conflict) => {
+                    // The transaction read the head before the version
+                    // check refused it; nothing was written.
+                    hand_reads += 1;
+                    stats.commit_calls += 1;
+                    stats.conflicts += 1;
+                    if attempts >= max_attempts {
+                        eprintln!(
+                            "client {client} hand {hand}: still conflicting after {attempts} attempts"
+                        );
+                        stats.hands_failed += 1;
+                        stats.failed_reads += hand_reads;
+                        break;
+                    }
+                }
+                Err(error) => {
+                    eprintln!("client {client} hand {hand}: commit failed: {error}");
+                    stats.commit_calls += 1;
+                    stats.unavailable += 1;
+                    stats.hands_failed += 1;
+                    stats.failed_reads += hand_reads;
+                    break;
+                }
+            }
+        }
+    }
+    stats
+}
+
+fn percentile(sorted: &[Duration], p: f64) -> Duration {
+    if sorted.is_empty() {
+        return Duration::ZERO;
+    }
+    let rank = (p / 100.0 * sorted.len() as f64).ceil() as usize;
+    sorted[rank.saturating_sub(1).min(sorted.len() - 1)]
+}
+
+fn mean(latencies: &[Duration]) -> Duration {
+    if latencies.is_empty() {
+        return Duration::ZERO;
+    }
+    latencies.iter().sum::<Duration>() / (latencies.len() as u32)
+}
+
+fn ms(duration: Duration) -> f64 {
+    duration.as_secs_f64() * 1000.0
+}
+
+fn main() -> ExitCode {
+    let args = parse_args();
+    let table = TableId(args.table.clone());
+    let setup = match ContentionStore::open(&args.project) {
+        Ok(store) => store,
+        Err(error) => {
+            eprintln!("cannot open store for project {}: {error}", args.project);
+            return ExitCode::from(1);
+        }
+    };
+    if let Err(error) = setup.create(&table, Head::new(0, 1)) {
+        eprintln!("cannot create table {}: {error}", args.table);
+        return ExitCode::from(1);
+    }
+    let started = Instant::now();
+    let start = Arc::new(Barrier::new(args.clients));
+    let mut merged = ClientStats::default();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(args.clients);
+        for client in 0..args.clients {
+            let project = args.project.clone();
+            let table = TableId(args.table.clone());
+            let start = Arc::clone(&start);
+            handles.push(scope.spawn(move || {
+                run_client(
+                    &project,
+                    &table,
+                    // Principals start at 1; 0 is unused.
+                    (client as u8) + 1,
+                    args.hands,
+                    args.events_per_commit,
+                    args.max_attempts,
+                    &start,
+                )
+            }));
+        }
+        for handle in handles {
+            let stats = handle.join().unwrap_or_else(|_| ClientStats {
+                hands_failed: args.hands,
+                unavailable: 1,
+                ..Default::default()
+            });
+            merged.hands_completed += stats.hands_completed;
+            merged.hands_failed += stats.hands_failed;
+            merged.commit_calls += stats.commit_calls;
+            merged.conflicts += stats.conflicts;
+            merged.unavailable += stats.unavailable;
+            merged.reads += stats.reads;
+            merged.writes += stats.writes;
+            merged.failed_reads += stats.failed_reads;
+            merged.commit_latencies.extend(stats.commit_latencies);
+            merged.hand_latencies.extend(stats.hand_latencies);
+        }
+    });
+    let elapsed = started.elapsed();
+    merged.commit_latencies.sort_unstable();
+    merged.hand_latencies.sort_unstable();
+    let reads_per_hand = if merged.hands_completed == 0 {
+        0.0
+    } else {
+        merged.reads as f64 / merged.hands_completed as f64
+    };
+    let writes_per_hand = if merged.hands_completed == 0 {
+        0.0
+    } else {
+        merged.writes as f64 / merged.hands_completed as f64
+    };
+    println!("Firestore contention report");
+    println!("  project: {}", args.project);
+    println!("  database: (default)");
+    println!(
+        "  table: {} (left in place; see the binary docs)",
+        args.table
+    );
+    println!(
+        "  clients: {}  hands/client: {}  events/commit: {}",
+        args.clients, args.hands, args.events_per_commit
+    );
+    println!(
+        "  hands completed: {} / {} (failed: {})",
+        merged.hands_completed,
+        merged.hands_completed + merged.hands_failed,
+        merged.hands_failed
+    );
+    println!(
+        "  commit attempts: {} (conflicts: {}, unavailable: {})",
+        merged.commit_calls, merged.conflicts, merged.unavailable
+    );
+    println!("  elapsed: {:.2}s", elapsed.as_secs_f64());
+    println!(
+        "  commit latency (ms): p50 {:.1}  p95 {:.1}  p99 {:.1}  mean {:.1}  max {:.1}",
+        ms(percentile(&merged.commit_latencies, 50.0)),
+        ms(percentile(&merged.commit_latencies, 95.0)),
+        ms(percentile(&merged.commit_latencies, 99.0)),
+        ms(mean(&merged.commit_latencies)),
+        ms(merged.commit_latencies.last().copied().unwrap_or_default()),
+    );
+    println!(
+        "  hand latency (ms):   p50 {:.1}  p95 {:.1}  p99 {:.1}  mean {:.1}  max {:.1}",
+        ms(percentile(&merged.hand_latencies, 50.0)),
+        ms(percentile(&merged.hand_latencies, 95.0)),
+        ms(percentile(&merged.hand_latencies, 99.0)),
+        ms(mean(&merged.hand_latencies)),
+        ms(merged.hand_latencies.last().copied().unwrap_or_default()),
+    );
+    println!(
+        "  reads/hand: {:.2} (total {} on completed hands; {} on failed hands)",
+        reads_per_hand, merged.reads, merged.failed_reads
+    );
+    println!(
+        "  writes/hand: {:.2} (total {})",
+        writes_per_hand, merged.writes
+    );
+    if merged.hands_failed == 0 && merged.unavailable == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
+}
