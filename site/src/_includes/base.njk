@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} — Dekki</title>
+<meta name="description" content="{{ description or "Dekki is a persistent, invite-only card table for Hearts, Texas Hold'em, Big Two and Euchre — online, on your local network, or nearby." }}">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="/">Dekki</a>
+    <nav aria-label="Primary">
+      <ul class="nav-list">
+        <li><a href="/how-to-play/"{% if page.url == "/how-to-play/" %} aria-current="page"{% endif %}>How to play</a></li>
+        <li><a href="/local-play/"{% if page.url == "/local-play/" %} aria-current="page"{% endif %}>Local play</a></li>
+        <li><a href="/faq/"{% if page.url == "/faq/" %} aria-current="page"{% endif %}>FAQ</a></li>
+        <li><a href="/support/"{% if page.url == "/support/" %} aria-current="page"{% endif %}>Support</a></li>
+      </ul>
+    </nav>
+    <a class="button button-play" href="https://play.dekki.games">Play Dekki</a>
+  </div>
+</header>
+<main id="main" class="wrap">
+{{ content | safe }}
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <nav aria-label="Footer">
+      <ul class="nav-list footer-list">
+        <li><a href="/privacy/">Privacy</a></li>
+        <li><a href="/terms/">Terms</a></li>
+        <li><a href="/support/">Support</a></li>
+        <li><a href="/delete-account/">Delete your account</a></li>
+        <li><a href="/press/">Press kit</a></li>
+        <li><a href="https://github.com/markjen/dekki/tree/main/api/dekki/card/v1">API docs</a></li>
+        <li><a href="https://github.com/markjen/dekki">GitHub</a></li>
+      </ul>
+    </nav>
+    <p class="footer-note">Dekki is play chips only — no real-money value, no gambling. No trackers on this site.</p>
+  </div>
+</footer>
+</body>
+</html>

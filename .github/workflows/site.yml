@@ -1,0 +1,67 @@
+# Public info site (#62): build the Eleventy site in site/, then check
+# every link (lychee) and every page for accessibility (pa11y-ci, WCAG2AA).
+# No deploy step yet: hosting is deferred until the apex domain is
+# decided (#53); see site/README.md.
+
+name: Site
+
+on:
+  pull_request:
+    paths:
+      - "site/**"
+      - "docs/rules/**"
+      - "docs/legal/**"
+      - ".github/workflows/site.yml"
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "docs/rules/**"
+      - "docs/legal/**"
+      - ".github/workflows/site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: site/.nvmrc
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - name: Install dependencies
+        working-directory: site
+        run: npm ci
+
+      - name: Build site
+        working-directory: site
+        run: npm run build
+
+      - name: Check links
+        uses: lycheeverse/lychee-action@885c65f3dc543b57c898c8099f4e08c8afd178a2 # v2.6.1
+        with:
+          args: --config site/lychee.toml --root-dir ${{ github.workspace }}/site/_site --no-progress site/_site
+          fail: true
+
+      - name: Check repo links
+        working-directory: site
+        run: npm run check:repo-links
+
+      - name: Check accessibility
+        working-directory: site
+        run: npm run check:a11y
