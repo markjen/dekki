@@ -37,6 +37,7 @@ enum ApplyCommandRequest_Command {
   restore,
   leaveSession,
   bulkAdjustStack,
+  removeMember,
   notSet
 }
 
@@ -59,6 +60,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     $1.Empty? leaveSession,
     $fixnum.Int64? expectedTurnToken,
     BulkAdjustStack? bulkAdjustStack,
+    RemoveMember? removeMember,
   }) {
     final $result = create();
     if (sessionId != null) {
@@ -112,6 +114,9 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     if (bulkAdjustStack != null) {
       $result.bulkAdjustStack = bulkAdjustStack;
     }
+    if (removeMember != null) {
+      $result.removeMember = removeMember;
+    }
     return $result;
   }
   ApplyCommandRequest._() : super();
@@ -136,13 +141,14 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     14: ApplyCommandRequest_Command.restore,
     15: ApplyCommandRequest_Command.leaveSession,
     17: ApplyCommandRequest_Command.bulkAdjustStack,
+    18: ApplyCommandRequest_Command.removeMember,
     0: ApplyCommandRequest_Command.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'ApplyCommandRequest',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
-    ..oo(0, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17])
+    ..oo(0, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18])
     ..aOS(1, _omitFieldNames ? '' : 'sessionId')
     ..aOS(2, _omitFieldNames ? '' : 'requestId')
     ..a<$fixnum.Int64>(
@@ -179,6 +185,8 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
         defaultOrMaker: $fixnum.Int64.ZERO)
     ..aOM<BulkAdjustStack>(17, _omitFieldNames ? '' : 'bulkAdjustStack',
         subBuilder: BulkAdjustStack.create)
+    ..aOM<RemoveMember>(18, _omitFieldNames ? '' : 'removeMember',
+        subBuilder: RemoveMember.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -437,6 +445,23 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   void clearBulkAdjustStack() => clearField(17);
   @$pb.TagNumber(17)
   BulkAdjustStack ensureBulkAdjustStack() => $_ensure(16);
+
+  /// Removes another member between hands (owner only, #58). The
+  /// removed member becomes retired: no seat, no live views, and its
+  /// stack is frozen; rejoining needs a fresh invite and a new ID.
+  @$pb.TagNumber(18)
+  RemoveMember get removeMember => $_getN(17);
+  @$pb.TagNumber(18)
+  set removeMember(RemoveMember v) {
+    setField(18, v);
+  }
+
+  @$pb.TagNumber(18)
+  $core.bool hasRemoveMember() => $_has(17);
+  @$pb.TagNumber(18)
+  void clearRemoveMember() => clearField(18);
+  @$pb.TagNumber(18)
+  RemoveMember ensureRemoveMember() => $_ensure(17);
 }
 
 class SeatChange extends $pb.GeneratedMessage {
@@ -573,6 +598,67 @@ class SetReady extends $pb.GeneratedMessage {
   $core.bool hasReady() => $_has(0);
   @$pb.TagNumber(1)
   void clearReady() => clearField(1);
+}
+
+class RemoveMember extends $pb.GeneratedMessage {
+  factory RemoveMember({
+    $core.String? memberId,
+  }) {
+    final $result = create();
+    if (memberId != null) {
+      $result.memberId = memberId;
+    }
+    return $result;
+  }
+  RemoveMember._() : super();
+  factory RemoveMember.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory RemoveMember.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RemoveMember',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'memberId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  RemoveMember clone() => RemoveMember()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  RemoveMember copyWith(void Function(RemoveMember) updates) =>
+      super.copyWith((message) => updates(message as RemoveMember))
+          as RemoveMember;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static RemoveMember create() => RemoveMember._();
+  RemoveMember createEmptyInstance() => create();
+  static $pb.PbList<RemoveMember> createRepeated() =>
+      $pb.PbList<RemoveMember>();
+  @$core.pragma('dart2js:noInline')
+  static RemoveMember getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<RemoveMember>(create);
+  static RemoveMember? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get memberId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set memberId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasMemberId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearMemberId() => clearField(1);
 }
 
 class AdjustStack extends $pb.GeneratedMessage {

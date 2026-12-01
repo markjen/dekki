@@ -32,6 +32,10 @@ message ApplyCommandRequest {
     Empty restore = 14;
     Empty leave_session = 15;
     BulkAdjustStack bulk_adjust_stack = 17;
+    // Removes another member between hands (owner only, #58). The
+    // removed member becomes retired: no seat, no live views, and its
+    // stack is frozen; rejoining needs a fresh invite and a new ID.
+    RemoveMember remove_member = 18;
   }
 }
 
@@ -43,6 +47,10 @@ message SeatChange {
 
 message SetReady {
   bool ready = 1;
+}
+
+message RemoveMember {
+  string member_id = 1;
 }
 
 message AdjustStack {
