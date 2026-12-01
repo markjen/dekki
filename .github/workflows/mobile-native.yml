@@ -79,7 +79,7 @@ jobs:
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           cmdline-tools-version: 12266719
-          packages: platform-tools emulator "ndk;${{ env.ANDROID_NDK_VERSION }}"
+          packages: platform-tools emulator ndk;${{ env.ANDROID_NDK_VERSION }}
 
       - name: Verify pinned Rust toolchain
         shell: bash
@@ -198,7 +198,7 @@ jobs:
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           cmdline-tools-version: 12266719
-          packages: platform-tools emulator "system-images;android-34;google_apis;x86_64"
+          packages: platform-tools emulator system-images;android-34;google_apis;x86_64
 
       - name: Download Android FFI libraries
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0

@@ -26,10 +26,15 @@ command -v xcodebuild >/dev/null || {
 }
 
 cd "$repo_dir"
-rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios-sim
+# The Intel simulator target is `x86_64-apple-ios`, not
+# `x86_64-apple-ios-sim`: the `-sim` triple does not exist in Rust
+# 1.100 (`rustup target list` has no such target; `rustup target add`
+# fails with "toolchain does not support target"). The `aarch64`
+# simulator target does carry the `-sim` suffix.
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 cargo build --release --target aarch64-apple-ios -p dekki-ffi
 cargo build --release --target aarch64-apple-ios-sim -p dekki-ffi
-cargo build --release --target x86_64-apple-ios-sim -p dekki-ffi
+cargo build --release --target x86_64-apple-ios -p dekki-ffi
 
 rm -rf "$out"
 xcodebuild -create-xcframework \
@@ -37,7 +42,7 @@ xcodebuild -create-xcframework \
   -headers crates/ffi/include \
   -library target/aarch64-apple-ios-sim/release/libdekki_ffi.dylib \
   -headers crates/ffi/include \
-  -library target/x86_64-apple-ios-sim/release/libdekki_ffi.dylib \
+  -library target/x86_64-apple-ios/release/libdekki_ffi.dylib \
   -headers crates/ffi/include \
   -output "$out"
 

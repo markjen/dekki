@@ -17,6 +17,11 @@ analyzer:
     - android/**
     - ios/**
     - web/**
+    # The plugin example is its own package (its own pubspec and
+    # analysis_options); the app's analyzer cannot resolve its
+    # self-imports without the example's own `pub get`. It is covered
+    # by the plugin package's own analyze in the mobile-native workflow.
+    - packages/dekki_host/example/**
     - "**/*.g.dart"
     - "**/*.pb.dart"
     - "**/*.pbenum.dart"
