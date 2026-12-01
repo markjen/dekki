@@ -13,19 +13,19 @@
 /// whose sixth element (after the optional `[0]` version and the
 /// serial, signature, issuer, validity and subject) is the
 /// `subjectPublicKeyInfo`; its `BIT STRING` holds the raw public key
-/// after the leading unused-bits byte. For the daemon's Ed25519 key
-/// that is 32 bytes, and the result is exactly the fingerprint
-/// `dekki_auth::host_fingerprint` computes.
+/// after the leading unused-bits byte. For the daemon's P-256 key
+/// that is 65 bytes (the uncompressed point), and the result is exactly
+/// the fingerprint `dekki_auth::host_fingerprint` computes.
 ///
-/// Known limit, verified against the live daemon: Dart's TLS client
-/// never offers Ed25519 (0x0807) in its ClientHello
-/// `signature_algorithms`, so it cannot complete a handshake with a
-/// server whose only certificate key is Ed25519 — the server has no
-/// mutually supported signature scheme for its CertificateVerify.
-/// The pinning mechanics here are therefore tested against a P-256
+/// The host identity key is ECDSA P-256 (decision #103, Dec 1, 2026):
+/// Dart's TLS client never offers Ed25519 (0x0807) in its ClientHello
+/// `signature_algorithms`, so it could not complete a handshake with a
+/// server whose only certificate key was Ed25519 — the server had no
+/// mutually supported signature scheme for its CertificateVerify. With
+/// the P-256 identity key the Dart client handshakes with the live
+/// daemon. The pinning mechanics here are tested against a P-256
 /// loopback server (which Dart does handshake with) and against the
-/// daemon's Ed25519 certificate offline; talking to the live daemon
-/// needs a TLS-identity decision (see `docs/local-host.md`).
+/// daemon's P-256 certificate offline (see `docs/local-host.md`).
 /// Web builds use `local_tls_stub.dart` instead: `dart:io` does not
 /// exist there, and local play is native-only (see
 /// `docs/architecture.md`).
@@ -54,10 +54,10 @@ final class LocalTls {
 
   /// The SHA-256 hex of the raw public key in the DER-encoded
   /// certificate [der]. The same walk as [fingerprintOfCertificate],
-  /// exposed so the Ed25519 path the daemon uses can be tested
-  /// offline (a Dart client cannot handshake with an Ed25519 server
-  /// — see the file docs — so no live connection can produce such a
-  /// certificate here).
+  /// exposed so the daemon's certificate path can be tested offline
+  /// (a Dart client cannot handshake with an Ed25519 server, so no
+  /// live connection can produce such a certificate here — and the
+  /// daemon's key is P-256; see the file docs).
   ///
   /// Throws [FormatException] when [der] does not parse as an X.509
   /// certificate carrying a public key.

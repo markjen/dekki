@@ -1,10 +1,15 @@
 //! Reconnect credentials issued by a local host (#95, #103).
 //!
-//! A local host has a long-lived Ed25519 key pair; its fingerprint is what
+//! A local host has a long-lived ECDSA P-256 key pair; its fingerprint is what
 //! clients pin when pairing. When a client joins, the host issues it an
-//! EdDSA-signed JWT (`iss = dekki-host:<fingerprint>`, `aud = dekki-local`,
+//! ES256-signed JWT (`iss = dekki-host:<fingerprint>`, `aud = dekki-local`,
 //! `sub = <local principal ID>`). The client keeps it in secure storage and
 //! presents it on reconnect.
+//!
+//! The key is P-256, not Ed25519: Dart's `dart:io` TLS client never offers
+//! Ed25519 in its ClientHello, so it cannot handshake with a server whose
+//! only certificate key is Ed25519 (#103). The JWT algorithm follows the
+//! host key: ES256.
 
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize};
@@ -17,8 +22,9 @@ use crate::{
 /// The audience every local credential carries.
 pub const LOCAL_AUDIENCE: &str = "dekki-local";
 
-/// The lowercase hex SHA-256 of a host's raw Ed25519 public key: the value
-/// shown in the pairing QR and compared during pairing.
+/// The lowercase hex SHA-256 of a host's raw P-256 public key (the 65-byte
+/// uncompressed point): the value shown in the pairing QR and compared
+/// during pairing.
 #[must_use]
 pub fn host_fingerprint(public_key: &[u8]) -> String {
     Sha256::digest(public_key)
@@ -55,12 +61,12 @@ impl std::fmt::Debug for LocalCredentialIssuer {
 }
 
 impl LocalCredentialIssuer {
-    /// An issuer from the host's PKCS#8 DER Ed25519 private key and its raw public key.
+    /// An issuer from the host's PKCS#8 DER P-256 private key and its raw public key.
     #[must_use]
     pub fn new(pkcs8_der: &[u8], public_key: &[u8]) -> Self {
         Self {
             issuer: issuer_for(&host_fingerprint(public_key)),
-            key: EncodingKey::from_ed_der(pkcs8_der),
+            key: EncodingKey::from_ec_der(pkcs8_der),
         }
     }
 
@@ -79,7 +85,7 @@ impl LocalCredentialIssuer {
             iat: now_s,
             exp: now_s.saturating_add(ttl_s),
         };
-        encode(&Header::new(Algorithm::EdDSA), &claims, &self.key)
+        encode(&Header::new(Algorithm::ES256), &claims, &self.key)
             .map_err(|_| AuthError::InvalidKey)
     }
 }
@@ -100,12 +106,17 @@ impl std::fmt::Debug for LocalHostVerifier {
 }
 
 impl LocalHostVerifier {
-    /// A verifier for the host with this raw Ed25519 public key.
+    /// A verifier for the host with this raw P-256 public key.
+    ///
+    /// The key is the 65-byte uncompressed point: that is what
+    /// [`DecodingKey::from_ec_der`] expects for ES256 verification
+    /// (jsonwebtoken passes it straight to ring's
+    /// `ECDSA_P256_SHA256_FIXED` verifier).
     #[must_use]
     pub fn new(public_key: &[u8]) -> Self {
         Self {
             issuer: issuer_for(&host_fingerprint(public_key)),
-            key: DecodingKey::from_ed_der(public_key),
+            key: DecodingKey::from_ec_der(public_key),
         }
     }
 
@@ -121,7 +132,7 @@ impl Verifier for LocalHostVerifier {
         if token.is_empty() {
             return Err(AuthError::Missing);
         }
-        let mut validation = Validation::new(Algorithm::EdDSA);
+        let mut validation = Validation::new(Algorithm::ES256);
         validation.set_audience(&[LOCAL_AUDIENCE]);
         validation.set_issuer(&[&self.issuer]);
         validation.set_required_spec_claims(&["exp", "iat", "sub", "aud", "iss"]);

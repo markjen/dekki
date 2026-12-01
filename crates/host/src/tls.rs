@@ -21,7 +21,7 @@ use std::path::Path;
 
 use rcgen::{
     CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair, KeyUsagePurpose,
-    PKCS_ED25519,
+    PKCS_ECDSA_P256_SHA256,
 };
 use time::{Duration, OffsetDateTime};
 
@@ -53,7 +53,7 @@ impl TlsIdentity {
     pub fn from_host_key(key: &HostKey) -> Result<Self, HostError> {
         let signing_key = KeyPair::from_pkcs8_der_and_sign_algo(
             &rustls_pki_types::PrivatePkcs8KeyDer::from(key.pkcs8_der()),
-            &PKCS_ED25519,
+            &PKCS_ECDSA_P256_SHA256,
         )
         .map_err(|error| HostError::Tls(error.to_string()))?;
         let short = key.short_fingerprint();
@@ -136,9 +136,10 @@ mod tests {
     fn certificate_carries_the_host_key() {
         let key = HostKey::generate().expect("key generation");
         let identity = TlsIdentity::from_host_key(&key).expect("TLS identity");
-        // The raw Ed25519 public key is embedded verbatim in the
-        // certificate's subjectPublicKeyInfo: the cert's key is the
-        // host key, so the fingerprint pins the endpoint.
+        // The raw P-256 public key (the 65-byte uncompressed point) is
+        // embedded verbatim in the certificate's subjectPublicKeyInfo:
+        // the cert's key is the host key, so the fingerprint pins the
+        // endpoint.
         let public_key = key.public_key();
         assert!(
             identity

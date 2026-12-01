@@ -1,4 +1,4 @@
-//! The long-lived Ed25519 host key (#95).
+//! The long-lived ECDSA P-256 host key (#95, #103).
 //!
 //! One key pair identifies a host for its lifetime: its fingerprint is the
 //! SHA-256 of the raw public key ([`dekki_auth::host_fingerprint`]), the
@@ -8,6 +8,13 @@
 //! the daemon user (0600 on Unix). A corrupt key file is an error: the
 //! daemon never silently replaces an identity, because every paired
 //! client pins the old fingerprint.
+//!
+//! The key is ECDSA P-256, not Ed25519: Dart's `dart:io` TLS client never
+//! offers Ed25519 in its ClientHello, so it cannot handshake with a
+//! server whose only certificate key is Ed25519 (#103). A key file from
+//! before the switch holds an Ed25519 key and is refused at load with an
+//! explicit error; delete it to generate a fresh P-256 identity, then
+//! re-pair clients.
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -15,18 +22,18 @@ use std::path::{Path, PathBuf};
 
 use dekki_auth::{LocalCredentialIssuer, LocalHostVerifier, host_fingerprint};
 use ring::rand::SystemRandom;
-use ring::signature::{Ed25519KeyPair, KeyPair};
+use ring::signature::{EcdsaKeyPair, Ed25519KeyPair, KeyPair};
 
 use crate::error::HostError;
 
 /// The file name of the persisted host key inside the data directory.
 pub const HOST_KEY_FILE: &str = "host-key.der";
 
-/// The host's Ed25519 key pair: PKCS#8 DER plus the raw public key.
+/// The host's ECDSA P-256 key pair: PKCS#8 DER plus the raw public key.
 #[derive(Clone)]
 pub struct HostKey {
     pkcs8_der: Vec<u8>,
-    public_key: [u8; 32],
+    public_key: Vec<u8>,
 }
 
 impl std::fmt::Debug for HostKey {
@@ -45,8 +52,9 @@ impl HostKey {
     /// [`HostError::HostKey`] when the OS random source fails.
     pub fn generate() -> Result<Self, HostError> {
         let rng = SystemRandom::new();
-        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng)
-            .map_err(|error| HostError::HostKey(error.to_string()))?;
+        let pkcs8 =
+            EcdsaKeyPair::generate_pkcs8(&ring::signature::ECDSA_P256_SHA256_FIXED_SIGNING, &rng)
+                .map_err(|error| HostError::HostKey(error.to_string()))?;
         Self::from_pkcs8_der(pkcs8.as_ref())
     }
 
@@ -54,15 +62,31 @@ impl HostKey {
     ///
     /// # Errors
     ///
-    /// [`HostError::HostKey`] when the bytes are not an Ed25519 PKCS#8 key.
+    /// [`HostError::HostKey`] when the bytes are not a P-256 PKCS#8 key.
+    /// A file holding the retired Ed25519 format is refused with an
+    /// explicit error naming the format and the recovery: delete
+    /// `host-key.der` to generate a fresh P-256 identity, then re-pair
+    /// clients. The daemon never silently replaces an identity.
     pub fn from_pkcs8_der(der: &[u8]) -> Result<Self, HostError> {
-        let pair = Ed25519KeyPair::from_pkcs8(der)
-            .map_err(|error| HostError::HostKey(error.to_string()))?;
-        let public_key: [u8; 32] = pair
-            .public_key()
-            .as_ref()
-            .try_into()
-            .map_err(|_| HostError::HostKey("Ed25519 public key is not 32 bytes".to_owned()))?;
+        // The pre-P-256 format: an Ed25519 key parses as Ed25519 but
+        // never as P-256. Probe for it first so the error can name the
+        // retired format instead of reporting a corrupt key. The probe
+        // only parses; no Ed25519 key is ever used after this.
+        if Ed25519KeyPair::from_pkcs8(der).is_ok() {
+            return Err(HostError::HostKey(
+                "retired Ed25519 host key: delete host-key.der to generate a fresh P-256 identity, then re-pair clients".to_owned(),
+            ));
+        }
+        let rng = SystemRandom::new();
+        let pair =
+            EcdsaKeyPair::from_pkcs8(&ring::signature::ECDSA_P256_SHA256_FIXED_SIGNING, der, &rng)
+                .map_err(|error| HostError::HostKey(error.to_string()))?;
+        let public_key: Vec<u8> = pair.public_key().as_ref().to_vec();
+        if public_key.len() != 65 {
+            return Err(HostError::HostKey(
+                "P-256 public key is not 65 bytes".to_owned(),
+            ));
+        }
         Ok(Self {
             pkcs8_der: der.to_vec(),
             public_key,
@@ -95,9 +119,9 @@ impl HostKey {
         &self.pkcs8_der
     }
 
-    /// The raw 32-byte Ed25519 public key.
+    /// The raw 65-byte P-256 public key (the uncompressed point).
     #[must_use]
-    pub fn public_key(&self) -> &[u8; 32] {
+    pub fn public_key(&self) -> &[u8] {
         &self.public_key
     }
 
@@ -252,6 +276,30 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         std::fs::write(dir.path().join(HOST_KEY_FILE), b"corrupt").expect("write");
         assert!(HostKey::load_or_create(dir.path()).is_err());
+    }
+
+    #[test]
+    fn retired_ed25519_key_file_is_refused_with_a_clear_error() {
+        let rng = SystemRandom::new();
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).expect("Ed25519 key");
+        let dir = tempfile::tempdir().expect("temp dir");
+        std::fs::write(dir.path().join(HOST_KEY_FILE), pkcs8.as_ref()).expect("write");
+        let error = HostKey::load_or_create(dir.path()).expect_err("old format refused");
+        let shown = error.to_string();
+        assert!(
+            shown.contains("retired Ed25519"),
+            "names the retired format: {shown}"
+        );
+        assert!(
+            shown.contains("delete host-key.der"),
+            "names the recovery: {shown}"
+        );
+        // The file is untouched: the daemon never silently replaces an
+        // identity, even a retired one.
+        assert_eq!(
+            std::fs::read(dir.path().join(HOST_KEY_FILE)).expect("key file"),
+            pkcs8.as_ref()
+        );
     }
 
     #[test]

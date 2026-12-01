@@ -28,7 +28,7 @@ use dekki_proto::v1::{
     ReadEventsRequest, ReadEventsResponse, apply_command_request,
 };
 use reqwest::StatusCode;
-use ring::signature::{Ed25519KeyPair, KeyPair};
+use ring::signature::{EcdsaKeyPair, KeyPair};
 use serde_json::Value;
 
 const BIN: &str = env!("CARGO_BIN_EXE_dekki-host");
@@ -129,7 +129,13 @@ fn read_code(data_dir: &Path) -> String {
 /// The host fingerprint, from the persisted private key.
 fn read_fingerprint(data_dir: &Path) -> String {
     let der = std::fs::read(data_dir.join("host-key.der")).expect("host-key.der");
-    let pair = Ed25519KeyPair::from_pkcs8(&der).expect("host key parses");
+    let rng = ring::rand::SystemRandom::new();
+    let pair = EcdsaKeyPair::from_pkcs8(
+        &ring::signature::ECDSA_P256_SHA256_FIXED_SIGNING,
+        &der,
+        &rng,
+    )
+    .expect("host key parses");
     dekki_auth::host_fingerprint(pair.public_key().as_ref())
 }
 
