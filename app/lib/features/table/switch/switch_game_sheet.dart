@@ -1,0 +1,262 @@
+/// Switch-game sheet: the read-only preview every member sees before a
+/// switch is confirmed, and the confirm control for the leader
+/// (`docs/user-flows.md`, "Lobby, game selection and switching", step 5,
+/// and the Switch game mockup in `docs/ui-design.md`).
+///
+/// The sheet browses: the viewer picks any game but the one in play and
+/// sees who would play it, who goes to the rail, what happens to scores
+/// and chips. The leader confirms between hands; everyone else sees a
+/// read-only preview. During a hand the sheet is browsing only, with a
+/// note that switching is available when the hand ends.
+///
+/// The sheet sends nothing itself: [onConfirm] hands the confirmed
+/// preview to the caller, which submits the `selectGame` command once
+/// the service routes it through #84's `switch_game` (#73) and returns
+/// everyone to the lobby. That wiring is the follow-up recorded in the
+/// PR — this sheet is the preview and the confirm control, not the
+/// commit.
+library;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../../api/gen/dekki/card/v1/common.pb.dart' as wire;
+import '../../../api/gen/dekki/card/v1/table.pb.dart';
+import '../../../core/core.dart';
+import 'switch_preview.dart';
+
+/// Presents the switch preview for one table.
+///
+/// Pumps directly in tests; [showSwitchGameSheet] opens it as a modal
+/// bottom sheet.
+class SwitchGameSheet extends StatefulWidget {
+  const SwitchGameSheet({
+    required this.model,
+    this.initialTarget,
+    this.onConfirm,
+    this.onClose,
+    super.key,
+  });
+
+  final SwitchGameModel model;
+
+  /// The target shown first. Defaults to the first available target.
+  final wire.Game? initialTarget;
+
+  /// Called with the preview when the leader confirms the switch. The
+  /// caller submits the command and returns everyone to the lobby.
+  final ValueChanged<SwitchPreview>? onConfirm;
+
+  /// Called from the Close button. Defaults to popping the route.
+  final VoidCallback? onClose;
+
+  @override
+  State<SwitchGameSheet> createState() => _SwitchGameSheetState();
+}
+
+class _SwitchGameSheetState extends State<SwitchGameSheet> {
+  late wire.Game _target;
+
+  @override
+  void initState() {
+    super.initState();
+    final available = widget.model.availableTargets;
+    _target =
+        widget.initialTarget != null && available.contains(widget.initialTarget)
+        ? widget.initialTarget!
+        : available.first;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final model = widget.model;
+    final preview = model.previewFor(_target);
+    final targetLabel = switchGameLabel(_target);
+    final textTheme = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    return DekkiSheetContainer(
+      title: 'Switch game',
+      subtitle:
+          'From ${model.currentGameName} · ${model.currentSeatCount} seats',
+      onClose: widget.onClose ?? () => Navigator.of(context).maybePop(),
+      body: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final target in model.availableTargets)
+                  ChoiceChip(
+                    key: ValueKey('switch-target-${target.name}'),
+                    label: Text(switchGameLabel(target)),
+                    selected: target == _target,
+                    onSelected: (selected) {
+                      if (selected) setState(() => _target = target);
+                    },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Playing $targetLabel · ${preview.playing.length} of '
+              '${preview.targetSeatCount}',
+              style: textTheme.titleSmall,
+            ),
+            const SizedBox(height: 8),
+            for (var i = 0; i < preview.seats.length; i++)
+              _seatRow(model, preview.seats[i], i + 1),
+            const SizedBox(height: 16),
+            Text('On the rail', style: textTheme.titleSmall),
+            const SizedBox(height: 8),
+            if (preview.rail.isEmpty)
+              const Text('Nobody on the rail')
+            else
+              for (final member in preview.rail)
+                Text(_memberLine(model, member)),
+            const SizedBox(height: 16),
+            Text('Scores', style: textTheme.titleSmall),
+            const SizedBox(height: 8),
+            Text(
+              '${model.currentGameName} scores are kept: '
+              '${_scoreSummary(model, model.liveScores)}',
+            ),
+            const SizedBox(height: 4),
+            Text(_keptLine(model, _target)),
+            const SizedBox(height: 4),
+            Text('The new $targetLabel run starts at zero.'),
+            const SizedBox(height: 16),
+            Text('Chips', style: textTheme.titleSmall),
+            const SizedBox(height: 8),
+            const Text(
+              'Stacks are unchanged by the switch — no buy-in, no cash-out.',
+            ),
+            const SizedBox(height: 16),
+            ..._status(context, model, preview, targetLabel, scheme),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _seatRow(SwitchGameModel model, MemberView? member, int number) {
+    if (member == null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Text('Seat $number · Open seat'),
+      );
+    }
+    final stack = model.stacks[member.memberId] ?? 0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Text(
+        'Seat $number · ${_memberLine(model, member)} · '
+        '${formatSwitchChips(stack)} chips',
+      ),
+    );
+  }
+
+  String _memberLine(SwitchGameModel model, MemberView member) {
+    final buffer = StringBuffer(member.displayName);
+    if (member.memberId == model.session.viewerMemberId) {
+      buffer.write(' (you)');
+    }
+    if (member.memberId == model.leaderMemberId) buffer.write(' · leader');
+    return buffer.toString();
+  }
+
+  String _scoreSummary(SwitchGameModel model, Map<String, int> scores) {
+    if (scores.isEmpty) return 'no points yet';
+    final parts = <String>[];
+    for (final entry in scores.entries) {
+      parts.add('${model.nameOf(entry.key)} ${entry.value}');
+    }
+    return parts.join(' · ');
+  }
+
+  String _keptLine(SwitchGameModel model, wire.Game target) {
+    final kept = model.keptScores(target);
+    final label = switchGameLabel(target);
+    if (kept.isEmpty) return '$label has no saved scores on this table.';
+    return '$label scores kept: ${_scoreSummary(model, kept)}';
+  }
+
+  List<Widget> _status(
+    BuildContext context,
+    SwitchGameModel model,
+    SwitchPreview preview,
+    String targetLabel,
+    ColorScheme scheme,
+  ) {
+    final textTheme = Theme.of(context).textTheme;
+    if (model.isPlaying) {
+      return [
+        Text(
+          'Available when the hand ends — browse the games for now.',
+          style: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+      ];
+    }
+    if (!preview.isComplete) {
+      return [
+        Text(
+          '$targetLabel needs ${preview.targetSeatCount} seated players — '
+          '${preview.shortfall} seat${preview.shortfall == 1 ? '' : 's'} '
+          'open.',
+          style: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+      ];
+    }
+    if (!model.viewerIsLeader) {
+      return [
+        Text(
+          'Only ${model.leaderName} can confirm this switch. '
+          'This preview is read-only.',
+          style: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+      ];
+    }
+    // The model's own gate also requires being between hands, so an
+    // archived or unspecified phase never renders a live button.
+    if (!model.canConfirm(preview)) {
+      return [
+        Text(
+          'Switching is available between hands.',
+          style: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+      ];
+    }
+    return [
+      FilledButton(
+        onPressed: () => widget.onConfirm?.call(preview),
+        child: Text('Switch to $targetLabel'),
+      ),
+      const SizedBox(height: 8),
+      Text(
+        'Everyone returns to the lobby.',
+        style: textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+      ),
+    ];
+  }
+}
+
+/// Opens the switch preview as a modal bottom sheet.
+Future<void> showSwitchGameSheet(
+  BuildContext context, {
+  required SwitchGameModel model,
+  wire.Game? initialTarget,
+  ValueChanged<SwitchPreview>? onConfirm,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (context) => SwitchGameSheet(
+      model: model,
+      initialTarget: initialTarget,
+      onConfirm: onConfirm,
+      onClose: () => Navigator.of(context).pop(),
+    ),
+  );
+}
