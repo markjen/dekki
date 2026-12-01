@@ -217,6 +217,16 @@ class _SwitchGameSheetState extends State<SwitchGameSheet> {
         ),
       ];
     }
+    // The model's own gate also requires being between hands, so an
+    // archived or unspecified phase never renders a live button.
+    if (!model.canConfirm(preview)) {
+      return [
+        Text(
+          'Switching is available between hands.',
+          style: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+      ];
+    }
     return [
       FilledButton(
         onPressed: () => widget.onConfirm?.call(preview),

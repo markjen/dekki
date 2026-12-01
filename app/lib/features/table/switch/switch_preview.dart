@@ -46,8 +46,8 @@ import '../../../api/gen/dekki/card/v1/common.pb.dart' as wire;
 import '../../../api/gen/dekki/card/v1/table.pb.dart';
 
 /// Display name for a game, matching the mockups and the lobby's
-/// `gameLabel` (#87). Kept here (rather than imported) because the lobby
-/// files are owned by #252 until that PR lands; the two must agree.
+/// `gameLabel` (#87). Deliberately duplicated here rather than imported
+/// from the lobby; the two must agree.
 String switchGameLabel(wire.Game game) {
   return switch (game) {
     wire.Game.GAME_TEXAS_HOLD_EM => 'Hold’em',
@@ -99,7 +99,8 @@ int switchSeatCountForGame(wire.Game target, int currentSeatCount) {
 }
 
 /// Formats a chip amount with thousands separators (1,150), matching the
-/// lobby's `formatChips` (#87).
+/// lobby's `formatChips` (#87). Deliberately duplicated here rather than
+/// imported from the lobby; the two must agree.
 String formatSwitchChips(int value) {
   final digits = value.abs().toString();
   final buffer = StringBuffer();
