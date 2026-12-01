@@ -12,22 +12,28 @@
 //!   (run standings count hand wins);
 //! * [`grouping`] — the rank-pattern groups for the hand screen
 //!   (`docs/ui-design.md`) and the type of a selected combination.
+//! * [`run`] — the run across hands: hand 1 opens with the 3♦ holder,
+//!   later hands are led by the previous hand's 1st-place finisher
+//!   (owner decision #158, confirmed 2026-11-29), and the standings
+//!   count hand wins.
 //!
 //! The module does no I/O and reads no clock. The table (`dekki-table`, #64)
 //! drives it and commits each transition atomically.
 //!
-//! # Open owner decision
+//! # Run across hands
 //!
-//! Who leads hands 2 and later is #158, still open. The run layer passes the
-//! opening rule for each hand in [`BigTwoConfig`]; this module implements
-//! both candidate mechanisms but never chooses between them for a later
-//! hand. Do not add a default later-hand leader here without the owner's
-//! decision on #158.
+//! [`BigTwoRun`] chains hands: [`BigTwoRun::next_config`] picks
+//! [`OpeningRule::ThreeOfDiamonds`] for hand 1 and
+//! [`OpeningRule::PreviousWinnerLeads`] with the previous hand's winner
+//! for every later hand. The table adopts the run by dealing each hand
+//! from [`BigTwoRun::start_hand`] and folding the completed hand back
+//! with [`BigTwoRun::finish_hand`].
 
 mod combo;
 mod engine;
 mod grouping;
 mod order;
+mod run;
 
 pub use combo::{Combination, CombinationKind, beats, classify, classify_kind, classify_selection};
 pub use engine::{
@@ -36,6 +42,7 @@ pub use engine::{
 };
 pub use grouping::{PatternGroup, PatternKind, group_patterns, straight_low_rank};
 pub use order::{card_key, rank_value, sort_cards, suit_value};
+pub use run::BigTwoRun;
 
 /// Returns the crate identifier for smoke verification.
 ///

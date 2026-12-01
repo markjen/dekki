@@ -16,14 +16,16 @@
 //!
 //! # What this module does not decide
 //!
-//! Who leads hands 2 and later is owner decision #158, still open. The run
-//! layer passes the opening rule for each hand in [`BigTwoConfig`]; this
-//! module implements both candidate mechanisms
+//! Who leads hands 2 and later is settled by owner decision #158
+//! (confirmed 2026-11-29: the previous hand's 1st-place finisher leads,
+//! opening with any legal combination). The run layer
+//! ([`BigTwoRun`](crate::BigTwoRun)) picks the rule per hand in
+//! [`BigTwoConfig`]; this module implements both mechanisms
 //! ([`OpeningRule::ThreeOfDiamonds`] and
-//! [`OpeningRule::PreviousWinnerLeads`]) but never chooses between them for
-//! a later hand. Likewise the hand result is the finishing order plus cards
-//! left, and the run score counts hand wins (the Finish mockup: "Jo 1 win");
-//! no per-card points rule is pinned anywhere, so none is implemented.
+//! [`OpeningRule::PreviousWinnerLeads`]). Likewise the hand result is
+//! the finishing order plus cards left, and the run score counts hand
+//! wins (the Finish mockup: "Jo 1 win"); no per-card points rule is
+//! pinned anywhere, so none is implemented.
 //!
 //! Visibility uses the [`GameModule::card_visible`] default: a seat sees its
 //! own hand and everyone sees the current combination. Projections and
@@ -51,18 +53,18 @@ pub const fn opening_card() -> Card {
 
 /// Who leads a hand, and whether the opening play must contain 3♦.
 ///
-/// Hand 1 always uses [`OpeningRule::ThreeOfDiamonds`]. Which rule hands 2
-/// and later use is owner decision #158 (still open): the run layer passes
-/// the rule explicitly for each hand. This module implements both mechanisms
-/// and chooses neither.
+/// Hand 1 always uses [`OpeningRule::ThreeOfDiamonds`]. Hands 2 and
+/// later use [`OpeningRule::PreviousWinnerLeads`] with the previous
+/// hand's winner; [`BigTwoRun`](crate::BigTwoRun) picks the rule for
+/// each hand (owner decision #158, confirmed 2026-11-29).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OpeningRule {
     /// The holder of 3♦ leads, and the opening play must contain 3♦.
     #[default]
     ThreeOfDiamonds,
     /// The given seat leads and may open with any legal combination.
-    /// This is the proposed default for hands 2 and later in
-    /// `docs/rules/big-two.md`, pending owner confirmation in #158.
+    /// This is the confirmed rule for hands 2 and later in
+    /// `docs/rules/big-two.md` (owner decision #158).
     PreviousWinnerLeads(Seat),
 }
 
@@ -249,6 +251,9 @@ pub enum BigTwoError {
     /// The hand already has a full finishing order.
     #[error("the hand is complete")]
     HandComplete,
+    /// The hand has no full finishing order yet.
+    #[error("the hand is not complete")]
+    HandIncomplete,
     /// It is not this seat's turn.
     #[error("it is not seat {0}'s turn")]
     NotYourTurn(u8),
