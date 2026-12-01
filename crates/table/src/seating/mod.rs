@@ -43,6 +43,18 @@ pub enum SeatingError {
     NotEnoughSeated,
 }
 
+/// Whether `game` can use `count` seats: the one rule behind
+/// [`Seating::new`], [`Seating::from_selection`] and the switch
+/// preview, so the three cannot drift (see
+/// `valid_seat_count_agrees_with_seating` in
+/// `crates/table/tests/switch.rs`).
+pub(crate) const fn valid_seat_count(game: Game, count: u8) -> bool {
+    match game {
+        Game::Holdem => matches!(count, 6 | 9 | 10),
+        Game::Hearts | Game::BigTwo | Game::Euchre => count == 4,
+    }
+}
+
 /// The ordered, one-based seat map of a game run. Unseated members form the rail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Seating {
@@ -57,11 +69,7 @@ impl Seating {
     pub fn new(table: &TableLifecycle, count: u8) -> Result<Self, SeatingError> {
         require_idle(table)?;
         let game = table.game().ok_or(LifecycleError::NoGameSelected)?;
-        let valid = match game {
-            Game::Holdem => matches!(count, 6 | 9 | 10),
-            Game::Hearts | Game::BigTwo | Game::Euchre => count == 4,
-        };
-        if !valid {
+        if !valid_seat_count(game, count) {
             return Err(SeatingError::InvalidSeatCount);
         }
         let mut seats = vec![None; usize::from(count)];
@@ -88,11 +96,7 @@ impl Seating {
         if table.game() != Some(game) {
             return Err(SeatingError::WrongGame);
         }
-        let valid = match game {
-            Game::Holdem => matches!(count, 6 | 9 | 10),
-            Game::Hearts | Game::BigTwo | Game::Euchre => count == 4,
-        };
-        if !valid || members.len() > usize::from(count) {
+        if !valid_seat_count(game, count) || members.len() > usize::from(count) {
             return Err(SeatingError::InvalidSeatCount);
         }
         let mut seen = std::collections::BTreeSet::new();

@@ -149,6 +149,50 @@ fn preview_seat_counts_agree_with_seating() {
 }
 
 #[test]
+fn valid_seat_count_agrees_with_seating() {
+    // The one rule in `crate::seating::valid_seat_count` behind
+    // `Seating::new`, `Seating::from_selection` and the switch preview:
+    // all three accept exactly the counts the literal rule allows.
+    for game in Game::ALL {
+        let table = table(game);
+        let seats = Seating::new(&table, game.max_seats()).unwrap();
+        for count in 0..=10u8 {
+            let allowed = if game == Game::Holdem {
+                matches!(count, 6 | 9 | 10)
+            } else {
+                count == 4
+            };
+            assert_eq!(
+                Seating::new(&table, count).is_ok(),
+                allowed,
+                "Seating::new for {game:?} with {count} seats"
+            );
+            assert_eq!(
+                Seating::from_selection(&table, game, count, &[]).is_ok(),
+                allowed,
+                "Seating::from_selection for {game:?} with {count} seats"
+            );
+            assert_eq!(
+                preview(&table, &seats, Seat(1), game, count).is_ok(),
+                allowed,
+                "preview to {game:?} with {count} seats"
+            );
+        }
+    }
+}
+
+#[test]
+fn from_selection_refuses_duplicate_and_non_member() {
+    let (table, _) = full_holdem();
+    // A member listed twice is refused, even though both entries are members.
+    let err = Seating::from_selection(&table, Game::Holdem, 6, &[OWNER, M1, M1]).unwrap_err();
+    assert_eq!(err, SeatingError::DuplicateMember);
+    // A non-member is refused.
+    let err = Seating::from_selection(&table, Game::Holdem, 6, &[OWNER, MemberId(99)]).unwrap_err();
+    assert_eq!(err, SeatingError::Lifecycle(LifecycleError::NotMember));
+}
+
+#[test]
 fn switch_holdem_to_hearts_prefills_from_the_button() {
     let (table, seats) = full_holdem();
     let outgoing = [1, 0, 2, 0, 0, 0, 0, 0, 0, 0];

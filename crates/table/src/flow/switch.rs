@@ -42,18 +42,8 @@ use dekki_rules_core::Seat;
 
 use super::MAX_SEATS;
 use crate::lifecycle::{Game, LifecycleAction, LifecycleError, MemberId, TableLifecycle};
-use crate::seating::{Seating, SeatingError};
+use crate::seating::{Seating, SeatingError, valid_seat_count};
 use crate::status::StatusClass;
-
-/// Whether `game` can use `count` seats: the same rule
-/// [`Seating::new`] enforces, so the two cannot drift (see
-/// `valid_seat_count_agrees_with_seating`).
-const fn valid_seat_count(game: Game, count: u8) -> bool {
-    match game {
-        Game::Holdem => matches!(count, 6 | 9 | 10),
-        Game::Hearts | Game::BigTwo | Game::Euchre => count == 4,
-    }
-}
 
 /// The switch preview's seat selection: the seated members in
 /// clockwise order from the button, up to `target_count` of them.
@@ -181,7 +171,8 @@ pub fn preview(
 
 /// What one accepted switch produces. The caller commits the table,
 /// seating and history together in one version-conditioned transaction
-/// under the table's single writer.
+/// under the table's single writer, and resets the button to seat 1
+/// after applying the switch (see [`switch_game`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SwitchOutcome {
     /// The table with the new game selected (version advanced by one).
@@ -244,6 +235,17 @@ impl SwitchError {
 /// Stacks are preserved by construction: this takes no ledger and
 /// performs no chip operation. The new run starts at zero scores; the
 /// caller builds its fresh flow for the new module.
+///
+/// Button reset (caller's duty): the model (`spec/TableSwitch.tla`,
+/// `Apply`) sets the button to seat 1 on a switch, but neither
+/// `dekki-table` nor the service stores the button — it lives with
+/// the caller (the table service, #73), which must reset it to seat 1
+/// after applying a switch. A stale button cannot crash anything:
+/// [`prefill_selection`] wraps via modulo, so the walk still lands on
+/// seated members — but the next prefill would start from the old
+/// button's seat and seat a different four than the model. The
+/// proptest walk encodes the reset (`model.button = Seat(1)` after a
+/// switch).
 ///
 /// # Errors
 ///
