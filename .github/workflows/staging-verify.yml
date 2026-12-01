@@ -1,0 +1,364 @@
+# Staging verification for the Cloud private alpha exit (#118).
+#
+# Runs the automated suite in `crates/service/tests/staging/` against the
+# staging service (real Firestore and Identity Platform) and records the
+# outcome as a report artifact plus a job summary. Results are copied to
+# issue #118 by the triage loop; the workflow does not comment on the
+# issue itself (a daily success comment would be spam, and a failure
+# comment needs a human to name the cause).
+#
+# Protection: this workflow has NO pull_request trigger, so untrusted PR
+# code can never reach staging credentials. It runs on schedule and on
+# manual dispatch only, from `main`. Staging secrets live in the
+# `staging` GitHub environment. Google access is through Workload
+# Identity Federation bound to THIS workflow file and `refs/heads/main`
+# (same pattern as terraform-plan.yml): a token minted for any other
+# workflow or ref cannot impersonate the verify identity. The operator
+# must create that binding once (infra is out of scope for #118):
+#
+#   provider:  projects/<staging-project-number>/locations/global/
+#              workloadIdentityPools/github/providers/github-staging-verify
+#              (condition: workflow == staging-verify.yml, ref == main)
+#   account:   dekki-staging-verify@dekki-staging.iam.gserviceaccount.com
+#   roles:     roles/monitoring.viewer (cost metrics),
+#              roles/run.viewer + roles/run.admin (restart rollout)
+#
+# Required `staging` environment configuration:
+#
+#   vars   DEKKI_STAGING_SERVICE_URL  — `terraform output -raw service_uri`
+#                                        in infra/envs/staging
+#   vars   DEKKI_STAGING_PROJECT      — dekki-staging
+#   vars   DEKKI_STAGING_REGION       — the Cloud Run region
+#   vars   DEKKI_STAGING_SERVICE_NAME — the Cloud Run service name
+#   vars   DEKKI_STAGING_WIF_PROVIDER / DEKKI_STAGING_WIF_SERVICE_ACCOUNT
+#                                        (see above; cost + restart need them)
+#   secret DEKKI_IDP_API_KEY          — Identity Platform web API key
+#   secret DEKKI_IDP_TEST_EMAIL_OWNER / DEKKI_IDP_TEST_PASSWORD_OWNER
+#                                        (optional: makes the receipt-expiry
+#                                        recheck and the restart recovery
+#                                        possible; anonymous principals
+#                                        cannot re-authenticate a day later)
+#
+# Until the deploy pipeline (#93) lands, the staging service still runs
+# the hello skeleton: the smoke scenario reports `blocked` and the run
+# fails with that cause named. The restart recovery scenario is expected
+# to fail while `dekki-server` keeps tables in memory; it needs the
+# Firestore-backed store wired into the binary (follow-up to #74). The
+# restart itself is manual-dispatch only: rolling the revision wipes
+# in-memory tables, so a scheduled restart must never run while alpha
+# players have live tables.
+#
+# This workflow cannot be proven from a PR branch: a dispatch from any
+# other ref fails the WIF condition. Prove it after merge with
+# `gh workflow run staging-verify.yml --ref main`.
+
+name: Staging verify
+
+on:
+  schedule:
+    # Daily, 07:00 UTC. Staggered away from the other scheduled jobs.
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+    inputs:
+      restart:
+        description: "Restart Cloud Run between the restart scenario's two phases (manual only; wipes in-memory tables — do not run while alpha players have live tables)."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: staging-verify
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  DEKKI_AUTH_MODE: idp
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: staging
+    env:
+      STAGING_OUT: ${{ github.workspace }}/staging-out
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Preflight staging configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$STAGING_OUT"
+          missing=()
+          for var in DEKKI_STAGING_SERVICE_URL DEKKI_STAGING_PROJECT DEKKI_STAGING_REGION DEKKI_STAGING_SERVICE_NAME; do
+            if [ -z "${!var:-}" ]; then missing+=("$var"); fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing staging configuration: ${missing[*]}. Set them as repository variables on the staging environment (see the workflow header)."
+            exit 1
+          fi
+          if [ -z "${{ secrets.DEKKI_IDP_API_KEY }}" ]; then
+            echo "::error::Missing secret DEKKI_IDP_API_KEY on the staging environment."
+            exit 1
+          fi
+          if [ -z "${{ vars.DEKKI_STAGING_WIF_PROVIDER }}" ] || [ -z "${{ vars.DEKKI_STAGING_WIF_SERVICE_ACCOUNT }}" ]; then
+            echo "::warning::WIF provider/service-account vars are unset: cost metrics and restart steps will be skipped (core scenarios still run)."
+            echo "WIF_CONFIGURED=false" >> "$GITHUB_ENV"
+          else
+            echo "WIF_CONFIGURED=true" >> "$GITHUB_ENV"
+          fi
+        env:
+          DEKKI_STAGING_SERVICE_URL: ${{ vars.DEKKI_STAGING_SERVICE_URL }}
+          DEKKI_STAGING_PROJECT: ${{ vars.DEKKI_STAGING_PROJECT }}
+          DEKKI_STAGING_REGION: ${{ vars.DEKKI_STAGING_REGION }}
+          DEKKI_STAGING_SERVICE_NAME: ${{ vars.DEKKI_STAGING_SERVICE_NAME }}
+
+      - name: Authenticate to Google Cloud
+        if: env.WIF_CONFIGURED == 'true'
+        uses: google-github-actions/auth@71fee32a0bb7e97b4d33d548e7d957010649d8fa # v2.1.3
+        with:
+          workload_identity_provider: ${{ vars.DEKKI_STAGING_WIF_PROVIDER }}
+          service_account: ${{ vars.DEKKI_STAGING_WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        if: env.WIF_CONFIGURED == 'true'
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
+        with:
+          install_components: beta
+
+      - name: Restore the receipt probe from the previous run
+        shell: bash
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          previous="$(gh run list --workflow staging-verify.yml --branch main --status success --limit 5 --json databaseId --jq '.[].databaseId' | head -n 1)"
+          if [ -z "$previous" ] || [ "$previous" = "${{ github.run_id }}" ]; then
+            echo "No previous successful staging-verify run to take a receipt probe from."
+            exit 0
+          fi
+          if gh run download "$previous" --name staging-receipt-probe --dir "$STAGING_OUT" 2>/dev/null; then
+            echo "Restored receipt probe from run $previous."
+          else
+            echo "No receipt probe artifact on run $previous; this run plants a fresh probe."
+          fi
+
+      - name: Record the metrics window start
+        shell: bash
+        run: |
+          date -u +%Y-%m-%dT%H:%M:%SZ > "$STAGING_OUT/metrics-window-start.txt"
+          echo "window_start=$(cat "$STAGING_OUT/metrics-window-start.txt")" >> "$GITHUB_ENV"
+
+      - name: Run the staging verification suite
+        shell: bash
+        env:
+          DEKKI_STAGING_URL: ${{ vars.DEKKI_STAGING_SERVICE_URL }}
+          DEKKI_IDP_API_KEY: ${{ secrets.DEKKI_IDP_API_KEY }}
+          DEKKI_IDP_TEST_EMAIL_OWNER: ${{ secrets.DEKKI_IDP_TEST_EMAIL_OWNER }}
+          DEKKI_IDP_TEST_PASSWORD_OWNER: ${{ secrets.DEKKI_IDP_TEST_PASSWORD_OWNER }}
+          DEKKI_STAGING_REPORT: ${{ github.workspace }}/staging-out/report.jsonl
+          DEKKI_STAGING_RECEIPT_PROBE: ${{ github.workspace }}/staging-out/receipt-probe.json
+          DEKKI_STAGING_RESTART_STATE: ${{ github.workspace }}/staging-out/restart-state.json
+          DEKKI_STAGING_COST_WORKLOAD: ${{ github.workspace }}/staging-out/cost-workload.json
+          DEKKI_STAGING_IDLE_SECONDS: "60"
+        run: |
+          set -euo pipefail
+          cargo test -p dekki-service --test staging -- --nocapture --test-threads=1
+
+      - name: Record the metrics window end
+        if: always()
+        shell: bash
+        run: date -u +%Y-%m-%dT%H:%M:%SZ > "$STAGING_OUT/metrics-window-end.txt"
+
+      - name: Build the cost metrics file
+        if: always() && env.WIF_CONFIGURED == 'true'
+        shell: bash
+        env:
+          DEKKI_STAGING_PROJECT: ${{ vars.DEKKI_STAGING_PROJECT }}
+          DEKKI_STAGING_REGION: ${{ vars.DEKKI_STAGING_REGION }}
+          DEKKI_STAGING_SERVICE_NAME: ${{ vars.DEKKI_STAGING_SERVICE_NAME }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+
+          out = os.environ["STAGING_OUT"]
+          project = os.environ["DEKKI_STAGING_PROJECT"]
+          service = os.environ["DEKKI_STAGING_SERVICE_NAME"]
+          start = open(f"{out}/metrics-window-start.txt").read().strip()
+          end = open(f"{out}/metrics-window-end.txt").read().strip()
+
+          def series(metric, extra_filter=""):
+              cmd = [
+                  "gcloud", "monitoring", "time-series", "list",
+                  "--project", project,
+                  "--filter", f'metric.type="{metric}"{extra_filter}',
+                  "--interval-start", start, "--interval-end", end,
+                  "--format", "json",
+              ]
+              raw = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+              total = 0.0
+              for ts in json.loads(raw or "[]"):
+                  for point in ts.get("points", []):
+                      value = point.get("value", {})
+                      total += float(value.get("int64Value", value.get("doubleValue", 0)))
+              return total
+
+          reads = series(
+              "firestore.googleapis.com/document/read_count",
+              f' AND resource.labels.project_id="{project}"',
+          )
+          writes = series(
+              "firestore.googleapis.com/document/write_count",
+              f' AND resource.labels.project_id="{project}"',
+          )
+          billable = series(
+              "run.googleapis.com/billable_instance_time",
+              f' AND resource.labels.service_name="{service}"',
+          )
+          limits = subprocess.run(
+              ["gcloud", "run", "services", "describe", service,
+               "--project", project, "--region", os.environ["DEKKI_STAGING_REGION"],
+               "--format", "json(spec.template.spec.containers[0].resources.limits)"],
+              capture_output=True, text=True, check=True,
+          ).stdout
+          limits = json.loads(limits or "{}")
+          cpu = limits.get("cpu", "1")
+          memory = limits.get("memory", "512Mi")
+          vcpu = float(str(cpu).rstrip("m")) / 1000.0 if str(cpu).endswith("m") else float(cpu)
+          if str(memory).endswith("Mi"):
+              gib = float(str(memory)[:-2]) / 1024.0
+          elif str(memory).endswith("Gi"):
+              gib = float(str(memory)[:-2])
+          else:
+              gib = float(memory) / (1024.0 ** 3)
+          usage = {
+              "firestore_reads": int(reads),
+              "firestore_writes": int(writes),
+              "run_billable_instance_seconds": billable,
+              "run_vcpu": vcpu,
+              "run_memory_gib": gib,
+          }
+          # Merge the workload the suite measured (commands/polls/elapsed).
+          workload_path = f"{out}/cost-workload.json"
+          if os.path.exists(workload_path):
+              usage.update(json.load(open(workload_path)))
+          else:
+              print("::warning::No cost workload file; the cost scenario stayed pending this run.", file=sys.stderr)
+          with open(f"{out}/cost-metrics.json", "w") as f:
+              json.dump({"usage": usage}, f, indent=2)
+          print(f"cost metrics: reads={reads:.0f} writes={writes:.0f} billable_instance_seconds={billable:.1f} vcpu={vcpu} gib={gib:.3f}")
+          PY
+
+      - name: Re-run the cost scenario with the metrics file
+        if: always() && env.WIF_CONFIGURED == 'true' && hashFiles('staging-out/cost-metrics.json') != ''
+        shell: bash
+        env:
+          DEKKI_STAGING_URL: ${{ vars.DEKKI_STAGING_SERVICE_URL }}
+          DEKKI_IDP_API_KEY: ${{ secrets.DEKKI_IDP_API_KEY }}
+          DEKKI_STAGING_REPORT: ${{ github.workspace }}/staging-out/report.jsonl
+          DEKKI_STAGING_COST_METRICS: ${{ github.workspace }}/staging-out/cost-metrics.json
+        run: |
+          set -euo pipefail
+          cargo test -p dekki-service --test staging cost_measurement -- --nocapture --test-threads=1
+
+      - name: Restart Cloud Run and verify recovery
+        if: inputs.restart == true && env.WIF_CONFIGURED == 'true'
+        shell: bash
+        env:
+          DEKKI_STAGING_URL: ${{ vars.DEKKI_STAGING_SERVICE_URL }}
+          DEKKI_IDP_API_KEY: ${{ secrets.DEKKI_IDP_API_KEY }}
+          DEKKI_IDP_TEST_EMAIL_OWNER: ${{ secrets.DEKKI_IDP_TEST_EMAIL_OWNER }}
+          DEKKI_IDP_TEST_PASSWORD_OWNER: ${{ secrets.DEKKI_IDP_TEST_PASSWORD_OWNER }}
+          DEKKI_STAGING_REPORT: ${{ github.workspace }}/staging-out/report.jsonl
+          DEKKI_STAGING_RESTART_STATE: ${{ github.workspace }}/staging-out/restart-state.json
+          DEKKI_STAGING_PROJECT: ${{ vars.DEKKI_STAGING_PROJECT }}
+          DEKKI_STAGING_REGION: ${{ vars.DEKKI_STAGING_REGION }}
+          DEKKI_STAGING_SERVICE_NAME: ${{ vars.DEKKI_STAGING_SERVICE_NAME }}
+        run: |
+          set -euo pipefail
+          gcloud run services update "$DEKKI_STAGING_SERVICE_NAME" \
+            --project "$DEKKI_STAGING_PROJECT" --region "$DEKKI_STAGING_REGION" \
+            --update-env-vars "DEKKI_STAGING_VERIFY_NONCE=$(date +%s)"
+          for _ in $(seq 1 60); do
+            if curl -fsS "$DEKKI_STAGING_URL/health" >/dev/null 2>&1; then
+              echo "New revision is serving."
+              break
+            fi
+            sleep 5
+          done
+          curl -fsS "$DEKKI_STAGING_URL/health"
+          DEKKI_STAGING_RESTART_PHASE=after DEKKI_STAGING_RESTARTED=1 \
+            cargo test -p dekki-service --test staging restart_recovery_two_clients -- --nocapture --test-threads=1
+
+      - name: Summarize the run
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os
+          path = "staging-out/report.jsonl"
+          rows = []
+          if os.path.exists(path):
+              for line in open(path):
+                  line = line.strip()
+                  if line:
+                      rows.append(json.loads(line))
+          # The cost scenario can run twice (workload pass, then the
+          # metrics pass); keep the latest row per scenario.
+          latest = {}
+          order = []
+          for row in rows:
+              if row["scenario"] not in latest:
+                  order.append(row["scenario"])
+              latest[row["scenario"]] = row
+          rows = [latest[s] for s in order]
+          summary = ["## Staging verification (#118)", ""]
+          if not rows:
+              summary.append("No scenario results were recorded (the suite never ran).")
+          else:
+              summary.append("| Scenario | Status | Detail |")
+              summary.append("| --- | --- | --- |")
+              for row in rows:
+                  detail = row["detail"].replace("|", "\\|").replace("\n", " ")
+                  summary.append(f"| `{row['scenario']}` | {row['status']} | {detail} |")
+              summary.append("")
+              summary.append("Copy the outcome to issue #118 (the workflow does not comment there).")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write("\n".join(summary) + "\n")
+          PY
+
+      - name: Upload the verification report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: staging-verify-report
+          path: staging-out/report.jsonl
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Upload the receipt probe for the next run
+        if: always() && hashFiles('staging-out/receipt-probe.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: staging-receipt-probe
+          path: staging-out/receipt-probe.json
+          # The recheck needs a probe older than 24h; keep it past that.
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Upload the cost metrics
+        if: always() && hashFiles('staging-out/cost-metrics.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: staging-cost-metrics
+          path: staging-out/cost-metrics.json
+          retention-days: 30
+          if-no-files-found: ignore
