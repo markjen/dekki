@@ -22,7 +22,7 @@ async function post(contentType: string, body: BodyInit) {
 
 const binary = await post(
   'application/proto',
-  toBinary(GetRuleCatalogRequestSchema, create(GetRuleCatalogRequestSchema)),
+  new Uint8Array(toBinary(GetRuleCatalogRequestSchema, create(GetRuleCatalogRequestSchema))),
 );
 assert.equal(binary.status, 200);
 assert.equal(binary.headers.get('content-type'), 'application/proto');
@@ -42,11 +42,14 @@ assert.equal(decoded.options[0]?.defaults?.rulesVersion, 'interop-v1');
 
 const invalid = await post('application/json', '{');
 assert.equal(invalid.status, 400);
-const error = await invalid.json();
+const error = (await invalid.json()) as {
+  code: string;
+  details: { type: string; value: string }[];
+};
 assert.equal(error.code, 'invalid_argument');
 assert.equal(error.details.length, 1);
-assert.equal(error.details[0].type, 'dekki.card.v1.ErrorInfo');
-const detail = fromBinary(ErrorInfoSchema, Buffer.from(error.details[0].value, 'base64'));
+assert.equal(error.details[0]?.type, 'dekki.card.v1.ErrorInfo');
+const detail = fromBinary(ErrorInfoSchema, Buffer.from(error.details[0]?.value ?? '', 'base64'));
 assert.equal(detail.domain, 'dekki.card.v1');
 assert.equal(detail.metadata.method, 'GetRuleCatalog');
 

@@ -1,0 +1,2159 @@
+//
+//  Generated code. Do not modify.
+//  source: dekki/card/v1/table.proto
+//
+// @dart = 2.12
+
+// ignore_for_file: annotate_overrides, camel_case_types, comment_references
+// ignore_for_file: constant_identifier_names, library_prefixes
+// ignore_for_file: non_constant_identifier_names, prefer_final_fields
+// ignore_for_file: unnecessary_import, unnecessary_this, unused_import
+
+import 'dart:core' as $core;
+
+import 'package:fixnum/fixnum.dart' as $fixnum;
+import 'package:protobuf/protobuf.dart' as $pb;
+
+import 'big_two.pb.dart' as $4;
+import 'common.pb.dart' as $1;
+import 'common.pbenum.dart' as $1;
+import 'euchre.pb.dart' as $5;
+import 'hearts.pb.dart' as $3;
+import 'holdem.pb.dart' as $2;
+import 'table.pbenum.dart';
+
+export 'table.pbenum.dart';
+
+enum GameRules_Settings { holdEm, hearts, bigTwo, euchre, notSet }
+
+class GameRules extends $pb.GeneratedMessage {
+  factory GameRules({
+    $1.Game? game,
+    $core.String? rulesVersion,
+    $2.HoldEmRules? holdEm,
+    $3.HeartsRules? hearts,
+    $4.BigTwoRules? bigTwo,
+    $5.EuchreRules? euchre,
+  }) {
+    final $result = create();
+    if (game != null) {
+      $result.game = game;
+    }
+    if (rulesVersion != null) {
+      $result.rulesVersion = rulesVersion;
+    }
+    if (holdEm != null) {
+      $result.holdEm = holdEm;
+    }
+    if (hearts != null) {
+      $result.hearts = hearts;
+    }
+    if (bigTwo != null) {
+      $result.bigTwo = bigTwo;
+    }
+    if (euchre != null) {
+      $result.euchre = euchre;
+    }
+    return $result;
+  }
+  GameRules._() : super();
+  factory GameRules.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory GameRules.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static const $core.Map<$core.int, GameRules_Settings>
+      _GameRules_SettingsByTag = {
+    3: GameRules_Settings.holdEm,
+    4: GameRules_Settings.hearts,
+    5: GameRules_Settings.bigTwo,
+    6: GameRules_Settings.euchre,
+    0: GameRules_Settings.notSet
+  };
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GameRules',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..oo(0, [3, 4, 5, 6])
+    ..e<$1.Game>(1, _omitFieldNames ? '' : 'game', $pb.PbFieldType.OE,
+        defaultOrMaker: $1.Game.GAME_UNSPECIFIED,
+        valueOf: $1.Game.valueOf,
+        enumValues: $1.Game.values)
+    ..aOS(2, _omitFieldNames ? '' : 'rulesVersion')
+    ..aOM<$2.HoldEmRules>(3, _omitFieldNames ? '' : 'holdEm',
+        subBuilder: $2.HoldEmRules.create)
+    ..aOM<$3.HeartsRules>(4, _omitFieldNames ? '' : 'hearts',
+        subBuilder: $3.HeartsRules.create)
+    ..aOM<$4.BigTwoRules>(5, _omitFieldNames ? '' : 'bigTwo',
+        subBuilder: $4.BigTwoRules.create)
+    ..aOM<$5.EuchreRules>(6, _omitFieldNames ? '' : 'euchre',
+        subBuilder: $5.EuchreRules.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  GameRules clone() => GameRules()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  GameRules copyWith(void Function(GameRules) updates) =>
+      super.copyWith((message) => updates(message as GameRules)) as GameRules;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static GameRules create() => GameRules._();
+  GameRules createEmptyInstance() => create();
+  static $pb.PbList<GameRules> createRepeated() => $pb.PbList<GameRules>();
+  @$core.pragma('dart2js:noInline')
+  static GameRules getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<GameRules>(create);
+  static GameRules? _defaultInstance;
+
+  GameRules_Settings whichSettings() =>
+      _GameRules_SettingsByTag[$_whichOneof(0)]!;
+  void clearSettings() => clearField($_whichOneof(0));
+
+  @$pb.TagNumber(1)
+  $1.Game get game => $_getN(0);
+  @$pb.TagNumber(1)
+  set game($1.Game v) {
+    setField(1, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasGame() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearGame() => clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get rulesVersion => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set rulesVersion($core.String v) {
+    $_setString(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasRulesVersion() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearRulesVersion() => clearField(2);
+
+  @$pb.TagNumber(3)
+  $2.HoldEmRules get holdEm => $_getN(2);
+  @$pb.TagNumber(3)
+  set holdEm($2.HoldEmRules v) {
+    setField(3, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasHoldEm() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearHoldEm() => clearField(3);
+  @$pb.TagNumber(3)
+  $2.HoldEmRules ensureHoldEm() => $_ensure(2);
+
+  @$pb.TagNumber(4)
+  $3.HeartsRules get hearts => $_getN(3);
+  @$pb.TagNumber(4)
+  set hearts($3.HeartsRules v) {
+    setField(4, v);
+  }
+
+  @$pb.TagNumber(4)
+  $core.bool hasHearts() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearHearts() => clearField(4);
+  @$pb.TagNumber(4)
+  $3.HeartsRules ensureHearts() => $_ensure(3);
+
+  @$pb.TagNumber(5)
+  $4.BigTwoRules get bigTwo => $_getN(4);
+  @$pb.TagNumber(5)
+  set bigTwo($4.BigTwoRules v) {
+    setField(5, v);
+  }
+
+  @$pb.TagNumber(5)
+  $core.bool hasBigTwo() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearBigTwo() => clearField(5);
+  @$pb.TagNumber(5)
+  $4.BigTwoRules ensureBigTwo() => $_ensure(4);
+
+  @$pb.TagNumber(6)
+  $5.EuchreRules get euchre => $_getN(5);
+  @$pb.TagNumber(6)
+  set euchre($5.EuchreRules v) {
+    setField(6, v);
+  }
+
+  @$pb.TagNumber(6)
+  $core.bool hasEuchre() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearEuchre() => clearField(6);
+  @$pb.TagNumber(6)
+  $5.EuchreRules ensureEuchre() => $_ensure(5);
+}
+
+class CreateSessionRequest extends $pb.GeneratedMessage {
+  factory CreateSessionRequest({
+    $core.String? requestId,
+    $core.String? title,
+    $core.String? displayName,
+  }) {
+    final $result = create();
+    if (requestId != null) {
+      $result.requestId = requestId;
+    }
+    if (title != null) {
+      $result.title = title;
+    }
+    if (displayName != null) {
+      $result.displayName = displayName;
+    }
+    return $result;
+  }
+  CreateSessionRequest._() : super();
+  factory CreateSessionRequest.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory CreateSessionRequest.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'CreateSessionRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'requestId')
+    ..aOS(2, _omitFieldNames ? '' : 'title')
+    ..aOS(3, _omitFieldNames ? '' : 'displayName')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  CreateSessionRequest clone() =>
+      CreateSessionRequest()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  CreateSessionRequest copyWith(void Function(CreateSessionRequest) updates) =>
+      super.copyWith((message) => updates(message as CreateSessionRequest))
+          as CreateSessionRequest;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static CreateSessionRequest create() => CreateSessionRequest._();
+  CreateSessionRequest createEmptyInstance() => create();
+  static $pb.PbList<CreateSessionRequest> createRepeated() =>
+      $pb.PbList<CreateSessionRequest>();
+  @$core.pragma('dart2js:noInline')
+  static CreateSessionRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<CreateSessionRequest>(create);
+  static CreateSessionRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get requestId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set requestId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasRequestId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearRequestId() => clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get title => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set title($core.String v) {
+    $_setString(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasTitle() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearTitle() => clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get displayName => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set displayName($core.String v) {
+    $_setString(2, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasDisplayName() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearDisplayName() => clearField(3);
+}
+
+class CreateSessionResponse extends $pb.GeneratedMessage {
+  factory CreateSessionResponse({
+    SessionView? session,
+    $core.String? joinCode,
+  }) {
+    final $result = create();
+    if (session != null) {
+      $result.session = session;
+    }
+    if (joinCode != null) {
+      $result.joinCode = joinCode;
+    }
+    return $result;
+  }
+  CreateSessionResponse._() : super();
+  factory CreateSessionResponse.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory CreateSessionResponse.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'CreateSessionResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOM<SessionView>(1, _omitFieldNames ? '' : 'session',
+        subBuilder: SessionView.create)
+    ..aOS(2, _omitFieldNames ? '' : 'joinCode')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  CreateSessionResponse clone() =>
+      CreateSessionResponse()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  CreateSessionResponse copyWith(
+          void Function(CreateSessionResponse) updates) =>
+      super.copyWith((message) => updates(message as CreateSessionResponse))
+          as CreateSessionResponse;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static CreateSessionResponse create() => CreateSessionResponse._();
+  CreateSessionResponse createEmptyInstance() => create();
+  static $pb.PbList<CreateSessionResponse> createRepeated() =>
+      $pb.PbList<CreateSessionResponse>();
+  @$core.pragma('dart2js:noInline')
+  static CreateSessionResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<CreateSessionResponse>(create);
+  static CreateSessionResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  SessionView get session => $_getN(0);
+  @$pb.TagNumber(1)
+  set session(SessionView v) {
+    setField(1, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasSession() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSession() => clearField(1);
+  @$pb.TagNumber(1)
+  SessionView ensureSession() => $_ensure(0);
+
+  @$pb.TagNumber(2)
+  $core.String get joinCode => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set joinCode($core.String v) {
+    $_setString(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasJoinCode() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearJoinCode() => clearField(2);
+}
+
+class ResolveInviteRequest extends $pb.GeneratedMessage {
+  factory ResolveInviteRequest({
+    $core.String? joinCode,
+  }) {
+    final $result = create();
+    if (joinCode != null) {
+      $result.joinCode = joinCode;
+    }
+    return $result;
+  }
+  ResolveInviteRequest._() : super();
+  factory ResolveInviteRequest.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory ResolveInviteRequest.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ResolveInviteRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'joinCode')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  ResolveInviteRequest clone() =>
+      ResolveInviteRequest()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  ResolveInviteRequest copyWith(void Function(ResolveInviteRequest) updates) =>
+      super.copyWith((message) => updates(message as ResolveInviteRequest))
+          as ResolveInviteRequest;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ResolveInviteRequest create() => ResolveInviteRequest._();
+  ResolveInviteRequest createEmptyInstance() => create();
+  static $pb.PbList<ResolveInviteRequest> createRepeated() =>
+      $pb.PbList<ResolveInviteRequest>();
+  @$core.pragma('dart2js:noInline')
+  static ResolveInviteRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ResolveInviteRequest>(create);
+  static ResolveInviteRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get joinCode => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set joinCode($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasJoinCode() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearJoinCode() => clearField(1);
+}
+
+class ResolveInviteResponse extends $pb.GeneratedMessage {
+  factory ResolveInviteResponse({
+    $core.String? title,
+    $1.Authority? authority,
+  }) {
+    final $result = create();
+    if (title != null) {
+      $result.title = title;
+    }
+    if (authority != null) {
+      $result.authority = authority;
+    }
+    return $result;
+  }
+  ResolveInviteResponse._() : super();
+  factory ResolveInviteResponse.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory ResolveInviteResponse.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ResolveInviteResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'title')
+    ..e<$1.Authority>(2, _omitFieldNames ? '' : 'authority', $pb.PbFieldType.OE,
+        defaultOrMaker: $1.Authority.AUTHORITY_UNSPECIFIED,
+        valueOf: $1.Authority.valueOf,
+        enumValues: $1.Authority.values)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  ResolveInviteResponse clone() =>
+      ResolveInviteResponse()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  ResolveInviteResponse copyWith(
+          void Function(ResolveInviteResponse) updates) =>
+      super.copyWith((message) => updates(message as ResolveInviteResponse))
+          as ResolveInviteResponse;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ResolveInviteResponse create() => ResolveInviteResponse._();
+  ResolveInviteResponse createEmptyInstance() => create();
+  static $pb.PbList<ResolveInviteResponse> createRepeated() =>
+      $pb.PbList<ResolveInviteResponse>();
+  @$core.pragma('dart2js:noInline')
+  static ResolveInviteResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ResolveInviteResponse>(create);
+  static ResolveInviteResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get title => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set title($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasTitle() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearTitle() => clearField(1);
+
+  @$pb.TagNumber(2)
+  $1.Authority get authority => $_getN(1);
+  @$pb.TagNumber(2)
+  set authority($1.Authority v) {
+    setField(2, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasAuthority() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearAuthority() => clearField(2);
+}
+
+class JoinSessionRequest extends $pb.GeneratedMessage {
+  factory JoinSessionRequest({
+    $core.String? requestId,
+    $core.String? joinCode,
+    $core.String? displayName,
+  }) {
+    final $result = create();
+    if (requestId != null) {
+      $result.requestId = requestId;
+    }
+    if (joinCode != null) {
+      $result.joinCode = joinCode;
+    }
+    if (displayName != null) {
+      $result.displayName = displayName;
+    }
+    return $result;
+  }
+  JoinSessionRequest._() : super();
+  factory JoinSessionRequest.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory JoinSessionRequest.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'JoinSessionRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'requestId')
+    ..aOS(2, _omitFieldNames ? '' : 'joinCode')
+    ..aOS(3, _omitFieldNames ? '' : 'displayName')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  JoinSessionRequest clone() => JoinSessionRequest()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  JoinSessionRequest copyWith(void Function(JoinSessionRequest) updates) =>
+      super.copyWith((message) => updates(message as JoinSessionRequest))
+          as JoinSessionRequest;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static JoinSessionRequest create() => JoinSessionRequest._();
+  JoinSessionRequest createEmptyInstance() => create();
+  static $pb.PbList<JoinSessionRequest> createRepeated() =>
+      $pb.PbList<JoinSessionRequest>();
+  @$core.pragma('dart2js:noInline')
+  static JoinSessionRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<JoinSessionRequest>(create);
+  static JoinSessionRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get requestId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set requestId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasRequestId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearRequestId() => clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get joinCode => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set joinCode($core.String v) {
+    $_setString(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasJoinCode() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearJoinCode() => clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get displayName => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set displayName($core.String v) {
+    $_setString(2, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasDisplayName() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearDisplayName() => clearField(3);
+}
+
+class JoinSessionResponse extends $pb.GeneratedMessage {
+  factory JoinSessionResponse({
+    SessionView? session,
+  }) {
+    final $result = create();
+    if (session != null) {
+      $result.session = session;
+    }
+    return $result;
+  }
+  JoinSessionResponse._() : super();
+  factory JoinSessionResponse.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory JoinSessionResponse.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'JoinSessionResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOM<SessionView>(1, _omitFieldNames ? '' : 'session',
+        subBuilder: SessionView.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  JoinSessionResponse clone() => JoinSessionResponse()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  JoinSessionResponse copyWith(void Function(JoinSessionResponse) updates) =>
+      super.copyWith((message) => updates(message as JoinSessionResponse))
+          as JoinSessionResponse;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static JoinSessionResponse create() => JoinSessionResponse._();
+  JoinSessionResponse createEmptyInstance() => create();
+  static $pb.PbList<JoinSessionResponse> createRepeated() =>
+      $pb.PbList<JoinSessionResponse>();
+  @$core.pragma('dart2js:noInline')
+  static JoinSessionResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<JoinSessionResponse>(create);
+  static JoinSessionResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  SessionView get session => $_getN(0);
+  @$pb.TagNumber(1)
+  set session(SessionView v) {
+    setField(1, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasSession() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSession() => clearField(1);
+  @$pb.TagNumber(1)
+  SessionView ensureSession() => $_ensure(0);
+}
+
+class GetRuleCatalogRequest extends $pb.GeneratedMessage {
+  factory GetRuleCatalogRequest() => create();
+  GetRuleCatalogRequest._() : super();
+  factory GetRuleCatalogRequest.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory GetRuleCatalogRequest.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GetRuleCatalogRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  GetRuleCatalogRequest clone() =>
+      GetRuleCatalogRequest()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  GetRuleCatalogRequest copyWith(
+          void Function(GetRuleCatalogRequest) updates) =>
+      super.copyWith((message) => updates(message as GetRuleCatalogRequest))
+          as GetRuleCatalogRequest;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static GetRuleCatalogRequest create() => GetRuleCatalogRequest._();
+  GetRuleCatalogRequest createEmptyInstance() => create();
+  static $pb.PbList<GetRuleCatalogRequest> createRepeated() =>
+      $pb.PbList<GetRuleCatalogRequest>();
+  @$core.pragma('dart2js:noInline')
+  static GetRuleCatalogRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GetRuleCatalogRequest>(create);
+  static GetRuleCatalogRequest? _defaultInstance;
+}
+
+class GetRuleCatalogResponse extends $pb.GeneratedMessage {
+  factory GetRuleCatalogResponse({
+    $core.Iterable<RuleOption>? options,
+  }) {
+    final $result = create();
+    if (options != null) {
+      $result.options.addAll(options);
+    }
+    return $result;
+  }
+  GetRuleCatalogResponse._() : super();
+  factory GetRuleCatalogResponse.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory GetRuleCatalogResponse.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GetRuleCatalogResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..pc<RuleOption>(1, _omitFieldNames ? '' : 'options', $pb.PbFieldType.PM,
+        subBuilder: RuleOption.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  GetRuleCatalogResponse clone() =>
+      GetRuleCatalogResponse()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  GetRuleCatalogResponse copyWith(
+          void Function(GetRuleCatalogResponse) updates) =>
+      super.copyWith((message) => updates(message as GetRuleCatalogResponse))
+          as GetRuleCatalogResponse;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static GetRuleCatalogResponse create() => GetRuleCatalogResponse._();
+  GetRuleCatalogResponse createEmptyInstance() => create();
+  static $pb.PbList<GetRuleCatalogResponse> createRepeated() =>
+      $pb.PbList<GetRuleCatalogResponse>();
+  @$core.pragma('dart2js:noInline')
+  static GetRuleCatalogResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GetRuleCatalogResponse>(create);
+  static GetRuleCatalogResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.List<RuleOption> get options => $_getList(0);
+}
+
+class RuleOption extends $pb.GeneratedMessage {
+  factory RuleOption({
+    GameRules? defaults,
+    $core.int? minPlayers,
+    $core.int? maxPlayers,
+    $core.bool? usesBetting,
+  }) {
+    final $result = create();
+    if (defaults != null) {
+      $result.defaults = defaults;
+    }
+    if (minPlayers != null) {
+      $result.minPlayers = minPlayers;
+    }
+    if (maxPlayers != null) {
+      $result.maxPlayers = maxPlayers;
+    }
+    if (usesBetting != null) {
+      $result.usesBetting = usesBetting;
+    }
+    return $result;
+  }
+  RuleOption._() : super();
+  factory RuleOption.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory RuleOption.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RuleOption',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOM<GameRules>(1, _omitFieldNames ? '' : 'defaults',
+        subBuilder: GameRules.create)
+    ..a<$core.int>(2, _omitFieldNames ? '' : 'minPlayers', $pb.PbFieldType.OU3)
+    ..a<$core.int>(3, _omitFieldNames ? '' : 'maxPlayers', $pb.PbFieldType.OU3)
+    ..aOB(4, _omitFieldNames ? '' : 'usesBetting')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  RuleOption clone() => RuleOption()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  RuleOption copyWith(void Function(RuleOption) updates) =>
+      super.copyWith((message) => updates(message as RuleOption)) as RuleOption;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static RuleOption create() => RuleOption._();
+  RuleOption createEmptyInstance() => create();
+  static $pb.PbList<RuleOption> createRepeated() => $pb.PbList<RuleOption>();
+  @$core.pragma('dart2js:noInline')
+  static RuleOption getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<RuleOption>(create);
+  static RuleOption? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  GameRules get defaults => $_getN(0);
+  @$pb.TagNumber(1)
+  set defaults(GameRules v) {
+    setField(1, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasDefaults() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearDefaults() => clearField(1);
+  @$pb.TagNumber(1)
+  GameRules ensureDefaults() => $_ensure(0);
+
+  @$pb.TagNumber(2)
+  $core.int get minPlayers => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set minPlayers($core.int v) {
+    $_setUnsignedInt32(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasMinPlayers() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearMinPlayers() => clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.int get maxPlayers => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set maxPlayers($core.int v) {
+    $_setUnsignedInt32(2, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasMaxPlayers() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearMaxPlayers() => clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.bool get usesBetting => $_getBF(3);
+  @$pb.TagNumber(4)
+  set usesBetting($core.bool v) {
+    $_setBool(3, v);
+  }
+
+  @$pb.TagNumber(4)
+  $core.bool hasUsesBetting() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearUsesBetting() => clearField(4);
+}
+
+class GetSessionRequest extends $pb.GeneratedMessage {
+  factory GetSessionRequest({
+    $core.String? sessionId,
+  }) {
+    final $result = create();
+    if (sessionId != null) {
+      $result.sessionId = sessionId;
+    }
+    return $result;
+  }
+  GetSessionRequest._() : super();
+  factory GetSessionRequest.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory GetSessionRequest.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GetSessionRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'sessionId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  GetSessionRequest clone() => GetSessionRequest()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  GetSessionRequest copyWith(void Function(GetSessionRequest) updates) =>
+      super.copyWith((message) => updates(message as GetSessionRequest))
+          as GetSessionRequest;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static GetSessionRequest create() => GetSessionRequest._();
+  GetSessionRequest createEmptyInstance() => create();
+  static $pb.PbList<GetSessionRequest> createRepeated() =>
+      $pb.PbList<GetSessionRequest>();
+  @$core.pragma('dart2js:noInline')
+  static GetSessionRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GetSessionRequest>(create);
+  static GetSessionRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get sessionId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set sessionId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasSessionId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSessionId() => clearField(1);
+}
+
+/// Report a member's display name or a table title (#71). The report queue
+/// is append-only and carries no game state: no cards, hands, stacks or
+/// invite codes. `reported_member_id` empty means the report targets the
+/// table title itself. `detail` is free text, at most 500 characters.
+class ReportNameRequest extends $pb.GeneratedMessage {
+  factory ReportNameRequest({
+    $core.String? requestId,
+    $core.String? sessionId,
+    $core.String? reportedMemberId,
+    ReportReason? reason,
+    $core.String? detail,
+  }) {
+    final $result = create();
+    if (requestId != null) {
+      $result.requestId = requestId;
+    }
+    if (sessionId != null) {
+      $result.sessionId = sessionId;
+    }
+    if (reportedMemberId != null) {
+      $result.reportedMemberId = reportedMemberId;
+    }
+    if (reason != null) {
+      $result.reason = reason;
+    }
+    if (detail != null) {
+      $result.detail = detail;
+    }
+    return $result;
+  }
+  ReportNameRequest._() : super();
+  factory ReportNameRequest.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory ReportNameRequest.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ReportNameRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'requestId')
+    ..aOS(2, _omitFieldNames ? '' : 'sessionId')
+    ..aOS(3, _omitFieldNames ? '' : 'reportedMemberId')
+    ..e<ReportReason>(4, _omitFieldNames ? '' : 'reason', $pb.PbFieldType.OE,
+        defaultOrMaker: ReportReason.REPORT_REASON_UNSPECIFIED,
+        valueOf: ReportReason.valueOf,
+        enumValues: ReportReason.values)
+    ..aOS(5, _omitFieldNames ? '' : 'detail')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  ReportNameRequest clone() => ReportNameRequest()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  ReportNameRequest copyWith(void Function(ReportNameRequest) updates) =>
+      super.copyWith((message) => updates(message as ReportNameRequest))
+          as ReportNameRequest;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ReportNameRequest create() => ReportNameRequest._();
+  ReportNameRequest createEmptyInstance() => create();
+  static $pb.PbList<ReportNameRequest> createRepeated() =>
+      $pb.PbList<ReportNameRequest>();
+  @$core.pragma('dart2js:noInline')
+  static ReportNameRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ReportNameRequest>(create);
+  static ReportNameRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get requestId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set requestId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasRequestId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearRequestId() => clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get sessionId => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set sessionId($core.String v) {
+    $_setString(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasSessionId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSessionId() => clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get reportedMemberId => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set reportedMemberId($core.String v) {
+    $_setString(2, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasReportedMemberId() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearReportedMemberId() => clearField(3);
+
+  @$pb.TagNumber(4)
+  ReportReason get reason => $_getN(3);
+  @$pb.TagNumber(4)
+  set reason(ReportReason v) {
+    setField(4, v);
+  }
+
+  @$pb.TagNumber(4)
+  $core.bool hasReason() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearReason() => clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get detail => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set detail($core.String v) {
+    $_setString(4, v);
+  }
+
+  @$pb.TagNumber(5)
+  $core.bool hasDetail() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearDetail() => clearField(5);
+}
+
+class ReportNameResponse extends $pb.GeneratedMessage {
+  factory ReportNameResponse({
+    $core.String? reportId,
+  }) {
+    final $result = create();
+    if (reportId != null) {
+      $result.reportId = reportId;
+    }
+    return $result;
+  }
+  ReportNameResponse._() : super();
+  factory ReportNameResponse.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory ReportNameResponse.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ReportNameResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'reportId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  ReportNameResponse clone() => ReportNameResponse()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  ReportNameResponse copyWith(void Function(ReportNameResponse) updates) =>
+      super.copyWith((message) => updates(message as ReportNameResponse))
+          as ReportNameResponse;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ReportNameResponse create() => ReportNameResponse._();
+  ReportNameResponse createEmptyInstance() => create();
+  static $pb.PbList<ReportNameResponse> createRepeated() =>
+      $pb.PbList<ReportNameResponse>();
+  @$core.pragma('dart2js:noInline')
+  static ReportNameResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ReportNameResponse>(create);
+  static ReportNameResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get reportId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set reportId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasReportId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearReportId() => clearField(1);
+}
+
+class GetSessionResponse extends $pb.GeneratedMessage {
+  factory GetSessionResponse({
+    SessionView? session,
+  }) {
+    final $result = create();
+    if (session != null) {
+      $result.session = session;
+    }
+    return $result;
+  }
+  GetSessionResponse._() : super();
+  factory GetSessionResponse.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory GetSessionResponse.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GetSessionResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOM<SessionView>(1, _omitFieldNames ? '' : 'session',
+        subBuilder: SessionView.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  GetSessionResponse clone() => GetSessionResponse()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  GetSessionResponse copyWith(void Function(GetSessionResponse) updates) =>
+      super.copyWith((message) => updates(message as GetSessionResponse))
+          as GetSessionResponse;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static GetSessionResponse create() => GetSessionResponse._();
+  GetSessionResponse createEmptyInstance() => create();
+  static $pb.PbList<GetSessionResponse> createRepeated() =>
+      $pb.PbList<GetSessionResponse>();
+  @$core.pragma('dart2js:noInline')
+  static GetSessionResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GetSessionResponse>(create);
+  static GetSessionResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  SessionView get session => $_getN(0);
+  @$pb.TagNumber(1)
+  set session(SessionView v) {
+    setField(1, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasSession() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSession() => clearField(1);
+  @$pb.TagNumber(1)
+  SessionView ensureSession() => $_ensure(0);
+}
+
+class SessionView extends $pb.GeneratedMessage {
+  factory SessionView({
+    $core.String? sessionId,
+    $core.String? title,
+    $fixnum.Int64? stateVersion,
+    $fixnum.Int64? eventCursor,
+    $fixnum.Int64? authorityEpoch,
+    $1.Authority? authority,
+    $1.Phase? phase,
+    $core.String? ownerMemberId,
+    $core.String? viewerMemberId,
+    $core.Iterable<MemberView>? members,
+    GameRules? selectedRules,
+    HandView? activeHand,
+    $core.String? joinCode,
+    $fixnum.Int64? defaultStack,
+    $core.String? gameRunId,
+    $core.Iterable<$1.GameScore>? gameScores,
+  }) {
+    final $result = create();
+    if (sessionId != null) {
+      $result.sessionId = sessionId;
+    }
+    if (title != null) {
+      $result.title = title;
+    }
+    if (stateVersion != null) {
+      $result.stateVersion = stateVersion;
+    }
+    if (eventCursor != null) {
+      $result.eventCursor = eventCursor;
+    }
+    if (authorityEpoch != null) {
+      $result.authorityEpoch = authorityEpoch;
+    }
+    if (authority != null) {
+      $result.authority = authority;
+    }
+    if (phase != null) {
+      $result.phase = phase;
+    }
+    if (ownerMemberId != null) {
+      $result.ownerMemberId = ownerMemberId;
+    }
+    if (viewerMemberId != null) {
+      $result.viewerMemberId = viewerMemberId;
+    }
+    if (members != null) {
+      $result.members.addAll(members);
+    }
+    if (selectedRules != null) {
+      $result.selectedRules = selectedRules;
+    }
+    if (activeHand != null) {
+      $result.activeHand = activeHand;
+    }
+    if (joinCode != null) {
+      $result.joinCode = joinCode;
+    }
+    if (defaultStack != null) {
+      $result.defaultStack = defaultStack;
+    }
+    if (gameRunId != null) {
+      $result.gameRunId = gameRunId;
+    }
+    if (gameScores != null) {
+      $result.gameScores.addAll(gameScores);
+    }
+    return $result;
+  }
+  SessionView._() : super();
+  factory SessionView.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory SessionView.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SessionView',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'sessionId')
+    ..aOS(2, _omitFieldNames ? '' : 'title')
+    ..a<$fixnum.Int64>(
+        3, _omitFieldNames ? '' : 'stateVersion', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(
+        4, _omitFieldNames ? '' : 'eventCursor', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(
+        5, _omitFieldNames ? '' : 'authorityEpoch', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..e<$1.Authority>(6, _omitFieldNames ? '' : 'authority', $pb.PbFieldType.OE,
+        defaultOrMaker: $1.Authority.AUTHORITY_UNSPECIFIED,
+        valueOf: $1.Authority.valueOf,
+        enumValues: $1.Authority.values)
+    ..e<$1.Phase>(7, _omitFieldNames ? '' : 'phase', $pb.PbFieldType.OE,
+        defaultOrMaker: $1.Phase.PHASE_UNSPECIFIED,
+        valueOf: $1.Phase.valueOf,
+        enumValues: $1.Phase.values)
+    ..aOS(8, _omitFieldNames ? '' : 'ownerMemberId')
+    ..aOS(9, _omitFieldNames ? '' : 'viewerMemberId')
+    ..pc<MemberView>(10, _omitFieldNames ? '' : 'members', $pb.PbFieldType.PM,
+        subBuilder: MemberView.create)
+    ..aOM<GameRules>(11, _omitFieldNames ? '' : 'selectedRules',
+        subBuilder: GameRules.create)
+    ..aOM<HandView>(12, _omitFieldNames ? '' : 'activeHand',
+        subBuilder: HandView.create)
+    ..aOS(13, _omitFieldNames ? '' : 'joinCode')
+    ..a<$fixnum.Int64>(
+        14, _omitFieldNames ? '' : 'defaultStack', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..aOS(15, _omitFieldNames ? '' : 'gameRunId')
+    ..pc<$1.GameScore>(
+        16, _omitFieldNames ? '' : 'gameScores', $pb.PbFieldType.PM,
+        subBuilder: $1.GameScore.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  SessionView clone() => SessionView()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  SessionView copyWith(void Function(SessionView) updates) =>
+      super.copyWith((message) => updates(message as SessionView))
+          as SessionView;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static SessionView create() => SessionView._();
+  SessionView createEmptyInstance() => create();
+  static $pb.PbList<SessionView> createRepeated() => $pb.PbList<SessionView>();
+  @$core.pragma('dart2js:noInline')
+  static SessionView getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SessionView>(create);
+  static SessionView? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get sessionId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set sessionId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasSessionId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSessionId() => clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get title => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set title($core.String v) {
+    $_setString(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasTitle() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearTitle() => clearField(2);
+
+  @$pb.TagNumber(3)
+  $fixnum.Int64 get stateVersion => $_getI64(2);
+  @$pb.TagNumber(3)
+  set stateVersion($fixnum.Int64 v) {
+    $_setInt64(2, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasStateVersion() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearStateVersion() => clearField(3);
+
+  @$pb.TagNumber(4)
+  $fixnum.Int64 get eventCursor => $_getI64(3);
+  @$pb.TagNumber(4)
+  set eventCursor($fixnum.Int64 v) {
+    $_setInt64(3, v);
+  }
+
+  @$pb.TagNumber(4)
+  $core.bool hasEventCursor() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearEventCursor() => clearField(4);
+
+  @$pb.TagNumber(5)
+  $fixnum.Int64 get authorityEpoch => $_getI64(4);
+  @$pb.TagNumber(5)
+  set authorityEpoch($fixnum.Int64 v) {
+    $_setInt64(4, v);
+  }
+
+  @$pb.TagNumber(5)
+  $core.bool hasAuthorityEpoch() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearAuthorityEpoch() => clearField(5);
+
+  @$pb.TagNumber(6)
+  $1.Authority get authority => $_getN(5);
+  @$pb.TagNumber(6)
+  set authority($1.Authority v) {
+    setField(6, v);
+  }
+
+  @$pb.TagNumber(6)
+  $core.bool hasAuthority() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearAuthority() => clearField(6);
+
+  @$pb.TagNumber(7)
+  $1.Phase get phase => $_getN(6);
+  @$pb.TagNumber(7)
+  set phase($1.Phase v) {
+    setField(7, v);
+  }
+
+  @$pb.TagNumber(7)
+  $core.bool hasPhase() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearPhase() => clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.String get ownerMemberId => $_getSZ(7);
+  @$pb.TagNumber(8)
+  set ownerMemberId($core.String v) {
+    $_setString(7, v);
+  }
+
+  @$pb.TagNumber(8)
+  $core.bool hasOwnerMemberId() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearOwnerMemberId() => clearField(8);
+
+  @$pb.TagNumber(9)
+  $core.String get viewerMemberId => $_getSZ(8);
+  @$pb.TagNumber(9)
+  set viewerMemberId($core.String v) {
+    $_setString(8, v);
+  }
+
+  @$pb.TagNumber(9)
+  $core.bool hasViewerMemberId() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearViewerMemberId() => clearField(9);
+
+  @$pb.TagNumber(10)
+  $core.List<MemberView> get members => $_getList(9);
+
+  @$pb.TagNumber(11)
+  GameRules get selectedRules => $_getN(10);
+  @$pb.TagNumber(11)
+  set selectedRules(GameRules v) {
+    setField(11, v);
+  }
+
+  @$pb.TagNumber(11)
+  $core.bool hasSelectedRules() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearSelectedRules() => clearField(11);
+  @$pb.TagNumber(11)
+  GameRules ensureSelectedRules() => $_ensure(10);
+
+  @$pb.TagNumber(12)
+  HandView get activeHand => $_getN(11);
+  @$pb.TagNumber(12)
+  set activeHand(HandView v) {
+    setField(12, v);
+  }
+
+  @$pb.TagNumber(12)
+  $core.bool hasActiveHand() => $_has(11);
+  @$pb.TagNumber(12)
+  void clearActiveHand() => clearField(12);
+  @$pb.TagNumber(12)
+  HandView ensureActiveHand() => $_ensure(11);
+
+  /// Available only to members with invite-management permission.
+  @$pb.TagNumber(13)
+  $core.String get joinCode => $_getSZ(12);
+  @$pb.TagNumber(13)
+  set joinCode($core.String v) {
+    $_setString(12, v);
+  }
+
+  @$pb.TagNumber(13)
+  $core.bool hasJoinCode() => $_has(12);
+  @$pb.TagNumber(13)
+  void clearJoinCode() => clearField(13);
+
+  @$pb.TagNumber(14)
+  $fixnum.Int64 get defaultStack => $_getI64(13);
+  @$pb.TagNumber(14)
+  set defaultStack($fixnum.Int64 v) {
+    $_setInt64(13, v);
+  }
+
+  @$pb.TagNumber(14)
+  $core.bool hasDefaultStack() => $_has(13);
+  @$pb.TagNumber(14)
+  void clearDefaultStack() => clearField(14);
+
+  @$pb.TagNumber(15)
+  $core.String get gameRunId => $_getSZ(14);
+  @$pb.TagNumber(15)
+  set gameRunId($core.String v) {
+    $_setString(14, v);
+  }
+
+  @$pb.TagNumber(15)
+  $core.bool hasGameRunId() => $_has(14);
+  @$pb.TagNumber(15)
+  void clearGameRunId() => clearField(15);
+
+  @$pb.TagNumber(16)
+  $core.List<$1.GameScore> get gameScores => $_getList(15);
+}
+
+class MemberView extends $pb.GeneratedMessage {
+  factory MemberView({
+    $core.String? memberId,
+    $core.String? displayName,
+    $core.int? seatNumber,
+    $fixnum.Int64? stack,
+    $core.bool? ready,
+  }) {
+    final $result = create();
+    if (memberId != null) {
+      $result.memberId = memberId;
+    }
+    if (displayName != null) {
+      $result.displayName = displayName;
+    }
+    if (seatNumber != null) {
+      $result.seatNumber = seatNumber;
+    }
+    if (stack != null) {
+      $result.stack = stack;
+    }
+    if (ready != null) {
+      $result.ready = ready;
+    }
+    return $result;
+  }
+  MemberView._() : super();
+  factory MemberView.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory MemberView.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'MemberView',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'memberId')
+    ..aOS(2, _omitFieldNames ? '' : 'displayName')
+    ..a<$core.int>(3, _omitFieldNames ? '' : 'seatNumber', $pb.PbFieldType.OU3)
+    ..a<$fixnum.Int64>(4, _omitFieldNames ? '' : 'stack', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..aOB(5, _omitFieldNames ? '' : 'ready')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  MemberView clone() => MemberView()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  MemberView copyWith(void Function(MemberView) updates) =>
+      super.copyWith((message) => updates(message as MemberView)) as MemberView;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static MemberView create() => MemberView._();
+  MemberView createEmptyInstance() => create();
+  static $pb.PbList<MemberView> createRepeated() => $pb.PbList<MemberView>();
+  @$core.pragma('dart2js:noInline')
+  static MemberView getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<MemberView>(create);
+  static MemberView? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get memberId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set memberId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasMemberId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearMemberId() => clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get displayName => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set displayName($core.String v) {
+    $_setString(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasDisplayName() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearDisplayName() => clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.int get seatNumber => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set seatNumber($core.int v) {
+    $_setUnsignedInt32(2, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasSeatNumber() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearSeatNumber() => clearField(3);
+
+  @$pb.TagNumber(4)
+  $fixnum.Int64 get stack => $_getI64(3);
+  @$pb.TagNumber(4)
+  set stack($fixnum.Int64 v) {
+    $_setInt64(3, v);
+  }
+
+  @$pb.TagNumber(4)
+  $core.bool hasStack() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearStack() => clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.bool get ready => $_getBF(4);
+  @$pb.TagNumber(5)
+  set ready($core.bool v) {
+    $_setBool(4, v);
+  }
+
+  @$pb.TagNumber(5)
+  $core.bool hasReady() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearReady() => clearField(5);
+}
+
+class HandView extends $pb.GeneratedMessage {
+  factory HandView({
+    $core.String? handId,
+    GameRules? rules,
+    $core.String? stage,
+    $core.String? actingMemberId,
+    $core.Iterable<$1.Card>? ownCards,
+    $core.Iterable<$1.Card>? board,
+    $core.Iterable<$1.PlayedCards>? currentPlay,
+    $core.Iterable<LegalAction>? legalActions,
+    $core.Iterable<$2.Pot>? pots,
+    $core.List<$core.int>? shuffleCommitment,
+    $core.Iterable<$1.MemberAmount>? streetCommitments,
+    $core.Iterable<$1.GameScore>? scores,
+    $core.String? gameRunId,
+  }) {
+    final $result = create();
+    if (handId != null) {
+      $result.handId = handId;
+    }
+    if (rules != null) {
+      $result.rules = rules;
+    }
+    if (stage != null) {
+      $result.stage = stage;
+    }
+    if (actingMemberId != null) {
+      $result.actingMemberId = actingMemberId;
+    }
+    if (ownCards != null) {
+      $result.ownCards.addAll(ownCards);
+    }
+    if (board != null) {
+      $result.board.addAll(board);
+    }
+    if (currentPlay != null) {
+      $result.currentPlay.addAll(currentPlay);
+    }
+    if (legalActions != null) {
+      $result.legalActions.addAll(legalActions);
+    }
+    if (pots != null) {
+      $result.pots.addAll(pots);
+    }
+    if (shuffleCommitment != null) {
+      $result.shuffleCommitment = shuffleCommitment;
+    }
+    if (streetCommitments != null) {
+      $result.streetCommitments.addAll(streetCommitments);
+    }
+    if (scores != null) {
+      $result.scores.addAll(scores);
+    }
+    if (gameRunId != null) {
+      $result.gameRunId = gameRunId;
+    }
+    return $result;
+  }
+  HandView._() : super();
+  factory HandView.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory HandView.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'HandView',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'handId')
+    ..aOM<GameRules>(2, _omitFieldNames ? '' : 'rules',
+        subBuilder: GameRules.create)
+    ..aOS(3, _omitFieldNames ? '' : 'stage')
+    ..aOS(4, _omitFieldNames ? '' : 'actingMemberId')
+    ..pc<$1.Card>(5, _omitFieldNames ? '' : 'ownCards', $pb.PbFieldType.PM,
+        subBuilder: $1.Card.create)
+    ..pc<$1.Card>(6, _omitFieldNames ? '' : 'board', $pb.PbFieldType.PM,
+        subBuilder: $1.Card.create)
+    ..pc<$1.PlayedCards>(
+        7, _omitFieldNames ? '' : 'currentPlay', $pb.PbFieldType.PM,
+        subBuilder: $1.PlayedCards.create)
+    ..pc<LegalAction>(
+        8, _omitFieldNames ? '' : 'legalActions', $pb.PbFieldType.PM,
+        subBuilder: LegalAction.create)
+    ..pc<$2.Pot>(9, _omitFieldNames ? '' : 'pots', $pb.PbFieldType.PM,
+        subBuilder: $2.Pot.create)
+    ..a<$core.List<$core.int>>(
+        10, _omitFieldNames ? '' : 'shuffleCommitment', $pb.PbFieldType.OY)
+    ..pc<$1.MemberAmount>(
+        11, _omitFieldNames ? '' : 'streetCommitments', $pb.PbFieldType.PM,
+        subBuilder: $1.MemberAmount.create)
+    ..pc<$1.GameScore>(12, _omitFieldNames ? '' : 'scores', $pb.PbFieldType.PM,
+        subBuilder: $1.GameScore.create)
+    ..aOS(13, _omitFieldNames ? '' : 'gameRunId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  HandView clone() => HandView()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  HandView copyWith(void Function(HandView) updates) =>
+      super.copyWith((message) => updates(message as HandView)) as HandView;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static HandView create() => HandView._();
+  HandView createEmptyInstance() => create();
+  static $pb.PbList<HandView> createRepeated() => $pb.PbList<HandView>();
+  @$core.pragma('dart2js:noInline')
+  static HandView getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<HandView>(create);
+  static HandView? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get handId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set handId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasHandId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearHandId() => clearField(1);
+
+  @$pb.TagNumber(2)
+  GameRules get rules => $_getN(1);
+  @$pb.TagNumber(2)
+  set rules(GameRules v) {
+    setField(2, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasRules() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearRules() => clearField(2);
+  @$pb.TagNumber(2)
+  GameRules ensureRules() => $_ensure(1);
+
+  /// Documented per rule version, e.g. preflop, flop, turn, river.
+  @$pb.TagNumber(3)
+  $core.String get stage => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set stage($core.String v) {
+    $_setString(2, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasStage() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearStage() => clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get actingMemberId => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set actingMemberId($core.String v) {
+    $_setString(3, v);
+  }
+
+  @$pb.TagNumber(4)
+  $core.bool hasActingMemberId() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearActingMemberId() => clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.List<$1.Card> get ownCards => $_getList(4);
+
+  @$pb.TagNumber(6)
+  $core.List<$1.Card> get board => $_getList(5);
+
+  @$pb.TagNumber(7)
+  $core.List<$1.PlayedCards> get currentPlay => $_getList(6);
+
+  @$pb.TagNumber(8)
+  $core.List<LegalAction> get legalActions => $_getList(7);
+
+  @$pb.TagNumber(9)
+  $core.List<$2.Pot> get pots => $_getList(8);
+
+  @$pb.TagNumber(10)
+  $core.List<$core.int> get shuffleCommitment => $_getN(9);
+  @$pb.TagNumber(10)
+  set shuffleCommitment($core.List<$core.int> v) {
+    $_setBytes(9, v);
+  }
+
+  @$pb.TagNumber(10)
+  $core.bool hasShuffleCommitment() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearShuffleCommitment() => clearField(10);
+
+  /// Current-street commitments by member, including paid blinds.
+  @$pb.TagNumber(11)
+  $core.List<$1.MemberAmount> get streetCommitments => $_getList(10);
+
+  @$pb.TagNumber(12)
+  $core.List<$1.GameScore> get scores => $_getList(11);
+
+  @$pb.TagNumber(13)
+  $core.String get gameRunId => $_getSZ(12);
+  @$pb.TagNumber(13)
+  set gameRunId($core.String v) {
+    $_setString(12, v);
+  }
+
+  @$pb.TagNumber(13)
+  $core.bool hasGameRunId() => $_has(12);
+  @$pb.TagNumber(13)
+  void clearGameRunId() => clearField(13);
+}
+
+enum LegalAction_Action {
+  playCards,
+  passCards,
+  passTurn,
+  chooseTrump,
+  discard,
+  check_6,
+  call,
+  wager,
+  fold,
+  allIn,
+  notSet
+}
+
+class LegalAction extends $pb.GeneratedMessage {
+  factory LegalAction({
+    $1.CardSelection? playCards,
+    $1.CardSelection? passCards,
+    $1.Empty? passTurn,
+    $5.TrumpOptions? chooseTrump,
+    $1.CardSelection? discard,
+    $1.Empty? check_6,
+    $2.CallOption? call,
+    $2.WagerOption? wager,
+    $1.Empty? fold,
+    $2.AllInOption? allIn,
+  }) {
+    final $result = create();
+    if (playCards != null) {
+      $result.playCards = playCards;
+    }
+    if (passCards != null) {
+      $result.passCards = passCards;
+    }
+    if (passTurn != null) {
+      $result.passTurn = passTurn;
+    }
+    if (chooseTrump != null) {
+      $result.chooseTrump = chooseTrump;
+    }
+    if (discard != null) {
+      $result.discard = discard;
+    }
+    if (check_6 != null) {
+      $result.check_6 = check_6;
+    }
+    if (call != null) {
+      $result.call = call;
+    }
+    if (wager != null) {
+      $result.wager = wager;
+    }
+    if (fold != null) {
+      $result.fold = fold;
+    }
+    if (allIn != null) {
+      $result.allIn = allIn;
+    }
+    return $result;
+  }
+  LegalAction._() : super();
+  factory LegalAction.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory LegalAction.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static const $core.Map<$core.int, LegalAction_Action>
+      _LegalAction_ActionByTag = {
+    1: LegalAction_Action.playCards,
+    2: LegalAction_Action.passCards,
+    3: LegalAction_Action.passTurn,
+    4: LegalAction_Action.chooseTrump,
+    5: LegalAction_Action.discard,
+    6: LegalAction_Action.check_6,
+    7: LegalAction_Action.call,
+    8: LegalAction_Action.wager,
+    9: LegalAction_Action.fold,
+    10: LegalAction_Action.allIn,
+    0: LegalAction_Action.notSet
+  };
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'LegalAction',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..oo(0, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    ..aOM<$1.CardSelection>(1, _omitFieldNames ? '' : 'playCards',
+        subBuilder: $1.CardSelection.create)
+    ..aOM<$1.CardSelection>(2, _omitFieldNames ? '' : 'passCards',
+        subBuilder: $1.CardSelection.create)
+    ..aOM<$1.Empty>(3, _omitFieldNames ? '' : 'passTurn',
+        subBuilder: $1.Empty.create)
+    ..aOM<$5.TrumpOptions>(4, _omitFieldNames ? '' : 'chooseTrump',
+        subBuilder: $5.TrumpOptions.create)
+    ..aOM<$1.CardSelection>(5, _omitFieldNames ? '' : 'discard',
+        subBuilder: $1.CardSelection.create)
+    ..aOM<$1.Empty>(6, _omitFieldNames ? '' : 'check',
+        subBuilder: $1.Empty.create)
+    ..aOM<$2.CallOption>(7, _omitFieldNames ? '' : 'call',
+        subBuilder: $2.CallOption.create)
+    ..aOM<$2.WagerOption>(8, _omitFieldNames ? '' : 'wager',
+        subBuilder: $2.WagerOption.create)
+    ..aOM<$1.Empty>(9, _omitFieldNames ? '' : 'fold',
+        subBuilder: $1.Empty.create)
+    ..aOM<$2.AllInOption>(10, _omitFieldNames ? '' : 'allIn',
+        subBuilder: $2.AllInOption.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  LegalAction clone() => LegalAction()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  LegalAction copyWith(void Function(LegalAction) updates) =>
+      super.copyWith((message) => updates(message as LegalAction))
+          as LegalAction;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static LegalAction create() => LegalAction._();
+  LegalAction createEmptyInstance() => create();
+  static $pb.PbList<LegalAction> createRepeated() => $pb.PbList<LegalAction>();
+  @$core.pragma('dart2js:noInline')
+  static LegalAction getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<LegalAction>(create);
+  static LegalAction? _defaultInstance;
+
+  LegalAction_Action whichAction() =>
+      _LegalAction_ActionByTag[$_whichOneof(0)]!;
+  void clearAction() => clearField($_whichOneof(0));
+
+  @$pb.TagNumber(1)
+  $1.CardSelection get playCards => $_getN(0);
+  @$pb.TagNumber(1)
+  set playCards($1.CardSelection v) {
+    setField(1, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasPlayCards() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPlayCards() => clearField(1);
+  @$pb.TagNumber(1)
+  $1.CardSelection ensurePlayCards() => $_ensure(0);
+
+  @$pb.TagNumber(2)
+  $1.CardSelection get passCards => $_getN(1);
+  @$pb.TagNumber(2)
+  set passCards($1.CardSelection v) {
+    setField(2, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasPassCards() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearPassCards() => clearField(2);
+  @$pb.TagNumber(2)
+  $1.CardSelection ensurePassCards() => $_ensure(1);
+
+  @$pb.TagNumber(3)
+  $1.Empty get passTurn => $_getN(2);
+  @$pb.TagNumber(3)
+  set passTurn($1.Empty v) {
+    setField(3, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasPassTurn() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearPassTurn() => clearField(3);
+  @$pb.TagNumber(3)
+  $1.Empty ensurePassTurn() => $_ensure(2);
+
+  @$pb.TagNumber(4)
+  $5.TrumpOptions get chooseTrump => $_getN(3);
+  @$pb.TagNumber(4)
+  set chooseTrump($5.TrumpOptions v) {
+    setField(4, v);
+  }
+
+  @$pb.TagNumber(4)
+  $core.bool hasChooseTrump() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearChooseTrump() => clearField(4);
+  @$pb.TagNumber(4)
+  $5.TrumpOptions ensureChooseTrump() => $_ensure(3);
+
+  @$pb.TagNumber(5)
+  $1.CardSelection get discard => $_getN(4);
+  @$pb.TagNumber(5)
+  set discard($1.CardSelection v) {
+    setField(5, v);
+  }
+
+  @$pb.TagNumber(5)
+  $core.bool hasDiscard() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearDiscard() => clearField(5);
+  @$pb.TagNumber(5)
+  $1.CardSelection ensureDiscard() => $_ensure(4);
+
+  @$pb.TagNumber(6)
+  $1.Empty get check_6 => $_getN(5);
+  @$pb.TagNumber(6)
+  set check_6($1.Empty v) {
+    setField(6, v);
+  }
+
+  @$pb.TagNumber(6)
+  $core.bool hasCheck_6() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearCheck_6() => clearField(6);
+  @$pb.TagNumber(6)
+  $1.Empty ensureCheck_6() => $_ensure(5);
+
+  @$pb.TagNumber(7)
+  $2.CallOption get call => $_getN(6);
+  @$pb.TagNumber(7)
+  set call($2.CallOption v) {
+    setField(7, v);
+  }
+
+  @$pb.TagNumber(7)
+  $core.bool hasCall() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearCall() => clearField(7);
+  @$pb.TagNumber(7)
+  $2.CallOption ensureCall() => $_ensure(6);
+
+  @$pb.TagNumber(8)
+  $2.WagerOption get wager => $_getN(7);
+  @$pb.TagNumber(8)
+  set wager($2.WagerOption v) {
+    setField(8, v);
+  }
+
+  @$pb.TagNumber(8)
+  $core.bool hasWager() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearWager() => clearField(8);
+  @$pb.TagNumber(8)
+  $2.WagerOption ensureWager() => $_ensure(7);
+
+  @$pb.TagNumber(9)
+  $1.Empty get fold => $_getN(8);
+  @$pb.TagNumber(9)
+  set fold($1.Empty v) {
+    setField(9, v);
+  }
+
+  @$pb.TagNumber(9)
+  $core.bool hasFold() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearFold() => clearField(9);
+  @$pb.TagNumber(9)
+  $1.Empty ensureFold() => $_ensure(8);
+
+  @$pb.TagNumber(10)
+  $2.AllInOption get allIn => $_getN(9);
+  @$pb.TagNumber(10)
+  set allIn($2.AllInOption v) {
+    setField(10, v);
+  }
+
+  @$pb.TagNumber(10)
+  $core.bool hasAllIn() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearAllIn() => clearField(10);
+  @$pb.TagNumber(10)
+  $2.AllInOption ensureAllIn() => $_ensure(9);
+}
+
+const _omitFieldNames = $core.bool.fromEnvironment('protobuf.omit_field_names');
+const _omitMessageNames =
+    $core.bool.fromEnvironment('protobuf.omit_message_names');

@@ -1,0 +1,784 @@
+//
+//  Generated code. Do not modify.
+//  source: dekki/card/v1/account.proto
+//
+// @dart = 2.12
+
+// ignore_for_file: annotate_overrides, camel_case_types, comment_references
+// ignore_for_file: constant_identifier_names, library_prefixes
+// ignore_for_file: non_constant_identifier_names, prefer_final_fields
+// ignore_for_file: unnecessary_import, unnecessary_this, unused_import
+
+import 'dart:async' as $async;
+import 'dart:core' as $core;
+
+import 'package:protobuf/protobuf.dart' as $pb;
+
+import 'account.pbenum.dart';
+
+export 'account.pbenum.dart';
+
+class BeginAccountLinkRequest extends $pb.GeneratedMessage {
+  factory BeginAccountLinkRequest({
+    $core.String? requestId,
+    $core.String? targetIdentityToken,
+  }) {
+    final $result = create();
+    if (requestId != null) {
+      $result.requestId = requestId;
+    }
+    if (targetIdentityToken != null) {
+      $result.targetIdentityToken = targetIdentityToken;
+    }
+    return $result;
+  }
+  BeginAccountLinkRequest._() : super();
+  factory BeginAccountLinkRequest.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory BeginAccountLinkRequest.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'BeginAccountLinkRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'requestId')
+    ..aOS(2, _omitFieldNames ? '' : 'targetIdentityToken')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  BeginAccountLinkRequest clone() =>
+      BeginAccountLinkRequest()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  BeginAccountLinkRequest copyWith(
+          void Function(BeginAccountLinkRequest) updates) =>
+      super.copyWith((message) => updates(message as BeginAccountLinkRequest))
+          as BeginAccountLinkRequest;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static BeginAccountLinkRequest create() => BeginAccountLinkRequest._();
+  BeginAccountLinkRequest createEmptyInstance() => create();
+  static $pb.PbList<BeginAccountLinkRequest> createRepeated() =>
+      $pb.PbList<BeginAccountLinkRequest>();
+  @$core.pragma('dart2js:noInline')
+  static BeginAccountLinkRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<BeginAccountLinkRequest>(create);
+  static BeginAccountLinkRequest? _defaultInstance;
+
+  /// Scoped to the authenticated guest. An exact retry returns the same link.
+  @$pb.TagNumber(1)
+  $core.String get requestId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set requestId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasRequestId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearRequestId() => clearField(1);
+
+  /// A short-lived identity-provider token proving control of the target
+  /// credential. The normal bearer credential must independently authenticate
+  /// the guest. Never log either token or persist it in link records.
+  @$pb.TagNumber(2)
+  $core.String get targetIdentityToken => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set targetIdentityToken($core.String v) {
+    $_setString(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasTargetIdentityToken() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearTargetIdentityToken() => clearField(2);
+}
+
+class BeginAccountLinkResponse extends $pb.GeneratedMessage {
+  factory BeginAccountLinkResponse({
+    AccountLinkStatus? status,
+  }) {
+    final $result = create();
+    if (status != null) {
+      $result.status = status;
+    }
+    return $result;
+  }
+  BeginAccountLinkResponse._() : super();
+  factory BeginAccountLinkResponse.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory BeginAccountLinkResponse.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'BeginAccountLinkResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOM<AccountLinkStatus>(1, _omitFieldNames ? '' : 'status',
+        subBuilder: AccountLinkStatus.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  BeginAccountLinkResponse clone() =>
+      BeginAccountLinkResponse()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  BeginAccountLinkResponse copyWith(
+          void Function(BeginAccountLinkResponse) updates) =>
+      super.copyWith((message) => updates(message as BeginAccountLinkResponse))
+          as BeginAccountLinkResponse;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static BeginAccountLinkResponse create() => BeginAccountLinkResponse._();
+  BeginAccountLinkResponse createEmptyInstance() => create();
+  static $pb.PbList<BeginAccountLinkResponse> createRepeated() =>
+      $pb.PbList<BeginAccountLinkResponse>();
+  @$core.pragma('dart2js:noInline')
+  static BeginAccountLinkResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<BeginAccountLinkResponse>(create);
+  static BeginAccountLinkResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  AccountLinkStatus get status => $_getN(0);
+  @$pb.TagNumber(1)
+  set status(AccountLinkStatus v) {
+    setField(1, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasStatus() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearStatus() => clearField(1);
+  @$pb.TagNumber(1)
+  AccountLinkStatus ensureStatus() => $_ensure(0);
+}
+
+class ResolveAccountLinkConflictRequest extends $pb.GeneratedMessage {
+  factory ResolveAccountLinkConflictRequest({
+    $core.String? linkId,
+    $core.String? requestId,
+    $core.String? sessionId,
+    $core.String? expectedGuestMemberId,
+    $core.String? expectedAccountMemberId,
+    KeepAccountLinkMembership? keep,
+  }) {
+    final $result = create();
+    if (linkId != null) {
+      $result.linkId = linkId;
+    }
+    if (requestId != null) {
+      $result.requestId = requestId;
+    }
+    if (sessionId != null) {
+      $result.sessionId = sessionId;
+    }
+    if (expectedGuestMemberId != null) {
+      $result.expectedGuestMemberId = expectedGuestMemberId;
+    }
+    if (expectedAccountMemberId != null) {
+      $result.expectedAccountMemberId = expectedAccountMemberId;
+    }
+    if (keep != null) {
+      $result.keep = keep;
+    }
+    return $result;
+  }
+  ResolveAccountLinkConflictRequest._() : super();
+  factory ResolveAccountLinkConflictRequest.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory ResolveAccountLinkConflictRequest.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ResolveAccountLinkConflictRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'linkId')
+    ..aOS(2, _omitFieldNames ? '' : 'requestId')
+    ..aOS(3, _omitFieldNames ? '' : 'sessionId')
+    ..aOS(4, _omitFieldNames ? '' : 'expectedGuestMemberId')
+    ..aOS(5, _omitFieldNames ? '' : 'expectedAccountMemberId')
+    ..e<KeepAccountLinkMembership>(
+        6, _omitFieldNames ? '' : 'keep', $pb.PbFieldType.OE,
+        defaultOrMaker:
+            KeepAccountLinkMembership.KEEP_ACCOUNT_LINK_MEMBERSHIP_UNSPECIFIED,
+        valueOf: KeepAccountLinkMembership.valueOf,
+        enumValues: KeepAccountLinkMembership.values)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  ResolveAccountLinkConflictRequest clone() =>
+      ResolveAccountLinkConflictRequest()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  ResolveAccountLinkConflictRequest copyWith(
+          void Function(ResolveAccountLinkConflictRequest) updates) =>
+      super.copyWith((message) =>
+              updates(message as ResolveAccountLinkConflictRequest))
+          as ResolveAccountLinkConflictRequest;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ResolveAccountLinkConflictRequest create() =>
+      ResolveAccountLinkConflictRequest._();
+  ResolveAccountLinkConflictRequest createEmptyInstance() => create();
+  static $pb.PbList<ResolveAccountLinkConflictRequest> createRepeated() =>
+      $pb.PbList<ResolveAccountLinkConflictRequest>();
+  @$core.pragma('dart2js:noInline')
+  static ResolveAccountLinkConflictRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ResolveAccountLinkConflictRequest>(
+          create);
+  static ResolveAccountLinkConflictRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get linkId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set linkId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasLinkId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearLinkId() => clearField(1);
+
+  /// Scoped to the authenticated principal and the link.
+  @$pb.TagNumber(2)
+  $core.String get requestId => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set requestId($core.String v) {
+    $_setString(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasRequestId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearRequestId() => clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get sessionId => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set sessionId($core.String v) {
+    $_setString(2, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasSessionId() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearSessionId() => clearField(3);
+
+  /// Both IDs must still match the conflict at commit time. If the pair has
+  /// changed, return the new conflict and require a new explicit choice.
+  @$pb.TagNumber(4)
+  $core.String get expectedGuestMemberId => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set expectedGuestMemberId($core.String v) {
+    $_setString(3, v);
+  }
+
+  @$pb.TagNumber(4)
+  $core.bool hasExpectedGuestMemberId() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearExpectedGuestMemberId() => clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get expectedAccountMemberId => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set expectedAccountMemberId($core.String v) {
+    $_setString(4, v);
+  }
+
+  @$pb.TagNumber(5)
+  $core.bool hasExpectedAccountMemberId() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearExpectedAccountMemberId() => clearField(5);
+
+  @$pb.TagNumber(6)
+  KeepAccountLinkMembership get keep => $_getN(5);
+  @$pb.TagNumber(6)
+  set keep(KeepAccountLinkMembership v) {
+    setField(6, v);
+  }
+
+  @$pb.TagNumber(6)
+  $core.bool hasKeep() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearKeep() => clearField(6);
+}
+
+class ResolveAccountLinkConflictResponse extends $pb.GeneratedMessage {
+  factory ResolveAccountLinkConflictResponse({
+    AccountLinkStatus? status,
+  }) {
+    final $result = create();
+    if (status != null) {
+      $result.status = status;
+    }
+    return $result;
+  }
+  ResolveAccountLinkConflictResponse._() : super();
+  factory ResolveAccountLinkConflictResponse.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory ResolveAccountLinkConflictResponse.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ResolveAccountLinkConflictResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOM<AccountLinkStatus>(1, _omitFieldNames ? '' : 'status',
+        subBuilder: AccountLinkStatus.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  ResolveAccountLinkConflictResponse clone() =>
+      ResolveAccountLinkConflictResponse()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  ResolveAccountLinkConflictResponse copyWith(
+          void Function(ResolveAccountLinkConflictResponse) updates) =>
+      super.copyWith((message) =>
+              updates(message as ResolveAccountLinkConflictResponse))
+          as ResolveAccountLinkConflictResponse;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ResolveAccountLinkConflictResponse create() =>
+      ResolveAccountLinkConflictResponse._();
+  ResolveAccountLinkConflictResponse createEmptyInstance() => create();
+  static $pb.PbList<ResolveAccountLinkConflictResponse> createRepeated() =>
+      $pb.PbList<ResolveAccountLinkConflictResponse>();
+  @$core.pragma('dart2js:noInline')
+  static ResolveAccountLinkConflictResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ResolveAccountLinkConflictResponse>(
+          create);
+  static ResolveAccountLinkConflictResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  AccountLinkStatus get status => $_getN(0);
+  @$pb.TagNumber(1)
+  set status(AccountLinkStatus v) {
+    setField(1, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasStatus() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearStatus() => clearField(1);
+  @$pb.TagNumber(1)
+  AccountLinkStatus ensureStatus() => $_ensure(0);
+}
+
+class GetAccountLinkStatusRequest extends $pb.GeneratedMessage {
+  factory GetAccountLinkStatusRequest({
+    $core.String? linkId,
+  }) {
+    final $result = create();
+    if (linkId != null) {
+      $result.linkId = linkId;
+    }
+    return $result;
+  }
+  GetAccountLinkStatusRequest._() : super();
+  factory GetAccountLinkStatusRequest.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory GetAccountLinkStatusRequest.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GetAccountLinkStatusRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'linkId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  GetAccountLinkStatusRequest clone() =>
+      GetAccountLinkStatusRequest()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  GetAccountLinkStatusRequest copyWith(
+          void Function(GetAccountLinkStatusRequest) updates) =>
+      super.copyWith(
+              (message) => updates(message as GetAccountLinkStatusRequest))
+          as GetAccountLinkStatusRequest;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static GetAccountLinkStatusRequest create() =>
+      GetAccountLinkStatusRequest._();
+  GetAccountLinkStatusRequest createEmptyInstance() => create();
+  static $pb.PbList<GetAccountLinkStatusRequest> createRepeated() =>
+      $pb.PbList<GetAccountLinkStatusRequest>();
+  @$core.pragma('dart2js:noInline')
+  static GetAccountLinkStatusRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GetAccountLinkStatusRequest>(create);
+  static GetAccountLinkStatusRequest? _defaultInstance;
+
+  /// Accessible only to one of the two verified identities bound to the link.
+  @$pb.TagNumber(1)
+  $core.String get linkId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set linkId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasLinkId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearLinkId() => clearField(1);
+}
+
+class GetAccountLinkStatusResponse extends $pb.GeneratedMessage {
+  factory GetAccountLinkStatusResponse({
+    AccountLinkStatus? status,
+  }) {
+    final $result = create();
+    if (status != null) {
+      $result.status = status;
+    }
+    return $result;
+  }
+  GetAccountLinkStatusResponse._() : super();
+  factory GetAccountLinkStatusResponse.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory GetAccountLinkStatusResponse.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GetAccountLinkStatusResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOM<AccountLinkStatus>(1, _omitFieldNames ? '' : 'status',
+        subBuilder: AccountLinkStatus.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  GetAccountLinkStatusResponse clone() =>
+      GetAccountLinkStatusResponse()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  GetAccountLinkStatusResponse copyWith(
+          void Function(GetAccountLinkStatusResponse) updates) =>
+      super.copyWith(
+              (message) => updates(message as GetAccountLinkStatusResponse))
+          as GetAccountLinkStatusResponse;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static GetAccountLinkStatusResponse create() =>
+      GetAccountLinkStatusResponse._();
+  GetAccountLinkStatusResponse createEmptyInstance() => create();
+  static $pb.PbList<GetAccountLinkStatusResponse> createRepeated() =>
+      $pb.PbList<GetAccountLinkStatusResponse>();
+  @$core.pragma('dart2js:noInline')
+  static GetAccountLinkStatusResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GetAccountLinkStatusResponse>(create);
+  static GetAccountLinkStatusResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  AccountLinkStatus get status => $_getN(0);
+  @$pb.TagNumber(1)
+  set status(AccountLinkStatus v) {
+    setField(1, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasStatus() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearStatus() => clearField(1);
+  @$pb.TagNumber(1)
+  AccountLinkStatus ensureStatus() => $_ensure(0);
+}
+
+class AccountLinkStatus extends $pb.GeneratedMessage {
+  factory AccountLinkStatus({
+    $core.String? linkId,
+    AccountLinkPhase? phase,
+    $core.Iterable<AccountLinkConflict>? conflicts,
+  }) {
+    final $result = create();
+    if (linkId != null) {
+      $result.linkId = linkId;
+    }
+    if (phase != null) {
+      $result.phase = phase;
+    }
+    if (conflicts != null) {
+      $result.conflicts.addAll(conflicts);
+    }
+    return $result;
+  }
+  AccountLinkStatus._() : super();
+  factory AccountLinkStatus.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory AccountLinkStatus.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'AccountLinkStatus',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'linkId')
+    ..e<AccountLinkPhase>(2, _omitFieldNames ? '' : 'phase', $pb.PbFieldType.OE,
+        defaultOrMaker: AccountLinkPhase.ACCOUNT_LINK_PHASE_UNSPECIFIED,
+        valueOf: AccountLinkPhase.valueOf,
+        enumValues: AccountLinkPhase.values)
+    ..pc<AccountLinkConflict>(
+        3, _omitFieldNames ? '' : 'conflicts', $pb.PbFieldType.PM,
+        subBuilder: AccountLinkConflict.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  AccountLinkStatus clone() => AccountLinkStatus()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  AccountLinkStatus copyWith(void Function(AccountLinkStatus) updates) =>
+      super.copyWith((message) => updates(message as AccountLinkStatus))
+          as AccountLinkStatus;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static AccountLinkStatus create() => AccountLinkStatus._();
+  AccountLinkStatus createEmptyInstance() => create();
+  static $pb.PbList<AccountLinkStatus> createRepeated() =>
+      $pb.PbList<AccountLinkStatus>();
+  @$core.pragma('dart2js:noInline')
+  static AccountLinkStatus getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<AccountLinkStatus>(create);
+  static AccountLinkStatus? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get linkId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set linkId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasLinkId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearLinkId() => clearField(1);
+
+  @$pb.TagNumber(2)
+  AccountLinkPhase get phase => $_getN(1);
+  @$pb.TagNumber(2)
+  set phase(AccountLinkPhase v) {
+    setField(2, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasPhase() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearPhase() => clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.List<AccountLinkConflict> get conflicts => $_getList(2);
+}
+
+class AccountLinkConflict extends $pb.GeneratedMessage {
+  factory AccountLinkConflict({
+    $core.String? sessionId,
+    $core.String? guestMemberId,
+    $core.String? accountMemberId,
+    $core.bool? canResolve,
+    KeepAccountLinkMembership? requiredChoice,
+  }) {
+    final $result = create();
+    if (sessionId != null) {
+      $result.sessionId = sessionId;
+    }
+    if (guestMemberId != null) {
+      $result.guestMemberId = guestMemberId;
+    }
+    if (accountMemberId != null) {
+      $result.accountMemberId = accountMemberId;
+    }
+    if (canResolve != null) {
+      $result.canResolve = canResolve;
+    }
+    if (requiredChoice != null) {
+      $result.requiredChoice = requiredChoice;
+    }
+    return $result;
+  }
+  AccountLinkConflict._() : super();
+  factory AccountLinkConflict.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory AccountLinkConflict.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'AccountLinkConflict',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'sessionId')
+    ..aOS(2, _omitFieldNames ? '' : 'guestMemberId')
+    ..aOS(3, _omitFieldNames ? '' : 'accountMemberId')
+    ..aOB(4, _omitFieldNames ? '' : 'canResolve')
+    ..e<KeepAccountLinkMembership>(
+        5, _omitFieldNames ? '' : 'requiredChoice', $pb.PbFieldType.OE,
+        defaultOrMaker:
+            KeepAccountLinkMembership.KEEP_ACCOUNT_LINK_MEMBERSHIP_UNSPECIFIED,
+        valueOf: KeepAccountLinkMembership.valueOf,
+        enumValues: KeepAccountLinkMembership.values)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  AccountLinkConflict clone() => AccountLinkConflict()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  AccountLinkConflict copyWith(void Function(AccountLinkConflict) updates) =>
+      super.copyWith((message) => updates(message as AccountLinkConflict))
+          as AccountLinkConflict;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static AccountLinkConflict create() => AccountLinkConflict._();
+  AccountLinkConflict createEmptyInstance() => create();
+  static $pb.PbList<AccountLinkConflict> createRepeated() =>
+      $pb.PbList<AccountLinkConflict>();
+  @$core.pragma('dart2js:noInline')
+  static AccountLinkConflict getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<AccountLinkConflict>(create);
+  static AccountLinkConflict? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get sessionId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set sessionId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasSessionId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSessionId() => clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get guestMemberId => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set guestMemberId($core.String v) {
+    $_setString(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasGuestMemberId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearGuestMemberId() => clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get accountMemberId => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set accountMemberId($core.String v) {
+    $_setString(2, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasAccountMemberId() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearAccountMemberId() => clearField(3);
+
+  /// False during an active hand. This is advisory; the server rechecks phase.
+  @$pb.TagNumber(4)
+  $core.bool get canResolve => $_getBF(3);
+  @$pb.TagNumber(4)
+  set canResolve($core.bool v) {
+    $_setBool(3, v);
+  }
+
+  @$pb.TagNumber(4)
+  $core.bool hasCanResolve() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearCanResolve() => clearField(4);
+
+  /// If set, the owner membership must be kept.
+  @$pb.TagNumber(5)
+  KeepAccountLinkMembership get requiredChoice => $_getN(4);
+  @$pb.TagNumber(5)
+  set requiredChoice(KeepAccountLinkMembership v) {
+    setField(5, v);
+  }
+
+  @$pb.TagNumber(5)
+  $core.bool hasRequiredChoice() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearRequiredChoice() => clearField(5);
+}
+
+class AccountLinkServiceApi {
+  $pb.RpcClient _client;
+  AccountLinkServiceApi(this._client);
+
+  $async.Future<BeginAccountLinkResponse> beginAccountLink(
+          $pb.ClientContext? ctx, BeginAccountLinkRequest request) =>
+      _client.invoke<BeginAccountLinkResponse>(ctx, 'AccountLinkService',
+          'BeginAccountLink', request, BeginAccountLinkResponse());
+  $async.Future<ResolveAccountLinkConflictResponse> resolveAccountLinkConflict(
+          $pb.ClientContext? ctx, ResolveAccountLinkConflictRequest request) =>
+      _client.invoke<ResolveAccountLinkConflictResponse>(
+          ctx,
+          'AccountLinkService',
+          'ResolveAccountLinkConflict',
+          request,
+          ResolveAccountLinkConflictResponse());
+  $async.Future<GetAccountLinkStatusResponse> getAccountLinkStatus(
+          $pb.ClientContext? ctx, GetAccountLinkStatusRequest request) =>
+      _client.invoke<GetAccountLinkStatusResponse>(ctx, 'AccountLinkService',
+          'GetAccountLinkStatus', request, GetAccountLinkStatusResponse());
+}
+
+const _omitFieldNames = $core.bool.fromEnvironment('protobuf.omit_field_names');
+const _omitMessageNames =
+    $core.bool.fromEnvironment('protobuf.omit_message_names');

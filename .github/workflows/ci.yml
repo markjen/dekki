@@ -63,12 +63,12 @@ jobs:
           BUF_TOKEN: ${{ secrets.BUF_TOKEN }}
         run: |
           buf generate api
-          dart format app/lib/api/gen
-          paths=(crates/proto/src/gen app/lib/api/gen clients/ts/src/gen)
+          dart format app/lib/api/gen clients/dart/lib/src/gen
+          paths=(crates/proto/src/gen app/lib/api/gen clients/dart/lib/src/gen clients/ts/src/gen)
           changes=$(git status --porcelain --untracked-files=all -- "${paths[@]}")
           if [[ -n "$changes" ]]; then
             printf '%s\n' "$changes"
-            echo '::error::Generated protobuf bindings are stale. Run buf generate api and dart format app/lib/api/gen, then commit all three output directories.'
+            echo '::error::Generated protobuf bindings are stale. Run buf generate api and dart format app/lib/api/gen clients/dart/lib/src/gen, then commit all four output directories.'
             exit 1
           fi
 
