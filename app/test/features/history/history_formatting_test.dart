@@ -148,14 +148,41 @@ void main() {
         ),
       );
       expect(
-        replayEventDescription(own),
+        replayEventDescription(own, viewerMemberId: 'rowan'),
         'rowan dealt 2 cards · your cards: A♠ K♠',
       );
 
       final other = EventView(
         cardsDealt: CardsDealt(memberId: 'priya', count: 2),
       );
-      expect(replayEventDescription(other), 'priya dealt 2 cards');
+      expect(
+        replayEventDescription(other, viewerMemberId: 'rowan'),
+        'priya dealt 2 cards',
+      );
+    });
+
+    test('never labels another member\'s dealt faces as your cards', () {
+      final otherFaces = EventView(
+        cardsDealt: CardsDealt(
+          memberId: 'priya',
+          count: 2,
+          visibleCards: [
+            Card(rank: Rank.RANK_ACE, suit: Suit.SUIT_SPADES),
+            Card(rank: Rank.RANK_KING, suit: Suit.SUIT_SPADES),
+          ],
+        ),
+      );
+      // Faces on a non-viewer's deal render as a count only, even
+      // when the server populated them.
+      expect(
+        replayEventDescription(otherFaces, viewerMemberId: 'rowan'),
+        'priya dealt 2 cards',
+      );
+      // Without a known viewer, faces are never "your cards".
+      expect(
+        replayEventDescription(otherFaces),
+        'priya dealt 2 cards',
+      );
     });
 
     test('describes wagers, board, reveals and completion', () {

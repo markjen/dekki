@@ -143,9 +143,6 @@ String chipEntryTitle(ChipEntry entry, {int? handNumber}) {
   if (handNumber != null) {
     return '$kind · Hand $handNumber';
   }
-  if (entry.hasHandId()) {
-    return kind;
-  }
   return kind;
 }
 
@@ -196,15 +193,19 @@ String cardShortLabel(Card card) {
 /// API carries no display names.
 ///
 /// This is the only text the replay viewer shows per step. It never
-/// invents card faces: a deal renders the faces in `visibleCards` when
-/// the server populated them (the viewer's own cards) and only a count
-/// otherwise.
-String replayEventDescription(EventView event) {
+/// invents card faces: a deal renders the faces in `visibleCards` as
+/// "your cards" only when the deal's member is [viewerMemberId] — the
+/// server populates `visibleCards` only for the receiving player
+/// (api/dekki/card/v1/history.proto) — and only a count otherwise.
+String replayEventDescription(EventView event, {String? viewerMemberId}) {
   return switch (event.whichEvent()) {
     EventView_Event.gameSelected =>
       'Game selected: ${gameName(event.gameSelected.rules)}',
     EventView_Event.handStarted => 'Hand started',
-    EventView_Event.cardsDealt => _describeDealt(event.cardsDealt),
+    EventView_Event.cardsDealt => _describeDealt(
+      event.cardsDealt,
+      viewerMemberId,
+    ),
     EventView_Event.cardsPlayed => _describePlayed(event.cardsPlayed),
     EventView_Event.wager => _describeWager(event.wager),
     EventView_Event.handCompleted =>
@@ -226,9 +227,15 @@ String replayEventDescription(EventView event) {
   };
 }
 
-String _describeDealt(CardsDealt dealt) {
+String _describeDealt(CardsDealt dealt, String? viewerMemberId) {
   final count = '${dealt.count} card${dealt.count == 1 ? '' : 's'}';
   if (dealt.visibleCards.isEmpty) {
+    return '${dealt.memberId} dealt $count';
+  }
+  // Faces are "your cards" only when this deal is the viewer's. Faces
+  // on any other member's deal are never labeled as the viewer's —
+  // without a known viewer they render as a count only.
+  if (viewerMemberId == null || dealt.memberId != viewerMemberId) {
     return '${dealt.memberId} dealt $count';
   }
   final faces = dealt.visibleCards.map(cardShortLabel).join(' ');

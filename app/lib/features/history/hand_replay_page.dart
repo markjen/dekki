@@ -190,6 +190,7 @@ class _ReplayBody extends StatelessWidget {
               child: _StepList(
                 events: events,
                 step: step,
+                viewerMemberId: state.viewerMemberId,
                 onStepChanged: onStepChanged,
               ),
             ),
@@ -212,6 +213,11 @@ class _ReplayFelt extends StatelessWidget {
   Widget build(BuildContext context) {
     final revealed = state.revealedCards.entries
         .expand((entry) => entry.value.map((card) => (entry.key, card)))
+        .toList();
+    // The viewer's own cards already render face-up under "Your cards"
+    // above, so they are not repeated as face-down backs under "Dealt".
+    final dealt = state.dealtCounts.entries
+        .where((entry) => entry.key != state.viewerMemberId)
         .toList();
     return DekkiFeltSurface(
       child: Padding(
@@ -258,7 +264,7 @@ class _ReplayFelt extends StatelessWidget {
                 ),
               ),
             ],
-            if (state.dealtCounts.isNotEmpty) ...[
+            if (dealt.isNotEmpty) ...[
               const SizedBox(height: 12),
               Text(
                 'Dealt',
@@ -271,7 +277,7 @@ class _ReplayFelt extends StatelessWidget {
                 spacing: 16,
                 runSpacing: 8,
                 children: [
-                  for (final entry in state.dealtCounts.entries)
+                  for (final entry in dealt)
                     _DealtCount(memberId: entry.key, count: entry.value),
                 ],
               ),
@@ -367,10 +373,15 @@ class _StepControls extends StatelessWidget {
                 child: const Text('Previous'),
               ),
               Expanded(
-                child: Text(
-                  'Step $step of $total',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleMedium,
+                // Shrinks to one line instead of wrapping at large text
+                // scales (the 2x golden wrapped "Step 8 of 16").
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    'Step $step of $total',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                 ),
               ),
               FilledButton(
@@ -396,11 +407,13 @@ class _StepList extends StatelessWidget {
   const _StepList({
     required this.events,
     required this.step,
+    required this.viewerMemberId,
     required this.onStepChanged,
   });
 
   final List<EventView> events;
   final int step;
+  final String? viewerMemberId;
   final ValueChanged<int> onStepChanged;
 
   @override
@@ -411,16 +424,14 @@ class _StepList extends StatelessWidget {
       itemBuilder: (context, index) {
         final event = events[index];
         final current = index + 1 == step;
-        final seen = index + 1 < step;
         return ListTile(
           selected: current,
           leading: CircleAvatar(radius: 14, child: Text('${index + 1}')),
           title: Text(
-            replayEventDescription(event),
-            style: seen
-                ? Theme.of(context).textTheme.bodyMedium
-                : Theme.of(context).textTheme.bodyMedium
-                      ?.copyWith(fontWeight: current ? FontWeight.bold : null),
+            replayEventDescription(event, viewerMemberId: viewerMemberId),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              fontWeight: current ? FontWeight.bold : null,
+            ),
           ),
           onTap: () => onStepChanged(index + 1),
         );

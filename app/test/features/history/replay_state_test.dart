@@ -66,6 +66,40 @@ void main() {
     expect(state.completed, isNull);
   });
 
+  test('fold never adopts another member\'s dealt faces as own cards', () {
+    final events = [
+      EventView(
+        cursor: Int64(1),
+        cardsDealt: CardsDealt(
+          memberId: 'rowan',
+          count: 2,
+          visibleCards: [
+            Card(rank: Rank.RANK_ACE, suit: Suit.SUIT_SPADES),
+            Card(rank: Rank.RANK_KING, suit: Suit.SUIT_SPADES),
+          ],
+        ),
+      ),
+      EventView(
+        cursor: Int64(2),
+        cardsDealt: CardsDealt(
+          memberId: 'priya',
+          count: 2,
+          visibleCards: [
+            Card(rank: Rank.RANK_QUEEN, suit: Suit.SUIT_HEARTS),
+            Card(rank: Rank.RANK_JACK, suit: Suit.SUIT_HEARTS),
+          ],
+        ),
+      ),
+    ];
+
+    // The viewer is the member of the first faces-carrying deal; faces
+    // on any later member's deal stay out of ownCards.
+    final state = ReplayState.fold(events, 2);
+    expect(state.viewerMemberId, 'rowan');
+    expect(state.ownCards.map((card) => card.shortLabel), ['A♠', 'K♠']);
+    expect(state.dealtCounts, {'rowan': 2, 'priya': 2});
+  });
+
   test('fold records completion from HandCompleted', () {
     final summary = HandSummary(
       handId: 'hand-12',

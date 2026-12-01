@@ -261,12 +261,14 @@ void main() {
       expect(find.text('Result: rowan +510'), findsOneWidget);
 
       // Face-up cards: 5 board + 2 own + 4 shown at showdown.
-      // Face-down cards: 2 per member dealt (rowan, priya, sam).
+      // Face-down cards: 2 per member dealt other than the viewer
+      // (priya, sam). The viewer's own 2 render face-up under
+      // "Your cards", not again as backs under "Dealt".
       final cards = tester.widgetList<DekkiPlayingCard>(
         find.byType(DekkiPlayingCard),
       );
       expect(cards.where((card) => !card.faceDown), hasLength(11));
-      expect(cards.where((card) => card.faceDown), hasLength(6));
+      expect(cards.where((card) => card.faceDown), hasLength(4));
 
       // The viewer's own cards render face-up; nobody else's faces do.
       expect(find.text('Your cards'), findsOneWidget);

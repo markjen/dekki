@@ -1,4 +1,5 @@
 import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
+import 'package:dekki/core/theme/dekki_theme.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -447,9 +448,9 @@ class _ChipRow extends StatelessWidget {
         delta,
         style: Theme.of(context).textTheme.titleMedium?.copyWith(
           color: isPositive
-              ? Colors.green
+              ? context.dekkiColors.positive
               : entry.delta < Int64.ZERO
-              ? Colors.red
+              ? Theme.of(context).colorScheme.error
               : null,
         ),
       ),
