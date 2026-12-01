@@ -58,6 +58,7 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:18099/health
+          curl -fsS http://127.0.0.1:18099/readyz
           curl -fsS -X POST http://127.0.0.1:18099/dekki.card.v1.CardTableService/GetRuleCatalog \
             -H 'Content-Type: application/json' -H 'connect-protocol-version: 1' -d '{}' \
             | grep -q interop-v1

@@ -345,6 +345,49 @@ pub fn log_rpc(method: &'static str, table_id: Option<&str>, code: &str, latency
     );
 }
 
+/// [`log_rpc`] with the client's request ID, for RPCs whose request
+/// carries one (create, apply, report, join). The request ID is a client
+/// UUID validated by the service layer; it is logged verbatim so one
+/// retried request can be traced across its attempts. The line keeps the
+/// [`rpc_log_line`] shape (no `severity`: the shape is pinned by the
+/// service tests), but goes through [`write_line`] so a capture sink
+/// sees it like any other line.
+pub fn log_rpc_with_request(
+    method: &'static str,
+    table_id: Option<&str>,
+    request_id: Option<&str>,
+    code: &str,
+    latency_ms: u128,
+) {
+    let line = rpc_log_line(method, table_id, request_id, code, latency_ms);
+    write_line(&line.to_string());
+}
+
+/// The JSON log line for one RPC, as a value so tests can assert its
+/// shape: `event`, `method`, `table` (a truncated SHA-256 hash of the
+/// table ID, or null), `request_id` (the client UUID, or null),
+/// `code` and `latency_ms`. Nothing else is ever in the line: no
+/// credential, invite code, card face or request body. The table hash
+/// is [`table_hash`].
+#[must_use]
+pub fn rpc_log_line(
+    method: &'static str,
+    table_id: Option<&str>,
+    request_id: Option<&str>,
+    code: &str,
+    latency_ms: u128,
+) -> Value {
+    let table = table_id.map(table_hash);
+    json!({
+        "event": "rpc",
+        "method": method,
+        "table": table,
+        "request_id": request_id,
+        "code": code,
+        "latency_ms": latency_ms,
+    })
+}
+
 /// The truncated-hash correlation form for a table or session ID: the
 /// first 12 hex characters of its SHA-256. Raw IDs never reach a log
 /// line; this hash is what lets ops correlate the RPC log with the

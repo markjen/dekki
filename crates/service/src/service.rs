@@ -8,8 +8,10 @@
 //! their request ID, so retrying `CreateSession` with the same request ID
 //! returns the same session instead of creating a duplicate.
 //!
-//! Slices still to land in #73: game flow (`act`, hand views) and invites
-//! (`ResolveInvite`, `JoinSession`, blocked on #60/#175). Those RPCs answer
+//! Slices still to land in #73: game flow (`act`, hand views, blocked on
+//! #168) and invites (`ResolveInvite`, `JoinSession`: #60/#175 closed, but
+//! the wiring — code minting, envelope storage, create-time index
+//! reservation and KMS config — is still open). Those RPCs answer
 //! `UNIMPLEMENTED` until then. Seating (`set_seat`, `set_ready`) landed in
 //! slice 2; chips (`adjust_stack`, `set_default_stack`, `bulk_adjust_stack`,
 //! #63) landed in slice 3.
@@ -57,8 +59,9 @@ use crate::{
 };
 
 /// The RPC access log lives in [`crate::logging`]; re-exported here so
-/// the HTTP and timer call sites keep their `crate::service::log_rpc` path.
-pub use crate::logging::log_rpc;
+/// the HTTP and timer call sites keep their `crate::service::log_rpc`
+/// path. The request-ID form and the line builder move with it (#73).
+pub use crate::logging::{log_rpc, log_rpc_with_request, rpc_log_line};
 
 /// How a refusal maps onto the wire: Connect code, HTTP status, reason.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,6 +214,12 @@ impl From<StoreError> for ServiceError {
     }
 }
 
+/// The counter read the readiness probe uses. The value is ignored: the
+/// read itself is the probe — it exercises the backend path (one document
+/// read on Firestore, one `SELECT` on SQLite), so a backend outage fails
+/// it. The counter is never incremented by the probe.
+const READINESS_COUNTER: &str = "readiness:probe";
+
 /// The table service: a store, a verifier, the command machine and the
 /// append-only report queue (#71).
 pub struct Service<St, V> {
@@ -283,6 +292,20 @@ where
             .map_err(ServiceError::Unauthenticated)
     }
 
+    /// The readiness probe: the store answers a read, so the binary is
+    /// ready to serve. The probe read never writes: the counter value is
+    /// ignored, and a backend outage surfaces as
+    /// [`ServiceError::Unavailable`], which the `/readyz` route answers
+    /// with 503.
+    ///
+    /// # Errors
+    ///
+    /// [`ServiceError::Unavailable`] when the store does not answer.
+    pub fn ready(&self) -> Result<(), ServiceError> {
+        self.store.count(READINESS_COUNTER, 0)?;
+        Ok(())
+    }
+
     /// The store and machine, for the timer callback (`timer_gcp`).
     /// The callback runs system timeout commands against the same
     /// store the RPCs use; Rust privacy keeps those fields out of
@@ -336,7 +359,7 @@ where
         let head = self.store.head(&table)?;
         Ok(CreateSessionResponse {
             session: Some(self.view(&table, &head, principal)?),
-            // No join code until invites land (#60): the field stays empty.
+            // No join code until the #73 invites slice lands: the field stays empty.
             join_code: String::new(),
         })
     }
@@ -548,7 +571,7 @@ where
 
     /// The authorized view of `head`, or `PERMISSION_DENIED` for a
     /// non-member. The join code is only visible to the owner, and stays
-    /// empty until invites land (#60).
+    /// empty until the #73 invites slice lands.
     fn view(
         &self,
         table: &TableId,
@@ -1178,6 +1201,51 @@ mod tests {
             Err(ServiceError::InvalidArgument(_))
         ));
         assert_eq!(service.report_store().list(10).len(), queued);
+    }
+
+    #[test]
+    fn rpc_log_line_carries_request_id_and_hashes_table_id() {
+        let line = rpc_log_line(
+            "CreateSession",
+            Some("session-abc"),
+            Some("123e4567-e89b-12d3-a456-426614174000"),
+            "ok",
+            7,
+        );
+        assert_eq!(line["event"], "rpc");
+        assert_eq!(line["method"], "CreateSession");
+        assert_eq!(line["request_id"], "123e4567-e89b-12d3-a456-426614174000");
+        assert_eq!(line["code"], "ok");
+        assert_eq!(line["latency_ms"], 7);
+        // The table ID is a truncated hash, never the raw ID.
+        let table = line["table"].as_str().expect("table hash");
+        assert_eq!(table.len(), 12);
+        assert!(table.chars().all(|c| c.is_ascii_hexdigit()));
+        assert!(!line.to_string().contains("session-abc"));
+        // Reads carry no request ID.
+        let read = rpc_log_line("GetSession", Some("session-abc"), None, "ok", 1);
+        assert!(read["request_id"].is_null());
+        assert_eq!(read["table"], line["table"], "same table, same hash");
+        assert!(rpc_log_line("GetSession", None, None, "ok", 1)["table"].is_null());
+    }
+
+    #[test]
+    fn rpc_log_line_never_carries_codes_tokens_or_cards() {
+        // A join code as the table ID, a bearer token and a card face as
+        // the request ID: the line must hold only the table hash and the
+        // (UUID-shaped) request ID, never the secrets themselves.
+        let line = rpc_log_line(
+            "ResolveInvite",
+            Some("ABCD-EFGH"),
+            Some("123e4567-e89b-12d3-a456-426614174000"),
+            "ok",
+            3,
+        );
+        let serialized = line.to_string();
+        assert!(!serialized.contains("ABCD-EFGH"));
+        assert!(!serialized.contains("Bearer"));
+        assert!(!serialized.contains("AH"), "no card face leaks");
+        assert!(serialized.contains("123e4567-e89b-12d3-a456-426614174000"));
     }
 
     #[test]

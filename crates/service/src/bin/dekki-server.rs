@@ -25,8 +25,9 @@
 //!   The key refresh loop lands with the deploy pipeline (#93).
 //!
 //! The server keeps the `#54` interop catalog fixture on
-//! `GetRuleCatalog`, serves the table-service RPCs, and answers health
-//! probes on `/health` and `/healthz`.
+//! `GetRuleCatalog`, serves the table-service RPCs, and answers liveness
+//! probes on `/health` and `/healthz` and a store-backed readiness probe
+//! on `/readyz`.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -102,7 +103,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut app = catalog_router(origin.clone())
         .merge(service_router(service.clone(), origin))
-        .merge(health_router());
+        .merge(health_router(service.clone()));
     if let Some(timer) = timer_app(&service) {
         app = app.merge(timer);
     }
