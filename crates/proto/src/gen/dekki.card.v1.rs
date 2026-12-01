@@ -613,6 +613,8 @@ impl ErrorReason {
         }
     }
 }
+/// Rule settings for a Big Two run. Big Two has no configurable options;
+/// the pinned ruleset is docs/rules/big-two.md.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct BigTwoRules {
@@ -621,19 +623,24 @@ impl ::prost::Name for BigTwoRules {
 const NAME: &'static str = "BigTwoRules";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.BigTwoRules".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.BigTwoRules".into() }}
+/// A Big Two command: play a combination or pass the turn.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct BigTwoCommand {
+    /// The command. Exactly one field is set.
     #[prost(oneof="big_two_command::Action", tags="1, 2")]
     pub action: ::core::option::Option<big_two_command::Action>,
 }
 /// Nested message and enum types in `BigTwoCommand`.
 pub mod big_two_command {
+    /// The command. Exactly one field is set.
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Action {
+        /// Play a legal combination from hand.
         #[prost(message, tag="1")]
         PlayCards(super::CardList),
+        /// Pass the turn; not allowed on a fresh lead.
         #[prost(message, tag="2")]
         PassTurn(super::Empty),
     }
@@ -699,17 +706,28 @@ const NAME: &'static str = "BigTwoView";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.BigTwoView".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.BigTwoView".into() }}
 /// The kind of a Big Two combination (docs/rules/big-two.md).
+/// Combinations are listed in ascending strength: a higher category beats
+/// any combination in a lower category.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum BigTwoCombination {
+    /// No combination. Never sent as a played combination.
     Unspecified = 0,
+    /// A single card.
     Single = 1,
+    /// Two cards of the same rank.
     Pair = 2,
+    /// Three cards of the same rank.
     Triple = 3,
+    /// Five cards of consecutive ranks, not all the same suit.
     Straight = 4,
+    /// Five cards of the same suit, not in sequence.
     Flush = 5,
+    /// Three cards of one rank plus two of another.
     FullHouse = 6,
+    /// Four cards of one rank plus any kicker card.
     FourOfAKind = 7,
+    /// Five consecutive ranks of the same suit; the strongest combination.
     StraightFlush = 8,
 }
 impl BigTwoCombination {
@@ -1646,27 +1664,37 @@ impl HoldEmPhase {
         }
     }
 }
+/// The rules for one game run: which game, which pinned rules version,
+/// and that game's settings. Exactly one settings field is set.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GameRules {
+    /// The game this run plays.
     #[prost(enumeration="Game", tag="1")]
     pub game: i32,
+    /// The pinned rules version, for example the rules document's version.
     #[prost(string, tag="2")]
     pub rules_version: ::prost::alloc::string::String,
+    /// Per-game settings. Exactly one field is set, matching `game`.
     #[prost(oneof="game_rules::Settings", tags="3, 4, 5, 6")]
     pub settings: ::core::option::Option<game_rules::Settings>,
 }
 /// Nested message and enum types in `GameRules`.
 pub mod game_rules {
+    /// Per-game settings. Exactly one field is set, matching `game`.
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Oneof)]
     pub enum Settings {
+        /// Texas Hold'em settings.
         #[prost(message, tag="3")]
         HoldEm(super::HoldEmRules),
+        /// Hearts settings.
         #[prost(message, tag="4")]
         Hearts(super::HeartsRules),
+        /// Big Two settings.
         #[prost(message, tag="5")]
         BigTwo(super::BigTwoRules),
+        /// Euchre settings.
         #[prost(message, tag="6")]
         Euchre(super::EuchreRules),
     }
@@ -1675,13 +1703,18 @@ impl ::prost::Name for GameRules {
 const NAME: &'static str = "GameRules";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GameRules".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GameRules".into() }}
+/// Request to create a new session (table). The caller becomes its owner.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CreateSessionRequest {
+    /// Idempotency key for this request. Must be a UUID; reusing one with a
+    /// different payload is an idempotency conflict.
     #[prost(string, tag="1")]
     pub request_id: ::prost::alloc::string::String,
+    /// The table's title, shown in invites and session lists.
     #[prost(string, tag="2")]
     pub title: ::prost::alloc::string::String,
+    /// The creating member's display name.
     #[prost(string, tag="3")]
     pub display_name: ::prost::alloc::string::String,
 }
@@ -1689,11 +1722,14 @@ impl ::prost::Name for CreateSessionRequest {
 const NAME: &'static str = "CreateSessionRequest";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.CreateSessionRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.CreateSessionRequest".into() }}
+/// Response to creating a session: the new session view and its invite code.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CreateSessionResponse {
+    /// The created session.
     #[prost(message, optional, tag="1")]
     pub session: ::core::option::Option<SessionView>,
+    /// The invite code for this session; share it to let others join.
     #[prost(string, tag="2")]
     pub join_code: ::prost::alloc::string::String,
 }
@@ -1701,9 +1737,11 @@ impl ::prost::Name for CreateSessionResponse {
 const NAME: &'static str = "CreateSessionResponse";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.CreateSessionResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.CreateSessionResponse".into() }}
+/// Request to resolve an invite code to the session it names.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ResolveInviteRequest {
+    /// The invite code to resolve.
     #[prost(string, tag="1")]
     pub join_code: ::prost::alloc::string::String,
 }
@@ -1711,11 +1749,14 @@ impl ::prost::Name for ResolveInviteRequest {
 const NAME: &'static str = "ResolveInviteRequest";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ResolveInviteRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ResolveInviteRequest".into() }}
+/// Response to resolving an invite code: the session title and authority.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ResolveInviteResponse {
+    /// The session's title.
     #[prost(string, tag="1")]
     pub title: ::prost::alloc::string::String,
+    /// Where the session's authoritative state lives.
     #[prost(enumeration="Authority", tag="2")]
     pub authority: i32,
 }
@@ -1723,13 +1764,18 @@ impl ::prost::Name for ResolveInviteResponse {
 const NAME: &'static str = "ResolveInviteResponse";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ResolveInviteResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ResolveInviteResponse".into() }}
+/// Request to join a session with an invite code.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct JoinSessionRequest {
+    /// Idempotency key for this request. Must be a UUID; reusing one with a
+    /// different payload is an idempotency conflict.
     #[prost(string, tag="1")]
     pub request_id: ::prost::alloc::string::String,
+    /// The invite code for the session to join.
     #[prost(string, tag="2")]
     pub join_code: ::prost::alloc::string::String,
+    /// The joining member's display name.
     #[prost(string, tag="3")]
     pub display_name: ::prost::alloc::string::String,
 }
@@ -1737,9 +1783,11 @@ impl ::prost::Name for JoinSessionRequest {
 const NAME: &'static str = "JoinSessionRequest";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.JoinSessionRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.JoinSessionRequest".into() }}
+/// Response to joining a session: the session view for the new member.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct JoinSessionResponse {
+    /// The joined session, as seen by the new member.
     #[prost(message, optional, tag="1")]
     pub session: ::core::option::Option<SessionView>,
 }
@@ -1747,6 +1795,7 @@ impl ::prost::Name for JoinSessionResponse {
 const NAME: &'static str = "JoinSessionResponse";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.JoinSessionResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.JoinSessionResponse".into() }}
+/// Request for the rule catalog: the games and rule options a table can run.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct GetRuleCatalogRequest {
@@ -1755,9 +1804,11 @@ impl ::prost::Name for GetRuleCatalogRequest {
 const NAME: &'static str = "GetRuleCatalogRequest";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GetRuleCatalogRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GetRuleCatalogRequest".into() }}
+/// Response to the rule catalog request.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetRuleCatalogResponse {
+    /// One option per playable game and rules variant.
     #[prost(message, repeated, tag="1")]
     pub options: ::prost::alloc::vec::Vec<RuleOption>,
 }
@@ -1765,15 +1816,20 @@ impl ::prost::Name for GetRuleCatalogResponse {
 const NAME: &'static str = "GetRuleCatalogResponse";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GetRuleCatalogResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GetRuleCatalogResponse".into() }}
+/// One playable option in the rule catalog.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RuleOption {
+    /// The default rules for this option.
     #[prost(message, optional, tag="1")]
     pub defaults: ::core::option::Option<GameRules>,
+    /// The fewest players this option supports.
     #[prost(uint32, tag="2")]
     pub min_players: u32,
+    /// The most players this option supports.
     #[prost(uint32, tag="3")]
     pub max_players: u32,
+    /// Whether this option uses chip betting.
     #[prost(bool, tag="4")]
     pub uses_betting: bool,
 }
@@ -1781,9 +1837,11 @@ impl ::prost::Name for RuleOption {
 const NAME: &'static str = "RuleOption";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.RuleOption".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.RuleOption".into() }}
+/// Request for the current view of one session.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetSessionRequest {
+    /// The session to fetch.
     #[prost(string, tag="1")]
     pub session_id: ::prost::alloc::string::String,
 }
@@ -1798,14 +1856,20 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GetSessionRequ
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ReportNameRequest {
+    /// Idempotency key for this request. Must be a UUID; reusing one with a
+    /// different payload is an idempotency conflict.
     #[prost(string, tag="1")]
     pub request_id: ::prost::alloc::string::String,
+    /// The session the report is about.
     #[prost(string, tag="2")]
     pub session_id: ::prost::alloc::string::String,
+    /// The reported member; empty when the report targets the table title.
     #[prost(string, tag="3")]
     pub reported_member_id: ::prost::alloc::string::String,
+    /// Why the name is being reported.
     #[prost(enumeration="ReportReason", tag="4")]
     pub reason: i32,
+    /// Free-text detail, at most 500 characters.
     #[prost(string, tag="5")]
     pub detail: ::prost::alloc::string::String,
 }
@@ -1813,9 +1877,11 @@ impl ::prost::Name for ReportNameRequest {
 const NAME: &'static str = "ReportNameRequest";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ReportNameRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ReportNameRequest".into() }}
+/// Response to reporting a name: the report's identifier.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ReportNameResponse {
+    /// The identifier of the recorded report.
     #[prost(string, tag="1")]
     pub report_id: ::prost::alloc::string::String,
 }
@@ -1823,9 +1889,11 @@ impl ::prost::Name for ReportNameResponse {
 const NAME: &'static str = "ReportNameResponse";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ReportNameResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ReportNameResponse".into() }}
+/// Response to fetching a session: the current session view.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetSessionResponse {
+    /// The requested session.
     #[prost(message, optional, tag="1")]
     pub session: ::core::option::Option<SessionView>,
 }
@@ -1833,40 +1901,59 @@ impl ::prost::Name for GetSessionResponse {
 const NAME: &'static str = "GetSessionResponse";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GetSessionResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GetSessionResponse".into() }}
+/// The current view of a session, as seen by the requesting member. Hidden
+/// information (other members' cards, the join code for members without
+/// invite-management permission) is omitted or redacted.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SessionView {
+    /// The session's identifier.
     #[prost(string, tag="1")]
     pub session_id: ::prost::alloc::string::String,
+    /// The table's title.
     #[prost(string, tag="2")]
     pub title: ::prost::alloc::string::String,
+    /// Monotonic version of the session state; increments on every accepted change.
     #[prost(uint64, tag="3")]
     pub state_version: u64,
+    /// Cursor of the latest event; pass as `after_cursor` to read newer events.
     #[prost(uint64, tag="4")]
     pub event_cursor: u64,
+    /// Epoch of the session's authority, incremented when authority moves; a
+    /// deadline or view from an older epoch is stale.
     #[prost(uint64, tag="5")]
     pub authority_epoch: u64,
+    /// Where the session's authoritative state lives.
     #[prost(enumeration="Authority", tag="6")]
     pub authority: i32,
+    /// The session's lifecycle phase.
     #[prost(enumeration="Phase", tag="7")]
     pub phase: i32,
+    /// The member id of the session owner.
     #[prost(string, tag="8")]
     pub owner_member_id: ::prost::alloc::string::String,
+    /// The member id of the requesting member (the viewer).
     #[prost(string, tag="9")]
     pub viewer_member_id: ::prost::alloc::string::String,
+    /// The session's members.
     #[prost(message, repeated, tag="10")]
     pub members: ::prost::alloc::vec::Vec<MemberView>,
+    /// The rules of the selected game.
     #[prost(message, optional, tag="11")]
     pub selected_rules: ::core::option::Option<GameRules>,
+    /// The hand in progress, when a hand is running.
     #[prost(message, optional, tag="12")]
     pub active_hand: ::core::option::Option<HandView>,
     /// Available only to members with invite-management permission.
     #[prost(string, optional, tag="13")]
     pub join_code: ::core::option::Option<::prost::alloc::string::String>,
+    /// The default chip stack for members of this session.
     #[prost(uint64, tag="14")]
     pub default_stack: u64,
+    /// The identifier of the current game run, when a game is selected.
     #[prost(string, optional, tag="15")]
     pub game_run_id: ::core::option::Option<::prost::alloc::string::String>,
+    /// Scores per game, shared by the members listed in each score.
     #[prost(message, repeated, tag="16")]
     pub game_scores: ::prost::alloc::vec::Vec<GameScore>,
 }
@@ -1874,17 +1961,23 @@ impl ::prost::Name for SessionView {
 const NAME: &'static str = "SessionView";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SessionView".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SessionView".into() }}
+/// One member of a session, as seen by the viewer.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct MemberView {
+    /// The member's identifier.
     #[prost(string, tag="1")]
     pub member_id: ::prost::alloc::string::String,
+    /// The member's display name.
     #[prost(string, tag="2")]
     pub display_name: ::prost::alloc::string::String,
+    /// The member's seat number, when seated.
     #[prost(uint32, optional, tag="3")]
     pub seat_number: ::core::option::Option<u32>,
+    /// The member's chip stack.
     #[prost(uint64, tag="4")]
     pub stack: u64,
+    /// Whether the member is ready to play.
     #[prost(bool, tag="5")]
     pub ready: bool,
 }
@@ -1892,35 +1985,49 @@ impl ::prost::Name for MemberView {
 const NAME: &'static str = "MemberView";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.MemberView".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.MemberView".into() }}
+/// The view of the hand in progress, as seen by the requesting member.
+/// Other members' hidden cards are omitted; only the viewer's own cards
+/// appear in `own_cards`.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HandView {
+    /// The hand's identifier.
     #[prost(string, tag="1")]
     pub hand_id: ::prost::alloc::string::String,
+    /// The rules of this hand.
     #[prost(message, optional, tag="2")]
     pub rules: ::core::option::Option<GameRules>,
     /// Documented per rule version, e.g. preflop, flop, turn, river.
     #[prost(string, tag="3")]
     pub stage: ::prost::alloc::string::String,
+    /// The member whose turn it is to act, when a member is to act.
     #[prost(string, optional, tag="4")]
     pub acting_member_id: ::core::option::Option<::prost::alloc::string::String>,
+    /// The viewer's own cards.
     #[prost(message, repeated, tag="5")]
     pub own_cards: ::prost::alloc::vec::Vec<Card>,
+    /// The shared board cards, when the game has a board.
     #[prost(message, repeated, tag="6")]
     pub board: ::prost::alloc::vec::Vec<Card>,
+    /// The cards currently played on the table, per member.
     #[prost(message, repeated, tag="7")]
     pub current_play: ::prost::alloc::vec::Vec<PlayedCards>,
+    /// The actions the acting member may legally take now.
     #[prost(message, repeated, tag="8")]
     pub legal_actions: ::prost::alloc::vec::Vec<LegalAction>,
+    /// The pots in play, including side pots.
     #[prost(message, repeated, tag="9")]
     pub pots: ::prost::alloc::vec::Vec<Pot>,
+    /// Commitment to the shuffle for this hand, for later verification.
     #[prost(bytes="vec", tag="10")]
     pub shuffle_commitment: ::prost::alloc::vec::Vec<u8>,
     /// Current-street commitments by member, including paid blinds.
     #[prost(message, repeated, tag="11")]
     pub street_commitments: ::prost::alloc::vec::Vec<MemberAmount>,
+    /// Scores for this hand, shared by the members listed in each score.
     #[prost(message, repeated, tag="12")]
     pub scores: ::prost::alloc::vec::Vec<GameScore>,
+    /// The identifier of the game run this hand belongs to.
     #[prost(string, tag="13")]
     pub game_run_id: ::prost::alloc::string::String,
     /// Unix-millisecond deadline for the acting member's turn, when the host
@@ -1936,35 +2043,48 @@ impl ::prost::Name for HandView {
 const NAME: &'static str = "HandView";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HandView".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HandView".into() }}
+/// One action the acting member may take. Exactly one field is set.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct LegalAction {
+    /// The action being offered.
     #[prost(oneof="legal_action::Action", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
     pub action: ::core::option::Option<legal_action::Action>,
 }
 /// Nested message and enum types in `LegalAction`.
 pub mod legal_action {
+    /// The action being offered.
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Action {
+        /// Play cards from hand (card games).
         #[prost(message, tag="1")]
         PlayCards(super::CardSelection),
+        /// Pass cards to another player (Hearts).
         #[prost(message, tag="2")]
         PassCards(super::CardSelection),
+        /// Pass the turn without playing (Big Two).
         #[prost(message, tag="3")]
         PassTurn(super::Empty),
+        /// Choose the trump suit (Euchre).
         #[prost(message, tag="4")]
         ChooseTrump(super::TrumpOptions),
+        /// Discard a card (Euchre dealer pickup).
         #[prost(message, tag="5")]
         Discard(super::CardSelection),
+        /// Check (Hold'em).
         #[prost(message, tag="6")]
         Check(super::Empty),
+        /// Call the current wager (Hold'em).
         #[prost(message, tag="7")]
         Call(super::CallOption),
+        /// Raise or bet (Hold'em).
         #[prost(message, tag="8")]
         Wager(super::WagerOption),
+        /// Fold (Hold'em).
         #[prost(message, tag="9")]
         Fold(super::Empty),
+        /// Go all in (Hold'em).
         #[prost(message, tag="10")]
         AllIn(super::AllInOption),
     }
@@ -1977,10 +2097,15 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.LegalAction".i
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum ReportReason {
+    /// No reason given. Never sent as a report's reason.
     Unspecified = 0,
+    /// The reported name is offensive.
     OffensiveName = 1,
+    /// The reported name impersonates someone.
     Impersonation = 2,
+    /// The reported name is spam.
     Spam = 3,
+    /// Some other reason; explain it in `detail`.
     Other = 4,
 }
 impl ReportReason {
@@ -2275,11 +2400,14 @@ impl AdjustKind {
         }
     }
 }
+/// Request to read a page of a session's event log.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ReadEventsRequest {
+    /// The session whose events to read.
     #[prost(string, tag="1")]
     pub session_id: ::prost::alloc::string::String,
+    /// Return events after this cursor; 0 reads from the start.
     #[prost(uint64, tag="2")]
     pub after_cursor: u64,
     /// Default 100, maximum 500; larger values are clamped by the server.
@@ -2290,13 +2418,18 @@ impl ::prost::Name for ReadEventsRequest {
 const NAME: &'static str = "ReadEventsRequest";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ReadEventsRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ReadEventsRequest".into() }}
+/// Response to reading events: the page, the next cursor, and, when the
+/// page reaches the head, the current view.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ReadEventsResponse {
+    /// The events in this page, in cursor order.
     #[prost(message, repeated, tag="1")]
     pub events: ::prost::alloc::vec::Vec<EventView>,
+    /// The cursor to pass as `after_cursor` for the next page.
     #[prost(uint64, tag="2")]
     pub next_cursor: u64,
+    /// Whether more events follow this page.
     #[prost(bool, tag="3")]
     pub has_more: bool,
     /// When present, replace local state and resume from this snapshot's cursor.
@@ -2310,45 +2443,63 @@ impl ::prost::Name for ReadEventsResponse {
 const NAME: &'static str = "ReadEventsResponse";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ReadEventsResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ReadEventsResponse".into() }}
+/// One event in a session's log, with the state version it produced.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EventView {
+    /// The event's position in the log; strictly increasing per session.
     #[prost(uint64, tag="1")]
     pub cursor: u64,
+    /// The session state version after this event was applied.
     #[prost(uint64, tag="2")]
     pub state_version: u64,
+    /// The hand this event belongs to, when it belongs to a hand.
     #[prost(string, optional, tag="3")]
     pub hand_id: ::core::option::Option<::prost::alloc::string::String>,
+    /// The event payload. Exactly one field is set.
     #[prost(oneof="event_view::Event", tags="4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15")]
     pub event: ::core::option::Option<event_view::Event>,
 }
 /// Nested message and enum types in `EventView`.
 pub mod event_view {
+    /// The event payload. Exactly one field is set.
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Event {
+        /// A game was selected for the table.
         #[prost(message, tag="4")]
         GameSelected(super::GameSelected),
+        /// A hand started.
         #[prost(message, tag="5")]
         HandStarted(super::HandStarted),
+        /// Cards were dealt to a member.
         #[prost(message, tag="6")]
         CardsDealt(super::CardsDealt),
+        /// Cards were played.
         #[prost(message, tag="7")]
         CardsPlayed(super::PlayedCards),
+        /// A wager was made.
         #[prost(message, tag="8")]
         Wager(super::BettingEvent),
+        /// A hand completed.
         #[prost(message, tag="9")]
         HandCompleted(super::HandCompleted),
+        /// A chip ledger entry was recorded.
         #[prost(message, tag="10")]
         ChipEntry(super::ChipEntry),
+        /// The session itself changed (members, title or phase).
         #[prost(message, tag="11")]
         SessionChanged(super::SessionChanged),
+        /// Board cards were revealed.
         #[prost(message, tag="12")]
         BoardRevealed(super::CardList),
+        /// The hand's stage or acting member advanced.
         #[prost(message, tag="13")]
         RuleProgress(super::RuleProgress),
+        /// Cards were revealed.
         #[prost(message, tag="14")]
         CardsRevealed(super::CardsRevealed),
+        /// Cards moved privately between members.
         #[prost(message, tag="15")]
         PrivateCardMove(super::PrivateCardMove),
     }
@@ -2357,11 +2508,14 @@ impl ::prost::Name for EventView {
 const NAME: &'static str = "EventView";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.EventView".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.EventView".into() }}
+/// A game was selected for the table, starting a new game run.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GameSelected {
+    /// The selected game's rules.
     #[prost(message, optional, tag="1")]
     pub rules: ::core::option::Option<GameRules>,
+    /// The identifier of the game run this selection starts.
     #[prost(string, tag="2")]
     pub game_run_id: ::prost::alloc::string::String,
 }
@@ -2369,13 +2523,18 @@ impl ::prost::Name for GameSelected {
 const NAME: &'static str = "GameSelected";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GameSelected".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GameSelected".into() }}
+/// Cards moved privately between members. Faces are visible only when the
+/// pinned rule projection authorizes them.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PrivateCardMove {
+    /// The member who moved the cards.
     #[prost(string, tag="1")]
     pub member_id: ::prost::alloc::string::String,
+    /// The member who received the cards, when the move has a recipient.
     #[prost(string, optional, tag="2")]
     pub recipient_member_id: ::core::option::Option<::prost::alloc::string::String>,
+    /// How many cards moved.
     #[prost(uint32, tag="3")]
     pub count: u32,
     /// Present only when the pinned rule projection authorizes these faces.
@@ -2386,11 +2545,14 @@ impl ::prost::Name for PrivateCardMove {
 const NAME: &'static str = "PrivateCardMove";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.PrivateCardMove".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.PrivateCardMove".into() }}
+/// A hand started under these rules.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HandStarted {
+    /// The rules of the hand.
     #[prost(message, optional, tag="1")]
     pub rules: ::core::option::Option<GameRules>,
+    /// Commitment to the hand's shuffle, for later verification.
     #[prost(bytes="vec", tag="2")]
     pub shuffle_commitment: ::prost::alloc::vec::Vec<u8>,
 }
@@ -2398,11 +2560,14 @@ impl ::prost::Name for HandStarted {
 const NAME: &'static str = "HandStarted";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HandStarted".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HandStarted".into() }}
+/// Cards were dealt to one member.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CardsDealt {
+    /// The member who was dealt.
     #[prost(string, tag="1")]
     pub member_id: ::prost::alloc::string::String,
+    /// How many cards were dealt.
     #[prost(uint32, tag="2")]
     pub count: u32,
     /// Populated only for the receiving player.
@@ -2413,11 +2578,14 @@ impl ::prost::Name for CardsDealt {
 const NAME: &'static str = "CardsDealt";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.CardsDealt".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.CardsDealt".into() }}
+/// Cards were revealed face-up.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CardsRevealed {
+    /// The member whose cards were revealed.
     #[prost(string, tag="1")]
     pub member_id: ::prost::alloc::string::String,
+    /// The revealed cards.
     #[prost(message, repeated, tag="2")]
     pub cards: ::prost::alloc::vec::Vec<Card>,
 }
@@ -2425,13 +2593,17 @@ impl ::prost::Name for CardsRevealed {
 const NAME: &'static str = "CardsRevealed";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.CardsRevealed".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.CardsRevealed".into() }}
+/// The hand's stage advanced, or the acting member or trump changed.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RuleProgress {
+    /// The new stage, documented per rule version.
     #[prost(string, tag="1")]
     pub stage: ::prost::alloc::string::String,
+    /// The member to act now, when a member is to act.
     #[prost(string, optional, tag="2")]
     pub acting_member_id: ::core::option::Option<::prost::alloc::string::String>,
+    /// The trump suit, when trump is set.
     #[prost(enumeration="Suit", optional, tag="3")]
     pub trump: ::core::option::Option<i32>,
 }
@@ -2439,6 +2611,7 @@ impl ::prost::Name for RuleProgress {
 const NAME: &'static str = "RuleProgress";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.RuleProgress".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.RuleProgress".into() }}
+/// The session itself changed (members, title or phase).
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct SessionChanged {
@@ -2447,9 +2620,11 @@ impl ::prost::Name for SessionChanged {
 const NAME: &'static str = "SessionChanged";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SessionChanged".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SessionChanged".into() }}
+/// A hand completed; the result is in the summary.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HandCompleted {
+    /// The completed hand's summary.
     #[prost(message, optional, tag="1")]
     pub summary: ::core::option::Option<HandSummary>,
 }
@@ -2457,23 +2632,32 @@ impl ::prost::Name for HandCompleted {
 const NAME: &'static str = "HandCompleted";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HandCompleted".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HandCompleted".into() }}
+/// The result of one completed hand.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HandSummary {
+    /// The hand's identifier.
     #[prost(string, tag="1")]
     pub hand_id: ::prost::alloc::string::String,
+    /// The hand's number within the session, in play order.
     #[prost(uint64, tag="2")]
     pub hand_number: u64,
+    /// The rules the hand was played under.
     #[prost(message, optional, tag="3")]
     pub rules: ::core::option::Option<GameRules>,
+    /// How the hand ended.
     #[prost(enumeration="HandOutcome", tag="4")]
     pub outcome: i32,
+    /// Chip awards for this hand, per member.
     #[prost(message, repeated, tag="5")]
     pub awards: ::prost::alloc::vec::Vec<MemberAmount>,
+    /// Scores for this hand, shared by the members listed in each score.
     #[prost(message, repeated, tag="6")]
     pub scores: ::prost::alloc::vec::Vec<GameScore>,
+    /// The identifier of the game run this hand belongs to.
     #[prost(string, tag="7")]
     pub game_run_id: ::prost::alloc::string::String,
+    /// When the hand completed, as Unix milliseconds.
     #[prost(uint64, tag="8")]
     pub completed_at_unix_ms: u64,
 }
@@ -2481,25 +2665,35 @@ impl ::prost::Name for HandSummary {
 const NAME: &'static str = "HandSummary";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HandSummary".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HandSummary".into() }}
+/// One entry in a session's chip ledger.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ChipEntry {
+    /// The entry's identifier.
     #[prost(string, tag="1")]
     pub entry_id: ::prost::alloc::string::String,
+    /// The session this entry belongs to.
     #[prost(string, tag="2")]
     pub session_id: ::prost::alloc::string::String,
+    /// The hand this entry belongs to, when it belongs to a hand.
     #[prost(string, optional, tag="3")]
     pub hand_id: ::core::option::Option<::prost::alloc::string::String>,
+    /// The member whose balance changed.
     #[prost(string, tag="4")]
     pub member_id: ::prost::alloc::string::String,
+    /// The signed chip change; negative for a loss or payment.
     #[prost(sint64, tag="5")]
     pub delta: i64,
+    /// The member's balance after this entry was applied.
     #[prost(uint64, tag="6")]
     pub balance_after: u64,
+    /// Human-readable reason for the entry.
     #[prost(string, tag="7")]
     pub reason: ::prost::alloc::string::String,
+    /// Why the entry was recorded.
     #[prost(enumeration="ChipEntryKind", tag="8")]
     pub kind: i32,
+    /// The event cursor of the event that recorded this entry.
     #[prost(uint64, tag="9")]
     pub event_cursor: u64,
     /// The member who acted: the acting leader for a host adjustment.
@@ -2511,9 +2705,11 @@ impl ::prost::Name for ChipEntry {
 const NAME: &'static str = "ChipEntry";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ChipEntry".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ChipEntry".into() }}
+/// Request for the caller's sessions, newest first, page by page.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListMySessionsRequest {
+    /// Opaque page token from a previous response; empty for the first page.
     #[prost(string, tag="1")]
     pub page_token: ::prost::alloc::string::String,
     /// Default 50, maximum 100; larger values are clamped by the server.
@@ -2524,11 +2720,14 @@ impl ::prost::Name for ListMySessionsRequest {
 const NAME: &'static str = "ListMySessionsRequest";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ListMySessionsRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ListMySessionsRequest".into() }}
+/// Response to listing the caller's sessions.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListMySessionsResponse {
+    /// The sessions in this page.
     #[prost(message, repeated, tag="1")]
     pub sessions: ::prost::alloc::vec::Vec<SessionSummary>,
+    /// Opaque token for the next page; empty when there are no more pages.
     #[prost(string, tag="2")]
     pub next_page_token: ::prost::alloc::string::String,
 }
@@ -2536,15 +2735,20 @@ impl ::prost::Name for ListMySessionsResponse {
 const NAME: &'static str = "ListMySessionsResponse";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ListMySessionsResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ListMySessionsResponse".into() }}
+/// A session in a list: identity, title, phase and last activity.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SessionSummary {
+    /// The session's identifier.
     #[prost(string, tag="1")]
     pub session_id: ::prost::alloc::string::String,
+    /// The table's title.
     #[prost(string, tag="2")]
     pub title: ::prost::alloc::string::String,
+    /// The session's lifecycle phase.
     #[prost(enumeration="Phase", tag="3")]
     pub phase: i32,
+    /// When the session was last updated, as Unix milliseconds.
     #[prost(uint64, tag="4")]
     pub updated_at_unix_ms: u64,
 }
@@ -2552,11 +2756,14 @@ impl ::prost::Name for SessionSummary {
 const NAME: &'static str = "SessionSummary";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SessionSummary".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SessionSummary".into() }}
+/// Request for the completed hands of a session, page by page.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListHandsRequest {
+    /// The session whose hands to list.
     #[prost(string, tag="1")]
     pub session_id: ::prost::alloc::string::String,
+    /// Opaque page token from a previous response; empty for the first page.
     #[prost(string, tag="2")]
     pub page_token: ::prost::alloc::string::String,
     /// Default 50, maximum 100; larger values are clamped by the server.
@@ -2567,11 +2774,14 @@ impl ::prost::Name for ListHandsRequest {
 const NAME: &'static str = "ListHandsRequest";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ListHandsRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ListHandsRequest".into() }}
+/// Response to listing a session's hands.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListHandsResponse {
+    /// The hands in this page.
     #[prost(message, repeated, tag="1")]
     pub hands: ::prost::alloc::vec::Vec<HandSummary>,
+    /// Opaque token for the next page; empty when there are no more pages.
     #[prost(string, tag="2")]
     pub next_page_token: ::prost::alloc::string::String,
 }
@@ -2579,13 +2789,17 @@ impl ::prost::Name for ListHandsResponse {
 const NAME: &'static str = "ListHandsResponse";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ListHandsResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ListHandsResponse".into() }}
+/// Request for one hand's summary and a page of its events.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetHandRequest {
+    /// The session the hand belongs to.
     #[prost(string, tag="1")]
     pub session_id: ::prost::alloc::string::String,
+    /// The hand to fetch.
     #[prost(string, tag="2")]
     pub hand_id: ::prost::alloc::string::String,
+    /// Opaque page token from a previous response; empty for the first page.
     #[prost(string, tag="3")]
     pub page_token: ::prost::alloc::string::String,
     /// Default 50, maximum 100; larger values are clamped by the server.
@@ -2596,13 +2810,17 @@ impl ::prost::Name for GetHandRequest {
 const NAME: &'static str = "GetHandRequest";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GetHandRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GetHandRequest".into() }}
+/// Response to fetching one hand: its summary and a page of its events.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetHandResponse {
+    /// The hand's summary.
     #[prost(message, optional, tag="1")]
     pub hand: ::core::option::Option<HandSummary>,
+    /// The hand's events in this page, in cursor order.
     #[prost(message, repeated, tag="2")]
     pub events: ::prost::alloc::vec::Vec<EventView>,
+    /// Opaque token for the next page; empty when there are no more pages.
     #[prost(string, tag="3")]
     pub next_page_token: ::prost::alloc::string::String,
 }
@@ -2610,11 +2828,14 @@ impl ::prost::Name for GetHandResponse {
 const NAME: &'static str = "GetHandResponse";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GetHandResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GetHandResponse".into() }}
+/// Request for a session's chip ledger entries, page by page.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListChipEntriesRequest {
+    /// The session whose entries to list.
     #[prost(string, tag="1")]
     pub session_id: ::prost::alloc::string::String,
+    /// Opaque page token from a previous response; empty for the first page.
     #[prost(string, tag="2")]
     pub page_token: ::prost::alloc::string::String,
     /// Default 50, maximum 100; larger values are clamped by the server.
@@ -2625,11 +2846,14 @@ impl ::prost::Name for ListChipEntriesRequest {
 const NAME: &'static str = "ListChipEntriesRequest";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ListChipEntriesRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ListChipEntriesRequest".into() }}
+/// Response to listing a session's chip entries.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListChipEntriesResponse {
+    /// The entries in this page.
     #[prost(message, repeated, tag="1")]
     pub entries: ::prost::alloc::vec::Vec<ChipEntry>,
+    /// Opaque token for the next page; empty when there are no more pages.
     #[prost(string, tag="2")]
     pub next_page_token: ::prost::alloc::string::String,
 }
@@ -2637,11 +2861,15 @@ impl ::prost::Name for ListChipEntriesResponse {
 const NAME: &'static str = "ListChipEntriesResponse";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ListChipEntriesResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ListChipEntriesResponse".into() }}
+/// The outcome of a completed hand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum HandOutcome {
+    /// No outcome. Never sent as a completed hand's outcome.
     Unspecified = 0,
+    /// The hand played to a result; awards and scores are in the summary.
     Played = 1,
+    /// The hand was voided and produced no result.
     Void = 2,
 }
 impl HandOutcome {
@@ -2666,13 +2894,19 @@ impl HandOutcome {
         }
     }
 }
+/// Why a chip ledger entry was recorded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum ChipEntryKind {
+    /// No kind. Never sent as an entry's kind.
     Unspecified = 0,
+    /// The host adjusted a member's stack.
     HostAdjustment = 1,
+    /// A member contributed chips (buy-in or top-up).
     Contribution = 2,
+    /// Chips were awarded by settlement.
     Award = 3,
+    /// Chips were refunded.
     Refund = 4,
 }
 impl ChipEntryKind {

@@ -18,6 +18,8 @@ import 'common.pb.dart' as $1;
 
 export 'big_two.pbenum.dart';
 
+/// Rule settings for a Big Two run. Big Two has no configurable options;
+/// the pinned ruleset is docs/rules/big-two.md.
 class BigTwoRules extends $pb.GeneratedMessage {
   factory BigTwoRules() => create();
   BigTwoRules._() : super();
@@ -59,6 +61,7 @@ class BigTwoRules extends $pb.GeneratedMessage {
 
 enum BigTwoCommand_Action { playCards, passTurn, notSet }
 
+/// A Big Two command: play a combination or pass the turn.
 class BigTwoCommand extends $pb.GeneratedMessage {
   factory BigTwoCommand({
     $1.CardList? playCards,
@@ -125,6 +128,7 @@ class BigTwoCommand extends $pb.GeneratedMessage {
       _BigTwoCommand_ActionByTag[$_whichOneof(0)]!;
   void clearAction() => clearField($_whichOneof(0));
 
+  /// Play a legal combination from hand.
   @$pb.TagNumber(1)
   $1.CardList get playCards => $_getN(0);
   @$pb.TagNumber(1)
@@ -139,6 +143,7 @@ class BigTwoCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   $1.CardList ensurePlayCards() => $_ensure(0);
 
+  /// Pass the turn; not allowed on a fresh lead.
   @$pb.TagNumber(2)
   $1.Empty get passTurn => $_getN(1);
   @$pb.TagNumber(2)

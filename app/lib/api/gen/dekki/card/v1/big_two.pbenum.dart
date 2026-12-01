@@ -14,6 +14,8 @@ import 'dart:core' as $core;
 import 'package:protobuf/protobuf.dart' as $pb;
 
 /// The kind of a Big Two combination (docs/rules/big-two.md).
+/// Combinations are listed in ascending strength: a higher category beats
+/// any combination in a lower category.
 class BigTwoCombination extends $pb.ProtobufEnum {
   static const BigTwoCombination BIG_TWO_COMBINATION_UNSPECIFIED =
       BigTwoCombination._(

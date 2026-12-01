@@ -22,6 +22,7 @@ import 'table.pb.dart' as $6;
 
 export 'history.pbenum.dart';
 
+/// Request to read a page of a session's event log.
 class ReadEventsRequest extends $pb.GeneratedMessage {
   factory ReadEventsRequest({
     $core.String? sessionId,
@@ -82,6 +83,7 @@ class ReadEventsRequest extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<ReadEventsRequest>(create);
   static ReadEventsRequest? _defaultInstance;
 
+  /// The session whose events to read.
   @$pb.TagNumber(1)
   $core.String get sessionId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -94,6 +96,7 @@ class ReadEventsRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearSessionId() => clearField(1);
 
+  /// Return events after this cursor; 0 reads from the start.
   @$pb.TagNumber(2)
   $fixnum.Int64 get afterCursor => $_getI64(1);
   @$pb.TagNumber(2)
@@ -120,6 +123,8 @@ class ReadEventsRequest extends $pb.GeneratedMessage {
   void clearLimit() => clearField(3);
 }
 
+/// Response to reading events: the page, the next cursor, and, when the
+/// page reaches the head, the current view.
 class ReadEventsResponse extends $pb.GeneratedMessage {
   factory ReadEventsResponse({
     $core.Iterable<EventView>? events,
@@ -193,9 +198,11 @@ class ReadEventsResponse extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<ReadEventsResponse>(create);
   static ReadEventsResponse? _defaultInstance;
 
+  /// The events in this page, in cursor order.
   @$pb.TagNumber(1)
   $core.List<EventView> get events => $_getList(0);
 
+  /// The cursor to pass as `after_cursor` for the next page.
   @$pb.TagNumber(2)
   $fixnum.Int64 get nextCursor => $_getI64(1);
   @$pb.TagNumber(2)
@@ -208,6 +215,7 @@ class ReadEventsResponse extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearNextCursor() => clearField(2);
 
+  /// Whether more events follow this page.
   @$pb.TagNumber(3)
   $core.bool get hasMore => $_getBF(2);
   @$pb.TagNumber(3)
@@ -267,6 +275,7 @@ enum EventView_Event {
   notSet
 }
 
+/// One event in a session's log, with the state version it produced.
 class EventView extends $pb.GeneratedMessage {
   factory EventView({
     $fixnum.Int64? cursor,
@@ -417,6 +426,7 @@ class EventView extends $pb.GeneratedMessage {
   EventView_Event whichEvent() => _EventView_EventByTag[$_whichOneof(0)]!;
   void clearEvent() => clearField($_whichOneof(0));
 
+  /// The event's position in the log; strictly increasing per session.
   @$pb.TagNumber(1)
   $fixnum.Int64 get cursor => $_getI64(0);
   @$pb.TagNumber(1)
@@ -429,6 +439,7 @@ class EventView extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearCursor() => clearField(1);
 
+  /// The session state version after this event was applied.
   @$pb.TagNumber(2)
   $fixnum.Int64 get stateVersion => $_getI64(1);
   @$pb.TagNumber(2)
@@ -441,6 +452,7 @@ class EventView extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearStateVersion() => clearField(2);
 
+  /// The hand this event belongs to, when it belongs to a hand.
   @$pb.TagNumber(3)
   $core.String get handId => $_getSZ(2);
   @$pb.TagNumber(3)
@@ -453,6 +465,7 @@ class EventView extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearHandId() => clearField(3);
 
+  /// A game was selected for the table.
   @$pb.TagNumber(4)
   GameSelected get gameSelected => $_getN(3);
   @$pb.TagNumber(4)
@@ -467,6 +480,7 @@ class EventView extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   GameSelected ensureGameSelected() => $_ensure(3);
 
+  /// A hand started.
   @$pb.TagNumber(5)
   HandStarted get handStarted => $_getN(4);
   @$pb.TagNumber(5)
@@ -481,6 +495,7 @@ class EventView extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   HandStarted ensureHandStarted() => $_ensure(4);
 
+  /// Cards were dealt to a member.
   @$pb.TagNumber(6)
   CardsDealt get cardsDealt => $_getN(5);
   @$pb.TagNumber(6)
@@ -495,6 +510,7 @@ class EventView extends $pb.GeneratedMessage {
   @$pb.TagNumber(6)
   CardsDealt ensureCardsDealt() => $_ensure(5);
 
+  /// Cards were played.
   @$pb.TagNumber(7)
   $1.PlayedCards get cardsPlayed => $_getN(6);
   @$pb.TagNumber(7)
@@ -509,6 +525,7 @@ class EventView extends $pb.GeneratedMessage {
   @$pb.TagNumber(7)
   $1.PlayedCards ensureCardsPlayed() => $_ensure(6);
 
+  /// A wager was made.
   @$pb.TagNumber(8)
   $2.BettingEvent get wager => $_getN(7);
   @$pb.TagNumber(8)
@@ -523,6 +540,7 @@ class EventView extends $pb.GeneratedMessage {
   @$pb.TagNumber(8)
   $2.BettingEvent ensureWager() => $_ensure(7);
 
+  /// A hand completed.
   @$pb.TagNumber(9)
   HandCompleted get handCompleted => $_getN(8);
   @$pb.TagNumber(9)
@@ -537,6 +555,7 @@ class EventView extends $pb.GeneratedMessage {
   @$pb.TagNumber(9)
   HandCompleted ensureHandCompleted() => $_ensure(8);
 
+  /// A chip ledger entry was recorded.
   @$pb.TagNumber(10)
   ChipEntry get chipEntry => $_getN(9);
   @$pb.TagNumber(10)
@@ -551,6 +570,7 @@ class EventView extends $pb.GeneratedMessage {
   @$pb.TagNumber(10)
   ChipEntry ensureChipEntry() => $_ensure(9);
 
+  /// The session itself changed (members, title or phase).
   @$pb.TagNumber(11)
   SessionChanged get sessionChanged => $_getN(10);
   @$pb.TagNumber(11)
@@ -565,6 +585,7 @@ class EventView extends $pb.GeneratedMessage {
   @$pb.TagNumber(11)
   SessionChanged ensureSessionChanged() => $_ensure(10);
 
+  /// Board cards were revealed.
   @$pb.TagNumber(12)
   $1.CardList get boardRevealed => $_getN(11);
   @$pb.TagNumber(12)
@@ -579,6 +600,7 @@ class EventView extends $pb.GeneratedMessage {
   @$pb.TagNumber(12)
   $1.CardList ensureBoardRevealed() => $_ensure(11);
 
+  /// The hand's stage or acting member advanced.
   @$pb.TagNumber(13)
   RuleProgress get ruleProgress => $_getN(12);
   @$pb.TagNumber(13)
@@ -593,6 +615,7 @@ class EventView extends $pb.GeneratedMessage {
   @$pb.TagNumber(13)
   RuleProgress ensureRuleProgress() => $_ensure(12);
 
+  /// Cards were revealed.
   @$pb.TagNumber(14)
   CardsRevealed get cardsRevealed => $_getN(13);
   @$pb.TagNumber(14)
@@ -607,6 +630,7 @@ class EventView extends $pb.GeneratedMessage {
   @$pb.TagNumber(14)
   CardsRevealed ensureCardsRevealed() => $_ensure(13);
 
+  /// Cards moved privately between members.
   @$pb.TagNumber(15)
   PrivateCardMove get privateCardMove => $_getN(14);
   @$pb.TagNumber(15)
@@ -622,6 +646,7 @@ class EventView extends $pb.GeneratedMessage {
   PrivateCardMove ensurePrivateCardMove() => $_ensure(14);
 }
 
+/// A game was selected for the table, starting a new game run.
 class GameSelected extends $pb.GeneratedMessage {
   factory GameSelected({
     $6.GameRules? rules,
@@ -676,6 +701,7 @@ class GameSelected extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<GameSelected>(create);
   static GameSelected? _defaultInstance;
 
+  /// The selected game's rules.
   @$pb.TagNumber(1)
   $6.GameRules get rules => $_getN(0);
   @$pb.TagNumber(1)
@@ -690,6 +716,7 @@ class GameSelected extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   $6.GameRules ensureRules() => $_ensure(0);
 
+  /// The identifier of the game run this selection starts.
   @$pb.TagNumber(2)
   $core.String get gameRunId => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -703,6 +730,8 @@ class GameSelected extends $pb.GeneratedMessage {
   void clearGameRunId() => clearField(2);
 }
 
+/// Cards moved privately between members. Faces are visible only when the
+/// pinned rule projection authorizes them.
 class PrivateCardMove extends $pb.GeneratedMessage {
   factory PrivateCardMove({
     $core.String? memberId,
@@ -767,6 +796,7 @@ class PrivateCardMove extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<PrivateCardMove>(create);
   static PrivateCardMove? _defaultInstance;
 
+  /// The member who moved the cards.
   @$pb.TagNumber(1)
   $core.String get memberId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -779,6 +809,7 @@ class PrivateCardMove extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearMemberId() => clearField(1);
 
+  /// The member who received the cards, when the move has a recipient.
   @$pb.TagNumber(2)
   $core.String get recipientMemberId => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -791,6 +822,7 @@ class PrivateCardMove extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearRecipientMemberId() => clearField(2);
 
+  /// How many cards moved.
   @$pb.TagNumber(3)
   $core.int get count => $_getIZ(2);
   @$pb.TagNumber(3)
@@ -808,6 +840,7 @@ class PrivateCardMove extends $pb.GeneratedMessage {
   $core.List<$1.Card> get visibleCards => $_getList(3);
 }
 
+/// A hand started under these rules.
 class HandStarted extends $pb.GeneratedMessage {
   factory HandStarted({
     $6.GameRules? rules,
@@ -862,6 +895,7 @@ class HandStarted extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<HandStarted>(create);
   static HandStarted? _defaultInstance;
 
+  /// The rules of the hand.
   @$pb.TagNumber(1)
   $6.GameRules get rules => $_getN(0);
   @$pb.TagNumber(1)
@@ -876,6 +910,7 @@ class HandStarted extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   $6.GameRules ensureRules() => $_ensure(0);
 
+  /// Commitment to the hand's shuffle, for later verification.
   @$pb.TagNumber(2)
   $core.List<$core.int> get shuffleCommitment => $_getN(1);
   @$pb.TagNumber(2)
@@ -889,6 +924,7 @@ class HandStarted extends $pb.GeneratedMessage {
   void clearShuffleCommitment() => clearField(2);
 }
 
+/// Cards were dealt to one member.
 class CardsDealt extends $pb.GeneratedMessage {
   factory CardsDealt({
     $core.String? memberId,
@@ -946,6 +982,7 @@ class CardsDealt extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<CardsDealt>(create);
   static CardsDealt? _defaultInstance;
 
+  /// The member who was dealt.
   @$pb.TagNumber(1)
   $core.String get memberId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -958,6 +995,7 @@ class CardsDealt extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearMemberId() => clearField(1);
 
+  /// How many cards were dealt.
   @$pb.TagNumber(2)
   $core.int get count => $_getIZ(1);
   @$pb.TagNumber(2)
@@ -975,6 +1013,7 @@ class CardsDealt extends $pb.GeneratedMessage {
   $core.List<$1.Card> get visibleCards => $_getList(2);
 }
 
+/// Cards were revealed face-up.
 class CardsRevealed extends $pb.GeneratedMessage {
   factory CardsRevealed({
     $core.String? memberId,
@@ -1029,6 +1068,7 @@ class CardsRevealed extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<CardsRevealed>(create);
   static CardsRevealed? _defaultInstance;
 
+  /// The member whose cards were revealed.
   @$pb.TagNumber(1)
   $core.String get memberId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -1041,10 +1081,12 @@ class CardsRevealed extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearMemberId() => clearField(1);
 
+  /// The revealed cards.
   @$pb.TagNumber(2)
   $core.List<$1.Card> get cards => $_getList(1);
 }
 
+/// The hand's stage advanced, or the acting member or trump changed.
 class RuleProgress extends $pb.GeneratedMessage {
   factory RuleProgress({
     $core.String? stage,
@@ -1106,6 +1148,7 @@ class RuleProgress extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<RuleProgress>(create);
   static RuleProgress? _defaultInstance;
 
+  /// The new stage, documented per rule version.
   @$pb.TagNumber(1)
   $core.String get stage => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -1118,6 +1161,7 @@ class RuleProgress extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearStage() => clearField(1);
 
+  /// The member to act now, when a member is to act.
   @$pb.TagNumber(2)
   $core.String get actingMemberId => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -1130,6 +1174,7 @@ class RuleProgress extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearActingMemberId() => clearField(2);
 
+  /// The trump suit, when trump is set.
   @$pb.TagNumber(3)
   $1.Suit get trump => $_getN(2);
   @$pb.TagNumber(3)
@@ -1143,6 +1188,7 @@ class RuleProgress extends $pb.GeneratedMessage {
   void clearTrump() => clearField(3);
 }
 
+/// The session itself changed (members, title or phase).
 class SessionChanged extends $pb.GeneratedMessage {
   factory SessionChanged() => create();
   SessionChanged._() : super();
@@ -1183,6 +1229,7 @@ class SessionChanged extends $pb.GeneratedMessage {
   static SessionChanged? _defaultInstance;
 }
 
+/// A hand completed; the result is in the summary.
 class HandCompleted extends $pb.GeneratedMessage {
   factory HandCompleted({
     HandSummary? summary,
@@ -1232,6 +1279,7 @@ class HandCompleted extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<HandCompleted>(create);
   static HandCompleted? _defaultInstance;
 
+  /// The completed hand's summary.
   @$pb.TagNumber(1)
   HandSummary get summary => $_getN(0);
   @$pb.TagNumber(1)
@@ -1247,6 +1295,7 @@ class HandCompleted extends $pb.GeneratedMessage {
   HandSummary ensureSummary() => $_ensure(0);
 }
 
+/// The result of one completed hand.
 class HandSummary extends $pb.GeneratedMessage {
   factory HandSummary({
     $core.String? handId,
@@ -1340,6 +1389,7 @@ class HandSummary extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<HandSummary>(create);
   static HandSummary? _defaultInstance;
 
+  /// The hand's identifier.
   @$pb.TagNumber(1)
   $core.String get handId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -1352,6 +1402,7 @@ class HandSummary extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearHandId() => clearField(1);
 
+  /// The hand's number within the session, in play order.
   @$pb.TagNumber(2)
   $fixnum.Int64 get handNumber => $_getI64(1);
   @$pb.TagNumber(2)
@@ -1364,6 +1415,7 @@ class HandSummary extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearHandNumber() => clearField(2);
 
+  /// The rules the hand was played under.
   @$pb.TagNumber(3)
   $6.GameRules get rules => $_getN(2);
   @$pb.TagNumber(3)
@@ -1378,6 +1430,7 @@ class HandSummary extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   $6.GameRules ensureRules() => $_ensure(2);
 
+  /// How the hand ended.
   @$pb.TagNumber(4)
   HandOutcome get outcome => $_getN(3);
   @$pb.TagNumber(4)
@@ -1390,12 +1443,15 @@ class HandSummary extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   void clearOutcome() => clearField(4);
 
+  /// Chip awards for this hand, per member.
   @$pb.TagNumber(5)
   $core.List<$1.MemberAmount> get awards => $_getList(4);
 
+  /// Scores for this hand, shared by the members listed in each score.
   @$pb.TagNumber(6)
   $core.List<$1.GameScore> get scores => $_getList(5);
 
+  /// The identifier of the game run this hand belongs to.
   @$pb.TagNumber(7)
   $core.String get gameRunId => $_getSZ(6);
   @$pb.TagNumber(7)
@@ -1408,6 +1464,7 @@ class HandSummary extends $pb.GeneratedMessage {
   @$pb.TagNumber(7)
   void clearGameRunId() => clearField(7);
 
+  /// When the hand completed, as Unix milliseconds.
   @$pb.TagNumber(8)
   $fixnum.Int64 get completedAtUnixMs => $_getI64(7);
   @$pb.TagNumber(8)
@@ -1421,6 +1478,7 @@ class HandSummary extends $pb.GeneratedMessage {
   void clearCompletedAtUnixMs() => clearField(8);
 }
 
+/// One entry in a session's chip ledger.
 class ChipEntry extends $pb.GeneratedMessage {
   factory ChipEntry({
     $core.String? entryId,
@@ -1520,6 +1578,7 @@ class ChipEntry extends $pb.GeneratedMessage {
       _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<ChipEntry>(create);
   static ChipEntry? _defaultInstance;
 
+  /// The entry's identifier.
   @$pb.TagNumber(1)
   $core.String get entryId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -1532,6 +1591,7 @@ class ChipEntry extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearEntryId() => clearField(1);
 
+  /// The session this entry belongs to.
   @$pb.TagNumber(2)
   $core.String get sessionId => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -1544,6 +1604,7 @@ class ChipEntry extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearSessionId() => clearField(2);
 
+  /// The hand this entry belongs to, when it belongs to a hand.
   @$pb.TagNumber(3)
   $core.String get handId => $_getSZ(2);
   @$pb.TagNumber(3)
@@ -1556,6 +1617,7 @@ class ChipEntry extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearHandId() => clearField(3);
 
+  /// The member whose balance changed.
   @$pb.TagNumber(4)
   $core.String get memberId => $_getSZ(3);
   @$pb.TagNumber(4)
@@ -1568,6 +1630,7 @@ class ChipEntry extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   void clearMemberId() => clearField(4);
 
+  /// The signed chip change; negative for a loss or payment.
   @$pb.TagNumber(5)
   $fixnum.Int64 get delta => $_getI64(4);
   @$pb.TagNumber(5)
@@ -1580,6 +1643,7 @@ class ChipEntry extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   void clearDelta() => clearField(5);
 
+  /// The member's balance after this entry was applied.
   @$pb.TagNumber(6)
   $fixnum.Int64 get balanceAfter => $_getI64(5);
   @$pb.TagNumber(6)
@@ -1592,6 +1656,7 @@ class ChipEntry extends $pb.GeneratedMessage {
   @$pb.TagNumber(6)
   void clearBalanceAfter() => clearField(6);
 
+  /// Human-readable reason for the entry.
   @$pb.TagNumber(7)
   $core.String get reason => $_getSZ(6);
   @$pb.TagNumber(7)
@@ -1604,6 +1669,7 @@ class ChipEntry extends $pb.GeneratedMessage {
   @$pb.TagNumber(7)
   void clearReason() => clearField(7);
 
+  /// Why the entry was recorded.
   @$pb.TagNumber(8)
   ChipEntryKind get kind => $_getN(7);
   @$pb.TagNumber(8)
@@ -1616,6 +1682,7 @@ class ChipEntry extends $pb.GeneratedMessage {
   @$pb.TagNumber(8)
   void clearKind() => clearField(8);
 
+  /// The event cursor of the event that recorded this entry.
   @$pb.TagNumber(9)
   $fixnum.Int64 get eventCursor => $_getI64(8);
   @$pb.TagNumber(9)
@@ -1643,6 +1710,7 @@ class ChipEntry extends $pb.GeneratedMessage {
   void clearActorMemberId() => clearField(10);
 }
 
+/// Request for the caller's sessions, newest first, page by page.
 class ListMySessionsRequest extends $pb.GeneratedMessage {
   factory ListMySessionsRequest({
     $core.String? pageToken,
@@ -1698,6 +1766,7 @@ class ListMySessionsRequest extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<ListMySessionsRequest>(create);
   static ListMySessionsRequest? _defaultInstance;
 
+  /// Opaque page token from a previous response; empty for the first page.
   @$pb.TagNumber(1)
   $core.String get pageToken => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -1724,6 +1793,7 @@ class ListMySessionsRequest extends $pb.GeneratedMessage {
   void clearPageSize() => clearField(2);
 }
 
+/// Response to listing the caller's sessions.
 class ListMySessionsResponse extends $pb.GeneratedMessage {
   factory ListMySessionsResponse({
     $core.Iterable<SessionSummary>? sessions,
@@ -1781,9 +1851,11 @@ class ListMySessionsResponse extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<ListMySessionsResponse>(create);
   static ListMySessionsResponse? _defaultInstance;
 
+  /// The sessions in this page.
   @$pb.TagNumber(1)
   $core.List<SessionSummary> get sessions => $_getList(0);
 
+  /// Opaque token for the next page; empty when there are no more pages.
   @$pb.TagNumber(2)
   $core.String get nextPageToken => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -1797,6 +1869,7 @@ class ListMySessionsResponse extends $pb.GeneratedMessage {
   void clearNextPageToken() => clearField(2);
 }
 
+/// A session in a list: identity, title, phase and last activity.
 class SessionSummary extends $pb.GeneratedMessage {
   factory SessionSummary({
     $core.String? sessionId,
@@ -1865,6 +1938,7 @@ class SessionSummary extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<SessionSummary>(create);
   static SessionSummary? _defaultInstance;
 
+  /// The session's identifier.
   @$pb.TagNumber(1)
   $core.String get sessionId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -1877,6 +1951,7 @@ class SessionSummary extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearSessionId() => clearField(1);
 
+  /// The table's title.
   @$pb.TagNumber(2)
   $core.String get title => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -1889,6 +1964,7 @@ class SessionSummary extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearTitle() => clearField(2);
 
+  /// The session's lifecycle phase.
   @$pb.TagNumber(3)
   $1.Phase get phase => $_getN(2);
   @$pb.TagNumber(3)
@@ -1901,6 +1977,7 @@ class SessionSummary extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearPhase() => clearField(3);
 
+  /// When the session was last updated, as Unix milliseconds.
   @$pb.TagNumber(4)
   $fixnum.Int64 get updatedAtUnixMs => $_getI64(3);
   @$pb.TagNumber(4)
@@ -1914,6 +1991,7 @@ class SessionSummary extends $pb.GeneratedMessage {
   void clearUpdatedAtUnixMs() => clearField(4);
 }
 
+/// Request for the completed hands of a session, page by page.
 class ListHandsRequest extends $pb.GeneratedMessage {
   factory ListHandsRequest({
     $core.String? sessionId,
@@ -1972,6 +2050,7 @@ class ListHandsRequest extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<ListHandsRequest>(create);
   static ListHandsRequest? _defaultInstance;
 
+  /// The session whose hands to list.
   @$pb.TagNumber(1)
   $core.String get sessionId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -1984,6 +2063,7 @@ class ListHandsRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearSessionId() => clearField(1);
 
+  /// Opaque page token from a previous response; empty for the first page.
   @$pb.TagNumber(2)
   $core.String get pageToken => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -2010,6 +2090,7 @@ class ListHandsRequest extends $pb.GeneratedMessage {
   void clearPageSize() => clearField(3);
 }
 
+/// Response to listing a session's hands.
 class ListHandsResponse extends $pb.GeneratedMessage {
   factory ListHandsResponse({
     $core.Iterable<HandSummary>? hands,
@@ -2064,9 +2145,11 @@ class ListHandsResponse extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<ListHandsResponse>(create);
   static ListHandsResponse? _defaultInstance;
 
+  /// The hands in this page.
   @$pb.TagNumber(1)
   $core.List<HandSummary> get hands => $_getList(0);
 
+  /// Opaque token for the next page; empty when there are no more pages.
   @$pb.TagNumber(2)
   $core.String get nextPageToken => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -2080,6 +2163,7 @@ class ListHandsResponse extends $pb.GeneratedMessage {
   void clearNextPageToken() => clearField(2);
 }
 
+/// Request for one hand's summary and a page of its events.
 class GetHandRequest extends $pb.GeneratedMessage {
   factory GetHandRequest({
     $core.String? sessionId,
@@ -2143,6 +2227,7 @@ class GetHandRequest extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<GetHandRequest>(create);
   static GetHandRequest? _defaultInstance;
 
+  /// The session the hand belongs to.
   @$pb.TagNumber(1)
   $core.String get sessionId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -2155,6 +2240,7 @@ class GetHandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearSessionId() => clearField(1);
 
+  /// The hand to fetch.
   @$pb.TagNumber(2)
   $core.String get handId => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -2167,6 +2253,7 @@ class GetHandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearHandId() => clearField(2);
 
+  /// Opaque page token from a previous response; empty for the first page.
   @$pb.TagNumber(3)
   $core.String get pageToken => $_getSZ(2);
   @$pb.TagNumber(3)
@@ -2193,6 +2280,7 @@ class GetHandRequest extends $pb.GeneratedMessage {
   void clearPageSize() => clearField(4);
 }
 
+/// Response to fetching one hand: its summary and a page of its events.
 class GetHandResponse extends $pb.GeneratedMessage {
   factory GetHandResponse({
     HandSummary? hand,
@@ -2253,6 +2341,7 @@ class GetHandResponse extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<GetHandResponse>(create);
   static GetHandResponse? _defaultInstance;
 
+  /// The hand's summary.
   @$pb.TagNumber(1)
   HandSummary get hand => $_getN(0);
   @$pb.TagNumber(1)
@@ -2267,9 +2356,11 @@ class GetHandResponse extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   HandSummary ensureHand() => $_ensure(0);
 
+  /// The hand's events in this page, in cursor order.
   @$pb.TagNumber(2)
   $core.List<EventView> get events => $_getList(1);
 
+  /// Opaque token for the next page; empty when there are no more pages.
   @$pb.TagNumber(3)
   $core.String get nextPageToken => $_getSZ(2);
   @$pb.TagNumber(3)
@@ -2283,6 +2374,7 @@ class GetHandResponse extends $pb.GeneratedMessage {
   void clearNextPageToken() => clearField(3);
 }
 
+/// Request for a session's chip ledger entries, page by page.
 class ListChipEntriesRequest extends $pb.GeneratedMessage {
   factory ListChipEntriesRequest({
     $core.String? sessionId,
@@ -2343,6 +2435,7 @@ class ListChipEntriesRequest extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<ListChipEntriesRequest>(create);
   static ListChipEntriesRequest? _defaultInstance;
 
+  /// The session whose entries to list.
   @$pb.TagNumber(1)
   $core.String get sessionId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -2355,6 +2448,7 @@ class ListChipEntriesRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearSessionId() => clearField(1);
 
+  /// Opaque page token from a previous response; empty for the first page.
   @$pb.TagNumber(2)
   $core.String get pageToken => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -2381,6 +2475,7 @@ class ListChipEntriesRequest extends $pb.GeneratedMessage {
   void clearPageSize() => clearField(3);
 }
 
+/// Response to listing a session's chip entries.
 class ListChipEntriesResponse extends $pb.GeneratedMessage {
   factory ListChipEntriesResponse({
     $core.Iterable<ChipEntry>? entries,
@@ -2437,9 +2532,11 @@ class ListChipEntriesResponse extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<ListChipEntriesResponse>(create);
   static ListChipEntriesResponse? _defaultInstance;
 
+  /// The entries in this page.
   @$pb.TagNumber(1)
   $core.List<ChipEntry> get entries => $_getList(0);
 
+  /// Opaque token for the next page; empty when there are no more pages.
   @$pb.TagNumber(2)
   $core.String get nextPageToken => $_getSZ(1);
   @$pb.TagNumber(2)

@@ -19,15 +19,21 @@ export const file_dekki_card_v1_history: GenFile = /*@__PURE__*/
   fileDesc("ChtkZWtraS9jYXJkL3YxL2hpc3RvcnkucHJvdG8SDWRla2tpLmNhcmQudjEiTAoRUmVhZEV2ZW50c1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIUCgxhZnRlcl9jdXJzb3IYAiABKAQSDQoFbGltaXQYAyABKA0iyAEKElJlYWRFdmVudHNSZXNwb25zZRIoCgZldmVudHMYASADKAsyGC5kZWtraS5jYXJkLnYxLkV2ZW50VmlldxITCgtuZXh0X2N1cnNvchgCIAEoBBIQCghoYXNfbW9yZRgDIAEoCBIyCg5yZXNldF9zbmFwc2hvdBgEIAEoCzIaLmRla2tpLmNhcmQudjEuU2Vzc2lvblZpZXcSLQoJaGVhZF92aWV3GAUgASgLMhouZGVra2kuY2FyZC52MS5TZXNzaW9uVmlldyLbBQoJRXZlbnRWaWV3Eg4KBmN1cnNvchgBIAEoBBIVCg1zdGF0ZV92ZXJzaW9uGAIgASgEEhQKB2hhbmRfaWQYAyABKAlIAYgBARI0Cg1nYW1lX3NlbGVjdGVkGAQgASgLMhsuZGVra2kuY2FyZC52MS5HYW1lU2VsZWN0ZWRIABIyCgxoYW5kX3N0YXJ0ZWQYBSABKAsyGi5kZWtraS5jYXJkLnYxLkhhbmRTdGFydGVkSAASMAoLY2FyZHNfZGVhbHQYBiABKAsyGS5kZWtraS5jYXJkLnYxLkNhcmRzRGVhbHRIABIyCgxjYXJkc19wbGF5ZWQYByABKAsyGi5kZWtraS5jYXJkLnYxLlBsYXllZENhcmRzSAASLAoFd2FnZXIYCCABKAsyGy5kZWtraS5jYXJkLnYxLkJldHRpbmdFdmVudEgAEjYKDmhhbmRfY29tcGxldGVkGAkgASgLMhwuZGVra2kuY2FyZC52MS5IYW5kQ29tcGxldGVkSAASLgoKY2hpcF9lbnRyeRgKIAEoCzIYLmRla2tpLmNhcmQudjEuQ2hpcEVudHJ5SAASOAoPc2Vzc2lvbl9jaGFuZ2VkGAsgASgLMh0uZGVra2kuY2FyZC52MS5TZXNzaW9uQ2hhbmdlZEgAEjEKDmJvYXJkX3JldmVhbGVkGAwgASgLMhcuZGVra2kuY2FyZC52MS5DYXJkTGlzdEgAEjQKDXJ1bGVfcHJvZ3Jlc3MYDSABKAsyGy5kZWtraS5jYXJkLnYxLlJ1bGVQcm9ncmVzc0gAEjYKDmNhcmRzX3JldmVhbGVkGA4gASgLMhwuZGVra2kuY2FyZC52MS5DYXJkc1JldmVhbGVkSAASOwoRcHJpdmF0ZV9jYXJkX21vdmUYDyABKAsyHi5kZWtraS5jYXJkLnYxLlByaXZhdGVDYXJkTW92ZUgAQgcKBWV2ZW50QgoKCF9oYW5kX2lkIkwKDEdhbWVTZWxlY3RlZBInCgVydWxlcxgBIAEoCzIYLmRla2tpLmNhcmQudjEuR2FtZVJ1bGVzEhMKC2dhbWVfcnVuX2lkGAIgASgJIpkBCg9Qcml2YXRlQ2FyZE1vdmUSEQoJbWVtYmVyX2lkGAEgASgJEiAKE3JlY2lwaWVudF9tZW1iZXJfaWQYAiABKAlIAIgBARINCgVjb3VudBgDIAEoDRIqCg12aXNpYmxlX2NhcmRzGAQgAygLMhMuZGVra2kuY2FyZC52MS5DYXJkQhYKFF9yZWNpcGllbnRfbWVtYmVyX2lkIlIKC0hhbmRTdGFydGVkEicKBXJ1bGVzGAEgASgLMhguZGVra2kuY2FyZC52MS5HYW1lUnVsZXMSGgoSc2h1ZmZsZV9jb21taXRtZW50GAIgASgMIloKCkNhcmRzRGVhbHQSEQoJbWVtYmVyX2lkGAEgASgJEg0KBWNvdW50GAIgASgNEioKDXZpc2libGVfY2FyZHMYAyADKAsyEy5kZWtraS5jYXJkLnYxLkNhcmQiRgoNQ2FyZHNSZXZlYWxlZBIRCgltZW1iZXJfaWQYASABKAkSIgoFY2FyZHMYAiADKAsyEy5kZWtraS5jYXJkLnYxLkNhcmQihAEKDFJ1bGVQcm9ncmVzcxINCgVzdGFnZRgBIAEoCRIdChBhY3RpbmdfbWVtYmVyX2lkGAIgASgJSACIAQESJwoFdHJ1bXAYAyABKA4yEy5kZWtraS5jYXJkLnYxLlN1aXRIAYgBAUITChFfYWN0aW5nX21lbWJlcl9pZEIICgZfdHJ1bXAiEAoOU2Vzc2lvbkNoYW5nZWQiPAoNSGFuZENvbXBsZXRlZBIrCgdzdW1tYXJ5GAEgASgLMhouZGVra2kuY2FyZC52MS5IYW5kU3VtbWFyeSKTAgoLSGFuZFN1bW1hcnkSDwoHaGFuZF9pZBgBIAEoCRITCgtoYW5kX251bWJlchgCIAEoBBInCgVydWxlcxgDIAEoCzIYLmRla2tpLmNhcmQudjEuR2FtZVJ1bGVzEisKB291dGNvbWUYBCABKA4yGi5kZWtraS5jYXJkLnYxLkhhbmRPdXRjb21lEisKBmF3YXJkcxgFIAMoCzIbLmRla2tpLmNhcmQudjEuTWVtYmVyQW1vdW50EigKBnNjb3JlcxgGIAMoCzIYLmRla2tpLmNhcmQudjEuR2FtZVNjb3JlEhMKC2dhbWVfcnVuX2lkGAcgASgJEhwKFGNvbXBsZXRlZF9hdF91bml4X21zGAggASgEIpACCglDaGlwRW50cnkSEAoIZW50cnlfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRIUCgdoYW5kX2lkGAMgASgJSACIAQESEQoJbWVtYmVyX2lkGAQgASgJEg0KBWRlbHRhGAUgASgSEhUKDWJhbGFuY2VfYWZ0ZXIYBiABKAQSDgoGcmVhc29uGAcgASgJEioKBGtpbmQYCCABKA4yHC5kZWtraS5jYXJkLnYxLkNoaXBFbnRyeUtpbmQSFAoMZXZlbnRfY3Vyc29yGAkgASgEEhwKD2FjdG9yX21lbWJlcl9pZBgKIAEoCUgBiAEBQgoKCF9oYW5kX2lkQhIKEF9hY3Rvcl9tZW1iZXJfaWQiPgoVTGlzdE15U2Vzc2lvbnNSZXF1ZXN0EhIKCnBhZ2VfdG9rZW4YASABKAkSEQoJcGFnZV9zaXplGAIgASgNImIKFkxpc3RNeVNlc3Npb25zUmVzcG9uc2USLwoIc2Vzc2lvbnMYASADKAsyHS5kZWtraS5jYXJkLnYxLlNlc3Npb25TdW1tYXJ5EhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJ0Cg5TZXNzaW9uU3VtbWFyeRISCgpzZXNzaW9uX2lkGAEgASgJEg0KBXRpdGxlGAIgASgJEiMKBXBoYXNlGAMgASgOMhQuZGVra2kuY2FyZC52MS5QaGFzZRIaChJ1cGRhdGVkX2F0X3VuaXhfbXMYBCABKAQiTQoQTGlzdEhhbmRzUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEhIKCnBhZ2VfdG9rZW4YAiABKAkSEQoJcGFnZV9zaXplGAMgASgNIlcKEUxpc3RIYW5kc1Jlc3BvbnNlEikKBWhhbmRzGAEgAygLMhouZGVra2kuY2FyZC52MS5IYW5kU3VtbWFyeRIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiXAoOR2V0SGFuZFJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIPCgdoYW5kX2lkGAIgASgJEhIKCnBhZ2VfdG9rZW4YAyABKAkSEQoJcGFnZV9zaXplGAQgASgNIn4KD0dldEhhbmRSZXNwb25zZRIoCgRoYW5kGAEgASgLMhouZGVra2kuY2FyZC52MS5IYW5kU3VtbWFyeRIoCgZldmVudHMYAiADKAsyGC5kZWtraS5jYXJkLnYxLkV2ZW50VmlldxIXCg9uZXh0X3BhZ2VfdG9rZW4YAyABKAkiUwoWTGlzdENoaXBFbnRyaWVzUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEhIKCnBhZ2VfdG9rZW4YAiABKAkSEQoJcGFnZV9zaXplGAMgASgNIl0KF0xpc3RDaGlwRW50cmllc1Jlc3BvbnNlEikKB2VudHJpZXMYASADKAsyGC5kZWtraS5jYXJkLnYxLkNoaXBFbnRyeRIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkqWwoLSGFuZE91dGNvbWUSHAoYSEFORF9PVVRDT01FX1VOU1BFQ0lGSUVEEAASFwoTSEFORF9PVVRDT01FX1BMQVlFRBABEhUKEUhBTkRfT1VUQ09NRV9WT0lEEAIqrgEKDUNoaXBFbnRyeUtpbmQSHwobQ0hJUF9FTlRSWV9LSU5EX1VOU1BFQ0lGSUVEEAASIwofQ0hJUF9FTlRSWV9LSU5EX0hPU1RfQURKVVNUTUVOVBABEiAKHENISVBfRU5UUllfS0lORF9DT05UUklCVVRJT04QAhIZChVDSElQX0VOVFJZX0tJTkRfQVdBUkQQAxIaChZDSElQX0VOVFJZX0tJTkRfUkVGVU5EEARiBnByb3RvMw", [file_dekki_card_v1_common, file_dekki_card_v1_holdem, file_dekki_card_v1_table]);
 
 /**
+ * Request to read a page of a session's event log.
+ *
  * @generated from message dekki.card.v1.ReadEventsRequest
  */
 export type ReadEventsRequest = Message<"dekki.card.v1.ReadEventsRequest"> & {
   /**
+   * The session whose events to read.
+   *
    * @generated from field: string session_id = 1;
    */
   sessionId: string;
 
   /**
+   * Return events after this cursor; 0 reads from the start.
+   *
    * @generated from field: uint64 after_cursor = 2;
    */
   afterCursor: bigint;
@@ -48,20 +54,29 @@ export const ReadEventsRequestSchema: GenMessage<ReadEventsRequest> = /*@__PURE_
   messageDesc(file_dekki_card_v1_history, 0);
 
 /**
+ * Response to reading events: the page, the next cursor, and, when the
+ * page reaches the head, the current view.
+ *
  * @generated from message dekki.card.v1.ReadEventsResponse
  */
 export type ReadEventsResponse = Message<"dekki.card.v1.ReadEventsResponse"> & {
   /**
+   * The events in this page, in cursor order.
+   *
    * @generated from field: repeated dekki.card.v1.EventView events = 1;
    */
   events: EventView[];
 
   /**
+   * The cursor to pass as `after_cursor` for the next page.
+   *
    * @generated from field: uint64 next_cursor = 2;
    */
   nextCursor: bigint;
 
   /**
+   * Whether more events follow this page.
+   *
    * @generated from field: bool has_more = 3;
    */
   hasMore: boolean;
@@ -89,95 +104,129 @@ export const ReadEventsResponseSchema: GenMessage<ReadEventsResponse> = /*@__PUR
   messageDesc(file_dekki_card_v1_history, 1);
 
 /**
+ * One event in a session's log, with the state version it produced.
+ *
  * @generated from message dekki.card.v1.EventView
  */
 export type EventView = Message<"dekki.card.v1.EventView"> & {
   /**
+   * The event's position in the log; strictly increasing per session.
+   *
    * @generated from field: uint64 cursor = 1;
    */
   cursor: bigint;
 
   /**
+   * The session state version after this event was applied.
+   *
    * @generated from field: uint64 state_version = 2;
    */
   stateVersion: bigint;
 
   /**
+   * The hand this event belongs to, when it belongs to a hand.
+   *
    * @generated from field: optional string hand_id = 3;
    */
   handId?: string;
 
   /**
+   * The event payload. Exactly one field is set.
+   *
    * @generated from oneof dekki.card.v1.EventView.event
    */
   event: {
     /**
+     * A game was selected for the table.
+     *
      * @generated from field: dekki.card.v1.GameSelected game_selected = 4;
      */
     value: GameSelected;
     case: "gameSelected";
   } | {
     /**
+     * A hand started.
+     *
      * @generated from field: dekki.card.v1.HandStarted hand_started = 5;
      */
     value: HandStarted;
     case: "handStarted";
   } | {
     /**
+     * Cards were dealt to a member.
+     *
      * @generated from field: dekki.card.v1.CardsDealt cards_dealt = 6;
      */
     value: CardsDealt;
     case: "cardsDealt";
   } | {
     /**
+     * Cards were played.
+     *
      * @generated from field: dekki.card.v1.PlayedCards cards_played = 7;
      */
     value: PlayedCards;
     case: "cardsPlayed";
   } | {
     /**
+     * A wager was made.
+     *
      * @generated from field: dekki.card.v1.BettingEvent wager = 8;
      */
     value: BettingEvent;
     case: "wager";
   } | {
     /**
+     * A hand completed.
+     *
      * @generated from field: dekki.card.v1.HandCompleted hand_completed = 9;
      */
     value: HandCompleted;
     case: "handCompleted";
   } | {
     /**
+     * A chip ledger entry was recorded.
+     *
      * @generated from field: dekki.card.v1.ChipEntry chip_entry = 10;
      */
     value: ChipEntry;
     case: "chipEntry";
   } | {
     /**
+     * The session itself changed (members, title or phase).
+     *
      * @generated from field: dekki.card.v1.SessionChanged session_changed = 11;
      */
     value: SessionChanged;
     case: "sessionChanged";
   } | {
     /**
+     * Board cards were revealed.
+     *
      * @generated from field: dekki.card.v1.CardList board_revealed = 12;
      */
     value: CardList;
     case: "boardRevealed";
   } | {
     /**
+     * The hand's stage or acting member advanced.
+     *
      * @generated from field: dekki.card.v1.RuleProgress rule_progress = 13;
      */
     value: RuleProgress;
     case: "ruleProgress";
   } | {
     /**
+     * Cards were revealed.
+     *
      * @generated from field: dekki.card.v1.CardsRevealed cards_revealed = 14;
      */
     value: CardsRevealed;
     case: "cardsRevealed";
   } | {
     /**
+     * Cards moved privately between members.
+     *
      * @generated from field: dekki.card.v1.PrivateCardMove private_card_move = 15;
      */
     value: PrivateCardMove;
@@ -193,15 +242,21 @@ export const EventViewSchema: GenMessage<EventView> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_history, 2);
 
 /**
+ * A game was selected for the table, starting a new game run.
+ *
  * @generated from message dekki.card.v1.GameSelected
  */
 export type GameSelected = Message<"dekki.card.v1.GameSelected"> & {
   /**
+   * The selected game's rules.
+   *
    * @generated from field: dekki.card.v1.GameRules rules = 1;
    */
   rules?: GameRules;
 
   /**
+   * The identifier of the game run this selection starts.
+   *
    * @generated from field: string game_run_id = 2;
    */
   gameRunId: string;
@@ -215,20 +270,29 @@ export const GameSelectedSchema: GenMessage<GameSelected> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_history, 3);
 
 /**
+ * Cards moved privately between members. Faces are visible only when the
+ * pinned rule projection authorizes them.
+ *
  * @generated from message dekki.card.v1.PrivateCardMove
  */
 export type PrivateCardMove = Message<"dekki.card.v1.PrivateCardMove"> & {
   /**
+   * The member who moved the cards.
+   *
    * @generated from field: string member_id = 1;
    */
   memberId: string;
 
   /**
+   * The member who received the cards, when the move has a recipient.
+   *
    * @generated from field: optional string recipient_member_id = 2;
    */
   recipientMemberId?: string;
 
   /**
+   * How many cards moved.
+   *
    * @generated from field: uint32 count = 3;
    */
   count: number;
@@ -249,15 +313,21 @@ export const PrivateCardMoveSchema: GenMessage<PrivateCardMove> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_history, 4);
 
 /**
+ * A hand started under these rules.
+ *
  * @generated from message dekki.card.v1.HandStarted
  */
 export type HandStarted = Message<"dekki.card.v1.HandStarted"> & {
   /**
+   * The rules of the hand.
+   *
    * @generated from field: dekki.card.v1.GameRules rules = 1;
    */
   rules?: GameRules;
 
   /**
+   * Commitment to the hand's shuffle, for later verification.
+   *
    * @generated from field: bytes shuffle_commitment = 2;
    */
   shuffleCommitment: Uint8Array;
@@ -271,15 +341,21 @@ export const HandStartedSchema: GenMessage<HandStarted> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_history, 5);
 
 /**
+ * Cards were dealt to one member.
+ *
  * @generated from message dekki.card.v1.CardsDealt
  */
 export type CardsDealt = Message<"dekki.card.v1.CardsDealt"> & {
   /**
+   * The member who was dealt.
+   *
    * @generated from field: string member_id = 1;
    */
   memberId: string;
 
   /**
+   * How many cards were dealt.
+   *
    * @generated from field: uint32 count = 2;
    */
   count: number;
@@ -300,15 +376,21 @@ export const CardsDealtSchema: GenMessage<CardsDealt> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_history, 6);
 
 /**
+ * Cards were revealed face-up.
+ *
  * @generated from message dekki.card.v1.CardsRevealed
  */
 export type CardsRevealed = Message<"dekki.card.v1.CardsRevealed"> & {
   /**
+   * The member whose cards were revealed.
+   *
    * @generated from field: string member_id = 1;
    */
   memberId: string;
 
   /**
+   * The revealed cards.
+   *
    * @generated from field: repeated dekki.card.v1.Card cards = 2;
    */
   cards: Card[];
@@ -322,20 +404,28 @@ export const CardsRevealedSchema: GenMessage<CardsRevealed> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_history, 7);
 
 /**
+ * The hand's stage advanced, or the acting member or trump changed.
+ *
  * @generated from message dekki.card.v1.RuleProgress
  */
 export type RuleProgress = Message<"dekki.card.v1.RuleProgress"> & {
   /**
+   * The new stage, documented per rule version.
+   *
    * @generated from field: string stage = 1;
    */
   stage: string;
 
   /**
+   * The member to act now, when a member is to act.
+   *
    * @generated from field: optional string acting_member_id = 2;
    */
   actingMemberId?: string;
 
   /**
+   * The trump suit, when trump is set.
+   *
    * @generated from field: optional dekki.card.v1.Suit trump = 3;
    */
   trump?: Suit;
@@ -349,6 +439,8 @@ export const RuleProgressSchema: GenMessage<RuleProgress> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_history, 8);
 
 /**
+ * The session itself changed (members, title or phase).
+ *
  * @generated from message dekki.card.v1.SessionChanged
  */
 export type SessionChanged = Message<"dekki.card.v1.SessionChanged"> & {
@@ -362,10 +454,14 @@ export const SessionChangedSchema: GenMessage<SessionChanged> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_history, 9);
 
 /**
+ * A hand completed; the result is in the summary.
+ *
  * @generated from message dekki.card.v1.HandCompleted
  */
 export type HandCompleted = Message<"dekki.card.v1.HandCompleted"> & {
   /**
+   * The completed hand's summary.
+   *
    * @generated from field: dekki.card.v1.HandSummary summary = 1;
    */
   summary?: HandSummary;
@@ -379,45 +475,63 @@ export const HandCompletedSchema: GenMessage<HandCompleted> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_history, 10);
 
 /**
+ * The result of one completed hand.
+ *
  * @generated from message dekki.card.v1.HandSummary
  */
 export type HandSummary = Message<"dekki.card.v1.HandSummary"> & {
   /**
+   * The hand's identifier.
+   *
    * @generated from field: string hand_id = 1;
    */
   handId: string;
 
   /**
+   * The hand's number within the session, in play order.
+   *
    * @generated from field: uint64 hand_number = 2;
    */
   handNumber: bigint;
 
   /**
+   * The rules the hand was played under.
+   *
    * @generated from field: dekki.card.v1.GameRules rules = 3;
    */
   rules?: GameRules;
 
   /**
+   * How the hand ended.
+   *
    * @generated from field: dekki.card.v1.HandOutcome outcome = 4;
    */
   outcome: HandOutcome;
 
   /**
+   * Chip awards for this hand, per member.
+   *
    * @generated from field: repeated dekki.card.v1.MemberAmount awards = 5;
    */
   awards: MemberAmount[];
 
   /**
+   * Scores for this hand, shared by the members listed in each score.
+   *
    * @generated from field: repeated dekki.card.v1.GameScore scores = 6;
    */
   scores: GameScore[];
 
   /**
+   * The identifier of the game run this hand belongs to.
+   *
    * @generated from field: string game_run_id = 7;
    */
   gameRunId: string;
 
   /**
+   * When the hand completed, as Unix milliseconds.
+   *
    * @generated from field: uint64 completed_at_unix_ms = 8;
    */
   completedAtUnixMs: bigint;
@@ -431,50 +545,70 @@ export const HandSummarySchema: GenMessage<HandSummary> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_history, 11);
 
 /**
+ * One entry in a session's chip ledger.
+ *
  * @generated from message dekki.card.v1.ChipEntry
  */
 export type ChipEntry = Message<"dekki.card.v1.ChipEntry"> & {
   /**
+   * The entry's identifier.
+   *
    * @generated from field: string entry_id = 1;
    */
   entryId: string;
 
   /**
+   * The session this entry belongs to.
+   *
    * @generated from field: string session_id = 2;
    */
   sessionId: string;
 
   /**
+   * The hand this entry belongs to, when it belongs to a hand.
+   *
    * @generated from field: optional string hand_id = 3;
    */
   handId?: string;
 
   /**
+   * The member whose balance changed.
+   *
    * @generated from field: string member_id = 4;
    */
   memberId: string;
 
   /**
+   * The signed chip change; negative for a loss or payment.
+   *
    * @generated from field: sint64 delta = 5;
    */
   delta: bigint;
 
   /**
+   * The member's balance after this entry was applied.
+   *
    * @generated from field: uint64 balance_after = 6;
    */
   balanceAfter: bigint;
 
   /**
+   * Human-readable reason for the entry.
+   *
    * @generated from field: string reason = 7;
    */
   reason: string;
 
   /**
+   * Why the entry was recorded.
+   *
    * @generated from field: dekki.card.v1.ChipEntryKind kind = 8;
    */
   kind: ChipEntryKind;
 
   /**
+   * The event cursor of the event that recorded this entry.
+   *
    * @generated from field: uint64 event_cursor = 9;
    */
   eventCursor: bigint;
@@ -496,10 +630,14 @@ export const ChipEntrySchema: GenMessage<ChipEntry> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_history, 12);
 
 /**
+ * Request for the caller's sessions, newest first, page by page.
+ *
  * @generated from message dekki.card.v1.ListMySessionsRequest
  */
 export type ListMySessionsRequest = Message<"dekki.card.v1.ListMySessionsRequest"> & {
   /**
+   * Opaque page token from a previous response; empty for the first page.
+   *
    * @generated from field: string page_token = 1;
    */
   pageToken: string;
@@ -520,15 +658,21 @@ export const ListMySessionsRequestSchema: GenMessage<ListMySessionsRequest> = /*
   messageDesc(file_dekki_card_v1_history, 13);
 
 /**
+ * Response to listing the caller's sessions.
+ *
  * @generated from message dekki.card.v1.ListMySessionsResponse
  */
 export type ListMySessionsResponse = Message<"dekki.card.v1.ListMySessionsResponse"> & {
   /**
+   * The sessions in this page.
+   *
    * @generated from field: repeated dekki.card.v1.SessionSummary sessions = 1;
    */
   sessions: SessionSummary[];
 
   /**
+   * Opaque token for the next page; empty when there are no more pages.
+   *
    * @generated from field: string next_page_token = 2;
    */
   nextPageToken: string;
@@ -542,25 +686,35 @@ export const ListMySessionsResponseSchema: GenMessage<ListMySessionsResponse> = 
   messageDesc(file_dekki_card_v1_history, 14);
 
 /**
+ * A session in a list: identity, title, phase and last activity.
+ *
  * @generated from message dekki.card.v1.SessionSummary
  */
 export type SessionSummary = Message<"dekki.card.v1.SessionSummary"> & {
   /**
+   * The session's identifier.
+   *
    * @generated from field: string session_id = 1;
    */
   sessionId: string;
 
   /**
+   * The table's title.
+   *
    * @generated from field: string title = 2;
    */
   title: string;
 
   /**
+   * The session's lifecycle phase.
+   *
    * @generated from field: dekki.card.v1.Phase phase = 3;
    */
   phase: Phase;
 
   /**
+   * When the session was last updated, as Unix milliseconds.
+   *
    * @generated from field: uint64 updated_at_unix_ms = 4;
    */
   updatedAtUnixMs: bigint;
@@ -574,15 +728,21 @@ export const SessionSummarySchema: GenMessage<SessionSummary> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_history, 15);
 
 /**
+ * Request for the completed hands of a session, page by page.
+ *
  * @generated from message dekki.card.v1.ListHandsRequest
  */
 export type ListHandsRequest = Message<"dekki.card.v1.ListHandsRequest"> & {
   /**
+   * The session whose hands to list.
+   *
    * @generated from field: string session_id = 1;
    */
   sessionId: string;
 
   /**
+   * Opaque page token from a previous response; empty for the first page.
+   *
    * @generated from field: string page_token = 2;
    */
   pageToken: string;
@@ -603,15 +763,21 @@ export const ListHandsRequestSchema: GenMessage<ListHandsRequest> = /*@__PURE__*
   messageDesc(file_dekki_card_v1_history, 16);
 
 /**
+ * Response to listing a session's hands.
+ *
  * @generated from message dekki.card.v1.ListHandsResponse
  */
 export type ListHandsResponse = Message<"dekki.card.v1.ListHandsResponse"> & {
   /**
+   * The hands in this page.
+   *
    * @generated from field: repeated dekki.card.v1.HandSummary hands = 1;
    */
   hands: HandSummary[];
 
   /**
+   * Opaque token for the next page; empty when there are no more pages.
+   *
    * @generated from field: string next_page_token = 2;
    */
   nextPageToken: string;
@@ -625,20 +791,28 @@ export const ListHandsResponseSchema: GenMessage<ListHandsResponse> = /*@__PURE_
   messageDesc(file_dekki_card_v1_history, 17);
 
 /**
+ * Request for one hand's summary and a page of its events.
+ *
  * @generated from message dekki.card.v1.GetHandRequest
  */
 export type GetHandRequest = Message<"dekki.card.v1.GetHandRequest"> & {
   /**
+   * The session the hand belongs to.
+   *
    * @generated from field: string session_id = 1;
    */
   sessionId: string;
 
   /**
+   * The hand to fetch.
+   *
    * @generated from field: string hand_id = 2;
    */
   handId: string;
 
   /**
+   * Opaque page token from a previous response; empty for the first page.
+   *
    * @generated from field: string page_token = 3;
    */
   pageToken: string;
@@ -659,20 +833,28 @@ export const GetHandRequestSchema: GenMessage<GetHandRequest> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_history, 18);
 
 /**
+ * Response to fetching one hand: its summary and a page of its events.
+ *
  * @generated from message dekki.card.v1.GetHandResponse
  */
 export type GetHandResponse = Message<"dekki.card.v1.GetHandResponse"> & {
   /**
+   * The hand's summary.
+   *
    * @generated from field: dekki.card.v1.HandSummary hand = 1;
    */
   hand?: HandSummary;
 
   /**
+   * The hand's events in this page, in cursor order.
+   *
    * @generated from field: repeated dekki.card.v1.EventView events = 2;
    */
   events: EventView[];
 
   /**
+   * Opaque token for the next page; empty when there are no more pages.
+   *
    * @generated from field: string next_page_token = 3;
    */
   nextPageToken: string;
@@ -686,15 +868,21 @@ export const GetHandResponseSchema: GenMessage<GetHandResponse> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_history, 19);
 
 /**
+ * Request for a session's chip ledger entries, page by page.
+ *
  * @generated from message dekki.card.v1.ListChipEntriesRequest
  */
 export type ListChipEntriesRequest = Message<"dekki.card.v1.ListChipEntriesRequest"> & {
   /**
+   * The session whose entries to list.
+   *
    * @generated from field: string session_id = 1;
    */
   sessionId: string;
 
   /**
+   * Opaque page token from a previous response; empty for the first page.
+   *
    * @generated from field: string page_token = 2;
    */
   pageToken: string;
@@ -715,15 +903,21 @@ export const ListChipEntriesRequestSchema: GenMessage<ListChipEntriesRequest> = 
   messageDesc(file_dekki_card_v1_history, 20);
 
 /**
+ * Response to listing a session's chip entries.
+ *
  * @generated from message dekki.card.v1.ListChipEntriesResponse
  */
 export type ListChipEntriesResponse = Message<"dekki.card.v1.ListChipEntriesResponse"> & {
   /**
+   * The entries in this page.
+   *
    * @generated from field: repeated dekki.card.v1.ChipEntry entries = 1;
    */
   entries: ChipEntry[];
 
   /**
+   * Opaque token for the next page; empty when there are no more pages.
+   *
    * @generated from field: string next_page_token = 2;
    */
   nextPageToken: string;
@@ -737,20 +931,28 @@ export const ListChipEntriesResponseSchema: GenMessage<ListChipEntriesResponse> 
   messageDesc(file_dekki_card_v1_history, 21);
 
 /**
+ * The outcome of a completed hand.
+ *
  * @generated from enum dekki.card.v1.HandOutcome
  */
 export enum HandOutcome {
   /**
+   * No outcome. Never sent as a completed hand's outcome.
+   *
    * @generated from enum value: HAND_OUTCOME_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * The hand played to a result; awards and scores are in the summary.
+   *
    * @generated from enum value: HAND_OUTCOME_PLAYED = 1;
    */
   PLAYED = 1,
 
   /**
+   * The hand was voided and produced no result.
+   *
    * @generated from enum value: HAND_OUTCOME_VOID = 2;
    */
   VOID = 2,
@@ -763,30 +965,42 @@ export const HandOutcomeSchema: GenEnum<HandOutcome> = /*@__PURE__*/
   enumDesc(file_dekki_card_v1_history, 0);
 
 /**
+ * Why a chip ledger entry was recorded.
+ *
  * @generated from enum dekki.card.v1.ChipEntryKind
  */
 export enum ChipEntryKind {
   /**
+   * No kind. Never sent as an entry's kind.
+   *
    * @generated from enum value: CHIP_ENTRY_KIND_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * The host adjusted a member's stack.
+   *
    * @generated from enum value: CHIP_ENTRY_KIND_HOST_ADJUSTMENT = 1;
    */
   HOST_ADJUSTMENT = 1,
 
   /**
+   * A member contributed chips (buy-in or top-up).
+   *
    * @generated from enum value: CHIP_ENTRY_KIND_CONTRIBUTION = 2;
    */
   CONTRIBUTION = 2,
 
   /**
+   * Chips were awarded by settlement.
+   *
    * @generated from enum value: CHIP_ENTRY_KIND_AWARD = 3;
    */
   AWARD = 3,
 
   /**
+   * Chips were refunded.
+   *
    * @generated from enum value: CHIP_ENTRY_KIND_REFUND = 4;
    */
   REFUND = 4,

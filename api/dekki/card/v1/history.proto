@@ -6,16 +6,24 @@ import "dekki/card/v1/common.proto";
 import "dekki/card/v1/holdem.proto";
 import "dekki/card/v1/table.proto";
 
+// Request to read a page of a session's event log.
 message ReadEventsRequest {
+  // The session whose events to read.
   string session_id = 1;
+  // Return events after this cursor; 0 reads from the start.
   uint64 after_cursor = 2;
   // Default 100, maximum 500; larger values are clamped by the server.
   uint32 limit = 3;
 }
 
+// Response to reading events: the page, the next cursor, and, when the
+// page reaches the head, the current view.
 message ReadEventsResponse {
+  // The events in this page, in cursor order.
   repeated EventView events = 1;
+  // The cursor to pass as `after_cursor` for the next page.
   uint64 next_cursor = 2;
+  // Whether more events follow this page.
   bool has_more = 3;
   // When present, replace local state and resume from this snapshot's cursor.
   SessionView reset_snapshot = 4;
@@ -23,160 +31,260 @@ message ReadEventsResponse {
   SessionView head_view = 5;
 }
 
+// One event in a session's log, with the state version it produced.
 message EventView {
+  // The event's position in the log; strictly increasing per session.
   uint64 cursor = 1;
+  // The session state version after this event was applied.
   uint64 state_version = 2;
+  // The hand this event belongs to, when it belongs to a hand.
   optional string hand_id = 3;
+  // The event payload. Exactly one field is set.
   oneof event {
+    // A game was selected for the table.
     GameSelected game_selected = 4;
+    // A hand started.
     HandStarted hand_started = 5;
+    // Cards were dealt to a member.
     CardsDealt cards_dealt = 6;
+    // Cards were played.
     PlayedCards cards_played = 7;
+    // A wager was made.
     BettingEvent wager = 8;
+    // A hand completed.
     HandCompleted hand_completed = 9;
+    // A chip ledger entry was recorded.
     ChipEntry chip_entry = 10;
+    // The session itself changed (members, title or phase).
     SessionChanged session_changed = 11;
+    // Board cards were revealed.
     CardList board_revealed = 12;
+    // The hand's stage or acting member advanced.
     RuleProgress rule_progress = 13;
+    // Cards were revealed.
     CardsRevealed cards_revealed = 14;
+    // Cards moved privately between members.
     PrivateCardMove private_card_move = 15;
   }
 }
 
+// A game was selected for the table, starting a new game run.
 message GameSelected {
+  // The selected game's rules.
   GameRules rules = 1;
+  // The identifier of the game run this selection starts.
   string game_run_id = 2;
 }
 
+// Cards moved privately between members. Faces are visible only when the
+// pinned rule projection authorizes them.
 message PrivateCardMove {
+  // The member who moved the cards.
   string member_id = 1;
+  // The member who received the cards, when the move has a recipient.
   optional string recipient_member_id = 2;
+  // How many cards moved.
   uint32 count = 3;
   // Present only when the pinned rule projection authorizes these faces.
   repeated Card visible_cards = 4;
 }
 
+// A hand started under these rules.
 message HandStarted {
+  // The rules of the hand.
   GameRules rules = 1;
+  // Commitment to the hand's shuffle, for later verification.
   bytes shuffle_commitment = 2;
 }
 
+// Cards were dealt to one member.
 message CardsDealt {
+  // The member who was dealt.
   string member_id = 1;
+  // How many cards were dealt.
   uint32 count = 2;
   // Populated only for the receiving player.
   repeated Card visible_cards = 3;
 }
 
+// Cards were revealed face-up.
 message CardsRevealed {
+  // The member whose cards were revealed.
   string member_id = 1;
+  // The revealed cards.
   repeated Card cards = 2;
 }
 
+// The hand's stage advanced, or the acting member or trump changed.
 message RuleProgress {
+  // The new stage, documented per rule version.
   string stage = 1;
+  // The member to act now, when a member is to act.
   optional string acting_member_id = 2;
+  // The trump suit, when trump is set.
   optional Suit trump = 3;
 }
 
+// The session itself changed (members, title or phase).
 message SessionChanged {}
 
+// A hand completed; the result is in the summary.
 message HandCompleted {
+  // The completed hand's summary.
   HandSummary summary = 1;
 }
 
+// The outcome of a completed hand.
 enum HandOutcome {
+  // No outcome. Never sent as a completed hand's outcome.
   HAND_OUTCOME_UNSPECIFIED = 0;
+  // The hand played to a result; awards and scores are in the summary.
   HAND_OUTCOME_PLAYED = 1;
+  // The hand was voided and produced no result.
   HAND_OUTCOME_VOID = 2;
 }
 
+// The result of one completed hand.
 message HandSummary {
+  // The hand's identifier.
   string hand_id = 1;
+  // The hand's number within the session, in play order.
   uint64 hand_number = 2;
+  // The rules the hand was played under.
   GameRules rules = 3;
+  // How the hand ended.
   HandOutcome outcome = 4;
+  // Chip awards for this hand, per member.
   repeated MemberAmount awards = 5;
+  // Scores for this hand, shared by the members listed in each score.
   repeated GameScore scores = 6;
+  // The identifier of the game run this hand belongs to.
   string game_run_id = 7;
+  // When the hand completed, as Unix milliseconds.
   uint64 completed_at_unix_ms = 8;
 }
 
+// Why a chip ledger entry was recorded.
 enum ChipEntryKind {
+  // No kind. Never sent as an entry's kind.
   CHIP_ENTRY_KIND_UNSPECIFIED = 0;
+  // The host adjusted a member's stack.
   CHIP_ENTRY_KIND_HOST_ADJUSTMENT = 1;
+  // A member contributed chips (buy-in or top-up).
   CHIP_ENTRY_KIND_CONTRIBUTION = 2;
+  // Chips were awarded by settlement.
   CHIP_ENTRY_KIND_AWARD = 3;
+  // Chips were refunded.
   CHIP_ENTRY_KIND_REFUND = 4;
 }
 
+// One entry in a session's chip ledger.
 message ChipEntry {
+  // The entry's identifier.
   string entry_id = 1;
+  // The session this entry belongs to.
   string session_id = 2;
+  // The hand this entry belongs to, when it belongs to a hand.
   optional string hand_id = 3;
+  // The member whose balance changed.
   string member_id = 4;
+  // The signed chip change; negative for a loss or payment.
   sint64 delta = 5;
+  // The member's balance after this entry was applied.
   uint64 balance_after = 6;
+  // Human-readable reason for the entry.
   string reason = 7;
+  // Why the entry was recorded.
   ChipEntryKind kind = 8;
+  // The event cursor of the event that recorded this entry.
   uint64 event_cursor = 9;
   // The member who acted: the acting leader for a host adjustment.
   // Absent for system entries (settlement awards), where no member acted.
   optional string actor_member_id = 10;
 }
 
+// Request for the caller's sessions, newest first, page by page.
 message ListMySessionsRequest {
+  // Opaque page token from a previous response; empty for the first page.
   string page_token = 1;
   // Default 50, maximum 100; larger values are clamped by the server.
   uint32 page_size = 2;
 }
 
+// Response to listing the caller's sessions.
 message ListMySessionsResponse {
+  // The sessions in this page.
   repeated SessionSummary sessions = 1;
+  // Opaque token for the next page; empty when there are no more pages.
   string next_page_token = 2;
 }
 
+// A session in a list: identity, title, phase and last activity.
 message SessionSummary {
+  // The session's identifier.
   string session_id = 1;
+  // The table's title.
   string title = 2;
+  // The session's lifecycle phase.
   Phase phase = 3;
+  // When the session was last updated, as Unix milliseconds.
   uint64 updated_at_unix_ms = 4;
 }
 
+// Request for the completed hands of a session, page by page.
 message ListHandsRequest {
+  // The session whose hands to list.
   string session_id = 1;
+  // Opaque page token from a previous response; empty for the first page.
   string page_token = 2;
   // Default 50, maximum 100; larger values are clamped by the server.
   uint32 page_size = 3;
 }
 
+// Response to listing a session's hands.
 message ListHandsResponse {
+  // The hands in this page.
   repeated HandSummary hands = 1;
+  // Opaque token for the next page; empty when there are no more pages.
   string next_page_token = 2;
 }
 
+// Request for one hand's summary and a page of its events.
 message GetHandRequest {
+  // The session the hand belongs to.
   string session_id = 1;
+  // The hand to fetch.
   string hand_id = 2;
+  // Opaque page token from a previous response; empty for the first page.
   string page_token = 3;
   // Default 50, maximum 100; larger values are clamped by the server.
   uint32 page_size = 4;
 }
 
+// Response to fetching one hand: its summary and a page of its events.
 message GetHandResponse {
+  // The hand's summary.
   HandSummary hand = 1;
+  // The hand's events in this page, in cursor order.
   repeated EventView events = 2;
+  // Opaque token for the next page; empty when there are no more pages.
   string next_page_token = 3;
 }
 
+// Request for a session's chip ledger entries, page by page.
 message ListChipEntriesRequest {
+  // The session whose entries to list.
   string session_id = 1;
+  // Opaque page token from a previous response; empty for the first page.
   string page_token = 2;
   // Default 50, maximum 100; larger values are clamped by the server.
   uint32 page_size = 3;
 }
 
+// Response to listing a session's chip entries.
 message ListChipEntriesResponse {
+  // The entries in this page.
   repeated ChipEntry entries = 1;
+  // Opaque token for the next page; empty when there are no more pages.
   string next_page_token = 2;
 }
