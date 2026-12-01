@@ -1,0 +1,8 @@
+# Generated at build time by scripts/build-content.mjs — do not edit.
+src/generated/
+# Eleventy output.
+_site/
+# Dependencies.
+node_modules/
+# Node's V8 compile cache, written on local runs.
+.tmp/

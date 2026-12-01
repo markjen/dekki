@@ -1,0 +1,10 @@
+# Lychee configuration for the Dekki info site.
+# Run from the repo root against the built output:
+#   lychee --config site/lychee.toml --root-dir "$PWD/site/_site" site/_site
+#
+# Exclusions (each is a known pending decision, not a dead link to hide):
+# - play.dekki.games does not resolve until the domain is delegated (#53).
+
+exclude = [
+  "https://play\\.dekki\\.games.*",
+]
