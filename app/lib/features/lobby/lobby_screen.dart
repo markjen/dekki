@@ -1,0 +1,1259 @@
+/// Lobby, seating and leadership UI (#87).
+///
+/// Renders `docs/user-flows.md` ("Lobby, game selection and switching")
+/// and the Lobby / Acting leader & seating / On the rail mockups over the
+/// table read sync: table name, connection status, selected game, seat
+/// list with the ★ leader, the rail, Share invite until seats fill, Start
+/// hand with its reason, Ready for everyone else, Choose game with
+/// per-game settings inline, and the table menu (rotate invite, archive,
+/// leave).
+///
+/// The screen owns no authority: every button sends one command through
+/// [TableCommandSync] and the server re-checks the leader, phase and
+/// preconditions at commit (#56). A refused draft — a deposed leader's
+/// Start, a seat move drafted before a hand started — shows the refreshed
+/// lobby, never an error toast: `conflict` is already refetched by the
+/// command sync and `rejected` triggers a refresh here.
+///
+/// Presentation only, over modelled state: no TLA+ model is needed for
+/// this change because it adds no shared or durable state — it renders
+/// the `SessionView` the #73 projection already delivers and sends the
+/// commands #56/#58/#63 already model. The gaps where the projection
+/// does not yet deliver what the mockups show are recorded in
+/// `lobby_view_model.dart` and in the PR, not papered over here.
+library;
+
+import 'dart:async';
+
+import 'package:fixnum/fixnum.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../api/gen/dekki/card/v1/commands.pb.dart';
+import '../../api/gen/dekki/card/v1/common.pb.dart' as wire;
+import '../../api/gen/dekki/card/v1/table.pb.dart';
+import '../../api/table_command_sync.dart';
+import '../../api/table_read_sync.dart';
+import '../../core/core.dart';
+import 'game_settings.dart';
+import 'lobby_view_model.dart';
+
+/// Presents the lobby for one table and polls while mounted and the app
+/// is in the foreground. The caller owns the read sync and disposes it
+/// after this screen is removed, as with the table screen.
+class LobbyScreen extends StatefulWidget {
+  const LobbyScreen({
+    required this.sync,
+    required this.commands,
+    this.leaderMemberId,
+    this.inviteCode,
+    this.onShareInvite,
+    this.railHandOf,
+    this.onLeftTable,
+    this.onTableArchived,
+    super.key,
+  });
+
+  final TableReadSync sync;
+  final TableCommandSync commands;
+
+  /// Current leader id when the caller knows it. Null marks the owner
+  /// as the leader; see `lobby_view_model.dart` for the gap that leaves.
+  final String? leaderMemberId;
+
+  /// Invite code to copy, when the caller holds one. The session view
+  /// does not carry the code today, so this comes from the create/join
+  /// flow that opened the lobby.
+  final String? inviteCode;
+
+  /// Opens the Share invite flow (#81). The button is hidden without it.
+  final VoidCallback? onShareInvite;
+
+  /// Public hand snapshot for the rail view during a hand, when the
+  /// caller has one. The projection carries no hand view yet (#55).
+  final LobbyRailHand? Function(SessionView session)? railHandOf;
+
+  /// Called after Leave table commits; otherwise the screen pops.
+  final VoidCallback? onLeftTable;
+
+  /// Called after Archive table commits; otherwise the screen pops.
+  final VoidCallback? onTableArchived;
+
+  @override
+  State<LobbyScreen> createState() => _LobbyScreenState();
+}
+
+class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
+  late TableReadState _table;
+  late StreamSubscription<TableReadState> _subscription;
+  var _sending = false;
+  var _retryAvailable = false;
+  var _inviteRotated = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _watchTable();
+    WidgetsBinding.instance.addObserver(this);
+    _updateVisibility(WidgetsBinding.instance.lifecycleState);
+  }
+
+  @override
+  void didUpdateWidget(LobbyScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sync != widget.sync) {
+      unawaited(_subscription.cancel());
+      oldWidget.sync.hide();
+      _watchTable();
+      _updateVisibility(WidgetsBinding.instance.lifecycleState);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _updateVisibility(state);
+  }
+
+  void _updateVisibility(AppLifecycleState? state) {
+    if (state == null || state == AppLifecycleState.resumed) {
+      unawaited(widget.sync.show(TablePollMode.lobby));
+    } else {
+      widget.sync.hide();
+    }
+  }
+
+  void _watchTable() {
+    _table = widget.sync.current;
+    _subscription = widget.sync.updates.listen((next) {
+      setState(() => _table = next);
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_subscription.cancel());
+    widget.sync.hide();
+    super.dispose();
+  }
+
+  LobbyViewModel _model(TableReadState state) {
+    final session = state.session!;
+    return LobbyViewModel.fromSession(
+      session,
+      leaderMemberId: widget.leaderMemberId,
+      railHand: widget.railHandOf?.call(session),
+    );
+  }
+
+  /// Sends one lobby command. Returns true when it committed.
+  ///
+  /// A refused draft shows the refreshed lobby, not an error toast:
+  /// `conflict` was already refetched by the command sync and `rejected`
+  /// refreshes here. A lost response leaves the retry banner up; the
+  /// command sync keeps the payload so [retryPending] resends the same
+  /// bytes.
+  Future<bool> _submit(ApplyCommandRequest draft) async {
+    if (_sending) return false;
+    setState(() {
+      _sending = true;
+      _retryAvailable = false;
+    });
+    try {
+      final result = await widget.commands.submit(draft);
+      if (!mounted) return false;
+      switch (result.outcome) {
+        case TableCommandOutcome.committed:
+          await widget.sync.refresh();
+          return true;
+        case TableCommandOutcome.conflict:
+          return false;
+        case TableCommandOutcome.rejected:
+          await widget.sync.refresh();
+          return false;
+        case TableCommandOutcome.retryable:
+          setState(() => _retryAvailable = true);
+          return false;
+      }
+    } on StateError {
+      // A command is already in flight, or the view went stale under
+      // the tap. The next sync update rebuilds the screen.
+      return false;
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _retryPending() async {
+    if (_sending) return;
+    setState(() => _sending = true);
+    try {
+      final result = await widget.commands.retryPending();
+      if (!mounted) return;
+      switch (result.outcome) {
+        case TableCommandOutcome.committed:
+          setState(() => _retryAvailable = false);
+          await widget.sync.refresh();
+        case TableCommandOutcome.conflict:
+          setState(() => _retryAvailable = false);
+        case TableCommandOutcome.rejected:
+          setState(() => _retryAvailable = false);
+          await widget.sync.refresh();
+        case TableCommandOutcome.retryable:
+          break;
+      }
+    } on StateError {
+      return;
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _startHand() {
+    return _submit(ApplyCommandRequest(startHand: wire.Empty()));
+  }
+
+  Future<void> _toggleReady(LobbyViewModel model) {
+    final ready = model.viewerMember?.ready ?? false;
+    return _submit(ApplyCommandRequest(setReady: SetReady(ready: !ready)));
+  }
+
+  /// Moves [member] to [seat], or to the rail when [seat] is null.
+  ///
+  /// Only the leader may move another member; a seated member standing
+  /// up sends the same rail move for themself. The server routes a
+  /// self-stand-up through the leader-only rail move today, so a
+  /// non-leader's Stand up is refused and the lobby refreshes — the
+  /// service needs to route self moves through `Seating::stand_up`
+  /// before that button works for everyone.
+  Future<void> _moveSeat(MemberView member, int? seat) {
+    final change = seat == null
+        ? SeatChange(memberId: member.memberId)
+        : SeatChange(memberId: member.memberId, seatNumber: seat);
+    return _submit(ApplyCommandRequest(setSeat: change));
+  }
+
+  Future<void> _showMemberSheet(LobbyViewModel model, MemberView member) async {
+    final session = model.session;
+    final isViewer = member.memberId == session.viewerMemberId;
+    final seatNumber = member.hasSeatNumber() ? member.seatNumber : null;
+    final actions = <Widget>[];
+    if (model.viewerIsLeader && !isViewer) {
+      for (final open in model.openSeats) {
+        actions.add(
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              unawaited(_moveSeat(member, open));
+            },
+            child: Text(
+              seatNumber == null ? 'Seat in seat $open' : 'Move to seat $open',
+            ),
+          ),
+        );
+      }
+      if (seatNumber != null) {
+        actions.add(
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              unawaited(_moveSeat(member, null));
+            },
+            child: const Text('Move to rail'),
+          ),
+        );
+      }
+    }
+    if (isViewer && seatNumber != null) {
+      actions.add(
+        TextButton(
+          onPressed: () {
+            Navigator.of(context).pop();
+            unawaited(_moveSeat(member, null));
+          },
+          child: const Text('Stand up'),
+        ),
+      );
+    }
+    final rows = <DekkiDetailRow>[
+      DekkiDetailRow(
+        label: 'Seat',
+        value: seatNumber == null ? 'On the rail' : 'Seat $seatNumber',
+      ),
+      DekkiDetailRow(label: 'Stack', value: formatChips(member.stack.toInt())),
+      DekkiDetailRow(
+        label: 'Ready',
+        value: member.ready ? 'Ready' : 'Not ready',
+      ),
+    ];
+    await showDekkiDetailsSheet(
+      context: context,
+      playerName: member.displayName,
+      initials: _initials(member.displayName),
+      statusSummary: model.roleFor(member),
+      rows: rows,
+      actions: actions,
+    );
+  }
+
+  Future<void> _seatMemberPicker(
+    LobbyViewModel model, {
+    int? seatNumber,
+  }) async {
+    if (model.rail.isEmpty) return;
+    final picked = await showDekkiBottomSheet<String>(
+      context: context,
+      title: seatNumber == null ? 'Seat a member' : 'Seat in seat $seatNumber',
+      subtitle: 'On the rail',
+      bodyBuilder: (sheetContext) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final member in model.rail)
+            ListTile(
+              leading: CircleAvatar(child: Text(_initials(member.displayName))),
+              title: Text(member.displayName),
+              subtitle: Text('Stack ${formatChips(member.stack.toInt())}'),
+              onTap: () => Navigator.of(sheetContext).pop(member.memberId),
+            ),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final member = model.rail.firstWhere(
+      (candidate) => candidate.memberId == picked,
+    );
+    if (seatNumber != null) {
+      await _moveSeat(member, seatNumber);
+      return;
+    }
+    final seat = await showDekkiBottomSheet<int>(
+      context: context,
+      title: 'Seat ${member.displayName}',
+      subtitle: 'Open seats',
+      bodyBuilder: (sheetContext) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final open in model.openSeats)
+            ListTile(
+              title: Text('Seat $open'),
+              subtitle: const Text('Open seat'),
+              onTap: () => Navigator.of(sheetContext).pop(open),
+            ),
+        ],
+      ),
+    );
+    if (seat == null || !mounted) return;
+    await _moveSeat(member, seat);
+  }
+
+  Future<void> _chooseGame(LobbyViewModel model) async {
+    final settings = await showDekkiBottomSheet<LobbyGameSettings>(
+      context: context,
+      title: 'Choose game',
+      subtitle: '${model.title} · game settings',
+      bodyBuilder: (sheetContext) => _ChooseGameSheet(
+        currentRules: model.hasGame ? model.session.selectedRules : null,
+        currentDefaultStack: model.session.defaultStack.toInt(),
+        onUse: (chosen) => Navigator.of(sheetContext).pop(chosen),
+      ),
+    );
+    if (settings == null || !mounted) return;
+    final committed = await _submit(
+      ApplyCommandRequest(selectGame: settings.toRules()),
+    );
+    if (!committed || !mounted) return;
+    if (settings.game == LobbyGame.texasHoldEm &&
+        settings.startingStack != model.session.defaultStack.toInt()) {
+      await _submit(
+        ApplyCommandRequest(setDefaultStack: Int64(settings.startingStack)),
+      );
+    }
+  }
+
+  Future<bool> _confirm(String title, String body, String action) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+    return confirmed ?? false;
+  }
+
+  Future<void> _rotateInvite(LobbyViewModel model) async {
+    final confirmed = await _confirm(
+      'Rotate invite',
+      'The old code stops working at once. Share the new link after '
+          'rotating.',
+      'Rotate invite',
+    );
+    if (!confirmed || !mounted) return;
+    final committed = await _submit(
+      ApplyCommandRequest(rotateInvite: wire.Empty()),
+    );
+    if (!committed || !mounted) return;
+    setState(() => _inviteRotated = true);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Invite rotated. The old code stopped working.'),
+      ),
+    );
+  }
+
+  Future<void> _archiveTable(LobbyViewModel model) async {
+    final confirmed = await _confirm(
+      'Archive table',
+      'Members lose access to live views. Hand and chip history stays '
+          'with the table.',
+      'Archive table',
+    );
+    if (!confirmed || !mounted) return;
+    final committed = await _submit(ApplyCommandRequest(archive: wire.Empty()));
+    if (!committed || !mounted) return;
+    if (widget.onTableArchived != null) {
+      widget.onTableArchived!();
+    } else {
+      await Navigator.of(context).maybePop();
+    }
+  }
+
+  Future<void> _leaveTable(LobbyViewModel model) async {
+    final confirmed = await _confirm(
+      'Leave table',
+      'Your seat opens at once. Your stack is frozen and your hand and '
+          'chip history stays with the table.',
+      'Leave table',
+    );
+    if (!confirmed || !mounted) return;
+    final committed = await _submit(
+      ApplyCommandRequest(leaveSession: wire.Empty()),
+    );
+    if (!committed || !mounted) return;
+    if (widget.onLeftTable != null) {
+      widget.onLeftTable!();
+    } else {
+      await Navigator.of(context).maybePop();
+    }
+  }
+
+  Future<void> _restoreTable() async {
+    await _submit(ApplyCommandRequest(restore: wire.Empty()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = _table;
+    final session = state.session;
+    final banner = switch (state.connection) {
+      TableConnection.waitingForHost =>
+        const DekkiStatusBanner.waitingForHost(),
+      TableConnection.reconnecting =>
+        session == null
+            ? const DekkiStatusBanner(message: 'Connecting to table…')
+            : const DekkiStatusBanner.stale(),
+      TableConnection.connected =>
+        state.catchingUp
+            ? const DekkiStatusBanner(message: 'Updating table…')
+            : null,
+    };
+    if (session == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Lobby')),
+        body: SafeArea(child: Center(child: banner)),
+      );
+    }
+    final model = _model(state);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(model.title),
+        actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Table menu',
+            icon: const Icon(Icons.more_vert),
+            onSelected: (choice) {
+              switch (choice) {
+                case 'rotate':
+                  unawaited(_rotateInvite(model));
+                case 'archive':
+                  unawaited(_archiveTable(model));
+                case 'leave':
+                  unawaited(_leaveTable(model));
+              }
+            },
+            itemBuilder: (context) => [
+              if (model.viewerIsOwner)
+                const PopupMenuItem(
+                  value: 'rotate',
+                  child: Text('Rotate invite'),
+                ),
+              if (model.viewerIsOwner)
+                const PopupMenuItem(
+                  value: 'archive',
+                  child: Text('Archive table'),
+                ),
+              const PopupMenuItem(value: 'leave', child: Text('Leave table')),
+            ],
+          ),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ?banner,
+            if (_sending) const DekkiStatusBanner.sending(),
+            if (_retryAvailable)
+              _RetryBanner(onRetry: () => unawaited(_retryPending())),
+            Expanded(
+              child: model.isArchived
+                  ? _archivedBody(model)
+                  : model.isPlaying
+                  ? _railBody(model)
+                  : _lobbyBody(model),
+            ),
+            if (!model.isArchived && model.isBetweenHands) _primaryBar(model),
+            if (!model.isArchived && model.isPlaying) _railBar(model),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _archivedBody(LobbyViewModel model) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'This table is archived.',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Members lose access to live views. Hand and chip history '
+            'stays with the table.',
+          ),
+          if (model.viewerIsOwner) ...[
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: _sending ? null : () => unawaited(_restoreTable()),
+              child: const Text('Restore table'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _lobbyBody(LobbyViewModel model) {
+    // A scroll view over a column, not a ListView: every row is built
+    // eagerly, so the seat list is complete for screen readers and
+    // tests even before it is scrolled into view.
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _gameCard(model),
+          const SizedBox(height: 8),
+          if (model.shareInviteVisible && widget.onShareInvite != null)
+            _shareInvite(model),
+          const SizedBox(height: 8),
+          _sectionHeader(
+            'Seats',
+            '${model.seatedCount} of ${model.seatCount} seated'
+                ' · ${model.readyCount} ready',
+          ),
+          if (!model.hasGame)
+            const ListTile(
+              title: Text('Choose a game to see seats.'),
+              subtitle: Text('Seats depend on the game.'),
+            )
+          else
+            for (final seat in model.seats) _seatRow(model, seat),
+          _sectionHeader('On the rail', _railSummary(model)),
+          if (model.rail.isEmpty)
+            const ListTile(title: Text('Nobody is waiting on the rail.'))
+          else
+            for (final member in model.rail) _railRow(model, member),
+          if (model.viewerIsLeader &&
+              model.rail.isNotEmpty &&
+              model.openSeats.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.tonal(
+                    onPressed: _sending
+                        ? null
+                        : () => unawaited(_seatMemberPicker(model)),
+                    child: const Text('Seat a member'),
+                  ),
+                ),
+                if (model.viewerIsSeated) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _sending
+                          ? null
+                          : () =>
+                                unawaited(_moveSeat(model.viewerMember!, null)),
+                      child: const Text('Stand up'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ] else if (model.viewerIsSeated) ...[
+            const SizedBox(height: 16),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton(
+                onPressed: _sending
+                    ? null
+                    : () => unawaited(_moveSeat(model.viewerMember!, null)),
+                child: const Text('Stand up'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _shareInvite(LobbyViewModel model) {
+    final code = _inviteRotated ? null : widget.inviteCode;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton.tonalIcon(
+          onPressed: _sending ? null : widget.onShareInvite,
+          icon: const Icon(Icons.share),
+          label: const Text('Share invite'),
+        ),
+        if (code != null) ...[
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: _sending
+                ? null
+                : () async {
+                    await Clipboard.setData(ClipboardData(text: code));
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Code copied')),
+                    );
+                  },
+            child: const Text('Copy code'),
+          ),
+        ],
+        if (_inviteRotated)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'Invite rotated — the old code stopped working.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _gameCard(LobbyViewModel model) {
+    final summary = model.settingsSummary;
+    return Card(
+      child: ListTile(
+        key: const ValueKey('lobby-game'),
+        title: Text(model.gameLabelText),
+        subtitle: summary == null ? null : Text(summary),
+        trailing: model.viewerIsLeader
+            ? TextButton(
+                onPressed: _sending
+                    ? null
+                    : () => unawaited(_chooseGame(model)),
+                child: const Text('Choose game'),
+              )
+            : const Chip(label: Text('Host picks')),
+      ),
+    );
+  }
+
+  Widget _sectionHeader(String title, String trailing) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 16, 4, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+          ),
+          Text(trailing, style: Theme.of(context).textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+
+  String _railSummary(LobbyViewModel model) {
+    if (model.rail.isEmpty) return 'Empty';
+    final names = model.rail.map((member) => member.displayName).join(', ');
+    return names;
+  }
+
+  Widget _seatRow(
+    LobbyViewModel model,
+    LobbySeat seat, {
+    int? handSize,
+    bool interactive = true,
+  }) {
+    final member = seat.member;
+    if (member == null) {
+      return ListTile(
+        key: ValueKey('lobby-seat-${seat.seatNumber}'),
+        leading: const CircleAvatar(child: Text('·')),
+        title: Text('Seat ${seat.seatNumber} open'),
+        subtitle: const Text('Open seat'),
+        onTap: interactive && model.viewerIsLeader
+            ? () => unawaited(
+                _seatMemberPicker(model, seatNumber: seat.seatNumber),
+              )
+            : null,
+      );
+    }
+    return _memberRow(
+      model,
+      member,
+      seatNumber: seat.seatNumber,
+      handSize: handSize,
+      interactive: interactive,
+    );
+  }
+
+  Widget _railRow(
+    LobbyViewModel model,
+    MemberView member, {
+    bool interactive = true,
+  }) {
+    return _memberRow(
+      model,
+      member,
+      seatNumber: null,
+      interactive: interactive,
+    );
+  }
+
+  Widget _memberRow(
+    LobbyViewModel model,
+    MemberView member, {
+    required int? seatNumber,
+    int? handSize,
+    bool interactive = true,
+  }) {
+    final isLeader = member.memberId == model.leaderMemberId;
+    final isViewer = member.memberId == model.session.viewerMemberId;
+    final key = seatNumber == null
+        ? ValueKey('lobby-rail-${member.memberId}')
+        : ValueKey('lobby-seat-$seatNumber');
+    final name = StringBuffer(member.displayName);
+    if (isViewer) name.write(' (you)');
+    final meta = StringBuffer();
+    if (seatNumber == null) {
+      meta.write('On the rail');
+    } else {
+      meta.write(model.roleFor(member));
+      meta.write(' · seat $seatNumber');
+    }
+    if (member.ready) meta.write(' · Ready');
+    if (handSize != null) {
+      meta.write(' · $handSize ${handSize == 1 ? 'card' : 'cards'}');
+    }
+    return ListTile(
+      key: key,
+      leading: CircleAvatar(child: Text(_initials(member.displayName))),
+      title: Row(
+        children: [
+          Flexible(child: Text(name.toString())),
+          if (isLeader) ...[
+            const SizedBox(width: 4),
+            const Icon(Icons.star, size: 14, semanticLabel: 'Leader'),
+          ],
+        ],
+      ),
+      subtitle: Text(meta.toString()),
+      trailing: Chip(label: Text(formatChips(member.stack.toInt()))),
+      onTap: interactive
+          ? () => unawaited(_showMemberSheet(model, member))
+          : null,
+    );
+  }
+
+  /// The primary action bar between hands: Start hand for the leader,
+  /// Ready for everyone else, with the reason or who starts beside it.
+  Widget _primaryBar(LobbyViewModel model) {
+    final gate = model.startGate;
+    final help = model.viewerIsLeader
+        ? DekkiHelpSpec(
+            shortText: gate.enabled
+                ? 'You start the next hand'
+                : gate.reason ?? 'Start hand',
+            sheetTitle: gate.enabled
+                ? 'Who starts the hand'
+                : 'Why the hand is waiting',
+            sheetBody: gate.enabled
+                ? 'Only the current leader starts a hand.'
+                : gate.help ?? '',
+          )
+        : DekkiHelpSpec(
+            shortText: model.startsText,
+            sheetTitle: 'Who starts the hand',
+            sheetBody:
+                'Only the current leader starts a hand. Marking Ready '
+                'tells the leader you are set.'
+                '${model.seatsFilled && model.rail.isNotEmpty ? ' The table is full, so ${_railSummary(model)} stay on the rail.' : ''}',
+          );
+    if (model.viewerIsLeader) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: DekkiActionBar(
+          actions: [
+            DekkiActionSpec(
+              label: 'Start hand',
+              onPressed: gate.enabled && !_sending
+                  ? () => unawaited(_startHand())
+                  : null,
+            ),
+          ],
+          help: help,
+        ),
+      );
+    }
+    final ready = model.viewerMember?.ready ?? false;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      child: DekkiActionBar(
+        actions: [
+          DekkiActionSpec(
+            label: 'Ready',
+            variant: ready
+                ? DekkiActionVariant.tonal
+                : DekkiActionVariant.filled,
+            onPressed: _sending ? null : () => unawaited(_toggleReady(model)),
+          ),
+        ],
+        help: help,
+      ),
+    );
+  }
+
+  /// The rail view during a hand: public plays only, seats pinned.
+  ///
+  /// Rows are inert here: seats stay fixed during the hand, so no
+  /// seat-picker tap and no member-sheet move actions. The server
+  /// refuses such moves mid-hand (`require_run_idle`); the UI now
+  /// agrees instead of offering them.
+  Widget _railBody(LobbyViewModel model) {
+    final railHand = model.railHand;
+    final acting = railHand?.actingMemberId;
+    final actingName = acting == null || acting.isEmpty
+        ? null
+        : model.session.members
+              .where((member) => member.memberId == acting)
+              .map((member) => member.displayName)
+              .firstOrNull;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const DekkiStatusBanner(
+            message: 'Watching · seats stay fixed during the hand',
+          ),
+          const SizedBox(height: 16),
+          Text(
+            model.viewerIsOnRail ? 'You’re on the rail' : 'Hand in progress',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${model.seatedCount} of ${model.seatCount} seated'
+            '${model.viewerIsSeated ? ' · you are in seat ${model.viewerSeatNumber}' : ''}',
+          ),
+          if (railHand != null) ...[
+            const SizedBox(height: 16),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Pot ${formatChips(railHand.pot)}',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 12),
+                    if (railHand.board.isNotEmpty)
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final card in railHand.board)
+                            DekkiPlayingCard(card: card),
+                        ],
+                      )
+                    else
+                      const Text('No public cards yet.'),
+                    const SizedBox(height: 12),
+                    Text(
+                      actingName == null
+                          ? 'Waiting for the next play'
+                          : '$actingName to act',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          _sectionHeader('Seats', 'Pinned during the hand'),
+          for (final seat in model.seats)
+            _seatRow(
+              model,
+              seat,
+              handSize: seat.member == null
+                  ? null
+                  : railHand?.handSizes[seat.member!.memberId],
+              interactive: false,
+            ),
+          _sectionHeader('On the rail', _railSummary(model)),
+          if (model.rail.isEmpty)
+            const ListTile(title: Text('Nobody is waiting on the rail.'))
+          else
+            for (final member in model.rail)
+              _railRow(model, member, interactive: false),
+        ],
+      ),
+    );
+  }
+
+  Widget _railBar(LobbyViewModel model) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              model.viewerIsOnRail
+                  ? 'Watching from the rail'
+                  : 'Hand in progress',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          TextButton(
+            onPressed: () => unawaited(
+              showDekkiBottomSheet<void>(
+                context: context,
+                title: 'How seating works',
+                bodyBuilder: (_) => const Text(
+                  'Between hands, the table draws from connected rail '
+                  'members to fill open seats. The current leader can '
+                  'also move a member into an open seat. Reconnecting '
+                  'makes you eligible for the draw again.',
+                ),
+              ),
+            ),
+            child: const Text('How seating works'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _initials(String displayName) {
+  final trimmed = displayName.trim();
+  if (trimmed.isEmpty) return '?';
+  return trimmed.characters.take(2).join().toUpperCase();
+}
+
+/// Retry banner for a command whose response was lost. The payload is
+/// kept by the command sync, so retry resends the same bytes.
+class _RetryBanner extends StatelessWidget {
+  const _RetryBanner({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      color: scheme.errorContainer,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Couldn’t reach the table — your change may not have applied.',
+              style: TextStyle(color: scheme.onErrorContainer),
+            ),
+          ),
+          TextButton(onPressed: onRetry, child: const Text('Retry')),
+        ],
+      ),
+    );
+  }
+}
+
+/// Choose game sheet: one game at a time with its settings inline.
+class _ChooseGameSheet extends StatefulWidget {
+  const _ChooseGameSheet({
+    required this.currentRules,
+    required this.currentDefaultStack,
+    required this.onUse,
+  });
+
+  final GameRules? currentRules;
+  final int currentDefaultStack;
+  final ValueChanged<LobbyGameSettings> onUse;
+
+  @override
+  State<_ChooseGameSheet> createState() => _ChooseGameSheetState();
+}
+
+class _ChooseGameSheetState extends State<_ChooseGameSheet> {
+  late LobbyGame _game;
+  late TextEditingController _smallBlind;
+  late TextEditingController _bigBlind;
+  late TextEditingController _stack;
+  late TextEditingController _target;
+  var _seats = 10;
+
+  @override
+  void initState() {
+    super.initState();
+    _game =
+        LobbyGame.fromProto(
+          widget.currentRules?.game ?? wire.Game.GAME_UNSPECIFIED,
+        ) ??
+        LobbyGame.texasHoldEm;
+    _smallBlind = TextEditingController();
+    _bigBlind = TextEditingController();
+    _stack = TextEditingController();
+    _target = TextEditingController();
+    _resetControllers();
+  }
+
+  void _resetControllers() {
+    final defaults = LobbyGameSettings.defaultsFor(
+      _game,
+      widget.currentRules,
+      currentDefaultStack: widget.currentDefaultStack,
+    );
+    _smallBlind.text = '${defaults.smallBlind}';
+    _bigBlind.text = '${defaults.bigBlind}';
+    _stack.text = '${defaults.startingStack}';
+    _target.text = '${defaults.targetScore}';
+    _seats = defaults.seats;
+  }
+
+  @override
+  void dispose() {
+    _smallBlind.dispose();
+    _bigBlind.dispose();
+    _stack.dispose();
+    _target.dispose();
+    super.dispose();
+  }
+
+  int _number(TextEditingController controller) =>
+      int.tryParse(controller.text.trim()) ?? 0;
+
+  LobbyGameSettings _settings() {
+    return switch (_game) {
+      LobbyGame.texasHoldEm => LobbyGameSettings.holdEm(
+        seats: _seats,
+        smallBlind: _number(_smallBlind),
+        bigBlind: _number(_bigBlind),
+        startingStack: _number(_stack),
+      ),
+      LobbyGame.hearts => LobbyGameSettings.hearts(
+        targetScore: _number(_target),
+      ),
+      LobbyGame.bigTwo => const LobbyGameSettings.bigTwo(),
+      LobbyGame.euchre => LobbyGameSettings.euchre(
+        targetScore: _number(_target),
+      ),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = _settings();
+    final error = settings.validate();
+    // The sheet shell lays the body out with unbounded height, so bound
+    // the scroll view explicitly: the handle, header and padding take
+    // about 160px, and the rest scrolls.
+    final maxHeight = MediaQuery.sizeOf(context).height - 160;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight > 320 ? maxHeight : 320),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            RadioGroup<LobbyGame>(
+              groupValue: _game,
+              onChanged: (next) {
+                if (next == null) return;
+                setState(() {
+                  _game = next;
+                  _resetControllers();
+                });
+              },
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final game in LobbyGame.values)
+                    RadioListTile<LobbyGame>(
+                      value: game,
+                      title: Text(game.label),
+                      subtitle: Text(game.requirement),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (_game == LobbyGame.texasHoldEm) ...[
+              Text('Seats', style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 8),
+              SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(
+                    value: 6,
+                    label: Text('6 seats'),
+                    enabled: false,
+                  ),
+                  ButtonSegment(
+                    value: 9,
+                    label: Text('9 seats'),
+                    enabled: false,
+                  ),
+                  ButtonSegment(value: 10, label: Text('10 seats')),
+                ],
+                selected: {_seats},
+                onSelectionChanged: (next) {
+                  if (next.isNotEmpty) setState(() => _seats = next.first);
+                },
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Tables seat 10 for now — the 6- and 9-seat choice needs a '
+                'server setting.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 16),
+              Text('Blinds', style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _smallBlind,
+                      decoration: const InputDecoration(
+                        labelText: 'Small blind',
+                      ),
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _bigBlind,
+                      decoration: const InputDecoration(labelText: 'Big blind'),
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _stack,
+                decoration: const InputDecoration(
+                  labelText: 'Starting stack for new players',
+                ),
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                onChanged: (_) => setState(() {}),
+              ),
+            ],
+            if (_game == LobbyGame.hearts) ...[
+              TextField(
+                controller: _target,
+                decoration: const InputDecoration(
+                  labelText: 'Target score',
+                  helperText:
+                      'The match ends when a player reaches this score.',
+                ),
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                onChanged: (_) => setState(() {}),
+              ),
+            ],
+            if (_game == LobbyGame.bigTwo) ...[
+              const Text(
+                'Pinned variant · always 4 seats. The 3 of diamonds opens '
+                'the first hand.',
+              ),
+            ],
+            if (_game == LobbyGame.euchre) ...[
+              TextField(
+                controller: _target,
+                decoration: const InputDecoration(
+                  labelText: 'Target score',
+                  helperText: 'The match ends when a team reaches this score.',
+                ),
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Opposite seats play together: seats 1 & 3 vs seats 2 & 4. '
+                'If trump passes out twice, the hand is redealt.',
+              ),
+            ],
+            if (error != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: error == null ? () => widget.onUse(settings) : null,
+              child: Text('Use ${_game.label}'),
+            ),
+            const SizedBox(height: 8),
+            const Text('Applies from the next hand.'),
+          ],
+        ),
+      ),
+    );
+  }
+}

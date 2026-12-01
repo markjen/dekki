@@ -1,0 +1,337 @@
+import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart' as wire;
+import 'package:dekki/api/gen/dekki/card/v1/hearts.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
+import 'package:dekki/features/lobby/lobby_view_model.dart';
+import 'package:fixnum/fixnum.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('seat counts and formatting', () {
+    test('seatCountForGame follows the server maximums', () {
+      expect(seatCountForGame(wire.Game.GAME_TEXAS_HOLD_EM), 10);
+      expect(seatCountForGame(wire.Game.GAME_HEARTS), 4);
+      expect(seatCountForGame(wire.Game.GAME_BIG_TWO), 4);
+      expect(seatCountForGame(wire.Game.GAME_EUCHRE), 4);
+      expect(seatCountForGame(wire.Game.GAME_UNSPECIFIED), 0);
+    });
+
+    test('gameNeedsFullTable is true only for the four-seat games', () {
+      expect(gameNeedsFullTable(wire.Game.GAME_TEXAS_HOLD_EM), isFalse);
+      expect(gameNeedsFullTable(wire.Game.GAME_HEARTS), isTrue);
+      expect(gameNeedsFullTable(wire.Game.GAME_BIG_TWO), isTrue);
+      expect(gameNeedsFullTable(wire.Game.GAME_EUCHRE), isTrue);
+    });
+
+    test('formatChips groups thousands', () {
+      expect(formatChips(0), '0');
+      expect(formatChips(950), '950');
+      expect(formatChips(1150), '1,150');
+      expect(formatChips(1000000), '1,000,000');
+    });
+  });
+
+  group('leader derivation', () {
+    test('the owner leads by default', () {
+      final model = LobbyViewModel.fromSession(_session(viewerId: 'priya'));
+      expect(model.leaderMemberId, 'priya');
+      expect(model.viewerIsOwner, isTrue);
+      expect(model.viewerIsLeader, isTrue);
+      expect(model.leaderName, 'Priya');
+      expect(model.startsText, 'You start the next hand');
+      expect(model.roleFor(_member('priya', 'Priya', 1)), 'Owner and leader');
+    });
+
+    test('an explicit acting leader is marked, the owner is not', () {
+      final model = LobbyViewModel.fromSession(
+        _session(viewerId: 'sam'),
+        leaderMemberId: 'sam',
+      );
+      expect(model.leaderMemberId, 'sam');
+      expect(model.viewerIsOwner, isFalse);
+      expect(model.viewerIsLeader, isTrue);
+      expect(model.leaderName, 'Sam');
+      expect(model.roleFor(_member('priya', 'Priya', 1)), 'Owner');
+      expect(model.roleFor(_member('sam', 'Sam', 2)), 'Acting leader');
+      expect(model.roleFor(_member('jo', 'Jo', 3)), 'Member');
+    });
+
+    test('a non-leader sees who starts', () {
+      final model = LobbyViewModel.fromSession(_session(viewerId: 'jo'));
+      expect(model.viewerIsLeader, isFalse);
+      expect(model.startsText, 'Priya starts the next hand');
+    });
+
+    test('an unknown leader id has no name', () {
+      final model = LobbyViewModel.fromSession(
+        _session(viewerId: 'jo'),
+        leaderMemberId: 'ghost',
+      );
+      expect(model.leaderName, 'The leader');
+      expect(model.startsText, 'The leader starts the next hand');
+    });
+  });
+
+  group('seats, rail and share invite', () {
+    test('seats split from the rail in seat order', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: _heartsTable(rail: ['ana']),
+        ),
+      );
+      expect(model.seatCount, 4);
+      expect(model.seatedCount, 4);
+      expect(model.seats.map((seat) => seat.seatNumber), [1, 2, 3, 4]);
+      expect(model.openSeats, isEmpty);
+      expect(model.rail.map((member) => member.memberId), ['ana']);
+      expect(model.seatsFilled, isTrue);
+      expect(model.shareInviteVisible, isFalse);
+      expect(model.readyCount, 3);
+    });
+
+    test('share invite stays visible until seats fill', () {
+      final model = LobbyViewModel.fromSession(
+        _session(viewerId: 'priya', members: _heartsTable(seated: 2)),
+      );
+      expect(model.seatedCount, 2);
+      expect(model.openSeats, [3, 4]);
+      expect(model.seatsFilled, isFalse);
+      expect(model.shareInviteVisible, isTrue);
+    });
+
+    test('the viewer on the rail has no seat', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'ana',
+          members: _heartsTable(rail: ['ana']),
+        ),
+      );
+      expect(model.viewerIsOnRail, isTrue);
+      expect(model.viewerIsSeated, isFalse);
+      expect(model.viewerSeatNumber, isNull);
+    });
+
+    test('members with out-of-range seats fall to the rail', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: [_member('priya', 'Priya', 1), _member('sam', 'Sam', 9)],
+          rules: _heartsRules(),
+        ),
+      );
+      expect(model.seatedCount, 1);
+      expect(model.rail.map((member) => member.memberId), ['sam']);
+    });
+  });
+
+  group('start gate', () {
+    test('no game selected disables start', () {
+      final model = LobbyViewModel.fromSession(
+        _session(viewerId: 'priya', rules: GameRules()),
+      );
+      expect(model.hasGame, isFalse);
+      expect(model.gameLabelText, 'No game selected');
+      expect(model.settingsSummary, isNull);
+      expect(model.startGate.enabled, isFalse);
+      expect(model.startGate.reason, 'Choose a game first');
+    });
+
+    test('fewer than two seated disables start', () {
+      final model = LobbyViewModel.fromSession(
+        _session(viewerId: 'priya', members: _heartsTable(seated: 1)),
+      );
+      expect(model.startGate.enabled, isFalse);
+      expect(model.startGate.reason, 'Need at least two seated players');
+    });
+
+    test('Euchre with a waiting rail member is filling seats', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: _euchreTable(seated: 3, rail: ['ana']),
+          rules: _euchreRules(),
+        ),
+      );
+      expect(model.startGate.enabled, isFalse);
+      expect(model.startGate.reason, 'Filling seats');
+    });
+
+    test('Euchre short with nobody waiting names the requirement', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: _euchreTable(seated: 3),
+          rules: _euchreRules(),
+        ),
+      );
+      expect(model.startGate.enabled, isFalse);
+      expect(model.startGate.reason, 'Euchre needs four seated players');
+    });
+
+    test('Euchre full enables start', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: _euchreTable(),
+          rules: _euchreRules(),
+        ),
+      );
+      expect(model.startGate.enabled, isTrue);
+      expect(model.startGate.reason, isNull);
+    });
+
+    test('Hold’em plays short-handed once nobody waits', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: _holdEmTable(),
+          rules: _holdEmRules(),
+        ),
+      );
+      expect(model.startGate.enabled, isTrue);
+    });
+
+    test('Hold’em with a waiting rail member is filling seats', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: _holdEmTable(rail: ['ana']),
+          rules: _holdEmRules(),
+        ),
+      );
+      expect(model.startGate.enabled, isFalse);
+      expect(model.startGate.reason, 'Filling seats');
+    });
+  });
+
+  group('game labels and settings summaries', () {
+    test('Hold’em shows blinds and starting stack', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: _holdEmTable(),
+          rules: _holdEmRules(),
+        ),
+      );
+      expect(model.gameLabelText, 'Hold’em · 10 seats');
+      expect(model.settingsSummary, 'Blinds 10/20 · start 1,000');
+    });
+
+    test('Hearts falls back to the engine target of 100', () {
+      final model = LobbyViewModel.fromSession(
+        _session(viewerId: 'priya', members: _heartsTable()),
+      );
+      expect(model.settingsSummary, 'Target 100 points');
+      final withTarget = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: _heartsTable(),
+          rules: _heartsRules(target: 50),
+        ),
+      );
+      expect(withTarget.settingsSummary, 'Target 50 points');
+    });
+
+    test('Euchre falls back to the proto target of 10', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: _euchreTable(),
+          rules: _euchreRules(),
+        ),
+      );
+      expect(model.settingsSummary, 'Target 10 points · teams 1 & 3 vs 2 & 4');
+    });
+
+    test('Big Two shows the pinned variant', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: _heartsTable(),
+          rules: GameRules(game: wire.Game.GAME_BIG_TWO, rulesVersion: '1'),
+        ),
+      );
+      expect(model.gameLabelText, 'Big Two · 4 seats');
+      expect(model.settingsSummary, 'Pinned variant · 4 seats');
+    });
+  });
+}
+
+MemberView _member(
+  String id,
+  String name,
+  int? seat, {
+  int stack = 1000,
+  bool ready = false,
+}) {
+  return MemberView(
+    memberId: id,
+    displayName: name,
+    seatNumber: seat,
+    stack: Int64(stack),
+    ready: ready,
+  );
+}
+
+GameRules _heartsRules({int target = 0}) {
+  return GameRules(
+    game: wire.Game.GAME_HEARTS,
+    rulesVersion: '1',
+    hearts: HeartsRules(targetScore: target),
+  );
+}
+
+GameRules _holdEmRules() {
+  return GameRules(
+    game: wire.Game.GAME_TEXAS_HOLD_EM,
+    rulesVersion: '1',
+    holdEm: HoldEmRules(
+      smallBlind: Int64(10),
+      bigBlind: Int64(20),
+      startingStack: Int64(1000),
+    ),
+  );
+}
+
+GameRules _euchreRules() {
+  return GameRules(game: wire.Game.GAME_EUCHRE, rulesVersion: '1');
+}
+
+List<MemberView> _heartsTable({int seated = 4, List<String> rail = const []}) {
+  const names = ['Priya', 'Sam', 'Jo', 'Mia'];
+  const ids = ['priya', 'sam', 'jo', 'mia'];
+  final members = <MemberView>[
+    for (var i = 0; i < seated; i++)
+      _member(ids[i], names[i], i + 1, stack: 1000 + i * 50, ready: i != 2),
+    for (final id in rail)
+      _member(id, id[0].toUpperCase() + id.substring(1), null),
+  ];
+  return members;
+}
+
+List<MemberView> _euchreTable({int seated = 4, List<String> rail = const []}) {
+  return _heartsTable(seated: seated, rail: rail);
+}
+
+List<MemberView> _holdEmTable({int seated = 2, List<String> rail = const []}) {
+  return _heartsTable(seated: seated, rail: rail);
+}
+
+SessionView _session({
+  required String viewerId,
+  List<MemberView>? members,
+  GameRules? rules,
+  wire.Phase phase = wire.Phase.PHASE_BETWEEN_HANDS,
+}) {
+  return SessionView(
+    sessionId: 'table',
+    title: 'Friday cards',
+    phase: phase,
+    ownerMemberId: 'priya',
+    viewerMemberId: viewerId,
+    members: members ?? _heartsTable(),
+    selectedRules: rules ?? _heartsRules(),
+    defaultStack: Int64(1000),
+  );
+}
