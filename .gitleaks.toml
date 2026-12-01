@@ -1,0 +1,17 @@
+# Gitleaks allowlist (see docs/security.md, finding F-12).
+#
+# Every entry here must name the non-secret it matches and the issue
+# that owns it. A real credential never belongs in this file: rotate it
+# and purge it from history instead.
+
+[allowlist]
+regexes = [
+    # The jwt.io debugger example token (HS256, subject "1234567890",
+    # signed with the documented example secret "your-256-bit-secret").
+    # It is a redaction-test fixture, not a credential: #101 uses it in
+    # `crates/service/tests/redaction.rs`,
+    # `crates/service/src/logging.rs` and
+    # `app/test/core/crash_reporting_test.dart` to prove JWT-shaped
+    # text is scrubbed from logs. The token grants nothing.
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\\.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+]
