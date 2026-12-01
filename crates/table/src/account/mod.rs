@@ -14,6 +14,8 @@ pub use store::{LinkStore, LinkStoreError, MemoryLinkStore};
 
 use crate::lifecycle::MemberId;
 
+pub mod delete;
+
 /// An active membership and whether it owns this table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LinkMember {

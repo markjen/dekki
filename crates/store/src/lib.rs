@@ -255,6 +255,18 @@ pub trait Store<S, E, P> {
     /// [`StoreError::Unavailable`].
     fn entry(&self, index: &str, key: &str) -> Result<Option<Vec<u8>>, StoreError>;
 
+    /// Write `value` for `key` in keyed index `index`, creating the
+    /// entry when it holds nothing yet and overwriting it when it does.
+    /// This is the only index write that lands without a table head: a
+    /// deletion with no tables to retire has no commit to ride on, so
+    /// its record is written this way. Like every other method it is
+    /// atomic per call.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`].
+    fn put_entry(&self, index: &str, key: &str, value: &[u8]) -> Result<(), StoreError>;
+
     /// Up to `limit` events with cursors greater than `after`.
     ///
     /// # Errors

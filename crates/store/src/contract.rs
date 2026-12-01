@@ -128,6 +128,7 @@ pub fn run_all<St: ContractStore>(make: impl Fn() -> St) {
     counters_stop_at_their_limit(&make());
     index_ops_land_only_with_their_head(&make());
     keyed_entries_put_and_delete_with_the_head(&make());
+    keyed_entries_put_standalone(&make());
 }
 
 // ---- Secondary indexes (#175, spec/StoreIndexes.tla) ----
@@ -355,6 +356,27 @@ fn keyed_entries_put_and_delete_with_the_head<St: ContractStore>(store: &St) {
             .entry("accounts", "principal-1/contract-table")
             .unwrap(),
         None
+    );
+}
+
+/// A keyed entry can also be written on its own, with no table head
+/// to ride on: the write lands, overwrites, and reads back.
+fn keyed_entries_put_standalone<St: ContractStore>(store: &St) {
+    assert_eq!(store.entry("accounts", "principal-9").unwrap(), None);
+    store
+        .put_entry("accounts", "principal-9", b"first")
+        .unwrap();
+    assert_eq!(
+        store.entry("accounts", "principal-9").unwrap(),
+        Some(b"first".to_vec())
+    );
+    store
+        .put_entry("accounts", "principal-9", b"second")
+        .unwrap();
+    assert_eq!(
+        store.entry("accounts", "principal-9").unwrap(),
+        Some(b"second".to_vec()),
+        "a retry overwrites the same entry"
     );
 }
 

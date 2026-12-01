@@ -12,17 +12,19 @@
 //! Member IDs are allocated by the service: the creator is [`OWNER_ID`];
 //! joins take the next ID from [`SessionState::next_member_id`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use dekki_auth::Principal;
 use dekki_ledger::{AdjustKind, Entry, Limits};
 use dekki_proto::v1::GameRules;
 use dekki_table::{
     StatusClass,
+    account::delete::TOMBSTONE_NAME,
     chips::{Adjustment, ChipCommand, ChipError, ChipEvent, Chips},
     command::{Applied, Context, Machine},
     lifecycle::{
-        Game, LifecycleAction, LifecycleError, MemberId, Membership, Mode, Phase, TableLifecycle,
+        DeleteOutcome, Game, LifecycleAction, LifecycleError, MemberId, Membership, Mode, Phase,
+        TableLifecycle,
     },
     seating::{Seating, SeatingError},
 };
@@ -57,6 +59,12 @@ pub struct SessionState {
     /// players, and the append-only ledger history (#63). Keyed by the
     /// table ID, which the ledger stamps on every entry.
     pub chips: Chips<String>,
+    /// Members whose account deletion is pending until the hand in
+    /// progress settles (#97). Once game flow lands the `EndHand` arm,
+    /// it drains the membership's completed deletions and tombstones
+    /// their display names; until then a later deletion drive retries
+    /// these tables under the same request ID.
+    pub pending_deletion: BTreeSet<MemberId>,
 }
 
 impl SessionState {
@@ -83,6 +91,7 @@ impl SessionState {
             // The default limits never fail validation.
             chips: Chips::new(session_id, Limits::default())
                 .expect("default chip limits are valid"),
+            pending_deletion: BTreeSet::new(),
         }
     }
 
@@ -174,6 +183,13 @@ pub enum TableCommand {
         /// The member to remove.
         member: MemberId,
     },
+    /// Delete the actor's own account on this table (#97): retire now
+    /// if idle, or go Away and retire when the current hand settles.
+    /// A completed deletion tombstones the display name instead of
+    /// removing it, so other players' history still renders the member
+    /// as "Deleted player". The owner is refused: deleting an owner's
+    /// account archives the table instead (privacy-data.md §3).
+    RequestDelete,
 }
 
 /// One committed event, in store order.
@@ -556,6 +572,42 @@ impl Machine for TableMachine {
                     events: vec![TableEvent::SessionChanged],
                 })
             }
+            TableCommand::RequestDelete => {
+                let member = state
+                    .active_member(principal)
+                    .ok_or(TableError::NotMember)?;
+                let mut next = state.clone();
+                match next.membership.request_delete(member, entropy(ctx))? {
+                    DeleteOutcome::Completed => {
+                        // The name becomes the tombstone instead of being
+                        // removed, so other players' history still renders
+                        // the member (privacy-data.md §3 step 2). The
+                        // ledger entries keep referring to the retired
+                        // member ID, and the frozen stack never moves.
+                        next.display_names.insert(member, TOMBSTONE_NAME.to_owned());
+                        next.pending_deletion.remove(&member);
+                        let lifecycle = next.lifecycle().clone();
+                        if lifecycle.phase() == Phase::Idle
+                            && let Some(seating) = next.seating.as_mut()
+                        {
+                            let _ = seating.stand_up(&lifecycle, member);
+                        }
+                    }
+                    DeleteOutcome::PendingUntilSettlement => {
+                        // The member went Away for the rest of this hand
+                        // and cannot act; the name stays as-is until the
+                        // hand settles, so the in-progress hand still
+                        // names its participants. The seat stays pinned
+                        // until settlement retires the member.
+                        next.pending_deletion.insert(member);
+                    }
+                }
+                next.ready.remove(&member);
+                Ok(Applied {
+                    state: next,
+                    events: vec![TableEvent::SessionChanged],
+                })
+            }
         }
     }
 }
@@ -595,6 +647,7 @@ mod tests {
     use super::*;
     use dekki_auth::PrincipalKind;
     use dekki_proto::v1::Game as ProtoGame;
+    use dekki_table::lifecycle::MemberState;
 
     fn principal(subject: &str) -> Principal {
         Principal {
@@ -1320,6 +1373,134 @@ mod tests {
         .expect("a fresh invite admits a new membership");
         assert_eq!(rejoined.state.lifecycle().members().len(), 2);
         assert_eq!(rejoined.state.next_member_id, 4);
+    }
+
+    #[test]
+    fn request_delete_retires_and_tombstones_between_hands() {
+        let (machine, owner, guest, mut state) = two_member_state();
+        let granted = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::AdjustStack {
+                member: MemberId(2),
+                kind: AdjustKind::Grant,
+                amount: 500,
+                note: "starting stack".to_owned(),
+            },
+        )
+        .expect("leader grants chips");
+        state = granted.state;
+        let deleted = apply(&machine, &state, &guest, &TableCommand::RequestDelete)
+            .expect("deletion completes between hands");
+        state = deleted.state;
+        assert_eq!(state.lifecycle().members().len(), 1);
+        assert_eq!(
+            state.display_names.get(&MemberId(2)),
+            Some(&TOMBSTONE_NAME.to_owned()),
+            "the name becomes the tombstone, not a blank"
+        );
+        assert!(
+            state.pending_deletion.is_empty(),
+            "nothing pends when the table is idle"
+        );
+        assert_eq!(
+            state.chips.stack(MemberId(2)),
+            500,
+            "retirement freezes the stack; it is not deleted"
+        );
+        // The deleted member can no longer act, and rejoining needs a
+        // fresh invite and a new member ID.
+        let refused = apply(&machine, &state, &guest, &TableCommand::RotateInvite)
+            .expect_err("a deleted member cannot act");
+        assert_eq!(refused, TableError::NotMember);
+        let stale = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest".to_owned(),
+            },
+        )
+        .expect_err("the pre-retirement invite is stale");
+        assert_eq!(stale.status(), StatusClass::FailedPrecondition);
+    }
+
+    #[test]
+    fn request_delete_waits_for_settlement_mid_hand() {
+        let (machine, owner, guest, mut state) = two_member_state();
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = moved.state;
+        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
+            .expect("hand starts with two seated");
+        state = begun.state;
+        let deleted = apply(&machine, &state, &guest, &TableCommand::RequestDelete)
+            .expect("deletion is recorded mid-hand");
+        state = deleted.state;
+        assert!(
+            state.lifecycle().members().contains(&MemberId(2)),
+            "the membership stays until the hand settles"
+        );
+        assert_eq!(
+            state.membership.state(MemberId(2)),
+            Some(MemberState::Leaving),
+            "the member goes Away and cannot act"
+        );
+        assert_eq!(
+            state.display_names.get(&MemberId(2)),
+            Some(&"Guest".to_owned()),
+            "the in-progress hand still names its participants"
+        );
+        assert!(
+            state.pending_deletion.contains(&MemberId(2)),
+            "settlement completes the deletion"
+        );
+        assert!(
+            state
+                .seating
+                .as_ref()
+                .unwrap()
+                .seats()
+                .contains(&Some(MemberId(2))),
+            "the seat stays pinned until settlement"
+        );
+        // The member cannot act while Away.
+        let refused = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::SetReady { ready: true },
+        )
+        .expect_err("an Away member cannot act");
+        assert_eq!(refused, TableError::NotMember);
+    }
+
+    #[test]
+    fn request_delete_refuses_the_owner() {
+        let (machine, owner, _guest, state) = two_member_state();
+        let refused = apply(&machine, &state, &owner, &TableCommand::RequestDelete)
+            .expect_err("the owner keeps the table until it is archived");
+        assert_eq!(refused.status(), StatusClass::PermissionDenied);
     }
 
     #[test]

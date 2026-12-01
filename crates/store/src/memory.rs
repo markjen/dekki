@@ -266,6 +266,14 @@ impl<S: Clone, E: Clone, P: Ord + Clone> Store<S, E, P> for MemoryStore<S, E, P>
             .cloned())
     }
 
+    fn put_entry(&self, index: &str, key: &str, value: &[u8]) -> Result<(), StoreError> {
+        self.lock()
+            .indexes
+            .entries
+            .insert((index.to_owned(), key.to_owned()), value.to_vec());
+        Ok(())
+    }
+
     fn events_after(&self, table: &TableId, after: u64, limit: u32) -> Result<Page<E>, StoreError> {
         let inner = self.lock();
         let t = inner.tables.get(table).ok_or(StoreError::NotFound)?;

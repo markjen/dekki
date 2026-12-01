@@ -1,6 +1,6 @@
 use dekki_table::lifecycle::{
-    Game, LifecycleAction as Action, LifecycleError as Error, MemberId, MemberState, Membership,
-    Mode,
+    DeleteOutcome, Game, LifecycleAction as Action, LifecycleError as Error, MemberId, MemberState,
+    Membership, Mode,
 };
 use proptest::prelude::*;
 
@@ -62,6 +62,65 @@ fn mid_hand_leave_goes_away_and_retires_with_settlement() {
     );
     assert_eq!(state.table().version(), prior + 1);
     assert_eq!(state.state(FIRST), Some(MemberState::Retired));
+}
+
+#[test]
+fn deletion_retires_at_once_when_idle() {
+    let mut state = table();
+    assert_eq!(state.request_delete(FIRST, 0), Ok(DeleteOutcome::Completed));
+    assert_eq!(state.state(FIRST), Some(MemberState::Retired));
+    assert!(!state.deletion_pending(FIRST));
+    assert!(state.take_completed_deletions().is_empty());
+    // A retired member cannot delete twice.
+    assert_eq!(state.request_delete(FIRST, 0), Err(Error::PermissionDenied));
+}
+
+#[test]
+fn deletion_waits_for_settlement_mid_hand_and_reports_completion() {
+    let mut state = table();
+    state
+        .apply(
+            Action::SelectGame {
+                actor: OWNER,
+                game: Game::Hearts,
+            },
+            0,
+        )
+        .unwrap();
+    state.apply(Action::BeginHand { actor: OWNER }, 0).unwrap();
+    assert_eq!(
+        state.request_delete(FIRST, 0),
+        Ok(DeleteOutcome::PendingUntilSettlement)
+    );
+    assert!(state.deletion_pending(FIRST));
+    assert_eq!(state.state(FIRST), Some(MemberState::Leaving));
+    assert!(state.table().members().contains(&FIRST));
+    assert!(
+        state.take_completed_deletions().is_empty(),
+        "nothing completes before settlement"
+    );
+    assert_eq!(
+        state.apply(Action::EndHand { actor: OWNER }, 0),
+        Ok(vec![FIRST])
+    );
+    assert_eq!(state.state(FIRST), Some(MemberState::Retired));
+    assert!(!state.deletion_pending(FIRST));
+    assert_eq!(state.take_completed_deletions(), vec![FIRST]);
+    assert!(
+        state.take_completed_deletions().is_empty(),
+        "a completed deletion is reported once"
+    );
+}
+
+#[test]
+fn deletion_refuses_the_owner_and_non_members() {
+    let mut state = table();
+    assert_eq!(
+        state.request_delete(OWNER, 0),
+        Err(Error::PermissionDenied),
+        "the owner keeps the table until it is archived (privacy-data.md §3)"
+    );
+    assert_eq!(state.request_delete(NEXT, 0), Err(Error::PermissionDenied));
 }
 
 proptest! {

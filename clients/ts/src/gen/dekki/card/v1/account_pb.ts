@@ -10,7 +10,112 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file dekki/card/v1/account.proto.
  */
 export const file_dekki_card_v1_account: GenFile = /*@__PURE__*/
-  fileDesc("ChtkZWtraS9jYXJkL3YxL2FjY291bnQucHJvdG8SDWRla2tpLmNhcmQudjEiTAoXQmVnaW5BY2NvdW50TGlua1JlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRIdChV0YXJnZXRfaWRlbnRpdHlfdG9rZW4YAiABKAkiTAoYQmVnaW5BY2NvdW50TGlua1Jlc3BvbnNlEjAKBnN0YXR1cxgBIAEoCzIgLmRla2tpLmNhcmQudjEuQWNjb3VudExpbmtTdGF0dXMi2gEKIVJlc29sdmVBY2NvdW50TGlua0NvbmZsaWN0UmVxdWVzdBIPCgdsaW5rX2lkGAEgASgJEhIKCnJlcXVlc3RfaWQYAiABKAkSEgoKc2Vzc2lvbl9pZBgDIAEoCRIgChhleHBlY3RlZF9ndWVzdF9tZW1iZXJfaWQYBCABKAkSIgoaZXhwZWN0ZWRfYWNjb3VudF9tZW1iZXJfaWQYBSABKAkSNgoEa2VlcBgGIAEoDjIoLmRla2tpLmNhcmQudjEuS2VlcEFjY291bnRMaW5rTWVtYmVyc2hpcCJWCiJSZXNvbHZlQWNjb3VudExpbmtDb25mbGljdFJlc3BvbnNlEjAKBnN0YXR1cxgBIAEoCzIgLmRla2tpLmNhcmQudjEuQWNjb3VudExpbmtTdGF0dXMiLgobR2V0QWNjb3VudExpbmtTdGF0dXNSZXF1ZXN0Eg8KB2xpbmtfaWQYASABKAkiUAocR2V0QWNjb3VudExpbmtTdGF0dXNSZXNwb25zZRIwCgZzdGF0dXMYASABKAsyIC5kZWtraS5jYXJkLnYxLkFjY291bnRMaW5rU3RhdHVzIosBChFBY2NvdW50TGlua1N0YXR1cxIPCgdsaW5rX2lkGAEgASgJEi4KBXBoYXNlGAIgASgOMh8uZGVra2kuY2FyZC52MS5BY2NvdW50TGlua1BoYXNlEjUKCWNvbmZsaWN0cxgDIAMoCzIiLmRla2tpLmNhcmQudjEuQWNjb3VudExpbmtDb25mbGljdCLOAQoTQWNjb3VudExpbmtDb25mbGljdBISCgpzZXNzaW9uX2lkGAEgASgJEhcKD2d1ZXN0X21lbWJlcl9pZBgCIAEoCRIZChFhY2NvdW50X21lbWJlcl9pZBgDIAEoCRITCgtjYW5fcmVzb2x2ZRgEIAEoCBJGCg9yZXF1aXJlZF9jaG9pY2UYBSABKA4yKC5kZWtraS5jYXJkLnYxLktlZXBBY2NvdW50TGlua01lbWJlcnNoaXBIAIgBAUISChBfcmVxdWlyZWRfY2hvaWNlKqABChBBY2NvdW50TGlua1BoYXNlEiIKHkFDQ09VTlRfTElOS19QSEFTRV9VTlNQRUNJRklFRBAAEh4KGkFDQ09VTlRfTElOS19QSEFTRV9QRU5ESU5HEAESJwojQUNDT1VOVF9MSU5LX1BIQVNFX05FRURTX1JFU09MVVRJT04QAhIfChtBQ0NPVU5UX0xJTktfUEhBU0VfQ09NUExFVEUQAyqbAQoZS2VlcEFjY291bnRMaW5rTWVtYmVyc2hpcBIsCihLRUVQX0FDQ09VTlRfTElOS19NRU1CRVJTSElQX1VOU1BFQ0lGSUVEEAASJgoiS0VFUF9BQ0NPVU5UX0xJTktfTUVNQkVSU0hJUF9HVUVTVBABEigKJEtFRVBfQUNDT1VOVF9MSU5LX01FTUJFUlNISVBfQUNDT1VOVBACMu4CChJBY2NvdW50TGlua1NlcnZpY2USYwoQQmVnaW5BY2NvdW50TGluaxImLmRla2tpLmNhcmQudjEuQmVnaW5BY2NvdW50TGlua1JlcXVlc3QaJy5kZWtraS5jYXJkLnYxLkJlZ2luQWNjb3VudExpbmtSZXNwb25zZRKBAQoaUmVzb2x2ZUFjY291bnRMaW5rQ29uZmxpY3QSMC5kZWtraS5jYXJkLnYxLlJlc29sdmVBY2NvdW50TGlua0NvbmZsaWN0UmVxdWVzdBoxLmRla2tpLmNhcmQudjEuUmVzb2x2ZUFjY291bnRMaW5rQ29uZmxpY3RSZXNwb25zZRJvChRHZXRBY2NvdW50TGlua1N0YXR1cxIqLmRla2tpLmNhcmQudjEuR2V0QWNjb3VudExpbmtTdGF0dXNSZXF1ZXN0GisuZGVra2kuY2FyZC52MS5HZXRBY2NvdW50TGlua1N0YXR1c1Jlc3BvbnNlYgZwcm90bzM");
+  fileDesc("ChtkZWtraS9jYXJkL3YxL2FjY291bnQucHJvdG8SDWRla2tpLmNhcmQudjEiKgoURGVsZXRlQWNjb3VudFJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCSJNChVEZWxldGVBY2NvdW50UmVzcG9uc2USNAoGc3RhdHVzGAEgASgLMiQuZGVra2kuY2FyZC52MS5BY2NvdW50RGVsZXRpb25TdGF0dXMiIQofR2V0QWNjb3VudERlbGV0aW9uU3RhdHVzUmVxdWVzdCJYCiBHZXRBY2NvdW50RGVsZXRpb25TdGF0dXNSZXNwb25zZRI0CgZzdGF0dXMYASABKAsyJC5kZWtraS5jYXJkLnYxLkFjY291bnREZWxldGlvblN0YXR1cyKPAQoVQWNjb3VudERlbGV0aW9uU3RhdHVzEhIKCnJlcXVlc3RfaWQYASABKAkSMgoFcGhhc2UYAiABKA4yIy5kZWtraS5jYXJkLnYxLkFjY291bnREZWxldGlvblBoYXNlEhYKDnJldGlyZWRfdGFibGVzGAMgASgNEhYKDnBlbmRpbmdfdGFibGVzGAQgASgNIkwKF0JlZ2luQWNjb3VudExpbmtSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSHQoVdGFyZ2V0X2lkZW50aXR5X3Rva2VuGAIgASgJIkwKGEJlZ2luQWNjb3VudExpbmtSZXNwb25zZRIwCgZzdGF0dXMYASABKAsyIC5kZWtraS5jYXJkLnYxLkFjY291bnRMaW5rU3RhdHVzItoBCiFSZXNvbHZlQWNjb3VudExpbmtDb25mbGljdFJlcXVlc3QSDwoHbGlua19pZBgBIAEoCRISCgpyZXF1ZXN0X2lkGAIgASgJEhIKCnNlc3Npb25faWQYAyABKAkSIAoYZXhwZWN0ZWRfZ3Vlc3RfbWVtYmVyX2lkGAQgASgJEiIKGmV4cGVjdGVkX2FjY291bnRfbWVtYmVyX2lkGAUgASgJEjYKBGtlZXAYBiABKA4yKC5kZWtraS5jYXJkLnYxLktlZXBBY2NvdW50TGlua01lbWJlcnNoaXAiVgoiUmVzb2x2ZUFjY291bnRMaW5rQ29uZmxpY3RSZXNwb25zZRIwCgZzdGF0dXMYASABKAsyIC5kZWtraS5jYXJkLnYxLkFjY291bnRMaW5rU3RhdHVzIi4KG0dldEFjY291bnRMaW5rU3RhdHVzUmVxdWVzdBIPCgdsaW5rX2lkGAEgASgJIlAKHEdldEFjY291bnRMaW5rU3RhdHVzUmVzcG9uc2USMAoGc3RhdHVzGAEgASgLMiAuZGVra2kuY2FyZC52MS5BY2NvdW50TGlua1N0YXR1cyKLAQoRQWNjb3VudExpbmtTdGF0dXMSDwoHbGlua19pZBgBIAEoCRIuCgVwaGFzZRgCIAEoDjIfLmRla2tpLmNhcmQudjEuQWNjb3VudExpbmtQaGFzZRI1Cgljb25mbGljdHMYAyADKAsyIi5kZWtraS5jYXJkLnYxLkFjY291bnRMaW5rQ29uZmxpY3QizgEKE0FjY291bnRMaW5rQ29uZmxpY3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIXCg9ndWVzdF9tZW1iZXJfaWQYAiABKAkSGQoRYWNjb3VudF9tZW1iZXJfaWQYAyABKAkSEwoLY2FuX3Jlc29sdmUYBCABKAgSRgoPcmVxdWlyZWRfY2hvaWNlGAUgASgOMiguZGVra2kuY2FyZC52MS5LZWVwQWNjb3VudExpbmtNZW1iZXJzaGlwSACIAQFCEgoQX3JlcXVpcmVkX2Nob2ljZSqrAQoUQWNjb3VudERlbGV0aW9uUGhhc2USJgoiQUNDT1VOVF9ERUxFVElPTl9QSEFTRV9VTlNQRUNJRklFRBAAEiIKHkFDQ09VTlRfREVMRVRJT05fUEhBU0VfUEVORElORxABEiIKHkFDQ09VTlRfREVMRVRJT05fUEhBU0VfUkVUSVJFRBACEiMKH0FDQ09VTlRfREVMRVRJT05fUEhBU0VfQ09NUExFVEUQAyqgAQoQQWNjb3VudExpbmtQaGFzZRIiCh5BQ0NPVU5UX0xJTktfUEhBU0VfVU5TUEVDSUZJRUQQABIeChpBQ0NPVU5UX0xJTktfUEhBU0VfUEVORElORxABEicKI0FDQ09VTlRfTElOS19QSEFTRV9ORUVEU19SRVNPTFVUSU9OEAISHwobQUNDT1VOVF9MSU5LX1BIQVNFX0NPTVBMRVRFEAMqmwEKGUtlZXBBY2NvdW50TGlua01lbWJlcnNoaXASLAooS0VFUF9BQ0NPVU5UX0xJTktfTUVNQkVSU0hJUF9VTlNQRUNJRklFRBAAEiYKIktFRVBfQUNDT1VOVF9MSU5LX01FTUJFUlNISVBfR1VFU1QQARIoCiRLRUVQX0FDQ09VTlRfTElOS19NRU1CRVJTSElQX0FDQ09VTlQQAjLuAgoSQWNjb3VudExpbmtTZXJ2aWNlEmMKEEJlZ2luQWNjb3VudExpbmsSJi5kZWtraS5jYXJkLnYxLkJlZ2luQWNjb3VudExpbmtSZXF1ZXN0GicuZGVra2kuY2FyZC52MS5CZWdpbkFjY291bnRMaW5rUmVzcG9uc2USgQEKGlJlc29sdmVBY2NvdW50TGlua0NvbmZsaWN0EjAuZGVra2kuY2FyZC52MS5SZXNvbHZlQWNjb3VudExpbmtDb25mbGljdFJlcXVlc3QaMS5kZWtraS5jYXJkLnYxLlJlc29sdmVBY2NvdW50TGlua0NvbmZsaWN0UmVzcG9uc2USbwoUR2V0QWNjb3VudExpbmtTdGF0dXMSKi5kZWtraS5jYXJkLnYxLkdldEFjY291bnRMaW5rU3RhdHVzUmVxdWVzdBorLmRla2tpLmNhcmQudjEuR2V0QWNjb3VudExpbmtTdGF0dXNSZXNwb25zZTLxAQoWQWNjb3VudERlbGV0aW9uU2VydmljZRJaCg1EZWxldGVBY2NvdW50EiMuZGVra2kuY2FyZC52MS5EZWxldGVBY2NvdW50UmVxdWVzdBokLmRla2tpLmNhcmQudjEuRGVsZXRlQWNjb3VudFJlc3BvbnNlEnsKGEdldEFjY291bnREZWxldGlvblN0YXR1cxIuLmRla2tpLmNhcmQudjEuR2V0QWNjb3VudERlbGV0aW9uU3RhdHVzUmVxdWVzdBovLmRla2tpLmNhcmQudjEuR2V0QWNjb3VudERlbGV0aW9uU3RhdHVzUmVzcG9uc2ViBnByb3RvMw");
+
+/**
+ * @generated from message dekki.card.v1.DeleteAccountRequest
+ */
+export type DeleteAccountRequest = Message<"dekki.card.v1.DeleteAccountRequest"> & {
+  /**
+   * Scoped to the authenticated principal. An exact retry returns the
+   * recorded status instead of starting a second deletion.
+   *
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+};
+
+/**
+ * Describes the message dekki.card.v1.DeleteAccountRequest.
+ * Use `create(DeleteAccountRequestSchema)` to create a new message.
+ */
+export const DeleteAccountRequestSchema: GenMessage<DeleteAccountRequest> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_account, 0);
+
+/**
+ * @generated from message dekki.card.v1.DeleteAccountResponse
+ */
+export type DeleteAccountResponse = Message<"dekki.card.v1.DeleteAccountResponse"> & {
+  /**
+   * @generated from field: dekki.card.v1.AccountDeletionStatus status = 1;
+   */
+  status?: AccountDeletionStatus;
+};
+
+/**
+ * Describes the message dekki.card.v1.DeleteAccountResponse.
+ * Use `create(DeleteAccountResponseSchema)` to create a new message.
+ */
+export const DeleteAccountResponseSchema: GenMessage<DeleteAccountResponse> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_account, 1);
+
+/**
+ * @generated from message dekki.card.v1.GetAccountDeletionStatusRequest
+ */
+export type GetAccountDeletionStatusRequest = Message<"dekki.card.v1.GetAccountDeletionStatusRequest"> & {
+};
+
+/**
+ * Describes the message dekki.card.v1.GetAccountDeletionStatusRequest.
+ * Use `create(GetAccountDeletionStatusRequestSchema)` to create a new message.
+ */
+export const GetAccountDeletionStatusRequestSchema: GenMessage<GetAccountDeletionStatusRequest> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_account, 2);
+
+/**
+ * @generated from message dekki.card.v1.GetAccountDeletionStatusResponse
+ */
+export type GetAccountDeletionStatusResponse = Message<"dekki.card.v1.GetAccountDeletionStatusResponse"> & {
+  /**
+   * @generated from field: dekki.card.v1.AccountDeletionStatus status = 1;
+   */
+  status?: AccountDeletionStatus;
+};
+
+/**
+ * Describes the message dekki.card.v1.GetAccountDeletionStatusResponse.
+ * Use `create(GetAccountDeletionStatusResponseSchema)` to create a new message.
+ */
+export const GetAccountDeletionStatusResponseSchema: GenMessage<GetAccountDeletionStatusResponse> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_account, 3);
+
+/**
+ * @generated from message dekki.card.v1.AccountDeletionStatus
+ */
+export type AccountDeletionStatus = Message<"dekki.card.v1.AccountDeletionStatus"> & {
+  /**
+   * The request that started this deletion, empty when no deletion was
+   * ever requested for this principal.
+   *
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+
+  /**
+   * @generated from field: dekki.card.v1.AccountDeletionPhase phase = 2;
+   */
+  phase: AccountDeletionPhase;
+
+  /**
+   * Tables whose retirement has committed / still pending, as counts.
+   * The counts are the caller's own tables; no table IDs are exposed.
+   *
+   * @generated from field: uint32 retired_tables = 3;
+   */
+  retiredTables: number;
+
+  /**
+   * @generated from field: uint32 pending_tables = 4;
+   */
+  pendingTables: number;
+};
+
+/**
+ * Describes the message dekki.card.v1.AccountDeletionStatus.
+ * Use `create(AccountDeletionStatusSchema)` to create a new message.
+ */
+export const AccountDeletionStatusSchema: GenMessage<AccountDeletionStatus> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_account, 4);
 
 /**
  * @generated from message dekki.card.v1.BeginAccountLinkRequest
@@ -38,7 +143,7 @@ export type BeginAccountLinkRequest = Message<"dekki.card.v1.BeginAccountLinkReq
  * Use `create(BeginAccountLinkRequestSchema)` to create a new message.
  */
 export const BeginAccountLinkRequestSchema: GenMessage<BeginAccountLinkRequest> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_account, 0);
+  messageDesc(file_dekki_card_v1_account, 5);
 
 /**
  * @generated from message dekki.card.v1.BeginAccountLinkResponse
@@ -55,7 +160,7 @@ export type BeginAccountLinkResponse = Message<"dekki.card.v1.BeginAccountLinkRe
  * Use `create(BeginAccountLinkResponseSchema)` to create a new message.
  */
 export const BeginAccountLinkResponseSchema: GenMessage<BeginAccountLinkResponse> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_account, 1);
+  messageDesc(file_dekki_card_v1_account, 6);
 
 /**
  * @generated from message dekki.card.v1.ResolveAccountLinkConflictRequest
@@ -102,7 +207,7 @@ export type ResolveAccountLinkConflictRequest = Message<"dekki.card.v1.ResolveAc
  * Use `create(ResolveAccountLinkConflictRequestSchema)` to create a new message.
  */
 export const ResolveAccountLinkConflictRequestSchema: GenMessage<ResolveAccountLinkConflictRequest> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_account, 2);
+  messageDesc(file_dekki_card_v1_account, 7);
 
 /**
  * @generated from message dekki.card.v1.ResolveAccountLinkConflictResponse
@@ -119,7 +224,7 @@ export type ResolveAccountLinkConflictResponse = Message<"dekki.card.v1.ResolveA
  * Use `create(ResolveAccountLinkConflictResponseSchema)` to create a new message.
  */
 export const ResolveAccountLinkConflictResponseSchema: GenMessage<ResolveAccountLinkConflictResponse> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_account, 3);
+  messageDesc(file_dekki_card_v1_account, 8);
 
 /**
  * @generated from message dekki.card.v1.GetAccountLinkStatusRequest
@@ -138,7 +243,7 @@ export type GetAccountLinkStatusRequest = Message<"dekki.card.v1.GetAccountLinkS
  * Use `create(GetAccountLinkStatusRequestSchema)` to create a new message.
  */
 export const GetAccountLinkStatusRequestSchema: GenMessage<GetAccountLinkStatusRequest> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_account, 4);
+  messageDesc(file_dekki_card_v1_account, 9);
 
 /**
  * @generated from message dekki.card.v1.GetAccountLinkStatusResponse
@@ -155,7 +260,7 @@ export type GetAccountLinkStatusResponse = Message<"dekki.card.v1.GetAccountLink
  * Use `create(GetAccountLinkStatusResponseSchema)` to create a new message.
  */
 export const GetAccountLinkStatusResponseSchema: GenMessage<GetAccountLinkStatusResponse> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_account, 5);
+  messageDesc(file_dekki_card_v1_account, 10);
 
 /**
  * @generated from message dekki.card.v1.AccountLinkStatus
@@ -182,7 +287,7 @@ export type AccountLinkStatus = Message<"dekki.card.v1.AccountLinkStatus"> & {
  * Use `create(AccountLinkStatusSchema)` to create a new message.
  */
 export const AccountLinkStatusSchema: GenMessage<AccountLinkStatus> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_account, 6);
+  messageDesc(file_dekki_card_v1_account, 11);
 
 /**
  * @generated from message dekki.card.v1.AccountLinkConflict
@@ -223,7 +328,47 @@ export type AccountLinkConflict = Message<"dekki.card.v1.AccountLinkConflict"> &
  * Use `create(AccountLinkConflictSchema)` to create a new message.
  */
 export const AccountLinkConflictSchema: GenMessage<AccountLinkConflict> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_account, 7);
+  messageDesc(file_dekki_card_v1_account, 12);
+
+/**
+ * @generated from enum dekki.card.v1.AccountDeletionPhase
+ */
+export enum AccountDeletionPhase {
+  /**
+   * @generated from enum value: ACCOUNT_DELETION_PHASE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Retirements are still in progress; some tables may be waiting for a
+   * hand to settle.
+   *
+   * @generated from enum value: ACCOUNT_DELETION_PHASE_PENDING = 1;
+   */
+  PENDING = 1,
+
+  /**
+   * Every table-side retirement has committed and the account index entry
+   * is deleted; the Identity Platform user deletion is still to run (it
+   * happens after the retirements commit, in that order).
+   *
+   * @generated from enum value: ACCOUNT_DELETION_PHASE_RETIRED = 2;
+   */
+  RETIRED = 2,
+
+  /**
+   * The Identity Platform user is deleted too: the deletion is done.
+   *
+   * @generated from enum value: ACCOUNT_DELETION_PHASE_COMPLETE = 3;
+   */
+  COMPLETE = 3,
+}
+
+/**
+ * Describes the enum dekki.card.v1.AccountDeletionPhase.
+ */
+export const AccountDeletionPhaseSchema: GenEnum<AccountDeletionPhase> = /*@__PURE__*/
+  enumDesc(file_dekki_card_v1_account, 0);
 
 /**
  * @generated from enum dekki.card.v1.AccountLinkPhase
@@ -256,7 +401,7 @@ export enum AccountLinkPhase {
  * Describes the enum dekki.card.v1.AccountLinkPhase.
  */
 export const AccountLinkPhaseSchema: GenEnum<AccountLinkPhase> = /*@__PURE__*/
-  enumDesc(file_dekki_card_v1_account, 0);
+  enumDesc(file_dekki_card_v1_account, 1);
 
 /**
  * @generated from enum dekki.card.v1.KeepAccountLinkMembership
@@ -282,7 +427,7 @@ export enum KeepAccountLinkMembership {
  * Describes the enum dekki.card.v1.KeepAccountLinkMembership.
  */
 export const KeepAccountLinkMembershipSchema: GenEnum<KeepAccountLinkMembership> = /*@__PURE__*/
-  enumDesc(file_dekki_card_v1_account, 1);
+  enumDesc(file_dekki_card_v1_account, 2);
 
 /**
  * Guest upgrade and linking to an existing account. Calls use the normal
@@ -318,4 +463,36 @@ export const AccountLinkService: GenService<{
   },
 }> = /*@__PURE__*/
   serviceDesc(file_dekki_card_v1_account, 0);
+
+/**
+ * Account deletion (#97, docs/privacy-data.md §3-§5). Calls use the
+ * normal authenticated transport, scoped to the authenticated principal:
+ * a player deletes only their own account. Deletion retires every
+ * membership, tombstones the display name, and removes the account index
+ * entry and the Identity Platform user only after every table-side
+ * retirement has committed (spec/PrivacyData.tla). The request is
+ * idempotent: an exact retry replays the recorded status instead of
+ * retiring twice.
+ *
+ * @generated from service dekki.card.v1.AccountDeletionService
+ */
+export const AccountDeletionService: GenService<{
+  /**
+   * @generated from rpc dekki.card.v1.AccountDeletionService.DeleteAccount
+   */
+  deleteAccount: {
+    methodKind: "unary";
+    input: typeof DeleteAccountRequestSchema;
+    output: typeof DeleteAccountResponseSchema;
+  },
+  /**
+   * @generated from rpc dekki.card.v1.AccountDeletionService.GetAccountDeletionStatus
+   */
+  getAccountDeletionStatus: {
+    methodKind: "unary";
+    input: typeof GetAccountDeletionStatusRequestSchema;
+    output: typeof GetAccountDeletionStatusResponseSchema;
+  },
+}> = /*@__PURE__*/
+  serviceDesc(file_dekki_card_v1_account, 1);
 

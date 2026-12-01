@@ -83,6 +83,10 @@ where
         self.inner.entry(index, key)
     }
 
+    fn put_entry(&self, index: &str, key: &str, value: &[u8]) -> Result<(), StoreError> {
+        self.inner.put_entry(index, key, value)
+    }
+
     fn events_after(&self, table: &TableId, after: u64, limit: u32) -> Result<Page<E>, StoreError> {
         self.inner.events_after(table, after, limit)
     }

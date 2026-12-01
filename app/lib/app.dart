@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app/router.dart';
 import 'app_config.dart';
 import 'core/core.dart';
+import 'features/account/delete_guest_data.dart';
 import 'features/history/history_source.dart';
 import 'features/home/home_shell.dart';
 import 'features/home/recent_tables.dart';
@@ -107,6 +108,7 @@ class _DekkiAppState extends State<DekkiApp> {
         settingsBuilder: (context) => SettingsPage(
           controller: _settingsController,
           config: widget.config,
+          onClearGuestData: () => GuestDataStore().clear(),
           onAccountTap: () {
             // Accounts UI is #88 (sign-in is #69); until it lands, the
             // entry point explains that sign-in is not available yet.

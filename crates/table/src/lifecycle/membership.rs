@@ -20,12 +20,31 @@ pub enum MemberState {
 /// Commit changes with the table head. The caller clears seats for retired
 /// IDs and leaves their ledger balances and history intact. Use `can_access_live`
 /// before projecting a live view or admitting a seat or ledger operation.
+/// What requesting account deletion does to one membership
+/// (`spec/Membership.tla` `RequestDelete`, `docs/privacy-data.md` §4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteOutcome {
+    /// The membership retired at once; the caller tombstones the name.
+    Completed,
+    /// The member went Away for the rest of this hand; the membership
+    /// retires when the hand settles, and the caller tombstones the
+    /// name then.
+    PendingUntilSettlement,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Membership<P> {
     table: TableLifecycle,
     principals: BTreeMap<MemberId, P>,
     retired_at: BTreeMap<P, u32>,
     leaving: BTreeSet<MemberId>,
+    /// Members whose deletion is pending until the hand in progress
+    /// settles. A pending member is always in `leaving`.
+    pending_delete: BTreeSet<MemberId>,
+    /// Members whose pending deletion completed at a settlement.
+    /// Drained by [`Self::take_completed_deletions`]; the caller
+    /// tombstones their display names.
+    completed_delete: BTreeSet<MemberId>,
 }
 
 impl<P: Ord + Clone> Membership<P> {
@@ -37,6 +56,8 @@ impl<P: Ord + Clone> Membership<P> {
             principals: BTreeMap::from([(owner, principal)]),
             retired_at: BTreeMap::new(),
             leaving: BTreeSet::new(),
+            pending_delete: BTreeSet::new(),
+            completed_delete: BTreeSet::new(),
         }
     }
 
@@ -144,6 +165,13 @@ impl<P: Ord + Clone> Membership<P> {
         for &member in &retired {
             self.retire(member);
         }
+        // A pending deletion completes in the same step that retires
+        // the leaving members at settlement (`Membership.tla` `End`).
+        // The caller drains these with `take_completed_deletions` and
+        // tombstones their display names.
+        for member in retired.iter().filter(|m| self.pending_delete.remove(*m)) {
+            self.completed_delete.insert(*member);
+        }
         self.table.leader = self.table.next_leader(entropy);
         Ok(retired)
     }
@@ -169,6 +197,47 @@ impl<P: Ord + Clone> Membership<P> {
         self.table.leader = self.table.next_leader(entropy);
         self.table.version = version;
         Ok(state)
+    }
+
+    /// Request account deletion for one member: retire now if idle,
+    /// or go away and retire when the current hand ends, exactly as
+    /// [`Self::leave`] does. The caller tombstones the display name
+    /// when the outcome is [`DeleteOutcome::Completed`], or when the
+    /// member is reported by [`Self::take_completed_deletions`] after
+    /// settlement.
+    /// # Errors
+    /// Refuses the owner, inactive members, and unavailable or archived tables.
+    pub fn request_delete(
+        &mut self,
+        member: MemberId,
+        entropy: u64,
+    ) -> Result<DeleteOutcome, LifecycleError> {
+        match self.leave(member, entropy)? {
+            MemberState::Retired => Ok(DeleteOutcome::Completed),
+            MemberState::Leaving => {
+                self.pending_delete.insert(member);
+                Ok(DeleteOutcome::PendingUntilSettlement)
+            }
+            MemberState::Active => {
+                unreachable!("leave never returns Active")
+            }
+        }
+    }
+
+    /// Whether this member's deletion is pending until settlement.
+    #[must_use]
+    pub fn deletion_pending(&self, member: MemberId) -> bool {
+        self.pending_delete.contains(&member)
+    }
+
+    /// Drain the members whose pending deletion completed at the last
+    /// settlement. The caller tombstones their display names; a
+    /// drained member is never reported twice.
+    #[must_use]
+    pub fn take_completed_deletions(&mut self) -> Vec<MemberId> {
+        std::mem::take(&mut self.completed_delete)
+            .into_iter()
+            .collect()
     }
 
     /// Let the owner remove another member between hands.

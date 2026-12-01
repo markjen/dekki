@@ -18,6 +18,374 @@ import 'account.pbenum.dart';
 
 export 'account.pbenum.dart';
 
+class DeleteAccountRequest extends $pb.GeneratedMessage {
+  factory DeleteAccountRequest({
+    $core.String? requestId,
+  }) {
+    final $result = create();
+    if (requestId != null) {
+      $result.requestId = requestId;
+    }
+    return $result;
+  }
+  DeleteAccountRequest._() : super();
+  factory DeleteAccountRequest.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory DeleteAccountRequest.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DeleteAccountRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'requestId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  DeleteAccountRequest clone() =>
+      DeleteAccountRequest()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  DeleteAccountRequest copyWith(void Function(DeleteAccountRequest) updates) =>
+      super.copyWith((message) => updates(message as DeleteAccountRequest))
+          as DeleteAccountRequest;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DeleteAccountRequest create() => DeleteAccountRequest._();
+  DeleteAccountRequest createEmptyInstance() => create();
+  static $pb.PbList<DeleteAccountRequest> createRepeated() =>
+      $pb.PbList<DeleteAccountRequest>();
+  @$core.pragma('dart2js:noInline')
+  static DeleteAccountRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<DeleteAccountRequest>(create);
+  static DeleteAccountRequest? _defaultInstance;
+
+  /// Scoped to the authenticated principal. An exact retry returns the
+  /// recorded status instead of starting a second deletion.
+  @$pb.TagNumber(1)
+  $core.String get requestId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set requestId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasRequestId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearRequestId() => clearField(1);
+}
+
+class DeleteAccountResponse extends $pb.GeneratedMessage {
+  factory DeleteAccountResponse({
+    AccountDeletionStatus? status,
+  }) {
+    final $result = create();
+    if (status != null) {
+      $result.status = status;
+    }
+    return $result;
+  }
+  DeleteAccountResponse._() : super();
+  factory DeleteAccountResponse.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory DeleteAccountResponse.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DeleteAccountResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOM<AccountDeletionStatus>(1, _omitFieldNames ? '' : 'status',
+        subBuilder: AccountDeletionStatus.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  DeleteAccountResponse clone() =>
+      DeleteAccountResponse()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  DeleteAccountResponse copyWith(
+          void Function(DeleteAccountResponse) updates) =>
+      super.copyWith((message) => updates(message as DeleteAccountResponse))
+          as DeleteAccountResponse;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static DeleteAccountResponse create() => DeleteAccountResponse._();
+  DeleteAccountResponse createEmptyInstance() => create();
+  static $pb.PbList<DeleteAccountResponse> createRepeated() =>
+      $pb.PbList<DeleteAccountResponse>();
+  @$core.pragma('dart2js:noInline')
+  static DeleteAccountResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<DeleteAccountResponse>(create);
+  static DeleteAccountResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  AccountDeletionStatus get status => $_getN(0);
+  @$pb.TagNumber(1)
+  set status(AccountDeletionStatus v) {
+    setField(1, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasStatus() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearStatus() => clearField(1);
+  @$pb.TagNumber(1)
+  AccountDeletionStatus ensureStatus() => $_ensure(0);
+}
+
+class GetAccountDeletionStatusRequest extends $pb.GeneratedMessage {
+  factory GetAccountDeletionStatusRequest() => create();
+  GetAccountDeletionStatusRequest._() : super();
+  factory GetAccountDeletionStatusRequest.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory GetAccountDeletionStatusRequest.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GetAccountDeletionStatusRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  GetAccountDeletionStatusRequest clone() =>
+      GetAccountDeletionStatusRequest()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  GetAccountDeletionStatusRequest copyWith(
+          void Function(GetAccountDeletionStatusRequest) updates) =>
+      super.copyWith(
+              (message) => updates(message as GetAccountDeletionStatusRequest))
+          as GetAccountDeletionStatusRequest;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static GetAccountDeletionStatusRequest create() =>
+      GetAccountDeletionStatusRequest._();
+  GetAccountDeletionStatusRequest createEmptyInstance() => create();
+  static $pb.PbList<GetAccountDeletionStatusRequest> createRepeated() =>
+      $pb.PbList<GetAccountDeletionStatusRequest>();
+  @$core.pragma('dart2js:noInline')
+  static GetAccountDeletionStatusRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GetAccountDeletionStatusRequest>(
+          create);
+  static GetAccountDeletionStatusRequest? _defaultInstance;
+}
+
+class GetAccountDeletionStatusResponse extends $pb.GeneratedMessage {
+  factory GetAccountDeletionStatusResponse({
+    AccountDeletionStatus? status,
+  }) {
+    final $result = create();
+    if (status != null) {
+      $result.status = status;
+    }
+    return $result;
+  }
+  GetAccountDeletionStatusResponse._() : super();
+  factory GetAccountDeletionStatusResponse.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory GetAccountDeletionStatusResponse.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GetAccountDeletionStatusResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOM<AccountDeletionStatus>(1, _omitFieldNames ? '' : 'status',
+        subBuilder: AccountDeletionStatus.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  GetAccountDeletionStatusResponse clone() =>
+      GetAccountDeletionStatusResponse()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  GetAccountDeletionStatusResponse copyWith(
+          void Function(GetAccountDeletionStatusResponse) updates) =>
+      super.copyWith(
+              (message) => updates(message as GetAccountDeletionStatusResponse))
+          as GetAccountDeletionStatusResponse;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static GetAccountDeletionStatusResponse create() =>
+      GetAccountDeletionStatusResponse._();
+  GetAccountDeletionStatusResponse createEmptyInstance() => create();
+  static $pb.PbList<GetAccountDeletionStatusResponse> createRepeated() =>
+      $pb.PbList<GetAccountDeletionStatusResponse>();
+  @$core.pragma('dart2js:noInline')
+  static GetAccountDeletionStatusResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GetAccountDeletionStatusResponse>(
+          create);
+  static GetAccountDeletionStatusResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  AccountDeletionStatus get status => $_getN(0);
+  @$pb.TagNumber(1)
+  set status(AccountDeletionStatus v) {
+    setField(1, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasStatus() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearStatus() => clearField(1);
+  @$pb.TagNumber(1)
+  AccountDeletionStatus ensureStatus() => $_ensure(0);
+}
+
+class AccountDeletionStatus extends $pb.GeneratedMessage {
+  factory AccountDeletionStatus({
+    $core.String? requestId,
+    AccountDeletionPhase? phase,
+    $core.int? retiredTables,
+    $core.int? pendingTables,
+  }) {
+    final $result = create();
+    if (requestId != null) {
+      $result.requestId = requestId;
+    }
+    if (phase != null) {
+      $result.phase = phase;
+    }
+    if (retiredTables != null) {
+      $result.retiredTables = retiredTables;
+    }
+    if (pendingTables != null) {
+      $result.pendingTables = pendingTables;
+    }
+    return $result;
+  }
+  AccountDeletionStatus._() : super();
+  factory AccountDeletionStatus.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory AccountDeletionStatus.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'AccountDeletionStatus',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'requestId')
+    ..e<AccountDeletionPhase>(
+        2, _omitFieldNames ? '' : 'phase', $pb.PbFieldType.OE,
+        defaultOrMaker: AccountDeletionPhase.ACCOUNT_DELETION_PHASE_UNSPECIFIED,
+        valueOf: AccountDeletionPhase.valueOf,
+        enumValues: AccountDeletionPhase.values)
+    ..a<$core.int>(
+        3, _omitFieldNames ? '' : 'retiredTables', $pb.PbFieldType.OU3)
+    ..a<$core.int>(
+        4, _omitFieldNames ? '' : 'pendingTables', $pb.PbFieldType.OU3)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  AccountDeletionStatus clone() =>
+      AccountDeletionStatus()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  AccountDeletionStatus copyWith(
+          void Function(AccountDeletionStatus) updates) =>
+      super.copyWith((message) => updates(message as AccountDeletionStatus))
+          as AccountDeletionStatus;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static AccountDeletionStatus create() => AccountDeletionStatus._();
+  AccountDeletionStatus createEmptyInstance() => create();
+  static $pb.PbList<AccountDeletionStatus> createRepeated() =>
+      $pb.PbList<AccountDeletionStatus>();
+  @$core.pragma('dart2js:noInline')
+  static AccountDeletionStatus getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<AccountDeletionStatus>(create);
+  static AccountDeletionStatus? _defaultInstance;
+
+  /// The request that started this deletion, empty when no deletion was
+  /// ever requested for this principal.
+  @$pb.TagNumber(1)
+  $core.String get requestId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set requestId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasRequestId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearRequestId() => clearField(1);
+
+  @$pb.TagNumber(2)
+  AccountDeletionPhase get phase => $_getN(1);
+  @$pb.TagNumber(2)
+  set phase(AccountDeletionPhase v) {
+    setField(2, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasPhase() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearPhase() => clearField(2);
+
+  /// Tables whose retirement has committed / still pending, as counts.
+  /// The counts are the caller's own tables; no table IDs are exposed.
+  @$pb.TagNumber(3)
+  $core.int get retiredTables => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set retiredTables($core.int v) {
+    $_setUnsignedInt32(2, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasRetiredTables() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearRetiredTables() => clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.int get pendingTables => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set pendingTables($core.int v) {
+    $_setUnsignedInt32(3, v);
+  }
+
+  @$pb.TagNumber(4)
+  $core.bool hasPendingTables() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearPendingTables() => clearField(4);
+}
+
 class BeginAccountLinkRequest extends $pb.GeneratedMessage {
   factory BeginAccountLinkRequest({
     $core.String? requestId,
@@ -777,6 +1145,24 @@ class AccountLinkServiceApi {
           $pb.ClientContext? ctx, GetAccountLinkStatusRequest request) =>
       _client.invoke<GetAccountLinkStatusResponse>(ctx, 'AccountLinkService',
           'GetAccountLinkStatus', request, GetAccountLinkStatusResponse());
+}
+
+class AccountDeletionServiceApi {
+  $pb.RpcClient _client;
+  AccountDeletionServiceApi(this._client);
+
+  $async.Future<DeleteAccountResponse> deleteAccount(
+          $pb.ClientContext? ctx, DeleteAccountRequest request) =>
+      _client.invoke<DeleteAccountResponse>(ctx, 'AccountDeletionService',
+          'DeleteAccount', request, DeleteAccountResponse());
+  $async.Future<GetAccountDeletionStatusResponse> getAccountDeletionStatus(
+          $pb.ClientContext? ctx, GetAccountDeletionStatusRequest request) =>
+      _client.invoke<GetAccountDeletionStatusResponse>(
+          ctx,
+          'AccountDeletionService',
+          'GetAccountDeletionStatus',
+          request,
+          GetAccountDeletionStatusResponse());
 }
 
 const _omitFieldNames = $core.bool.fromEnvironment('protobuf.omit_field_names');
