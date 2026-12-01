@@ -4,24 +4,32 @@
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Envelope {
+    /// The one payload this frame carries.
     #[prost(oneof="envelope::Body", tags="1, 2, 3, 4, 5, 6")]
     pub body: ::core::option::Option<envelope::Body>,
 }
 /// Nested message and enum types in `Envelope`.
 pub mod envelope {
+    /// The one payload this frame carries.
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Body {
+        /// Client hello, opening the connection.
         #[prost(message, tag="1")]
         Hello(super::Hello),
+        /// Host hello acknowledgement, before any application frames.
         #[prost(message, tag="2")]
         HelloAck(super::HelloAck),
+        /// One chunk of a unary application message.
         #[prost(message, tag="3")]
         Chunk(super::Chunk),
+        /// Keepalive request.
         #[prost(message, tag="4")]
         Ping(super::Ping),
+        /// Keepalive reply.
         #[prost(message, tag="5")]
         Pong(super::Pong),
+        /// An envelope-level error; it has no correlation ID.
         #[prost(message, tag="6")]
         ConnectionError(super::RpcError),
     }
@@ -58,12 +66,16 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.nearby.v1.HelloAck".in
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Chunk {
+    /// Nonzero ID shared by every chunk of one message.
     #[prost(uint64, tag="1")]
     pub correlation_id: u64,
+    /// Which message this chunk belongs to.
     #[prost(enumeration="ChunkKind", tag="2")]
     pub kind: i32,
+    /// The chunk's position within the message, starting at 0.
     #[prost(uint32, tag="3")]
     pub index: u32,
+    /// True on the last chunk of the message.
     #[prost(bool, tag="4")]
     pub final_chunk: bool,
     /// CardTableService method name. Present only in the first request chunk.
@@ -96,6 +108,7 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.nearby.v1.RpcError".in
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct Ping {
+    /// Nonzero nonce, echoed back in the Pong.
     #[prost(uint64, tag="1")]
     pub nonce: u64,
 }
@@ -107,6 +120,7 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.nearby.v1.Ping".into()
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct Pong {
+    /// The nonce from the Ping being answered.
     #[prost(uint64, tag="1")]
     pub nonce: u64,
 }
@@ -118,9 +132,13 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.nearby.v1.Pong".into()
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum ChunkKind {
+    /// No kind. Never sent as a chunk's kind.
     Unspecified = 0,
+    /// A chunk of an application request.
     Request = 1,
+    /// A chunk of an application response.
     Response = 2,
+    /// A chunk carrying a serialized RpcError.
     Error = 3,
 }
 impl ChunkKind {

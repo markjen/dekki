@@ -25,25 +25,45 @@ export const file_dekki_card_v1_commands: GenFile = /*@__PURE__*/
   fileDesc("ChxkZWtraS9jYXJkL3YxL2NvbW1hbmRzLnByb3RvEg1kZWtraS5jYXJkLnYxIvcFChNBcHBseUNvbW1hbmRSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSEgoKcmVxdWVzdF9pZBgCIAEoCRIeChZleHBlY3RlZF9zdGF0ZV92ZXJzaW9uGAMgASgEEhcKD2F1dGhvcml0eV9lcG9jaBgEIAEoBBIbChNleHBlY3RlZF90dXJuX3Rva2VuGBAgASgEEi8KC3NlbGVjdF9nYW1lGAUgASgLMhguZGVra2kuY2FyZC52MS5HYW1lUnVsZXNIABItCghzZXRfc2VhdBgGIAEoCzIZLmRla2tpLmNhcmQudjEuU2VhdENoYW5nZUgAEiwKCXNldF9yZWFkeRgHIAEoCzIXLmRla2tpLmNhcmQudjEuU2V0UmVhZHlIABIqCgpzdGFydF9oYW5kGAggASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEjIKDGFkanVzdF9zdGFjaxgJIAEoCzIaLmRla2tpLmNhcmQudjEuQWRqdXN0U3RhY2tIABIpCgNhY3QYCiABKAsyGi5kZWtraS5jYXJkLnYxLlR1cm5Db21tYW5kSAASLQoNcm90YXRlX2ludml0ZRgLIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABInCgdhcmNoaXZlGAwgASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEhsKEXNldF9kZWZhdWx0X3N0YWNrGA0gASgESAASJwoHcmVzdG9yZRgOIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABItCg1sZWF2ZV9zZXNzaW9uGA8gASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEjsKEWJ1bGtfYWRqdXN0X3N0YWNrGBEgASgLMh4uZGVra2kuY2FyZC52MS5CdWxrQWRqdXN0U3RhY2tIABI0Cg1yZW1vdmVfbWVtYmVyGBIgASgLMhsuZGVra2kuY2FyZC52MS5SZW1vdmVNZW1iZXJIAEIJCgdjb21tYW5kIkkKClNlYXRDaGFuZ2USEQoJbWVtYmVyX2lkGAEgASgJEhgKC3NlYXRfbnVtYmVyGAIgASgNSACIAQFCDgoMX3NlYXRfbnVtYmVyIhkKCFNldFJlYWR5Eg0KBXJlYWR5GAEgASgIIiEKDFJlbW92ZU1lbWJlchIRCgltZW1iZXJfaWQYASABKAkiaAoLQWRqdXN0U3RhY2sSEQoJbWVtYmVyX2lkGAEgASgJEg0KBWRlbHRhGAIgASgSEg4KBnJlYXNvbhgDIAEoCRInCgRraW5kGAQgASgOMhkuZGVra2kuY2FyZC52MS5BZGp1c3RLaW5kIkIKD0J1bGtBZGp1c3RTdGFjaxIvCgthZGp1c3RtZW50cxgBIAMoCzIaLmRla2tpLmNhcmQudjEuQWRqdXN0U3RhY2sizwIKC1R1cm5Db21tYW5kEg8KB2hhbmRfaWQYASABKAkSLgoGaGVhcnRzGAwgASgLMhwuZGVra2kuY2FyZC52MS5IZWFydHNDb21tYW5kSAASLwoHaG9sZF9lbRgNIAEoCzIcLmRla2tpLmNhcmQudjEuSG9sZEVtQ29tbWFuZEgAEi8KB2JpZ190d28YDiABKAsyHC5kZWtraS5jYXJkLnYxLkJpZ1R3b0NvbW1hbmRIABIuCgZldWNocmUYDyABKAsyHC5kZWtraS5jYXJkLnYxLkV1Y2hyZUNvbW1hbmRIAEIICgZhY3Rpb25KBAgCEAxSCnBsYXlfY2FyZHNSCnBhc3NfY2FyZHNSCXBhc3NfdHVyblIMY2hvb3NlX3RydW1wUgdkaXNjYXJkUgVjaGVja1IEY2FsbFIId2FnZXJfdG9SBGZvbGRSBmFsbF9pbiKEAQoUQXBwbHlDb21tYW5kUmVzcG9uc2USHwoXY29tbWl0dGVkX3N0YXRlX3ZlcnNpb24YASABKAQSHgoWY29tbWl0dGVkX2V2ZW50X2N1cnNvchgCIAEoBBIrCgdzZXNzaW9uGAMgASgLMhouZGVra2kuY2FyZC52MS5TZXNzaW9uVmlldyp1CgpBZGp1c3RLaW5kEhsKF0FESlVTVF9LSU5EX1VOU1BFQ0lGSUVEEAASFQoRQURKVVNUX0tJTkRfR1JBTlQQARIaChZBREpVU1RfS0lORF9DT1JSRUNUSU9OEAISFwoTQURKVVNUX0tJTkRfUkVNT1ZBTBADYgZwcm90bzM", [file_dekki_card_v1_big_two, file_dekki_card_v1_common, file_dekki_card_v1_euchre, file_dekki_card_v1_hearts, file_dekki_card_v1_holdem, file_dekki_card_v1_table]);
 
 /**
+ * One command applied to a session. Exactly one `command` variant is set.
+ * The command commits atomically against the session's state version: the
+ * server checks the request ID (idempotency), the authority epoch, the
+ * expected version and the turn token, then the game's rules. See
+ * docs/api/idempotency-and-retries.md and docs/api/permissions.md.
+ *
  * @generated from message dekki.card.v1.ApplyCommandRequest
  */
 export type ApplyCommandRequest = Message<"dekki.card.v1.ApplyCommandRequest"> & {
   /**
+   * The session the command applies to.
+   *
    * @generated from field: string session_id = 1;
    */
   sessionId: string;
 
   /**
+   * Idempotency key, scoped to the authenticated principal and this
+   * operation. Reusing it with the same payload replays the committed
+   * receipt; reusing it with a different payload is refused. Kept for
+   * 24 hours; after that, reconcile and send a fresh ID.
+   *
    * @generated from field: string request_id = 2;
    */
   requestId: string;
 
   /**
+   * The state version the caller last saw. The command is refused with
+   * a stale-version error when the session has moved past it.
+   *
    * @generated from field: uint64 expected_state_version = 3;
    */
   expectedStateVersion: bigint;
 
   /**
+   * The authority epoch the session must be at. It advances when the
+   * authority moves, for example on restore. Pass the epoch from the
+   * caller's latest view.
+   *
    * @generated from field: uint64 authority_epoch = 4;
    */
   authorityEpoch: bigint;
@@ -58,6 +78,9 @@ export type ApplyCommandRequest = Message<"dekki.card.v1.ApplyCommandRequest"> &
   expectedTurnToken: bigint;
 
   /**
+   * The one command to apply. Leader-only and owner-only variants are
+   * refused for other callers; see docs/api/permissions.md.
+   *
    * @generated from oneof dekki.card.v1.ApplyCommandRequest.command
    */
   command: {
@@ -70,66 +93,92 @@ export type ApplyCommandRequest = Message<"dekki.card.v1.ApplyCommandRequest"> &
     case: "selectGame";
   } | {
     /**
+     * Move a member to a seat, or to the rail. Leader only.
+     *
      * @generated from field: dekki.card.v1.SeatChange set_seat = 6;
      */
     value: SeatChange;
     case: "setSeat";
   } | {
     /**
+     * Mark the caller ready (or not) for the next hand. A lobby signal
+     * only; it never gates a hand start.
+     *
      * @generated from field: dekki.card.v1.SetReady set_ready = 7;
      */
     value: SetReady;
     case: "setReady";
   } | {
     /**
+     * Start a hand under the selected game.
+     *
      * @generated from field: dekki.card.v1.Empty start_hand = 8;
      */
     value: Empty;
     case: "startHand";
   } | {
     /**
+     * Grant, correct or remove chips for one member. Leader only,
+     * between hands.
+     *
      * @generated from field: dekki.card.v1.AdjustStack adjust_stack = 9;
      */
     value: AdjustStack;
     case: "adjustStack";
   } | {
     /**
+     * A turn action inside the active hand.
+     *
      * @generated from field: dekki.card.v1.TurnCommand act = 10;
      */
     value: TurnCommand;
     case: "act";
   } | {
     /**
+     * Invalidate the active invite and issue the next epoch. Owner only.
+     *
      * @generated from field: dekki.card.v1.Empty rotate_invite = 11;
      */
     value: Empty;
     case: "rotateInvite";
   } | {
     /**
+     * Archive the table. Owner only, between hands.
+     *
      * @generated from field: dekki.card.v1.Empty archive = 12;
      */
     value: Empty;
     case: "archive";
   } | {
     /**
+     * Set the default stack for newly funded players. Leader only,
+     * between hands; moves no chips.
+     *
      * @generated from field: uint64 set_default_stack = 13;
      */
     value: bigint;
     case: "setDefaultStack";
   } | {
     /**
+     * Reopen an archived table with a fresh invite epoch. Owner only.
+     *
      * @generated from field: dekki.card.v1.Empty restore = 14;
      */
     value: Empty;
     case: "restore";
   } | {
     /**
+     * Leave now if idle, or retire when the current hand ends.
+     *
      * @generated from field: dekki.card.v1.Empty leave_session = 15;
      */
     value: Empty;
     case: "leaveSession";
   } | {
     /**
+     * Several host adjustments applied atomically. Leader only,
+     * between hands.
+     *
      * @generated from field: dekki.card.v1.BulkAdjustStack bulk_adjust_stack = 17;
      */
     value: BulkAdjustStack;
@@ -155,10 +204,14 @@ export const ApplyCommandRequestSchema: GenMessage<ApplyCommandRequest> = /*@__P
   messageDesc(file_dekki_card_v1_commands, 0);
 
 /**
+ * Move a member to a seat, or back to the rail. Leader only.
+ *
  * @generated from message dekki.card.v1.SeatChange
  */
 export type SeatChange = Message<"dekki.card.v1.SeatChange"> & {
   /**
+   * The member to move.
+   *
    * @generated from field: string member_id = 1;
    */
   memberId: string;
@@ -179,10 +232,14 @@ export const SeatChangeSchema: GenMessage<SeatChange> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_commands, 1);
 
 /**
+ * Mark the caller ready (or not) for the next hand.
+ *
  * @generated from message dekki.card.v1.SetReady
  */
 export type SetReady = Message<"dekki.card.v1.SetReady"> & {
   /**
+   * The caller's new ready flag.
+   *
    * @generated from field: bool ready = 1;
    */
   ready: boolean;
@@ -196,10 +253,14 @@ export const SetReadySchema: GenMessage<SetReady> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_commands, 2);
 
 /**
+ * Remove another member from the session. Owner only, between hands.
+ *
  * @generated from message dekki.card.v1.RemoveMember
  */
 export type RemoveMember = Message<"dekki.card.v1.RemoveMember"> & {
   /**
+   * The member to remove.
+   *
    * @generated from field: string member_id = 1;
    */
   memberId: string;
@@ -213,20 +274,29 @@ export const RemoveMemberSchema: GenMessage<RemoveMember> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_commands, 3);
 
 /**
+ * One host stack adjustment (#63). Leader only, between hands.
+ *
  * @generated from message dekki.card.v1.AdjustStack
  */
 export type AdjustStack = Message<"dekki.card.v1.AdjustStack"> & {
   /**
+   * The member whose stack changes.
+   *
    * @generated from field: string member_id = 1;
    */
   memberId: string;
 
   /**
+   * Signed change in chips. The sign must match `kind`: positive for a
+   * grant, either sign for a correction, negative for a removal.
+   *
    * @generated from field: sint64 delta = 2;
    */
   delta: bigint;
 
   /**
+   * The host's note; required, non-empty. Recorded as the ledger reason.
+   *
    * @generated from field: string reason = 3;
    */
   reason: string;
@@ -259,6 +329,8 @@ export const AdjustStackSchema: GenMessage<AdjustStack> = /*@__PURE__*/
  */
 export type BulkAdjustStack = Message<"dekki.card.v1.BulkAdjustStack"> & {
   /**
+   * The adjustments, in order. Must be non-empty.
+   *
    * @generated from field: repeated dekki.card.v1.AdjustStack adjustments = 1;
    */
   adjustments: AdjustStack[];
@@ -272,37 +344,53 @@ export const BulkAdjustStackSchema: GenMessage<BulkAdjustStack> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_commands, 5);
 
 /**
+ * A turn action inside the active hand. Exactly one per-game slot is set:
+ * each game sends its turn action through its own slot, so there is
+ * exactly one way to send each action.
+ *
  * @generated from message dekki.card.v1.TurnCommand
  */
 export type TurnCommand = Message<"dekki.card.v1.TurnCommand"> & {
   /**
+   * The hand the action belongs to.
+   *
    * @generated from field: string hand_id = 1;
    */
   handId: string;
 
   /**
+   * The per-game turn action. The slot must match the hand's game.
+   *
    * @generated from oneof dekki.card.v1.TurnCommand.action
    */
   action: {
     /**
+     * A Hearts turn action.
+     *
      * @generated from field: dekki.card.v1.HeartsCommand hearts = 12;
      */
     value: HeartsCommand;
     case: "hearts";
   } | {
     /**
+     * A Texas Hold'em turn action.
+     *
      * @generated from field: dekki.card.v1.HoldEmCommand hold_em = 13;
      */
     value: HoldEmCommand;
     case: "holdEm";
   } | {
     /**
+     * A Big Two turn action.
+     *
      * @generated from field: dekki.card.v1.BigTwoCommand big_two = 14;
      */
     value: BigTwoCommand;
     case: "bigTwo";
   } | {
     /**
+     * A Euchre turn action.
+     *
      * @generated from field: dekki.card.v1.EuchreCommand euchre = 15;
      */
     value: EuchreCommand;
@@ -318,6 +406,8 @@ export const TurnCommandSchema: GenMessage<TurnCommand> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_commands, 6);
 
 /**
+ * The receipt for a committed command, plus a fresh authorized view.
+ *
  * @generated from message dekki.card.v1.ApplyCommandResponse
  */
 export type ApplyCommandResponse = Message<"dekki.card.v1.ApplyCommandResponse"> & {
@@ -329,11 +419,15 @@ export type ApplyCommandResponse = Message<"dekki.card.v1.ApplyCommandResponse">
   committedStateVersion: bigint;
 
   /**
+   * The event cursor the command committed at; resume ReadEvents after it.
+   *
    * @generated from field: uint64 committed_event_cursor = 2;
    */
   committedEventCursor: bigint;
 
   /**
+   * A fresh authorized view of the session after the command.
+   *
    * @generated from field: dekki.card.v1.SessionView session = 3;
    */
   session?: SessionView;
@@ -354,21 +448,29 @@ export const ApplyCommandResponseSchema: GenMessage<ApplyCommandResponse> = /*@_
  */
 export enum AdjustKind {
   /**
+   * No kind. Refused: a kind is required.
+   *
    * @generated from enum value: ADJUST_KIND_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * Add chips to the member's stack (`delta` must be positive).
+   *
    * @generated from enum value: ADJUST_KIND_GRANT = 1;
    */
   GRANT = 1,
 
   /**
+   * Fix a mistake up or down (`delta` may be either sign).
+   *
    * @generated from enum value: ADJUST_KIND_CORRECTION = 2;
    */
   CORRECTION = 2,
 
   /**
+   * Take chips away (`delta` must be negative).
+   *
    * @generated from enum value: ADJUST_KIND_REMOVAL = 3;
    */
   REMOVAL = 3,

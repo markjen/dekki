@@ -1,0 +1,131 @@
+# Authentication
+
+Every table-service RPC is authenticated first: the service turns the
+bearer token into a principal before it runs any RPC, and every rejection
+is `UNAUTHENTICATED`. The one exception is `GetRuleCatalog`, which is
+unauthenticated — it serves the public rule catalog and needs no token.
+Send the token as:
+
+```http
+Authorization: Bearer <token>
+```
+
+A missing, malformed, expired or wrong-audience token is refused the same
+way — the service never distinguishes them on the wire, and errors never
+echo the credential, its claims, or key material, so they are safe to log.
+
+## Cloud: Identity Platform
+
+Third-party clients sign users in with Identity Platform (Firebase Auth)
+for the target project and send the ID token. The verifier checks RS256
+JWTs against Google's rotating JWK set, published at
+`https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com`
+and cached by its `Cache-Control: max-age` header (refreshed at most once
+a minute for an unknown `kid`).
+
+| Claim | Required value |
+| --- | --- |
+| `iss` | `https://securetoken.google.com/<project>` |
+| `aud` | `<project>` |
+| `sub` | Non-empty Identity Platform user ID |
+| `exp` / `iat` / `auth_time` | Within 60 seconds of clock skew |
+
+Projects: `dekki-prod` (production, default), `dekki-staging`,
+`dekki-sandbox` (planned; see [sandbox](sandbox.md)). The project in
+`iss` and `aud` must be the project the service is deployed for — a token
+minted for staging does not authenticate against production.
+
+Tokens are verified without I/O by the service: the deployment refreshes
+the signing keys and hands them to the verifier. If verification fails
+because the key set is stale, the caller refreshes the keys and retries
+once.
+
+## Guests
+
+An anonymous Identity Platform sign-in becomes a **guest** principal. A
+guest can create, join and play — no account is required to sit at a
+table. The guest's memberships are tied to the guest principal, so keep
+the same anonymous credential across sessions (the app stores it) or the
+tables will not recognise the player.
+
+## Upgrading a guest to an account
+
+Linking a new credential to a guest principal preserves membership: the
+guest's tables, seats and chip stacks move to the account. When the
+credential already belongs to an existing account, the linking flow
+requires proving control of **both** identities, and transfers the
+guest's memberships idempotently; conflicting membership pairs are held
+for an explicit resolution, and established member and ledger IDs are
+kept.
+
+The linking RPCs are defined in
+[`api/dekki/card/v1/account.proto`](../../api/dekki/card/v1/account.proto)
+(`AccountLinkService`: `BeginAccountLink`, `ResolveAccountLinkConflict`,
+`GetAccountLinkStatus`), but no HTTP route serves them yet — guest upgrade
+is not available over the public API today. The linking flow's tokens are
+never logged or persisted in link records: `BeginAccountLink` takes a
+short-lived identity-provider token proving control of the target
+credential, and the normal bearer token must independently authenticate
+the guest.
+
+## Local play: host-issued credentials
+
+A device-hosted table has one authoritative host. The host issues
+Ed25519-signed reconnect credentials to its members:
+
+| Claim | Required value |
+| --- | --- |
+| `iss` | `dekki-host:<sha256 of the host public key>` |
+| `aud` | `dekki-local` |
+
+Pairing uses the authenticated fingerprint from a QR code or a verified
+short authentication string from the key exchange — the local code by
+itself does not authenticate the host. Keep the local principal and
+reconnect credential in secure device storage.
+
+## Local development: test tokens
+
+For local development only, `dekki-server` accepts test tokens when built
+with the `test-principal` cargo feature and run with
+`DEKKI_AUTH_MODE=test`:
+
+- `test:<subject>` — a signed-in test principal.
+- `test-guest:<subject>` — a guest test principal.
+
+```sh
+cargo build --locked -p dekki-service --features test-principal
+DEKKI_AUTH_MODE=test target/debug/dekki-server
+curl -s -X POST http://127.0.0.1:8080/dekki.card.v1.CardTableService/GetRuleCatalog \
+  -H 'Content-Type: application/json' \
+  -H 'Connect-Protocol-Version: 1' \
+  -H 'Authorization: Bearer test:alice' \
+  --data '{}'
+```
+
+Test tokens must never be enabled in a production build: they accept any
+well-formed token, and the server prints a warning when it starts in this
+mode.
+
+## Onboarding path for third-party apps
+
+1. Create (or choose) an Identity Platform project for your app's users,
+   or use the Dekki project's Identity Platform tenant for the
+   environment you target (`dekki-prod`, `dekki-staging`, or
+   `dekki-sandbox` once it exists).
+2. Sign users in with the Identity Platform / Firebase Auth SDK for that
+   project — anonymous sign-in for guests, or any provider for accounts.
+3. Send the resulting ID token as `Authorization: Bearer <token>` on
+   every RPC. Refresh it before it expires; the service allows 60 seconds
+   of clock skew, no more.
+4. Start with `GetRuleCatalog` (no membership required), then
+   `CreateSession` to open a table as its owner. See the
+   [quick start](README.md#quick-start).
+5. Keep each mutation's request ID (see
+   [idempotency and retries](idempotency-and-retries.md)) and poll
+   `ReadEvents` by cursor (see
+   [cursors and snapshots](cursors-and-snapshots.md)) — do not poll
+   `GetSession` in a loop.
+
+Do not put tokens, join codes or invite URLs in logs or analytics. The
+server's own access logs hash table IDs and never log tokens, codes or
+cards.

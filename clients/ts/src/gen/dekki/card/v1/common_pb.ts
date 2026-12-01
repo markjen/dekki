@@ -13,15 +13,22 @@ export const file_dekki_card_v1_common: GenFile = /*@__PURE__*/
   fileDesc("ChpkZWtraS9jYXJkL3YxL2NvbW1vbi5wcm90bxINZGVra2kuY2FyZC52MSJMCgRDYXJkEiEKBHJhbmsYASABKA4yEy5kZWtraS5jYXJkLnYxLlJhbmsSIQoEc3VpdBgCIAEoDjITLmRla2tpLmNhcmQudjEuU3VpdCIuCghDYXJkTGlzdBIiCgVjYXJkcxgBIAMoCzITLmRla2tpLmNhcmQudjEuQ2FyZCIHCgVFbXB0eSIxCgxNZW1iZXJBbW91bnQSEQoJbWVtYmVyX2lkGAEgASgJEg4KBmFtb3VudBgCIAEoBCIvCglHYW1lU2NvcmUSEgoKbWVtYmVyX2lkcxgBIAMoCRIOCgZwb2ludHMYAiABKBIiRAoLUGxheWVkQ2FyZHMSEQoJbWVtYmVyX2lkGAEgASgJEiIKBWNhcmRzGAIgAygLMhMuZGVra2kuY2FyZC52MS5DYXJkImIKDUNhcmRTZWxlY3Rpb24SKwoOZWxpZ2libGVfY2FyZHMYASADKAsyEy5kZWtraS5jYXJkLnYxLkNhcmQSEQoJbWluX2NhcmRzGAIgASgNEhEKCW1heF9jYXJkcxgDIAEoDSKyAQoJRXJyb3JJbmZvEioKBnJlYXNvbhgBIAEoDjIaLmRla2tpLmNhcmQudjEuRXJyb3JSZWFzb24SDgoGZG9tYWluGAIgASgJEjgKCG1ldGFkYXRhGAMgAygLMiYuZGVra2kuY2FyZC52MS5FcnJvckluZm8uTWV0YWRhdGFFbnRyeRovCg1NZXRhZGF0YUVudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEqaAoER2FtZRIUChBHQU1FX1VOU1BFQ0lGSUVEEAASFgoSR0FNRV9URVhBU19IT0xEX0VNEAESDwoLR0FNRV9IRUFSVFMQAhIQCgxHQU1FX0JJR19UV08QAxIPCgtHQU1FX0VVQ0hSRRAEKt8BCgRSYW5rEhQKEFJBTktfVU5TUEVDSUZJRUQQABIMCghSQU5LX1RXTxACEg4KClJBTktfVEhSRUUQAxINCglSQU5LX0ZPVVIQBBINCglSQU5LX0ZJVkUQBRIMCghSQU5LX1NJWBAGEg4KClJBTktfU0VWRU4QBxIOCgpSQU5LX0VJR0hUEAgSDQoJUkFOS19OSU5FEAkSDAoIUkFOS19URU4QChINCglSQU5LX0pBQ0sQCxIOCgpSQU5LX1FVRUVOEAwSDQoJUkFOS19LSU5HEA0SDAoIUkFOS19BQ0UQDiphCgRTdWl0EhQKEFNVSVRfVU5TUEVDSUZJRUQQABIOCgpTVUlUX0NMVUJTEAESEQoNU1VJVF9ESUFNT05EUxACEg8KC1NVSVRfSEVBUlRTEAMSDwoLU1VJVF9TUEFERVMQBCpQCglBdXRob3JpdHkSGQoVQVVUSE9SSVRZX1VOU1BFQ0lGSUVEEAASEwoPQVVUSE9SSVRZX0NMT1VEEAESEwoPQVVUSE9SSVRZX0xPQ0FMEAIqXgoFUGhhc2USFQoRUEhBU0VfVU5TUEVDSUZJRUQQABIXChNQSEFTRV9CRVRXRUVOX0hBTkRTEAESEQoNUEhBU0VfUExBWUlORxACEhIKDlBIQVNFX0FSQ0hJVkVEEAMqmgMKC0Vycm9yUmVhc29uEhwKGEVSUk9SX1JFQVNPTl9VTlNQRUNJRklFRBAAEh4KGkVSUk9SX1JFQVNPTl9TVEFMRV9WRVJTSU9OEAESHgoaRVJST1JfUkVBU09OX05PVF9ZT1VSX1RVUk4QAhIdChlFUlJPUl9SRUFTT05fSUxMRUdBTF9DQVJEEAMSIAocRVJST1JfUkVBU09OX0lOVklURV9JTkFDVElWRRAEEh0KGUVSUk9SX1JFQVNPTl9SQVRFX0xJTUlURUQQBRIeChpFUlJPUl9SRUFTT05fSU5WQUxJRF9QSEFTRRAGEh8KG0VSUk9SX1JFQVNPTl9OT1RfQVVUSE9SSVpFRBAHEiUKIUVSUk9SX1JFQVNPTl9JREVNUE9URU5DWV9DT05GTElDVBAIEh4KGkVSUk9SX1JFQVNPTl9JTExFR0FMX1dBR0VSEAkSJgoiRVJST1JfUkVBU09OX0FVVEhPUklUWV9VTkFWQUlMQUJMRRAKEh0KGUVSUk9SX1JFQVNPTl9JTlZBTElEX05BTUUQC2IGcHJvdG8z");
 
 /**
+ * One playing card, identified by rank and suit. A single-deck game has
+ * no duplicate cards, so a card is its own identity.
+ *
  * @generated from message dekki.card.v1.Card
  */
 export type Card = Message<"dekki.card.v1.Card"> & {
   /**
+   * The card's rank.
+   *
    * @generated from field: dekki.card.v1.Rank rank = 1;
    */
   rank: Rank;
 
   /**
+   * The card's suit.
+   *
    * @generated from field: dekki.card.v1.Suit suit = 2;
    */
   suit: Suit;
@@ -35,10 +42,14 @@ export const CardSchema: GenMessage<Card> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_common, 0);
 
 /**
+ * An ordered list of cards, as played, passed or dealt together.
+ *
  * @generated from message dekki.card.v1.CardList
  */
 export type CardList = Message<"dekki.card.v1.CardList"> & {
   /**
+   * The cards, in play order.
+   *
    * @generated from field: repeated dekki.card.v1.Card cards = 1;
    */
   cards: Card[];
@@ -52,6 +63,9 @@ export const CardListSchema: GenMessage<CardList> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_common, 1);
 
 /**
+ * The empty message, used for commands and actions that carry no payload
+ * (for example starting a hand or passing a turn).
+ *
  * @generated from message dekki.card.v1.Empty
  */
 export type Empty = Message<"dekki.card.v1.Empty"> & {
@@ -65,15 +79,21 @@ export const EmptySchema: GenMessage<Empty> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_common, 2);
 
 /**
+ * A chip amount attributed to one member.
+ *
  * @generated from message dekki.card.v1.MemberAmount
  */
 export type MemberAmount = Message<"dekki.card.v1.MemberAmount"> & {
   /**
+   * The member the amount belongs to.
+   *
    * @generated from field: string member_id = 1;
    */
   memberId: string;
 
   /**
+   * The amount in chips.
+   *
    * @generated from field: uint64 amount = 2;
    */
   amount: bigint;
@@ -87,15 +107,21 @@ export const MemberAmountSchema: GenMessage<MemberAmount> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_common, 3);
 
 /**
+ * A score shared by a group of members, for example a Euchre team.
+ *
  * @generated from message dekki.card.v1.GameScore
  */
 export type GameScore = Message<"dekki.card.v1.GameScore"> & {
   /**
+   * The members sharing this score, in seat order where applicable.
+   *
    * @generated from field: repeated string member_ids = 1;
    */
   memberIds: string[];
 
   /**
+   * The shared point total; may be negative.
+   *
    * @generated from field: sint64 points = 2;
    */
   points: bigint;
@@ -109,15 +135,21 @@ export const GameScoreSchema: GenMessage<GameScore> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_common, 4);
 
 /**
+ * Cards one member played, as recorded in an event or a hand view.
+ *
  * @generated from message dekki.card.v1.PlayedCards
  */
 export type PlayedCards = Message<"dekki.card.v1.PlayedCards"> & {
   /**
+   * The member who played the cards.
+   *
    * @generated from field: string member_id = 1;
    */
   memberId: string;
 
   /**
+   * The cards played, in play order.
+   *
    * @generated from field: repeated dekki.card.v1.Card cards = 2;
    */
   cards: Card[];
@@ -131,20 +163,29 @@ export const PlayedCardsSchema: GenMessage<PlayedCards> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_common, 5);
 
 /**
+ * A card-selection action offered to a player: which cards may be chosen
+ * and how many.
+ *
  * @generated from message dekki.card.v1.CardSelection
  */
 export type CardSelection = Message<"dekki.card.v1.CardSelection"> & {
   /**
+   * The cards the player may choose from.
+   *
    * @generated from field: repeated dekki.card.v1.Card eligible_cards = 1;
    */
   eligibleCards: Card[];
 
   /**
+   * The fewest cards the player must choose.
+   *
    * @generated from field: uint32 min_cards = 2;
    */
   minCards: number;
 
   /**
+   * The most cards the player may choose.
+   *
    * @generated from field: uint32 max_cards = 3;
    */
   maxCards: number;
@@ -164,16 +205,24 @@ export const CardSelectionSchema: GenMessage<CardSelection> = /*@__PURE__*/
  */
 export type ErrorInfo = Message<"dekki.card.v1.ErrorInfo"> & {
   /**
+   * The machine-readable reason for the failure.
+   *
    * @generated from field: dekki.card.v1.ErrorReason reason = 1;
    */
   reason: ErrorReason;
 
   /**
+   * The error domain; always `dekki.card.v1` for this service.
+   *
    * @generated from field: string domain = 2;
    */
   domain: string;
 
   /**
+   * Extra detail, always including `method` (the RPC name). Stale-version
+   * errors add `current_version`; name errors add `name_kind` and
+   * `name_reason`. See docs/api/errors.md.
+   *
    * @generated from field: map<string, string> metadata = 3;
    */
   metadata: { [key: string]: string };
@@ -187,30 +236,43 @@ export const ErrorInfoSchema: GenMessage<ErrorInfo> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_common, 7);
 
 /**
+ * The games a table can run. The value selects which per-game rules
+ * message in GameRules carries the run's settings.
+ *
  * @generated from enum dekki.card.v1.Game
  */
 export enum Game {
   /**
+   * No game selected. Never sent as a run's game.
+   *
    * @generated from enum value: GAME_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * Texas Hold'em (docs/rules/holdem.md).
+   *
    * @generated from enum value: GAME_TEXAS_HOLD_EM = 1;
    */
   TEXAS_HOLD_EM = 1,
 
   /**
+   * Hearts (docs/rules/hearts.md).
+   *
    * @generated from enum value: GAME_HEARTS = 2;
    */
   HEARTS = 2,
 
   /**
+   * Big Two (docs/rules/big-two.md).
+   *
    * @generated from enum value: GAME_BIG_TWO = 3;
    */
   BIG_TWO = 3,
 
   /**
+   * Euchre (docs/rules/euchre.md).
+   *
    * @generated from enum value: GAME_EUCHRE = 4;
    */
   EUCHRE = 4,
@@ -223,75 +285,107 @@ export const GameSchema: GenEnum<Game> = /*@__PURE__*/
   enumDesc(file_dekki_card_v1_common, 0);
 
 /**
+ * A card rank. The numeric value is the rank's face value: 2 through 14,
+ * where 11 is Jack, 12 Queen, 13 King and 14 Ace. Game modules may order
+ * ranks differently (Big Two plays 2 high); the value itself is neutral.
+ *
  * @generated from enum dekki.card.v1.Rank
  */
 export enum Rank {
   /**
+   * No rank. Never sent as a real card's rank.
+   *
    * @generated from enum value: RANK_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * Two.
+   *
    * @generated from enum value: RANK_TWO = 2;
    */
   TWO = 2,
 
   /**
+   * Three.
+   *
    * @generated from enum value: RANK_THREE = 3;
    */
   THREE = 3,
 
   /**
+   * Four.
+   *
    * @generated from enum value: RANK_FOUR = 4;
    */
   FOUR = 4,
 
   /**
+   * Five.
+   *
    * @generated from enum value: RANK_FIVE = 5;
    */
   FIVE = 5,
 
   /**
+   * Six.
+   *
    * @generated from enum value: RANK_SIX = 6;
    */
   SIX = 6,
 
   /**
+   * Seven.
+   *
    * @generated from enum value: RANK_SEVEN = 7;
    */
   SEVEN = 7,
 
   /**
+   * Eight.
+   *
    * @generated from enum value: RANK_EIGHT = 8;
    */
   EIGHT = 8,
 
   /**
+   * Nine.
+   *
    * @generated from enum value: RANK_NINE = 9;
    */
   NINE = 9,
 
   /**
+   * Ten.
+   *
    * @generated from enum value: RANK_TEN = 10;
    */
   TEN = 10,
 
   /**
+   * Jack.
+   *
    * @generated from enum value: RANK_JACK = 11;
    */
   JACK = 11,
 
   /**
+   * Queen.
+   *
    * @generated from enum value: RANK_QUEEN = 12;
    */
   QUEEN = 12,
 
   /**
+   * King.
+   *
    * @generated from enum value: RANK_KING = 13;
    */
   KING = 13,
 
   /**
+   * Ace.
+   *
    * @generated from enum value: RANK_ACE = 14;
    */
   ACE = 14,
@@ -304,30 +398,42 @@ export const RankSchema: GenEnum<Rank> = /*@__PURE__*/
   enumDesc(file_dekki_card_v1_common, 1);
 
 /**
+ * A card suit.
+ *
  * @generated from enum dekki.card.v1.Suit
  */
 export enum Suit {
   /**
+   * No suit. Never sent as a real card's suit.
+   *
    * @generated from enum value: SUIT_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * Clubs.
+   *
    * @generated from enum value: SUIT_CLUBS = 1;
    */
   CLUBS = 1,
 
   /**
+   * Diamonds.
+   *
    * @generated from enum value: SUIT_DIAMONDS = 2;
    */
   DIAMONDS = 2,
 
   /**
+   * Hearts.
+   *
    * @generated from enum value: SUIT_HEARTS = 3;
    */
   HEARTS = 3,
 
   /**
+   * Spades.
+   *
    * @generated from enum value: SUIT_SPADES = 4;
    */
   SPADES = 4,
@@ -340,20 +446,28 @@ export const SuitSchema: GenEnum<Suit> = /*@__PURE__*/
   enumDesc(file_dekki_card_v1_common, 2);
 
 /**
+ * Where a session's authoritative state lives.
+ *
  * @generated from enum dekki.card.v1.Authority
  */
 export enum Authority {
   /**
+   * No authority. Never sent as a session's authority.
+   *
    * @generated from enum value: AUTHORITY_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * The cloud service (Cloud Run + Firestore).
+   *
    * @generated from enum value: AUTHORITY_CLOUD = 1;
    */
   CLOUD = 1,
 
   /**
+   * A device-hosted local authority (LAN host or Nearby).
+   *
    * @generated from enum value: AUTHORITY_LOCAL = 2;
    */
   LOCAL = 2,
@@ -366,25 +480,35 @@ export const AuthoritySchema: GenEnum<Authority> = /*@__PURE__*/
   enumDesc(file_dekki_card_v1_common, 3);
 
 /**
+ * The lifecycle phase of a session.
+ *
  * @generated from enum dekki.card.v1.Phase
  */
 export enum Phase {
   /**
+   * No phase. Never sent as a session's phase.
+   *
    * @generated from enum value: PHASE_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * Between hands: seating, game selection and host adjustments are allowed.
+   *
    * @generated from enum value: PHASE_BETWEEN_HANDS = 1;
    */
   BETWEEN_HANDS = 1,
 
   /**
+   * A hand is in progress: seats are pinned and host adjustments are refused.
+   *
    * @generated from enum value: PHASE_PLAYING = 2;
    */
   PLAYING = 2,
 
   /**
+   * Archived by the owner: no play until restored.
+   *
    * @generated from enum value: PHASE_ARCHIVED = 3;
    */
   ARCHIVED = 3,
@@ -397,60 +521,96 @@ export const PhaseSchema: GenEnum<Phase> = /*@__PURE__*/
   enumDesc(file_dekki_card_v1_common, 4);
 
 /**
+ * The machine-readable reason for a domain error. Carried in ErrorInfo;
+ * clients key on this value, not on the human-readable message.
+ *
  * @generated from enum dekki.card.v1.ErrorReason
  */
 export enum ErrorReason {
   /**
+   * No specific reason. Request-level failures (bad encoding, bad
+   * protocol version) also use this value.
+   *
    * @generated from enum value: ERROR_REASON_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * The command's expected_state_version is behind the session's
+   * current version. Refetch and retry; see docs/api/errors.md.
+   *
    * @generated from enum value: ERROR_REASON_STALE_VERSION = 1;
    */
   STALE_VERSION = 1,
 
   /**
+   * The acting member is not the player whose turn it is.
+   *
    * @generated from enum value: ERROR_REASON_NOT_YOUR_TURN = 2;
    */
   NOT_YOUR_TURN = 2,
 
   /**
+   * The card (or cards) cannot legally be played from this hand.
+   *
    * @generated from enum value: ERROR_REASON_ILLEGAL_CARD = 3;
    */
   ILLEGAL_CARD = 3,
 
   /**
+   * The presented invite code is not the session's active code: it is
+   * expired, rotated, or simply wrong. A counted failure still presents
+   * as this reason; see docs/api/invites.md.
+   *
    * @generated from enum value: ERROR_REASON_INVITE_INACTIVE = 4;
    */
   INVITE_INACTIVE = 4,
 
   /**
+   * A rate limit was hit: an invite guess lockout, or a store rate-limit
+   * counter. Retry only after the window passes.
+   *
    * @generated from enum value: ERROR_REASON_RATE_LIMITED = 5;
    */
   RATE_LIMITED = 5,
 
   /**
+   * The action is not legal in the session's current phase (for example
+   * a host adjustment during a hand).
+   *
    * @generated from enum value: ERROR_REASON_INVALID_PHASE = 6;
    */
   INVALID_PHASE = 6,
 
   /**
+   * The caller lacks permission: a non-member, or a member attempting a
+   * host- or owner-only action. Also used for unauthenticated requests,
+   * which never distinguish "no credential" from "no permission".
+   *
    * @generated from enum value: ERROR_REASON_NOT_AUTHORIZED = 7;
    */
   NOT_AUTHORIZED = 7,
 
   /**
+   * A request ID was reused with a different payload. Send a fresh
+   * request ID for a new intent.
+   *
    * @generated from enum value: ERROR_REASON_IDEMPOTENCY_CONFLICT = 8;
    */
   IDEMPOTENCY_CONFLICT = 8,
 
   /**
+   * The wager is outside the legal range for the current action.
+   *
    * @generated from enum value: ERROR_REASON_ILLEGAL_WAGER = 9;
    */
   ILLEGAL_WAGER = 9,
 
   /**
+   * The authority for this session is unavailable (for example the
+   * local host is unreachable). The outcome is unknown; retry the exact
+   * request.
+   *
    * @generated from enum value: ERROR_REASON_AUTHORITY_UNAVAILABLE = 10;
    */
   AUTHORITY_UNAVAILABLE = 10,

@@ -15,15 +15,23 @@ export const file_dekki_card_v1_holdem: GenFile = /*@__PURE__*/
   fileDesc("ChpkZWtraS9jYXJkL3YxL2hvbGRlbS5wcm90bxINZGVra2kuY2FyZC52MSJNCgtIb2xkRW1SdWxlcxITCgtzbWFsbF9ibGluZBgBIAEoBBIRCgliaWdfYmxpbmQYAiABKAQSFgoOc3RhcnRpbmdfc3RhY2sYAyABKAQiMgoDUG90Eg4KBmFtb3VudBgBIAEoBBIbChNlbGlnaWJsZV9tZW1iZXJfaWRzGAIgAygJIiYKCkNhbGxPcHRpb24SGAoQYWRkaXRpb25hbF9jaGlwcxgBIAEoBCJBCgtXYWdlck9wdGlvbhIYChBtaW5fc3RyZWV0X3RvdGFsGAEgASgEEhgKEG1heF9zdHJlZXRfdG90YWwYAiABKAQiIwoLQWxsSW5PcHRpb24SFAoMc3RyZWV0X3RvdGFsGAEgASgEIncKDEJldHRpbmdFdmVudBIRCgltZW1iZXJfaWQYASABKAkSJAoEa2luZBgCIAEoDjIWLmRla2tpLmNhcmQudjEuQmV0S2luZBIYChBhZGRpdGlvbmFsX2NoaXBzGAMgASgEEhQKDHN0cmVldF90b3RhbBgEIAEoBCLwAQoRSG9sZEVtTGVnYWxBY3Rpb24SJQoFY2hlY2sYASABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASKQoEY2FsbBgCIAEoCzIZLmRla2tpLmNhcmQudjEuQ2FsbE9wdGlvbkgAEisKBXdhZ2VyGAMgASgLMhouZGVra2kuY2FyZC52MS5XYWdlck9wdGlvbkgAEiQKBGZvbGQYBCABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASLAoGYWxsX2luGAUgASgLMhouZGVra2kuY2FyZC52MS5BbGxJbk9wdGlvbkgAQggKBmFjdGlvbiJnCgxIb2xkRW1SZXZlYWwSDAoEc2VhdBgBIAEoDRInCgpob2xlX2NhcmRzGAIgAygLMhMuZGVra2kuY2FyZC52MS5DYXJkEhEKCWhhbmRfbmFtZRgDIAEoCRINCgVzaG93bhgEIAEoCCIrCgtIb2xkRW1Bd2FyZBIMCgRzZWF0GAEgASgNEg4KBmFtb3VudBgCIAEoBCK4BAoKSG9sZEVtVmlldxIpCgVwaGFzZRgBIAEoDjIaLmRla2tpLmNhcmQudjEuSG9sZEVtUGhhc2USEwoLYnV0dG9uX3NlYXQYAiABKA0SGAoQc21hbGxfYmxpbmRfc2VhdBgDIAEoDRIWCg5iaWdfYmxpbmRfc2VhdBgEIAEoDRIRCgl0dXJuX3NlYXQYBSABKA0SEwoLY3VycmVudF9iZXQYBiABKAQSFwoPbGFzdF9mdWxsX3JhaXNlGAcgASgEEhMKC3NtYWxsX2JsaW5kGAggASgEEhEKCWJpZ19ibGluZBgJIAEoBBIiCgVib2FyZBgKIAMoCzITLmRla2tpLmNhcmQudjEuQ2FyZBImCglvd25fY2FyZHMYCyADKAsyEy5kZWtraS5jYXJkLnYxLkNhcmQSIAoEcG90cxgMIAMoCzISLmRla2tpLmNhcmQudjEuUG90EjcKDWxlZ2FsX2FjdGlvbnMYDSADKAsyIC5kZWtraS5jYXJkLnYxLkhvbGRFbUxlZ2FsQWN0aW9uEjcKEnN0cmVldF9jb21taXRtZW50cxgOIAMoCzIbLmRla2tpLmNhcmQudjEuTWVtYmVyQW1vdW50EiwKB3JldmVhbHMYDyADKAsyGy5kZWtraS5jYXJkLnYxLkhvbGRFbVJldmVhbBIqCgZhd2FyZHMYECADKAsyGi5kZWtraS5jYXJkLnYxLkhvbGRFbUF3YXJkEhUKDWZvbGRfd2luX3NlYXQYESABKA0iyAEKDUhvbGRFbUNvbW1hbmQSJQoFY2hlY2sYASABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASJAoEY2FsbBgCIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABISCgh3YWdlcl90bxgDIAEoBEgAEiQKBGZvbGQYBCABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASJgoGYWxsX2luGAUgASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAQggKBmFjdGlvbiqsAQoHQmV0S2luZBIYChRCRVRfS0lORF9VTlNQRUNJRklFRBAAEhIKDkJFVF9LSU5EX0JMSU5EEAESEgoOQkVUX0tJTkRfQ0hFQ0sQAhIRCg1CRVRfS0lORF9DQUxMEAMSEAoMQkVUX0tJTkRfQkVUEAQSEgoOQkVUX0tJTkRfUkFJU0UQBRIRCg1CRVRfS0lORF9GT0xEEAYSEwoPQkVUX0tJTkRfQUxMX0lOEAcqyAEKC0hvbGRFbVBoYXNlEh0KGUhPTERfRU1fUEhBU0VfVU5TUEVDSUZJRUQQABIZChVIT0xEX0VNX1BIQVNFX1BSRUZMT1AQARIWChJIT0xEX0VNX1BIQVNFX0ZMT1AQAhIWChJIT0xEX0VNX1BIQVNFX1RVUk4QAxIXChNIT0xEX0VNX1BIQVNFX1JJVkVSEAQSGgoWSE9MRF9FTV9QSEFTRV9TSE9XRE9XThAFEhoKFkhPTERfRU1fUEhBU0VfQ09NUExFVEUQBmIGcHJvdG8z", [file_dekki_card_v1_common]);
 
 /**
+ * Texas Hold'em rules for one game run (holdem v1; see
+ * docs/rules/holdem.md). Blinds are fixed for the run; antes and live
+ * straddles are not supported in v1.
+ *
  * @generated from message dekki.card.v1.HoldEmRules
  */
 export type HoldEmRules = Message<"dekki.card.v1.HoldEmRules"> & {
   /**
+   * The small blind, in chips.
+   *
    * @generated from field: uint64 small_blind = 1;
    */
   smallBlind: bigint;
 
   /**
+   * The big blind, in chips.
+   *
    * @generated from field: uint64 big_blind = 2;
    */
   bigBlind: bigint;
@@ -46,15 +54,21 @@ export const HoldEmRulesSchema: GenMessage<HoldEmRules> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_holdem, 0);
 
 /**
+ * One pot: its amount and the members eligible to win it.
+ *
  * @generated from message dekki.card.v1.Pot
  */
 export type Pot = Message<"dekki.card.v1.Pot"> & {
   /**
+   * The chips in this pot.
+   *
    * @generated from field: uint64 amount = 1;
    */
   amount: bigint;
 
   /**
+   * The members eligible to win this pot.
+   *
    * @generated from field: repeated string eligible_member_ids = 2;
    */
   eligibleMemberIds: string[];
@@ -68,10 +82,14 @@ export const PotSchema: GenMessage<Pot> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_holdem, 1);
 
 /**
+ * A call: the extra chips needed to match the current bet.
+ *
  * @generated from message dekki.card.v1.CallOption
  */
 export type CallOption = Message<"dekki.card.v1.CallOption"> & {
   /**
+   * Additional chips to call with.
+   *
    * @generated from field: uint64 additional_chips = 1;
    */
   additionalChips: bigint;
@@ -85,15 +103,21 @@ export const CallOptionSchema: GenMessage<CallOption> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_holdem, 2);
 
 /**
+ * A bet or raise, as a range of cumulative street totals.
+ *
  * @generated from message dekki.card.v1.WagerOption
  */
 export type WagerOption = Message<"dekki.card.v1.WagerOption"> & {
   /**
+   * The minimum total the player may commit on this street.
+   *
    * @generated from field: uint64 min_street_total = 1;
    */
   minStreetTotal: bigint;
 
   /**
+   * The maximum total the player may commit on this street.
+   *
    * @generated from field: uint64 max_street_total = 2;
    */
   maxStreetTotal: bigint;
@@ -107,10 +131,14 @@ export const WagerOptionSchema: GenMessage<WagerOption> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_holdem, 3);
 
 /**
+ * Going all-in, at the player's full remaining street total.
+ *
  * @generated from message dekki.card.v1.AllInOption
  */
 export type AllInOption = Message<"dekki.card.v1.AllInOption"> & {
   /**
+   * The player's total commitment on this street when all-in.
+   *
    * @generated from field: uint64 street_total = 1;
    */
   streetTotal: bigint;
@@ -124,25 +152,35 @@ export const AllInOptionSchema: GenMessage<AllInOption> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_holdem, 4);
 
 /**
+ * One betting action, as recorded in the event log.
+ *
  * @generated from message dekki.card.v1.BettingEvent
  */
 export type BettingEvent = Message<"dekki.card.v1.BettingEvent"> & {
   /**
+   * The member who bet.
+   *
    * @generated from field: string member_id = 1;
    */
   memberId: string;
 
   /**
+   * The kind of bet.
+   *
    * @generated from field: dekki.card.v1.BetKind kind = 2;
    */
   kind: BetKind;
 
   /**
+   * Additional chips put in by this action.
+   *
    * @generated from field: uint64 additional_chips = 3;
    */
   additionalChips: bigint;
 
   /**
+   * The member's cumulative total on this street after the action.
+   *
    * @generated from field: uint64 street_total = 4;
    */
   streetTotal: bigint;
@@ -164,34 +202,46 @@ export const BettingEventSchema: GenMessage<BettingEvent> = /*@__PURE__*/
  */
 export type HoldEmLegalAction = Message<"dekki.card.v1.HoldEmLegalAction"> & {
   /**
+   * The one legal action on offer.
+   *
    * @generated from oneof dekki.card.v1.HoldEmLegalAction.action
    */
   action: {
     /**
+     * Check: pass without putting chips in.
+     *
      * @generated from field: dekki.card.v1.Empty check = 1;
      */
     value: Empty;
     case: "check";
   } | {
     /**
+     * Call: match the current bet.
+     *
      * @generated from field: dekki.card.v1.CallOption call = 2;
      */
     value: CallOption;
     case: "call";
   } | {
     /**
+     * Bet or raise, within the given street-total range.
+     *
      * @generated from field: dekki.card.v1.WagerOption wager = 3;
      */
     value: WagerOption;
     case: "wager";
   } | {
     /**
+     * Fold: give up the hand.
+     *
      * @generated from field: dekki.card.v1.Empty fold = 4;
      */
     value: Empty;
     case: "fold";
   } | {
     /**
+     * Go all-in.
+     *
      * @generated from field: dekki.card.v1.AllInOption all_in = 5;
      */
     value: AllInOption;
@@ -220,6 +270,8 @@ export type HoldEmReveal = Message<"dekki.card.v1.HoldEmReveal"> & {
   seat: number;
 
   /**
+   * The seat's hole cards.
+   *
    * @generated from field: repeated dekki.card.v1.Card hole_cards = 2;
    */
   holeCards: Card[];
@@ -255,11 +307,15 @@ export const HoldEmRevealSchema: GenMessage<HoldEmReveal> = /*@__PURE__*/
  */
 export type HoldEmAward = Message<"dekki.card.v1.HoldEmAward"> & {
   /**
+   * The seat receiving the award (1-based).
+   *
    * @generated from field: uint32 seat = 1;
    */
   seat: number;
 
   /**
+   * The chips awarded.
+   *
    * @generated from field: uint64 amount = 2;
    */
   amount: bigint;
@@ -283,6 +339,8 @@ export const HoldEmAwardSchema: GenMessage<HoldEmAward> = /*@__PURE__*/
  */
 export type HoldEmView = Message<"dekki.card.v1.HoldEmView"> & {
   /**
+   * The hand's phase.
+   *
    * @generated from field: dekki.card.v1.HoldEmPhase phase = 1;
    */
   phase: HoldEmPhase;
@@ -296,36 +354,50 @@ export type HoldEmView = Message<"dekki.card.v1.HoldEmView"> & {
   buttonSeat: number;
 
   /**
+   * The small blind seat (1-based).
+   *
    * @generated from field: uint32 small_blind_seat = 3;
    */
   smallBlindSeat: number;
 
   /**
+   * The big blind seat (1-based).
+   *
    * @generated from field: uint32 big_blind_seat = 4;
    */
   bigBlindSeat: number;
 
   /**
+   * The seat whose turn it is.
+   *
    * @generated from field: uint32 turn_seat = 5;
    */
   turnSeat: number;
 
   /**
+   * The current bet to call on this street, in chips.
+   *
    * @generated from field: uint64 current_bet = 6;
    */
   currentBet: bigint;
 
   /**
+   * The size of the last full raise, in chips.
+   *
    * @generated from field: uint64 last_full_raise = 7;
    */
   lastFullRaise: bigint;
 
   /**
+   * The small blind for this run, in chips.
+   *
    * @generated from field: uint64 small_blind = 8;
    */
   smallBlind: bigint;
 
   /**
+   * The big blind for this run, in chips.
+   *
    * @generated from field: uint64 big_blind = 9;
    */
   bigBlind: bigint;
@@ -396,20 +468,28 @@ export const HoldEmViewSchema: GenMessage<HoldEmView> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_holdem, 9);
 
 /**
+ * One Texas Hold'em turn action. Exactly one variant is set.
+ *
  * @generated from message dekki.card.v1.HoldEmCommand
  */
 export type HoldEmCommand = Message<"dekki.card.v1.HoldEmCommand"> & {
   /**
+   * The action to take this turn.
+   *
    * @generated from oneof dekki.card.v1.HoldEmCommand.action
    */
   action: {
     /**
+     * Check: pass without putting chips in.
+     *
      * @generated from field: dekki.card.v1.Empty check = 1;
      */
     value: Empty;
     case: "check";
   } | {
     /**
+     * Call: match the current bet.
+     *
      * @generated from field: dekki.card.v1.Empty call = 2;
      */
     value: Empty;
@@ -424,12 +504,16 @@ export type HoldEmCommand = Message<"dekki.card.v1.HoldEmCommand"> & {
     case: "wagerTo";
   } | {
     /**
+     * Fold: give up the hand.
+     *
      * @generated from field: dekki.card.v1.Empty fold = 4;
      */
     value: Empty;
     case: "fold";
   } | {
     /**
+     * Go all-in: commit the whole remaining stack.
+     *
      * @generated from field: dekki.card.v1.Empty all_in = 5;
      */
     value: Empty;
@@ -445,45 +529,63 @@ export const HoldEmCommandSchema: GenMessage<HoldEmCommand> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_holdem, 10);
 
 /**
+ * The kind of a betting action.
+ *
  * @generated from enum dekki.card.v1.BetKind
  */
 export enum BetKind {
   /**
+   * No kind. Never sent as a betting event's kind.
+   *
    * @generated from enum value: BET_KIND_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * A blind post (small or big).
+   *
    * @generated from enum value: BET_KIND_BLIND = 1;
    */
   BLIND = 1,
 
   /**
+   * A check: no chips, bet stays.
+   *
    * @generated from enum value: BET_KIND_CHECK = 2;
    */
   CHECK = 2,
 
   /**
+   * A call: match the current bet.
+   *
    * @generated from enum value: BET_KIND_CALL = 3;
    */
   CALL = 3,
 
   /**
+   * A bet: open the betting on this street.
+   *
    * @generated from enum value: BET_KIND_BET = 4;
    */
   BET = 4,
 
   /**
+   * A raise: increase the current bet.
+   *
    * @generated from enum value: BET_KIND_RAISE = 5;
    */
   RAISE = 5,
 
   /**
+   * A fold: give up the hand.
+   *
    * @generated from enum value: BET_KIND_FOLD = 6;
    */
   FOLD = 6,
 
   /**
+   * All-in: commit the player's whole remaining stack.
+   *
    * @generated from enum value: BET_KIND_ALL_IN = 7;
    */
   ALL_IN = 7,
@@ -496,40 +598,56 @@ export const BetKindSchema: GenEnum<BetKind> = /*@__PURE__*/
   enumDesc(file_dekki_card_v1_holdem, 0);
 
 /**
+ * The phase of a Texas Hold'em hand.
+ *
  * @generated from enum dekki.card.v1.HoldEmPhase
  */
 export enum HoldEmPhase {
   /**
+   * No phase. Never sent as a hand's phase.
+   *
    * @generated from enum value: HOLD_EM_PHASE_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * Pre-flop: hole cards dealt, first betting round.
+   *
    * @generated from enum value: HOLD_EM_PHASE_PREFLOP = 1;
    */
   PREFLOP = 1,
 
   /**
+   * Flop: three community cards out.
+   *
    * @generated from enum value: HOLD_EM_PHASE_FLOP = 2;
    */
   FLOP = 2,
 
   /**
+   * Turn: four community cards out.
+   *
    * @generated from enum value: HOLD_EM_PHASE_TURN = 3;
    */
   TURN = 3,
 
   /**
+   * River: five community cards out.
+   *
    * @generated from enum value: HOLD_EM_PHASE_RIVER = 4;
    */
   RIVER = 4,
 
   /**
+   * Showdown: hands are revealed and the pot is awarded.
+   *
    * @generated from enum value: HOLD_EM_PHASE_SHOWDOWN = 5;
    */
   SHOWDOWN = 5,
 
   /**
+   * The hand is complete and settled.
+   *
    * @generated from enum value: HOLD_EM_PHASE_COMPLETE = 6;
    */
   COMPLETE = 6,

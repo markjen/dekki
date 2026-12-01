@@ -176,11 +176,15 @@ impl KeepAccountLinkMembership {
         }
     }
 }
+/// One playing card, identified by rank and suit. A single-deck game has
+/// no duplicate cards, so a card is its own identity.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct Card {
+    /// The card's rank.
     #[prost(enumeration="Rank", tag="1")]
     pub rank: i32,
+    /// The card's suit.
     #[prost(enumeration="Suit", tag="2")]
     pub suit: i32,
 }
@@ -188,9 +192,11 @@ impl ::prost::Name for Card {
 const NAME: &'static str = "Card";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.Card".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.Card".into() }}
+/// An ordered list of cards, as played, passed or dealt together.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CardList {
+    /// The cards, in play order.
     #[prost(message, repeated, tag="1")]
     pub cards: ::prost::alloc::vec::Vec<Card>,
 }
@@ -198,6 +204,8 @@ impl ::prost::Name for CardList {
 const NAME: &'static str = "CardList";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.CardList".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.CardList".into() }}
+/// The empty message, used for commands and actions that carry no payload
+/// (for example starting a hand or passing a turn).
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct Empty {
@@ -206,11 +214,14 @@ impl ::prost::Name for Empty {
 const NAME: &'static str = "Empty";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.Empty".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.Empty".into() }}
+/// A chip amount attributed to one member.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct MemberAmount {
+    /// The member the amount belongs to.
     #[prost(string, tag="1")]
     pub member_id: ::prost::alloc::string::String,
+    /// The amount in chips.
     #[prost(uint64, tag="2")]
     pub amount: u64,
 }
@@ -218,11 +229,14 @@ impl ::prost::Name for MemberAmount {
 const NAME: &'static str = "MemberAmount";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.MemberAmount".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.MemberAmount".into() }}
+/// A score shared by a group of members, for example a Euchre team.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GameScore {
+    /// The members sharing this score, in seat order where applicable.
     #[prost(string, repeated, tag="1")]
     pub member_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// The shared point total; may be negative.
     #[prost(sint64, tag="2")]
     pub points: i64,
 }
@@ -230,11 +244,14 @@ impl ::prost::Name for GameScore {
 const NAME: &'static str = "GameScore";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.GameScore".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.GameScore".into() }}
+/// Cards one member played, as recorded in an event or a hand view.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PlayedCards {
+    /// The member who played the cards.
     #[prost(string, tag="1")]
     pub member_id: ::prost::alloc::string::String,
+    /// The cards played, in play order.
     #[prost(message, repeated, tag="2")]
     pub cards: ::prost::alloc::vec::Vec<Card>,
 }
@@ -242,13 +259,18 @@ impl ::prost::Name for PlayedCards {
 const NAME: &'static str = "PlayedCards";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.PlayedCards".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.PlayedCards".into() }}
+/// A card-selection action offered to a player: which cards may be chosen
+/// and how many.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CardSelection {
+    /// The cards the player may choose from.
     #[prost(message, repeated, tag="1")]
     pub eligible_cards: ::prost::alloc::vec::Vec<Card>,
+    /// The fewest cards the player must choose.
     #[prost(uint32, tag="2")]
     pub min_cards: u32,
+    /// The most cards the player may choose.
     #[prost(uint32, tag="3")]
     pub max_cards: u32,
 }
@@ -260,10 +282,15 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.CardSelection"
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ErrorInfo {
+    /// The machine-readable reason for the failure.
     #[prost(enumeration="ErrorReason", tag="1")]
     pub reason: i32,
+    /// The error domain; always `dekki.card.v1` for this service.
     #[prost(string, tag="2")]
     pub domain: ::prost::alloc::string::String,
+    /// Extra detail, always including `method` (the RPC name). Stale-version
+    /// errors add `current_version`; name errors add `name_kind` and
+    /// `name_reason`. See docs/api/errors.md.
     #[prost(map="string, string", tag="3")]
     pub metadata: ::std::collections::HashMap<::prost::alloc::string::String, ::prost::alloc::string::String>,
 }
@@ -271,13 +298,20 @@ impl ::prost::Name for ErrorInfo {
 const NAME: &'static str = "ErrorInfo";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ErrorInfo".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ErrorInfo".into() }}
+/// The games a table can run. The value selects which per-game rules
+/// message in GameRules carries the run's settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum Game {
+    /// No game selected. Never sent as a run's game.
     Unspecified = 0,
+    /// Texas Hold'em (docs/rules/holdem.md).
     TexasHoldEm = 1,
+    /// Hearts (docs/rules/hearts.md).
     Hearts = 2,
+    /// Big Two (docs/rules/big-two.md).
     BigTwo = 3,
+    /// Euchre (docs/rules/euchre.md).
     Euchre = 4,
 }
 impl Game {
@@ -306,22 +340,39 @@ impl Game {
         }
     }
 }
+/// A card rank. The numeric value is the rank's face value: 2 through 14,
+/// where 11 is Jack, 12 Queen, 13 King and 14 Ace. Game modules may order
+/// ranks differently (Big Two plays 2 high); the value itself is neutral.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum Rank {
+    /// No rank. Never sent as a real card's rank.
     Unspecified = 0,
+    /// Two.
     Two = 2,
+    /// Three.
     Three = 3,
+    /// Four.
     Four = 4,
+    /// Five.
     Five = 5,
+    /// Six.
     Six = 6,
+    /// Seven.
     Seven = 7,
+    /// Eight.
     Eight = 8,
+    /// Nine.
     Nine = 9,
+    /// Ten.
     Ten = 10,
+    /// Jack.
     Jack = 11,
+    /// Queen.
     Queen = 12,
+    /// King.
     King = 13,
+    /// Ace.
     Ace = 14,
 }
 impl Rank {
@@ -368,13 +419,19 @@ impl Rank {
         }
     }
 }
+/// A card suit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum Suit {
+    /// No suit. Never sent as a real card's suit.
     Unspecified = 0,
+    /// Clubs.
     Clubs = 1,
+    /// Diamonds.
     Diamonds = 2,
+    /// Hearts.
     Hearts = 3,
+    /// Spades.
     Spades = 4,
 }
 impl Suit {
@@ -403,11 +460,15 @@ impl Suit {
         }
     }
 }
+/// Where a session's authoritative state lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum Authority {
+    /// No authority. Never sent as a session's authority.
     Unspecified = 0,
+    /// The cloud service (Cloud Run + Firestore).
     Cloud = 1,
+    /// A device-hosted local authority (LAN host or Nearby).
     Local = 2,
 }
 impl Authority {
@@ -432,12 +493,17 @@ impl Authority {
         }
     }
 }
+/// The lifecycle phase of a session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum Phase {
+    /// No phase. Never sent as a session's phase.
     Unspecified = 0,
+    /// Between hands: seating, game selection and host adjustments are allowed.
     BetweenHands = 1,
+    /// A hand is in progress: seats are pinned and host adjustments are refused.
     Playing = 2,
+    /// Archived by the owner: no play until restored.
     Archived = 3,
 }
 impl Phase {
@@ -464,19 +530,43 @@ impl Phase {
         }
     }
 }
+/// The machine-readable reason for a domain error. Carried in ErrorInfo;
+/// clients key on this value, not on the human-readable message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum ErrorReason {
+    /// No specific reason. Request-level failures (bad encoding, bad
+    /// protocol version) also use this value.
     Unspecified = 0,
+    /// The command's expected_state_version is behind the session's
+    /// current version. Refetch and retry; see docs/api/errors.md.
     StaleVersion = 1,
+    /// The acting member is not the player whose turn it is.
     NotYourTurn = 2,
+    /// The card (or cards) cannot legally be played from this hand.
     IllegalCard = 3,
+    /// The presented invite code is not the session's active code: it is
+    /// expired, rotated, or simply wrong. A counted failure still presents
+    /// as this reason; see docs/api/invites.md.
     InviteInactive = 4,
+    /// A rate limit was hit: an invite guess lockout, or a store rate-limit
+    /// counter. Retry only after the window passes.
     RateLimited = 5,
+    /// The action is not legal in the session's current phase (for example
+    /// a host adjustment during a hand).
     InvalidPhase = 6,
+    /// The caller lacks permission: a non-member, or a member attempting a
+    /// host- or owner-only action. Also used for unauthenticated requests,
+    /// which never distinguish "no credential" from "no permission".
     NotAuthorized = 7,
+    /// A request ID was reused with a different payload. Send a fresh
+    /// request ID for a new intent.
     IdempotencyConflict = 8,
+    /// The wager is outside the legal range for the current action.
     IllegalWager = 9,
+    /// The authority for this session is unavailable (for example the
+    /// local host is unreachable). The outcome is unknown; retry the exact
+    /// request.
     AuthorityUnavailable = 10,
     /// A display name or table title failed name validation (#71). The
     /// specific failure is in ErrorInfo metadata under `name_reason`
@@ -688,6 +778,7 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.EuchreRules".i
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TrumpOptions {
+    /// The suits the player may name as trump.
     #[prost(enumeration="Suit", repeated, tag="1")]
     pub eligible_suits: ::prost::alloc::vec::Vec<i32>,
     /// The maker may go alone once trump is named.
@@ -702,6 +793,7 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.TrumpOptions".
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct TrumpChoice {
+    /// The suit named as trump.
     #[prost(enumeration="Suit", tag="1")]
     pub suit: i32,
 }
@@ -709,14 +801,17 @@ impl ::prost::Name for TrumpChoice {
 const NAME: &'static str = "TrumpChoice";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.TrumpChoice".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.TrumpChoice".into() }}
+/// One Euchre turn action. Exactly one variant is set.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct EuchreCommand {
+    /// The action to take this turn.
     #[prost(oneof="euchre_command::Action", tags="1, 2, 3, 4, 5, 6")]
     pub action: ::core::option::Option<euchre_command::Action>,
 }
 /// Nested message and enum types in `EuchreCommand`.
 pub mod euchre_command {
+    /// The action to take this turn.
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Oneof)]
     pub enum Action {
@@ -752,6 +847,7 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.EuchreCommand"
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct EuchreHandCard {
+    /// The card itself.
     #[prost(message, optional, tag="1")]
     pub card: ::core::option::Option<Card>,
     /// The jack of the suit of the same colour as trump.
@@ -771,6 +867,7 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.EuchreHandCard
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EuchreLegalMove {
+    /// The command that performs the move.
     #[prost(message, optional, tag="1")]
     pub command: ::core::option::Option<EuchreCommand>,
     /// Why this move is legal, in UI copy.
@@ -787,6 +884,7 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.EuchreLegalMov
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EuchreView {
+    /// The hand's phase.
     #[prost(enumeration="EuchrePhase", tag="1")]
     pub phase: i32,
     /// Trump once named; SUIT_UNSPECIFIED while bidding.
@@ -798,10 +896,13 @@ pub struct EuchreView {
     /// Seats are 1-based; 0 means no seat (maker/alone while bidding).
     #[prost(uint32, tag="4")]
     pub dealer_seat: u32,
+    /// The seat whose turn it is.
     #[prost(uint32, tag="5")]
     pub turn_seat: u32,
+    /// The seat that made trump; 0 while bidding.
     #[prost(uint32, tag="6")]
     pub maker_seat: u32,
+    /// The seat playing alone, if any; 0 when no one is alone.
     #[prost(uint32, tag="7")]
     pub alone_seat: u32,
     /// The viewer's own hand, with bower flags.
@@ -830,9 +931,11 @@ impl ::prost::Name for EuchreView {
 const NAME: &'static str = "EuchreView";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.EuchreView".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.EuchreView".into() }}
+/// The phase of a Euchre hand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum EuchrePhase {
+    /// No phase. Never sent as a hand's phase.
     Unspecified = 0,
     /// First trump round: order up the upcard's suit, or pass.
     BidRoundOne = 1,
@@ -889,19 +992,24 @@ impl ::prost::Name for HeartsRules {
 const NAME: &'static str = "HeartsRules";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HeartsRules".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HeartsRules".into() }}
+/// One Hearts turn action. Exactly one variant is set.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HeartsCommand {
+    /// The action to take this turn.
     #[prost(oneof="hearts_command::Action", tags="1, 2")]
     pub action: ::core::option::Option<hearts_command::Action>,
 }
 /// Nested message and enum types in `HeartsCommand`.
 pub mod hearts_command {
+    /// The action to take this turn.
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Action {
+        /// Pass exactly three cards, during the passing phase.
         #[prost(message, tag="1")]
         PassCards(super::CardList),
+        /// Play one card to the current trick.
         #[prost(message, tag="2")]
         PlayCard(super::Card),
     }
@@ -914,8 +1022,10 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HeartsCommand"
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HeartsCardLegality {
+    /// The card this legality is about.
     #[prost(message, optional, tag="1")]
     pub card: ::core::option::Option<Card>,
+    /// Whether the card may be played (or passed) now.
     #[prost(bool, tag="2")]
     pub legal: bool,
     /// UNSPECIFIED when legal.
@@ -939,6 +1049,7 @@ pub struct HeartsTrickCard {
     /// Seat number, 1 through 4.
     #[prost(uint32, tag="1")]
     pub seat: u32,
+    /// The card played.
     #[prost(message, optional, tag="2")]
     pub card: ::core::option::Option<Card>,
 }
@@ -952,31 +1063,41 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HeartsTrickCar
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HeartsView {
+    /// The hand's phase.
     #[prost(enumeration="HeartsPhase", tag="1")]
     pub phase: i32,
+    /// The pass direction for this hand.
     #[prost(enumeration="HeartsPassDirection", tag="2")]
     pub pass_direction: i32,
+    /// The hand number within the match, starting at 1.
     #[prost(uint32, tag="3")]
     pub hand_number: u32,
     /// Cumulative match scores, in seat order (including this hand once
     /// it completes).
     #[prost(sint32, repeated, tag="4")]
     pub match_scores: ::prost::alloc::vec::Vec<i32>,
+    /// The match target score from HeartsRules (100 by default).
     #[prost(uint32, tag="5")]
     pub target_score: u32,
+    /// The seat that leads the current trick.
     #[prost(uint32, tag="6")]
     pub leader_seat: u32,
+    /// The seat whose turn it is.
     #[prost(uint32, tag="7")]
     pub turn_seat: u32,
+    /// The cards played to the current trick, in play order.
     #[prost(message, repeated, tag="8")]
     pub trick: ::prost::alloc::vec::Vec<HeartsTrickCard>,
+    /// The trick number within the hand, starting at 1.
     #[prost(uint32, tag="9")]
     pub trick_number: u32,
+    /// Whether hearts have been broken (a heart has been played).
     #[prost(bool, tag="10")]
     pub hearts_broken: bool,
     /// The viewer's own hand, sorted lowest first. Empty for the rail.
     #[prost(message, repeated, tag="11")]
     pub hand: ::prost::alloc::vec::Vec<Card>,
+    /// Per-card legality for the viewer's hand.
     #[prost(message, repeated, tag="12")]
     pub card_legality: ::prost::alloc::vec::Vec<HeartsCardLegality>,
     /// Cards held per seat, in seat order. Counts only, never faces.
@@ -994,6 +1115,7 @@ pub struct HeartsView {
     /// The hand scores once the hand completes, per seat.
     #[prost(sint32, repeated, tag="17")]
     pub hand_scores: ::prost::alloc::vec::Vec<i32>,
+    /// Whether the match is over (someone reached the target score).
     #[prost(bool, tag="18")]
     pub match_over: bool,
     /// The winners once the match is over: every seat tied for the lowest.
@@ -1011,10 +1133,15 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HeartsView".in
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum HeartsPassDirection {
+    /// No direction. Never sent as a hand's pass direction.
     Unspecified = 0,
+    /// Pass three cards to the player on the left.
     Left = 1,
+    /// Pass three cards to the player on the right.
     Right = 2,
+    /// Pass three cards to the player across the table.
     Across = 3,
+    /// No pass this hand; keep all thirteen cards.
     Hold = 4,
 }
 impl HeartsPassDirection {
@@ -1047,9 +1174,13 @@ impl HeartsPassDirection {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum HeartsPhase {
+    /// No phase. Never sent as a hand's phase.
     Unspecified = 0,
+    /// Players are passing cards.
     Passing = 1,
+    /// Trick play is in progress.
     Playing = 2,
+    /// The hand is scored.
     Complete = 3,
 }
 impl HeartsPhase {
@@ -1082,15 +1213,26 @@ impl HeartsPhase {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum HeartsIllegalReason {
+    /// The card is legal; no reason applies. UNSPECIFIED when legal.
     Unspecified = 0,
+    /// It is not the viewing seat's turn.
     NotYourTurn = 1,
+    /// The card is not in the viewing seat's hand.
     NotInHand = 2,
+    /// The player must follow the suit led to the trick.
     MustFollowSuit = 3,
+    /// The opening lead of the hand must be the 2 of clubs.
     MustLeadTwoOfClubs = 4,
+    /// Hearts may not be led until hearts are broken.
     HeartsNotBroken = 5,
+    /// No point cards (hearts, or the queen of spades) may be played on
+    /// the first trick.
     NoPointsOnFirstTrick = 6,
+    /// The action does not belong to the hand's current phase.
     WrongPhase = 7,
+    /// The seat has already submitted its pass for this hand.
     AlreadyPassed = 8,
+    /// The same card appears twice in the submitted pass.
     DuplicatePassCard = 9,
 }
 impl HeartsIllegalReason {
@@ -1129,11 +1271,16 @@ impl HeartsIllegalReason {
         }
     }
 }
+/// Texas Hold'em rules for one game run (holdem v1; see
+/// docs/rules/holdem.md). Blinds are fixed for the run; antes and live
+/// straddles are not supported in v1.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct HoldEmRules {
+    /// The small blind, in chips.
     #[prost(uint64, tag="1")]
     pub small_blind: u64,
+    /// The big blind, in chips.
     #[prost(uint64, tag="2")]
     pub big_blind: u64,
     /// Default per-seat stack for a hand dealt without explicit stacks.
@@ -1146,11 +1293,14 @@ impl ::prost::Name for HoldEmRules {
 const NAME: &'static str = "HoldEmRules";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HoldEmRules".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HoldEmRules".into() }}
+/// One pot: its amount and the members eligible to win it.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Pot {
+    /// The chips in this pot.
     #[prost(uint64, tag="1")]
     pub amount: u64,
+    /// The members eligible to win this pot.
     #[prost(string, repeated, tag="2")]
     pub eligible_member_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
@@ -1158,9 +1308,11 @@ impl ::prost::Name for Pot {
 const NAME: &'static str = "Pot";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.Pot".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.Pot".into() }}
+/// A call: the extra chips needed to match the current bet.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct CallOption {
+    /// Additional chips to call with.
     #[prost(uint64, tag="1")]
     pub additional_chips: u64,
 }
@@ -1168,11 +1320,14 @@ impl ::prost::Name for CallOption {
 const NAME: &'static str = "CallOption";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.CallOption".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.CallOption".into() }}
+/// A bet or raise, as a range of cumulative street totals.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct WagerOption {
+    /// The minimum total the player may commit on this street.
     #[prost(uint64, tag="1")]
     pub min_street_total: u64,
+    /// The maximum total the player may commit on this street.
     #[prost(uint64, tag="2")]
     pub max_street_total: u64,
 }
@@ -1180,9 +1335,11 @@ impl ::prost::Name for WagerOption {
 const NAME: &'static str = "WagerOption";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.WagerOption".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.WagerOption".into() }}
+/// Going all-in, at the player's full remaining street total.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct AllInOption {
+    /// The player's total commitment on this street when all-in.
     #[prost(uint64, tag="1")]
     pub street_total: u64,
 }
@@ -1190,15 +1347,20 @@ impl ::prost::Name for AllInOption {
 const NAME: &'static str = "AllInOption";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.AllInOption".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.AllInOption".into() }}
+/// One betting action, as recorded in the event log.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct BettingEvent {
+    /// The member who bet.
     #[prost(string, tag="1")]
     pub member_id: ::prost::alloc::string::String,
+    /// The kind of bet.
     #[prost(enumeration="BetKind", tag="2")]
     pub kind: i32,
+    /// Additional chips put in by this action.
     #[prost(uint64, tag="3")]
     pub additional_chips: u64,
+    /// The member's cumulative total on this street after the action.
     #[prost(uint64, tag="4")]
     pub street_total: u64,
 }
@@ -1212,22 +1374,29 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.BettingEvent".
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct HoldEmLegalAction {
+    /// The one legal action on offer.
     #[prost(oneof="hold_em_legal_action::Action", tags="1, 2, 3, 4, 5")]
     pub action: ::core::option::Option<hold_em_legal_action::Action>,
 }
 /// Nested message and enum types in `HoldEmLegalAction`.
 pub mod hold_em_legal_action {
+    /// The one legal action on offer.
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Oneof)]
     pub enum Action {
+        /// Check: pass without putting chips in.
         #[prost(message, tag="1")]
         Check(super::Empty),
+        /// Call: match the current bet.
         #[prost(message, tag="2")]
         Call(super::CallOption),
+        /// Bet or raise, within the given street-total range.
         #[prost(message, tag="3")]
         Wager(super::WagerOption),
+        /// Fold: give up the hand.
         #[prost(message, tag="4")]
         Fold(super::Empty),
+        /// Go all-in.
         #[prost(message, tag="5")]
         AllIn(super::AllInOption),
     }
@@ -1243,6 +1412,7 @@ pub struct HoldEmReveal {
     /// Seats are 1-based.
     #[prost(uint32, tag="1")]
     pub seat: u32,
+    /// The seat's hole cards.
     #[prost(message, repeated, tag="2")]
     pub hole_cards: ::prost::alloc::vec::Vec<Card>,
     /// Best-hand label, e.g. "Royal Flush"; empty when the hand is mucked.
@@ -1262,8 +1432,10 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HoldEmReveal".
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct HoldEmAward {
+    /// The seat receiving the award (1-based).
     #[prost(uint32, tag="1")]
     pub seat: u32,
+    /// The chips awarded.
     #[prost(uint64, tag="2")]
     pub amount: u64,
 }
@@ -1279,24 +1451,32 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HoldEmAward".i
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HoldEmView {
+    /// The hand's phase.
     #[prost(enumeration="HoldEmPhase", tag="1")]
     pub phase: i32,
     /// Seats are 1-based; 0 means no seat (turn while a street closes or
     /// the hand is complete; fold-win winner at showdown).
     #[prost(uint32, tag="2")]
     pub button_seat: u32,
+    /// The small blind seat (1-based).
     #[prost(uint32, tag="3")]
     pub small_blind_seat: u32,
+    /// The big blind seat (1-based).
     #[prost(uint32, tag="4")]
     pub big_blind_seat: u32,
+    /// The seat whose turn it is.
     #[prost(uint32, tag="5")]
     pub turn_seat: u32,
+    /// The current bet to call on this street, in chips.
     #[prost(uint64, tag="6")]
     pub current_bet: u64,
+    /// The size of the last full raise, in chips.
     #[prost(uint64, tag="7")]
     pub last_full_raise: u64,
+    /// The small blind for this run, in chips.
     #[prost(uint64, tag="8")]
     pub small_blind: u64,
+    /// The big blind for this run, in chips.
     #[prost(uint64, tag="9")]
     pub big_blind: u64,
     /// Community cards, in deal order.
@@ -1329,26 +1509,33 @@ impl ::prost::Name for HoldEmView {
 const NAME: &'static str = "HoldEmView";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HoldEmView".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HoldEmView".into() }}
+/// One Texas Hold'em turn action. Exactly one variant is set.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct HoldEmCommand {
+    /// The action to take this turn.
     #[prost(oneof="hold_em_command::Action", tags="1, 2, 3, 4, 5")]
     pub action: ::core::option::Option<hold_em_command::Action>,
 }
 /// Nested message and enum types in `HoldEmCommand`.
 pub mod hold_em_command {
+    /// The action to take this turn.
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Oneof)]
     pub enum Action {
+        /// Check: pass without putting chips in.
         #[prost(message, tag="1")]
         Check(super::Empty),
+        /// Call: match the current bet.
         #[prost(message, tag="2")]
         Call(super::Empty),
         /// Total chips committed by this player on the current street.
         #[prost(uint64, tag="3")]
         WagerTo(u64),
+        /// Fold: give up the hand.
         #[prost(message, tag="4")]
         Fold(super::Empty),
+        /// Go all-in: commit the whole remaining stack.
         #[prost(message, tag="5")]
         AllIn(super::Empty),
     }
@@ -1357,16 +1544,25 @@ impl ::prost::Name for HoldEmCommand {
 const NAME: &'static str = "HoldEmCommand";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.HoldEmCommand".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.HoldEmCommand".into() }}
+/// The kind of a betting action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum BetKind {
+    /// No kind. Never sent as a betting event's kind.
     Unspecified = 0,
+    /// A blind post (small or big).
     Blind = 1,
+    /// A check: no chips, bet stays.
     Check = 2,
+    /// A call: match the current bet.
     Call = 3,
+    /// A bet: open the betting on this street.
     Bet = 4,
+    /// A raise: increase the current bet.
     Raise = 5,
+    /// A fold: give up the hand.
     Fold = 6,
+    /// All-in: commit the player's whole remaining stack.
     AllIn = 7,
 }
 impl BetKind {
@@ -1401,15 +1597,23 @@ impl BetKind {
         }
     }
 }
+/// The phase of a Texas Hold'em hand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum HoldEmPhase {
+    /// No phase. Never sent as a hand's phase.
     Unspecified = 0,
+    /// Pre-flop: hole cards dealt, first betting round.
     Preflop = 1,
+    /// Flop: three community cards out.
     Flop = 2,
+    /// Turn: four community cards out.
     Turn = 3,
+    /// River: five community cards out.
     River = 4,
+    /// Showdown: hands are revealed and the pot is awarded.
     Showdown = 5,
+    /// The hand is complete and settled.
     Complete = 6,
 }
 impl HoldEmPhase {
@@ -1797,15 +2001,30 @@ impl ReportReason {
         }
     }
 }
+/// One command applied to a session. Exactly one `command` variant is set.
+/// The command commits atomically against the session's state version: the
+/// server checks the request ID (idempotency), the authority epoch, the
+/// expected version and the turn token, then the game's rules. See
+/// docs/api/idempotency-and-retries.md and docs/api/permissions.md.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ApplyCommandRequest {
+    /// The session the command applies to.
     #[prost(string, tag="1")]
     pub session_id: ::prost::alloc::string::String,
+    /// Idempotency key, scoped to the authenticated principal and this
+    /// operation. Reusing it with the same payload replays the committed
+    /// receipt; reusing it with a different payload is refused. Kept for
+    /// 24 hours; after that, reconcile and send a fresh ID.
     #[prost(string, tag="2")]
     pub request_id: ::prost::alloc::string::String,
+    /// The state version the caller last saw. The command is refused with
+    /// a stale-version error when the session has moved past it.
     #[prost(uint64, tag="3")]
     pub expected_state_version: u64,
+    /// The authority epoch the session must be at. It advances when the
+    /// authority moves, for example on restore. Pass the epoch from the
+    /// caller's latest view.
     #[prost(uint64, tag="4")]
     pub authority_epoch: u64,
     /// Expected turn token for system timeout actions (see architecture);
@@ -1813,37 +2032,56 @@ pub struct ApplyCommandRequest {
     /// sequence numbers starting at 1, so a real turn token is never 0.
     #[prost(uint64, tag="16")]
     pub expected_turn_token: u64,
+    /// The one command to apply. Leader-only and owner-only variants are
+    /// refused for other callers; see docs/api/permissions.md.
     #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18")]
     pub command: ::core::option::Option<apply_command_request::Command>,
 }
 /// Nested message and enum types in `ApplyCommandRequest`.
 pub mod apply_command_request {
+    /// The one command to apply. Leader-only and owner-only variants are
+    /// refused for other callers; see docs/api/permissions.md.
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Command {
         /// Starts a new run, including when selecting the same version again.
         #[prost(message, tag="5")]
         SelectGame(super::GameRules),
+        /// Move a member to a seat, or to the rail. Leader only.
         #[prost(message, tag="6")]
         SetSeat(super::SeatChange),
+        /// Mark the caller ready (or not) for the next hand. A lobby signal
+        /// only; it never gates a hand start.
         #[prost(message, tag="7")]
         SetReady(super::SetReady),
+        /// Start a hand under the selected game.
         #[prost(message, tag="8")]
         StartHand(super::Empty),
+        /// Grant, correct or remove chips for one member. Leader only,
+        /// between hands.
         #[prost(message, tag="9")]
         AdjustStack(super::AdjustStack),
+        /// A turn action inside the active hand.
         #[prost(message, tag="10")]
         Act(super::TurnCommand),
+        /// Invalidate the active invite and issue the next epoch. Owner only.
         #[prost(message, tag="11")]
         RotateInvite(super::Empty),
+        /// Archive the table. Owner only, between hands.
         #[prost(message, tag="12")]
         Archive(super::Empty),
+        /// Set the default stack for newly funded players. Leader only,
+        /// between hands; moves no chips.
         #[prost(uint64, tag="13")]
         SetDefaultStack(u64),
+        /// Reopen an archived table with a fresh invite epoch. Owner only.
         #[prost(message, tag="14")]
         Restore(super::Empty),
+        /// Leave now if idle, or retire when the current hand ends.
         #[prost(message, tag="15")]
         LeaveSession(super::Empty),
+        /// Several host adjustments applied atomically. Leader only,
+        /// between hands.
         #[prost(message, tag="17")]
         BulkAdjustStack(super::BulkAdjustStack),
         /// Removes another member between hands (owner only, #58). The
@@ -1857,9 +2095,11 @@ impl ::prost::Name for ApplyCommandRequest {
 const NAME: &'static str = "ApplyCommandRequest";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ApplyCommandRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ApplyCommandRequest".into() }}
+/// Move a member to a seat, or back to the rail. Leader only.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SeatChange {
+    /// The member to move.
     #[prost(string, tag="1")]
     pub member_id: ::prost::alloc::string::String,
     /// Omission moves the member to the rail.
@@ -1870,9 +2110,11 @@ impl ::prost::Name for SeatChange {
 const NAME: &'static str = "SeatChange";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SeatChange".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SeatChange".into() }}
+/// Mark the caller ready (or not) for the next hand.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct SetReady {
+    /// The caller's new ready flag.
     #[prost(bool, tag="1")]
     pub ready: bool,
 }
@@ -1880,9 +2122,11 @@ impl ::prost::Name for SetReady {
 const NAME: &'static str = "SetReady";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SetReady".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SetReady".into() }}
+/// Remove another member from the session. Owner only, between hands.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RemoveMember {
+    /// The member to remove.
     #[prost(string, tag="1")]
     pub member_id: ::prost::alloc::string::String,
 }
@@ -1890,13 +2134,18 @@ impl ::prost::Name for RemoveMember {
 const NAME: &'static str = "RemoveMember";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.RemoveMember".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.RemoveMember".into() }}
+/// One host stack adjustment (#63). Leader only, between hands.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AdjustStack {
+    /// The member whose stack changes.
     #[prost(string, tag="1")]
     pub member_id: ::prost::alloc::string::String,
+    /// Signed change in chips. The sign must match `kind`: positive for a
+    /// grant, either sign for a correction, negative for a removal.
     #[prost(sint64, tag="2")]
     pub delta: i64,
+    /// The host's note; required, non-empty. Recorded as the ledger reason.
     #[prost(string, tag="3")]
     pub reason: ::prost::alloc::string::String,
     /// The kind of adjustment; the sign of delta must match it. Required:
@@ -1917,6 +2166,7 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.AdjustStack".i
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct BulkAdjustStack {
+    /// The adjustments, in order. Must be non-empty.
     #[prost(message, repeated, tag="1")]
     pub adjustments: ::prost::alloc::vec::Vec<AdjustStack>,
 }
@@ -1924,25 +2174,35 @@ impl ::prost::Name for BulkAdjustStack {
 const NAME: &'static str = "BulkAdjustStack";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.BulkAdjustStack".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.BulkAdjustStack".into() }}
+/// A turn action inside the active hand. Exactly one per-game slot is set:
+/// each game sends its turn action through its own slot, so there is
+/// exactly one way to send each action.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TurnCommand {
+    /// The hand the action belongs to.
     #[prost(string, tag="1")]
     pub hand_id: ::prost::alloc::string::String,
+    /// The per-game turn action. The slot must match the hand's game.
     #[prost(oneof="turn_command::Action", tags="12, 13, 14, 15")]
     pub action: ::core::option::Option<turn_command::Action>,
 }
 /// Nested message and enum types in `TurnCommand`.
 pub mod turn_command {
+    /// The per-game turn action. The slot must match the hand's game.
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Action {
+        /// A Hearts turn action.
         #[prost(message, tag="12")]
         Hearts(super::HeartsCommand),
+        /// A Texas Hold'em turn action.
         #[prost(message, tag="13")]
         HoldEm(super::HoldEmCommand),
+        /// A Big Two turn action.
         #[prost(message, tag="14")]
         BigTwo(super::BigTwoCommand),
+        /// A Euchre turn action.
         #[prost(message, tag="15")]
         Euchre(super::EuchreCommand),
     }
@@ -1951,14 +2211,17 @@ impl ::prost::Name for TurnCommand {
 const NAME: &'static str = "TurnCommand";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.TurnCommand".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.TurnCommand".into() }}
+/// The receipt for a committed command, plus a fresh authorized view.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ApplyCommandResponse {
     /// Receipt is stable on replay. The session is a fresh authorized view.
     #[prost(uint64, tag="1")]
     pub committed_state_version: u64,
+    /// The event cursor the command committed at; resume ReadEvents after it.
     #[prost(uint64, tag="2")]
     pub committed_event_cursor: u64,
+    /// A fresh authorized view of the session after the command.
     #[prost(message, optional, tag="3")]
     pub session: ::core::option::Option<SessionView>,
 }
@@ -1971,9 +2234,13 @@ fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ApplyCommandRe
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum AdjustKind {
+    /// No kind. Refused: a kind is required.
     Unspecified = 0,
+    /// Add chips to the member's stack (`delta` must be positive).
     Grant = 1,
+    /// Fix a mistake up or down (`delta` may be either sign).
     Correction = 2,
+    /// Take chips away (`delta` must be negative).
     Removal = 3,
 }
 impl AdjustKind {

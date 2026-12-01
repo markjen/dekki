@@ -2,95 +2,180 @@ syntax = "proto3";
 
 package dekki.card.v1;
 
+// The games a table can run. The value selects which per-game rules
+// message in GameRules carries the run's settings.
 enum Game {
+  // No game selected. Never sent as a run's game.
   GAME_UNSPECIFIED = 0;
+  // Texas Hold'em (docs/rules/holdem.md).
   GAME_TEXAS_HOLD_EM = 1;
+  // Hearts (docs/rules/hearts.md).
   GAME_HEARTS = 2;
+  // Big Two (docs/rules/big-two.md).
   GAME_BIG_TWO = 3;
+  // Euchre (docs/rules/euchre.md).
   GAME_EUCHRE = 4;
 }
 
+// A card rank. The numeric value is the rank's face value: 2 through 14,
+// where 11 is Jack, 12 Queen, 13 King and 14 Ace. Game modules may order
+// ranks differently (Big Two plays 2 high); the value itself is neutral.
 enum Rank {
+  // No rank. Never sent as a real card's rank.
   RANK_UNSPECIFIED = 0;
+  // Two.
   RANK_TWO = 2;
+  // Three.
   RANK_THREE = 3;
+  // Four.
   RANK_FOUR = 4;
+  // Five.
   RANK_FIVE = 5;
+  // Six.
   RANK_SIX = 6;
+  // Seven.
   RANK_SEVEN = 7;
+  // Eight.
   RANK_EIGHT = 8;
+  // Nine.
   RANK_NINE = 9;
+  // Ten.
   RANK_TEN = 10;
+  // Jack.
   RANK_JACK = 11;
+  // Queen.
   RANK_QUEEN = 12;
+  // King.
   RANK_KING = 13;
+  // Ace.
   RANK_ACE = 14;
 }
 
+// A card suit.
 enum Suit {
+  // No suit. Never sent as a real card's suit.
   SUIT_UNSPECIFIED = 0;
+  // Clubs.
   SUIT_CLUBS = 1;
+  // Diamonds.
   SUIT_DIAMONDS = 2;
+  // Hearts.
   SUIT_HEARTS = 3;
+  // Spades.
   SUIT_SPADES = 4;
 }
 
+// One playing card, identified by rank and suit. A single-deck game has
+// no duplicate cards, so a card is its own identity.
 message Card {
+  // The card's rank.
   Rank rank = 1;
+  // The card's suit.
   Suit suit = 2;
 }
 
+// An ordered list of cards, as played, passed or dealt together.
 message CardList {
+  // The cards, in play order.
   repeated Card cards = 1;
 }
 
+// The empty message, used for commands and actions that carry no payload
+// (for example starting a hand or passing a turn).
 message Empty {}
 
+// Where a session's authoritative state lives.
 enum Authority {
+  // No authority. Never sent as a session's authority.
   AUTHORITY_UNSPECIFIED = 0;
+  // The cloud service (Cloud Run + Firestore).
   AUTHORITY_CLOUD = 1;
+  // A device-hosted local authority (LAN host or Nearby).
   AUTHORITY_LOCAL = 2;
 }
 
+// The lifecycle phase of a session.
 enum Phase {
+  // No phase. Never sent as a session's phase.
   PHASE_UNSPECIFIED = 0;
+  // Between hands: seating, game selection and host adjustments are allowed.
   PHASE_BETWEEN_HANDS = 1;
+  // A hand is in progress: seats are pinned and host adjustments are refused.
   PHASE_PLAYING = 2;
+  // Archived by the owner: no play until restored.
   PHASE_ARCHIVED = 3;
 }
 
+// A chip amount attributed to one member.
 message MemberAmount {
+  // The member the amount belongs to.
   string member_id = 1;
+  // The amount in chips.
   uint64 amount = 2;
 }
 
+// A score shared by a group of members, for example a Euchre team.
 message GameScore {
+  // The members sharing this score, in seat order where applicable.
   repeated string member_ids = 1;
+  // The shared point total; may be negative.
   sint64 points = 2;
 }
 
+// Cards one member played, as recorded in an event or a hand view.
 message PlayedCards {
+  // The member who played the cards.
   string member_id = 1;
+  // The cards played, in play order.
   repeated Card cards = 2;
 }
 
+// A card-selection action offered to a player: which cards may be chosen
+// and how many.
 message CardSelection {
+  // The cards the player may choose from.
   repeated Card eligible_cards = 1;
+  // The fewest cards the player must choose.
   uint32 min_cards = 2;
+  // The most cards the player may choose.
   uint32 max_cards = 3;
 }
 
+// The machine-readable reason for a domain error. Carried in ErrorInfo;
+// clients key on this value, not on the human-readable message.
 enum ErrorReason {
+  // No specific reason. Request-level failures (bad encoding, bad
+  // protocol version) also use this value.
   ERROR_REASON_UNSPECIFIED = 0;
+  // The command's expected_state_version is behind the session's
+  // current version. Refetch and retry; see docs/api/errors.md.
   ERROR_REASON_STALE_VERSION = 1;
+  // The acting member is not the player whose turn it is.
   ERROR_REASON_NOT_YOUR_TURN = 2;
+  // The card (or cards) cannot legally be played from this hand.
   ERROR_REASON_ILLEGAL_CARD = 3;
+  // The presented invite code is not the session's active code: it is
+  // expired, rotated, or simply wrong. A counted failure still presents
+  // as this reason; see docs/api/invites.md.
   ERROR_REASON_INVITE_INACTIVE = 4;
+  // A rate limit was hit: an invite guess lockout, or a store rate-limit
+  // counter. Retry only after the window passes.
   ERROR_REASON_RATE_LIMITED = 5;
+  // The action is not legal in the session's current phase (for example
+  // a host adjustment during a hand).
   ERROR_REASON_INVALID_PHASE = 6;
+  // The caller lacks permission: a non-member, or a member attempting a
+  // host- or owner-only action. Also used for unauthenticated requests,
+  // which never distinguish "no credential" from "no permission".
   ERROR_REASON_NOT_AUTHORIZED = 7;
+  // A request ID was reused with a different payload. Send a fresh
+  // request ID for a new intent.
   ERROR_REASON_IDEMPOTENCY_CONFLICT = 8;
+  // The wager is outside the legal range for the current action.
   ERROR_REASON_ILLEGAL_WAGER = 9;
+  // The authority for this session is unavailable (for example the
+  // local host is unreachable). The outcome is unknown; retry the exact
+  // request.
   ERROR_REASON_AUTHORITY_UNAVAILABLE = 10;
   // A display name or table title failed name validation (#71). The
   // specific failure is in ErrorInfo metadata under `name_reason`
@@ -100,7 +185,12 @@ enum ErrorReason {
 
 // Structured domain error detail attached to gRPC and Connect error responses.
 message ErrorInfo {
+  // The machine-readable reason for the failure.
   ErrorReason reason = 1;
+  // The error domain; always `dekki.card.v1` for this service.
   string domain = 2;
+  // Extra detail, always including `method` (the RPC name). Stale-version
+  // errors add `current_version`; name errors add `name_kind` and
+  // `name_reason`. See docs/api/errors.md.
   map<string, string> metadata = 3;
 }

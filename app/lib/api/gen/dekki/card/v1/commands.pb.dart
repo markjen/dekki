@@ -41,6 +41,11 @@ enum ApplyCommandRequest_Command {
   notSet
 }
 
+/// One command applied to a session. Exactly one `command` variant is set.
+/// The command commits atomically against the session's state version: the
+/// server checks the request ID (idempotency), the authority epoch, the
+/// expected version and the turn token, then the game's rules. See
+/// docs/api/idempotency-and-retries.md and docs/api/permissions.md.
 class ApplyCommandRequest extends $pb.GeneratedMessage {
   factory ApplyCommandRequest({
     $core.String? sessionId,
@@ -216,6 +221,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
       _ApplyCommandRequest_CommandByTag[$_whichOneof(0)]!;
   void clearCommand() => clearField($_whichOneof(0));
 
+  /// The session the command applies to.
   @$pb.TagNumber(1)
   $core.String get sessionId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -228,6 +234,10 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearSessionId() => clearField(1);
 
+  /// Idempotency key, scoped to the authenticated principal and this
+  /// operation. Reusing it with the same payload replays the committed
+  /// receipt; reusing it with a different payload is refused. Kept for
+  /// 24 hours; after that, reconcile and send a fresh ID.
   @$pb.TagNumber(2)
   $core.String get requestId => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -240,6 +250,8 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearRequestId() => clearField(2);
 
+  /// The state version the caller last saw. The command is refused with
+  /// a stale-version error when the session has moved past it.
   @$pb.TagNumber(3)
   $fixnum.Int64 get expectedStateVersion => $_getI64(2);
   @$pb.TagNumber(3)
@@ -252,6 +264,9 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearExpectedStateVersion() => clearField(3);
 
+  /// The authority epoch the session must be at. It advances when the
+  /// authority moves, for example on restore. Pass the epoch from the
+  /// caller's latest view.
   @$pb.TagNumber(4)
   $fixnum.Int64 get authorityEpoch => $_getI64(3);
   @$pb.TagNumber(4)
@@ -279,6 +294,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   $6.GameRules ensureSelectGame() => $_ensure(4);
 
+  /// Move a member to a seat, or to the rail. Leader only.
   @$pb.TagNumber(6)
   SeatChange get setSeat => $_getN(5);
   @$pb.TagNumber(6)
@@ -293,6 +309,8 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(6)
   SeatChange ensureSetSeat() => $_ensure(5);
 
+  /// Mark the caller ready (or not) for the next hand. A lobby signal
+  /// only; it never gates a hand start.
   @$pb.TagNumber(7)
   SetReady get setReady => $_getN(6);
   @$pb.TagNumber(7)
@@ -307,6 +325,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(7)
   SetReady ensureSetReady() => $_ensure(6);
 
+  /// Start a hand under the selected game.
   @$pb.TagNumber(8)
   $1.Empty get startHand => $_getN(7);
   @$pb.TagNumber(8)
@@ -321,6 +340,8 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(8)
   $1.Empty ensureStartHand() => $_ensure(7);
 
+  /// Grant, correct or remove chips for one member. Leader only,
+  /// between hands.
   @$pb.TagNumber(9)
   AdjustStack get adjustStack => $_getN(8);
   @$pb.TagNumber(9)
@@ -335,6 +356,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(9)
   AdjustStack ensureAdjustStack() => $_ensure(8);
 
+  /// A turn action inside the active hand.
   @$pb.TagNumber(10)
   TurnCommand get act => $_getN(9);
   @$pb.TagNumber(10)
@@ -349,6 +371,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(10)
   TurnCommand ensureAct() => $_ensure(9);
 
+  /// Invalidate the active invite and issue the next epoch. Owner only.
   @$pb.TagNumber(11)
   $1.Empty get rotateInvite => $_getN(10);
   @$pb.TagNumber(11)
@@ -363,6 +386,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(11)
   $1.Empty ensureRotateInvite() => $_ensure(10);
 
+  /// Archive the table. Owner only, between hands.
   @$pb.TagNumber(12)
   $1.Empty get archive => $_getN(11);
   @$pb.TagNumber(12)
@@ -377,6 +401,8 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(12)
   $1.Empty ensureArchive() => $_ensure(11);
 
+  /// Set the default stack for newly funded players. Leader only,
+  /// between hands; moves no chips.
   @$pb.TagNumber(13)
   $fixnum.Int64 get setDefaultStack => $_getI64(12);
   @$pb.TagNumber(13)
@@ -389,6 +415,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(13)
   void clearSetDefaultStack() => clearField(13);
 
+  /// Reopen an archived table with a fresh invite epoch. Owner only.
   @$pb.TagNumber(14)
   $1.Empty get restore => $_getN(13);
   @$pb.TagNumber(14)
@@ -403,6 +430,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(14)
   $1.Empty ensureRestore() => $_ensure(13);
 
+  /// Leave now if idle, or retire when the current hand ends.
   @$pb.TagNumber(15)
   $1.Empty get leaveSession => $_getN(14);
   @$pb.TagNumber(15)
@@ -432,6 +460,8 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(16)
   void clearExpectedTurnToken() => clearField(16);
 
+  /// Several host adjustments applied atomically. Leader only,
+  /// between hands.
   @$pb.TagNumber(17)
   BulkAdjustStack get bulkAdjustStack => $_getN(16);
   @$pb.TagNumber(17)
@@ -464,6 +494,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   RemoveMember ensureRemoveMember() => $_ensure(17);
 }
 
+/// Move a member to a seat, or back to the rail. Leader only.
 class SeatChange extends $pb.GeneratedMessage {
   factory SeatChange({
     $core.String? memberId,
@@ -515,6 +546,7 @@ class SeatChange extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<SeatChange>(create);
   static SeatChange? _defaultInstance;
 
+  /// The member to move.
   @$pb.TagNumber(1)
   $core.String get memberId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -541,6 +573,7 @@ class SeatChange extends $pb.GeneratedMessage {
   void clearSeatNumber() => clearField(2);
 }
 
+/// Mark the caller ready (or not) for the next hand.
 class SetReady extends $pb.GeneratedMessage {
   factory SetReady({
     $core.bool? ready,
@@ -587,6 +620,7 @@ class SetReady extends $pb.GeneratedMessage {
       _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<SetReady>(create);
   static SetReady? _defaultInstance;
 
+  /// The caller's new ready flag.
   @$pb.TagNumber(1)
   $core.bool get ready => $_getBF(0);
   @$pb.TagNumber(1)
@@ -600,6 +634,7 @@ class SetReady extends $pb.GeneratedMessage {
   void clearReady() => clearField(1);
 }
 
+/// Remove another member from the session. Owner only, between hands.
 class RemoveMember extends $pb.GeneratedMessage {
   factory RemoveMember({
     $core.String? memberId,
@@ -648,6 +683,7 @@ class RemoveMember extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<RemoveMember>(create);
   static RemoveMember? _defaultInstance;
 
+  /// The member to remove.
   @$pb.TagNumber(1)
   $core.String get memberId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -661,6 +697,7 @@ class RemoveMember extends $pb.GeneratedMessage {
   void clearMemberId() => clearField(1);
 }
 
+/// One host stack adjustment (#63). Leader only, between hands.
 class AdjustStack extends $pb.GeneratedMessage {
   factory AdjustStack({
     $core.String? memberId,
@@ -727,6 +764,7 @@ class AdjustStack extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<AdjustStack>(create);
   static AdjustStack? _defaultInstance;
 
+  /// The member whose stack changes.
   @$pb.TagNumber(1)
   $core.String get memberId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -739,6 +777,8 @@ class AdjustStack extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearMemberId() => clearField(1);
 
+  /// Signed change in chips. The sign must match `kind`: positive for a
+  /// grant, either sign for a correction, negative for a removal.
   @$pb.TagNumber(2)
   $fixnum.Int64 get delta => $_getI64(1);
   @$pb.TagNumber(2)
@@ -751,6 +791,7 @@ class AdjustStack extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearDelta() => clearField(2);
 
+  /// The host's note; required, non-empty. Recorded as the ledger reason.
   @$pb.TagNumber(3)
   $core.String get reason => $_getSZ(2);
   @$pb.TagNumber(3)
@@ -834,12 +875,16 @@ class BulkAdjustStack extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<BulkAdjustStack>(create);
   static BulkAdjustStack? _defaultInstance;
 
+  /// The adjustments, in order. Must be non-empty.
   @$pb.TagNumber(1)
   $core.List<AdjustStack> get adjustments => $_getList(0);
 }
 
 enum TurnCommand_Action { hearts, holdEm, bigTwo, euchre, notSet }
 
+/// A turn action inside the active hand. Exactly one per-game slot is set:
+/// each game sends its turn action through its own slot, so there is
+/// exactly one way to send each action.
 class TurnCommand extends $pb.GeneratedMessage {
   factory TurnCommand({
     $core.String? handId,
@@ -924,6 +969,7 @@ class TurnCommand extends $pb.GeneratedMessage {
       _TurnCommand_ActionByTag[$_whichOneof(0)]!;
   void clearAction() => clearField($_whichOneof(0));
 
+  /// The hand the action belongs to.
   @$pb.TagNumber(1)
   $core.String get handId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -936,6 +982,7 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearHandId() => clearField(1);
 
+  /// A Hearts turn action.
   @$pb.TagNumber(12)
   $3.HeartsCommand get hearts => $_getN(1);
   @$pb.TagNumber(12)
@@ -950,6 +997,7 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(12)
   $3.HeartsCommand ensureHearts() => $_ensure(1);
 
+  /// A Texas Hold'em turn action.
   @$pb.TagNumber(13)
   $2.HoldEmCommand get holdEm => $_getN(2);
   @$pb.TagNumber(13)
@@ -964,6 +1012,7 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(13)
   $2.HoldEmCommand ensureHoldEm() => $_ensure(2);
 
+  /// A Big Two turn action.
   @$pb.TagNumber(14)
   $4.BigTwoCommand get bigTwo => $_getN(3);
   @$pb.TagNumber(14)
@@ -978,6 +1027,7 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(14)
   $4.BigTwoCommand ensureBigTwo() => $_ensure(3);
 
+  /// A Euchre turn action.
   @$pb.TagNumber(15)
   $5.EuchreCommand get euchre => $_getN(4);
   @$pb.TagNumber(15)
@@ -993,6 +1043,7 @@ class TurnCommand extends $pb.GeneratedMessage {
   $5.EuchreCommand ensureEuchre() => $_ensure(4);
 }
 
+/// The receipt for a committed command, plus a fresh authorized view.
 class ApplyCommandResponse extends $pb.GeneratedMessage {
   factory ApplyCommandResponse({
     $fixnum.Int64? committedStateVersion,
@@ -1070,6 +1121,7 @@ class ApplyCommandResponse extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearCommittedStateVersion() => clearField(1);
 
+  /// The event cursor the command committed at; resume ReadEvents after it.
   @$pb.TagNumber(2)
   $fixnum.Int64 get committedEventCursor => $_getI64(1);
   @$pb.TagNumber(2)
@@ -1082,6 +1134,7 @@ class ApplyCommandResponse extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearCommittedEventCursor() => clearField(2);
 
+  /// A fresh authorized view of the session after the command.
   @$pb.TagNumber(3)
   $6.SessionView get session => $_getN(2);
   @$pb.TagNumber(3)

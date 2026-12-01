@@ -6,17 +6,45 @@ import "dekki/card/v1/commands.proto";
 import "dekki/card/v1/history.proto";
 import "dekki/card/v1/table.proto";
 
+// The public table service: one service for cloud and local play.
+// Every RPC is a Connect unary POST to
+// `/dekki.card.v1.CardTableService/<Method>`; see docs/api/http-mapping.md.
+// Every RPC requires `Authorization: Bearer <token>`; see
+// docs/api/authentication.md. Every RPC and message is documented in
+// docs/api/reference.md.
 service CardTableService {
+  // Create a table as its owner. Idempotent on `request_id`: retrying
+  // with the same ID and payload replays the original receipt instead
+  // of creating a second table.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
+  // Resolve a join code to its table title without joining. Answers
+  // `unimplemented` until invites land (#60/#175).
   rpc ResolveInvite(ResolveInviteRequest) returns (ResolveInviteResponse);
+  // Join a table with a join code. Answers `unimplemented` until invites
+  // land (#60/#175).
   rpc JoinSession(JoinSessionRequest) returns (JoinSessionResponse);
+  // List the rule catalog: one option per game, with player counts,
+  // defaults and rules versions. No membership required.
   rpc GetRuleCatalog(GetRuleCatalogRequest) returns (GetRuleCatalogResponse);
+  // Fetch the authorized view of one session for the caller's token.
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
+  // Apply one command to a session (seating, game selection, host
+  // adjustments, turn actions). Commits atomically against the session's
+  // state version and is idempotent on `request_id`.
   rpc ApplyCommand(ApplyCommandRequest) returns (ApplyCommandResponse);
+  // Read committed events after a cursor, in order. A cursor older than
+  // the retained log answers with a fresh snapshot instead.
   rpc ReadEvents(ReadEventsRequest) returns (ReadEventsResponse);
+  // Report a member's display name or a table title (#71). The report
+  // queue is append-only and carries no game state.
   rpc ReportName(ReportNameRequest) returns (ReportNameResponse);
+  // List the caller's own sessions, newest first. Unimplemented until
+  // the store gains enumeration (#86).
   rpc ListMySessions(ListMySessionsRequest) returns (ListMySessionsResponse);
+  // List the hand summaries for one session, newest first.
   rpc ListHands(ListHandsRequest) returns (ListHandsResponse);
+  // Fetch one hand's summary and its events.
   rpc GetHand(GetHandRequest) returns (GetHandResponse);
+  // List the chip ledger entries for one session.
   rpc ListChipEntries(ListChipEntriesRequest) returns (ListChipEntriesResponse);
 }

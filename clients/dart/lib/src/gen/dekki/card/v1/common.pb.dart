@@ -18,6 +18,8 @@ import 'common.pbenum.dart';
 
 export 'common.pbenum.dart';
 
+/// One playing card, identified by rank and suit. A single-deck game has
+/// no duplicate cards, so a card is its own identity.
 class Card extends $pb.GeneratedMessage {
   factory Card({
     Rank? rank,
@@ -75,6 +77,7 @@ class Card extends $pb.GeneratedMessage {
       _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<Card>(create);
   static Card? _defaultInstance;
 
+  /// The card's rank.
   @$pb.TagNumber(1)
   Rank get rank => $_getN(0);
   @$pb.TagNumber(1)
@@ -87,6 +90,7 @@ class Card extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearRank() => clearField(1);
 
+  /// The card's suit.
   @$pb.TagNumber(2)
   Suit get suit => $_getN(1);
   @$pb.TagNumber(2)
@@ -100,6 +104,7 @@ class Card extends $pb.GeneratedMessage {
   void clearSuit() => clearField(2);
 }
 
+/// An ordered list of cards, as played, passed or dealt together.
 class CardList extends $pb.GeneratedMessage {
   factory CardList({
     $core.Iterable<Card>? cards,
@@ -147,10 +152,13 @@ class CardList extends $pb.GeneratedMessage {
       _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<CardList>(create);
   static CardList? _defaultInstance;
 
+  /// The cards, in play order.
   @$pb.TagNumber(1)
   $core.List<Card> get cards => $_getList(0);
 }
 
+/// The empty message, used for commands and actions that carry no payload
+/// (for example starting a hand or passing a turn).
 class Empty extends $pb.GeneratedMessage {
   factory Empty() => create();
   Empty._() : super();
@@ -189,6 +197,7 @@ class Empty extends $pb.GeneratedMessage {
   static Empty? _defaultInstance;
 }
 
+/// A chip amount attributed to one member.
 class MemberAmount extends $pb.GeneratedMessage {
   factory MemberAmount({
     $core.String? memberId,
@@ -243,6 +252,7 @@ class MemberAmount extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<MemberAmount>(create);
   static MemberAmount? _defaultInstance;
 
+  /// The member the amount belongs to.
   @$pb.TagNumber(1)
   $core.String get memberId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -255,6 +265,7 @@ class MemberAmount extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearMemberId() => clearField(1);
 
+  /// The amount in chips.
   @$pb.TagNumber(2)
   $fixnum.Int64 get amount => $_getI64(1);
   @$pb.TagNumber(2)
@@ -268,6 +279,7 @@ class MemberAmount extends $pb.GeneratedMessage {
   void clearAmount() => clearField(2);
 }
 
+/// A score shared by a group of members, for example a Euchre team.
 class GameScore extends $pb.GeneratedMessage {
   factory GameScore({
     $core.Iterable<$core.String>? memberIds,
@@ -320,9 +332,11 @@ class GameScore extends $pb.GeneratedMessage {
       _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<GameScore>(create);
   static GameScore? _defaultInstance;
 
+  /// The members sharing this score, in seat order where applicable.
   @$pb.TagNumber(1)
   $core.List<$core.String> get memberIds => $_getList(0);
 
+  /// The shared point total; may be negative.
   @$pb.TagNumber(2)
   $fixnum.Int64 get points => $_getI64(1);
   @$pb.TagNumber(2)
@@ -336,6 +350,7 @@ class GameScore extends $pb.GeneratedMessage {
   void clearPoints() => clearField(2);
 }
 
+/// Cards one member played, as recorded in an event or a hand view.
 class PlayedCards extends $pb.GeneratedMessage {
   factory PlayedCards({
     $core.String? memberId,
@@ -389,6 +404,7 @@ class PlayedCards extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<PlayedCards>(create);
   static PlayedCards? _defaultInstance;
 
+  /// The member who played the cards.
   @$pb.TagNumber(1)
   $core.String get memberId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -401,10 +417,13 @@ class PlayedCards extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearMemberId() => clearField(1);
 
+  /// The cards played, in play order.
   @$pb.TagNumber(2)
   $core.List<Card> get cards => $_getList(1);
 }
 
+/// A card-selection action offered to a player: which cards may be chosen
+/// and how many.
 class CardSelection extends $pb.GeneratedMessage {
   factory CardSelection({
     $core.Iterable<Card>? eligibleCards,
@@ -464,9 +483,11 @@ class CardSelection extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<CardSelection>(create);
   static CardSelection? _defaultInstance;
 
+  /// The cards the player may choose from.
   @$pb.TagNumber(1)
   $core.List<Card> get eligibleCards => $_getList(0);
 
+  /// The fewest cards the player must choose.
   @$pb.TagNumber(2)
   $core.int get minCards => $_getIZ(1);
   @$pb.TagNumber(2)
@@ -479,6 +500,7 @@ class CardSelection extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearMinCards() => clearField(2);
 
+  /// The most cards the player may choose.
   @$pb.TagNumber(3)
   $core.int get maxCards => $_getIZ(2);
   @$pb.TagNumber(3)
@@ -556,6 +578,7 @@ class ErrorInfo extends $pb.GeneratedMessage {
       _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<ErrorInfo>(create);
   static ErrorInfo? _defaultInstance;
 
+  /// The machine-readable reason for the failure.
   @$pb.TagNumber(1)
   ErrorReason get reason => $_getN(0);
   @$pb.TagNumber(1)
@@ -568,6 +591,7 @@ class ErrorInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearReason() => clearField(1);
 
+  /// The error domain; always `dekki.card.v1` for this service.
   @$pb.TagNumber(2)
   $core.String get domain => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -580,6 +604,9 @@ class ErrorInfo extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearDomain() => clearField(2);
 
+  /// Extra detail, always including `method` (the RPC name). Stale-version
+  /// errors add `current_version`; name errors add `name_kind` and
+  /// `name_reason`. See docs/api/errors.md.
   @$pb.TagNumber(3)
   $core.Map<$core.String, $core.String> get metadata => $_getMap(2);
 }

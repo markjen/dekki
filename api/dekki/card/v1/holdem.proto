@@ -4,8 +4,13 @@ package dekki.card.v1;
 
 import "dekki/card/v1/common.proto";
 
+// Texas Hold'em rules for one game run (holdem v1; see
+// docs/rules/holdem.md). Blinds are fixed for the run; antes and live
+// straddles are not supported in v1.
 message HoldEmRules {
+  // The small blind, in chips.
   uint64 small_blind = 1;
+  // The big blind, in chips.
   uint64 big_blind = 2;
   // Default per-seat stack for a hand dealt without explicit stacks.
   // Not yet wired to the module config (see #64): the run layer passes
@@ -13,49 +18,81 @@ message HoldEmRules {
   uint64 starting_stack = 3;
 }
 
+// One pot: its amount and the members eligible to win it.
 message Pot {
+  // The chips in this pot.
   uint64 amount = 1;
+  // The members eligible to win this pot.
   repeated string eligible_member_ids = 2;
 }
 
+// A call: the extra chips needed to match the current bet.
 message CallOption {
+  // Additional chips to call with.
   uint64 additional_chips = 1;
 }
 
+// A bet or raise, as a range of cumulative street totals.
 message WagerOption {
+  // The minimum total the player may commit on this street.
   uint64 min_street_total = 1;
+  // The maximum total the player may commit on this street.
   uint64 max_street_total = 2;
 }
 
+// Going all-in, at the player's full remaining street total.
 message AllInOption {
+  // The player's total commitment on this street when all-in.
   uint64 street_total = 1;
 }
 
+// One betting action, as recorded in the event log.
 message BettingEvent {
+  // The member who bet.
   string member_id = 1;
+  // The kind of bet.
   BetKind kind = 2;
+  // Additional chips put in by this action.
   uint64 additional_chips = 3;
+  // The member's cumulative total on this street after the action.
   uint64 street_total = 4;
 }
 
+// The kind of a betting action.
 enum BetKind {
+  // No kind. Never sent as a betting event's kind.
   BET_KIND_UNSPECIFIED = 0;
+  // A blind post (small or big).
   BET_KIND_BLIND = 1;
+  // A check: no chips, bet stays.
   BET_KIND_CHECK = 2;
+  // A call: match the current bet.
   BET_KIND_CALL = 3;
+  // A bet: open the betting on this street.
   BET_KIND_BET = 4;
+  // A raise: increase the current bet.
   BET_KIND_RAISE = 5;
+  // A fold: give up the hand.
   BET_KIND_FOLD = 6;
+  // All-in: commit the player's whole remaining stack.
   BET_KIND_ALL_IN = 7;
 }
 
+// The phase of a Texas Hold'em hand.
 enum HoldEmPhase {
+  // No phase. Never sent as a hand's phase.
   HOLD_EM_PHASE_UNSPECIFIED = 0;
+  // Pre-flop: hole cards dealt, first betting round.
   HOLD_EM_PHASE_PREFLOP = 1;
+  // Flop: three community cards out.
   HOLD_EM_PHASE_FLOP = 2;
+  // Turn: four community cards out.
   HOLD_EM_PHASE_TURN = 3;
+  // River: five community cards out.
   HOLD_EM_PHASE_RIVER = 4;
+  // Showdown: hands are revealed and the pot is awarded.
   HOLD_EM_PHASE_SHOWDOWN = 5;
+  // The hand is complete and settled.
   HOLD_EM_PHASE_COMPLETE = 6;
 }
 
@@ -63,11 +100,17 @@ enum HoldEmPhase {
 // computes (`LegalOptions`): the wager carries the minimum and maximum
 // cumulative street totals, the all-in carries its street total.
 message HoldEmLegalAction {
+  // The one legal action on offer.
   oneof action {
+    // Check: pass without putting chips in.
     Empty check = 1;
+    // Call: match the current bet.
     CallOption call = 2;
+    // Bet or raise, within the given street-total range.
     WagerOption wager = 3;
+    // Fold: give up the hand.
     Empty fold = 4;
+    // Go all-in.
     AllInOption all_in = 5;
   }
 }
@@ -76,6 +119,7 @@ message HoldEmLegalAction {
 message HoldEmReveal {
   // Seats are 1-based.
   uint32 seat = 1;
+  // The seat's hole cards.
   repeated Card hole_cards = 2;
   // Best-hand label, e.g. "Royal Flush"; empty when the hand is mucked.
   string hand_name = 3;
@@ -87,7 +131,9 @@ message HoldEmReveal {
 // Chips awarded to one seat at settlement (pot credits, odd chips
 // included). Integral chips; the awards sum to the pot.
 message HoldEmAward {
+  // The seat receiving the award (1-based).
   uint32 seat = 1;
+  // The chips awarded.
   uint64 amount = 2;
 }
 
@@ -97,16 +143,24 @@ message HoldEmAward {
 // to their owner. All chip fields are integral (`uint64`); ProtoJSON
 // encodes 64-bit numbers as strings.
 message HoldEmView {
+  // The hand's phase.
   HoldEmPhase phase = 1;
   // Seats are 1-based; 0 means no seat (turn while a street closes or
   // the hand is complete; fold-win winner at showdown).
   uint32 button_seat = 2;
+  // The small blind seat (1-based).
   uint32 small_blind_seat = 3;
+  // The big blind seat (1-based).
   uint32 big_blind_seat = 4;
+  // The seat whose turn it is.
   uint32 turn_seat = 5;
+  // The current bet to call on this street, in chips.
   uint64 current_bet = 6;
+  // The size of the last full raise, in chips.
   uint64 last_full_raise = 7;
+  // The small blind for this run, in chips.
   uint64 small_blind = 8;
+  // The big blind for this run, in chips.
   uint64 big_blind = 9;
   // Community cards, in deal order.
   repeated Card board = 10;
@@ -127,13 +181,19 @@ message HoldEmView {
   uint32 fold_win_seat = 17;
 }
 
+// One Texas Hold'em turn action. Exactly one variant is set.
 message HoldEmCommand {
+  // The action to take this turn.
   oneof action {
+    // Check: pass without putting chips in.
     Empty check = 1;
+    // Call: match the current bet.
     Empty call = 2;
     // Total chips committed by this player on the current street.
     uint64 wager_to = 3;
+    // Fold: give up the hand.
     Empty fold = 4;
+    // Go all-in: commit the whole remaining stack.
     Empty all_in = 5;
   }
 }

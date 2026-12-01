@@ -83,6 +83,7 @@ class HeartsRules extends $pb.GeneratedMessage {
 
 enum HeartsCommand_Action { passCards, playCard, notSet }
 
+/// One Hearts turn action. Exactly one variant is set.
 class HeartsCommand extends $pb.GeneratedMessage {
   factory HeartsCommand({
     $1.CardList? passCards,
@@ -149,6 +150,7 @@ class HeartsCommand extends $pb.GeneratedMessage {
       _HeartsCommand_ActionByTag[$_whichOneof(0)]!;
   void clearAction() => clearField($_whichOneof(0));
 
+  /// Pass exactly three cards, during the passing phase.
   @$pb.TagNumber(1)
   $1.CardList get passCards => $_getN(0);
   @$pb.TagNumber(1)
@@ -163,6 +165,7 @@ class HeartsCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   $1.CardList ensurePassCards() => $_ensure(0);
 
+  /// Play one card to the current trick.
   @$pb.TagNumber(2)
   $1.Card get playCard => $_getN(1);
   @$pb.TagNumber(2)
@@ -254,6 +257,7 @@ class HeartsCardLegality extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<HeartsCardLegality>(create);
   static HeartsCardLegality? _defaultInstance;
 
+  /// The card this legality is about.
   @$pb.TagNumber(1)
   $1.Card get card => $_getN(0);
   @$pb.TagNumber(1)
@@ -268,6 +272,7 @@ class HeartsCardLegality extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   $1.Card ensureCard() => $_ensure(0);
 
+  /// Whether the card may be played (or passed) now.
   @$pb.TagNumber(2)
   $core.bool get legal => $_getBF(1);
   @$pb.TagNumber(2)
@@ -387,6 +392,7 @@ class HeartsTrickCard extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearSeat() => clearField(1);
 
+  /// The card played.
   @$pb.TagNumber(2)
   $1.Card get card => $_getN(1);
   @$pb.TagNumber(2)
@@ -560,6 +566,7 @@ class HeartsView extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<HeartsView>(create);
   static HeartsView? _defaultInstance;
 
+  /// The hand's phase.
   @$pb.TagNumber(1)
   HeartsPhase get phase => $_getN(0);
   @$pb.TagNumber(1)
@@ -572,6 +579,7 @@ class HeartsView extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearPhase() => clearField(1);
 
+  /// The pass direction for this hand.
   @$pb.TagNumber(2)
   HeartsPassDirection get passDirection => $_getN(1);
   @$pb.TagNumber(2)
@@ -584,6 +592,7 @@ class HeartsView extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearPassDirection() => clearField(2);
 
+  /// The hand number within the match, starting at 1.
   @$pb.TagNumber(3)
   $core.int get handNumber => $_getIZ(2);
   @$pb.TagNumber(3)
@@ -601,6 +610,7 @@ class HeartsView extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   $core.List<$core.int> get matchScores => $_getList(3);
 
+  /// The match target score from HeartsRules (100 by default).
   @$pb.TagNumber(5)
   $core.int get targetScore => $_getIZ(4);
   @$pb.TagNumber(5)
@@ -613,6 +623,7 @@ class HeartsView extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   void clearTargetScore() => clearField(5);
 
+  /// The seat that leads the current trick.
   @$pb.TagNumber(6)
   $core.int get leaderSeat => $_getIZ(5);
   @$pb.TagNumber(6)
@@ -625,6 +636,7 @@ class HeartsView extends $pb.GeneratedMessage {
   @$pb.TagNumber(6)
   void clearLeaderSeat() => clearField(6);
 
+  /// The seat whose turn it is.
   @$pb.TagNumber(7)
   $core.int get turnSeat => $_getIZ(6);
   @$pb.TagNumber(7)
@@ -637,9 +649,11 @@ class HeartsView extends $pb.GeneratedMessage {
   @$pb.TagNumber(7)
   void clearTurnSeat() => clearField(7);
 
+  /// The cards played to the current trick, in play order.
   @$pb.TagNumber(8)
   $core.List<HeartsTrickCard> get trick => $_getList(7);
 
+  /// The trick number within the hand, starting at 1.
   @$pb.TagNumber(9)
   $core.int get trickNumber => $_getIZ(8);
   @$pb.TagNumber(9)
@@ -652,6 +666,7 @@ class HeartsView extends $pb.GeneratedMessage {
   @$pb.TagNumber(9)
   void clearTrickNumber() => clearField(9);
 
+  /// Whether hearts have been broken (a heart has been played).
   @$pb.TagNumber(10)
   $core.bool get heartsBroken => $_getBF(9);
   @$pb.TagNumber(10)
@@ -668,6 +683,7 @@ class HeartsView extends $pb.GeneratedMessage {
   @$pb.TagNumber(11)
   $core.List<$1.Card> get hand => $_getList(10);
 
+  /// Per-card legality for the viewer's hand.
   @$pb.TagNumber(12)
   $core.List<HeartsCardLegality> get cardLegality => $_getList(11);
 
@@ -691,6 +707,7 @@ class HeartsView extends $pb.GeneratedMessage {
   @$pb.TagNumber(17)
   $core.List<$core.int> get handScores => $_getList(16);
 
+  /// Whether the match is over (someone reached the target score).
   @$pb.TagNumber(18)
   $core.bool get matchOver => $_getBF(17);
   @$pb.TagNumber(18)
