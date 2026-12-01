@@ -718,6 +718,12 @@ version = "0.1.0"
 [[package]]
 name = "dekki-ffi"
 version = "0.1.0"
+dependencies = [
+ "dekki-host",
+ "http",
+ "tempfile",
+ "tokio",
+]
 
 [[package]]
 name = "dekki-game-bigtwo"

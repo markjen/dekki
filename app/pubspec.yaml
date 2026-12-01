@@ -46,6 +46,11 @@ dependencies:
   crypto: ^3.0.8
   flutter_secure_storage: ^11.2.0
 
+  # Local plugin: the embedded host (#104). Path dependency until it
+  # is published (it is not on pub.dev).
+  dekki_host:
+    path: packages/dekki_host
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

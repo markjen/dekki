@@ -221,12 +221,55 @@ where
     /// warns on stderr and serving continues, so a host without
     /// multicast still serves its tables.
     ///
+    /// This is [`Self::bind`] followed by [`BoundHost::run_until`] with
+    /// a shutdown signal driven by Ctrl-C / SIGTERM. Embedders use
+    /// `bind` + `run_until` directly so they can stop the host
+    /// programmatically and learn the bound port.
+    ///
     /// # Errors
     ///
-    /// [`HostError`] when the TLS config or the listener fails.
+    /// [`HostError`] when the TLS config, the listener, or serving fails.
     pub async fn run(self) -> Result<(), HostError> {
+        let bound = self.bind().await?;
+        let shutdown = Arc::new(Notify::new());
+        let signal_shutdown = Arc::clone(&shutdown);
+        tokio::spawn(async move {
+            wait_shutdown_signal().await;
+            // `notify_one`, not `notify_waiters`: `run_until` is the
+            // single waiter on this `Notify`, and a signal arriving
+            // before its first poll is stored as a permit instead of
+            // being lost.
+            signal_shutdown.notify_one();
+        });
+        bound.run_until(shutdown).await
+    }
+
+    /// Bind the HTTPS listener and register the mDNS advertisement,
+    /// without serving yet. The bound address — including the OS-assigned
+    /// port when the config binds port `0` — is available from the
+    /// returned [`BoundHost::addr`] before any client connects, which is
+    /// what an embedder needs to publish the port to its UI.
+    ///
+    /// Binding is eager: a listener failure surfaces here as
+    /// [`HostError::Serve`], before the advertisement is registered or
+    /// the startup line is printed, exactly as the daemon's `run`
+    /// reported it from the serve task.
+    ///
+    /// # Errors
+    ///
+    /// [`HostError::Tls`] when the TLS config cannot be built,
+    /// [`HostError::Serve`] when the listener cannot bind.
+    pub async fn bind(self) -> Result<BoundHost<St>, HostError> {
         let rustls_config = self.tls.rustls_config().await?;
-        let port = self.config.addr.port();
+        let listener = std::net::TcpListener::bind(self.config.addr)
+            .map_err(|error| HostError::Serve(error.to_string()))?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|error| HostError::Serve(error.to_string()))?;
+        let port = listener
+            .local_addr()
+            .map_err(|error| HostError::Serve(error.to_string()))?
+            .port();
         // Discovery is best-effort: a host on a network without
         // multicast (or in a sandbox that blocks UDP sends) still serves
         // its tables — clients connect by address and local code — so a
@@ -241,28 +284,85 @@ where
             }
         };
         print_startup(&self);
-        let addr = self.config.addr;
-        let router = self.router();
-        let timer = self.timer;
-        let shutdown = Arc::new(Notify::new());
-        let timer_shutdown = Arc::clone(&shutdown);
+        Ok(BoundHost {
+            host: self,
+            listener,
+            rustls_config,
+            advertisement,
+        })
+    }
+}
+
+/// A host bound to its HTTPS listener: [`Host::bind`] has opened the
+/// socket and registered the mDNS advertisement, and
+/// [`BoundHost::run_until`] serves until the caller signals shutdown.
+/// The embedder (the mobile FFI, #104) owns the shutdown signal, so the
+/// host can be stopped without process signals.
+pub struct BoundHost<St> {
+    host: Host<St>,
+    listener: std::net::TcpListener,
+    rustls_config: axum_server::tls_rustls::RustlsConfig,
+    advertisement: Option<Advertisement>,
+}
+
+impl<St> BoundHost<St>
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+{
+    /// The address the listener is bound to: the config address with
+    /// the OS-assigned port filled in when the config bound port `0`.
+    #[must_use]
+    pub fn addr(&self) -> SocketAddr {
+        self.listener
+            .local_addr()
+            .expect("bound listener has an address")
+    }
+
+    /// Serve until `shutdown` is notified: the timer loop and the HTTPS
+    /// listener run together, and on shutdown the advertisement is
+    /// withdrawn and the listener drains for up to five seconds. A
+    /// listener failure fails the host instead of hanging until the
+    /// shutdown signal and then exiting 0: the serve task is awaited
+    /// alongside the signal, and its error surfaces as
+    /// [`HostError::Serve`].
+    ///
+    /// The `shutdown` notification is deliberately single-waiter: this
+    /// select is the only waiter on it, and the timer loop waits on a
+    /// separate `Notify` owned here. Notifiers must therefore call
+    /// `notify_one`, not `notify_waiters`: `notify_one` stores a permit
+    /// when the select has not polled yet (for example when the embedder
+    /// stops the host immediately after starting it), so the shutdown
+    /// cannot be lost in the gap between spawning the serve task and
+    /// the select's first poll. `notify_waiters` has no such permit and
+    /// would lose a notification sent in that gap.
+    ///
+    /// # Errors
+    ///
+    /// [`HostError::Serve`] when the listener fails.
+    pub async fn run_until(self, shutdown: Arc<Notify>) -> Result<(), HostError> {
+        let Self {
+            host,
+            listener,
+            rustls_config,
+            advertisement,
+        } = self;
+        let router = host.router();
+        let timer = host.timer;
+        let timer_shutdown = Arc::new(Notify::new());
+        let timer_shutdown_notify = Arc::clone(&timer_shutdown);
         let timer_task = tokio::spawn(async move {
             timer.run_until(timer_shutdown).await;
         });
         let handle = axum_server::Handle::new();
-        let serve = axum_server::bind_rustls(addr, rustls_config)
+        let serve = axum_server::from_tcp_rustls(listener, rustls_config)
             .handle(handle.clone())
             .serve(router.into_make_service_with_connect_info::<SocketAddr>());
         let mut serve_task = tokio::spawn(serve);
-        // A listener failure fails the daemon instead of hanging until
-        // the shutdown signal and then exiting 0: the serve task is
-        // awaited alongside the signal, and its error surfaces as
-        // `HostError::Serve`.
         let serve_outcome = tokio::select! {
             result = &mut serve_task => result,
-            () = wait_shutdown_signal() => {
+            () = shutdown.notified() => {
                 handle.graceful_shutdown(Some(Duration::from_secs(5)));
-                shutdown.notify_waiters();
+                timer_shutdown_notify.notify_waiters();
                 serve_task.await
             }
         };
@@ -393,5 +493,74 @@ mod tests {
         assert!(path.join("host-key.der").exists());
         assert!(path.join("host.json").exists());
         assert!(path.join("host-cert.pem").exists());
+    }
+
+    #[tokio::test]
+    async fn bound_host_reports_its_port_and_serves_until_notified() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let host = memory_host(test_config(dir.path())).expect("host opens");
+        let fingerprint = host.fingerprint();
+        let bound = host.bind().await.expect("host binds");
+        let port = bound.addr().port();
+        assert_ne!(port, 0, "port 0 resolves to a real port");
+        assert_eq!(bound.addr().ip().to_string(), "127.0.0.1");
+
+        let shutdown = Arc::new(Notify::new());
+        let serve_shutdown = Arc::clone(&shutdown);
+        let serve = tokio::spawn(async move { bound.run_until(serve_shutdown).await });
+
+        let client = reqwest::Client::builder()
+            .danger_accept_invalid_certs(true)
+            .build()
+            .expect("test client");
+        let base = format!("https://127.0.0.1:{port}");
+        let mut healthy = false;
+        for _ in 0..50 {
+            if let Ok(response) = client.get(format!("{base}/health")).send().await
+                && response.status().is_success()
+            {
+                healthy = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(healthy, "bound host answers /health");
+
+        let info: serde_json::Value = client
+            .get(format!("{base}/local/v1/info"))
+            .send()
+            .await
+            .expect("info request")
+            .json()
+            .await
+            .expect("info body");
+        assert_eq!(info["fingerprint"], fingerprint);
+
+        shutdown.notify_one();
+        let outcome = serve.await.expect("serve task joins");
+        assert!(outcome.is_ok(), "clean shutdown: {outcome:?}");
+    }
+
+    #[tokio::test]
+    async fn bind_fails_eagerly_on_an_occupied_address() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let occupied = std::net::TcpListener::bind("127.0.0.1:0").expect("occupy a port");
+        let port = occupied.local_addr().expect("port").port();
+        let config = HostConfig {
+            data_dir: dir.path().to_path_buf(),
+            addr: format!("127.0.0.1:{port}").parse().unwrap(),
+            origin: HeaderValue::from_static("http://localhost:8081"),
+            timer_interval: Duration::from_secs(1),
+        };
+        let host = memory_host(config).expect("host opens");
+        // `expect_err` needs `BoundHost: Debug`; match instead.
+        let error = match host.bind().await {
+            Ok(_) => panic!("an occupied address binds unexpectedly"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(&error, HostError::Serve(message) if message.contains("Address already in use")),
+            "bind reports the listener failure before serving: {error:?}"
+        );
     }
 }

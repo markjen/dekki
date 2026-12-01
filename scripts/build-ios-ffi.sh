@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Build the embedded-host `cdylib` for iOS and assemble the
+# `DekkiFfi.xcframework` the Flutter plugin vendors
+# (`app/packages/dekki_host/ios/DekkiFfi.xcframework`).
+#
+#   scripts/build-ios-ffi.sh
+#
+# macOS only: builds the device (arm64) and simulator (arm64 + x86_64)
+# slices, then combines them with `xcodebuild -create-xcframework`
+# using the C header in `crates/ffi/include`. The `.xcframework` is a
+# build artifact, not committed: the plugin's podspec vendors it when
+# present (see the podspec) and builds without it otherwise, so the
+# plain iOS build job stays green without a Rust toolchain.
+set -euo pipefail
+
+repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+out="$repo_dir/app/packages/dekki_host/ios/DekkiFfi.xcframework"
+
+[[ "$(uname -s)" == "Darwin" ]] || {
+  echo "build-ios-ffi.sh runs on macOS only" >&2
+  exit 1
+}
+command -v xcodebuild >/dev/null || {
+  echo "xcodebuild is not installed" >&2
+  exit 1
+}
+
+cd "$repo_dir"
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios-sim
+cargo build --release --target aarch64-apple-ios -p dekki-ffi
+cargo build --release --target aarch64-apple-ios-sim -p dekki-ffi
+cargo build --release --target x86_64-apple-ios-sim -p dekki-ffi
+
+rm -rf "$out"
+xcodebuild -create-xcframework \
+  -library target/aarch64-apple-ios/release/libdekki_ffi.dylib \
+  -headers crates/ffi/include \
+  -library target/aarch64-apple-ios-sim/release/libdekki_ffi.dylib \
+  -headers crates/ffi/include \
+  -library target/x86_64-apple-ios-sim/release/libdekki_ffi.dylib \
+  -headers crates/ffi/include \
+  -output "$out"
+
+echo "iOS FFI xcframework:"
+du -sh "$out"
+find "$out" -name '*.dylib' -exec du -h {} +
