@@ -65,7 +65,13 @@ unauthenticated.
 - **`HandView`** — `hand_id`, `rules`, `stage`, `acting_member_id`,
   `own_cards`, `board`, `current_play`, `legal_actions`, `pots`,
   `shuffle_commitment` (commitment only, never the order),
-  `street_commitments`, `scores`, `game_run_id`.
+  `street_commitments`, `scores`, `game_run_id`. The `stage` vocabulary
+  is per game: Hearts `passing` / `playing` / `complete`; Euchre
+  `bid-round-one` / `bid-round-two` / `dealer-discard` /
+  `declare-alone` / `play` / `complete`; Big Two `playing` /
+  `complete`; Hold'em `preflop` / `flop` / `turn` / `river` /
+  `complete`. `turn_deadline_unix_ms` is absent until the host timer
+  lands (#75) — absent means "no timer", never an invented deadline.
 - **`LegalAction`** — exactly one of `play_cards`, `pass_cards`,
   `pass_turn`, `choose_trump`, `discard`, `check`, `call`, `wager`,
   `fold`, `all_in`. The generic per-game view of a legal action; the

@@ -481,7 +481,15 @@ mod tests {
             },
             5,
         );
-        execute_command(service, &table, &owner, TableCommand::BeginHand, 6);
+        execute_command(
+            service,
+            &table,
+            &owner,
+            TableCommand::BeginHand {
+                hand_id: "hand-6".to_owned(),
+            },
+            6,
+        );
         session_id
     }
 
@@ -889,7 +897,15 @@ mod tests {
             },
             5,
         );
-        execute_command(&service, &table, &owner, TableCommand::BeginHand, 6);
+        execute_command(
+            &service,
+            &table,
+            &owner,
+            TableCommand::BeginHand {
+                hand_id: "hand-6".to_owned(),
+            },
+            6,
+        );
         // The retired member reads history...
         let hands = service
             .list_hands(

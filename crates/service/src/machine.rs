@@ -4,10 +4,13 @@
 //! The state is the lifecycle ([`TableLifecycle`] via [`Membership`], which
 //! binds authenticated principals to stable member IDs) plus the
 //! service-owned session data: title, display names, the selected rules and
-//! game-run ID, the seat map and per-member ready flags, and the chip ledger
-//! ([`Chips`]) with its default stack. Turn actions wire in as a later
-//! slice; the machine refuses those commands until they land, and
-//! [`TableMachine::turn_token`] stays `None` until a hand is in progress.
+//! game-run ID, the seat map and per-member ready flags, the chip ledger
+//! ([`Chips`]) with its default stack, and the game flow ([`FlowState`]:
+//! the run for the selected game, the hand's seat map and the hand ID).
+//! Game flow landed in the #73 game-flow slice: `BeginHand` starts the
+//! run's flow and deals, `Act` applies one game action through the
+//! module, and [`TableMachine::turn_token`] reports the flow's token
+//! while a hand is in progress.
 //!
 //! Member IDs are allocated by the service: the creator is [`OWNER_ID`];
 //! joins take the next ID from [`SessionState::next_member_id`].
@@ -17,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use dekki_auth::Principal;
 use dekki_ledger::{AdjustKind, Entry, Limits};
 use dekki_proto::v1::GameRules;
+use dekki_rules_core::Seat;
 use dekki_table::{
     StatusClass,
     account::delete::TOMBSTONE_NAME,
@@ -28,6 +32,8 @@ use dekki_table::{
     },
     seating::{Seating, SeatingError},
 };
+
+use crate::flow::{FlowRefusal, FlowState, GameRun, RequestEntropy, TurnAction};
 
 /// The creator's member ID.
 pub const OWNER_ID: MemberId = MemberId(1);
@@ -65,6 +71,11 @@ pub struct SessionState {
     /// their display names; until then a later deletion drive retries
     /// these tables under the same request ID.
     pub pending_deletion: BTreeSet<MemberId>,
+    /// The game flow for the current run, if a hand has begun: the run's
+    /// flow for the selected game, the hand's seat map and the hand ID.
+    /// `None` until the first hand of a run begins; cleared on game
+    /// selection, so a new run starts from a fresh flow.
+    pub flow: Option<FlowState>,
 }
 
 impl SessionState {
@@ -92,6 +103,7 @@ impl SessionState {
             chips: Chips::new(session_id, Limits::default())
                 .expect("default chip limits are valid"),
             pending_deletion: BTreeSet::new(),
+            flow: None,
         }
     }
 
@@ -166,12 +178,30 @@ pub enum TableCommand {
         /// The adjustments, in order. Must be non-empty.
         adjustments: Vec<Adjustment>,
     },
-    /// Start a hand, pinning the selected game.
-    BeginHand,
+    /// Start a hand, pinning the selected game. The hand ID is the
+    /// `HandStarted` event's cursor (`hand-<cursor>`, matching the
+    /// history projection); the service computes it from the head it
+    /// reads before the commit, so the live view and `ListHands` agree
+    /// on the ID.
+    BeginHand {
+        /// The new hand's ID.
+        hand_id: String,
+    },
     /// Settle the hand in progress (current leader only, #58). Members
     /// who left mid-hand retire now: no seat, no live views, and their
     /// stacks stay frozen; rejoining needs a fresh invite and a new ID.
     EndHand,
+    /// Apply one turn action inside the active hand: the `PlayStep` of
+    /// `spec/GameFlow.tla`. The actor must hold a seat in the hand, the
+    /// hand ID must be the current hand's, and the action's game slot
+    /// must match the hand's game; the module then enforces the turn
+    /// and the legality.
+    Act {
+        /// The hand the action belongs to.
+        hand_id: String,
+        /// The per-game action, decoded from the wire slot.
+        action: TurnAction,
+    },
     /// Invalidate the active invite and issue the next epoch (owner only).
     RotateInvite,
     /// Archive the table (owner only, between hands).
@@ -248,6 +278,11 @@ pub enum TableError {
     /// The selected rules are not a known game or have no version.
     #[error("unknown or versionless game rules")]
     InvalidRules,
+    /// A game-flow refusal: the flow carries the wire status, the
+    /// machine-readable reason and a card-free message (module errors
+    /// can name card faces, so they are never surfaced).
+    #[error("{0}")]
+    Flow(#[from] FlowRefusal),
     /// The authenticated principal is not a member of this table.
     #[error("not a member of this table")]
     NotMember,
@@ -276,6 +311,7 @@ impl TableError {
             Self::InvalidRules => StatusClass::InvalidArgument,
             Self::NotMember => StatusClass::PermissionDenied,
             Self::Chips(error) => error.clone().status(),
+            Self::Flow(refusal) => refusal.status,
         }
     }
 }
@@ -318,10 +354,16 @@ impl Machine for TableMachine {
     type Event = TableEvent;
     type Error = TableError;
 
-    fn turn_token(&self, _state: &Self::State) -> Option<u64> {
-        // No hand is in progress until the game-flow slice lands; until
-        // then no turn-token check applies.
-        None
+    fn turn_token(&self, state: &Self::State) -> Option<u64> {
+        // The flow's token while a hand is in progress: 0 between hands
+        // (no check applies), 1 from the deal, then one higher per game
+        // action. The command processor refuses an `act` whose expected
+        // token does not match, so a stale turn is ABORTED before the
+        // machine sees it.
+        state.flow.as_ref().and_then(|flow| {
+            let token = flow.run.turn_token();
+            if token == 0 { None } else { Some(token) }
+        })
     }
 
     fn apply(
@@ -364,9 +406,12 @@ impl Machine for TableMachine {
                 next.game_run_id = Some(run_id.clone());
                 // A new run starts from a fresh seat map at the game's
                 // maximum seat count, owner in seat one; readiness is
-                // per-run, so it resets too.
+                // per-run, so it resets too. The flow resets as well:
+                // the new run starts from a fresh flow, and the old
+                // run's scores do not carry over.
                 next.seating = Some(Seating::new(next.lifecycle(), game.max_seats())?);
                 next.ready.clear();
+                next.flow = None;
                 Ok(Applied {
                     state: next,
                     events: vec![TableEvent::GameSelected {
@@ -467,7 +512,7 @@ impl Machine for TableMachine {
                     events: chip_events(events),
                 })
             }
-            TableCommand::BeginHand => {
+            TableCommand::BeginHand { hand_id } => {
                 let actor = state
                     .active_member(principal)
                     .ok_or(TableError::NotMember)?;
@@ -488,6 +533,48 @@ impl Machine for TableMachine {
                     .game_run_id
                     .clone()
                     .expect("BeginHand requires a game run");
+                let game = next
+                    .lifecycle()
+                    .game()
+                    .expect("BeginHand requires a selected game");
+                // The flow's seats are compacted `1..=seat_count` in
+                // table-seat order: the table seat map can have gaps
+                // (a member in seat 3 with seat 2 open), and the flow
+                // deals by contiguous seat count. The compacted order
+                // is the hand's seat map, kept on the flow state for
+                // acting-member lookups and views. Starting stacks come
+                // from the ledger: the hand records what each seat
+                // started with, for the settlement the end-hand slice
+                // drives.
+                let seated: Vec<MemberId> = next
+                    .seating
+                    .as_ref()
+                    .map(|seating| seating.seats().iter().flatten().copied().collect())
+                    .unwrap_or_default();
+                let seat_count =
+                    u8::try_from(seated.len()).expect("the seat map caps at ten seats");
+                let mut starting_stacks = std::collections::BTreeMap::new();
+                for (index, member) in seated.iter().enumerate() {
+                    starting_stacks.insert(
+                        Seat(u8::try_from(index + 1).expect("the seat map caps at ten seats")),
+                        next.chips.stack(*member),
+                    );
+                }
+                // A fresh run starts a fresh flow; a later hand of the
+                // same run reuses it (scores and dealer carry over).
+                // A flow for another game cannot survive `SelectGame`
+                // (which clears it), so a mismatch here rebuilds.
+                let mut run = match next.flow.take() {
+                    Some(existing) if existing.run.game() == game => existing.run,
+                    _ => GameRun::new(game, &rules)?,
+                };
+                let mut deal_entropy = RequestEntropy::from_seed(ctx.seed);
+                run = run.start_hand(seat_count, starting_stacks, &mut deal_entropy)?;
+                next.flow = Some(FlowState {
+                    run,
+                    hand_members: seated,
+                    hand_id: hand_id.clone(),
+                });
                 Ok(Applied {
                     state: next,
                     events: vec![TableEvent::HandStarted {
@@ -514,6 +601,30 @@ impl Machine for TableMachine {
                     }
                     next.ready.remove(&member);
                 }
+                Ok(Applied {
+                    state: next,
+                    events: vec![TableEvent::SessionChanged],
+                })
+            }
+            TableCommand::Act { hand_id, action } => {
+                let actor = state
+                    .active_member(principal)
+                    .ok_or(TableError::NotMember)?;
+                let flow_state = state
+                    .flow
+                    .as_ref()
+                    .ok_or(TableError::Flow(FlowRefusal::no_hand()))?;
+                if flow_state.hand_id != *hand_id {
+                    return Err(TableError::Flow(FlowRefusal::wrong_hand()));
+                }
+                let seat = flow_state
+                    .seat_of(actor)
+                    .ok_or(TableError::Flow(FlowRefusal::not_seated()))?;
+                let mut next = state.clone();
+                let mut flow_state = next.flow.take().expect("a flow exists");
+                let mut entropy = RequestEntropy::from_seed(ctx.seed);
+                flow_state.run = flow_state.run.apply_game(seat, action, &mut entropy)?;
+                next.flow = Some(flow_state);
                 Ok(Applied {
                     state: next,
                     events: vec![TableEvent::SessionChanged],
@@ -674,6 +785,7 @@ mod tests {
     use super::*;
     use dekki_auth::PrincipalKind;
     use dekki_proto::v1::Game as ProtoGame;
+    use dekki_rules_core::Card;
     use dekki_table::lifecycle::MemberState;
 
     fn principal(subject: &str) -> Principal {
@@ -752,8 +864,15 @@ mod tests {
         );
         // The guest waits on the rail: the hand cannot start until the
         // leader seats them.
-        let refused = apply(&machine, &state, &owner, &TableCommand::BeginHand)
-            .expect_err("a waiting rail member blocks the start");
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect_err("a waiting rail member blocks the start");
         assert_eq!(refused.status(), StatusClass::FailedPrecondition);
         let seated = apply(
             &machine,
@@ -766,8 +885,15 @@ mod tests {
         )
         .expect("leader seats the guest");
         state = seated.state;
-        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
-            .expect("leader begins the hand");
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("leader begins the hand");
         assert_eq!(begun.state.lifecycle().phase(), Phase::Playing);
         assert!(matches!(begun.events[0], TableEvent::HandStarted { .. }));
     }
@@ -792,8 +918,15 @@ mod tests {
         )
         .expect("select succeeds");
         state = selected.state;
-        let refused = apply(&machine, &state, &owner, &TableCommand::BeginHand)
-            .expect_err("one member cannot start a hand");
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect_err("one member cannot start a hand");
         assert_eq!(refused.status(), StatusClass::FailedPrecondition);
     }
 
@@ -1019,8 +1152,15 @@ mod tests {
         )
         .expect("guest marks ready");
         state = ready.state;
-        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
-            .expect("hand starts with two seated");
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand starts with two seated");
         assert!(begun.state.ready.is_empty(), "starting clears ready");
     }
 
@@ -1030,13 +1170,14 @@ mod tests {
         let owner = principal("owner");
         let guest = principal("guest");
         let third = principal("third");
+        let fourth = principal("fourth");
         let mut state = SessionState::create(
             "Table".to_owned(),
             owner.clone(),
             "Owner".to_owned(),
             "table-1".to_owned(),
         );
-        for (who, name) in [(&guest, "Guest"), (&third, "Third")] {
+        for (who, name) in [(&guest, "Guest"), (&third, "Third"), (&fourth, "Fourth")] {
             let joined = apply(
                 &machine,
                 &state,
@@ -1074,22 +1215,40 @@ mod tests {
         )
         .expect("leader seats the guest");
         state = moved.state;
-        let refused = apply(&machine, &state, &owner, &TableCommand::BeginHand)
-            .expect_err("a waiting rail member blocks the start");
-        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
-        let moved = apply(
+        let refused = apply(
             &machine,
             &state,
             &owner,
-            &TableCommand::SetSeat {
-                member: MemberId(3),
-                seat: Some(3),
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
             },
         )
-        .expect("leader seats the third member");
-        state = moved.state;
-        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
-            .expect("hand starts once the rail is seated");
+        .expect_err("a waiting rail member blocks the start");
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+        // Hearts deals four seats, so the rail must fill completely.
+        for member in [MemberId(3), MemberId(4)] {
+            let seat = u8::try_from(member.0).expect("member IDs fit in a seat");
+            let moved = apply(
+                &machine,
+                &state,
+                &owner,
+                &TableCommand::SetSeat {
+                    member,
+                    seat: Some(seat),
+                },
+            )
+            .expect("leader seats the rail");
+            state = moved.state;
+        }
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand starts once the rail is seated");
         assert_eq!(begun.state.lifecycle().phase(), Phase::Playing);
     }
 
@@ -1180,8 +1339,15 @@ mod tests {
         )
         .expect("leader seats the guest");
         state = moved.state;
-        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
-            .expect("hand starts with two seated");
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand starts with two seated");
         assert_eq!(begun.state.lifecycle().phase(), Phase::Playing);
         state = begun.state;
         let ready = apply(
@@ -1252,8 +1418,15 @@ mod tests {
         )
         .expect("leader seats the rejoined guest");
         state = moved.state;
-        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
-            .expect("the next hand starts with the retaken seat");
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("the next hand starts with the retaken seat");
         assert_eq!(begun.state.lifecycle().phase(), Phase::Playing);
     }
 
@@ -1284,8 +1457,15 @@ mod tests {
         )
         .expect("leader seats the guest");
         state = moved.state;
-        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
-            .expect("hand starts with two seated");
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand starts with two seated");
         state = begun.state;
         let refused = apply(&machine, &state, &guest, &TableCommand::EndHand)
             .expect_err("a non-leader cannot settle the hand");
@@ -1335,8 +1515,15 @@ mod tests {
         )
         .expect("leader seats the guest");
         state = moved.state;
-        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
-            .expect("hand starts with two seated");
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand starts with two seated");
         assert_eq!(begun.state.lifecycle().phase(), Phase::Playing);
         state = begun.state;
         let ready = apply(
@@ -1614,8 +1801,15 @@ mod tests {
         )
         .expect("leader seats the guest");
         state = moved.state;
-        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
-            .expect("hand starts with two seated");
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand starts with two seated");
         state = begun.state;
         let deleted = apply(&machine, &state, &guest, &TableCommand::RequestDelete)
             .expect("deletion is recorded mid-hand");
@@ -1774,8 +1968,15 @@ mod tests {
         )
         .expect("leader seats the rejoined guest");
         state = moved.state;
-        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
-            .expect("hand starts with the retaken seat");
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand starts with the retaken seat");
         state = begun.state;
         let refused = apply(
             &machine,
@@ -1970,8 +2171,15 @@ mod tests {
         )
         .expect("leader seats the guest");
         state = seated.state;
-        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
-            .expect("leader begins the hand");
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("leader begins the hand");
         state = begun.state;
         let refused = apply(
             &machine,
@@ -2009,8 +2217,15 @@ mod tests {
         )
         .expect("leader seats the guest");
         state = seated.state;
-        let begun = apply(&machine, &state, &owner, &TableCommand::BeginHand)
-            .expect("leader begins the hand");
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("leader begins the hand");
         state = begun.state;
         assert_eq!(state.lifecycle().phase(), Phase::Playing);
         let refused = apply(
@@ -2026,5 +2241,422 @@ mod tests {
         )
         .expect_err("grants are refused during a hand");
         assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+    }
+
+    fn hearts_rules() -> GameRules {
+        GameRules {
+            game: ProtoGame::Hearts as i32,
+            rules_version: "1".to_owned(),
+            settings: None,
+        }
+    }
+
+    /// Owner + three guests, Hearts selected, all four seated, hand
+    /// begun. Returns the machine, the four principals in seat order,
+    /// and the state.
+    fn begun_hearts_hand() -> (TableMachine, Vec<Principal>, SessionState) {
+        let machine = TableMachine;
+        let principals = ["owner", "guest", "third", "fourth"]
+            .iter()
+            .map(|subject| principal(subject))
+            .collect::<Vec<_>>();
+        let mut state = SessionState::create(
+            "Friday game".to_owned(),
+            principals[0].clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        for (index, who) in principals.iter().enumerate().skip(1) {
+            let joined = apply(
+                &machine,
+                &state,
+                who,
+                &TableCommand::Join {
+                    invite_epoch: 1,
+                    display_name: format!("Member {}", index + 1),
+                },
+            )
+            .expect("join succeeds");
+            state = joined.state;
+        }
+        let selected = apply(
+            &machine,
+            &state,
+            &principals[0],
+            &TableCommand::SelectGame {
+                rules: hearts_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        for member in [MemberId(2), MemberId(3), MemberId(4)] {
+            let seated = apply(
+                &machine,
+                &state,
+                &principals[0],
+                &TableCommand::SetSeat {
+                    member,
+                    seat: Some(u8::try_from(member.0).expect("member IDs fit in a seat")),
+                },
+            )
+            .expect("leader seats the member");
+            state = seated.state;
+        }
+        let begun = apply(
+            &machine,
+            &state,
+            &principals[0],
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand begins with four seated");
+        assert_eq!(begun.state.lifecycle().phase(), Phase::Playing);
+        (machine, principals, begun.state)
+    }
+
+    /// The hand view for `viewer`, as a client would read it.
+    fn hand_view(state: &SessionState, viewer: MemberId) -> dekki_proto::v1::HandView {
+        let flow = state.flow.as_ref().expect("a flow exists");
+        flow.hand_view(
+            viewer,
+            state.selected_rules.as_ref().expect("rules selected"),
+            state.game_run_id.as_ref().expect("run exists"),
+        )
+        .expect("a hand is dealt")
+    }
+
+    /// A pass of the first three cards the view offers the viewer.
+    fn pass_from(view: &dekki_proto::v1::HandView) -> TurnAction {
+        use dekki_proto::v1::legal_action::Action as WireLegalAction;
+        let pass = view
+            .legal_actions
+            .iter()
+            .find_map(|legal| match &legal.action {
+                Some(WireLegalAction::PassCards(selection)) => Some(selection),
+                _ => None,
+            })
+            .expect("a pass is offered");
+        let picks: [Card; 3] = pass
+            .eligible_cards
+            .iter()
+            .take(3)
+            .map(|wire| crate::flow::card_from_proto(wire).expect("the view carries real cards"))
+            .collect::<Vec<_>>()
+            .try_into()
+            .expect("three cards");
+        TurnAction::Hearts(dekki_game_hearts::Action::Pass(picks))
+    }
+
+    #[test]
+    fn begin_hand_deals_and_reports_the_turn_token() {
+        let (machine, principals, state) = begun_hearts_hand();
+        assert_eq!(machine.turn_token(&state), Some(1));
+        let flow = state.flow.as_ref().expect("a flow exists");
+        assert_eq!(flow.hand_id, "hand-1");
+        assert_eq!(flow.hand_members.len(), 4);
+        // The acting member sees their thirteen cards and a pass; the
+        // deal is already over, so the stage is the passing phase.
+        let acting = state
+            .active_member(&principals[0])
+            .expect("owner is a member");
+        let view = hand_view(&state, acting);
+        assert_eq!(view.stage, "passing");
+        assert_eq!(view.own_cards.len(), 13);
+        assert!(view.acting_member_id.is_some());
+    }
+
+    #[test]
+    fn act_plays_a_hearts_pass_and_advances_the_turn() {
+        let (machine, principals, mut state) = begun_hearts_hand();
+        assert_eq!(machine.turn_token(&state), Some(1));
+        let acting_id = hand_view(&state, MemberId(1))
+            .acting_member_id
+            .expect("a member is to act");
+        let acting: usize = acting_id.parse().expect("a numeric member ID");
+        let view = hand_view(&state, MemberId(u64::try_from(acting).expect("small ID")));
+        let action = pass_from(&view);
+        let applied = apply(
+            &machine,
+            &state,
+            &principals[acting - 1],
+            &TableCommand::Act {
+                hand_id: "hand-1".to_owned(),
+                action,
+            },
+        )
+        .expect("the acting member passes");
+        state = applied.state;
+        assert_eq!(machine.turn_token(&state), Some(2));
+        // The turn moves to the next seat to pass.
+        let next = hand_view(&state, MemberId(1))
+            .acting_member_id
+            .expect("another member is to act");
+        assert_ne!(next, acting_id);
+        assert!(
+            applied
+                .events
+                .iter()
+                .any(|event| matches!(event, TableEvent::SessionChanged))
+        );
+    }
+
+    #[test]
+    fn act_refuses_the_wrong_turn() {
+        let (machine, principals, state) = begun_hearts_hand();
+        let acting_id = hand_view(&state, MemberId(1))
+            .acting_member_id
+            .expect("a member is to act");
+        let acting: usize = acting_id.parse().expect("a numeric member ID");
+        // Any other member's pass is refused before the cards are even
+        // looked at: the module checks the turn first.
+        let other = (acting % 4) + 1;
+        let view = hand_view(&state, MemberId(u64::try_from(acting).expect("small ID")));
+        let refused = apply(
+            &machine,
+            &state,
+            &principals[other - 1],
+            &TableCommand::Act {
+                hand_id: "hand-1".to_owned(),
+                action: pass_from(&view),
+            },
+        )
+        .expect_err("only the acting member may act");
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+        assert!(matches!(
+            refused,
+            TableError::Flow(refusal)
+                if refusal.reason == dekki_proto::v1::ErrorReason::NotYourTurn
+        ));
+    }
+
+    #[test]
+    fn act_refuses_a_stale_hand_id() {
+        let (machine, principals, state) = begun_hearts_hand();
+        let view = hand_view(&state, MemberId(1));
+        let refused = apply(
+            &machine,
+            &state,
+            &principals[0],
+            &TableCommand::Act {
+                hand_id: "hand-999".to_owned(),
+                action: pass_from(&view),
+            },
+        )
+        .expect_err("a stale hand ID is refused");
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+    }
+
+    #[test]
+    fn act_refuses_the_wrong_game_slot() {
+        let (machine, owner, _guest, mut state) = two_member_state();
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let seated = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = seated.state;
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("leader begins the hand");
+        state = begun.state;
+        // A Hearts action on a Hold'em hand: the slot does not match the
+        // hand's game, so the machine refuses before the module sees it.
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::Act {
+                hand_id: "hand-1".to_owned(),
+                action: TurnAction::Hearts(dekki_game_hearts::Action::Pass(
+                    [Card::new(dekki_rules_core::Rank::Two, dekki_rules_core::Suit::Clubs); 3],
+                )),
+            },
+        )
+        .expect_err("a Hearts action cannot apply to a Hold'em hand");
+        assert_eq!(refused.status(), StatusClass::InvalidArgument);
+    }
+
+    #[test]
+    fn act_refuses_a_rail_member() {
+        let (machine, owner, _guest, mut state) = two_member_state();
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let seated = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = seated.state;
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("leader begins the hand");
+        state = begun.state;
+        // A third member joins mid-hand onto the rail: they hold no seat
+        // in this hand, so they cannot act — and they see no cards.
+        let third = principal("third");
+        let joined = apply(
+            &machine,
+            &state,
+            &third,
+            &TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Third".to_owned(),
+            },
+        )
+        .expect("join succeeds mid-hand");
+        state = joined.state;
+        let view = hand_view(&state, MemberId(3));
+        assert!(view.own_cards.is_empty(), "the rail sees no cards");
+        let refused = apply(
+            &machine,
+            &state,
+            &third,
+            &TableCommand::Act {
+                hand_id: "hand-1".to_owned(),
+                action: TurnAction::Holdem(dekki_game_holdem::Action::Check),
+            },
+        )
+        .expect_err("the rail cannot act");
+        assert_eq!(refused.status(), StatusClass::PermissionDenied);
+    }
+
+    #[test]
+    fn act_refuses_without_a_hand() {
+        let (machine, owner, _guest, mut state) = two_member_state();
+        assert_eq!(machine.turn_token(&state), None);
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::Act {
+                hand_id: "hand-1".to_owned(),
+                action: TurnAction::Holdem(dekki_game_holdem::Action::Check),
+            },
+        )
+        .expect_err("no hand is in progress");
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+    }
+
+    #[test]
+    fn act_plays_a_holdem_action_and_advances_the_turn() {
+        let (machine, owner, guest, mut state) = two_member_state();
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let seated = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = seated.state;
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("leader begins the hand");
+        state = begun.state;
+        assert_eq!(machine.turn_token(&state), Some(1));
+        // The acting member's view carries their betting options with
+        // ranges; the first one is a legal action through the module.
+        let acting_id = hand_view(&state, MemberId(1))
+            .acting_member_id
+            .expect("a member is to act");
+        let acting: u64 = acting_id.parse().expect("a numeric member ID");
+        let view = hand_view(&state, MemberId(acting));
+        assert_eq!(view.stage, "preflop");
+        assert_eq!(view.own_cards.len(), 2);
+        assert!(!view.legal_actions.is_empty());
+        let action = {
+            use dekki_proto::v1::legal_action::Action as WireLegalAction;
+            match view.legal_actions[0].action.as_ref().expect("an action") {
+                WireLegalAction::Check(_) => TurnAction::Holdem(dekki_game_holdem::Action::Check),
+                WireLegalAction::Call(_) => TurnAction::Holdem(dekki_game_holdem::Action::Call),
+                WireLegalAction::Wager(option) => {
+                    TurnAction::Holdem(dekki_game_holdem::Action::WagerTo(option.min_street_total))
+                }
+                WireLegalAction::Fold(_) => TurnAction::Holdem(dekki_game_holdem::Action::Fold),
+                WireLegalAction::AllIn(_) => TurnAction::Holdem(dekki_game_holdem::Action::AllIn),
+                _ => panic!("unexpected legal action in a Hold'em view"),
+            }
+        };
+        let who = if acting == 1 { &owner } else { &guest };
+        let applied = apply(
+            &machine,
+            &state,
+            who,
+            &TableCommand::Act {
+                hand_id: "hand-1".to_owned(),
+                action,
+            },
+        )
+        .expect("the acting member's legal action applies");
+        assert_eq!(machine.turn_token(&applied.state), Some(2));
     }
 }

@@ -6,7 +6,7 @@ use axum::{
     body::Body,
     http::{HeaderValue, Request, StatusCode, header::CONTENT_TYPE},
 };
-use dekki_auth::{Principal, TestVerifier};
+use dekki_auth::{Principal, PrincipalKind, TestVerifier};
 use dekki_proto::{
     prost::Message,
     v1::{
@@ -19,11 +19,14 @@ use dekki_proto::{
 use dekki_service::{
     Service,
     http::{catalog_router, health_router, service_router},
-    machine::{SessionState, TableEvent},
+    machine::{SessionState, TableCommand, TableEvent, TableMachine},
 };
 use dekki_store::{IndexOp, MemoryStore, Page, Store, StoreError, TableId};
-use dekki_table::command::{Commit, Head, Receipt, ReceiptKey};
+use dekki_table::command::{
+    Commit, Context, Head, PayloadDigest, Receipt, ReceiptKey, Request as CommandRequest, RequestId,
+};
 use serde_json::Value;
+use std::sync::Arc;
 use tower::ServiceExt;
 
 const ORIGIN: &str = "http://localhost:8081";
@@ -106,6 +109,167 @@ fn failing_router() -> Router {
             HeaderValue::from_static(ORIGIN),
         ))
         .merge(health_router(service))
+}
+
+/// A store that shares one memory store with the test, so the test can
+/// join guests straight through the machine (there is no Join wire
+/// command yet — invites are the open #73 remainder) and then drive
+/// the hand over HTTP.
+#[derive(Clone)]
+struct SharedStore(Arc<MemoryStore<SessionState, TableEvent, Principal>>);
+
+impl Store<SessionState, TableEvent, Principal> for SharedStore {
+    fn create(&self, table: &TableId, head: Head<SessionState>) -> Result<(), StoreError> {
+        self.0.create(table, head)
+    }
+
+    fn head(&self, table: &TableId) -> Result<Head<SessionState>, StoreError> {
+        self.0.head(table)
+    }
+
+    fn receipt(
+        &self,
+        table: &TableId,
+        key: &ReceiptKey<Principal>,
+    ) -> Result<Option<Receipt<Principal>>, StoreError> {
+        self.0.receipt(table, key)
+    }
+
+    fn commit_indexed(
+        &self,
+        table: &TableId,
+        read_version: u64,
+        commit: &Commit<SessionState, TableEvent, Principal>,
+        ops: &[IndexOp],
+    ) -> Result<(), StoreError> {
+        self.0.commit_indexed(table, read_version, commit, ops)
+    }
+
+    fn index_owner(&self, index: &str, key: &str) -> Result<Option<TableId>, StoreError> {
+        self.0.index_owner(index, key)
+    }
+
+    fn count(&self, counter: &str, window: u64) -> Result<u32, StoreError> {
+        self.0.count(counter, window)
+    }
+
+    fn entry(&self, index: &str, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        self.0.entry(index, key)
+    }
+
+    fn put_entry(&self, index: &str, key: &str, value: &[u8]) -> Result<(), StoreError> {
+        self.0.put_entry(index, key, value)
+    }
+
+    fn events_after(
+        &self,
+        table: &TableId,
+        after: u64,
+        limit: u32,
+    ) -> Result<Page<TableEvent>, StoreError> {
+        self.0.events_after(table, after, limit)
+    }
+}
+
+fn shared_router(store: SharedStore) -> Router {
+    let service = Service::new(store, TestVerifier);
+    catalog_router(HeaderValue::from_static(ORIGIN))
+        .merge(service_router(
+            service.clone(),
+            HeaderValue::from_static(ORIGIN),
+        ))
+        .merge(health_router(service))
+}
+
+/// Join a guest straight through the store-backed machine, as the
+/// service-level tests do.
+fn join_guest(
+    store: &MemoryStore<SessionState, TableEvent, Principal>,
+    table: &TableId,
+    subject: &str,
+    display_name: &str,
+    request_number: u128,
+) {
+    let who = Principal {
+        issuer: "dekki-test".to_owned(),
+        subject: subject.to_owned(),
+        kind: PrincipalKind::Account {
+            provider: "test".to_owned(),
+        },
+    };
+    let head = store.head(table).expect("the table exists");
+    let request = CommandRequest {
+        key: ReceiptKey {
+            principal: who.clone(),
+            request_id: RequestId(request_number),
+        },
+        digest: PayloadDigest([request_number as u8; 32]),
+        expected_version: head.version,
+        expected_turn_token: 0,
+        authority_epoch: 0,
+        command: TableCommand::Join {
+            invite_epoch: 1,
+            display_name: display_name.to_owned(),
+        },
+    };
+    let outcome = dekki_store::execute(
+        store,
+        &TableMachine,
+        table,
+        &request,
+        &Context {
+            now_ms: 1_000,
+            seed: [7; 32],
+        },
+    )
+    .expect("the store answers");
+    assert!(
+        matches!(outcome, dekki_store::Outcome::Committed(_)),
+        "join commits: {outcome:?}"
+    );
+}
+
+/// Apply one wire command over HTTP and decode the response.
+async fn apply(
+    app: Router,
+    token: &str,
+    request: &ApplyCommandRequest,
+) -> (StatusCode, ApplyCommandResponse) {
+    proto::<ApplyCommandRequest, ApplyCommandResponse>(
+        app,
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(token),
+        request,
+    )
+    .await
+}
+
+fn apply_request(
+    session_id: &str,
+    request_id: &str,
+    version: u64,
+    turn_token: u64,
+    command: apply_command_request::Command,
+) -> ApplyCommandRequest {
+    ApplyCommandRequest {
+        session_id: session_id.to_owned(),
+        request_id: request_id.to_owned(),
+        expected_state_version: version,
+        authority_epoch: 0,
+        expected_turn_token: turn_token,
+        command: Some(command),
+    }
+}
+
+/// The bearer token for a member ID: 1 is the owner, 2–4 the guests.
+fn token_for(member_id: &str) -> &'static str {
+    match member_id {
+        "1" => OWNER,
+        "2" => GUEST,
+        "3" => "test:third",
+        "4" => "test:fourth",
+        _ => panic!("unknown member ID {member_id}"),
+    }
 }
 
 async fn call(
@@ -1023,4 +1187,249 @@ async fn read_events_clamps_oversized_limits() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(rest.events.len(), 2);
     assert!(!rest.has_more);
+}
+
+#[tokio::test]
+async fn act_round_trip_over_http() {
+    use dekki_proto::v1::{
+        CardList, Empty, HeartsCommand, SeatChange, TurnCommand, hearts_command, legal_action,
+        turn_command,
+    };
+
+    let store = Arc::new(MemoryStore::default());
+    let app = shared_router(SharedStore(store.clone()));
+    let (status, created) = proto::<CreateSessionRequest, CreateSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/CreateSession",
+        Some(OWNER),
+        &create_request("123e4567-e89b-12d3-a456-426614174020"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let session_id = created
+        .session
+        .expect("create returns a session")
+        .session_id;
+    let table = TableId(session_id.clone());
+
+    // Three guests join straight through the store; Hearts needs four.
+    join_guest(&store, &table, "guest", "Guest", 1);
+    join_guest(&store, &table, "third", "Third", 2);
+    join_guest(&store, &table, "fourth", "Fourth", 3);
+
+    // Select Hearts (version 3) and seat the three guests (4, 5, 6).
+    let (status, applied) = apply(
+        app.clone(),
+        OWNER,
+        &apply_request(
+            &session_id,
+            "123e4567-e89b-12d3-a456-426614174021",
+            3,
+            0,
+            apply_command_request::Command::SelectGame(GameRules {
+                game: Game::Hearts as i32,
+                rules_version: "1".to_owned(),
+                settings: None,
+            }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let mut version = applied.committed_state_version;
+    for member in ["2", "3", "4"] {
+        let seat = member.parse::<u32>().expect("a numeric seat");
+        let (status, applied) = apply(
+            app.clone(),
+            OWNER,
+            &apply_request(
+                &session_id,
+                &format!("123e4567-e89b-12d3-a456-42661417402{seat}"),
+                version,
+                0,
+                apply_command_request::Command::SetSeat(SeatChange {
+                    member_id: member.to_owned(),
+                    seat_number: Some(seat),
+                }),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        version = applied.committed_state_version;
+    }
+    assert_eq!(version, 7);
+
+    // Begin the hand: the view carries the dealt hand in the passing
+    // phase, with the acting member holding thirteen cards.
+    let (status, begun) = apply(
+        app.clone(),
+        OWNER,
+        &apply_request(
+            &session_id,
+            "123e4567-e89b-12d3-a456-426614174025",
+            version,
+            0,
+            apply_command_request::Command::StartHand(Empty {}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    version = begun.committed_state_version;
+    assert_eq!(version, 8);
+    let hand = begun
+        .session
+        .expect("begin returns a session")
+        .active_hand
+        .expect("a hand is dealt");
+    assert_eq!(hand.hand_id, "hand-8");
+    assert_eq!(hand.stage, "passing");
+    let acting_id = hand.acting_member_id.expect("a member is to act");
+    let actor = token_for(&acting_id);
+
+    // The acting member reads their hand: thirteen cards and a pass.
+    let (status, fetched) = proto::<GetSessionRequest, GetSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/GetSession",
+        Some(actor),
+        &GetSessionRequest {
+            session_id: session_id.clone(),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let view = fetched
+        .session
+        .expect("get returns a session")
+        .active_hand
+        .expect("a hand is dealt");
+    assert_eq!(view.own_cards.len(), 13);
+    let pass = view
+        .legal_actions
+        .iter()
+        .find_map(|legal| match &legal.action {
+            Some(legal_action::Action::PassCards(selection)) => Some(selection.clone()),
+            _ => None,
+        })
+        .expect("a pass is offered");
+    assert_eq!(pass.eligible_cards.len(), 13);
+    let picks: Vec<dekki_proto::v1::Card> = pass.eligible_cards.iter().take(3).cloned().collect();
+    let act = apply_request(
+        &session_id,
+        "123e4567-e89b-12d3-a456-426614174026",
+        version,
+        1,
+        apply_command_request::Command::Act(TurnCommand {
+            hand_id: hand.hand_id.clone(),
+            action: Some(turn_command::Action::Hearts(HeartsCommand {
+                action: Some(hearts_command::Action::PassCards(CardList { cards: picks })),
+            })),
+        }),
+    );
+
+    // The pass applies and the turn moves on.
+    let (status, acted) = apply(app.clone(), actor, &act).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(acted.committed_state_version, 9);
+    let next = acted
+        .session
+        .expect("act returns a session")
+        .active_hand
+        .expect("the hand continues")
+        .acting_member_id
+        .expect("another member is to act");
+    assert_ne!(next, acting_id);
+
+    // Replaying the same pass returns the original receipt.
+    let (status, replayed) = apply(app.clone(), actor, &act).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(replayed.committed_state_version, 9);
+
+    // The member who just passed cannot act again out of turn.
+    let (status, body) = call(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(actor),
+        "application/proto",
+        apply_request(
+            &session_id,
+            "123e4567-e89b-12d3-a456-426614174027",
+            9,
+            2,
+            act.command.clone().expect("an act command"),
+        )
+        .encode_to_vec(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let error: Value = serde_json::from_slice(&body).expect("error is JSON");
+    assert_eq!(error["code"], "failed_precondition");
+
+    // A non-member cannot act.
+    let (status, _) = apply(
+        app.clone(),
+        "test:stranger",
+        &apply_request(
+            &session_id,
+            "123e4567-e89b-12d3-a456-426614174028",
+            9,
+            2,
+            act.command.clone().expect("an act command"),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // An act without a hand ID is malformed.
+    let (status, body) = call(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(actor),
+        "application/proto",
+        apply_request(
+            &session_id,
+            "123e4567-e89b-12d3-a456-426614174029",
+            9,
+            2,
+            apply_command_request::Command::Act(TurnCommand {
+                hand_id: String::new(),
+                action: act.command.clone().and_then(|command| match command {
+                    apply_command_request::Command::Act(turn) => turn.action,
+                    _ => None,
+                }),
+            }),
+        )
+        .encode_to_vec(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let error: Value = serde_json::from_slice(&body).expect("error is JSON");
+    assert_eq!(error["code"], "invalid_argument");
+
+    // Acting with no hand in progress is refused.
+    let (status, fresh) = proto::<CreateSessionRequest, CreateSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/CreateSession",
+        Some(OWNER),
+        &create_request("123e4567-e89b-12d3-a456-426614174030"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let fresh_id = fresh.session.expect("create returns a session").session_id;
+    let (status, body) = call(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ApplyCommand",
+        Some(OWNER),
+        "application/proto",
+        apply_request(
+            &fresh_id,
+            "123e4567-e89b-12d3-a456-426614174031",
+            0,
+            0,
+            act.command.clone().expect("an act command"),
+        )
+        .encode_to_vec(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let error: Value = serde_json::from_slice(&body).expect("error is JSON");
+    assert_eq!(error["code"], "failed_precondition");
 }

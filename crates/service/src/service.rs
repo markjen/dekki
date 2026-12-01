@@ -8,13 +8,16 @@
 //! their request ID, so retrying `CreateSession` with the same request ID
 //! returns the same session instead of creating a duplicate.
 //!
-//! Slices still to land in #73: game flow (`act`, hand views — unblocked by
-//! #229 now that #168 merged, but still a full slice) and invites (`ResolveInvite`, `JoinSession`: #60/#175 closed, but
-//! the wiring — code minting, envelope storage, create-time index
-//! reservation and KMS config — is still open). Those RPCs answer
-//! `UNIMPLEMENTED` until then. Seating (`set_seat`, `set_ready`) landed in
-//! slice 2; chips (`adjust_stack`, `set_default_stack`, `bulk_adjust_stack`,
-//! #63) landed in slice 3.
+//! Slices still to land in #73: invites (`ResolveInvite`, `JoinSession`:
+//! #60/#175 closed, but the wiring — code minting, envelope storage,
+//! create-time index reservation and KMS config — is still open). Those
+//! RPCs answer `UNIMPLEMENTED` until then. Seating (`set_seat`,
+//! `set_ready`) landed in slice 2; chips (`adjust_stack`,
+//! `set_default_stack`, `bulk_adjust_stack`, #63) landed in slice 3;
+//! game flow (`act`, hand views, turn tokens) landed in the game-flow
+//! slice: `BeginHand` starts the run's flow and deals, `Act` applies one
+//! game action through the module, and `GetSession` / `ApplyCommand`
+//! views carry the live hand.
 //!
 //! [`CardTableService`]: dekki_proto::v1
 
@@ -23,6 +26,10 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dekki_auth::{AuthError, Principal, Verifier};
+use dekki_game_bigtwo::Action as BigTwoAction;
+use dekki_game_euchre::Action as EuchreAction;
+use dekki_game_hearts::Action as HeartsAction;
+use dekki_game_holdem::Action as HoldemAction;
 use dekki_ledger::AdjustKind as LedgerAdjustKind;
 use dekki_proto::{
     prost::Message,
@@ -31,22 +38,24 @@ use dekki_proto::{
         CreateSessionRequest, CreateSessionResponse, ErrorInfo, ErrorReason, EventView,
         GameSelected, GetSessionRequest, GetSessionResponse, HandStarted, MemberView,
         ReadEventsRequest, ReadEventsResponse, ReportNameRequest, ReportNameResponse, ReportReason,
-        SessionView, apply_command_request, event_view,
+        SessionView, TurnCommand, apply_command_request, event_view,
     },
 };
+use dekki_rules_core::Card;
 use dekki_store::{Outcome, Page, Store, StoreError, TableId, clamp_limit, execute};
 use dekki_table::{
     StatusClass,
     chips::Adjustment,
     command::{CommandError, Context, Head, PayloadDigest, ReceiptKey, Request, RequestId},
     lifecycle::MemberId,
-    projection::chip_entry,
+    projection::{chip_entry, hand_id_for},
 };
 use rand::RngCore;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::{
+    flow::{TurnAction, card_from_proto, suit_from_proto},
     logging,
     machine::{SessionState, TableCommand, TableError, TableEvent, TableMachine, wire_phase},
     safety::{
@@ -188,6 +197,13 @@ impl ServiceError {
         if let Self::InvalidName { kind, reason } = self {
             metadata.insert("name_kind".to_owned(), kind.code().to_owned());
             metadata.insert("name_reason".to_owned(), reason.code().to_owned());
+        }
+        if let Self::Refused(CommandError::Domain(TableError::Flow(refusal))) = self {
+            return ErrorInfo {
+                reason: refusal.reason as i32,
+                domain: "dekki.card.v1".to_owned(),
+                metadata,
+            };
         }
         ErrorInfo {
             reason: self.wire().reason as i32,
@@ -490,10 +506,24 @@ where
         request: &ApplyCommandRequest,
     ) -> Result<ApplyCommandResponse, ServiceError> {
         let request_id = parse_request_id(&request.request_id)?;
-        let command = command_for(request)?;
+        // A hand start needs its hand ID before the commit: the ID is
+        // the `HandStarted` event's cursor (`hand-<cursor>`), which is
+        // the head's next cursor at read time. A concurrent commit
+        // between this read and the store's own read only makes the
+        // request stale (the expected version no longer matches), so a
+        // wrong ID can never commit.
+        let hand_id = match &request.command {
+            Some(apply_command_request::Command::StartHand(_)) => {
+                let table = TableId(request.session_id.clone());
+                let head = self.store.head(&table)?;
+                Some(hand_id_for(head.next_cursor))
+            }
+            _ => None,
+        };
+        let command = command_for(request, hand_id.as_deref())?;
         // A committed hand start is the "hands" counter the cost
         // dashboard divides by (#101): replays do not count twice.
-        let is_begin_hand = matches!(command, TableCommand::BeginHand);
+        let is_begin_hand = matches!(command, TableCommand::BeginHand { .. });
         let table = TableId(request.session_id.clone());
         let store_request = Request {
             key: ReceiptKey {
@@ -622,18 +652,26 @@ where
             viewer_member_id: viewer_member.0.to_string(),
             members,
             selected_rules: state.selected_rules.clone(),
-            // No live hand view exists yet (#73 game-flow slice): until it
-            // lands there is no HandView to carry a turn deadline. When it
-            // does, `turn_deadline_unix_ms` comes from the machine's
-            // `active_deadline` (crates/service/src/timer_gcp.rs), which
-            // reports no active deadline until the host timer lands (#75) —
-            // so the field stays absent, meaning "no timer", never an
+            // The live hand view, when a hand is dealt. Its
+            // `turn_deadline_unix_ms` stays absent: the field comes
+            // from the machine's `active_deadline`
+            // (crates/service/src/timer_gcp.rs), which reports no
+            // active deadline until the host timer lands (#75) — so
+            // the field stays absent, meaning "no timer", never an
             // invented deadline.
-            active_hand: None,
+            active_hand: state.flow.as_ref().and_then(|flow| {
+                let rules = state.selected_rules.as_ref()?;
+                let run_id = state.game_run_id.as_ref()?;
+                flow.hand_view(viewer_member, rules, run_id)
+            }),
             join_code: None,
             default_stack: state.chips.default_stack(),
             game_run_id: state.game_run_id.clone(),
-            game_scores: vec![],
+            game_scores: state
+                .flow
+                .as_ref()
+                .map(|flow| flow.game_scores())
+                .unwrap_or_default(),
         })
     }
 }
@@ -715,14 +753,23 @@ pub(crate) fn new_context() -> Context {
 
 /// Map a wire command onto the machine command, or `UNIMPLEMENTED` for the
 /// slices still to land.
-fn command_for(request: &ApplyCommandRequest) -> Result<TableCommand, ServiceError> {
+///
+/// `hand_id` is the new hand's ID, supplied by `apply_command` for a
+/// `start_hand` (the `HandStarted` event's cursor) and `None` otherwise.
+fn command_for(
+    request: &ApplyCommandRequest,
+    hand_id: Option<&str>,
+) -> Result<TableCommand, ServiceError> {
     use apply_command_request::Command as Wire;
-    let unimplemented = |name: &'static str| ServiceError::Unimplemented(name);
     match &request.command {
         Some(Wire::SelectGame(rules)) => Ok(TableCommand::SelectGame {
             rules: rules.clone(),
         }),
-        Some(Wire::StartHand(_)) => Ok(TableCommand::BeginHand),
+        Some(Wire::StartHand(_)) => Ok(TableCommand::BeginHand {
+            hand_id: hand_id
+                .expect("apply_command supplies the hand ID for start_hand")
+                .to_owned(),
+        }),
         Some(Wire::EndHand(_)) => Ok(TableCommand::EndHand),
         Some(Wire::RotateInvite(_)) => Ok(TableCommand::RotateInvite),
         Some(Wire::Archive(_)) => Ok(TableCommand::Archive),
@@ -764,7 +811,17 @@ fn command_for(request: &ApplyCommandRequest) -> Result<TableCommand, ServiceErr
                 note: adjustment.note,
             })
         }
-        Some(Wire::Act(_)) => Err(unimplemented("act: game flow lands in the next #73 slice")),
+        Some(Wire::Act(turn)) => {
+            if turn.hand_id.is_empty() {
+                return Err(ServiceError::InvalidArgument(
+                    "hand_id is required".to_owned(),
+                ));
+            }
+            Ok(TableCommand::Act {
+                hand_id: turn.hand_id.clone(),
+                action: turn_action(turn)?,
+            })
+        }
         Some(Wire::SetDefaultStack(amount)) => {
             Ok(TableCommand::SetDefaultStack { amount: *amount })
         }
@@ -776,6 +833,86 @@ fn command_for(request: &ApplyCommandRequest) -> Result<TableCommand, ServiceErr
             Ok(TableCommand::BulkAdjustStack { adjustments })
         }
         None => Err(ServiceError::InvalidArgument("missing command".to_owned())),
+    }
+}
+
+/// Map one wire turn action onto the module's action. The slot must be
+/// set, and every card in it must be a real card; the machine refuses a
+/// slot that does not match the hand's game, and the module refuses an
+/// illegal card or combination.
+fn turn_action(turn: &TurnCommand) -> Result<TurnAction, ServiceError> {
+    use dekki_proto::v1::turn_command::Action as Wire;
+    let invalid = |message: &'static str| ServiceError::InvalidArgument(message.to_owned());
+    let card = |wire: &dekki_proto::v1::Card| {
+        card_from_proto(wire).ok_or_else(|| invalid("card rank or suit is not a real card"))
+    };
+    let cards = |list: &dekki_proto::v1::CardList| {
+        list.cards
+            .iter()
+            .map(card)
+            .collect::<Result<Vec<Card>, ServiceError>>()
+    };
+    match &turn.action {
+        Some(Wire::Hearts(hearts)) => {
+            use dekki_proto::v1::hearts_command::Action as HeartsWire;
+            match &hearts.action {
+                Some(HeartsWire::PassCards(list)) => {
+                    let picks = cards(list)?;
+                    let picks: [Card; 3] = picks
+                        .try_into()
+                        .map_err(|_| invalid("pass_cards needs exactly three cards"))?;
+                    Ok(TurnAction::Hearts(HeartsAction::Pass(picks)))
+                }
+                Some(HeartsWire::PlayCard(wire)) => {
+                    Ok(TurnAction::Hearts(HeartsAction::Play(card(wire)?)))
+                }
+                None => Err(invalid("missing hearts action")),
+            }
+        }
+        Some(Wire::HoldEm(hold_em)) => {
+            use dekki_proto::v1::hold_em_command::Action as HoldEmWire;
+            match &hold_em.action {
+                Some(HoldEmWire::Check(_)) => Ok(TurnAction::Holdem(HoldemAction::Check)),
+                Some(HoldEmWire::Call(_)) => Ok(TurnAction::Holdem(HoldemAction::Call)),
+                Some(HoldEmWire::WagerTo(total)) => {
+                    Ok(TurnAction::Holdem(HoldemAction::WagerTo(*total)))
+                }
+                Some(HoldEmWire::Fold(_)) => Ok(TurnAction::Holdem(HoldemAction::Fold)),
+                Some(HoldEmWire::AllIn(_)) => Ok(TurnAction::Holdem(HoldemAction::AllIn)),
+                None => Err(invalid("missing hold'em action")),
+            }
+        }
+        Some(Wire::BigTwo(big_two)) => {
+            use dekki_proto::v1::big_two_command::Action as BigTwoWire;
+            match &big_two.action {
+                Some(BigTwoWire::PlayCards(list)) => {
+                    Ok(TurnAction::BigTwo(BigTwoAction::Play(cards(list)?)))
+                }
+                Some(BigTwoWire::PassTurn(_)) => Ok(TurnAction::BigTwo(BigTwoAction::Pass)),
+                None => Err(invalid("missing big two action")),
+            }
+        }
+        Some(Wire::Euchre(euchre)) => {
+            use dekki_proto::v1::euchre_command::Action as EuchreWire;
+            match &euchre.action {
+                Some(EuchreWire::OrderUp(_)) => Ok(TurnAction::Euchre(EuchreAction::OrderUp)),
+                Some(EuchreWire::Pass(_)) => Ok(TurnAction::Euchre(EuchreAction::Pass)),
+                Some(EuchreWire::Discard(wire)) => {
+                    Ok(TurnAction::Euchre(EuchreAction::Discard(card(wire)?)))
+                }
+                Some(EuchreWire::PlayCard(wire)) => {
+                    Ok(TurnAction::Euchre(EuchreAction::Play(card(wire)?)))
+                }
+                Some(EuchreWire::NameTrump(choice)) => {
+                    let suit = suit_from_proto(choice.suit)
+                        .ok_or_else(|| invalid("trump suit is not a real suit"))?;
+                    Ok(TurnAction::Euchre(EuchreAction::NameTrump(suit)))
+                }
+                Some(EuchreWire::GoAlone(_)) => Ok(TurnAction::Euchre(EuchreAction::GoAlone)),
+                None => Err(invalid("missing euchre action")),
+            }
+        }
+        None => Err(invalid("missing turn action")),
     }
 }
 
@@ -956,7 +1093,7 @@ mod tests {
             )),
         };
         assert_eq!(
-            command_for(&request).expect("end_hand maps"),
+            command_for(&request, None).expect("end_hand maps"),
             TableCommand::EndHand
         );
     }
@@ -976,7 +1113,7 @@ mod tests {
             )),
         };
         assert_eq!(
-            command_for(&request).expect("remove_member maps"),
+            command_for(&request, None).expect("remove_member maps"),
             TableCommand::RemoveMember {
                 member: MemberId(2),
             }
@@ -990,7 +1127,7 @@ mod tests {
             ..request.clone()
         };
         assert!(matches!(
-            command_for(&bad),
+            command_for(&bad, None),
             Err(ServiceError::InvalidArgument(_))
         ));
     }
@@ -1303,5 +1440,240 @@ mod tests {
             over.expect_err("rate limited").wire().code,
             "resource_exhausted"
         );
+    }
+
+    /// Join a guest straight through the store: there is no Join wire
+    /// command yet (invites are the open #73 remainder), so the test
+    /// drives the machine the way `history`'s tests do.
+    fn join_guest(
+        service: &Service<
+            MemoryStore<SessionState, TableEvent, Principal>,
+            dekki_auth::TestVerifier,
+        >,
+        table: &TableId,
+        who: &Principal,
+        display_name: &str,
+        request_number: u128,
+    ) {
+        let head = service.store().head(table).expect("the table exists");
+        let request = Request {
+            key: ReceiptKey {
+                principal: who.clone(),
+                request_id: RequestId(request_number),
+            },
+            digest: PayloadDigest([request_number as u8; 32]),
+            expected_version: head.version,
+            expected_turn_token: 0,
+            authority_epoch: 0,
+            command: TableCommand::Join {
+                invite_epoch: 1,
+                display_name: display_name.to_owned(),
+            },
+        };
+        let outcome = execute(
+            service.store(),
+            &TableMachine,
+            table,
+            &request,
+            &Context {
+                now_ms: 1_000,
+                seed: [7; 32],
+            },
+        )
+        .expect("the store answers");
+        assert!(
+            matches!(outcome, Outcome::Committed(_)),
+            "join commits: {outcome:?}"
+        );
+    }
+
+    /// Apply one wire command through the service and return the response.
+    fn apply(
+        service: &Service<
+            MemoryStore<SessionState, TableEvent, Principal>,
+            dekki_auth::TestVerifier,
+        >,
+        who: &Principal,
+        session_id: &str,
+        request_id: &str,
+        version: u64,
+        turn_token: u64,
+        command: apply_command_request::Command,
+    ) -> ApplyCommandResponse {
+        service
+            .apply_command(
+                who,
+                &ApplyCommandRequest {
+                    session_id: session_id.to_owned(),
+                    request_id: request_id.to_owned(),
+                    expected_state_version: version,
+                    authority_epoch: 0,
+                    expected_turn_token: turn_token,
+                    command: Some(command),
+                },
+            )
+            .unwrap_or_else(|error| panic!("command applies: {error}"))
+    }
+
+    #[test]
+    fn act_plays_a_hearts_pass_through_the_service() {
+        let store = MemoryStore::default();
+        let service = Service::new(store, dekki_auth::TestVerifier);
+        let owner = principal("owner");
+        let guests = ["guest", "third", "fourth"]
+            .iter()
+            .map(|subject| principal(subject))
+            .collect::<Vec<_>>();
+        let created = service
+            .create_session(
+                &owner,
+                &CreateSessionRequest {
+                    request_id: "123e4567-e89b-12d3-a456-426614174010".to_owned(),
+                    title: "Friday".to_owned(),
+                    display_name: "Owner".to_owned(),
+                },
+            )
+            .expect("create succeeds");
+        let session_id = created.session.expect("view").session_id;
+        let table = TableId(session_id.clone());
+        for (index, guest) in guests.iter().enumerate() {
+            join_guest(
+                &service,
+                &table,
+                guest,
+                &format!("Guest {}", index + 1),
+                u128::try_from(index + 1).expect("small number"),
+            );
+        }
+        // Select Hearts (version 3), seat the three guests (4, 5, 6).
+        let mut version = 3;
+        let selected = apply(
+            &service,
+            &owner,
+            &session_id,
+            "123e4567-e89b-12d3-a456-426614174011",
+            version,
+            0,
+            apply_command_request::Command::SelectGame(dekki_proto::v1::GameRules {
+                game: dekki_proto::v1::Game::Hearts as i32,
+                rules_version: "1".to_owned(),
+                settings: None,
+            }),
+        );
+        version = selected.committed_state_version;
+        for (index, _) in guests.iter().enumerate() {
+            let member = u64::try_from(index + 2).expect("small ID");
+            let seated = apply(
+                &service,
+                &owner,
+                &session_id,
+                &format!("123e4567-e89b-12d3-a456-42661417401{}", index + 2),
+                version,
+                0,
+                apply_command_request::Command::SetSeat(dekki_proto::v1::SeatChange {
+                    member_id: member.to_string(),
+                    seat_number: Some(u32::try_from(member).expect("small seat")),
+                }),
+            );
+            version = seated.committed_state_version;
+        }
+        // Begin the hand: the view carries the dealt hand in the passing
+        // phase, with the acting member holding thirteen cards.
+        let begun = apply(
+            &service,
+            &owner,
+            &session_id,
+            "123e4567-e89b-12d3-a456-426614174015",
+            version,
+            0,
+            apply_command_request::Command::StartHand(dekki_proto::v1::Empty {}),
+        );
+        version = begun.committed_state_version;
+        let session = begun.session.expect("begin returns a session");
+        let hand = session.active_hand.expect("a hand is dealt");
+        assert_eq!(hand.stage, "passing");
+        assert_eq!(hand.hand_id, "hand-8");
+        let acting_id = hand.acting_member_id.expect("a member is to act");
+        let acting: u64 = acting_id.parse().expect("a numeric member ID");
+        let actor = if acting == 1 {
+            &owner
+        } else {
+            &guests[usize::try_from(acting - 2).expect("small ID")]
+        };
+        let fetched = service
+            .get_session(
+                actor,
+                &GetSessionRequest {
+                    session_id: session_id.clone(),
+                },
+            )
+            .expect("the acting member reads the session");
+        let view = fetched
+            .session
+            .expect("view")
+            .active_hand
+            .expect("a hand is dealt");
+        assert_eq!(view.own_cards.len(), 13);
+        let pass = view
+            .legal_actions
+            .iter()
+            .find_map(|legal| match &legal.action {
+                Some(dekki_proto::v1::legal_action::Action::PassCards(selection)) => {
+                    Some(selection.clone())
+                }
+                _ => None,
+            })
+            .expect("a pass is offered");
+        assert_eq!(pass.eligible_cards.len(), 13);
+        let picks: Vec<dekki_proto::v1::Card> =
+            pass.eligible_cards.iter().take(3).cloned().collect();
+        let act_request = ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174016".to_owned(),
+            expected_state_version: version,
+            authority_epoch: 0,
+            expected_turn_token: 1,
+            command: Some(apply_command_request::Command::Act(TurnCommand {
+                hand_id: hand.hand_id.clone(),
+                action: Some(dekki_proto::v1::turn_command::Action::Hearts(
+                    dekki_proto::v1::HeartsCommand {
+                        action: Some(dekki_proto::v1::hearts_command::Action::PassCards(
+                            dekki_proto::v1::CardList { cards: picks },
+                        )),
+                    },
+                )),
+            })),
+        };
+        let acted = service
+            .apply_command(actor, &act_request)
+            .expect("the acting member's pass applies");
+        assert_eq!(acted.committed_state_version, version + 1);
+        // The turn moved on: another member is to act now.
+        let after = acted.session.expect("act returns a session");
+        let next = after
+            .active_hand
+            .expect("the hand continues")
+            .acting_member_id
+            .expect("another member is to act");
+        assert_ne!(next, acting_id);
+        // Replaying the same pass returns the original receipt.
+        let replayed = service
+            .apply_command(actor, &act_request)
+            .expect("a replay answers");
+        assert_eq!(replayed.committed_state_version, version + 1);
+        // A stale turn token aborts instead of applying twice.
+        let stale = service.apply_command(
+            actor,
+            &ApplyCommandRequest {
+                request_id: "123e4567-e89b-12d3-a456-426614174017".to_owned(),
+                expected_turn_token: 1,
+                expected_state_version: version + 1,
+                ..act_request.clone()
+            },
+        );
+        assert!(matches!(
+            stale,
+            Err(ServiceError::Refused(CommandError::StaleTurn))
+        ));
     }
 }
