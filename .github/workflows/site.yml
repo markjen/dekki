@@ -9,11 +9,15 @@ on:
   pull_request:
     paths:
       - "site/**"
+      - "docs/rules/**"
+      - "docs/legal/**"
       - ".github/workflows/site.yml"
   push:
     branches: [main]
     paths:
       - "site/**"
+      - "docs/rules/**"
+      - "docs/legal/**"
       - ".github/workflows/site.yml"
   workflow_dispatch:
 
