@@ -38,7 +38,7 @@ Default data directory:
 
 - macOS: `~/Library/Application Support/dekki-host`
 - Linux: `$XDG_DATA_HOME/dekki-host`, or `~/.local/share/dekki-host`
-- Windows: under the home directory (`~/.local/share/dekki-host`)
+- Windows: `%LOCALAPPDATA%\.local\share\dekki-host` (`$HOME\.local\share\dekki-host` when `HOME` is set, e.g. under Git Bash; `$XDG_DATA_HOME` wins when set)
 
 Stop the daemon with Ctrl-C (or SIGTERM on Unix); it drains the
 listener for up to five seconds.
