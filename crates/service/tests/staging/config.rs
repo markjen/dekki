@@ -150,13 +150,13 @@ pub fn new_request_id() -> String {
     let counter = REQUEST_COUNTER.fetch_add(1, Ordering::Relaxed);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u128)
+        .map(|d| d.as_nanos())
         .unwrap_or(0);
     let mixed = nanos ^ (u128::from(std::process::id()) << 64) ^ u128::from(counter);
     format!(
         "{:08x}-{:04x}-4{:03x}-{:04x}-{:012x}",
-        (mixed >> 96) as u32 & 0xffff_ffff,
-        (mixed >> 80) as u16 & 0xffff,
+        (mixed >> 96) as u32,
+        (mixed >> 80) as u16,
         (mixed >> 68) as u16 & 0x0fff,
         (mixed >> 52) as u16 & 0x0fff | 0x8000,
         mixed & 0xffff_ffff_ffff,

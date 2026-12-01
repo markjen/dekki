@@ -72,7 +72,10 @@ impl Client {
     pub async fn catalog_body(&self) -> Result<Vec<u8>, RpcError> {
         let response = self
             .http
-            .post(format!("{PATH_PREFIX}/GetRuleCatalog"))
+            .post(format!(
+                "{base}{PATH_PREFIX}/GetRuleCatalog",
+                base = self.base_url
+            ))
             .header("Content-Type", "application/json")
             .header("connect-protocol-version", "1")
             .body("{}")

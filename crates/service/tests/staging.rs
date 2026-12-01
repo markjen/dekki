@@ -37,9 +37,14 @@
 //!   10 bad guesses lock the code bucket and 50 lock the IP bucket for an
 //!   hour; plus a live probe of `ResolveInvite`, recorded `blocked` while
 //!   the RPC answers `unimplemented`.
-//! * `authorization_members_only` — non-members, wrong principals and
-//!   retired members get `permission_denied`; missing credentials get
+//! * `authorization_members_only` — non-members and wrong principals
+//!   get `permission_denied`; missing credentials get
 //!   `unauthenticated`.
+//! * `authorization_retired_member` — a retired member loses live views.
+//!   Blocked while there is no live way to retire anyone: the owner
+//!   cannot leave their own table and no second member can join until
+//!   `JoinSession` lands (#60/#175); if the owner leave ever succeeds
+//!   the denial is asserted instead of the block.
 //! * `restart_recovery_two_clients` — two-phase: `before` records a
 //!   table's version and cursor; the workflow restarts Cloud Run; `after`
 //!   (with `DEKKI_STAGING_RESTARTED=1`) requires both clients to read the
@@ -160,6 +165,11 @@ async fn invite_expiry_rotation_rate_limit() {
 #[tokio::test]
 async fn authorization_members_only() {
     live_test!("authorization_members_only", scenarios::authorization);
+}
+
+#[tokio::test]
+async fn authorization_retired_member() {
+    live_test!("authorization_retired_member", scenarios::retired_member);
 }
 
 #[tokio::test]

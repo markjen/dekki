@@ -491,7 +491,30 @@ pub async fn authorization(cfg: &Config) -> SResult {
         "unauthenticated",
         "GetSession without credentials",
     )?;
-    // A retired member (owner leaves between hands) loses live views.
+    // The retired-member check lives in its own scenario: the owner
+    // cannot leave their own table, and no second member can join until
+    // JoinSession lands (#60/#175), so there is no live way to retire
+    // anyone yet (see `retired_member`).
+    Ok("authorization holds: non-member, guest refused permission_denied; missing credentials unauthenticated".to_owned())
+}
+
+/// A retired member loses live views. Blocked while there is no live
+/// way to retire anyone: the owner cannot leave their own table
+/// (`LifecycleError::PermissionDenied` — ownership transfer does not
+/// exist yet), and no second member can join until `JoinSession` lands
+/// (#60/#175). The machine-level property (a retired member can no
+/// longer act or read) is covered by the service unit tests. Once
+/// JoinSession lands, this becomes a real join → leave → denied-read
+/// check: if the owner leave ever succeeds, the read denial below is
+/// asserted instead of the block.
+pub async fn retired_member(cfg: &Config) -> SResult {
+    let client = Client::new(&cfg.base_url);
+    let http = reqwest::Client::new();
+    let ids = auth::identities(cfg, &http).await.map_err(failed)?;
+    let session_id = create_table(&client, &ids.owner).await?;
+    let get = GetSessionRequest {
+        session_id: session_id.clone(),
+    };
     // Read the head first: the leave must expect the current version.
     let head = client
         .get_session(Some(&ids.owner), &get)
@@ -509,17 +532,29 @@ pub async fn authorization(cfg: &Config) -> SResult {
             dekki_proto::v1::Empty {},
         )),
     };
-    client
-        .apply_command(&ids.owner, &leave)
-        .await
-        .map_err(|error| failed(format!("owner LeaveSession failed: {error}")))?;
-    expect_error(
-        client.get_session(Some(&ids.owner), &get).await.map(|_| ()),
-        403,
-        "permission_denied",
-        "retired member GetSession",
-    )?;
-    Ok("authorization holds: non-member, guest and retired member refused permission_denied; missing credentials unauthenticated".to_owned())
+    match client.apply_command(&ids.owner, &leave).await {
+        Ok(_) => {
+            // The owner could leave: the retired member must now be denied.
+            expect_error(
+                client.get_session(Some(&ids.owner), &get).await.map(|_| ()),
+                403,
+                "permission_denied",
+                "retired member GetSession",
+            )?;
+            Ok("retired member refused permission_denied after leaving".to_owned())
+        }
+        Err(error) if error.status == 403 && error.code == "permission_denied" => Err(Blocked(
+            "owner LeaveSession is refused permission_denied: the owner cannot leave \
+                 their own table until ownership transfer exists, and no second member can \
+                 join until JoinSession lands (#60/#175) — there is no live way to retire \
+                 a member yet; the machine-level retired-member denial is covered by \
+                 service unit tests"
+                .to_owned(),
+        )),
+        Err(error) => Err(failed(format!(
+            "owner LeaveSession failed unexpectedly: {error}"
+        ))),
+    }
 }
 
 /// The restart state: what `before` records so `after` can compare.
