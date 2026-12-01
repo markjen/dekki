@@ -86,6 +86,19 @@ jobs:
           set -euo pipefail
           cargo test -p dekki-store-firestore --features emulator
 
+      # Smoke-test the contention binary (#74): two clients, two hands
+      # each, against the same emulator. The credentialed staging run
+      # of this binary is a separate follow-up (see the binary docs and
+      # #74); this step only proves the binary works end to end.
+      - name: Smoke-test the contention binary against the emulator
+        shell: bash
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+        run: |
+          set -euo pipefail
+          cargo run -p dekki-store-firestore --bin firestore-contention -- \
+            --project dekki-test --clients 2 --hands 2
+
       - name: Show the emulator log on failure
         if: failure()
         shell: bash
