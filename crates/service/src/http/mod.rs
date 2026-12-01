@@ -32,11 +32,12 @@ use dekki_proto::{
     protojson,
     v1::{
         ApplyCommandRequest, ApplyCommandResponse, CreateSessionRequest, CreateSessionResponse,
-        ErrorInfo, ErrorReason, Game, GameRules, GetHandRequest, GetHandResponse,
-        GetRuleCatalogRequest, GetRuleCatalogResponse, GetSessionRequest, GetSessionResponse,
-        HoldEmRules, ListChipEntriesRequest, ListChipEntriesResponse, ListHandsRequest,
-        ListHandsResponse, ListMySessionsRequest, ListMySessionsResponse, ReadEventsRequest,
-        ReadEventsResponse, ReportNameRequest, ReportNameResponse, RuleOption,
+        DeleteAccountRequest, DeleteAccountResponse, ErrorInfo, ErrorReason, Game, GameRules,
+        GetAccountDeletionStatusRequest, GetAccountDeletionStatusResponse, GetHandRequest,
+        GetHandResponse, GetRuleCatalogRequest, GetRuleCatalogResponse, GetSessionRequest,
+        GetSessionResponse, HoldEmRules, ListChipEntriesRequest, ListChipEntriesResponse,
+        ListHandsRequest, ListHandsResponse, ListMySessionsRequest, ListMySessionsResponse,
+        ReadEventsRequest, ReadEventsResponse, ReportNameRequest, ReportNameResponse, RuleOption,
         game_rules::Settings,
     },
 };
@@ -50,6 +51,7 @@ use crate::{
 };
 
 const PATH_PREFIX: &str = "/dekki.card.v1.CardTableService";
+const ACCOUNT_DELETION_PREFIX: &str = "/dekki.card.v1.AccountDeletionService";
 const CATALOG_PATH: &str = "/dekki.card.v1.CardTableService/GetRuleCatalog";
 const PROTOCOL_VERSION: HeaderName = HeaderName::from_static("connect-protocol-version");
 
@@ -118,6 +120,14 @@ where
         .route(
             &format!("{PATH_PREFIX}/ListChipEntries"),
             post(list_chip_entries::<St, V>),
+        )
+        .route(
+            &format!("{ACCOUNT_DELETION_PREFIX}/DeleteAccount"),
+            post(delete_account::<St, V>),
+        )
+        .route(
+            &format!("{ACCOUNT_DELETION_PREFIX}/GetAccountDeletionStatus"),
+            post(get_account_deletion_status::<St, V>),
         )
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(
@@ -561,6 +571,48 @@ where
         |request| Some(request.session_id.clone()),
         |_| None,
         |service, principal, request| service.list_chip_entries(principal, request),
+    )
+    .await
+}
+
+async fn delete_account<St, V>(
+    state: State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    unary::<St, V, DeleteAccountRequest, DeleteAccountResponse>(
+        state,
+        headers,
+        body,
+        "DeleteAccount",
+        |_| None,
+        |request| Some(request.request_id.clone()),
+        |service, principal, request| service.delete_account(principal, request),
+    )
+    .await
+}
+
+async fn get_account_deletion_status<St, V>(
+    state: State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    unary::<St, V, GetAccountDeletionStatusRequest, GetAccountDeletionStatusResponse>(
+        state,
+        headers,
+        body,
+        "GetAccountDeletionStatus",
+        |_| None,
+        |_| None,
+        |service, principal, request| service.get_account_deletion_status(principal, request),
     )
     .await
 }

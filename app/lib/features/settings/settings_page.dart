@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../account/delete_account_dialog.dart';
 import 'info_site_links.dart';
 import 'settings_controller.dart';
 import 'settings_preferences.dart';
@@ -41,6 +42,8 @@ class SettingsPage extends StatefulWidget {
     required this.config,
     required this.onAccountTap,
     this.accountStatus = 'Guest on this phone',
+    this.onDeleteAccount,
+    this.onClearGuestData,
     this.openLink,
     this.loadAppVersion,
     super.key,
@@ -60,6 +63,17 @@ class SettingsPage extends StatefulWidget {
 
   /// Called when the user taps the account row or the Sign in button.
   final VoidCallback onAccountTap;
+
+  /// Deletes the signed-in account (#97). The page asks for explicit
+  /// confirmation before calling this. Null until sign-in lands (#69)
+  /// supplies the account token; the row is hidden while null.
+  final Future<void> Function()? onDeleteAccount;
+
+  /// Clears the guest data stored on this device (#97). The page asks
+  /// for explicit confirmation before calling this. The row is hidden
+  /// while null; the store clears whatever guest-scoped keys exist
+  /// (possibly none).
+  final Future<void> Function()? onClearGuestData;
 
   /// Opens an info-site link. Defaults to [openLinkExternally]; tests
   /// inject a recorder.
@@ -89,6 +103,47 @@ class _SettingsPageState extends State<SettingsPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text("Couldn't open the link.")),
+        );
+      }
+    }
+  }
+
+  Future<void> _confirmDeleteAccount() async {
+    final confirmed = await showDeleteAccountDialog(context);
+    if (!confirmed || !mounted) return;
+    try {
+      await widget.onDeleteAccount!();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Account deletion requested.')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Couldn\u2019t delete your account. Try again.'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _confirmClearGuestData() async {
+    final confirmed = await showClearGuestDataDialog(context);
+    if (!confirmed || !mounted) return;
+    try {
+      await widget.onClearGuestData!();
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Guest data cleared.')));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Couldn\u2019t clear guest data. Try again.'),
+          ),
         );
       }
     }
@@ -167,6 +222,24 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                     onTap: widget.onAccountTap,
                   ),
+                  if (widget.onDeleteAccount != null)
+                    ListTile(
+                      leading: const Icon(Icons.delete_outline),
+                      title: const Text('Delete account'),
+                      subtitle: const Text(
+                        'Retire every membership and delete your sign-in credentials.',
+                      ),
+                      onTap: _confirmDeleteAccount,
+                    ),
+                  if (widget.onClearGuestData != null)
+                    ListTile(
+                      leading: const Icon(Icons.delete_outline),
+                      title: const Text('Clear guest data'),
+                      subtitle: const Text(
+                        'Remove the guest data stored on this phone.',
+                      ),
+                      onTap: _confirmClearGuestData,
+                    ),
                   const SizedBox(height: 24),
                   _sectionLabel(context, 'About'),
                   for (final page in InfoSitePage.values)

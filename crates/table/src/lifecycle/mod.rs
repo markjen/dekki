@@ -30,7 +30,7 @@ use std::collections::BTreeSet;
 
 pub use crate::status::StatusClass;
 pub use authority::{Capability, authorize};
-pub use membership::{MemberState, Membership};
+pub use membership::{DeleteOutcome, MemberState, Membership};
 
 /// Stable table-scoped member identity. Seats and display names live elsewhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -64,3 +64,39 @@ abstract class AccountLinkServiceBase extends $pb.GeneratedService {
   $core.Map<$core.String, $core.Map<$core.String, $core.dynamic>>
       get $messageJson => AccountLinkServiceBase$messageJson;
 }
+
+abstract class AccountDeletionServiceBase extends $pb.GeneratedService {
+  $async.Future<$0.DeleteAccountResponse> deleteAccount(
+      $pb.ServerContext ctx, $0.DeleteAccountRequest request);
+  $async.Future<$0.GetAccountDeletionStatusResponse> getAccountDeletionStatus(
+      $pb.ServerContext ctx, $0.GetAccountDeletionStatusRequest request);
+
+  $pb.GeneratedMessage createRequest($core.String methodName) {
+    switch (methodName) {
+      case 'DeleteAccount':
+        return $0.DeleteAccountRequest();
+      case 'GetAccountDeletionStatus':
+        return $0.GetAccountDeletionStatusRequest();
+      default:
+        throw $core.ArgumentError('Unknown method: $methodName');
+    }
+  }
+
+  $async.Future<$pb.GeneratedMessage> handleCall($pb.ServerContext ctx,
+      $core.String methodName, $pb.GeneratedMessage request) {
+    switch (methodName) {
+      case 'DeleteAccount':
+        return this.deleteAccount(ctx, request as $0.DeleteAccountRequest);
+      case 'GetAccountDeletionStatus':
+        return this.getAccountDeletionStatus(
+            ctx, request as $0.GetAccountDeletionStatusRequest);
+      default:
+        throw $core.ArgumentError('Unknown method: $methodName');
+    }
+  }
+
+  $core.Map<$core.String, $core.dynamic> get $json =>
+      AccountDeletionServiceBase$json;
+  $core.Map<$core.String, $core.Map<$core.String, $core.dynamic>>
+      get $messageJson => AccountDeletionServiceBase$messageJson;
+}

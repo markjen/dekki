@@ -275,6 +275,12 @@ where
         self.store.as_ref()
     }
 
+    /// The table machine, for the account-deletion driver in
+    /// [`crate::account`].
+    pub(crate) fn machine(&self) -> &TableMachine {
+        &self.machine
+    }
+
     /// Verify a bearer credential into its principal.
     ///
     /// # Errors
@@ -633,7 +639,7 @@ where
 }
 
 /// Parse a client request ID (a UUID) into its 128-bit value.
-fn parse_request_id(raw: &str) -> Result<RequestId, ServiceError> {
+pub(crate) fn parse_request_id(raw: &str) -> Result<RequestId, ServiceError> {
     let hex: String = raw.chars().filter(|c| *c != '-').collect();
     if hex.len() != 32 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(ServiceError::InvalidArgument(
@@ -697,7 +703,7 @@ fn command_digest(request: &ApplyCommandRequest) -> PayloadDigest {
 }
 
 /// A fresh per-request context: wall-clock time and request entropy.
-fn new_context() -> Context {
+pub(crate) fn new_context() -> Context {
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)

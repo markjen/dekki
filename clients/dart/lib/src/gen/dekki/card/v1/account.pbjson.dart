@@ -13,6 +13,24 @@ import 'dart:convert' as $convert;
 import 'dart:core' as $core;
 import 'dart:typed_data' as $typed_data;
 
+@$core.Deprecated('Use accountDeletionPhaseDescriptor instead')
+const AccountDeletionPhase$json = {
+  '1': 'AccountDeletionPhase',
+  '2': [
+    {'1': 'ACCOUNT_DELETION_PHASE_UNSPECIFIED', '2': 0},
+    {'1': 'ACCOUNT_DELETION_PHASE_PENDING', '2': 1},
+    {'1': 'ACCOUNT_DELETION_PHASE_RETIRED', '2': 2},
+    {'1': 'ACCOUNT_DELETION_PHASE_COMPLETE', '2': 3},
+  ],
+};
+
+/// Descriptor for `AccountDeletionPhase`. Decode as a `google.protobuf.EnumDescriptorProto`.
+final $typed_data.Uint8List accountDeletionPhaseDescriptor = $convert.base64Decode(
+    'ChRBY2NvdW50RGVsZXRpb25QaGFzZRImCiJBQ0NPVU5UX0RFTEVUSU9OX1BIQVNFX1VOU1BFQ0'
+    'lGSUVEEAASIgoeQUNDT1VOVF9ERUxFVElPTl9QSEFTRV9QRU5ESU5HEAESIgoeQUNDT1VOVF9E'
+    'RUxFVElPTl9QSEFTRV9SRVRJUkVEEAISIwofQUNDT1VOVF9ERUxFVElPTl9QSEFTRV9DT01QTE'
+    'VURRAD');
+
 @$core.Deprecated('Use accountLinkPhaseDescriptor instead')
 const AccountLinkPhase$json = {
   '1': 'AccountLinkPhase',
@@ -45,6 +63,93 @@ final $typed_data.Uint8List keepAccountLinkMembershipDescriptor = $convert.base6
     'ChlLZWVwQWNjb3VudExpbmtNZW1iZXJzaGlwEiwKKEtFRVBfQUNDT1VOVF9MSU5LX01FTUJFUl'
     'NISVBfVU5TUEVDSUZJRUQQABImCiJLRUVQX0FDQ09VTlRfTElOS19NRU1CRVJTSElQX0dVRVNU'
     'EAESKAokS0VFUF9BQ0NPVU5UX0xJTktfTUVNQkVSU0hJUF9BQ0NPVU5UEAI=');
+
+@$core.Deprecated('Use deleteAccountRequestDescriptor instead')
+const DeleteAccountRequest$json = {
+  '1': 'DeleteAccountRequest',
+  '2': [
+    {'1': 'request_id', '3': 1, '4': 1, '5': 9, '10': 'requestId'},
+  ],
+};
+
+/// Descriptor for `DeleteAccountRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List deleteAccountRequestDescriptor = $convert.base64Decode(
+    'ChREZWxldGVBY2NvdW50UmVxdWVzdBIdCgpyZXF1ZXN0X2lkGAEgASgJUglyZXF1ZXN0SWQ=');
+
+@$core.Deprecated('Use deleteAccountResponseDescriptor instead')
+const DeleteAccountResponse$json = {
+  '1': 'DeleteAccountResponse',
+  '2': [
+    {
+      '1': 'status',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.AccountDeletionStatus',
+      '10': 'status'
+    },
+  ],
+};
+
+/// Descriptor for `DeleteAccountResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List deleteAccountResponseDescriptor = $convert.base64Decode(
+    'ChVEZWxldGVBY2NvdW50UmVzcG9uc2USPAoGc3RhdHVzGAEgASgLMiQuZGVra2kuY2FyZC52MS'
+    '5BY2NvdW50RGVsZXRpb25TdGF0dXNSBnN0YXR1cw==');
+
+@$core.Deprecated('Use getAccountDeletionStatusRequestDescriptor instead')
+const GetAccountDeletionStatusRequest$json = {
+  '1': 'GetAccountDeletionStatusRequest',
+};
+
+/// Descriptor for `GetAccountDeletionStatusRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List getAccountDeletionStatusRequestDescriptor =
+    $convert.base64Decode('Ch9HZXRBY2NvdW50RGVsZXRpb25TdGF0dXNSZXF1ZXN0');
+
+@$core.Deprecated('Use getAccountDeletionStatusResponseDescriptor instead')
+const GetAccountDeletionStatusResponse$json = {
+  '1': 'GetAccountDeletionStatusResponse',
+  '2': [
+    {
+      '1': 'status',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.AccountDeletionStatus',
+      '10': 'status'
+    },
+  ],
+};
+
+/// Descriptor for `GetAccountDeletionStatusResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List getAccountDeletionStatusResponseDescriptor =
+    $convert.base64Decode(
+        'CiBHZXRBY2NvdW50RGVsZXRpb25TdGF0dXNSZXNwb25zZRI8CgZzdGF0dXMYASABKAsyJC5kZW'
+        'traS5jYXJkLnYxLkFjY291bnREZWxldGlvblN0YXR1c1IGc3RhdHVz');
+
+@$core.Deprecated('Use accountDeletionStatusDescriptor instead')
+const AccountDeletionStatus$json = {
+  '1': 'AccountDeletionStatus',
+  '2': [
+    {'1': 'request_id', '3': 1, '4': 1, '5': 9, '10': 'requestId'},
+    {
+      '1': 'phase',
+      '3': 2,
+      '4': 1,
+      '5': 14,
+      '6': '.dekki.card.v1.AccountDeletionPhase',
+      '10': 'phase'
+    },
+    {'1': 'retired_tables', '3': 3, '4': 1, '5': 13, '10': 'retiredTables'},
+    {'1': 'pending_tables', '3': 4, '4': 1, '5': 13, '10': 'pendingTables'},
+  ],
+};
+
+/// Descriptor for `AccountDeletionStatus`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List accountDeletionStatusDescriptor = $convert.base64Decode(
+    'ChVBY2NvdW50RGVsZXRpb25TdGF0dXMSHQoKcmVxdWVzdF9pZBgBIAEoCVIJcmVxdWVzdElkEj'
+    'kKBXBoYXNlGAIgASgOMiMuZGVra2kuY2FyZC52MS5BY2NvdW50RGVsZXRpb25QaGFzZVIFcGhh'
+    'c2USJQoOcmV0aXJlZF90YWJsZXMYAyABKA1SDXJldGlyZWRUYWJsZXMSJQoOcGVuZGluZ190YW'
+    'JsZXMYBCABKA1SDXBlbmRpbmdUYWJsZXM=');
 
 @$core.Deprecated('Use beginAccountLinkRequestDescriptor instead')
 const BeginAccountLinkRequest$json = {
@@ -293,3 +398,39 @@ final $typed_data.Uint8List accountLinkServiceDescriptor = $convert.base64Decode
     'b2x2ZUFjY291bnRMaW5rQ29uZmxpY3RSZXNwb25zZRJvChRHZXRBY2NvdW50TGlua1N0YXR1cx'
     'IqLmRla2tpLmNhcmQudjEuR2V0QWNjb3VudExpbmtTdGF0dXNSZXF1ZXN0GisuZGVra2kuY2Fy'
     'ZC52MS5HZXRBY2NvdW50TGlua1N0YXR1c1Jlc3BvbnNl');
+
+const $core.Map<$core.String, $core.dynamic> AccountDeletionServiceBase$json = {
+  '1': 'AccountDeletionService',
+  '2': [
+    {
+      '1': 'DeleteAccount',
+      '2': '.dekki.card.v1.DeleteAccountRequest',
+      '3': '.dekki.card.v1.DeleteAccountResponse'
+    },
+    {
+      '1': 'GetAccountDeletionStatus',
+      '2': '.dekki.card.v1.GetAccountDeletionStatusRequest',
+      '3': '.dekki.card.v1.GetAccountDeletionStatusResponse'
+    },
+  ],
+};
+
+@$core.Deprecated('Use accountDeletionServiceDescriptor instead')
+const $core.Map<$core.String, $core.Map<$core.String, $core.dynamic>>
+    AccountDeletionServiceBase$messageJson = {
+  '.dekki.card.v1.DeleteAccountRequest': DeleteAccountRequest$json,
+  '.dekki.card.v1.DeleteAccountResponse': DeleteAccountResponse$json,
+  '.dekki.card.v1.AccountDeletionStatus': AccountDeletionStatus$json,
+  '.dekki.card.v1.GetAccountDeletionStatusRequest':
+      GetAccountDeletionStatusRequest$json,
+  '.dekki.card.v1.GetAccountDeletionStatusResponse':
+      GetAccountDeletionStatusResponse$json,
+};
+
+/// Descriptor for `AccountDeletionService`. Decode as a `google.protobuf.ServiceDescriptorProto`.
+final $typed_data.Uint8List accountDeletionServiceDescriptor = $convert.base64Decode(
+    'ChZBY2NvdW50RGVsZXRpb25TZXJ2aWNlEloKDURlbGV0ZUFjY291bnQSIy5kZWtraS5jYXJkLn'
+    'YxLkRlbGV0ZUFjY291bnRSZXF1ZXN0GiQuZGVra2kuY2FyZC52MS5EZWxldGVBY2NvdW50UmVz'
+    'cG9uc2USewoYR2V0QWNjb3VudERlbGV0aW9uU3RhdHVzEi4uZGVra2kuY2FyZC52MS5HZXRBY2'
+    'NvdW50RGVsZXRpb25TdGF0dXNSZXF1ZXN0Gi8uZGVra2kuY2FyZC52MS5HZXRBY2NvdW50RGVs'
+    'ZXRpb25TdGF0dXNSZXNwb25zZQ==');

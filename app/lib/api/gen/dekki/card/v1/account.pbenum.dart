@@ -13,6 +13,34 @@ import 'dart:core' as $core;
 
 import 'package:protobuf/protobuf.dart' as $pb;
 
+class AccountDeletionPhase extends $pb.ProtobufEnum {
+  static const AccountDeletionPhase ACCOUNT_DELETION_PHASE_UNSPECIFIED =
+      AccountDeletionPhase._(
+          0, _omitEnumNames ? '' : 'ACCOUNT_DELETION_PHASE_UNSPECIFIED');
+  static const AccountDeletionPhase ACCOUNT_DELETION_PHASE_PENDING =
+      AccountDeletionPhase._(
+          1, _omitEnumNames ? '' : 'ACCOUNT_DELETION_PHASE_PENDING');
+  static const AccountDeletionPhase ACCOUNT_DELETION_PHASE_RETIRED =
+      AccountDeletionPhase._(
+          2, _omitEnumNames ? '' : 'ACCOUNT_DELETION_PHASE_RETIRED');
+  static const AccountDeletionPhase ACCOUNT_DELETION_PHASE_COMPLETE =
+      AccountDeletionPhase._(
+          3, _omitEnumNames ? '' : 'ACCOUNT_DELETION_PHASE_COMPLETE');
+
+  static const $core.List<AccountDeletionPhase> values = <AccountDeletionPhase>[
+    ACCOUNT_DELETION_PHASE_UNSPECIFIED,
+    ACCOUNT_DELETION_PHASE_PENDING,
+    ACCOUNT_DELETION_PHASE_RETIRED,
+    ACCOUNT_DELETION_PHASE_COMPLETE,
+  ];
+
+  static final $core.Map<$core.int, AccountDeletionPhase> _byValue =
+      $pb.ProtobufEnum.initByValue(values);
+  static AccountDeletionPhase? valueOf($core.int value) => _byValue[value];
+
+  const AccountDeletionPhase._($core.int v, $core.String n) : super(v, n);
+}
+
 class AccountLinkPhase extends $pb.ProtobufEnum {
   static const AccountLinkPhase ACCOUNT_LINK_PHASE_UNSPECIFIED =
       AccountLinkPhase._(

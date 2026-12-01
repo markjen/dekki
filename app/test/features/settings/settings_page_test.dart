@@ -18,6 +18,8 @@ Future<SettingsController> _pumpSettings(
   SettingsPreferences initialPreferences = const SettingsPreferences(),
   List<Uri>? openedLinks,
   bool Function()? openLinkShouldThrow,
+  Future<void> Function()? onDeleteAccount,
+  Future<void> Function()? onClearGuestData,
 }) async {
   final store = InMemorySettingsStore();
   final controller = SettingsController(
@@ -31,6 +33,8 @@ Future<SettingsController> _pumpSettings(
         controller: controller,
         config: AppConfig.forFlavor(flavor),
         onAccountTap: onAccountTap,
+        onDeleteAccount: onDeleteAccount,
+        onClearGuestData: onClearGuestData,
         openLink: openedLinks == null && openLinkShouldThrow == null
             ? null
             : (url) async {
@@ -150,6 +154,79 @@ void main() {
     await tester.tap(find.text('Sign in'));
     await tester.pump();
     expect(accountTaps, 1);
+  });
+
+  testWidgets('delete and clear rows are hidden until wired', (tester) async {
+    await _pumpSettings(tester, onAccountTap: () {});
+    expect(find.text('Delete account'), findsNothing);
+    expect(find.text('Clear guest data'), findsNothing);
+  });
+
+  testWidgets('delete account asks for confirmation before acting', (
+    tester,
+  ) async {
+    var deletes = 0;
+    await _pumpSettings(
+      tester,
+      onAccountTap: () {},
+      onDeleteAccount: () async => deletes++,
+    );
+
+    await tester.tap(find.text('Delete account'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete your account?'), findsOneWidget);
+
+    // Cancelling leaves the account alone.
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(deletes, 0);
+
+    await tester.tap(find.text('Delete account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete my account'));
+    await tester.pumpAndSettle();
+    expect(deletes, 1);
+    expect(find.text('Account deletion requested.'), findsOneWidget);
+  });
+
+  testWidgets('clear guest data asks for confirmation before acting', (
+    tester,
+  ) async {
+    var clears = 0;
+    await _pumpSettings(
+      tester,
+      onAccountTap: () {},
+      onClearGuestData: () async => clears++,
+    );
+
+    await tester.tap(find.text('Clear guest data'));
+    await tester.pumpAndSettle();
+    expect(find.text('Clear guest data?'), findsOneWidget);
+
+    // The tile behind the dialog shares the label; tap the dialog button.
+    await tester.tap(find.widgetWithText(TextButton, 'Clear guest data'));
+    await tester.pumpAndSettle();
+    expect(clears, 1);
+    expect(find.text('Guest data cleared.'), findsOneWidget);
+  });
+
+  testWidgets('a failed deletion tells the user instead of crashing', (
+    tester,
+  ) async {
+    await _pumpSettings(
+      tester,
+      onAccountTap: () {},
+      onDeleteAccount: () async => throw StateError('offline'),
+    );
+
+    await tester.tap(find.text('Delete account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete my account'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Couldn\u2019t delete your account. Try again.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('version row shows the app version', (tester) async {

@@ -11,6 +11,59 @@ service AccountLinkService {
   rpc GetAccountLinkStatus(GetAccountLinkStatusRequest) returns (GetAccountLinkStatusResponse);
 }
 
+// Account deletion (#97, docs/privacy-data.md §3-§5). Calls use the
+// normal authenticated transport, scoped to the authenticated principal:
+// a player deletes only their own account. Deletion retires every
+// membership, tombstones the display name, and removes the account index
+// entry and the Identity Platform user only after every table-side
+// retirement has committed (spec/PrivacyData.tla). The request is
+// idempotent: an exact retry replays the recorded status instead of
+// retiring twice.
+service AccountDeletionService {
+  rpc DeleteAccount(DeleteAccountRequest) returns (DeleteAccountResponse);
+  rpc GetAccountDeletionStatus(GetAccountDeletionStatusRequest) returns (GetAccountDeletionStatusResponse);
+}
+
+message DeleteAccountRequest {
+  // Scoped to the authenticated principal. An exact retry returns the
+  // recorded status instead of starting a second deletion.
+  string request_id = 1;
+}
+
+message DeleteAccountResponse {
+  AccountDeletionStatus status = 1;
+}
+
+message GetAccountDeletionStatusRequest {}
+
+message GetAccountDeletionStatusResponse {
+  AccountDeletionStatus status = 1;
+}
+
+message AccountDeletionStatus {
+  // The request that started this deletion, empty when no deletion was
+  // ever requested for this principal.
+  string request_id = 1;
+  AccountDeletionPhase phase = 2;
+  // Tables whose retirement has committed / still pending, as counts.
+  // The counts are the caller's own tables; no table IDs are exposed.
+  uint32 retired_tables = 3;
+  uint32 pending_tables = 4;
+}
+
+enum AccountDeletionPhase {
+  ACCOUNT_DELETION_PHASE_UNSPECIFIED = 0;
+  // Retirements are still in progress; some tables may be waiting for a
+  // hand to settle.
+  ACCOUNT_DELETION_PHASE_PENDING = 1;
+  // Every table-side retirement has committed and the account index entry
+  // is deleted; the Identity Platform user deletion is still to run (it
+  // happens after the retirements commit, in that order).
+  ACCOUNT_DELETION_PHASE_RETIRED = 2;
+  // The Identity Platform user is deleted too: the deletion is done.
+  ACCOUNT_DELETION_PHASE_COMPLETE = 3;
+}
+
 message BeginAccountLinkRequest {
   // Scoped to the authenticated guest. An exact retry returns the same link.
   string request_id = 1;
