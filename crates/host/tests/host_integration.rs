@@ -388,6 +388,59 @@ fn two_clients_play_the_lobby_script_through_the_daemon() {
     daemon.stop();
 }
 
+/// The startup line carries the pairing display values (#103): the
+/// SAS the host owner shows and the QR payload a client scans. The
+/// QR decodes to the same fingerprint and code the data directory
+/// holds, and its endpoint is the bound loopback address.
+#[test]
+fn startup_line_advertises_sas_and_pairing_qr() {
+    use std::io::{BufRead, BufReader};
+
+    use dekki_host::pairing::{QrPayload, short_auth_string};
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let port = free_port();
+    let mut child = Command::new(BIN)
+        .arg("run")
+        .arg("--data-dir")
+        .arg(dir.path())
+        .arg("--addr")
+        .arg(format!("127.0.0.1:{port}"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("dekki-host starts");
+    let stdout = child.stdout.take().expect("piped stdout");
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        let mut line = String::new();
+        let _ = reader.read_line(&mut line);
+        let _ = sender.send(line);
+    });
+    let line = receiver
+        .recv_timeout(Duration::from_secs(10))
+        .expect("startup line");
+    let _ = child.kill();
+    let _ = child.wait();
+    let started: Value = serde_json::from_str(&line).expect("startup line is JSON");
+    assert_eq!(started["event"], "host_started");
+    let fingerprint = read_fingerprint(dir.path());
+    let code = read_code(dir.path());
+    assert_eq!(started["fingerprint"], fingerprint);
+    assert_eq!(started["local_code"], code);
+    assert_eq!(
+        started["sas"],
+        short_auth_string(&fingerprint).expect("sas"),
+        "the SAS is derived from the fingerprint"
+    );
+    let payload = QrPayload::decode(started["pairing_qr"].as_str().expect("pairing_qr"))
+        .expect("pairing_qr decodes");
+    assert_eq!(payload.fingerprint(), fingerprint);
+    assert_eq!(payload.code(), code);
+    assert_eq!(payload.endpoint(), format!("https://127.0.0.1:{port}"));
+}
+
 /// Kill and restart the daemon: both clients resume from committed
 /// state (per #43: recovery reloads strictly from the durable log).
 /// Ignored until the binary runs on the SQLite store — the memory

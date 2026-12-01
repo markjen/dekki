@@ -20,6 +20,18 @@
 //! The pairing routes live on the same HTTPS listener as the table
 //! service, behind the same CORS origin. They are not part of the
 //! Connect API: `POST /local/v1/pair` takes JSON and answers JSON.
+//!
+//! Pairing trust (#103) has two paths, both documented in
+//! `docs/local-host.md`: the QR payload ([`qr::QrPayload`], endpoint
+//! plus fingerprint plus code) and the short authentication string
+//! ([`sas::short_auth_string`], compared on both screens). The local
+//! code alone never authenticates the host.
+
+pub mod qr;
+pub mod sas;
+
+pub use qr::{QrPayload, lan_endpoint, qr_host};
+pub use sas::{sas_matches, short_auth_string};
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -72,6 +84,24 @@ impl Pairing {
     #[must_use]
     pub fn fingerprint(&self) -> String {
         self.key.fingerprint()
+    }
+
+    /// The short authentication string for this host: what the host
+    /// owner shows and the client compares before pairing (#103).
+    #[must_use]
+    pub fn sas(&self) -> String {
+        sas::short_auth_string(&self.key.fingerprint())
+            .expect("the fingerprint is always 64 lowercase hex")
+    }
+
+    /// The QR payload for this host on `host:port` (#103).
+    ///
+    /// # Errors
+    ///
+    /// [`HostError`] when the payload cannot be built from the host
+    /// identity (unreachable for a loaded key and code).
+    pub fn qr_payload(&self, host: &str) -> Result<QrPayload, crate::error::HostError> {
+        QrPayload::new(host, &self.key.fingerprint(), &self.code.for_sharing())
     }
 
     /// Issue a reconnect credential for local principal `subject`.
