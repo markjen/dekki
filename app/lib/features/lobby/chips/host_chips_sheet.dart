@@ -283,7 +283,9 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
   Widget _defaultStackSection(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final value = _number(_defaultStack);
-    final error = value <= 0 ? 'Enter a stack above 0' : null;
+    final error = _defaultStack.text.isNotEmpty && value <= 0
+        ? 'Enter a stack above 0'
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

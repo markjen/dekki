@@ -14,11 +14,7 @@ final _members = [
     stack: Int64(2000),
     seatNumber: 1,
   ),
-  MemberView(
-    memberId: 'leo',
-    displayName: 'Leo',
-    seatNumber: 3,
-  ),
+  MemberView(memberId: 'leo', displayName: 'Leo', seatNumber: 3),
   MemberView(
     memberId: 'jo',
     displayName: 'Jo',
