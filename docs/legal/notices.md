@@ -295,6 +295,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `spki` | `0.7.3` | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats/tree/master/spki |
 | `sqlite-wasm-rs` | `0.6.3` | MIT | https://github.com/Spxg/sqlite-wasm-rs |
 | `stable_deref_trait` | `1.2.1` | MIT OR Apache-2.0 | https://github.com/storyyeller/stable_deref_trait |
+| `stats_alloc` | `0.1.10` | MIT | https://github.com/neoeinstein/stats_alloc |
 | `strsim` | `0.11.1` | MIT | https://github.com/rapidfuzz/strsim-rs |
 | `struct-path` | `0.2.11` | Apache-2.0 | https://github.com/abdolence/struct-path-rs |
 | `subtle` | `2.6.1` | BSD-3-Clause | https://github.com/dalek-cryptography/subtle |

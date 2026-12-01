@@ -66,11 +66,82 @@ When adding executable components, add their GitHub runner jobs in the same PR. 
 
 ## Performance
 
-The [Benchmarks workflow](../.github/workflows/bench.yml) runs the Hold’em evaluator’s Criterion suite on relevant changes. The `holdem-eval-benchmark` artifact contains the measured throughput and Criterion estimates for batches of 10,000 hands. These measurements describe the checked revision. PR-to-base comparison and the broader benchmark suite are tracked in #109.
+The [Benchmarks workflow](../.github/workflows/bench.yml) runs on pull
+requests and pushes to `main` when benchmarked code or the workflow changes.
+It runs the suites below on GitHub-hosted runners under the pinned
+toolchain (`rust-toolchain.toml`):
+
+| Suite | Bench | What it measures |
+| --- | --- | --- |
+| `holdem-eval` | `crates/games/holdem-eval/benches/eval.rs` (Criterion) | Evaluator throughput over batches of 10,000 hands |
+| `holdem` | `crates/games/holdem/benches/hand.rs` (Criterion) | Full-hand play and Hold'em settlement throughput |
+| `sqlite-commit` | `crates/store-sqlite/benches/commit.rs` | SQLite commit latency and logical row writes per scripted hand |
+| `deal-replay` | `crates/table/benches/deal_replay.rs` | Mini-game deal and snapshot-replay throughput (#109) |
+| `allocations` | `crates/table/benches/allocations.rs` | Heap allocations and bytes per mini-game hand (#109) |
+| `encoding` | `crates/service/benches/encoding.rs` | Response encode time and size for the hot responses (#109) |
+| `scripted-hand-store` | `crates/store/benches/scripted_hand.rs` | Logical store reads/writes per scripted hand (#109) |
+
+Each suite runs repeated samples and reports the median and workload size.
+The hand-rolled suites (`deal-replay`, `allocations`, `encoding`,
+`scripted-hand-store`) print one `DEKKI_BENCH_JSON` line per metric; the
+Criterion and commit suites publish their usual artifacts. Every suite
+job uploads its raw log as an artifact (14-day retention); the `compare`
+job uploads none — it posts the comparison table as a PR comment.
+
+### Reading the comparison table
+
+On pull requests the `compare` job runs the same suites on the PR revision
+and on the base revision, then posts (and updates on later pushes) one
+comment with a summary table: benchmark, metric, PR median, base median,
+change, and verdict. A bench that does not exist at the base revision is
+reported as new, with no baseline. The rules:
+
+* **Timings and sizes are trend warnings.** A timing or encoded size more
+  than 20% above the base median warns in the table; it never fails the
+  job. Runner timings are noisy — re-run before acting on a warning, and
+  file an issue for a regression that needs follow-up.
+* **Allocations are a warning-only trend.** Allocations and bytes per hand
+  are exact for the scripted hand, so any increase over the base warns in
+  the table; it never fails the job.
+* **Store read/write counts are hard gates.** The counts in
+  `scripted_hand_store` are exact for the scripted hand, so any increase
+  over the base fails the `compare` job. A count change means the
+  command/store path does more work per hand — investigate before landing.
+
+### Running benchmarks locally
+
+```sh
+DEKKI_BENCH=1 cargo test --release --locked -p dekki-table --features testgame \
+  --bench deal_replay -- --nocapture --test-threads=1
+DEKKI_BENCH=1 cargo test --release --locked -p dekki-table --features testgame \
+  --bench allocations -- --nocapture --test-threads=1
+DEKKI_BENCH=1 cargo test --release --locked -p dekki-service --bench encoding \
+  -- --nocapture --test-threads=1
+DEKKI_BENCH=1 cargo test --release --locked -p dekki-store --features testgame \
+  --bench scripted_hand -- --nocapture --test-threads=1
+```
+
+Run the hand-rolled suites with `cargo test --release`, not `cargo bench`:
+they are `#[test]`s, and `cargo bench` only executes `#[bench]` functions, so
+it would report them ignored and print no results. (The Criterion suites do
+run under `cargo bench`.)
+
+`DEKKI_BENCH=1` selects the full measurement (7 samples); without it each
+bench runs a small smoke workload — that is also what
+`cargo test --all-targets` runs, since bench targets execute under
+`cargo test`. Use `--test-threads=1`: the allocations bench counts through
+one global allocator, and serial runs keep timings comparable.
 
 Use CI to report test, build and model-check time, and publish measurements as artifacts. TLC also reports explored states and compares them with reviewed budgets in the check script. Check state growth and wall time when changing a model. A state increase may be acceptable when it covers an additional behavior. Record the justification and review any budget change alongside the model.
 
-Add runnable code benchmarks with the first executable engine, transport and storage paths. Start with deal/replay throughput, allocations, Hold’em settlement, response encoding, and read/write counts for a scripted hand. Add command and reconnect latency when the integration harness exists. Run representative workloads on GitHub-hosted runners. Compare changed and base revisions under the same runner and pinned toolchain. Use repeated samples and report the median and workload size. For live Cloud Run or Firestore measurements, use an infrastructure-managed staging environment and record its region and configuration. Use trend warnings for noisy timing data and hard gates only for reproducible budgets. Link results with performance-sensitive changes and file an issue for regressions that require follow-up.
+The benchmark list in #109 is complete: deal/replay throughput,
+allocations, Hold'em settlement (in `hand.rs`, landed with #234),
+response encoding, and read/write counts for a scripted hand. What is not
+built yet is command and reconnect latency — that needs the integration
+harness (#98). For live Cloud Run or Firestore measurements, use an
+infrastructure-managed staging environment and record its region and
+configuration. Link results with performance-sensitive changes and file an
+issue for regressions that require follow-up.
 
 ## Keeping design and implementation aligned
 

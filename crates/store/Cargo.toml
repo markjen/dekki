@@ -12,11 +12,14 @@ workspace = true
 [features]
 # The shared adapter contract suite (store::contract), for adapter crates' tests.
 contract = []
+# The table mini-game (dekki-table/testgame), for the scripted-hand bench.
+testgame = ["dekki-table/testgame"]
 
 [dependencies]
 dekki-table = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+dekki-rules-core = { workspace = true } # the scripted-hand bench drives the mini-game directly
 dekki-store = { path = ".", version = "0.1.0", features = ["contract"] }
 proptest = { workspace = true }
