@@ -24,7 +24,9 @@ void main() {
     );
     await openHome(tester);
 
-    expect(find.text('K7QX-4MND'), findsWidgets);
+    // The deep link lands on the resolved preview (#81).
+    expect(find.text('Friday cards'), findsOneWidget);
+    expect(find.text('Join table'), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -75,7 +77,11 @@ void main() {
     await tester.enterText(find.byType(TextField), 'k7qx 4mnd');
     await tester.tap(find.text('Preview invite'));
     await tester.pumpAndSettle();
-    expect(find.text('K7QX-4MND'), findsWidgets);
-    expect(find.text('Table details are unavailable.'), findsOneWidget);
+    expect(find.text('Friday cards'), findsOneWidget);
+    expect(
+      find.text('Hosted by Priya · Hold\'em · 5 of 6 seated'),
+      findsOneWidget,
+    );
+    expect(find.text('Your name at this table'), findsOneWidget);
   });
 }

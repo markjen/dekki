@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/router.dart';
+import '../join/invite_resolution.dart';
+import '../join/join_page.dart';
+import 'create_table_page.dart';
 import 'recent_tables.dart';
 
 enum _Destination {
@@ -38,12 +40,21 @@ class HomeShell extends StatefulWidget {
     required this.appName,
     required this.settingsBuilder,
     required this.recentTablesSource,
+    this.inviteResolver = const UnavailableInviteServices(),
+    this.tableCreator = const UnavailableInviteServices(),
+    this.tableJoiner = const UnavailableInviteServices(),
     super.key,
   });
 
   final String appName;
   final WidgetBuilder settingsBuilder;
   final RecentTablesSource recentTablesSource;
+
+  /// Invite collaborators for the create/join flows (#81); the app wires
+  /// the dev fakes in the dev flavor.
+  final InviteResolver inviteResolver;
+  final TableCreator tableCreator;
+  final TableJoiner tableJoiner;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -117,6 +128,9 @@ class _HomeShellState extends State<HomeShell> {
       _Destination.home => _HomePage(
         recentTables: recentTables,
         onOpenTable: _openTable,
+        inviteResolver: widget.inviteResolver,
+        tableCreator: widget.tableCreator,
+        tableJoiner: widget.tableJoiner,
       ),
       _Destination.table => Center(
         child: Text(_currentTable?.name ?? 'No active table'),
@@ -213,10 +227,19 @@ class _RecentTablesError extends StatelessWidget {
 }
 
 class _HomePage extends StatelessWidget {
-  const _HomePage({required this.recentTables, required this.onOpenTable});
+  const _HomePage({
+    required this.recentTables,
+    required this.onOpenTable,
+    required this.inviteResolver,
+    required this.tableCreator,
+    required this.tableJoiner,
+  });
 
   final List<RecentTable> recentTables;
   final ValueChanged<RecentTable> onOpenTable;
+  final InviteResolver inviteResolver;
+  final TableCreator tableCreator;
+  final TableJoiner tableJoiner;
 
   @override
   Widget build(BuildContext context) {
@@ -287,19 +310,20 @@ class _HomePage extends StatelessWidget {
                 children: [
                   FilledButton.tonal(
                     onPressed: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(builder: (context) => const JoinPage()),
+                      MaterialPageRoute(
+                        builder: (context) => JoinPage(
+                          inviteResolver: inviteResolver,
+                          tableJoiner: tableJoiner,
+                        ),
+                      ),
                     ),
                     child: const Text('Join table'),
                   ),
                   FilledButton.icon(
                     onPressed: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(
-                        builder: (context) => Scaffold(
-                          appBar: AppBar(title: const Text('Create table')),
-                          body: const Center(
-                            child: Text('Table creation is unavailable.'),
-                          ),
-                        ),
+                        builder: (context) =>
+                            CreateTablePage(tableCreator: tableCreator),
                       ),
                     ),
                     icon: const Icon(Icons.add),

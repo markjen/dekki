@@ -1,0 +1,374 @@
+/// Join with code: paste-tolerant entry, table preview, guest display
+/// name and invalid-invite handling (#81).
+///
+/// Follows the mockups in `docs/ui-design.md` ("Join with code",
+/// "Code not active") and `docs/user-flows.md`: the code entry accepts
+/// paste, removes separators and normalizes case; the preview shows the
+/// table name and host; guests join with a display name and can sign in
+/// later. Invalid, rotated, expired and rate-limited codes all show one
+/// message — "Ask the host for a new link" — with the code kept editable,
+/// so a guesser cannot tell which codes once existed. An online failure
+/// keeps the entered values for retry.
+///
+/// A deep link `/j/<code>` lands here with the code prefilled and the
+/// preview resolved automatically (the route lives in `app/router.dart`).
+library;
+
+import 'package:material_ui/material_ui.dart';
+
+import 'invite_code.dart';
+import 'invite_resolution.dart';
+
+/// Joins a table from an invite code.
+///
+/// [inviteResolver] and [tableJoiner] default to
+/// [UnavailableInviteServices]; the app wires the dev fakes in the dev
+/// flavor and the table-service client once #73 lands. [onJoined] fires
+/// after a successful join so #87 can route into the lobby without
+/// changing this page; without it the page shows a confirmation.
+class JoinPage extends StatefulWidget {
+  const JoinPage({
+    this.initialCode,
+    this.inviteResolver = const UnavailableInviteServices(),
+    this.tableJoiner = const UnavailableInviteServices(),
+    this.onJoined,
+    super.key,
+  });
+
+  final String? initialCode;
+  final InviteResolver inviteResolver;
+  final TableJoiner tableJoiner;
+
+  /// Called with the joined table; defaults to an in-page confirmation.
+  final ValueChanged<JoinedTable>? onJoined;
+
+  @override
+  State<JoinPage> createState() => _JoinPageState();
+}
+
+enum _Step { code, preview, joined }
+
+class _JoinPageState extends State<JoinPage> {
+  late final TextEditingController _codeController;
+  late final TextEditingController _nameController;
+  _Step _step = _Step.code;
+  TablePreview? _preview;
+  JoinedTable? _joined;
+  String? _joinedAs;
+  bool _busy = false;
+  bool _formatError = false;
+  bool _nameError = false;
+  InviteFailure? _failure;
+
+  @override
+  void initState() {
+    super.initState();
+    final initialCode = widget.initialCode;
+    final normalized = initialCode == null
+        ? null
+        : normalizeInviteCode(initialCode);
+    _codeController = TextEditingController(
+      text: normalized ?? initialCode ?? '',
+    );
+    _nameController = TextEditingController();
+    _formatError = initialCode != null && normalized == null;
+    if (normalized != null) {
+      // A deep link lands on the preview, not on an empty form.
+      _resolve(normalized);
+    }
+  }
+
+  @override
+  void dispose() {
+    _codeController.dispose();
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _resolve(String canonicalCode) async {
+    setState(() {
+      _busy = true;
+      _formatError = false;
+      _failure = null;
+    });
+    final resolution = await widget.inviteResolver.resolveInvite(canonicalCode);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      switch (resolution) {
+        case InviteResolved(:final preview):
+          _preview = preview;
+          _step = _Step.preview;
+        case InviteNotResolved(:final failure):
+          _failure = failure;
+          _preview = null;
+          _step = _Step.code;
+      }
+    });
+  }
+
+  void _previewInvite() {
+    final code = normalizeInviteCode(_codeController.text);
+    if (code == null) {
+      setState(() {
+        _formatError = true;
+        _failure = null;
+        _preview = null;
+      });
+      return;
+    }
+    _codeController.text = code;
+    _resolve(code);
+  }
+
+  Future<void> _join() async {
+    final preview = _preview;
+    final name = _nameController.text.trim();
+    if (preview == null) return;
+    if (name.isEmpty) {
+      setState(() => _nameError = true);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _nameError = false;
+      _failure = null;
+    });
+    try {
+      final joined = await widget.tableJoiner.joinTable(
+        canonicalCode: preview.code,
+        displayName: name,
+      );
+      if (!mounted) return;
+      widget.onJoined?.call(joined);
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _joined = joined;
+        _joinedAs = name;
+        _step = _Step.joined;
+      });
+    } on InviteException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _failure = error.failure;
+        if (error.failure != InviteFailure.unavailable) {
+          // An inactive or rate-limited code goes back to the editable
+          // code step; an online failure stays on the preview so the
+          // entered name is kept for retry.
+          _preview = null;
+          _step = _Step.code;
+        }
+      });
+    }
+  }
+
+  void _editCode() {
+    setState(() {
+      _preview = null;
+      _failure = null;
+      _formatError = false;
+      _step = _Step.code;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Join a table')),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: ListView(
+            padding: const EdgeInsets.all(24),
+            shrinkWrap: true,
+            children: [
+              switch (_step) {
+                _Step.code => _buildCodeStep(context),
+                _Step.preview => _buildPreviewStep(context),
+                _Step.joined => _buildJoinedStep(context),
+              },
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCodeStep(BuildContext context) {
+    final failure = _failure;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Enter the invite code',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _codeController,
+          decoration: InputDecoration(
+            labelText: 'Invite code',
+            hintText: 'ABCD-EFGH',
+            errorText: _formatError
+                ? 'Enter an 8-character invite code.'
+                : null,
+          ),
+          textCapitalization: TextCapitalization.characters,
+          enabled: !_busy,
+          onChanged: (_) {
+            if (_formatError || failure != null) {
+              setState(() {
+                _formatError = false;
+                _failure = null;
+              });
+            }
+          },
+          onSubmitted: (_) => _previewInvite(),
+        ),
+        if (failure == InviteFailure.inactive ||
+            failure == InviteFailure.rateLimited) ...[
+          const SizedBox(height: 16),
+          const _FailureBanner(
+            message:
+                'This code isn\u2019t active. It may be mistyped, rotated '
+                'or expired. Ask the host for a new link.',
+          ),
+        ],
+        if (failure == InviteFailure.unavailable) ...[
+          const SizedBox(height: 16),
+          const _FailureBanner(
+            message:
+                'Couldn\u2019t reach Dekki. Your code is saved \u2014 '
+                'try again.',
+          ),
+        ],
+        const SizedBox(height: 16),
+        FilledButton(
+          onPressed: _busy ? null : _previewInvite,
+          child: _busy
+              ? const Text('Checking\u2026')
+              : Text(failure == null ? 'Preview invite' : 'Try again'),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Codes last up to 90 days. The host can rotate a code at any '
+          'time; the old one stops working at once.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPreviewStep(BuildContext context) {
+    final preview = _preview!;
+    final failure = _failure;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Card(
+          child: ListTile(
+            leading: CircleAvatar(
+              child: Text(
+                preview.title.isEmpty ? '?' : preview.title.characters.first,
+              ),
+            ),
+            title: Text(preview.title),
+            subtitle: preview.subtitle.isEmpty ? null : Text(preview.subtitle),
+            trailing: TextButton(
+              onPressed: _busy ? null : _editCode,
+              child: const Text('Edit code'),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _nameController,
+          decoration: InputDecoration(
+            labelText: 'Your name at this table',
+            hintText: 'Your display name',
+            errorText: _nameError ? 'Enter a name to join with.' : null,
+          ),
+          textCapitalization: TextCapitalization.words,
+          enabled: !_busy,
+          onChanged: (_) {
+            if (_nameError) setState(() => _nameError = false);
+          },
+          onSubmitted: (_) => _join(),
+        ),
+        if (failure == InviteFailure.unavailable) ...[
+          const SizedBox(height: 16),
+          const _FailureBanner(
+            message:
+                'Couldn\u2019t reach Dekki. Your code and name are saved '
+                '\u2014 try again.',
+          ),
+        ],
+        const SizedBox(height: 16),
+        FilledButton(
+          onPressed: _busy ? null : _join,
+          child: _busy ? const Text('Joining\u2026') : const Text('Join table'),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Join as guest \u00b7 sign in later. Signing in later keeps this '
+          'table, your seat and your chips.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildJoinedStep(BuildContext context) {
+    final joined = _joined!;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'You\u2019re at the table',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'You joined ${joined.title}'
+          '${_joinedAs == null ? '' : ' as $_joinedAs'}.',
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'The lobby arrives with #87; for now, head back Home.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 16),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Done'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Warning banner for invite failures; the message, not colour alone,
+/// carries the state.
+class _FailureBanner extends StatelessWidget {
+  const _FailureBanner({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.errorContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        message,
+        style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
+      ),
+    );
+  }
+}
