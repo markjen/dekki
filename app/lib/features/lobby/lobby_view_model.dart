@@ -1,0 +1,412 @@
+/// Lobby presentation model: derives everything the lobby screens show
+/// from one [SessionView] (`docs/user-flows.md`, "Lobby, game selection
+/// and switching" and the Lobby / Acting leader & seating / On the rail
+/// mockups).
+///
+/// The model is pure: it takes no transport and makes no decisions the
+/// server owns. The server re-checks the leader, phase and start
+/// preconditions at commit (`spec/TableSeating.tla`, #56), so the
+/// start gate here is a client-side explanation, never an authorization.
+///
+/// Two fields the wire view does not carry yet are explicit inputs so the
+/// gap is visible instead of guessed:
+///
+/// * [LobbyViewModel.fromSession]'s `leaderMemberId`: the projection
+///   carries `owner_member_id` but no current-leader id and no per-member
+///   presence, so without an override the model marks the owner as the
+///   leader. The owner leads while connected, so gating leader controls
+///   on the owner is sound but incomplete: a non-owner acting leader
+///   cannot be identified (or offered the controls) until the projection
+///   carries the leader id. The same gap means per-member connection
+///   ("Connected · on the rail", "Owner · away") and the "filling seats"
+///   reason are approximations: any rail member counts as waiting.
+/// * [LobbyRailHand]: the projection always returns `active_hand: None`
+///   today (#55), so the rail view shows public plays only when the
+///   owner supplies a hand snapshot; without one it shows the watching
+///   state, seats and help.
+library;
+
+import '../../api/gen/dekki/card/v1/common.pb.dart' as wire;
+import '../../api/gen/dekki/card/v1/table.pb.dart';
+import '../../core/models/playing_card.dart';
+
+/// Seat counts the server uses for a fresh run (`Game::max_seats` in
+/// `crates/table`): Hold'em always seats 10 today — the 6/9 choice has no
+/// wire field (`HoldEmRules` carries blinds and starting stack only) — and
+/// Hearts, Big Two and Euchre seat 4.
+int seatCountForGame(wire.Game game) {
+  return switch (game) {
+    wire.Game.GAME_TEXAS_HOLD_EM => 10,
+    wire.Game.GAME_HEARTS ||
+    wire.Game.GAME_BIG_TWO ||
+    wire.Game.GAME_EUCHRE => 4,
+    _ => 0,
+  };
+}
+
+/// Whether the game needs every seat filled before a hand can start.
+/// Hold'em plays short-handed; the four-seat games do not.
+bool gameNeedsFullTable(wire.Game game) {
+  return switch (game) {
+    wire.Game.GAME_HEARTS ||
+    wire.Game.GAME_BIG_TWO ||
+    wire.Game.GAME_EUCHRE => true,
+    _ => false,
+  };
+}
+
+/// Display name for a game, matching the mockups.
+String gameLabel(wire.Game game) {
+  return switch (game) {
+    wire.Game.GAME_TEXAS_HOLD_EM => 'Hold’em',
+    wire.Game.GAME_HEARTS => 'Hearts',
+    wire.Game.GAME_BIG_TWO => 'Big Two',
+    wire.Game.GAME_EUCHRE => 'Euchre',
+    _ => 'No game selected',
+  };
+}
+
+/// Formats a chip amount with thousands separators (1,150).
+String formatChips(int value) {
+  final digits = value.abs().toString();
+  final buffer = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) buffer.write(',');
+    buffer.write(digits[i]);
+  }
+  final formatted = buffer.toString();
+  return value < 0 ? '-$formatted' : formatted;
+}
+
+/// The public part of a hand in progress, as the rail sees it: board,
+/// pot, who is to act, and how many private cards each seated member
+/// holds. No private cards are ever carried here.
+class LobbyRailHand {
+  const LobbyRailHand({
+    required this.board,
+    required this.pot,
+    required this.actingMemberId,
+    this.handSizes = const {},
+  });
+
+  /// Public board cards, in play order.
+  final List<PlayingCard> board;
+
+  /// Total chips in the pot(s).
+  final int pot;
+
+  /// Member id of the player to act, or '' when nobody is to act.
+  final String actingMemberId;
+
+  /// Private-card counts by member id.
+  final Map<String, int> handSizes;
+}
+
+/// Whether the leader may start a hand, and why not when disabled.
+/// The reason strings match `docs/user-flows.md` and issue #87.
+class LobbyStartGate {
+  const LobbyStartGate._(this.enabled, this.reason, this.help);
+
+  /// Start is allowed.
+  const LobbyStartGate.enabled() : this._(true, null, null);
+
+  /// Start is disabled for [reason]; [help] explains it in full.
+  const LobbyStartGate.disabled({required String reason, required String help})
+    : this._(false, reason, help);
+
+  final bool enabled;
+
+  /// Short reason shown beside the disabled Start button.
+  final String? reason;
+
+  /// Full explanation shown in the help sheet.
+  final String? help;
+}
+
+/// One seat in the lobby list: occupied or open.
+class LobbySeat {
+  const LobbySeat({
+    required this.seatNumber,
+    required this.member,
+    required this.isLeader,
+    required this.isViewer,
+    required this.isOwner,
+  });
+
+  final int seatNumber;
+
+  /// The seated member, or null for an open seat.
+  final MemberView? member;
+
+  final bool isLeader;
+  final bool isViewer;
+  final bool isOwner;
+
+  bool get isOpen => member == null;
+}
+
+/// Everything the lobby, seat list and rail view render, derived from one
+/// session snapshot.
+class LobbyViewModel {
+  const LobbyViewModel._({
+    required this.session,
+    required this.leaderMemberId,
+    required this.leaderMember,
+    required this.viewerMember,
+    required this.railHand,
+    required this.game,
+    required this.hasGame,
+    required this.seatCount,
+    required this.seats,
+    required this.rail,
+    required this.viewerIsOwner,
+    required this.viewerIsLeader,
+    required this.viewerSeatNumber,
+    required this.seatedCount,
+    required this.openSeats,
+    required this.readyCount,
+    required this.seatsFilled,
+    required this.shareInviteVisible,
+    required this.startGate,
+  });
+
+  /// Derives the model from a session snapshot.
+  ///
+  /// Pass the current leader id when the caller knows it; otherwise the
+  /// owner is treated as the leader (see the library doc comment for
+  /// why that is only an approximation while the owner is away).
+  factory LobbyViewModel.fromSession(
+    SessionView session, {
+    String? leaderMemberId,
+    LobbyRailHand? railHand,
+  }) {
+    final leaderId = leaderMemberId ?? session.ownerMemberId;
+    final game = session.selectedRules.game;
+    final hasGame =
+        session.hasSelectedRules() && game != wire.Game.GAME_UNSPECIFIED;
+    final count = seatCountForGame(game);
+    final members = session.members;
+    final byId = {for (final member in members) member.memberId: member};
+    final viewer = byId[session.viewerMemberId];
+    final seated = <int, MemberView>{};
+    final railMembers = <MemberView>[];
+    for (final member in members) {
+      if (member.hasSeatNumber() &&
+          member.seatNumber >= 1 &&
+          member.seatNumber <= count) {
+        seated[member.seatNumber] = member;
+      } else {
+        railMembers.add(member);
+      }
+    }
+    final seats = <LobbySeat>[
+      for (var number = 1; number <= count; number++)
+        LobbySeat(
+          seatNumber: number,
+          member: seated[number],
+          isLeader: seated[number]?.memberId == leaderId,
+          isViewer: seated[number]?.memberId == session.viewerMemberId,
+          isOwner: seated[number]?.memberId == session.ownerMemberId,
+        ),
+    ];
+    final open = <int>[
+      for (final seat in seats)
+        if (seat.isOpen) seat.seatNumber,
+    ];
+    final filled = count > 0 && seated.length >= count;
+    return LobbyViewModel._(
+      session: session,
+      leaderMemberId: leaderId,
+      leaderMember: byId[leaderId],
+      viewerMember: viewer,
+      railHand: railHand,
+      game: game,
+      hasGame: hasGame,
+      seatCount: count,
+      seats: List.unmodifiable(seats),
+      rail: List.unmodifiable(railMembers),
+      viewerIsOwner:
+          session.viewerMemberId.isNotEmpty &&
+          session.viewerMemberId == session.ownerMemberId,
+      viewerIsLeader:
+          session.viewerMemberId.isNotEmpty &&
+          session.viewerMemberId == leaderId,
+      viewerSeatNumber: viewer?.hasSeatNumber() == true
+          ? viewer!.seatNumber
+          : null,
+      seatedCount: seated.length,
+      openSeats: List.unmodifiable(open),
+      readyCount: members.where((member) => member.ready).length,
+      seatsFilled: filled,
+      shareInviteVisible: !filled,
+      startGate: _startGate(
+        hasGame: hasGame,
+        game: game,
+        seatedCount: seated.length,
+        seatCount: count,
+        openSeats: open,
+        railCount: railMembers.length,
+      ),
+    );
+  }
+
+  final SessionView session;
+
+  /// The current leader's member id: the override, or the owner.
+  final String leaderMemberId;
+
+  /// The leader's member view, when they are at the table.
+  final MemberView? leaderMember;
+
+  /// The viewer's member view, when they are at the table.
+  final MemberView? viewerMember;
+
+  /// Public hand snapshot for the rail view, when supplied.
+  final LobbyRailHand? railHand;
+
+  final wire.Game game;
+  final bool hasGame;
+  final int seatCount;
+  final List<LobbySeat> seats;
+  final List<MemberView> rail;
+  final bool viewerIsOwner;
+  final bool viewerIsLeader;
+  final int? viewerSeatNumber;
+  final int seatedCount;
+  final List<int> openSeats;
+  final int readyCount;
+  final bool seatsFilled;
+
+  /// Share invite stays visible until seats are filled.
+  final bool shareInviteVisible;
+
+  /// The client-side start gate. The server still re-checks at commit.
+  final LobbyStartGate startGate;
+
+  bool get isBetweenHands => session.phase == wire.Phase.PHASE_BETWEEN_HANDS;
+  bool get isPlaying => session.phase == wire.Phase.PHASE_PLAYING;
+  bool get isArchived => session.phase == wire.Phase.PHASE_ARCHIVED;
+  bool get viewerIsSeated => viewerSeatNumber != null;
+  bool get viewerIsOnRail => viewerMember != null && viewerSeatNumber == null;
+
+  String get title => session.title;
+
+  String get gameLabelText {
+    if (!hasGame) return 'No game selected';
+    return '$gameName · $seatCount seats';
+  }
+
+  String get gameName => gameLabel(game);
+
+  /// One-line summary of the selected game's settings, or null when no
+  /// game is selected.
+  String? get settingsSummary {
+    if (!hasGame) return null;
+    final rules = session.selectedRules;
+    return switch (game) {
+      wire.Game.GAME_TEXAS_HOLD_EM => () {
+        final holdEm = rules.hasHoldEm() ? rules.holdEm : null;
+        final small = holdEm?.smallBlind.toInt() ?? 0;
+        final big = holdEm?.bigBlind.toInt() ?? 0;
+        final stack = holdEm?.startingStack.toInt() ?? 0;
+        final effectiveStack = stack > 0 ? stack : session.defaultStack.toInt();
+        final blinds = small > 0 && big > 0
+            ? 'Blinds ${formatChips(small)}/${formatChips(big)}'
+            : 'Blinds not set';
+        final stackText = effectiveStack > 0
+            ? 'start ${formatChips(effectiveStack)}'
+            : 'starting stack not set';
+        return '$blinds · $stackText';
+      }(),
+      wire.Game.GAME_HEARTS => () {
+        final target = rules.hasHearts() ? rules.hearts.targetScore : 0;
+        return 'Target ${target > 0 ? target : 100} points';
+      }(),
+      wire.Game.GAME_BIG_TWO => 'Pinned variant · 4 seats',
+      wire.Game.GAME_EUCHRE => () {
+        final target = rules.hasEuchre() ? rules.euchre.targetScore : 0;
+        return 'Target ${target > 0 ? target : 10} points · '
+            'teams 1 & 3 vs 2 & 4';
+      }(),
+      _ => null,
+    };
+  }
+
+  /// Display name of the leader, or 'The leader' when unknown.
+  String get leaderName => leaderMember?.displayName.isNotEmpty == true
+      ? leaderMember!.displayName
+      : 'The leader';
+
+  /// Short help beside the primary button: who starts the next hand.
+  String get startsText {
+    if (viewerIsLeader) return 'You start the next hand';
+    return '$leaderName starts the next hand';
+  }
+
+  /// Role line for a member row, matching the mockups.
+  String roleFor(MemberView member) {
+    final isLeader = member.memberId == leaderMemberId;
+    final isOwner = member.memberId == session.ownerMemberId;
+    if (isOwner && isLeader) return 'Owner and leader';
+    if (isOwner) return 'Owner';
+    if (isLeader) return 'Acting leader';
+    return 'Member';
+  }
+
+  static LobbyStartGate _startGate({
+    required bool hasGame,
+    required wire.Game game,
+    required int seatedCount,
+    required int seatCount,
+    required List<int> openSeats,
+    required int railCount,
+  }) {
+    if (!hasGame) {
+      return const LobbyStartGate.disabled(
+        reason: 'Choose a game first',
+        help:
+            'Pick a game in Choose game first. Choosing a game sets '
+            'the seats and the starting stack for the next hand.',
+      );
+    }
+    if (seatedCount < 2) {
+      return const LobbyStartGate.disabled(
+        reason: 'Need at least two seated players',
+        help:
+            'At least two seated players are needed to start a hand. '
+            'Seat members from the rail, or share the invite.',
+      );
+    }
+    final railWaits = openSeats.isNotEmpty && railCount > 0;
+    if (gameNeedsFullTable(game) && seatedCount < seatCount) {
+      if (railWaits) {
+        return const LobbyStartGate.disabled(
+          reason: 'Filling seats',
+          help:
+              'The table draws from the connected rail between hands. '
+              'Start becomes available once no connected rail member is '
+              'waiting for an open seat and the game’s other requirements '
+              'are met.',
+        );
+      }
+      final name = gameLabel(game);
+      return LobbyStartGate.disabled(
+        reason: '$name needs four seated players',
+        help:
+            '$name needs four seated players before the hand can '
+            'start. Seat members from the rail, or share the invite.',
+      );
+    }
+    if (railWaits) {
+      return const LobbyStartGate.disabled(
+        reason: 'Filling seats',
+        help:
+            'The table draws from the connected rail between hands. '
+            'Start becomes available once no connected rail member is '
+            'waiting for an open seat and the game’s other requirements '
+            'are met.',
+      );
+    }
+    return const LobbyStartGate.enabled();
+  }
+}
