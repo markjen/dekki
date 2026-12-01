@@ -18,7 +18,7 @@ the `dekki-sandbox` project (GCP project `1058726932536`), with:
   wipes sandbox state;
 - no production data, ever.
 
-It is defined in `infra/envs/sandbox` and deployed by the same pipeline
+It will be defined in `infra/envs/sandbox` and deployed by the same pipeline
 as staging and production. The starter-client examples (#96) will run
 against it in a scheduled CI job, so the sandbox doubles as the
 public-API smoke test.

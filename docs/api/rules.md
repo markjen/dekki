@@ -29,7 +29,7 @@ to another version.
 | --- | --- | --- | --- |
 | Texas Hold'em | `"1"` | [docs/rules/holdem.md](../rules/holdem.md) | Blinds only; no antes or straddles. `starting_stack` is not yet wired to the module config (#64): the run layer passes real per-seat stacks when it deals. |
 | Hearts | `"1"` | [docs/rules/hearts.md](../rules/hearts.md) | Target score 100 by default (`target_score` 0 means 100). |
-| Big Two | `"1"` | [docs/rules/big-two.md](../rules/big-two.md) | Both proposed defaults are confirmed by owner decision #158 (2026-11-29): the previous hand's 1st-place finisher leads hand 2 and later with any legal combination, and play continues to a full finishing order. The "proposed default" markers in the rules doc are removed by open PR #256. |
+| Big Two | `"1"` | [docs/rules/big-two.md](../rules/big-two.md) | Both proposed defaults are confirmed by owner decision #158 (2026-11-29): the previous hand's 1st-place finisher leads hand 2 and later with any legal combination, and play continues to a full finishing order. The "proposed default" markers in the rules doc were removed by PR #256 (merged 2026-12-01). |
 | Euchre | `"1"` | [docs/rules/euchre.md](../rules/euchre.md) | `stick_the_dealer` default is provisional pending the owner decision in #42; the module implements both behaviours. `allow_defend_alone` is pinned false in #42 and the v1 module refuses runs that set it — no defend-alone flow is pinned yet. |
 
 The rules docs are the authority for each variant; the proto messages
