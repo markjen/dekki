@@ -752,37 +752,11 @@ class BulkAdjustStack extends $pb.GeneratedMessage {
   $core.List<AdjustStack> get adjustments => $_getList(0);
 }
 
-enum TurnCommand_Action {
-  playCards,
-  passCards,
-  passTurn,
-  chooseTrump,
-  discard,
-  check_7,
-  call,
-  wagerTo,
-  fold,
-  allIn,
-  hearts,
-  holdEm,
-  bigTwo,
-  euchre,
-  notSet
-}
+enum TurnCommand_Action { hearts, holdEm, bigTwo, euchre, notSet }
 
 class TurnCommand extends $pb.GeneratedMessage {
   factory TurnCommand({
     $core.String? handId,
-    $1.CardList? playCards,
-    $1.CardList? passCards,
-    $1.Empty? passTurn,
-    $5.TrumpChoice? chooseTrump,
-    $1.Card? discard,
-    $1.Empty? check_7,
-    $1.Empty? call,
-    $fixnum.Int64? wagerTo,
-    $1.Empty? fold,
-    $1.Empty? allIn,
     $3.HeartsCommand? hearts,
     $2.HoldEmCommand? holdEm,
     $4.BigTwoCommand? bigTwo,
@@ -791,36 +765,6 @@ class TurnCommand extends $pb.GeneratedMessage {
     final $result = create();
     if (handId != null) {
       $result.handId = handId;
-    }
-    if (playCards != null) {
-      $result.playCards = playCards;
-    }
-    if (passCards != null) {
-      $result.passCards = passCards;
-    }
-    if (passTurn != null) {
-      $result.passTurn = passTurn;
-    }
-    if (chooseTrump != null) {
-      $result.chooseTrump = chooseTrump;
-    }
-    if (discard != null) {
-      $result.discard = discard;
-    }
-    if (check_7 != null) {
-      $result.check_7 = check_7;
-    }
-    if (call != null) {
-      $result.call = call;
-    }
-    if (wagerTo != null) {
-      $result.wagerTo = wagerTo;
-    }
-    if (fold != null) {
-      $result.fold = fold;
-    }
-    if (allIn != null) {
-      $result.allIn = allIn;
     }
     if (hearts != null) {
       $result.hearts = hearts;
@@ -846,16 +790,6 @@ class TurnCommand extends $pb.GeneratedMessage {
 
   static const $core.Map<$core.int, TurnCommand_Action>
       _TurnCommand_ActionByTag = {
-    2: TurnCommand_Action.playCards,
-    3: TurnCommand_Action.passCards,
-    4: TurnCommand_Action.passTurn,
-    5: TurnCommand_Action.chooseTrump,
-    6: TurnCommand_Action.discard,
-    7: TurnCommand_Action.check_7,
-    8: TurnCommand_Action.call,
-    9: TurnCommand_Action.wagerTo,
-    10: TurnCommand_Action.fold,
-    11: TurnCommand_Action.allIn,
     12: TurnCommand_Action.hearts,
     13: TurnCommand_Action.holdEm,
     14: TurnCommand_Action.bigTwo,
@@ -866,28 +800,8 @@ class TurnCommand extends $pb.GeneratedMessage {
       _omitMessageNames ? '' : 'TurnCommand',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
-    ..oo(0, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
+    ..oo(0, [12, 13, 14, 15])
     ..aOS(1, _omitFieldNames ? '' : 'handId')
-    ..aOM<$1.CardList>(2, _omitFieldNames ? '' : 'playCards',
-        subBuilder: $1.CardList.create)
-    ..aOM<$1.CardList>(3, _omitFieldNames ? '' : 'passCards',
-        subBuilder: $1.CardList.create)
-    ..aOM<$1.Empty>(4, _omitFieldNames ? '' : 'passTurn',
-        subBuilder: $1.Empty.create)
-    ..aOM<$5.TrumpChoice>(5, _omitFieldNames ? '' : 'chooseTrump',
-        subBuilder: $5.TrumpChoice.create)
-    ..aOM<$1.Card>(6, _omitFieldNames ? '' : 'discard',
-        subBuilder: $1.Card.create)
-    ..aOM<$1.Empty>(7, _omitFieldNames ? '' : 'check',
-        subBuilder: $1.Empty.create)
-    ..aOM<$1.Empty>(8, _omitFieldNames ? '' : 'call',
-        subBuilder: $1.Empty.create)
-    ..a<$fixnum.Int64>(9, _omitFieldNames ? '' : 'wagerTo', $pb.PbFieldType.OU6,
-        defaultOrMaker: $fixnum.Int64.ZERO)
-    ..aOM<$1.Empty>(10, _omitFieldNames ? '' : 'fold',
-        subBuilder: $1.Empty.create)
-    ..aOM<$1.Empty>(11, _omitFieldNames ? '' : 'allIn',
-        subBuilder: $1.Empty.create)
     ..aOM<$3.HeartsCommand>(12, _omitFieldNames ? '' : 'hearts',
         subBuilder: $3.HeartsCommand.create)
     ..aOM<$2.HoldEmCommand>(13, _omitFieldNames ? '' : 'holdEm',
@@ -936,200 +850,61 @@ class TurnCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearHandId() => clearField(1);
 
-  @$pb.TagNumber(2)
-  $1.CardList get playCards => $_getN(1);
-  @$pb.TagNumber(2)
-  set playCards($1.CardList v) {
-    setField(2, v);
-  }
-
-  @$pb.TagNumber(2)
-  $core.bool hasPlayCards() => $_has(1);
-  @$pb.TagNumber(2)
-  void clearPlayCards() => clearField(2);
-  @$pb.TagNumber(2)
-  $1.CardList ensurePlayCards() => $_ensure(1);
-
-  @$pb.TagNumber(3)
-  $1.CardList get passCards => $_getN(2);
-  @$pb.TagNumber(3)
-  set passCards($1.CardList v) {
-    setField(3, v);
-  }
-
-  @$pb.TagNumber(3)
-  $core.bool hasPassCards() => $_has(2);
-  @$pb.TagNumber(3)
-  void clearPassCards() => clearField(3);
-  @$pb.TagNumber(3)
-  $1.CardList ensurePassCards() => $_ensure(2);
-
-  @$pb.TagNumber(4)
-  $1.Empty get passTurn => $_getN(3);
-  @$pb.TagNumber(4)
-  set passTurn($1.Empty v) {
-    setField(4, v);
-  }
-
-  @$pb.TagNumber(4)
-  $core.bool hasPassTurn() => $_has(3);
-  @$pb.TagNumber(4)
-  void clearPassTurn() => clearField(4);
-  @$pb.TagNumber(4)
-  $1.Empty ensurePassTurn() => $_ensure(3);
-
-  @$pb.TagNumber(5)
-  $5.TrumpChoice get chooseTrump => $_getN(4);
-  @$pb.TagNumber(5)
-  set chooseTrump($5.TrumpChoice v) {
-    setField(5, v);
-  }
-
-  @$pb.TagNumber(5)
-  $core.bool hasChooseTrump() => $_has(4);
-  @$pb.TagNumber(5)
-  void clearChooseTrump() => clearField(5);
-  @$pb.TagNumber(5)
-  $5.TrumpChoice ensureChooseTrump() => $_ensure(4);
-
-  @$pb.TagNumber(6)
-  $1.Card get discard => $_getN(5);
-  @$pb.TagNumber(6)
-  set discard($1.Card v) {
-    setField(6, v);
-  }
-
-  @$pb.TagNumber(6)
-  $core.bool hasDiscard() => $_has(5);
-  @$pb.TagNumber(6)
-  void clearDiscard() => clearField(6);
-  @$pb.TagNumber(6)
-  $1.Card ensureDiscard() => $_ensure(5);
-
-  @$pb.TagNumber(7)
-  $1.Empty get check_7 => $_getN(6);
-  @$pb.TagNumber(7)
-  set check_7($1.Empty v) {
-    setField(7, v);
-  }
-
-  @$pb.TagNumber(7)
-  $core.bool hasCheck_7() => $_has(6);
-  @$pb.TagNumber(7)
-  void clearCheck_7() => clearField(7);
-  @$pb.TagNumber(7)
-  $1.Empty ensureCheck_7() => $_ensure(6);
-
-  @$pb.TagNumber(8)
-  $1.Empty get call => $_getN(7);
-  @$pb.TagNumber(8)
-  set call($1.Empty v) {
-    setField(8, v);
-  }
-
-  @$pb.TagNumber(8)
-  $core.bool hasCall() => $_has(7);
-  @$pb.TagNumber(8)
-  void clearCall() => clearField(8);
-  @$pb.TagNumber(8)
-  $1.Empty ensureCall() => $_ensure(7);
-
-  /// Total chips committed by this player on the current street.
-  @$pb.TagNumber(9)
-  $fixnum.Int64 get wagerTo => $_getI64(8);
-  @$pb.TagNumber(9)
-  set wagerTo($fixnum.Int64 v) {
-    $_setInt64(8, v);
-  }
-
-  @$pb.TagNumber(9)
-  $core.bool hasWagerTo() => $_has(8);
-  @$pb.TagNumber(9)
-  void clearWagerTo() => clearField(9);
-
-  @$pb.TagNumber(10)
-  $1.Empty get fold => $_getN(9);
-  @$pb.TagNumber(10)
-  set fold($1.Empty v) {
-    setField(10, v);
-  }
-
-  @$pb.TagNumber(10)
-  $core.bool hasFold() => $_has(9);
-  @$pb.TagNumber(10)
-  void clearFold() => clearField(10);
-  @$pb.TagNumber(10)
-  $1.Empty ensureFold() => $_ensure(9);
-
-  @$pb.TagNumber(11)
-  $1.Empty get allIn => $_getN(10);
-  @$pb.TagNumber(11)
-  set allIn($1.Empty v) {
-    setField(11, v);
-  }
-
-  @$pb.TagNumber(11)
-  $core.bool hasAllIn() => $_has(10);
-  @$pb.TagNumber(11)
-  void clearAllIn() => clearField(11);
-  @$pb.TagNumber(11)
-  $1.Empty ensureAllIn() => $_ensure(10);
-
   @$pb.TagNumber(12)
-  $3.HeartsCommand get hearts => $_getN(11);
+  $3.HeartsCommand get hearts => $_getN(1);
   @$pb.TagNumber(12)
   set hearts($3.HeartsCommand v) {
     setField(12, v);
   }
 
   @$pb.TagNumber(12)
-  $core.bool hasHearts() => $_has(11);
+  $core.bool hasHearts() => $_has(1);
   @$pb.TagNumber(12)
   void clearHearts() => clearField(12);
   @$pb.TagNumber(12)
-  $3.HeartsCommand ensureHearts() => $_ensure(11);
+  $3.HeartsCommand ensureHearts() => $_ensure(1);
 
   @$pb.TagNumber(13)
-  $2.HoldEmCommand get holdEm => $_getN(12);
+  $2.HoldEmCommand get holdEm => $_getN(2);
   @$pb.TagNumber(13)
   set holdEm($2.HoldEmCommand v) {
     setField(13, v);
   }
 
   @$pb.TagNumber(13)
-  $core.bool hasHoldEm() => $_has(12);
+  $core.bool hasHoldEm() => $_has(2);
   @$pb.TagNumber(13)
   void clearHoldEm() => clearField(13);
   @$pb.TagNumber(13)
-  $2.HoldEmCommand ensureHoldEm() => $_ensure(12);
+  $2.HoldEmCommand ensureHoldEm() => $_ensure(2);
 
   @$pb.TagNumber(14)
-  $4.BigTwoCommand get bigTwo => $_getN(13);
+  $4.BigTwoCommand get bigTwo => $_getN(3);
   @$pb.TagNumber(14)
   set bigTwo($4.BigTwoCommand v) {
     setField(14, v);
   }
 
   @$pb.TagNumber(14)
-  $core.bool hasBigTwo() => $_has(13);
+  $core.bool hasBigTwo() => $_has(3);
   @$pb.TagNumber(14)
   void clearBigTwo() => clearField(14);
   @$pb.TagNumber(14)
-  $4.BigTwoCommand ensureBigTwo() => $_ensure(13);
+  $4.BigTwoCommand ensureBigTwo() => $_ensure(3);
 
   @$pb.TagNumber(15)
-  $5.EuchreCommand get euchre => $_getN(14);
+  $5.EuchreCommand get euchre => $_getN(4);
   @$pb.TagNumber(15)
   set euchre($5.EuchreCommand v) {
     setField(15, v);
   }
 
   @$pb.TagNumber(15)
-  $core.bool hasEuchre() => $_has(14);
+  $core.bool hasEuchre() => $_has(4);
   @$pb.TagNumber(15)
   void clearEuchre() => clearField(15);
   @$pb.TagNumber(15)
-  $5.EuchreCommand ensureEuchre() => $_ensure(14);
+  $5.EuchreCommand ensureEuchre() => $_ensure(4);
 }
 
 class ApplyCommandResponse extends $pb.GeneratedMessage {
