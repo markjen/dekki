@@ -1,0 +1,321 @@
+# API reference
+
+Every RPC and message in `dekki.card.v1` and `dekki.nearby.v1`, with the
+proto file it lives in. Field-level detail is in the proto doc comments;
+messages in `table.proto`, `history.proto`, `account.proto` and
+`big_two.proto` do not have proto comments yet — those are a follow-up
+to #105 (see [compatibility](compatibility.md#changelog)) — but they
+are documented here.
+
+## `CardTableService` — `api/dekki/card/v1/service.proto`
+
+One service for cloud and local play. Every RPC is a Connect unary
+`POST /dekki.card.v1.CardTableService/<Method>` and requires
+`Authorization: Bearer <token>` — except `GetRuleCatalog`, which is
+unauthenticated.
+
+| RPC | Request | Response | Notes |
+| --- | --- | --- | --- |
+| `CreateSession` | `CreateSessionRequest` | `CreateSessionResponse` | Create a table as its owner. Idempotent on `request_id`. |
+| `ResolveInvite` | `ResolveInviteRequest` | `ResolveInviteResponse` | Resolve a join code to its title without joining. `unimplemented` until invites land (#60/#175). |
+| `JoinSession` | `JoinSessionRequest` | `JoinSessionResponse` | Join with a join code. `unimplemented` until invites land (#60/#175). |
+| `GetRuleCatalog` | `GetRuleCatalogRequest` | `GetRuleCatalogResponse` | The rule catalog. No authentication or membership required. Currently the interop fixture. |
+| `GetSession` | `GetSessionRequest` | `GetSessionResponse` | The authorized view of one session. Members only. |
+| `ApplyCommand` | `ApplyCommandRequest` | `ApplyCommandResponse` | Apply one command, atomically and idempotently. |
+| `ReadEvents` | `ReadEventsRequest` | `ReadEventsResponse` | Events after a cursor; a stale cursor returns a snapshot. |
+| `ReportName` | `ReportNameRequest` | `ReportNameResponse` | Report a display name or table title (#71). |
+| `ListMySessions` | `ListMySessionsRequest` | `ListMySessionsResponse` | The caller's sessions. Unimplemented until store enumeration lands (#86). |
+| `ListHands` | `ListHandsRequest` | `ListHandsResponse` | Hand summaries for one session. |
+| `GetHand` | `GetHandRequest` | `GetHandResponse` | One hand's summary and events. |
+| `ListChipEntries` | `ListChipEntriesRequest` | `ListChipEntriesResponse` | Chip ledger entries for one session. |
+
+## Sessions, invites and members — `api/dekki/card/v1/table.proto`
+
+- **`GameRules`** — `game`, `rules_version` (string, e.g. `"1"`), and
+  exactly one of `hold_em`, `hearts`, `big_two`, `euchre`. Pins the
+  game and rules version for a run.
+- **`CreateSessionRequest`** — `request_id` (idempotency key), `title`,
+  `display_name` (the creator's name at the table).
+- **`CreateSessionResponse`** — `session` (the view) and `join_code`
+  (empty until invites land).
+- **`ResolveInviteRequest`** — `join_code`.
+- **`ResolveInviteResponse`** — `title` and `authority` (cloud or
+  local) of the table the code opens.
+- **`JoinSessionRequest`** — `request_id`, `join_code`, `display_name`.
+- **`JoinSessionResponse`** — `session`.
+- **`GetRuleCatalogRequest`** — empty.
+- **`GetRuleCatalogResponse`** — `options`, one `RuleOption` per game.
+- **`RuleOption`** — `defaults` (`GameRules`), `min_players`,
+  `max_players`, `uses_betting`.
+- **`GetSessionRequest`** — `session_id`.
+- **`GetSessionResponse`** — `session`.
+- **`ReportReason`** — `UNSPECIFIED`, `OFFENSIVE_NAME`,
+  `IMPERSONATION`, `SPAM`, `OTHER`.
+- **`ReportNameRequest`** — `request_id`, `session_id`,
+  `reported_member_id` (empty means the report targets the table title),
+  `reason`, `detail` (free text, at most 500 characters).
+- **`ReportNameResponse`** — `report_id`.
+- **`SessionView`** — `session_id`, `title`, `state_version`,
+  `event_cursor`, `authority_epoch`, `authority`, `phase`,
+  `owner_member_id`, `viewer_member_id`, `members`, `selected_rules`,
+  `active_hand`, `join_code` (owner only, empty until invites land),
+  `default_stack`, `game_run_id`, `game_scores`.
+- **`MemberView`** — `member_id`, `display_name`, `seat_number`
+  (absent on the rail), `stack`, `ready`.
+- **`HandView`** — `hand_id`, `rules`, `stage`, `acting_member_id`,
+  `own_cards`, `board`, `current_play`, `legal_actions`, `pots`,
+  `shuffle_commitment` (commitment only, never the order),
+  `street_commitments`, `scores`, `game_run_id`.
+- **`LegalAction`** — exactly one of `play_cards`, `pass_cards`,
+  `pass_turn`, `choose_trump`, `discard`, `check`, `call`, `wager`,
+  `fold`, `all_in`. The generic per-game view of a legal action; the
+  per-game views carry the same actions with game-specific detail.
+
+## Commands — `api/dekki/card/v1/commands.proto`
+
+- **`ApplyCommandRequest`** — `session_id`, `request_id`,
+  `expected_state_version`, `authority_epoch`, `expected_turn_token`
+  (0 = no turn-token check), and exactly one command: `select_game`,
+  `set_seat`, `set_ready`, `start_hand`, `adjust_stack`, `act`,
+  `rotate_invite`, `archive`, `set_default_stack`, `restore`,
+  `leave_session`, `bulk_adjust_stack`, `remove_member`. See
+  [permissions](permissions.md) for who may send each.
+- **`ApplyCommandResponse`** — `committed_state_version`,
+  `committed_event_cursor`, and a fresh `session` view. The receipt is
+  stable on replay.
+- **`SeatChange`** — `member_id`, optional `seat_number` (omission
+  moves the member to the rail). Leader only.
+- **`SetReady`** — `ready`.
+- **`RemoveMember`** — `member_id`. Owner only, between hands.
+- **`AdjustStack`** — `member_id`, `delta` (signed chips), `reason`
+  (required, non-empty), `kind`. Leader only, between hands.
+- **`AdjustKind`** — `UNSPECIFIED` (refused), `GRANT` (adds chips,
+  positive delta), `CORRECTION` (either sign), `REMOVAL` (takes chips,
+  negative delta).
+- **`BulkAdjustStack`** — `adjustments` (non-empty, at most 100);
+  applied atomically or refused as a whole. Leader only, between hands.
+- **`TurnCommand`** — `hand_id` and exactly one per-game action:
+  `hearts`, `hold_em`, `big_two`, `euchre`. The generic turn actions
+  (tags 2–11) are reserved and never reused (#168).
+
+## History and events — `api/dekki/card/v1/history.proto`
+
+- **`ReadEventsRequest`** — `session_id`, `after_cursor`,
+  `limit` (default 100, max 500).
+- **`ReadEventsResponse`** — `events`, `next_cursor`, `has_more`,
+  `reset_snapshot` (a full `SessionView` when the cursor is stale),
+  `head_view` (when the page reaches the head).
+- **`EventView`** — `cursor`, `state_version`, optional `hand_id`, and
+  exactly one event: `game_selected`, `hand_started`, `cards_dealt`,
+  `cards_played`, `wager`, `hand_completed`, `chip_entry`,
+  `session_changed`, `board_revealed`, `rule_progress`,
+  `cards_revealed`, `private_card_move`.
+- **`GameSelected`** — `rules`, `game_run_id`.
+- **`HandStarted`** — `rules`, `shuffle_commitment`.
+- **`CardsDealt`** — `member_id`, `count`, `visible_cards` (populated
+  only for the receiving player).
+- **`CardsRevealed`** — `member_id`, `cards`.
+- **`PrivateCardMove`** — `member_id`, optional
+  `recipient_member_id`, `count`, `visible_cards` (only when the pinned
+  rule projection authorizes the faces).
+- **`RuleProgress`** — `stage`, optional `acting_member_id`, optional
+  `trump`.
+- **`SessionChanged`** — empty; the session changed.
+- **`HandCompleted`** — `summary` (`HandSummary`).
+- **`HandOutcome`** — `UNSPECIFIED`, `PLAYED`, `VOID`.
+- **`HandSummary`** — `hand_id`, `hand_number`, `rules`, `outcome`,
+  `awards` (`MemberAmount`), `scores` (`GameScore`), `game_run_id`,
+  `completed_at_unix_ms`.
+- **`ChipEntryKind`** — `UNSPECIFIED`, `HOST_ADJUSTMENT`,
+  `CONTRIBUTION`, `AWARD`, `REFUND`.
+- **`ChipEntry`** — `entry_id`, `session_id`, optional `hand_id`,
+  `member_id`, `delta`, `balance_after`, `reason`, `kind`,
+  `event_cursor`, optional `actor_member_id` (absent for system entries).
+- **`ListMySessionsRequest`** — `page_token`, `page_size` (default 50,
+  max 100).
+- **`ListMySessionsResponse`** — `sessions`, `next_page_token`.
+- **`SessionSummary`** — `session_id`, `title`, `phase`,
+  `updated_at_unix_ms`.
+- **`ListHandsRequest`** — `session_id`, `page_token`, `page_size`.
+- **`ListHandsResponse`** — `hands`, `next_page_token`.
+- **`GetHandRequest`** — `session_id`, `hand_id`, `page_token`,
+  `page_size`.
+- **`GetHandResponse`** — `hand`, `events`, `next_page_token`.
+- **`ListChipEntriesRequest`** — `session_id`, `page_token`,
+  `page_size`.
+- **`ListChipEntriesResponse`** — `entries`, `next_page_token`.
+
+## Shared types and errors — `api/dekki/card/v1/common.proto`
+
+- **`Game`** — `UNSPECIFIED`, `TEXAS_HOLD_EM`, `HEARTS`, `BIG_TWO`,
+  `EUCHRE`.
+- **`Rank`** — `UNSPECIFIED`, `TWO` (2) through `ACE` (14). The numeric
+  value is the face value; game modules may order ranks differently.
+- **`Suit`** — `UNSPECIFIED`, `CLUBS`, `DIAMONDS`, `HEARTS`, `SPADES`.
+- **`Card`** — `rank`, `suit`. A single-deck game has no duplicates,
+  so a card is its own identity.
+- **`CardList`** — `cards`, in play order.
+- **`Empty`** — no payload.
+- **`Authority`** — `UNSPECIFIED`, `CLOUD`, `LOCAL`.
+- **`Phase`** — `UNSPECIFIED`, `BETWEEN_HANDS`, `PLAYING`, `ARCHIVED`.
+- **`MemberAmount`** — `member_id`, `amount` (chips).
+- **`GameScore`** — `member_ids`, `points` (may be negative; shared by
+  a group, e.g. a Euchre team).
+- **`PlayedCards`** — `member_id`, `cards`.
+- **`CardSelection`** — `eligible_cards`, `min_cards`, `max_cards`.
+- **`ErrorReason`** — `UNSPECIFIED`, `STALE_VERSION`, `NOT_YOUR_TURN`,
+  `ILLEGAL_CARD`, `INVITE_INACTIVE`, `RATE_LIMITED`, `INVALID_PHASE`,
+  `NOT_AUTHORIZED`, `IDEMPOTENCY_CONFLICT`, `ILLEGAL_WAGER`,
+  `AUTHORITY_UNAVAILABLE`, `INVALID_NAME`. See [errors](errors.md).
+- **`ErrorInfo`** — `reason`, `domain` (always `dekki.card.v1`),
+  `metadata` (always includes `method`; stale-version errors add
+  `current_version`; name errors add `name_kind` and `name_reason`).
+
+## Texas Hold'em — `api/dekki/card/v1/holdem.proto`
+
+- **`HoldEmRules`** — `small_blind`, `big_blind`, `starting_stack`
+  (default per-seat stack; not yet wired to the module config, #64).
+  All `uint64`; ProtoJSON encodes them as strings.
+- **`Pot`** — `amount`, `eligible_member_ids`.
+- **`CallOption`** — `additional_chips`.
+- **`WagerOption`** — `min_street_total`, `max_street_total`
+  (cumulative street totals).
+- **`AllInOption`** — `street_total`.
+- **`BettingEvent`** — `member_id`, `kind`, `additional_chips`,
+  `street_total`.
+- **`BetKind`** — `UNSPECIFIED`, `BLIND`, `CHECK`, `CALL`, `BET`,
+  `RAISE`, `FOLD`, `ALL_IN`.
+- **`HoldEmPhase`** — `UNSPECIFIED`, `PREFLOP`, `FLOP`, `TURN`,
+  `RIVER`, `SHOWDOWN`, `COMPLETE`.
+- **`HoldEmLegalAction`** — exactly one of `check`, `call`, `wager`,
+  `fold`, `all_in`, with the ranges the engine computes.
+- **`HoldEmReveal`** — `seat` (1-based), `hole_cards`, `hand_name`
+  (e.g. `"Royal Flush"`; empty when mucked), `shown`.
+- **`HoldEmAward`** — `seat`, `amount`. Awards sum to the pot.
+- **`HoldEmView`** — `phase`, `button_seat`, `small_blind_seat`,
+  `big_blind_seat`, `turn_seat`, `current_bet`, `last_full_raise`,
+  `small_blind`, `big_blind`, `board`, `own_cards`, `pots`,
+  `legal_actions`, `street_commitments`, `reveals`, `awards`,
+  `fold_win_seat` (0 unless the hand ended by fold win). Seats are
+  1-based; 0 means no seat.
+- **`HoldEmCommand`** — exactly one of `check`, `call`, `wager_to`
+  (total chips committed on the current street), `fold`, `all_in`.
+
+## Hearts — `api/dekki/card/v1/hearts.proto`
+
+- **`HeartsRules`** — `target_score` (0 means the default of 100).
+- **`HeartsCommand`** — exactly one of `pass_cards` (exactly three
+  cards) or `play_card`.
+- **`HeartsPassDirection`** — `UNSPECIFIED`, `LEFT`, `RIGHT`, `ACROSS`,
+  `HOLD`.
+- **`HeartsPhase`** — `UNSPECIFIED`, `PASSING`, `PLAYING`, `COMPLETE`.
+- **`HeartsIllegalReason`** — `UNSPECIFIED` (legal), `NOT_YOUR_TURN`,
+  `NOT_IN_HAND`, `MUST_FOLLOW_SUIT`, `MUST_LEAD_TWO_OF_CLUBS`,
+  `HEARTS_NOT_BROKEN`, `NO_POINTS_ON_FIRST_TRICK`, `WRONG_PHASE`,
+  `ALREADY_PASSED`, `DUPLICATE_PASS_CARD`.
+- **`HeartsCardLegality`** — `card`, `legal`, `illegal_reason`,
+  `led_suit` (only for `MUST_FOLLOW_SUIT`), `explanation`
+  (human-readable, e.g. `"Must follow ♦"`).
+- **`HeartsTrickCard`** — `seat` (1–4), `card`.
+- **`HeartsView`** — `phase`, `pass_direction`, `hand_number`,
+  `match_scores` (seat order), `target_score`, `leader_seat`,
+  `turn_seat`, `trick`, `trick_number`, `hearts_broken`, `hand`
+  (viewer's own, sorted lowest first; empty for the rail),
+  `card_legality`, `hand_sizes` (counts only), `taken_points`,
+  `taken_counts`, `passed`, `hand_scores`, `match_over`, `winners`
+  (every seat tied for the lowest), `moon_shooter_seat` (0 when no
+  one shot the moon).
+
+## Big Two — `api/dekki/card/v1/big_two.proto`
+
+- **`BigTwoCombination`** — `UNSPECIFIED`, `SINGLE`, `PAIR`, `TRIPLE`,
+  `STRAIGHT`, `FLUSH`, `FULL_HOUSE`, `FOUR_OF_A_KIND`,
+  `STRAIGHT_FLUSH`.
+- **`BigTwoRules`** — empty; Big Two v1 has no run settings.
+- **`BigTwoCommand`** — exactly one of `play_cards` or `pass_turn`.
+- **`BigTwoPatternGroup`** — `kind` (only `PAIR`, `TRIPLE`,
+  `FOUR_OF_A_KIND` and `STRAIGHT` occur as patterns) and `options`
+  (every concrete card set realizing the pattern).
+- **`BigTwoView`** — `current_play` (empty on a fresh lead),
+  `current_owner_seat` (absent on a fresh lead), `passed_seats`,
+  `turn_seat`, `finish_order`, `cards_left` (per seat),
+  `hand_complete`, `pattern_groups` (rank-pattern groups in the
+  viewer's hand), `opening_card_required` (hand 1's opening play must
+  still contain the 3 of diamonds). Seats are numbered 0–3.
+
+## Euchre — `api/dekki/card/v1/euchre.proto`
+
+- **`EuchreRules`** — `target_score` (default 10),
+  `stick_the_dealer` (provisional default pending #42),
+  `allow_defend_alone` (pinned false; v1 refuses runs that set it).
+- **`TrumpOptions`** — `eligible_suits` (every suit except the
+  upcard's), `may_go_alone`.
+- **`TrumpChoice`** — `suit`.
+- **`EuchreCommand`** — exactly one of `order_up`, `pass`, `discard`
+  (dealer only, after picking up the upcard), `play_card`,
+  `name_trump`, `go_alone` (maker only, before the first lead).
+- **`EuchrePhase`** — `UNSPECIFIED`, `BID_ROUND_ONE`,
+  `BID_ROUND_TWO`, `DEALER_DISCARD`, `DECLARE_ALONE`, `PLAY`,
+  `COMPLETE`.
+- **`EuchreHandCard`** — `card`, `is_left_bower` (jack of the
+  same-colour suit as trump), `counts_as_trump`.
+- **`EuchreLegalMove`** — `command`, `explanation` (UI copy).
+- **`EuchreView`** — `phase`, `trump` (`SUIT_UNSPECIFIED` while
+  bidding), `upcard`, `dealer_seat`, `turn_seat`, `maker_seat`,
+  `alone_seat` (seats 1-based; 0 means no seat), `hand` (with bower
+  flags), `current_trick`, `team_tricks` (index 0 is seats 1 and 3),
+  `hand_points` (empty while playing), `target_score`, `legal_moves`,
+  `thrown_in`.
+
+## Account linking — `api/dekki/card/v1/account.proto`
+
+`AccountLinkService` is defined in the proto but no HTTP route serves
+it yet; guest upgrade is not available over the public API today. See
+[authentication](authentication.md).
+
+- **`BeginAccountLink`** (`BeginAccountLinkRequest` →
+  `BeginAccountLinkResponse`) — start linking the authenticated guest to
+  a target credential. `request_id` is scoped to the guest; an exact
+  retry returns the same link. `target_identity_token` is a short-lived
+  identity-provider token; neither token is logged or persisted.
+- **`ResolveAccountLinkConflict`** (`ResolveAccountLinkConflictRequest`
+  → `ResolveAccountLinkConflictResponse`) — resolve a held conflict:
+  `link_id`, `request_id`, `session_id`, `expected_guest_member_id`,
+  `expected_account_member_id`, `keep`. Both IDs must still match the
+  conflict at commit time, or the new conflict is returned and a new
+  explicit choice is required.
+- **`GetAccountLinkStatus`** (`GetAccountLinkStatusRequest` →
+  `GetAccountLinkStatusResponse`) — `link_id`; accessible only to one
+  of the two verified identities bound to the link.
+- **`AccountLinkStatus`** — `link_id`, `phase`, `conflicts`.
+- **`AccountLinkPhase`** — `UNSPECIFIED`, `PENDING` (transfers without
+  conflicts may still be in progress), `NEEDS_RESOLUTION`, `COMPLETE`.
+- **`AccountLinkConflict`** — `session_id`, `guest_member_id`,
+  `account_member_id`, `can_resolve` (false during an active hand;
+  advisory — the server rechecks phase), optional `required_choice`
+  (if set, the owner membership must be kept).
+- **`KeepAccountLinkMembership`** — `UNSPECIFIED`, `GUEST`, `ACCOUNT`.
+
+## Nearby envelope — `api/dekki/nearby/v1/envelope.proto`
+
+The local-transport framing. One payload inside the Nearby
+length-prefixed frame; see
+[`docs/nearby-envelope.md`](../nearby-envelope.md).
+
+- **`Envelope`** — exactly one of `hello`, `hello_ack`, `chunk`,
+  `ping`, `pong`, `connection_error`.
+- **`Hello`** — `versions` (supported nonzero envelope versions), sent
+  by the client after the transport authenticates the host.
+- **`HelloAck`** — `version` (highest mutually supported nonzero
+  version), sent by the host before accepting any application frames.
+- **`ChunkKind`** — `UNSPECIFIED`, `REQUEST`, `RESPONSE`, `ERROR`.
+- **`Chunk`** — `correlation_id` (nonzero, shared by every chunk of one
+  message), `kind`, `index` (from 0), `final_chunk`, `method`
+  (CardTableService method name; first request chunk only), `payload`
+  (binary RPC payload, or a serialized `RpcError` for `ERROR`).
+- **`RpcError`** — `code` (canonical gRPC status number; 0 is not an
+  error), `error_info` (optional serialized
+  `dekki.card.v1.ErrorInfo`). An envelope-level error has no
+  correlation ID.
+- **`Ping`** — `nonce` (sender-selected, nonzero).
+- **`Pong`** — `nonce` (echoes the request nonce).

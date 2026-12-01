@@ -66,6 +66,8 @@ export const EuchreRulesSchema: GenMessage<EuchreRules> = /*@__PURE__*/
  */
 export type TrumpOptions = Message<"dekki.card.v1.TrumpOptions"> & {
   /**
+   * The suits the player may name as trump.
+   *
    * @generated from field: repeated dekki.card.v1.Suit eligible_suits = 1;
    */
   eligibleSuits: Suit[];
@@ -92,6 +94,8 @@ export const TrumpOptionsSchema: GenMessage<TrumpOptions> = /*@__PURE__*/
  */
 export type TrumpChoice = Message<"dekki.card.v1.TrumpChoice"> & {
   /**
+   * The suit named as trump.
+   *
    * @generated from field: dekki.card.v1.Suit suit = 1;
    */
   suit: Suit;
@@ -105,10 +109,14 @@ export const TrumpChoiceSchema: GenMessage<TrumpChoice> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_euchre, 2);
 
 /**
+ * One Euchre turn action. Exactly one variant is set.
+ *
  * @generated from message dekki.card.v1.EuchreCommand
  */
 export type EuchreCommand = Message<"dekki.card.v1.EuchreCommand"> & {
   /**
+   * The action to take this turn.
+   *
    * @generated from oneof dekki.card.v1.EuchreCommand.action
    */
   action: {
@@ -180,6 +188,8 @@ export const EuchreCommandSchema: GenMessage<EuchreCommand> = /*@__PURE__*/
  */
 export type EuchreHandCard = Message<"dekki.card.v1.EuchreHandCard"> & {
   /**
+   * The card itself.
+   *
    * @generated from field: dekki.card.v1.Card card = 1;
    */
   card?: Card;
@@ -215,6 +225,8 @@ export const EuchreHandCardSchema: GenMessage<EuchreHandCard> = /*@__PURE__*/
  */
 export type EuchreLegalMove = Message<"dekki.card.v1.EuchreLegalMove"> & {
   /**
+   * The command that performs the move.
+   *
    * @generated from field: dekki.card.v1.EuchreCommand command = 1;
    */
   command?: EuchreCommand;
@@ -243,6 +255,8 @@ export const EuchreLegalMoveSchema: GenMessage<EuchreLegalMove> = /*@__PURE__*/
  */
 export type EuchreView = Message<"dekki.card.v1.EuchreView"> & {
   /**
+   * The hand's phase.
+   *
    * @generated from field: dekki.card.v1.EuchrePhase phase = 1;
    */
   phase: EuchrePhase;
@@ -269,16 +283,22 @@ export type EuchreView = Message<"dekki.card.v1.EuchreView"> & {
   dealerSeat: number;
 
   /**
+   * The seat whose turn it is.
+   *
    * @generated from field: uint32 turn_seat = 5;
    */
   turnSeat: number;
 
   /**
+   * The seat that made trump; 0 while bidding.
+   *
    * @generated from field: uint32 maker_seat = 6;
    */
   makerSeat: number;
 
   /**
+   * The seat playing alone, if any; 0 when no one is alone.
+   *
    * @generated from field: uint32 alone_seat = 7;
    */
   aloneSeat: number;
@@ -341,10 +361,14 @@ export const EuchreViewSchema: GenMessage<EuchreView> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_euchre, 6);
 
 /**
+ * The phase of a Euchre hand.
+ *
  * @generated from enum dekki.card.v1.EuchrePhase
  */
 export enum EuchrePhase {
   /**
+   * No phase. Never sent as a hand's phase.
+   *
    * @generated from enum value: EUCHRE_PHASE_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,

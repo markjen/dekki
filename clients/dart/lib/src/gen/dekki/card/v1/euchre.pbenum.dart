@@ -13,6 +13,7 @@ import 'dart:core' as $core;
 
 import 'package:protobuf/protobuf.dart' as $pb;
 
+/// The phase of a Euchre hand.
 class EuchrePhase extends $pb.ProtobufEnum {
   static const EuchrePhase EUCHRE_PHASE_UNSPECIFIED =
       EuchrePhase._(0, _omitEnumNames ? '' : 'EUCHRE_PHASE_UNSPECIFIED');

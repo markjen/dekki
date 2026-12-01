@@ -184,6 +184,7 @@ class TrumpOptions extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<TrumpOptions>(create);
   static TrumpOptions? _defaultInstance;
 
+  /// The suits the player may name as trump.
   @$pb.TagNumber(1)
   $core.List<$1.Suit> get eligibleSuits => $_getList(0);
 
@@ -252,6 +253,7 @@ class TrumpChoice extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<TrumpChoice>(create);
   static TrumpChoice? _defaultInstance;
 
+  /// The suit named as trump.
   @$pb.TagNumber(1)
   $1.Suit get suit => $_getN(0);
   @$pb.TagNumber(1)
@@ -275,6 +277,7 @@ enum EuchreCommand_Action {
   notSet
 }
 
+/// One Euchre turn action. Exactly one variant is set.
 class EuchreCommand extends $pb.GeneratedMessage {
   factory EuchreCommand({
     $1.Empty? orderUp,
@@ -523,6 +526,7 @@ class EuchreHandCard extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<EuchreHandCard>(create);
   static EuchreHandCard? _defaultInstance;
 
+  /// The card itself.
   @$pb.TagNumber(1)
   $1.Card get card => $_getN(0);
   @$pb.TagNumber(1)
@@ -621,6 +625,7 @@ class EuchreLegalMove extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<EuchreLegalMove>(create);
   static EuchreLegalMove? _defaultInstance;
 
+  /// The command that performs the move.
   @$pb.TagNumber(1)
   EuchreCommand get command => $_getN(0);
   @$pb.TagNumber(1)
@@ -775,6 +780,7 @@ class EuchreView extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<EuchreView>(create);
   static EuchreView? _defaultInstance;
 
+  /// The hand's phase.
   @$pb.TagNumber(1)
   EuchrePhase get phase => $_getN(0);
   @$pb.TagNumber(1)
@@ -828,6 +834,7 @@ class EuchreView extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   void clearDealerSeat() => clearField(4);
 
+  /// The seat whose turn it is.
   @$pb.TagNumber(5)
   $core.int get turnSeat => $_getIZ(4);
   @$pb.TagNumber(5)
@@ -840,6 +847,7 @@ class EuchreView extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   void clearTurnSeat() => clearField(5);
 
+  /// The seat that made trump; 0 while bidding.
   @$pb.TagNumber(6)
   $core.int get makerSeat => $_getIZ(5);
   @$pb.TagNumber(6)
@@ -852,6 +860,7 @@ class EuchreView extends $pb.GeneratedMessage {
   @$pb.TagNumber(6)
   void clearMakerSeat() => clearField(6);
 
+  /// The seat playing alone, if any; 0 when no one is alone.
   @$pb.TagNumber(7)
   $core.int get aloneSeat => $_getIZ(6);
   @$pb.TagNumber(7)

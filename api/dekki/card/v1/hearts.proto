@@ -10,27 +10,40 @@ message HeartsRules {
   uint32 target_score = 1;
 }
 
+// One Hearts turn action. Exactly one variant is set.
 message HeartsCommand {
+  // The action to take this turn.
   oneof action {
+    // Pass exactly three cards, during the passing phase.
     CardList pass_cards = 1;
+    // Play one card to the current trick.
     Card play_card = 2;
   }
 }
 
 // The pass direction for a hand.
 enum HeartsPassDirection {
+  // No direction. Never sent as a hand's pass direction.
   HEARTS_PASS_DIRECTION_UNSPECIFIED = 0;
+  // Pass three cards to the player on the left.
   HEARTS_PASS_DIRECTION_LEFT = 1;
+  // Pass three cards to the player on the right.
   HEARTS_PASS_DIRECTION_RIGHT = 2;
+  // Pass three cards to the player across the table.
   HEARTS_PASS_DIRECTION_ACROSS = 3;
+  // No pass this hand; keep all thirteen cards.
   HEARTS_PASS_DIRECTION_HOLD = 4;
 }
 
 // The hand phase.
 enum HeartsPhase {
+  // No phase. Never sent as a hand's phase.
   HEARTS_PHASE_UNSPECIFIED = 0;
+  // Players are passing cards.
   HEARTS_PHASE_PASSING = 1;
+  // Trick play is in progress.
   HEARTS_PHASE_PLAYING = 2;
+  // The hand is scored.
   HEARTS_PHASE_COMPLETE = 3;
 }
 
@@ -38,21 +51,34 @@ enum HeartsPhase {
 // Machine-readable; clients render the human-readable explanation from
 // HeartsCardLegality.explanation, which the engine fills in.
 enum HeartsIllegalReason {
+  // The card is legal; no reason applies. UNSPECIFIED when legal.
   HEARTS_ILLEGAL_REASON_UNSPECIFIED = 0;
+  // It is not the viewing seat's turn.
   HEARTS_ILLEGAL_REASON_NOT_YOUR_TURN = 1;
+  // The card is not in the viewing seat's hand.
   HEARTS_ILLEGAL_REASON_NOT_IN_HAND = 2;
+  // The player must follow the suit led to the trick.
   HEARTS_ILLEGAL_REASON_MUST_FOLLOW_SUIT = 3;
+  // The opening lead of the hand must be the 2 of clubs.
   HEARTS_ILLEGAL_REASON_MUST_LEAD_TWO_OF_CLUBS = 4;
+  // Hearts may not be led until hearts are broken.
   HEARTS_ILLEGAL_REASON_HEARTS_NOT_BROKEN = 5;
+  // No point cards (hearts, or the queen of spades) may be played on
+  // the first trick.
   HEARTS_ILLEGAL_REASON_NO_POINTS_ON_FIRST_TRICK = 6;
+  // The action does not belong to the hand's current phase.
   HEARTS_ILLEGAL_REASON_WRONG_PHASE = 7;
+  // The seat has already submitted its pass for this hand.
   HEARTS_ILLEGAL_REASON_ALREADY_PASSED = 8;
+  // The same card appears twice in the submitted pass.
   HEARTS_ILLEGAL_REASON_DUPLICATE_PASS_CARD = 9;
 }
 
 // Per-card legality for the viewer's hand.
 message HeartsCardLegality {
+  // The card this legality is about.
   Card card = 1;
+  // Whether the card may be played (or passed) now.
   bool legal = 2;
   // UNSPECIFIED when legal.
   HeartsIllegalReason illegal_reason = 3;
@@ -66,6 +92,7 @@ message HeartsCardLegality {
 message HeartsTrickCard {
   // Seat number, 1 through 4.
   uint32 seat = 1;
+  // The card played.
   Card card = 2;
 }
 
@@ -73,20 +100,30 @@ message HeartsTrickCard {
 // scores, and per-card legality. Other seats' hands and the faces of
 // won tricks are never included.
 message HeartsView {
+  // The hand's phase.
   HeartsPhase phase = 1;
+  // The pass direction for this hand.
   HeartsPassDirection pass_direction = 2;
+  // The hand number within the match, starting at 1.
   uint32 hand_number = 3;
   // Cumulative match scores, in seat order (including this hand once
   // it completes).
   repeated sint32 match_scores = 4;
+  // The match target score from HeartsRules (100 by default).
   uint32 target_score = 5;
+  // The seat that leads the current trick.
   uint32 leader_seat = 6;
+  // The seat whose turn it is.
   uint32 turn_seat = 7;
+  // The cards played to the current trick, in play order.
   repeated HeartsTrickCard trick = 8;
+  // The trick number within the hand, starting at 1.
   uint32 trick_number = 9;
+  // Whether hearts have been broken (a heart has been played).
   bool hearts_broken = 10;
   // The viewer's own hand, sorted lowest first. Empty for the rail.
   repeated Card hand = 11;
+  // Per-card legality for the viewer's hand.
   repeated HeartsCardLegality card_legality = 12;
   // Cards held per seat, in seat order. Counts only, never faces.
   repeated uint32 hand_sizes = 13;
@@ -98,6 +135,7 @@ message HeartsView {
   repeated bool passed = 16;
   // The hand scores once the hand completes, per seat.
   repeated sint32 hand_scores = 17;
+  // Whether the match is over (someone reached the target score).
   bool match_over = 18;
   // The winners once the match is over: every seat tied for the lowest.
   repeated uint32 winners = 19;

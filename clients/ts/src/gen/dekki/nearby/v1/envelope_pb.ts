@@ -19,40 +19,54 @@ export const file_dekki_nearby_v1_envelope: GenFile = /*@__PURE__*/
  */
 export type Envelope = Message<"dekki.nearby.v1.Envelope"> & {
   /**
+   * The one payload this frame carries.
+   *
    * @generated from oneof dekki.nearby.v1.Envelope.body
    */
   body: {
     /**
+     * Client hello, opening the connection.
+     *
      * @generated from field: dekki.nearby.v1.Hello hello = 1;
      */
     value: Hello;
     case: "hello";
   } | {
     /**
+     * Host hello acknowledgement, before any application frames.
+     *
      * @generated from field: dekki.nearby.v1.HelloAck hello_ack = 2;
      */
     value: HelloAck;
     case: "helloAck";
   } | {
     /**
+     * One chunk of a unary application message.
+     *
      * @generated from field: dekki.nearby.v1.Chunk chunk = 3;
      */
     value: Chunk;
     case: "chunk";
   } | {
     /**
+     * Keepalive request.
+     *
      * @generated from field: dekki.nearby.v1.Ping ping = 4;
      */
     value: Ping;
     case: "ping";
   } | {
     /**
+     * Keepalive reply.
+     *
      * @generated from field: dekki.nearby.v1.Pong pong = 5;
      */
     value: Pong;
     case: "pong";
   } | {
     /**
+     * An envelope-level error; it has no correlation ID.
+     *
      * @generated from field: dekki.nearby.v1.RpcError connection_error = 6;
      */
     value: RpcError;
@@ -116,21 +130,29 @@ export const HelloAckSchema: GenMessage<HelloAck> = /*@__PURE__*/
  */
 export type Chunk = Message<"dekki.nearby.v1.Chunk"> & {
   /**
+   * Nonzero ID shared by every chunk of one message.
+   *
    * @generated from field: uint64 correlation_id = 1;
    */
   correlationId: bigint;
 
   /**
+   * Which message this chunk belongs to.
+   *
    * @generated from field: dekki.nearby.v1.ChunkKind kind = 2;
    */
   kind: ChunkKind;
 
   /**
+   * The chunk's position within the message, starting at 0.
+   *
    * @generated from field: uint32 index = 3;
    */
   index: number;
 
   /**
+   * True on the last chunk of the message.
+   *
    * @generated from field: bool final_chunk = 4;
    */
   finalChunk: boolean;
@@ -192,6 +214,8 @@ export const RpcErrorSchema: GenMessage<RpcError> = /*@__PURE__*/
  */
 export type Ping = Message<"dekki.nearby.v1.Ping"> & {
   /**
+   * Nonzero nonce, echoed back in the Pong.
+   *
    * @generated from field: uint64 nonce = 1;
    */
   nonce: bigint;
@@ -211,6 +235,8 @@ export const PingSchema: GenMessage<Ping> = /*@__PURE__*/
  */
 export type Pong = Message<"dekki.nearby.v1.Pong"> & {
   /**
+   * The nonce from the Ping being answered.
+   *
    * @generated from field: uint64 nonce = 1;
    */
   nonce: bigint;
@@ -230,21 +256,29 @@ export const PongSchema: GenMessage<Pong> = /*@__PURE__*/
  */
 export enum ChunkKind {
   /**
+   * No kind. Never sent as a chunk's kind.
+   *
    * @generated from enum value: CHUNK_KIND_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * A chunk of an application request.
+   *
    * @generated from enum value: CHUNK_KIND_REQUEST = 1;
    */
   REQUEST = 1,
 
   /**
+   * A chunk of an application response.
+   *
    * @generated from enum value: CHUNK_KIND_RESPONSE = 2;
    */
   RESPONSE = 2,
 
   /**
+   * A chunk carrying a serialized RpcError.
+   *
    * @generated from enum value: CHUNK_KIND_ERROR = 3;
    */
   ERROR = 3,

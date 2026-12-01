@@ -4,12 +4,19 @@ package dekki.nearby.v1;
 
 // One payload inside the Nearby length-prefixed frame.
 message Envelope {
+  // The one payload this frame carries.
   oneof body {
+    // Client hello, opening the connection.
     Hello hello = 1;
+    // Host hello acknowledgement, before any application frames.
     HelloAck hello_ack = 2;
+    // One chunk of a unary application message.
     Chunk chunk = 3;
+    // Keepalive request.
     Ping ping = 4;
+    // Keepalive reply.
     Pong pong = 5;
+    // An envelope-level error; it has no correlation ID.
     RpcError connection_error = 6;
   }
 }
@@ -28,17 +35,25 @@ message HelloAck {
 
 // Which unary application message the chunk belongs to.
 enum ChunkKind {
+  // No kind. Never sent as a chunk's kind.
   CHUNK_KIND_UNSPECIFIED = 0;
+  // A chunk of an application request.
   CHUNK_KIND_REQUEST = 1;
+  // A chunk of an application response.
   CHUNK_KIND_RESPONSE = 2;
+  // A chunk carrying a serialized RpcError.
   CHUNK_KIND_ERROR = 3;
 }
 
 // Consecutive chunks with the same nonzero correlation ID and kind form a message.
 message Chunk {
+  // Nonzero ID shared by every chunk of one message.
   uint64 correlation_id = 1;
+  // Which message this chunk belongs to.
   ChunkKind kind = 2;
+  // The chunk's position within the message, starting at 0.
   uint32 index = 3;
+  // True on the last chunk of the message.
   bool final_chunk = 4;
 
   // CardTableService method name. Present only in the first request chunk.
@@ -57,10 +72,12 @@ message RpcError {
 
 // Keepalive request with a sender-selected nonzero nonce.
 message Ping {
+  // Nonzero nonce, echoed back in the Pong.
   uint64 nonce = 1;
 }
 
 // Keepalive reply echoing the request nonce.
 message Pong {
+  // The nonce from the Ping being answered.
   uint64 nonce = 1;
 }

@@ -26,6 +26,7 @@ message EuchreRules {
 // The suits a player may name as trump in the second trump round:
 // every suit except the upcard's suit.
 message TrumpOptions {
+  // The suits the player may name as trump.
   repeated Suit eligible_suits = 1;
   // The maker may go alone once trump is named.
   bool may_go_alone = 2;
@@ -33,10 +34,13 @@ message TrumpOptions {
 
 // Name a trump suit in the second trump round.
 message TrumpChoice {
+  // The suit named as trump.
   Suit suit = 1;
 }
 
+// One Euchre turn action. Exactly one variant is set.
 message EuchreCommand {
+  // The action to take this turn.
   oneof action {
     // Round 1: accept the upcard's suit as trump. The dealer then
     // picks up the upcard and discards.
@@ -55,7 +59,9 @@ message EuchreCommand {
   }
 }
 
+// The phase of a Euchre hand.
 enum EuchrePhase {
+  // No phase. Never sent as a hand's phase.
   EUCHRE_PHASE_UNSPECIFIED = 0;
   // First trump round: order up the upcard's suit, or pass.
   EUCHRE_PHASE_BID_ROUND_ONE = 1;
@@ -75,6 +81,7 @@ enum EuchrePhase {
 // the bowers: the left bower is the jack of the suit of the same
 // colour as trump, and it counts as trump.
 message EuchreHandCard {
+  // The card itself.
   Card card = 1;
   // The jack of the suit of the same colour as trump.
   bool is_left_bower = 2;
@@ -86,6 +93,7 @@ message EuchreHandCard {
 // A legal move for the viewing seat, with the explanation the UI
 // shows for it.
 message EuchreLegalMove {
+  // The command that performs the move.
   EuchreCommand command = 1;
   // Why this move is legal, in UI copy.
   string explanation = 2;
@@ -95,6 +103,7 @@ message EuchreLegalMove {
 // public state, and its legal moves. The kitty stays hidden; the
 // upcard shows while it is still on the table.
 message EuchreView {
+  // The hand's phase.
   EuchrePhase phase = 1;
   // Trump once named; SUIT_UNSPECIFIED while bidding.
   Suit trump = 2;
@@ -102,8 +111,11 @@ message EuchreView {
   optional Card upcard = 3;
   // Seats are 1-based; 0 means no seat (maker/alone while bidding).
   uint32 dealer_seat = 4;
+  // The seat whose turn it is.
   uint32 turn_seat = 5;
+  // The seat that made trump; 0 while bidding.
   uint32 maker_seat = 6;
+  // The seat playing alone, if any; 0 when no one is alone.
   uint32 alone_seat = 7;
   // The viewer's own hand, with bower flags.
   repeated EuchreHandCard hand = 8;

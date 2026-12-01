@@ -116,6 +116,7 @@ class Envelope extends $pb.GeneratedMessage {
   Envelope_Body whichBody() => _Envelope_BodyByTag[$_whichOneof(0)]!;
   void clearBody() => clearField($_whichOneof(0));
 
+  /// Client hello, opening the connection.
   @$pb.TagNumber(1)
   Hello get hello => $_getN(0);
   @$pb.TagNumber(1)
@@ -130,6 +131,7 @@ class Envelope extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   Hello ensureHello() => $_ensure(0);
 
+  /// Host hello acknowledgement, before any application frames.
   @$pb.TagNumber(2)
   HelloAck get helloAck => $_getN(1);
   @$pb.TagNumber(2)
@@ -144,6 +146,7 @@ class Envelope extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   HelloAck ensureHelloAck() => $_ensure(1);
 
+  /// One chunk of a unary application message.
   @$pb.TagNumber(3)
   Chunk get chunk => $_getN(2);
   @$pb.TagNumber(3)
@@ -158,6 +161,7 @@ class Envelope extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   Chunk ensureChunk() => $_ensure(2);
 
+  /// Keepalive request.
   @$pb.TagNumber(4)
   Ping get ping => $_getN(3);
   @$pb.TagNumber(4)
@@ -172,6 +176,7 @@ class Envelope extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   Ping ensurePing() => $_ensure(3);
 
+  /// Keepalive reply.
   @$pb.TagNumber(5)
   Pong get pong => $_getN(4);
   @$pb.TagNumber(5)
@@ -186,6 +191,7 @@ class Envelope extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   Pong ensurePong() => $_ensure(4);
 
+  /// An envelope-level error; it has no correlation ID.
   @$pb.TagNumber(6)
   RpcError get connectionError => $_getN(5);
   @$pb.TagNumber(6)
@@ -395,6 +401,7 @@ class Chunk extends $pb.GeneratedMessage {
       _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<Chunk>(create);
   static Chunk? _defaultInstance;
 
+  /// Nonzero ID shared by every chunk of one message.
   @$pb.TagNumber(1)
   $fixnum.Int64 get correlationId => $_getI64(0);
   @$pb.TagNumber(1)
@@ -407,6 +414,7 @@ class Chunk extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearCorrelationId() => clearField(1);
 
+  /// Which message this chunk belongs to.
   @$pb.TagNumber(2)
   ChunkKind get kind => $_getN(1);
   @$pb.TagNumber(2)
@@ -419,6 +427,7 @@ class Chunk extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearKind() => clearField(2);
 
+  /// The chunk's position within the message, starting at 0.
   @$pb.TagNumber(3)
   $core.int get index => $_getIZ(2);
   @$pb.TagNumber(3)
@@ -431,6 +440,7 @@ class Chunk extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearIndex() => clearField(3);
 
+  /// True on the last chunk of the message.
   @$pb.TagNumber(4)
   $core.bool get finalChunk => $_getBF(3);
   @$pb.TagNumber(4)
@@ -600,6 +610,7 @@ class Ping extends $pb.GeneratedMessage {
       _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<Ping>(create);
   static Ping? _defaultInstance;
 
+  /// Nonzero nonce, echoed back in the Pong.
   @$pb.TagNumber(1)
   $fixnum.Int64 get nonce => $_getI64(0);
   @$pb.TagNumber(1)
@@ -662,6 +673,7 @@ class Pong extends $pb.GeneratedMessage {
       _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<Pong>(create);
   static Pong? _defaultInstance;
 
+  /// The nonce from the Ping being answered.
   @$pb.TagNumber(1)
   $fixnum.Int64 get nonce => $_getI64(0);
   @$pb.TagNumber(1)

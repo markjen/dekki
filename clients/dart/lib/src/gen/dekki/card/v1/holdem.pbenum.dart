@@ -13,6 +13,7 @@ import 'dart:core' as $core;
 
 import 'package:protobuf/protobuf.dart' as $pb;
 
+/// The kind of a betting action.
 class BetKind extends $pb.ProtobufEnum {
   static const BetKind BET_KIND_UNSPECIFIED =
       BetKind._(0, _omitEnumNames ? '' : 'BET_KIND_UNSPECIFIED');
@@ -49,6 +50,7 @@ class BetKind extends $pb.ProtobufEnum {
   const BetKind._($core.int v, $core.String n) : super(v, n);
 }
 
+/// The phase of a Texas Hold'em hand.
 class HoldEmPhase extends $pb.ProtobufEnum {
   static const HoldEmPhase HOLD_EM_PHASE_UNSPECIFIED =
       HoldEmPhase._(0, _omitEnumNames ? '' : 'HOLD_EM_PHASE_UNSPECIFIED');

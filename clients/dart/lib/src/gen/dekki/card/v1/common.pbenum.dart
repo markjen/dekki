@@ -13,6 +13,8 @@ import 'dart:core' as $core;
 
 import 'package:protobuf/protobuf.dart' as $pb;
 
+/// The games a table can run. The value selects which per-game rules
+/// message in GameRules carries the run's settings.
 class Game extends $pb.ProtobufEnum {
   static const Game GAME_UNSPECIFIED =
       Game._(0, _omitEnumNames ? '' : 'GAME_UNSPECIFIED');
@@ -40,6 +42,9 @@ class Game extends $pb.ProtobufEnum {
   const Game._($core.int v, $core.String n) : super(v, n);
 }
 
+/// A card rank. The numeric value is the rank's face value: 2 through 14,
+/// where 11 is Jack, 12 Queen, 13 King and 14 Ace. Game modules may order
+/// ranks differently (Big Two plays 2 high); the value itself is neutral.
 class Rank extends $pb.ProtobufEnum {
   static const Rank RANK_UNSPECIFIED =
       Rank._(0, _omitEnumNames ? '' : 'RANK_UNSPECIFIED');
@@ -81,6 +86,7 @@ class Rank extends $pb.ProtobufEnum {
   const Rank._($core.int v, $core.String n) : super(v, n);
 }
 
+/// A card suit.
 class Suit extends $pb.ProtobufEnum {
   static const Suit SUIT_UNSPECIFIED =
       Suit._(0, _omitEnumNames ? '' : 'SUIT_UNSPECIFIED');
@@ -107,6 +113,7 @@ class Suit extends $pb.ProtobufEnum {
   const Suit._($core.int v, $core.String n) : super(v, n);
 }
 
+/// Where a session's authoritative state lives.
 class Authority extends $pb.ProtobufEnum {
   static const Authority AUTHORITY_UNSPECIFIED =
       Authority._(0, _omitEnumNames ? '' : 'AUTHORITY_UNSPECIFIED');
@@ -128,6 +135,7 @@ class Authority extends $pb.ProtobufEnum {
   const Authority._($core.int v, $core.String n) : super(v, n);
 }
 
+/// The lifecycle phase of a session.
 class Phase extends $pb.ProtobufEnum {
   static const Phase PHASE_UNSPECIFIED =
       Phase._(0, _omitEnumNames ? '' : 'PHASE_UNSPECIFIED');
@@ -152,6 +160,8 @@ class Phase extends $pb.ProtobufEnum {
   const Phase._($core.int v, $core.String n) : super(v, n);
 }
 
+/// The machine-readable reason for a domain error. Carried in ErrorInfo;
+/// clients key on this value, not on the human-readable message.
 class ErrorReason extends $pb.ProtobufEnum {
   static const ErrorReason ERROR_REASON_UNSPECIFIED =
       ErrorReason._(0, _omitEnumNames ? '' : 'ERROR_REASON_UNSPECIFIED');

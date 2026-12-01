@@ -18,10 +18,21 @@ export const file_dekki_card_v1_service: GenFile = /*@__PURE__*/
   fileDesc("ChtkZWtraS9jYXJkL3YxL3NlcnZpY2UucHJvdG8SDWRla2tpLmNhcmQudjEyrAgKEENhcmRUYWJsZVNlcnZpY2USWgoNQ3JlYXRlU2Vzc2lvbhIjLmRla2tpLmNhcmQudjEuQ3JlYXRlU2Vzc2lvblJlcXVlc3QaJC5kZWtraS5jYXJkLnYxLkNyZWF0ZVNlc3Npb25SZXNwb25zZRJaCg1SZXNvbHZlSW52aXRlEiMuZGVra2kuY2FyZC52MS5SZXNvbHZlSW52aXRlUmVxdWVzdBokLmRla2tpLmNhcmQudjEuUmVzb2x2ZUludml0ZVJlc3BvbnNlElQKC0pvaW5TZXNzaW9uEiEuZGVra2kuY2FyZC52MS5Kb2luU2Vzc2lvblJlcXVlc3QaIi5kZWtraS5jYXJkLnYxLkpvaW5TZXNzaW9uUmVzcG9uc2USXQoOR2V0UnVsZUNhdGFsb2cSJC5kZWtraS5jYXJkLnYxLkdldFJ1bGVDYXRhbG9nUmVxdWVzdBolLmRla2tpLmNhcmQudjEuR2V0UnVsZUNhdGFsb2dSZXNwb25zZRJRCgpHZXRTZXNzaW9uEiAuZGVra2kuY2FyZC52MS5HZXRTZXNzaW9uUmVxdWVzdBohLmRla2tpLmNhcmQudjEuR2V0U2Vzc2lvblJlc3BvbnNlElcKDEFwcGx5Q29tbWFuZBIiLmRla2tpLmNhcmQudjEuQXBwbHlDb21tYW5kUmVxdWVzdBojLmRla2tpLmNhcmQudjEuQXBwbHlDb21tYW5kUmVzcG9uc2USUQoKUmVhZEV2ZW50cxIgLmRla2tpLmNhcmQudjEuUmVhZEV2ZW50c1JlcXVlc3QaIS5kZWtraS5jYXJkLnYxLlJlYWRFdmVudHNSZXNwb25zZRJRCgpSZXBvcnROYW1lEiAuZGVra2kuY2FyZC52MS5SZXBvcnROYW1lUmVxdWVzdBohLmRla2tpLmNhcmQudjEuUmVwb3J0TmFtZVJlc3BvbnNlEl0KDkxpc3RNeVNlc3Npb25zEiQuZGVra2kuY2FyZC52MS5MaXN0TXlTZXNzaW9uc1JlcXVlc3QaJS5kZWtraS5jYXJkLnYxLkxpc3RNeVNlc3Npb25zUmVzcG9uc2USTgoJTGlzdEhhbmRzEh8uZGVra2kuY2FyZC52MS5MaXN0SGFuZHNSZXF1ZXN0GiAuZGVra2kuY2FyZC52MS5MaXN0SGFuZHNSZXNwb25zZRJICgdHZXRIYW5kEh0uZGVra2kuY2FyZC52MS5HZXRIYW5kUmVxdWVzdBoeLmRla2tpLmNhcmQudjEuR2V0SGFuZFJlc3BvbnNlEmAKD0xpc3RDaGlwRW50cmllcxIlLmRla2tpLmNhcmQudjEuTGlzdENoaXBFbnRyaWVzUmVxdWVzdBomLmRla2tpLmNhcmQudjEuTGlzdENoaXBFbnRyaWVzUmVzcG9uc2ViBnByb3RvMw", [file_dekki_card_v1_commands, file_dekki_card_v1_history, file_dekki_card_v1_table]);
 
 /**
+ * The public table service: one service for cloud and local play.
+ * Every RPC is a Connect unary POST to
+ * `/dekki.card.v1.CardTableService/<Method>`; see docs/api/http-mapping.md.
+ * Every RPC requires `Authorization: Bearer <token>`; see
+ * docs/api/authentication.md. Every RPC and message is documented in
+ * docs/api/reference.md.
+ *
  * @generated from service dekki.card.v1.CardTableService
  */
 export const CardTableService: GenService<{
   /**
+   * Create a table as its owner. Idempotent on `request_id`: retrying
+   * with the same ID and payload replays the original receipt instead
+   * of creating a second table.
+   *
    * @generated from rpc dekki.card.v1.CardTableService.CreateSession
    */
   createSession: {
@@ -30,6 +41,9 @@ export const CardTableService: GenService<{
     output: typeof CreateSessionResponseSchema;
   },
   /**
+   * Resolve a join code to its table title without joining. Answers
+   * `unimplemented` until invites land (#60/#175).
+   *
    * @generated from rpc dekki.card.v1.CardTableService.ResolveInvite
    */
   resolveInvite: {
@@ -38,6 +52,9 @@ export const CardTableService: GenService<{
     output: typeof ResolveInviteResponseSchema;
   },
   /**
+   * Join a table with a join code. Answers `unimplemented` until invites
+   * land (#60/#175).
+   *
    * @generated from rpc dekki.card.v1.CardTableService.JoinSession
    */
   joinSession: {
@@ -46,6 +63,9 @@ export const CardTableService: GenService<{
     output: typeof JoinSessionResponseSchema;
   },
   /**
+   * List the rule catalog: one option per game, with player counts,
+   * defaults and rules versions. No membership required.
+   *
    * @generated from rpc dekki.card.v1.CardTableService.GetRuleCatalog
    */
   getRuleCatalog: {
@@ -54,6 +74,8 @@ export const CardTableService: GenService<{
     output: typeof GetRuleCatalogResponseSchema;
   },
   /**
+   * Fetch the authorized view of one session for the caller's token.
+   *
    * @generated from rpc dekki.card.v1.CardTableService.GetSession
    */
   getSession: {
@@ -62,6 +84,10 @@ export const CardTableService: GenService<{
     output: typeof GetSessionResponseSchema;
   },
   /**
+   * Apply one command to a session (seating, game selection, host
+   * adjustments, turn actions). Commits atomically against the session's
+   * state version and is idempotent on `request_id`.
+   *
    * @generated from rpc dekki.card.v1.CardTableService.ApplyCommand
    */
   applyCommand: {
@@ -70,6 +96,9 @@ export const CardTableService: GenService<{
     output: typeof ApplyCommandResponseSchema;
   },
   /**
+   * Read committed events after a cursor, in order. A cursor older than
+   * the retained log answers with a fresh snapshot instead.
+   *
    * @generated from rpc dekki.card.v1.CardTableService.ReadEvents
    */
   readEvents: {
@@ -78,6 +107,9 @@ export const CardTableService: GenService<{
     output: typeof ReadEventsResponseSchema;
   },
   /**
+   * Report a member's display name or a table title (#71). The report
+   * queue is append-only and carries no game state.
+   *
    * @generated from rpc dekki.card.v1.CardTableService.ReportName
    */
   reportName: {
@@ -86,6 +118,9 @@ export const CardTableService: GenService<{
     output: typeof ReportNameResponseSchema;
   },
   /**
+   * List the caller's own sessions, newest first. Unimplemented until
+   * the store gains enumeration (#86).
+   *
    * @generated from rpc dekki.card.v1.CardTableService.ListMySessions
    */
   listMySessions: {
@@ -94,6 +129,8 @@ export const CardTableService: GenService<{
     output: typeof ListMySessionsResponseSchema;
   },
   /**
+   * List the hand summaries for one session, newest first.
+   *
    * @generated from rpc dekki.card.v1.CardTableService.ListHands
    */
   listHands: {
@@ -102,6 +139,8 @@ export const CardTableService: GenService<{
     output: typeof ListHandsResponseSchema;
   },
   /**
+   * Fetch one hand's summary and its events.
+   *
    * @generated from rpc dekki.card.v1.CardTableService.GetHand
    */
   getHand: {
@@ -110,6 +149,8 @@ export const CardTableService: GenService<{
     output: typeof GetHandResponseSchema;
   },
   /**
+   * List the chip ledger entries for one session.
+   *
    * @generated from rpc dekki.card.v1.CardTableService.ListChipEntries
    */
   listChipEntries: {

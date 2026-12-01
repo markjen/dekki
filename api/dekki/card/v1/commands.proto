@@ -9,28 +9,60 @@ import "dekki/card/v1/hearts.proto";
 import "dekki/card/v1/holdem.proto";
 import "dekki/card/v1/table.proto";
 
+// One command applied to a session. Exactly one `command` variant is set.
+// The command commits atomically against the session's state version: the
+// server checks the request ID (idempotency), the authority epoch, the
+// expected version and the turn token, then the game's rules. See
+// docs/api/idempotency-and-retries.md and docs/api/permissions.md.
 message ApplyCommandRequest {
+  // The session the command applies to.
   string session_id = 1;
+  // Idempotency key, scoped to the authenticated principal and this
+  // operation. Reusing it with the same payload replays the committed
+  // receipt; reusing it with a different payload is refused. Kept for
+  // 24 hours; after that, reconcile and send a fresh ID.
   string request_id = 2;
+  // The state version the caller last saw. The command is refused with
+  // a stale-version error when the session has moved past it.
   uint64 expected_state_version = 3;
+  // The authority epoch the session must be at. It advances when the
+  // authority moves, for example on restore. Pass the epoch from the
+  // caller's latest view.
   uint64 authority_epoch = 4;
   // Expected turn token for system timeout actions (see architecture);
   // 0 means no turn-token check applies. Turn tokens are per-hand
   // sequence numbers starting at 1, so a real turn token is never 0.
   uint64 expected_turn_token = 16;
+  // The one command to apply. Leader-only and owner-only variants are
+  // refused for other callers; see docs/api/permissions.md.
   oneof command {
     // Starts a new run, including when selecting the same version again.
     GameRules select_game = 5;
+    // Move a member to a seat, or to the rail. Leader only.
     SeatChange set_seat = 6;
+    // Mark the caller ready (or not) for the next hand. A lobby signal
+    // only; it never gates a hand start.
     SetReady set_ready = 7;
+    // Start a hand under the selected game.
     Empty start_hand = 8;
+    // Grant, correct or remove chips for one member. Leader only,
+    // between hands.
     AdjustStack adjust_stack = 9;
+    // A turn action inside the active hand.
     TurnCommand act = 10;
+    // Invalidate the active invite and issue the next epoch. Owner only.
     Empty rotate_invite = 11;
+    // Archive the table. Owner only, between hands.
     Empty archive = 12;
+    // Set the default stack for newly funded players. Leader only,
+    // between hands; moves no chips.
     uint64 set_default_stack = 13;
+    // Reopen an archived table with a fresh invite epoch. Owner only.
     Empty restore = 14;
+    // Leave now if idle, or retire when the current hand ends.
     Empty leave_session = 15;
+    // Several host adjustments applied atomically. Leader only,
+    // between hands.
     BulkAdjustStack bulk_adjust_stack = 17;
     // Removes another member between hands (owner only, #58). The
     // removed member becomes retired: no seat, no live views, and its
@@ -39,23 +71,34 @@ message ApplyCommandRequest {
   }
 }
 
+// Move a member to a seat, or back to the rail. Leader only.
 message SeatChange {
+  // The member to move.
   string member_id = 1;
   // Omission moves the member to the rail.
   optional uint32 seat_number = 2;
 }
 
+// Mark the caller ready (or not) for the next hand.
 message SetReady {
+  // The caller's new ready flag.
   bool ready = 1;
 }
 
+// Remove another member from the session. Owner only, between hands.
 message RemoveMember {
+  // The member to remove.
   string member_id = 1;
 }
 
+// One host stack adjustment (#63). Leader only, between hands.
 message AdjustStack {
+  // The member whose stack changes.
   string member_id = 1;
+  // Signed change in chips. The sign must match `kind`: positive for a
+  // grant, either sign for a correction, negative for a removal.
   sint64 delta = 2;
+  // The host's note; required, non-empty. Recorded as the ledger reason.
   string reason = 3;
   // The kind of adjustment; the sign of delta must match it. Required:
   // ADJUST_KIND_UNSPECIFIED is refused.
@@ -65,9 +108,13 @@ message AdjustStack {
 // The kind of a host stack adjustment (#63). Grant adds chips, correction
 // fixes a mistake up or down, removal takes chips away.
 enum AdjustKind {
+  // No kind. Refused: a kind is required.
   ADJUST_KIND_UNSPECIFIED = 0;
+  // Add chips to the member's stack (`delta` must be positive).
   ADJUST_KIND_GRANT = 1;
+  // Fix a mistake up or down (`delta` may be either sign).
   ADJUST_KIND_CORRECTION = 2;
+  // Take chips away (`delta` must be negative).
   ADJUST_KIND_REMOVAL = 3;
 }
 
@@ -78,10 +125,15 @@ enum AdjustKind {
 // is a ledger write in one commit and the commit store caps a transaction
 // at 500 writes.
 message BulkAdjustStack {
+  // The adjustments, in order. Must be non-empty.
   repeated AdjustStack adjustments = 1;
 }
 
+// A turn action inside the active hand. Exactly one per-game slot is set:
+// each game sends its turn action through its own slot, so there is
+// exactly one way to send each action.
 message TurnCommand {
+  // The hand the action belongs to.
   string hand_id = 1;
   // The generic turn actions (tags 2-11) were retired in #168: each game
   // sends its turn action through its own per-game slot below, so there is
@@ -91,17 +143,25 @@ message TurnCommand {
   reserved 2 to 11;
   reserved "play_cards", "pass_cards", "pass_turn", "choose_trump",
     "discard", "check", "call", "wager_to", "fold", "all_in";
+  // The per-game turn action. The slot must match the hand's game.
   oneof action {
+    // A Hearts turn action.
     HeartsCommand hearts = 12;
+    // A Texas Hold'em turn action.
     HoldEmCommand hold_em = 13;
+    // A Big Two turn action.
     BigTwoCommand big_two = 14;
+    // A Euchre turn action.
     EuchreCommand euchre = 15;
   }
 }
 
+// The receipt for a committed command, plus a fresh authorized view.
 message ApplyCommandResponse {
   // Receipt is stable on replay. The session is a fresh authorized view.
   uint64 committed_state_version = 1;
+  // The event cursor the command committed at; resume ReadEvents after it.
   uint64 committed_event_cursor = 2;
+  // A fresh authorized view of the session after the command.
   SessionView session = 3;
 }

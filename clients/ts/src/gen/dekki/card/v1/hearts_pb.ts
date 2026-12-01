@@ -36,20 +36,28 @@ export const HeartsRulesSchema: GenMessage<HeartsRules> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_hearts, 0);
 
 /**
+ * One Hearts turn action. Exactly one variant is set.
+ *
  * @generated from message dekki.card.v1.HeartsCommand
  */
 export type HeartsCommand = Message<"dekki.card.v1.HeartsCommand"> & {
   /**
+   * The action to take this turn.
+   *
    * @generated from oneof dekki.card.v1.HeartsCommand.action
    */
   action: {
     /**
+     * Pass exactly three cards, during the passing phase.
+     *
      * @generated from field: dekki.card.v1.CardList pass_cards = 1;
      */
     value: CardList;
     case: "passCards";
   } | {
     /**
+     * Play one card to the current trick.
+     *
      * @generated from field: dekki.card.v1.Card play_card = 2;
      */
     value: Card;
@@ -71,11 +79,15 @@ export const HeartsCommandSchema: GenMessage<HeartsCommand> = /*@__PURE__*/
  */
 export type HeartsCardLegality = Message<"dekki.card.v1.HeartsCardLegality"> & {
   /**
+   * The card this legality is about.
+   *
    * @generated from field: dekki.card.v1.Card card = 1;
    */
   card?: Card;
 
   /**
+   * Whether the card may be played (or passed) now.
+   *
    * @generated from field: bool legal = 2;
    */
   legal: boolean;
@@ -123,6 +135,8 @@ export type HeartsTrickCard = Message<"dekki.card.v1.HeartsTrickCard"> & {
   seat: number;
 
   /**
+   * The card played.
+   *
    * @generated from field: dekki.card.v1.Card card = 2;
    */
   card?: Card;
@@ -144,16 +158,22 @@ export const HeartsTrickCardSchema: GenMessage<HeartsTrickCard> = /*@__PURE__*/
  */
 export type HeartsView = Message<"dekki.card.v1.HeartsView"> & {
   /**
+   * The hand's phase.
+   *
    * @generated from field: dekki.card.v1.HeartsPhase phase = 1;
    */
   phase: HeartsPhase;
 
   /**
+   * The pass direction for this hand.
+   *
    * @generated from field: dekki.card.v1.HeartsPassDirection pass_direction = 2;
    */
   passDirection: HeartsPassDirection;
 
   /**
+   * The hand number within the match, starting at 1.
+   *
    * @generated from field: uint32 hand_number = 3;
    */
   handNumber: number;
@@ -167,31 +187,43 @@ export type HeartsView = Message<"dekki.card.v1.HeartsView"> & {
   matchScores: number[];
 
   /**
+   * The match target score from HeartsRules (100 by default).
+   *
    * @generated from field: uint32 target_score = 5;
    */
   targetScore: number;
 
   /**
+   * The seat that leads the current trick.
+   *
    * @generated from field: uint32 leader_seat = 6;
    */
   leaderSeat: number;
 
   /**
+   * The seat whose turn it is.
+   *
    * @generated from field: uint32 turn_seat = 7;
    */
   turnSeat: number;
 
   /**
+   * The cards played to the current trick, in play order.
+   *
    * @generated from field: repeated dekki.card.v1.HeartsTrickCard trick = 8;
    */
   trick: HeartsTrickCard[];
 
   /**
+   * The trick number within the hand, starting at 1.
+   *
    * @generated from field: uint32 trick_number = 9;
    */
   trickNumber: number;
 
   /**
+   * Whether hearts have been broken (a heart has been played).
+   *
    * @generated from field: bool hearts_broken = 10;
    */
   heartsBroken: boolean;
@@ -204,6 +236,8 @@ export type HeartsView = Message<"dekki.card.v1.HeartsView"> & {
   hand: Card[];
 
   /**
+   * Per-card legality for the viewer's hand.
+   *
    * @generated from field: repeated dekki.card.v1.HeartsCardLegality card_legality = 12;
    */
   cardLegality: HeartsCardLegality[];
@@ -244,6 +278,8 @@ export type HeartsView = Message<"dekki.card.v1.HeartsView"> & {
   handScores: number[];
 
   /**
+   * Whether the match is over (someone reached the target score).
+   *
    * @generated from field: bool match_over = 18;
    */
   matchOver: boolean;
@@ -277,26 +313,36 @@ export const HeartsViewSchema: GenMessage<HeartsView> = /*@__PURE__*/
  */
 export enum HeartsPassDirection {
   /**
+   * No direction. Never sent as a hand's pass direction.
+   *
    * @generated from enum value: HEARTS_PASS_DIRECTION_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * Pass three cards to the player on the left.
+   *
    * @generated from enum value: HEARTS_PASS_DIRECTION_LEFT = 1;
    */
   LEFT = 1,
 
   /**
+   * Pass three cards to the player on the right.
+   *
    * @generated from enum value: HEARTS_PASS_DIRECTION_RIGHT = 2;
    */
   RIGHT = 2,
 
   /**
+   * Pass three cards to the player across the table.
+   *
    * @generated from enum value: HEARTS_PASS_DIRECTION_ACROSS = 3;
    */
   ACROSS = 3,
 
   /**
+   * No pass this hand; keep all thirteen cards.
+   *
    * @generated from enum value: HEARTS_PASS_DIRECTION_HOLD = 4;
    */
   HOLD = 4,
@@ -315,21 +361,29 @@ export const HeartsPassDirectionSchema: GenEnum<HeartsPassDirection> = /*@__PURE
  */
 export enum HeartsPhase {
   /**
+   * No phase. Never sent as a hand's phase.
+   *
    * @generated from enum value: HEARTS_PHASE_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * Players are passing cards.
+   *
    * @generated from enum value: HEARTS_PHASE_PASSING = 1;
    */
   PASSING = 1,
 
   /**
+   * Trick play is in progress.
+   *
    * @generated from enum value: HEARTS_PHASE_PLAYING = 2;
    */
   PLAYING = 2,
 
   /**
+   * The hand is scored.
+   *
    * @generated from enum value: HEARTS_PHASE_COMPLETE = 3;
    */
   COMPLETE = 3,
@@ -350,51 +404,72 @@ export const HeartsPhaseSchema: GenEnum<HeartsPhase> = /*@__PURE__*/
  */
 export enum HeartsIllegalReason {
   /**
+   * The card is legal; no reason applies. UNSPECIFIED when legal.
+   *
    * @generated from enum value: HEARTS_ILLEGAL_REASON_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * It is not the viewing seat's turn.
+   *
    * @generated from enum value: HEARTS_ILLEGAL_REASON_NOT_YOUR_TURN = 1;
    */
   NOT_YOUR_TURN = 1,
 
   /**
+   * The card is not in the viewing seat's hand.
+   *
    * @generated from enum value: HEARTS_ILLEGAL_REASON_NOT_IN_HAND = 2;
    */
   NOT_IN_HAND = 2,
 
   /**
+   * The player must follow the suit led to the trick.
+   *
    * @generated from enum value: HEARTS_ILLEGAL_REASON_MUST_FOLLOW_SUIT = 3;
    */
   MUST_FOLLOW_SUIT = 3,
 
   /**
+   * The opening lead of the hand must be the 2 of clubs.
+   *
    * @generated from enum value: HEARTS_ILLEGAL_REASON_MUST_LEAD_TWO_OF_CLUBS = 4;
    */
   MUST_LEAD_TWO_OF_CLUBS = 4,
 
   /**
+   * Hearts may not be led until hearts are broken.
+   *
    * @generated from enum value: HEARTS_ILLEGAL_REASON_HEARTS_NOT_BROKEN = 5;
    */
   HEARTS_NOT_BROKEN = 5,
 
   /**
+   * No point cards (hearts, or the queen of spades) may be played on
+   * the first trick.
+   *
    * @generated from enum value: HEARTS_ILLEGAL_REASON_NO_POINTS_ON_FIRST_TRICK = 6;
    */
   NO_POINTS_ON_FIRST_TRICK = 6,
 
   /**
+   * The action does not belong to the hand's current phase.
+   *
    * @generated from enum value: HEARTS_ILLEGAL_REASON_WRONG_PHASE = 7;
    */
   WRONG_PHASE = 7,
 
   /**
+   * The seat has already submitted its pass for this hand.
+   *
    * @generated from enum value: HEARTS_ILLEGAL_REASON_ALREADY_PASSED = 8;
    */
   ALREADY_PASSED = 8,
 
   /**
+   * The same card appears twice in the submitted pass.
+   *
    * @generated from enum value: HEARTS_ILLEGAL_REASON_DUPLICATE_PASS_CARD = 9;
    */
   DUPLICATE_PASS_CARD = 9,

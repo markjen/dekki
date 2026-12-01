@@ -19,6 +19,9 @@ import 'holdem.pbenum.dart';
 
 export 'holdem.pbenum.dart';
 
+/// Texas Hold'em rules for one game run (holdem v1; see
+/// docs/rules/holdem.md). Blinds are fixed for the run; antes and live
+/// straddles are not supported in v1.
 class HoldEmRules extends $pb.GeneratedMessage {
   factory HoldEmRules({
     $fixnum.Int64? smallBlind,
@@ -82,6 +85,7 @@ class HoldEmRules extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<HoldEmRules>(create);
   static HoldEmRules? _defaultInstance;
 
+  /// The small blind, in chips.
   @$pb.TagNumber(1)
   $fixnum.Int64 get smallBlind => $_getI64(0);
   @$pb.TagNumber(1)
@@ -94,6 +98,7 @@ class HoldEmRules extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearSmallBlind() => clearField(1);
 
+  /// The big blind, in chips.
   @$pb.TagNumber(2)
   $fixnum.Int64 get bigBlind => $_getI64(1);
   @$pb.TagNumber(2)
@@ -122,6 +127,7 @@ class HoldEmRules extends $pb.GeneratedMessage {
   void clearStartingStack() => clearField(3);
 }
 
+/// One pot: its amount and the members eligible to win it.
 class Pot extends $pb.GeneratedMessage {
   factory Pot({
     $fixnum.Int64? amount,
@@ -174,6 +180,7 @@ class Pot extends $pb.GeneratedMessage {
       _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<Pot>(create);
   static Pot? _defaultInstance;
 
+  /// The chips in this pot.
   @$pb.TagNumber(1)
   $fixnum.Int64 get amount => $_getI64(0);
   @$pb.TagNumber(1)
@@ -186,10 +193,12 @@ class Pot extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearAmount() => clearField(1);
 
+  /// The members eligible to win this pot.
   @$pb.TagNumber(2)
   $core.List<$core.String> get eligibleMemberIds => $_getList(1);
 }
 
+/// A call: the extra chips needed to match the current bet.
 class CallOption extends $pb.GeneratedMessage {
   factory CallOption({
     $fixnum.Int64? additionalChips,
@@ -238,6 +247,7 @@ class CallOption extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<CallOption>(create);
   static CallOption? _defaultInstance;
 
+  /// Additional chips to call with.
   @$pb.TagNumber(1)
   $fixnum.Int64 get additionalChips => $_getI64(0);
   @$pb.TagNumber(1)
@@ -251,6 +261,7 @@ class CallOption extends $pb.GeneratedMessage {
   void clearAdditionalChips() => clearField(1);
 }
 
+/// A bet or raise, as a range of cumulative street totals.
 class WagerOption extends $pb.GeneratedMessage {
   factory WagerOption({
     $fixnum.Int64? minStreetTotal,
@@ -307,6 +318,7 @@ class WagerOption extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<WagerOption>(create);
   static WagerOption? _defaultInstance;
 
+  /// The minimum total the player may commit on this street.
   @$pb.TagNumber(1)
   $fixnum.Int64 get minStreetTotal => $_getI64(0);
   @$pb.TagNumber(1)
@@ -319,6 +331,7 @@ class WagerOption extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearMinStreetTotal() => clearField(1);
 
+  /// The maximum total the player may commit on this street.
   @$pb.TagNumber(2)
   $fixnum.Int64 get maxStreetTotal => $_getI64(1);
   @$pb.TagNumber(2)
@@ -332,6 +345,7 @@ class WagerOption extends $pb.GeneratedMessage {
   void clearMaxStreetTotal() => clearField(2);
 }
 
+/// Going all-in, at the player's full remaining street total.
 class AllInOption extends $pb.GeneratedMessage {
   factory AllInOption({
     $fixnum.Int64? streetTotal,
@@ -381,6 +395,7 @@ class AllInOption extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<AllInOption>(create);
   static AllInOption? _defaultInstance;
 
+  /// The player's total commitment on this street when all-in.
   @$pb.TagNumber(1)
   $fixnum.Int64 get streetTotal => $_getI64(0);
   @$pb.TagNumber(1)
@@ -394,6 +409,7 @@ class AllInOption extends $pb.GeneratedMessage {
   void clearStreetTotal() => clearField(1);
 }
 
+/// One betting action, as recorded in the event log.
 class BettingEvent extends $pb.GeneratedMessage {
   factory BettingEvent({
     $core.String? memberId,
@@ -464,6 +480,7 @@ class BettingEvent extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<BettingEvent>(create);
   static BettingEvent? _defaultInstance;
 
+  /// The member who bet.
   @$pb.TagNumber(1)
   $core.String get memberId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -476,6 +493,7 @@ class BettingEvent extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearMemberId() => clearField(1);
 
+  /// The kind of bet.
   @$pb.TagNumber(2)
   BetKind get kind => $_getN(1);
   @$pb.TagNumber(2)
@@ -488,6 +506,7 @@ class BettingEvent extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearKind() => clearField(2);
 
+  /// Additional chips put in by this action.
   @$pb.TagNumber(3)
   $fixnum.Int64 get additionalChips => $_getI64(2);
   @$pb.TagNumber(3)
@@ -500,6 +519,7 @@ class BettingEvent extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearAdditionalChips() => clearField(3);
 
+  /// The member's cumulative total on this street after the action.
   @$pb.TagNumber(4)
   $fixnum.Int64 get streetTotal => $_getI64(3);
   @$pb.TagNumber(4)
@@ -605,6 +625,7 @@ class HoldEmLegalAction extends $pb.GeneratedMessage {
       _HoldEmLegalAction_ActionByTag[$_whichOneof(0)]!;
   void clearAction() => clearField($_whichOneof(0));
 
+  /// Check: pass without putting chips in.
   @$pb.TagNumber(1)
   $1.Empty get check_1 => $_getN(0);
   @$pb.TagNumber(1)
@@ -619,6 +640,7 @@ class HoldEmLegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   $1.Empty ensureCheck_1() => $_ensure(0);
 
+  /// Call: match the current bet.
   @$pb.TagNumber(2)
   CallOption get call => $_getN(1);
   @$pb.TagNumber(2)
@@ -633,6 +655,7 @@ class HoldEmLegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   CallOption ensureCall() => $_ensure(1);
 
+  /// Bet or raise, within the given street-total range.
   @$pb.TagNumber(3)
   WagerOption get wager => $_getN(2);
   @$pb.TagNumber(3)
@@ -647,6 +670,7 @@ class HoldEmLegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   WagerOption ensureWager() => $_ensure(2);
 
+  /// Fold: give up the hand.
   @$pb.TagNumber(4)
   $1.Empty get fold => $_getN(3);
   @$pb.TagNumber(4)
@@ -661,6 +685,7 @@ class HoldEmLegalAction extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   $1.Empty ensureFold() => $_ensure(3);
 
+  /// Go all-in.
   @$pb.TagNumber(5)
   AllInOption get allIn => $_getN(4);
   @$pb.TagNumber(5)
@@ -754,6 +779,7 @@ class HoldEmReveal extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearSeat() => clearField(1);
 
+  /// The seat's hole cards.
   @$pb.TagNumber(2)
   $core.List<$1.Card> get holeCards => $_getList(1);
 
@@ -840,6 +866,7 @@ class HoldEmAward extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<HoldEmAward>(create);
   static HoldEmAward? _defaultInstance;
 
+  /// The seat receiving the award (1-based).
   @$pb.TagNumber(1)
   $core.int get seat => $_getIZ(0);
   @$pb.TagNumber(1)
@@ -852,6 +879,7 @@ class HoldEmAward extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearSeat() => clearField(1);
 
+  /// The chips awarded.
   @$pb.TagNumber(2)
   $fixnum.Int64 get amount => $_getI64(1);
   @$pb.TagNumber(2)
@@ -1019,6 +1047,7 @@ class HoldEmView extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<HoldEmView>(create);
   static HoldEmView? _defaultInstance;
 
+  /// The hand's phase.
   @$pb.TagNumber(1)
   HoldEmPhase get phase => $_getN(0);
   @$pb.TagNumber(1)
@@ -1045,6 +1074,7 @@ class HoldEmView extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearButtonSeat() => clearField(2);
 
+  /// The small blind seat (1-based).
   @$pb.TagNumber(3)
   $core.int get smallBlindSeat => $_getIZ(2);
   @$pb.TagNumber(3)
@@ -1057,6 +1087,7 @@ class HoldEmView extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearSmallBlindSeat() => clearField(3);
 
+  /// The big blind seat (1-based).
   @$pb.TagNumber(4)
   $core.int get bigBlindSeat => $_getIZ(3);
   @$pb.TagNumber(4)
@@ -1069,6 +1100,7 @@ class HoldEmView extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   void clearBigBlindSeat() => clearField(4);
 
+  /// The seat whose turn it is.
   @$pb.TagNumber(5)
   $core.int get turnSeat => $_getIZ(4);
   @$pb.TagNumber(5)
@@ -1081,6 +1113,7 @@ class HoldEmView extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   void clearTurnSeat() => clearField(5);
 
+  /// The current bet to call on this street, in chips.
   @$pb.TagNumber(6)
   $fixnum.Int64 get currentBet => $_getI64(5);
   @$pb.TagNumber(6)
@@ -1093,6 +1126,7 @@ class HoldEmView extends $pb.GeneratedMessage {
   @$pb.TagNumber(6)
   void clearCurrentBet() => clearField(6);
 
+  /// The size of the last full raise, in chips.
   @$pb.TagNumber(7)
   $fixnum.Int64 get lastFullRaise => $_getI64(6);
   @$pb.TagNumber(7)
@@ -1105,6 +1139,7 @@ class HoldEmView extends $pb.GeneratedMessage {
   @$pb.TagNumber(7)
   void clearLastFullRaise() => clearField(7);
 
+  /// The small blind for this run, in chips.
   @$pb.TagNumber(8)
   $fixnum.Int64 get smallBlind => $_getI64(7);
   @$pb.TagNumber(8)
@@ -1117,6 +1152,7 @@ class HoldEmView extends $pb.GeneratedMessage {
   @$pb.TagNumber(8)
   void clearSmallBlind() => clearField(8);
 
+  /// The big blind for this run, in chips.
   @$pb.TagNumber(9)
   $fixnum.Int64 get bigBlind => $_getI64(8);
   @$pb.TagNumber(9)
@@ -1174,6 +1210,7 @@ class HoldEmView extends $pb.GeneratedMessage {
 
 enum HoldEmCommand_Action { check_1, call, wagerTo, fold, allIn, notSet }
 
+/// One Texas Hold'em turn action. Exactly one variant is set.
 class HoldEmCommand extends $pb.GeneratedMessage {
   factory HoldEmCommand({
     $1.Empty? check_1,
@@ -1261,6 +1298,7 @@ class HoldEmCommand extends $pb.GeneratedMessage {
       _HoldEmCommand_ActionByTag[$_whichOneof(0)]!;
   void clearAction() => clearField($_whichOneof(0));
 
+  /// Check: pass without putting chips in.
   @$pb.TagNumber(1)
   $1.Empty get check_1 => $_getN(0);
   @$pb.TagNumber(1)
@@ -1275,6 +1313,7 @@ class HoldEmCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   $1.Empty ensureCheck_1() => $_ensure(0);
 
+  /// Call: match the current bet.
   @$pb.TagNumber(2)
   $1.Empty get call => $_getN(1);
   @$pb.TagNumber(2)
@@ -1302,6 +1341,7 @@ class HoldEmCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearWagerTo() => clearField(3);
 
+  /// Fold: give up the hand.
   @$pb.TagNumber(4)
   $1.Empty get fold => $_getN(3);
   @$pb.TagNumber(4)
@@ -1316,6 +1356,7 @@ class HoldEmCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   $1.Empty ensureFold() => $_ensure(3);
 
+  /// Go all-in: commit the whole remaining stack.
   @$pb.TagNumber(5)
   $1.Empty get allIn => $_getN(4);
   @$pb.TagNumber(5)
