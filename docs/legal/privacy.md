@@ -36,8 +36,11 @@ Cloud tables and the web application rely on the following infrastructure proces
 
 ## 5. Retention and account deletion
 
-- Retention windows for inactive guest sessions, archived tables, hand history, and redacted operational logs are governed by the project's retention and erasure policy (tracked in issue #70; exact durations to be confirmed before public launch).
-- You can request deletion of your account directly in the app or on the web deletion page (tracked in issue #97). Deleting an account removes your sign-in credentials and personal identifiers while preserving table integrity for other players in accordance with the retired-member policy.
+Retention and deletion are governed by the project's [retention and erasure policy](../privacy-data.md) (tracked in issue #70; the durations marked Proposed there await owner confirmation). In summary:
+
+- **Deletion:** you can request deletion of your account in the app (Settings) or on the web deletion page (tracked in issue #97). Deleting an account retires your membership on every table, replaces your display name with `Deleted player` in other players' history, and deletes your sign-in credentials and account index entry. Your hand and play-chip ledger records stay intact under an opaque member ID so other players' history and chip totals do not change. A deletion requested while you are seated in a hand in progress completes when that hand settles. If you own a table, deleting your account archives that table until an ownership-transfer flow exists.
+- **Export:** on request you receive your account profile, membership list, the hand history of hands you participated in, and your play-chip ledger entries as a download. Other players' private data is excluded.
+- **Guest data on a device:** you can clear guest data from Settings. Clearing removes the local guest principal and reconnect credential and the device's own projections; tables hosted on the device keep their durable log, so other members' history on those tables is intact.
 
 ## 6. Security
 
