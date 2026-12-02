@@ -2,7 +2,7 @@
   "hosting": {
     "site": "dekki-staging",
     "public": "build/web",
-    "ignore": ["firebase.json", "**/node_modules/**"],
+    "ignore": ["firebase.json", "**/node_modules/**", "**/.last_build_id"],
     "rewrites": [{ "source": "**", "destination": "/index.html" }],
     "headers": [
       {
