@@ -26,10 +26,13 @@
 //!   fake and the behaviour (naming, dedupe, payload) is transport-free.
 //! * [`TaskOidcVerifier`] — verifies the OIDC token Cloud Tasks sends
 //!   with the delivery: RS256, issuer `accounts.google.com`, audience
-//!   the callback URL, `email` the invoker service account. Keys are
-//!   loaded from a JWKS document (the deploy pipeline refreshes them;
-//!   see `dekki-server`); the verifier never does I/O itself, matching
-//!   the `dekki-auth` convention.
+//!   the callback URL, `email` the invoker service account. Keys live
+//!   in a shared [`KeyCache`] the [`JwksRefresher`] keeps current
+//!   (background refresh plus a forced refresh on `UnknownKey`); the
+//!   verifier itself never does I/O, matching the `dekki-auth`
+//!   convention.
+//!
+//! [`JwksRefresher`]: crate::jwks_refresh::JwksRefresher
 //! * [`timer_router`] — `POST /internal/timers/deliver`. It authenticates
 //!   the delivery, decodes the payload and runs [`execute_timeout`],
 //!   which mirrors `dekki_store::execute` around
@@ -59,7 +62,7 @@
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::{
@@ -71,7 +74,7 @@ use axum::{
     routing::post,
 };
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64_STANDARD};
-use dekki_auth::{AuthError, CLOCK_SKEW_S, Principal, PrincipalKind, Verifier};
+use dekki_auth::{AuthError, CLOCK_SKEW_S, KeyCache, Principal, PrincipalKind, Verifier};
 use dekki_store::{MAX_CONFLICT_RETRIES, Store, StoreError, TableId};
 use dekki_table::{
     command::{
@@ -81,8 +84,7 @@ use dekki_table::{
     timer::{TimeoutMachine, TimerScheduler, TurnDeadline, process_timeout},
 };
 use jsonwebtoken::{
-    Algorithm, DecodingKey, Validation, decode, decode_header, errors::ErrorKind as JwtErrorKind,
-    jwk::JwkSet,
+    Algorithm, Validation, decode, decode_header, errors::ErrorKind as JwtErrorKind,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -90,6 +92,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     Service,
+    jwks_refresh::{JwksRefresher, RefreshableKeys},
     machine::{SessionState, TableCommand, TableEvent, TableMachine},
 };
 
@@ -635,25 +638,35 @@ impl<T: TaskTransport> TimerScheduler<TableId> for CloudTasksTimerScheduler<T> {
 /// `https://accounts.google.com` (or `accounts.google.com`), `aud` is
 /// the callback URL, `sub` is the invoker service account's unique ID
 /// and `email` is its address. This verifier checks the signature
-/// against loaded keys, the issuer, the audience, the expiry against
-/// the injected clock, and that `email` is exactly the invoker service
-/// account from Terraform. Keys come from a JWKS document via
-/// [`TaskOidcVerifier::replace_keys`]; the verifier never does I/O
-/// itself, matching the `dekki-auth` convention — the caller (the
-/// deploy pipeline) fetches Google's certs and refreshes them.
+/// against the cached keys, the issuer, the audience, the expiry
+/// against the injected clock, and that `email` is exactly the
+/// invoker service account from Terraform. Keys live in a shared
+/// [`KeyCache`] the [`JwksRefresher`] keeps current; the verifier
+/// never does I/O itself, matching the `dekki-auth` convention — the
+/// caller fetches Google's certs and refreshes them.
+///
+/// Cloning shares the key cache, so the router and the refresher
+/// observe the same keys.
+///
+/// [`JwksRefresher`]: crate::jwks_refresh::JwksRefresher
 #[derive(Clone)]
 pub struct TaskOidcVerifier {
     audience: String,
     service_account: String,
-    keys: BTreeMap<String, DecodingKey>,
+    keys: Arc<RwLock<KeyCache>>,
 }
 
 impl std::fmt::Debug for TaskOidcVerifier {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let kids: Vec<String> = self
+            .keys
+            .read()
+            .map(|keys| keys.key_ids().map(str::to_owned).collect())
+            .unwrap_or_default();
         f.debug_struct("TaskOidcVerifier")
             .field("audience", &self.audience)
             .field("service_account", &self.service_account)
-            .field("kids", &self.keys.keys().collect::<Vec<_>>())
+            .field("kids", &kids)
             .finish()
     }
 }
@@ -668,7 +681,7 @@ impl TaskOidcVerifier {
         Self {
             audience: audience.into(),
             service_account: service_account.into(),
-            keys: BTreeMap::new(),
+            keys: Arc::new(RwLock::new(KeyCache::default())),
         }
     }
 
@@ -686,30 +699,61 @@ impl TaskOidcVerifier {
 
     /// Replace the signing keys with a freshly fetched JWKS document
     /// (Google's OIDC certs at
-    /// `https://www.googleapis.com/oauth2/v3/certs`).
+    /// `https://www.googleapis.com/oauth2/v3/certs`). A bad set
+    /// leaves the last good keys in place. `cache_control` is the
+    /// response's `Cache-Control` header, if any.
     ///
     /// # Errors
     ///
     /// [`AuthError::InvalidKey`] when the document does not parse or
     /// holds no RSA key.
-    pub fn replace_keys(&mut self, jwks_json: &str) -> Result<(), AuthError> {
-        let set: JwkSet = serde_json::from_str(jwks_json).map_err(|_| AuthError::InvalidKey)?;
-        let mut keys = BTreeMap::new();
-        for jwk in &set.keys {
-            let Some(kid) = jwk.common.key_id.clone() else {
-                continue;
-            };
-            if let Ok(key) = DecodingKey::from_jwk(jwk) {
-                keys.insert(kid, key);
-            }
-        }
-        if keys.is_empty() {
-            return Err(AuthError::InvalidKey);
-        }
-        self.keys = keys;
-        Ok(())
+    pub fn replace_keys(
+        &self,
+        jwks_json: &str,
+        cache_control: Option<&str>,
+    ) -> Result<(), AuthError> {
+        self.keys
+            .write()
+            .map_err(|_| AuthError::InvalidKey)?
+            .replace(jwks_json, cache_control, now_s())
     }
 
+    /// Whether the cached set is past its `max-age` and should be refetched.
+    #[must_use]
+    pub fn is_stale(&self, now_s: u64) -> bool {
+        self.keys
+            .read()
+            .map(|keys| keys.is_stale(now_s))
+            .unwrap_or(true)
+    }
+
+    /// The tick the cached set goes stale, for scheduling the next
+    /// background refresh. `0` when nothing has ever loaded.
+    #[must_use]
+    pub fn expires_at_s(&self) -> u64 {
+        self.keys
+            .read()
+            .map(|keys| keys.expires_at_s())
+            .unwrap_or(0)
+    }
+
+    /// After [`AuthError::UnknownKey`]: whether to force one refresh now.
+    /// See [`KeyCache::allow_forced_refresh`].
+    pub fn allow_forced_refresh(&self, now_s: u64) -> bool {
+        self.keys
+            .write()
+            .map(|mut keys| keys.allow_forced_refresh(now_s))
+            .unwrap_or(false)
+    }
+
+    /// Whether any key set has ever loaded.
+    #[must_use]
+    pub fn ever_loaded(&self) -> bool {
+        self.keys
+            .read()
+            .map(|keys| keys.ever_loaded())
+            .unwrap_or(false)
+    }
     /// Verify `token` at time `now_s` (seconds since the Unix epoch).
     ///
     /// # Errors
@@ -731,7 +775,12 @@ impl TaskOidcVerifier {
             return Err(AuthError::WrongAlgorithm);
         }
         let kid = header.kid.ok_or(AuthError::UnknownKey)?;
-        let key = self.keys.get(&kid).ok_or(AuthError::UnknownKey)?;
+        let key = self
+            .keys
+            .read()
+            .ok()
+            .and_then(|keys| keys.key(&kid))
+            .ok_or(AuthError::UnknownKey)?;
         let mut validation = Validation::new(Algorithm::RS256);
         validation.set_audience(&[&self.audience]);
         validation.set_issuer(&TASK_OIDC_ISSUERS);
@@ -739,7 +788,7 @@ impl TaskOidcVerifier {
         // Times are checked against the injected clock below, not the system clock.
         validation.validate_exp = false;
         validation.validate_nbf = false;
-        let data = decode::<TaskClaims>(token, key, &validation).map_err(|e| map_jwt_error(&e))?;
+        let data = decode::<TaskClaims>(token, &key, &validation).map_err(|e| map_jwt_error(&e))?;
         let claims = data.claims;
         check_times(now_s, claims.exp, claims.iat)?;
         if claims.email != self.service_account
@@ -748,6 +797,36 @@ impl TaskOidcVerifier {
             return Err(AuthError::InvalidSubject);
         }
         Ok(())
+    }
+}
+
+impl RefreshableKeys for TaskOidcVerifier {
+    fn refresh(
+        &self,
+        jwks_json: &str,
+        cache_control: Option<&str>,
+        now_s: u64,
+    ) -> Result<(), AuthError> {
+        self.keys
+            .write()
+            .map_err(|_| AuthError::InvalidKey)?
+            .replace(jwks_json, cache_control, now_s)
+    }
+
+    fn is_stale(&self, now_s: u64) -> bool {
+        TaskOidcVerifier::is_stale(self, now_s)
+    }
+
+    fn expires_at_s(&self) -> u64 {
+        TaskOidcVerifier::expires_at_s(self)
+    }
+
+    fn allow_forced_refresh(&self, now_s: u64) -> bool {
+        TaskOidcVerifier::allow_forced_refresh(self, now_s)
+    }
+
+    fn ever_loaded(&self) -> bool {
+        TaskOidcVerifier::ever_loaded(self)
     }
 }
 
@@ -761,6 +840,14 @@ struct TaskClaims {
     email_verified: Option<bool>,
     exp: u64,
     iat: u64,
+}
+
+/// The current Unix time in seconds; `0` when the clock is unreadable.
+fn now_s() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// Check the time claims against `now_s`, allowing [`CLOCK_SKEW_S`].
@@ -912,10 +999,13 @@ where
 // --------------------------------------------------------------- callback
 
 /// State for the timer callback route: the table service (for its
-/// store and machine) and the OIDC verifier for delivery tokens.
+/// store and machine), the OIDC verifier for delivery tokens, and the
+/// refresher that keeps its keys current (absent in tests that load
+/// keys directly).
 struct TimerCallback<St, V> {
     service: Service<St, V>,
     verifier: Arc<TaskOidcVerifier>,
+    refresher: Option<Arc<JwksRefresher>>,
 }
 
 impl<St, V> Clone for TimerCallback<St, V> {
@@ -923,6 +1013,7 @@ impl<St, V> Clone for TimerCallback<St, V> {
         Self {
             service: self.service.clone(),
             verifier: Arc::clone(&self.verifier),
+            refresher: self.refresher.clone(),
         }
     }
 }
@@ -937,7 +1028,16 @@ impl<St, V> Clone for TimerCallback<St, V> {
 /// duplicate, or no active deadline) answers 200 with
 /// `applied: false`, so Cloud Tasks does not retry a delivery the
 /// transaction rules already settled.
-pub fn timer_router<St, V>(service: Service<St, V>, verifier: TaskOidcVerifier) -> Router
+///
+/// A delivery token with an unknown `kid` triggers one forced key
+/// refresh (when `refresher` is present) and a single retry, so a
+/// Google key rotation does not fail deliveries until the next
+/// background refresh.
+pub fn timer_router<St, V>(
+    service: Service<St, V>,
+    verifier: TaskOidcVerifier,
+    refresher: Option<Arc<JwksRefresher>>,
+) -> Router
 where
     St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
     V: Verifier + Send + Sync + 'static,
@@ -948,6 +1048,7 @@ where
         .with_state(TimerCallback {
             service,
             verifier: Arc::new(verifier),
+            refresher,
         })
 }
 
@@ -972,10 +1073,7 @@ where
             .into_response()
     };
 
-    let now_s = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let now_s = now_s();
     let credential = headers
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
@@ -991,7 +1089,15 @@ where
             );
         }
     };
-    if let Err(error) = state.verifier.verify(token, now_s) {
+    let mut verified = state.verifier.verify(token, now_s);
+    if let Err(AuthError::UnknownKey) = verified {
+        // Google rotated its keys: one forced refresh, then retry once.
+        if let Some(refresher) = &state.refresher {
+            refresher.refresh_now().await;
+            verified = state.verifier.verify(token, now_s);
+        }
+    }
+    if let Err(error) = verified {
         log_rpc("TimerDeliver", None, "unauthenticated", elapsed_ms());
         return fail(
             StatusCode::UNAUTHORIZED,

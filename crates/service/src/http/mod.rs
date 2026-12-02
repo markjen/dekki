@@ -141,8 +141,9 @@ where
 
 /// Liveness and readiness probes. `/health` and `/healthz` are liveness:
 /// the process answers. `/readyz` is readiness: the store answers a
-/// probe read ([`Service::ready`]), so a backend outage fails it with
-/// 503 while liveness still answers.
+/// probe read and the verifier's signing keys have loaded
+/// ([`Service::ready`]), so a backend outage — or a server whose keys
+/// never loaded — fails it with 503 while liveness still answers.
 pub fn health_router<St, V>(service: Service<St, V>) -> Router
 where
     St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
@@ -156,7 +157,8 @@ where
         .with_state(service)
 }
 
-/// The readiness probe: 200 when the store answers, 503 when it does not.
+/// The readiness probe: 200 when the store answers and the verifier's
+/// signing keys have loaded, 503 when either has not.
 async fn ready<St, V>(State(service): State<Service<St, V>>) -> Response
 where
     St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
@@ -380,7 +382,7 @@ where
     let id = table_id(&request);
     let request_id = request_id(&request);
     let credential = bearer(&headers);
-    let principal = match service.authenticate(credential) {
+    let principal = match service.authenticate_with_refresh(credential).await {
         Ok(principal) => principal,
         Err(error) => {
             return respond(Err(error), id.as_deref(), request_id.as_deref());
@@ -643,7 +645,7 @@ where
             Some(error_info("Unimplemented")),
         );
     }
-    match service.authenticate(bearer(&headers)) {
+    match service.authenticate_with_refresh(bearer(&headers)).await {
         Ok(_) => {}
         Err(error) => {
             crate::service::log_rpc_with_request(

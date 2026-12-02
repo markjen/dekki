@@ -5,7 +5,7 @@
 //! processor (`dekki_table::command`) scopes request IDs to. Verification is
 //! pure. Verifiers take the current time as an argument and never fetch
 //! anything; the caller refreshes signing keys (see [`KeyCache`] and
-//! [`IdentityPlatformVerifier::keys_mut`]) and owns network I/O.
+//! [`IdentityPlatformVerifier::refresh`]) and owns network I/O.
 //!
 //! Each verifier implements [`Verifier`], the interface the service calls.
 //!
@@ -45,6 +45,16 @@ pub trait Verifier {
     ///
     /// An [`AuthError`]; every variant maps to `UNAUTHENTICATED`.
     fn verify(&self, credential: &str, now_s: u64) -> Result<Principal, AuthError>;
+
+    /// Whether the verifier has the keys it needs to serve. Verifiers
+    /// with fixed keys (local host, test) are always ready; verifiers
+    /// whose keys arrive from a refresh loop are ready only once a
+    /// key set has ever loaded — the readiness probe reports unready
+    /// until then, and never merely because the set is stale.
+    #[must_use]
+    fn keys_ready(&self) -> bool {
+        true
+    }
 }
 
 /// Allowed clock skew, in seconds, for `exp`, `iat` and `auth_time`.

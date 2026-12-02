@@ -66,6 +66,10 @@ MODEL_STATE_BUDGET = {
     # leaves headroom for one more switch cycle, not a larger table.
     "TableSwitch": 600_000,
     "Timers": 500,  # 127 distinct states for the three-turn model.
+    # #291: the in-process JWKS refresh (background + forced, shared
+    # key cache): 2,977 distinct states. The 5,000 budget leaves
+    # headroom for one more refresh actor or failure mode.
+    "KeyRefresh": 5_000,
 }
 STATE_COUNT = re.compile(r"([\d,]+) distinct states found, 0 states left on queue")
 TLC_VIOLATION = re.compile(r"^Error: (?:Invariant|Action property|Temporal property) (\w+) is violated\.")

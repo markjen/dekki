@@ -25,6 +25,7 @@ use dekki_auth::{AuthError, Principal, PrincipalKind, TestVerifier};
 use dekki_proto::v1::CreateSessionRequest;
 use dekki_service::{
     Service,
+    jwks_refresh::{FetchFn, FetchedJwks, JwksRefresher},
     timer_gcp::{
         CloudTask, CloudTasksTimerScheduler, RestTaskTransport, TaskCreated, TaskOidcVerifier,
         TaskTransport, TimeoutOutcome, TimerConfig, TimerPayload, TransportError, execute_timeout,
@@ -142,19 +143,47 @@ fn task_claims() -> Value {
 }
 
 fn sign(claims: &Value, kid: Option<&str>) -> String {
+    sign_with(rsa_key(), claims, kid)
+}
+
+/// Sign with an explicit key, so a rotated key can mint tokens.
+fn sign_with(key: &Rsa, claims: &Value, kid: Option<&str>) -> String {
     let mut header = Header::new(Algorithm::RS256);
     header.kid = kid.map(str::to_owned);
     encode(
         &header,
         claims,
-        &EncodingKey::from_rsa_pem(rsa_key().pem.as_bytes()).unwrap(),
+        &EncodingKey::from_rsa_pem(key.pem.as_bytes()).unwrap(),
     )
     .unwrap()
 }
 
+/// A second key, standing in for Google's rotated set.
+fn rsa_key_rotated() -> &'static Rsa {
+    static KEY: OnceLock<Rsa> = OnceLock::new();
+    KEY.get_or_init(|| {
+        let private = rsa::RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+        let b64 = |bytes: Vec<u8>| base64_url_nopad::encode(&bytes);
+        let public = private.to_public_key();
+        let jwks = json!({"keys": [{
+            "kty": "RSA", "alg": "RS256", "use": "sig", "kid": "test-kid-2",
+            "n": b64(public.n().to_bytes_be()),
+            "e": b64(public.e().to_bytes_be()),
+        }]})
+        .to_string();
+        Rsa {
+            pem: private
+                .to_pkcs1_pem(rsa::pkcs1::LineEnding::LF)
+                .unwrap()
+                .to_string(),
+            jwks,
+        }
+    })
+}
+
 fn verifier() -> TaskOidcVerifier {
-    let mut v = TaskOidcVerifier::new(CALLBACK_URL, INVOKER);
-    v.replace_keys(&rsa_key().jwks).unwrap();
+    let v = TaskOidcVerifier::new(CALLBACK_URL, INVOKER);
+    v.replace_keys(&rsa_key().jwks, None).unwrap();
     v
 }
 
@@ -240,7 +269,7 @@ fn task_keys_algorithms_and_signatures_are_enforced() {
     let tampered = format!("{head}.{flipped}{}", &sig[1..]);
     assert_eq!(v.verify(&tampered, now_s()), Err(AuthError::BadSignature));
     assert_eq!(
-        TaskOidcVerifier::new(CALLBACK_URL, INVOKER).replace_keys(r#"{"keys":[]}"#),
+        TaskOidcVerifier::new(CALLBACK_URL, INVOKER).replace_keys(r#"{"keys":[]}"#, None),
         Err(AuthError::InvalidKey),
         "a key set with no RSA keys is rejected"
     );
@@ -382,6 +411,13 @@ fn owner() -> Principal {
 }
 
 fn timer_app() -> (Router, String) {
+    timer_app_with(verifier(), None)
+}
+
+fn timer_app_with(
+    verifier: TaskOidcVerifier,
+    refresher: Option<Arc<JwksRefresher>>,
+) -> (Router, String) {
     let service = Service::new(MemoryStore::default(), TestVerifier);
     let created = service
         .create_session(
@@ -394,7 +430,7 @@ fn timer_app() -> (Router, String) {
         )
         .expect("create succeeds");
     let session_id = created.session.expect("view").session_id;
-    let router = timer_router(service, verifier());
+    let router = timer_router(service, verifier, refresher);
     (router, session_id)
 }
 
@@ -447,6 +483,33 @@ async fn callback_rejects_unauthenticated_calls() {
     let (status, error) = deliver(router.clone(), Some(&sign(&other_aud, Some(KID))), body).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(error["code"], "unauthenticated");
+}
+
+#[tokio::test]
+async fn callback_refreshes_rotated_keys_and_retries_once() {
+    // The verifier holds only the first key set; the refresher's fetch
+    // serves the rotated set. A delivery signed by the new kid must
+    // succeed with no restart: one forced refresh, then a retry.
+    let rotated_jwks = rsa_key_rotated().jwks.clone();
+    let fetch: FetchFn = Arc::new(move |_| {
+        Ok(FetchedJwks {
+            body: rotated_jwks.clone(),
+            cache_control: None,
+        })
+    });
+    let verifier = verifier();
+    let refresher = Arc::new(JwksRefresher::new(
+        "https://example.com/certs",
+        Arc::new(verifier.clone()),
+        fetch,
+    ));
+    let (router, session_id) = timer_app_with(verifier, Some(refresher));
+    let token = sign_with(rsa_key_rotated(), &task_claims(), Some("test-kid-2"));
+    let body = payload_for(&session_id);
+
+    let (status, value) = deliver(router, Some(&token), body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(value["applied"], json!(false));
 }
 
 #[tokio::test]

@@ -7,6 +7,7 @@
 //! hands it to [`KeyCache::replace`]; this module never does I/O.
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, RwLock};
 
 use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
@@ -22,11 +23,17 @@ const DEFAULT_MAX_AGE_S: u64 = 60 * 60;
 const FORCED_REFRESH_SPACING_S: u64 = 60;
 
 /// Google's current RS256 signing keys, by `kid`, with their expiry.
+///
+/// The cache is a plain value: the verifier holds it behind a
+/// `RwLock`, so concurrent verifies read while a refresh swaps the
+/// whole set at once. [`KeyCache::replace`] only assigns on success,
+/// so a failed fetch keeps the last good keys.
 #[derive(Clone, Default)]
 pub struct KeyCache {
     keys: BTreeMap<String, DecodingKey>,
     expires_at_s: u64,
     last_forced_refresh_s: Option<u64>,
+    ever_loaded: bool,
 }
 
 impl std::fmt::Debug for KeyCache {
@@ -34,6 +41,7 @@ impl std::fmt::Debug for KeyCache {
         f.debug_struct("KeyCache")
             .field("kids", &self.keys.keys().collect::<Vec<_>>())
             .field("expires_at_s", &self.expires_at_s)
+            .field("ever_loaded", &self.ever_loaded)
             .finish()
     }
 }
@@ -70,6 +78,7 @@ impl KeyCache {
             .unwrap_or(DEFAULT_MAX_AGE_S);
         self.keys = keys;
         self.expires_at_s = now_s.saturating_add(max_age);
+        self.ever_loaded = true;
         Ok(())
     }
 
@@ -77,6 +86,27 @@ impl KeyCache {
     #[must_use]
     pub const fn is_stale(&self, now_s: u64) -> bool {
         now_s >= self.expires_at_s
+    }
+
+    /// The tick the cached set goes stale, for scheduling the next
+    /// background refresh. `0` when nothing has ever loaded.
+    #[must_use]
+    pub const fn expires_at_s(&self) -> u64 {
+        self.expires_at_s
+    }
+
+    /// Whether any key set has ever loaded. Readiness is exactly this:
+    /// a server whose keys are merely stale or whose last refresh
+    /// failed is still ready.
+    #[must_use]
+    pub const fn ever_loaded(&self) -> bool {
+        self.ever_loaded
+    }
+
+    /// Whether the cache currently holds any key.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
     }
 
     /// After [`AuthError::UnknownKey`]: whether to force one refresh now.
@@ -92,8 +122,16 @@ impl KeyCache {
         allowed
     }
 
-    fn get(&self, kid: &str) -> Option<&DecodingKey> {
-        self.keys.get(kid)
+    /// The cached `kid`s, for debugging.
+    pub fn key_ids(&self) -> impl Iterator<Item = &str> {
+        self.keys.keys().map(String::as_str)
+    }
+
+    /// The decoding key for `kid`, if cached. Cloned so a verifier
+    /// can decode after dropping the read lock.
+    #[must_use]
+    pub fn key(&self, kid: &str) -> Option<DecodingKey> {
+        self.keys.get(kid).cloned()
     }
 }
 
@@ -126,11 +164,16 @@ struct FirebaseClaims {
 
 /// Verifies Identity Platform ID tokens for one Google Cloud project,
 /// against the signing keys in its [`KeyCache`].
+///
+/// The cache is shared behind a lock: concurrent verifies read it
+/// while a background refresh swaps the whole set at once, so
+/// verification never blocks on I/O and never sees a half-swapped
+/// set. Cloning the verifier shares the cache.
 #[derive(Clone, Debug)]
 pub struct IdentityPlatformVerifier {
     project_id: String,
     issuer: String,
-    keys: KeyCache,
+    keys: Arc<RwLock<KeyCache>>,
 }
 
 impl IdentityPlatformVerifier {
@@ -140,21 +183,63 @@ impl IdentityPlatformVerifier {
         Self {
             project_id: project_id.to_owned(),
             issuer: format!("https://securetoken.google.com/{project_id}"),
-            keys: KeyCache::default(),
+            keys: Arc::new(RwLock::new(KeyCache::default())),
         }
     }
 
-    /// The cached signing keys.
-    #[must_use]
-    pub const fn keys(&self) -> &KeyCache {
-        &self.keys
+    /// Replace the cached signing keys with a freshly fetched JWK set.
+    /// A bad set leaves the last good keys in place.
+    ///
+    /// # Errors
+    ///
+    /// [`AuthError::InvalidKey`] when the set does not parse or holds no RSA key.
+    pub fn refresh(
+        &self,
+        jwks_json: &str,
+        cache_control: Option<&str>,
+        now_s: u64,
+    ) -> Result<(), AuthError> {
+        self.keys
+            .write()
+            .map_err(|_| AuthError::InvalidKey)?
+            .replace(jwks_json, cache_control, now_s)
     }
 
-    /// The cached signing keys, to refresh when stale or after
-    /// [`AuthError::UnknownKey`]. The service guards the verifier with a
-    /// lock and refetches outside it.
-    pub const fn keys_mut(&mut self) -> &mut KeyCache {
-        &mut self.keys
+    /// Whether the cached set is past its `max-age` and should be refetched.
+    #[must_use]
+    pub fn is_stale(&self, now_s: u64) -> bool {
+        self.keys
+            .read()
+            .map(|keys| keys.is_stale(now_s))
+            .unwrap_or(true)
+    }
+
+    /// The tick the cached set goes stale, for scheduling the next
+    /// background refresh. `0` when nothing has ever loaded.
+    #[must_use]
+    pub fn expires_at_s(&self) -> u64 {
+        self.keys
+            .read()
+            .map(|keys| keys.expires_at_s())
+            .unwrap_or(0)
+    }
+
+    /// After [`AuthError::UnknownKey`]: whether to force one refresh now.
+    /// See [`KeyCache::allow_forced_refresh`].
+    pub fn allow_forced_refresh(&self, now_s: u64) -> bool {
+        self.keys
+            .write()
+            .map(|mut keys| keys.allow_forced_refresh(now_s))
+            .unwrap_or(false)
+    }
+
+    /// Whether any key set has ever loaded. Readiness is exactly this.
+    #[must_use]
+    pub fn ever_loaded(&self) -> bool {
+        self.keys
+            .read()
+            .map(|keys| keys.ever_loaded())
+            .unwrap_or(false)
     }
 
     /// The `iss` value tokens must carry.
@@ -173,7 +258,13 @@ impl IdentityPlatformVerifier {
 impl Verifier for IdentityPlatformVerifier {
     /// Verify `token` against the cached keys at time `now_s`. On
     /// [`AuthError::UnknownKey`] the caller may refresh the keys once (see
-    /// [`KeyCache::allow_forced_refresh`]) and retry.
+    /// [`KeyCache::allow_forced_refresh`]) and retry. The key is cloned
+    /// under a read lock, so verification never blocks on a refresh
+    /// and never does I/O.
+    fn keys_ready(&self) -> bool {
+        self.ever_loaded()
+    }
+
     fn verify(&self, token: &str, now_s: u64) -> Result<Principal, AuthError> {
         if token.is_empty() {
             return Err(AuthError::Missing);
@@ -183,7 +274,12 @@ impl Verifier for IdentityPlatformVerifier {
             return Err(AuthError::WrongAlgorithm);
         }
         let kid = header.kid.ok_or(AuthError::UnknownKey)?;
-        let key = self.keys.get(&kid).ok_or(AuthError::UnknownKey)?;
+        let key = self
+            .keys
+            .read()
+            .ok()
+            .and_then(|keys| keys.key(&kid))
+            .ok_or(AuthError::UnknownKey)?;
         let mut validation = Validation::new(Algorithm::RS256);
         validation.set_audience(&[&self.project_id]);
         validation.set_issuer(&[&self.issuer]);
@@ -191,7 +287,7 @@ impl Verifier for IdentityPlatformVerifier {
         // Times are checked against the injected clock below, not the system clock.
         validation.validate_exp = false;
         validation.validate_nbf = false;
-        let data = decode::<Claims>(token, key, &validation).map_err(|e| map_jwt_error(&e))?;
+        let data = decode::<Claims>(token, &key, &validation).map_err(|e| map_jwt_error(&e))?;
         let claims = data.claims;
         check_times(now_s, claims.exp, claims.iat, claims.auth_time)?;
         check_subject(&claims.sub)?;
