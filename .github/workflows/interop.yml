@@ -234,15 +234,30 @@ jobs:
               && grep -qF 'Failed to load' "$log" \
               && grep -qF '0 tests passed' "$log"
           }
-          # Names the pre-test harness failure in a log, or 'none'.
-          # Used to retry both DDS startup and VM service attach
-          # failures and to name the cause in the step log.
-          pre_test_harness_failure() {
+          # A Gradle cache hit can still leave a Maven artifact lookup
+          # exposed to rate limiting (#372). Retry only the HTTP 429
+          # emitted during the failing Android build before the test loads.
+          is_maven_rate_limit_failure() {
+            local log=$1
+            # Flutter may retry Gradle itself. An earlier 429 must not
+            # hide a compilation failure from the final Gradle attempt.
+            awk '
+              /Retrying Gradle Build:/ { rate_limited = 0 }
+              /Could not (GET|HEAD).*https:\/\/(repo\.maven\.apache\.org|repo1\.maven\.org)\/maven2\/.*Received status code 429 from server/ { rate_limited = 1 }
+              END { exit !rate_limited }
+            ' "$log" \
+              && grep -qE 'Failed to load .*Gradle task assembleDevDebug failed with exit code' "$log" \
+              && grep -qF '0 tests passed' "$log"
+          }
+          # Names the retryable pre-test failure, or 'none'.
+          retryable_android_failure() {
             local log=$1
             if is_dds_startup_failure "$log"; then
               echo 'DDS startup failure'
             elif is_vm_service_attach_failure "$log"; then
               echo 'VM service attach failure (DDS started, test could not connect)'
+            elif is_maven_rate_limit_failure "$log"; then
+              echo 'Gradle dependency rate limit (Maven Central HTTP 429)'
             else
               echo 'none'
             fi
@@ -264,14 +279,12 @@ jobs:
             # run ends with zero tests run. The attach can also fail after
             # DDS starts (see #332): DDS prints its endpoint, but the test
             # device cannot connect to it (connection refused) and the load
-            # times out, again with zero tests run. Both are pre-test
-            # harness failures, not protocol assertion failures, so retry
-            # the identical invocation a bounded number of times. Any other
-            # failure — including a test assertion failure, where at least
-            # one test ran — fails immediately with no retry, so assertion
-            # failures stay visible and fail fast. Each attempt keeps its
-            # own log in the diagnostics directory; flutter-test.log is
-            # always the latest attempt.
+            # times out, again with zero tests run. Maven Central can also
+            # rate-limit dependency resolution before Flutter installs the
+            # test APK (#372). Retry the identical invocation for these
+            # three pre-test signatures only. Other build errors and test
+            # assertions fail immediately. Each attempt keeps its own log;
+            # flutter-test.log is always the latest attempt.
             max_attempts=3
             retry_delay_seconds=15
             attempt=1
@@ -290,9 +303,9 @@ jobs:
                 echo "Android Connect test passed on attempt $attempt"
                 exit 0
               fi
-              failure_kind=$(pre_test_harness_failure "$attempt_log")
+              failure_kind=$(retryable_android_failure "$attempt_log")
               if [[ "$failure_kind" == none ]]; then
-                echo "Flutter test failed (exit $status) on attempt $attempt; not a pre-test harness failure, so no retry. Last 200 lines of verbose output:"
+                echo "Flutter test failed (exit $status) on attempt $attempt; no retryable pre-test failure matched. Last 200 lines of verbose output:"
                 tail -n 200 "$attempt_log"
                 capture_android_diagnostics "$diag_dir" "$device" || true
                 exit "$status"
