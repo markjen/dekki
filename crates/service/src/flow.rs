@@ -41,19 +41,23 @@
 //! generic `Deal` prescribes; the flow's rotating dealer is not passed
 //! into `deal_with_button` / `deal_with_dealer` yet).
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use dekki_game_bigtwo::{Action as BigTwoAction, BigTwo, BigTwoConfig, BigTwoError, BigTwoState};
+use dekki_game_bigtwo::{
+    Action as BigTwoAction, BigTwo, BigTwoConfig, BigTwoError, BigTwoState, hand_result,
+};
 use dekki_game_euchre::{
     Action as EuchreAction, Config as EuchreConfig, Error as EuchreError, Euchre,
     Phase as EuchrePhase, State as EuchreState,
+    rules::{Team, score_hand, team_of},
 };
 use dekki_game_hearts::{
     Action as HeartsAction, Error as HeartsError, Hearts, HeartsRules, Phase as HeartsPhase,
     State as HeartsState,
 };
 use dekki_game_holdem::{
-    Action as HoldemAction, Config as HoldemConfig, Error as HoldemError, Holdem,
+    Action as HoldemAction, Config as HoldemConfig, Error as HoldemError, Holdem, Outcome,
     Phase as HoldemPhase, State as HoldemState, Street as HoldemStreet,
 };
 use dekki_proto::v1::{
@@ -160,6 +164,17 @@ impl FlowRefusal {
             status: StatusClass::InvalidArgument,
             reason: ErrorReason::Unspecified,
             message: "turn action does not match the hand's game",
+        }
+    }
+
+    /// The hand is complete but has no single winner to credit (a tie
+    /// the per-game rules do not break).
+    #[must_use]
+    pub const fn no_winner() -> Self {
+        Self {
+            status: StatusClass::FailedPrecondition,
+            reason: ErrorReason::Unspecified,
+            message: "the hand has no single winner to credit",
         }
     }
 }
@@ -808,6 +823,276 @@ impl GameRun {
             Self::Holdem(flow) => acting_seat_for(flow, &Holdem),
         }
     }
+
+    /// The dealer for the current or next hand; rotates each hand.
+    #[must_use]
+    pub fn dealer(&self) -> Seat {
+        match self {
+            Self::Hearts(flow) => flow.dealer(),
+            Self::Euchre(flow) => flow.dealer(),
+            Self::BigTwo(flow) => flow.dealer(),
+            Self::Holdem(flow) => flow.dealer(),
+        }
+    }
+
+    /// Whether the current hand's module state reports the hand
+    /// complete. `false` when no hand is dealt or the module state is
+    /// absent.
+    #[must_use]
+    pub fn is_complete(&self) -> bool {
+        match self {
+            Self::Hearts(flow) => is_complete_for(flow, &Hearts),
+            Self::Euchre(flow) => is_complete_for(flow, &Euchre),
+            Self::BigTwo(flow) => is_complete_for(flow, &BigTwo),
+            Self::Holdem(flow) => is_complete_for(flow, &Holdem),
+        }
+    }
+
+    /// The run-point winner of the current hand, if it is complete and
+    /// has a single winner. The caller is the service's `EndHand`: a
+    /// finished hand settles by crediting this seat one run point. The
+    /// rules are per game, from the module state:
+    /// * Hold'em: a fold win credits the sole remaining contender; a
+    ///   showdown credits the largest award, ties to the lowest seat
+    ///   (awards are seats-ascending).
+    /// * Hearts: the lowest hand score (fewest points taken); ties to
+    ///   the lowest seat. A moon-shooter scores −26, so they win the
+    ///   hand.
+    /// * Big Two: the first seat in the finishing order.
+    /// * Euchre: the team that won the hand, credited to its lowest
+    ///   seat (seats 1 and 3 are team one, 2 and 4 team two; the team's
+    ///   points are summed in the view, so either seat credits the
+    ///   team).
+    ///
+    /// Returns `None` when the hand is not complete, or when no single
+    /// winner exists (a tie the rules above do not break — unreachable
+    /// for the shipped games, whose completion always names one).
+    #[must_use]
+    pub fn winner(&self) -> Option<Seat> {
+        match self {
+            Self::Hearts(flow) => {
+                let state = flow.hand()?.game_state()?;
+                let scores = state.hand_scores?;
+                scores
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, score)| *score)
+                    .map(|(index, _)| Seat(u8::try_from(index + 1).unwrap_or(u8::MAX)))
+            }
+            Self::Euchre(flow) => {
+                let state = flow.hand()?.game_state()?;
+                let maker = state.maker?;
+                let maker_team = team_of(maker);
+                let (one, two) = score_hand(
+                    maker_team,
+                    state.tricks[maker_team.index()],
+                    state.alone.is_some(),
+                );
+                let winning = if one > two {
+                    Team::One
+                } else if two > one {
+                    Team::Two
+                } else {
+                    return None;
+                };
+                Some(match winning {
+                    Team::One => Seat(1),
+                    Team::Two => Seat(2),
+                })
+            }
+            Self::BigTwo(flow) => {
+                let hand = flow.hand()?;
+                let (state, cards) = (hand.game_state()?, hand.cards()?);
+                hand_result(state, cards).and_then(|result| result.winner())
+            }
+            Self::Holdem(flow) => {
+                let state = flow.hand()?.game_state()?;
+                match &state.outcome {
+                    Some(Outcome::FoldWin { winner, .. }) => Some(*winner),
+                    Some(Outcome::Showdown(showdown)) => showdown
+                        .awards
+                        .iter()
+                        .min_by_key(|(seat, amount)| (Reverse(*amount), *seat))
+                        .map(|(seat, _)| *seat),
+                    None => None,
+                }
+            }
+        }
+    }
+
+    /// End the hand in progress: a finished hand settles (the winner is
+    /// credited one run point), an unfinished hand aborts (void, no
+    /// winner) so the next hand can start. A hand still being dealt
+    /// aborts too. Between hands there is nothing to end.
+    ///
+    /// # Errors
+    ///
+    /// The [`FlowRefusal`] for the refusal: a complete hand with no
+    /// single winner to credit, or a flow refusal from the settle or
+    /// abort step.
+    pub fn end_hand(self, entropy: &mut dyn Entropy) -> Result<Self, FlowRefusal> {
+        let phase = self.phase();
+        match phase {
+            FlowPhase::Playing => {
+                if self.is_complete() {
+                    self.settle(entropy)
+                } else {
+                    self.abort(entropy)
+                }
+            }
+            FlowPhase::Dealing => self.abort(entropy),
+            FlowPhase::Settled | FlowPhase::Lobby => Ok(self),
+        }
+    }
+
+    /// Settle the finished hand, crediting its winner one run point.
+    ///
+    /// # Errors
+    ///
+    /// [`FlowRefusal::no_winner`] when the hand is not complete or has
+    /// no single winner; otherwise the flow refusal from the settle
+    /// step.
+    pub fn settle(self, entropy: &mut dyn Entropy) -> Result<Self, FlowRefusal> {
+        let winner = self.winner().ok_or_else(FlowRefusal::no_winner)?;
+        match self {
+            Self::Hearts(flow) => Ok(Self::Hearts(apply_flow(
+                flow,
+                &Hearts,
+                FlowAction::Settle { winner },
+                entropy,
+                hearts_refusal,
+            )?)),
+            Self::Euchre(flow) => Ok(Self::Euchre(apply_flow(
+                flow,
+                &Euchre,
+                FlowAction::Settle { winner },
+                entropy,
+                euchre_refusal,
+            )?)),
+            Self::BigTwo(flow) => Ok(Self::BigTwo(apply_flow(
+                flow,
+                &BigTwo,
+                FlowAction::Settle { winner },
+                entropy,
+                big_two_refusal,
+            )?)),
+            Self::Holdem(flow) => Ok(Self::Holdem(Box::new(apply_flow(
+                *flow,
+                &Holdem,
+                FlowAction::Settle { winner },
+                entropy,
+                holdem_refusal,
+            )?))),
+        }
+    }
+
+    /// Void the unfinished hand and return to the lobby for a redeal.
+    ///
+    /// # Errors
+    ///
+    /// The [`FlowRefusal`] from the abort step.
+    pub fn abort(self, entropy: &mut dyn Entropy) -> Result<Self, FlowRefusal> {
+        match self {
+            Self::Hearts(flow) => Ok(Self::Hearts(apply_flow(
+                flow,
+                &Hearts,
+                FlowAction::Abort,
+                entropy,
+                hearts_refusal,
+            )?)),
+            Self::Euchre(flow) => Ok(Self::Euchre(apply_flow(
+                flow,
+                &Euchre,
+                FlowAction::Abort,
+                entropy,
+                euchre_refusal,
+            )?)),
+            Self::BigTwo(flow) => Ok(Self::BigTwo(apply_flow(
+                flow,
+                &BigTwo,
+                FlowAction::Abort,
+                entropy,
+                big_two_refusal,
+            )?)),
+            Self::Holdem(flow) => Ok(Self::Holdem(Box::new(apply_flow(
+                *flow,
+                &Holdem,
+                FlowAction::Abort,
+                entropy,
+                holdem_refusal,
+            )?))),
+        }
+    }
+
+    /// Move the dealer button to `dealer`, in any phase.
+    ///
+    /// # Errors
+    ///
+    /// The [`FlowRefusal`] from the move step (the seat is not in this
+    /// hand).
+    pub fn move_dealer(self, dealer: Seat, entropy: &mut dyn Entropy) -> Result<Self, FlowRefusal> {
+        match self {
+            Self::Hearts(flow) => Ok(Self::Hearts(apply_flow(
+                flow,
+                &Hearts,
+                FlowAction::MoveDealer { dealer },
+                entropy,
+                hearts_refusal,
+            )?)),
+            Self::Euchre(flow) => Ok(Self::Euchre(apply_flow(
+                flow,
+                &Euchre,
+                FlowAction::MoveDealer { dealer },
+                entropy,
+                euchre_refusal,
+            )?)),
+            Self::BigTwo(flow) => Ok(Self::BigTwo(apply_flow(
+                flow,
+                &BigTwo,
+                FlowAction::MoveDealer { dealer },
+                entropy,
+                big_two_refusal,
+            )?)),
+            Self::Holdem(flow) => Ok(Self::Holdem(Box::new(apply_flow(
+                *flow,
+                &Holdem,
+                FlowAction::MoveDealer { dealer },
+                entropy,
+                holdem_refusal,
+            )?))),
+        }
+    }
+}
+
+/// Whether the hand `flow` holds reports complete through `module`.
+/// `false` when no hand is dealt or the module state is absent.
+fn is_complete_for<M: GameModule>(flow: &GameFlow<M>, module: &M) -> bool
+where
+    M::Config: Clone,
+    M::State: Clone,
+{
+    flow.hand()
+        .and_then(|hand| hand.game_state())
+        .is_some_and(|state| module.is_complete(state))
+}
+
+/// Apply one flow action to `flow`, mapping refusals through the
+/// module's refusal function. Pure: the caller commits the returned
+/// flow.
+fn apply_flow<M: GameModule>(
+    flow: GameFlow<M>,
+    module: &M,
+    action: FlowAction<M>,
+    entropy: &mut dyn Entropy,
+    map_module: impl Fn(&M::Error) -> FlowRefusal,
+) -> Result<GameFlow<M>, FlowRefusal>
+where
+    M::Config: Clone,
+    M::State: Clone,
+{
+    flow.apply(module, action, entropy)
+        .map(|outcome| outcome.state)
+        .map_err(|error| flow_refusal(error, map_module))
 }
 
 /// Start and deal one hand on `flow`, moving a settled run to the lobby

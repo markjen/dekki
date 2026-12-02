@@ -209,6 +209,234 @@ fn dealer_rotates_within_the_seats_in_play() {
     assert_eq!(dealers, vec![1, 2, 1, 2]);
 }
 
+/// `Abort` in playing voids the hand: no winner is credited, the scores
+/// from completed hands are kept, the hand does not count and the dealer
+/// stays, so the redeal is dealt by the same seat.
+#[test]
+fn abort_in_playing_voids_the_hand_and_redeals_with_the_same_dealer() {
+    let mut entropy = entropy(21);
+    let (settled, _) = play_hand(&flow(), 21);
+    assert_eq!(settled.scores().iter().sum::<u32>(), 1);
+    let lobby = settled
+        .apply(&MODULE, A::NextHand, &mut entropy)
+        .expect("NextHand")
+        .state;
+    assert_eq!(lobby.hand_no(), 2);
+    assert_eq!(lobby.dealer(), Seat(2));
+    let started = lobby
+        .apply(
+            &MODULE,
+            A::StartHand {
+                seat_count: 2,
+                starting_stacks: stacks(2),
+            },
+            &mut entropy,
+        )
+        .expect("StartHand")
+        .state;
+    let dealt = started
+        .apply(&MODULE, A::Deal, &mut entropy)
+        .expect("Deal")
+        .state;
+    assert_eq!(dealt.phase(), FlowPhase::Playing);
+    let played = dealt
+        .apply(
+            &MODULE,
+            A::Game {
+                seat: Seat(1),
+                action: dekki_table::testgame::Action::Reveal,
+            },
+            &mut entropy,
+        )
+        .expect("Reveal")
+        .state;
+    let aborted = played
+        .apply(&MODULE, A::Abort, &mut entropy)
+        .expect("Abort")
+        .state;
+    assert_eq!(aborted.phase(), FlowPhase::Lobby);
+    assert!(aborted.hand().is_none());
+    assert_eq!(aborted.hand_no(), 2, "the aborted hand does not count");
+    assert_eq!(
+        aborted.scores().iter().sum::<u32>(),
+        1,
+        "hand 1's point is kept"
+    );
+    assert_eq!(aborted.dealer(), Seat(2), "the dealer stays for the redeal");
+    assert_eq!(aborted.turn_token(), 0);
+    let (redealt, _) = play_hand(&aborted, 23);
+    assert_eq!(redealt.hand_no(), 2);
+    assert_eq!(redealt.dealer(), Seat(2));
+    assert_eq!(redealt.scores().iter().sum::<u32>(), 2);
+}
+
+/// `Abort` in dealing voids the hand before any cards are out.
+#[test]
+fn abort_in_dealing_voids_the_hand_before_any_cards() {
+    let mut entropy = entropy(31);
+    let started = flow()
+        .apply(
+            &MODULE,
+            A::StartHand {
+                seat_count: 2,
+                starting_stacks: stacks(2),
+            },
+            &mut entropy,
+        )
+        .expect("StartHand")
+        .state;
+    assert_eq!(started.phase(), FlowPhase::Dealing);
+    let aborted = started
+        .apply(&MODULE, A::Abort, &mut entropy)
+        .expect("Abort")
+        .state;
+    assert_eq!(aborted.phase(), FlowPhase::Lobby);
+    assert!(aborted.hand().is_none());
+    assert_eq!(aborted.hand_no(), 1);
+    assert_eq!(aborted.dealer(), Seat(1));
+    assert_eq!(aborted.scores().iter().sum::<u32>(), 0);
+    let (settled, _) = play_hand(&aborted, 33);
+    assert_eq!(settled.hand_no(), 1);
+    assert_eq!(settled.scores().iter().sum::<u32>(), 1);
+}
+
+#[test]
+fn abort_is_refused_between_hands() {
+    let mut entropy = entropy(41);
+    assert_eq!(
+        flow().apply(&MODULE, A::Abort, &mut entropy),
+        Err(E::NotPlaying),
+        "no hand is in play"
+    );
+    let (settled, _) = play_hand(&flow(), 41);
+    assert_eq!(
+        settled.apply(&MODULE, A::Abort, &mut entropy),
+        Err(E::NotPlaying),
+        "the hand already settled"
+    );
+}
+
+/// `MoveDealer` between hands sets the next hand's dealer.
+#[test]
+fn move_dealer_between_hands_sets_the_next_hand_dealer() {
+    let mut entropy = entropy(51);
+    let moved = flow()
+        .apply(&MODULE, A::MoveDealer { dealer: Seat(2) }, &mut entropy)
+        .expect("MoveDealer")
+        .state;
+    assert_eq!(moved.dealer(), Seat(2));
+    assert_eq!(moved.phase(), FlowPhase::Lobby);
+    let started = moved
+        .apply(
+            &MODULE,
+            A::StartHand {
+                seat_count: 2,
+                starting_stacks: stacks(2),
+            },
+            &mut entropy,
+        )
+        .expect("StartHand")
+        .state;
+    assert_eq!(started.dealer(), Seat(2));
+    assert_eq!(started.hand().expect("a hand is pinned").dealer(), Seat(2));
+}
+
+/// `MoveDealer` mid-hand leaves the hand alone (its dealer was pinned
+/// at `StartHand`) and becomes the rotation origin: the next hand is
+/// dealt by the seat after the moved seat.
+#[test]
+fn move_dealer_mid_hand_leaves_the_hand_alone_and_rotates_from_the_move() {
+    let mut entropy = entropy(61);
+    let started = flow()
+        .apply(
+            &MODULE,
+            A::StartHand {
+                seat_count: 2,
+                starting_stacks: stacks(2),
+            },
+            &mut entropy,
+        )
+        .expect("StartHand")
+        .state;
+    let dealt = started
+        .apply(&MODULE, A::Deal, &mut entropy)
+        .expect("Deal")
+        .state;
+    assert_eq!(dealt.dealer(), Seat(1));
+    let moved = dealt
+        .apply(&MODULE, A::MoveDealer { dealer: Seat(2) }, &mut entropy)
+        .expect("MoveDealer")
+        .state;
+    assert_eq!(moved.dealer(), Seat(2), "the run dealer moves");
+    assert_eq!(
+        moved.hand().expect("a hand is pinned").dealer(),
+        Seat(1),
+        "the hand's dealer is pinned at StartHand"
+    );
+    let mut current = moved;
+    for seat in [Seat(1), Seat(2)] {
+        current = current
+            .apply(
+                &MODULE,
+                A::Game {
+                    seat,
+                    action: dekki_table::testgame::Action::Reveal,
+                },
+                &mut entropy,
+            )
+            .unwrap_or_else(|e| panic!("Reveal by {seat:?}: {e}"))
+            .state;
+    }
+    let won = winner(
+        current
+            .hand()
+            .expect("a hand is pinned")
+            .game_state()
+            .expect("the hand is dealt"),
+    )
+    .expect("both cards are revealed");
+    let settled = current
+        .apply(&MODULE, A::Settle { winner: won }, &mut entropy)
+        .expect("Settle")
+        .state;
+    let next = settled
+        .apply(&MODULE, A::NextHand, &mut entropy)
+        .expect("NextHand")
+        .state;
+    assert_eq!(
+        next.dealer(),
+        Seat(1),
+        "the next hand rotates one seat from the moved button"
+    );
+    assert_eq!(next.hand_no(), 2);
+}
+
+#[test]
+fn move_dealer_to_an_unseated_seat_is_refused() {
+    let mut entropy = entropy(71);
+    let started = flow()
+        .apply(
+            &MODULE,
+            A::StartHand {
+                seat_count: 2,
+                starting_stacks: stacks(2),
+            },
+            &mut entropy,
+        )
+        .expect("StartHand")
+        .state;
+    assert_eq!(
+        started.apply(&MODULE, A::MoveDealer { dealer: Seat(3) }, &mut entropy),
+        Err(E::NotSeated(Seat(3))),
+        "seat 3 is not in this 2-seat hand"
+    );
+    assert_eq!(
+        flow().apply(&MODULE, A::MoveDealer { dealer: Seat(11) }, &mut entropy),
+        Err(E::NotSeated(Seat(11))),
+        "no hand holds eleven seats"
+    );
+}
+
 #[test]
 fn refusals_follow_the_phase() {
     let state = flow();
@@ -595,6 +823,12 @@ mod reference {
     pub struct Ref {
         pub phase: FlowPhase,
         pub dealer: u8,
+        /// The dealer the current hand pinned at `StartHand` (0 when no
+        /// hand is pinned). The run dealer and the hand dealer agree
+        /// unless the leader moved the button mid-hand: `MoveDealer`
+        /// moves the rotation origin for the next hand, never the hand
+        /// in progress.
+        pub hand_dealer: u8,
         pub scores: [u32; MAX_SEATS],
         pub hand_no: u32,
         pub seat_count: u8,
@@ -607,6 +841,7 @@ mod reference {
             Self {
                 phase: FlowPhase::Lobby,
                 dealer: 1,
+                hand_dealer: 0,
                 scores: [0; MAX_SEATS],
                 hand_no: 1,
                 seat_count: 0,
@@ -636,6 +871,7 @@ mod reference {
             next.seat_count = seat_count;
             // The run's dealer wraps into the new hand's seats.
             next.dealer = ((self.dealer - 1) % seat_count) + 1;
+            next.hand_dealer = next.dealer;
             next.revealed = [false, false];
             Ok(next)
         }
@@ -691,9 +927,44 @@ mod reference {
             // Rotate within the seats the hand just played.
             next.dealer = (self.dealer % self.seat_count) + 1;
             next.seat_count = 0;
+            next.hand_dealer = 0;
             next.revealed = [false, false];
             next.phase = FlowPhase::Lobby;
             next.turn_token = 0;
+            Ok(next)
+        }
+
+        /// Void an unfinished hand: no winner is credited, the hand
+        /// does not count, the dealer stays, and the run returns to the
+        /// lobby for a redeal.
+        pub fn abort(&self) -> Result<Self, ()> {
+            if !matches!(self.phase, FlowPhase::Dealing | FlowPhase::Playing) {
+                return Err(());
+            }
+            let mut next = self.clone();
+            next.phase = FlowPhase::Lobby;
+            next.seat_count = 0;
+            next.hand_dealer = 0;
+            next.revealed = [false, false];
+            next.turn_token = 0;
+            Ok(next)
+        }
+
+        /// Move the dealer button to `dealer`: one of the hand's seats
+        /// while a hand is pinned, any seat number between hands (the
+        /// next hand wraps it into its seats). The hand in progress
+        /// keeps its pinned dealer.
+        pub fn move_dealer(&self, dealer: Seat) -> Result<Self, ()> {
+            let seats = if self.seat_count == 0 {
+                MAX_SEATS as u8
+            } else {
+                self.seat_count
+            };
+            if dealer.0 < 1 || dealer.0 > seats {
+                return Err(());
+            }
+            let mut next = self.clone();
+            next.dealer = dealer.0;
             Ok(next)
         }
     }
@@ -707,11 +978,13 @@ fn check_invariants(state: &GameFlow<TestGame>) {
             (1..=hand.seat_count()).contains(&state.dealer().0),
             "the dealer is a seat in the hand"
         );
-        assert_eq!(
-            state.dealer(),
-            hand.dealer(),
-            "run and hand agree on the dealer"
+        assert!(
+            (1..=hand.seat_count()).contains(&hand.dealer().0),
+            "the hand's dealer is a seat in the hand"
         );
+        // The run dealer and the hand dealer agree unless the leader
+        // moved the button mid-hand: `MoveDealer` moves the rotation
+        // origin for the next hand, never the hand in progress.
     }
     let settled = u32::from(state.phase() == FlowPhase::Settled);
     assert_eq!(
@@ -751,6 +1024,7 @@ fn check_invariants(state: &GameFlow<TestGame>) {
 fn same(engine: &GameFlow<TestGame>, reference: &reference::Ref) -> bool {
     engine.phase() == reference.phase
         && engine.dealer().0 == reference.dealer
+        && engine.hand().map_or(0, |hand| hand.dealer().0) == reference.hand_dealer
         && engine.scores() == reference.scores
         && engine.hand_no() == reference.hand_no
         && engine.turn_token() == reference.turn_token
@@ -770,6 +1044,8 @@ enum Step {
     Deal,
     Reveal(Seat),
     Settle(Seat),
+    Abort,
+    MoveDealer(Seat),
     NextHand,
 }
 
@@ -796,6 +1072,8 @@ fn step() -> impl Strategy<Value = Step> {
         Just(Step::Deal),
         (1u8..=MAX_SEATS as u8).prop_map(|n| Step::Reveal(Seat(n))),
         (1u8..=MAX_SEATS as u8).prop_map(|n| Step::Settle(Seat(n))),
+        Just(Step::Abort),
+        (1u8..=MAX_SEATS as u8).prop_map(|n| Step::MoveDealer(Seat(n))),
         Just(Step::NextHand),
     ]
 }
@@ -822,6 +1100,8 @@ proptest! {
                     action: dekki_table::testgame::Action::Reveal,
                 }, &mut entropy),
                 Step::Settle(seat) => engine.apply(&MODULE, A::Settle { winner: *seat }, &mut entropy),
+                Step::Abort => engine.apply(&MODULE, A::Abort, &mut entropy),
+                Step::MoveDealer(seat) => engine.apply(&MODULE, A::MoveDealer { dealer: *seat }, &mut entropy),
                 Step::NextHand => engine.apply(&MODULE, A::NextHand, &mut entropy),
             };
             let reference_result = match &step {
@@ -832,6 +1112,8 @@ proptest! {
                 Step::Deal => reference.deal(),
                 Step::Reveal(seat) => reference.reveal(*seat),
                 Step::Settle(seat) => reference.settle(*seat),
+                Step::Abort => reference.abort(),
+                Step::MoveDealer(seat) => reference.move_dealer(*seat),
                 Step::NextHand => reference.next_hand(),
             };
             match (engine_result, reference_result) {

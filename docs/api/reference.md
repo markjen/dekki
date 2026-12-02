@@ -84,7 +84,8 @@ unauthenticated.
   (0 = no turn-token check), and exactly one command: `select_game`,
   `set_seat`, `set_ready`, `start_hand`, `adjust_stack`, `act`,
   `rotate_invite`, `archive`, `set_default_stack`, `restore`,
-  `leave_session`, `bulk_adjust_stack`, `remove_member`. See
+  `leave_session`, `bulk_adjust_stack`, `remove_member`, `end_hand`,
+  `reset_chips`, `move_deal`. See
   [permissions](permissions.md) for who may send each.
 - **`ApplyCommandResponse`** — `committed_state_version`,
   `committed_event_cursor`, and a fresh `session` view. The receipt is
@@ -93,6 +94,10 @@ unauthenticated.
   moves the member to the rail). Leader only.
 - **`SetReady`** — `ready`.
 - **`RemoveMember`** — `member_id`. Owner only, between hands.
+- **`MoveDeal`** — `seat_number` (1-based flow seat). Leader only,
+  always available in any phase. The moved seat is the rotation
+  origin: it deals the next hand when the table is between hands, and
+  the seat after it deals when a hand is in progress or just settled.
 - **`AdjustStack`** — `member_id`, `delta` (signed chips), `reason`
   (required, non-empty), `kind`. Leader only, between hands.
 - **`AdjustKind`** — `UNSPECIFIED` (refused), `GRANT` (adds chips,

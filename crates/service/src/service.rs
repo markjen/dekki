@@ -41,7 +41,7 @@ use dekki_proto::{
         SessionView, TurnCommand, apply_command_request, event_view,
     },
 };
-use dekki_rules_core::Card;
+use dekki_rules_core::{Card, Seat};
 use dekki_store::{Outcome, Page, Store, StoreError, TableId, clamp_limit, execute};
 use dekki_table::{
     StatusClass,
@@ -831,6 +831,19 @@ fn command_for(
                 adjustments.push(chip_adjustment(change)?);
             }
             Ok(TableCommand::BulkAdjustStack { adjustments })
+        }
+        Some(Wire::ResetChips(_)) => Ok(TableCommand::ResetChips),
+        Some(Wire::MoveDeal(request)) => {
+            let seat = u8::try_from(request.seat_number)
+                .ok()
+                .filter(|seat| *seat >= 1)
+                .map(Seat)
+                .ok_or_else(|| {
+                    ServiceError::InvalidArgument(
+                        "seat_number must be a seat number (1-based)".to_owned(),
+                    )
+                })?;
+            Ok(TableCommand::MoveDeal { seat })
         }
         None => Err(ServiceError::InvalidArgument("missing command".to_owned())),
     }

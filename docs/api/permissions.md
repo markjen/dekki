@@ -36,9 +36,12 @@ has no effect.
 | Move a member / rail | `ApplyCommand` → `set_seat` | Acting leader. Seats are pinned during a hand. |
 | Mark ready | `ApplyCommand` → `set_ready` | Any member, for themselves. A lobby signal only; it never gates a hand start. |
 | Start a hand | `ApplyCommand` → `start_hand` | Acting leader. A hand never starts while a connected rail member waits for an open seat. |
+| End a hand | `ApplyCommand` → `end_hand` | Acting leader. A finished hand settles (its winner is credited one run point); an unfinished hand aborts (void, no winner) and the next hand can start. |
 | Adjust a stack | `ApplyCommand` → `adjust_stack` | Acting leader, between hands. |
 | Bulk-adjust stacks | `ApplyCommand` → `bulk_adjust_stack` | Acting leader, between hands; atomic or refused as a whole. |
 | Set the default stack | `ApplyCommand` → `set_default_stack` | Acting leader, between hands; moves no chips. |
+| Reset chips | `ApplyCommand` → `reset_chips` | Acting leader, always available — including mid-hand. Restores every funded member's stack to the default stack; members with no entries stay at 0. Refused when no default stack is set. |
+| Move the deal | `ApplyCommand` → `move_deal` | Acting leader, always available in any phase. Moves the dealer button to the given flow seat. |
 | Play a turn | `ApplyCommand` → `act` | The member whose turn it is, in the active hand. |
 | Rotate the invite | `ApplyCommand` → `rotate_invite` | **Owner only.** |
 | Archive the table | `ApplyCommand` → `archive` | **Owner only**, between hands. |

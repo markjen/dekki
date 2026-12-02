@@ -27,8 +27,8 @@ use dekki_table::{
     chips::{Adjustment, ChipCommand, ChipError, ChipEvent, Chips},
     command::{Applied, Context, Machine},
     lifecycle::{
-        DeleteOutcome, Game, LifecycleAction, LifecycleError, MemberId, Membership, Mode, Phase,
-        TableLifecycle,
+        Capability, DeleteOutcome, Game, LifecycleAction, LifecycleError, MemberId, Membership,
+        Mode, Phase, TableLifecycle, authorize,
     },
     seating::{Seating, SeatingError},
 };
@@ -177,6 +177,22 @@ pub enum TableCommand {
     BulkAdjustStack {
         /// The adjustments, in order. Must be non-empty.
         adjustments: Vec<Adjustment>,
+    },
+    /// Restore every funded member's stack to the table's default stack
+    /// (#73, admin action). Leader only, always available — including
+    /// mid-hand. Members with ledger history restore to the default;
+    /// members with no entries stay at 0; members already at the
+    /// default are skipped. Refused when no default stack is set.
+    ResetChips,
+    /// Move the dealer button to another seat (#73, admin action).
+    /// Leader only, always available in any phase. The seat is the flow
+    /// seat (1-based, in hand order). The moved seat is the rotation
+    /// origin: it deals the next hand when the table is between hands,
+    /// and the seat after it deals when a hand is in progress or just
+    /// settled.
+    MoveDeal {
+        /// The seat the dealer button moves to.
+        seat: Seat,
     },
     /// Start a hand, pinning the selected game. The hand ID is the
     /// `HandStarted` event's cursor (`hand-<cursor>`, matching the
@@ -512,6 +528,58 @@ impl Machine for TableMachine {
                     events: chip_events(events),
                 })
             }
+            TableCommand::ResetChips => {
+                let actor = state
+                    .active_member(principal)
+                    .ok_or(TableError::NotMember)?;
+                let (chips, events) =
+                    state
+                        .chips
+                        .apply(state.lifecycle(), actor, &ChipCommand::Reset)?;
+                let mut next = state.clone();
+                next.chips = chips;
+                Ok(Applied {
+                    state: next,
+                    events: chip_events(events),
+                })
+            }
+            TableCommand::MoveDeal { seat } => {
+                let actor = state
+                    .active_member(principal)
+                    .ok_or(TableError::NotMember)?;
+                authorize(state.lifecycle(), actor, Capability::MoveDeal)?;
+                let mut next = state.clone();
+                // No run yet: a game is selected but no hand has begun.
+                // Start a fresh run so the move has somewhere to land;
+                // the next `BeginHand` reuses it (same game) and deals
+                // from the moved dealer. With no game selected there is
+                // no run to move.
+                let mut flow_state = match next.flow.take() {
+                    Some(flow_state) => flow_state,
+                    None => {
+                        let rules = next
+                            .selected_rules
+                            .clone()
+                            .ok_or(TableError::Lifecycle(LifecycleError::NoGameSelected))?;
+                        let game = next
+                            .lifecycle()
+                            .game()
+                            .ok_or(TableError::Lifecycle(LifecycleError::NoGameSelected))?;
+                        FlowState {
+                            run: GameRun::new(game, &rules)?,
+                            hand_members: Vec::new(),
+                            hand_id: String::new(),
+                        }
+                    }
+                };
+                let mut entropy = RequestEntropy::from_seed(ctx.seed);
+                flow_state.run = flow_state.run.move_dealer(*seat, &mut entropy)?;
+                next.flow = Some(flow_state);
+                Ok(Applied {
+                    state: next,
+                    events: vec![TableEvent::SessionChanged],
+                })
+            }
             TableCommand::BeginHand { hand_id } => {
                 let actor = state
                     .active_member(principal)
@@ -594,6 +662,17 @@ impl Machine for TableMachine {
                 let retired = next
                     .membership
                     .apply(LifecycleAction::EndHand { actor }, entropy(ctx))?;
+                // Drive the flow: a finished hand settles (its winner is
+                // credited one run point), an unfinished hand aborts
+                // (void, no winner) so the next hand can start. The
+                // lifecycle end above is what authorizes the leader; the
+                // flow drive is refused if there is no hand to end. A
+                // hand still being dealt aborts too.
+                if let Some(mut flow_state) = next.flow.take() {
+                    let mut deal_entropy = RequestEntropy::from_seed(ctx.seed);
+                    flow_state.run = flow_state.run.end_hand(&mut deal_entropy)?;
+                    next.flow = Some(flow_state);
+                }
                 let lifecycle = next.lifecycle().clone();
                 for member in retired {
                     if let Some(seating) = next.seating.as_mut() {
@@ -786,6 +865,7 @@ mod tests {
     use dekki_auth::PrincipalKind;
     use dekki_proto::v1::Game as ProtoGame;
     use dekki_rules_core::Card;
+    use dekki_table::flow::FlowPhase;
     use dekki_table::lifecycle::MemberState;
 
     fn principal(subject: &str) -> Principal {
@@ -1470,6 +1550,329 @@ mod tests {
         let refused = apply(&machine, &state, &guest, &TableCommand::EndHand)
             .expect_err("a non-leader cannot settle the hand");
         assert_eq!(refused.status(), StatusClass::PermissionDenied);
+    }
+
+    #[test]
+    fn end_hand_settles_a_finished_hand_and_credits_the_winner() {
+        let (machine, owner, guest, mut state) = two_member_state();
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = moved.state;
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand starts with two seated");
+        state = begun.state;
+        // The button (the acting member) folds; the other seat wins by
+        // fold and the hand completes.
+        let acting_id = hand_view(&state, MemberId(1))
+            .acting_member_id
+            .expect("a member is to act");
+        let acting: usize = acting_id.parse().expect("a numeric member ID");
+        let acting_principal = if acting == 1 { &owner } else { &guest };
+        let folded = apply(
+            &machine,
+            &state,
+            acting_principal,
+            &TableCommand::Act {
+                hand_id: "hand-1".to_owned(),
+                action: TurnAction::Holdem(dekki_game_holdem::Action::Fold),
+            },
+        )
+        .expect("the button folds");
+        state = folded.state;
+        assert!(
+            state
+                .flow
+                .as_ref()
+                .expect("a flow exists")
+                .run
+                .is_complete(),
+            "the fold win completes the hand"
+        );
+        let ended = apply(&machine, &state, &owner, &TableCommand::EndHand)
+            .expect("the leader settles the hand");
+        let flow = ended.state.flow.as_ref().expect("a flow exists");
+        assert_eq!(flow.run.phase(), FlowPhase::Settled);
+        assert_eq!(
+            flow.run.scores().iter().sum::<u32>(),
+            1,
+            "exactly one run point is credited"
+        );
+        let winner_seat = if acting == 1 { 2 } else { 1 };
+        assert_eq!(
+            flow.run.scores()[winner_seat - 1],
+            1,
+            "the fold-win seat is credited"
+        );
+        // The next hand starts.
+        let begun = apply(
+            &machine,
+            &ended.state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-2".to_owned(),
+            },
+        )
+        .expect("the next hand starts");
+        assert_eq!(begun.state.lifecycle().phase(), Phase::Playing);
+    }
+
+    #[test]
+    fn end_hand_aborts_an_unfinished_hand_and_redeals() {
+        let (machine, owner, _guest, mut state) = two_member_state();
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = moved.state;
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand starts with two seated");
+        state = begun.state;
+        let ended = apply(&machine, &state, &owner, &TableCommand::EndHand)
+            .expect("the leader ends the unfinished hand");
+        assert_eq!(ended.state.lifecycle().phase(), Phase::Idle);
+        let flow = ended.state.flow.as_ref().expect("a flow exists");
+        assert_eq!(flow.run.phase(), FlowPhase::Lobby);
+        assert_eq!(
+            flow.run.scores().iter().sum::<u32>(),
+            0,
+            "no winner is credited"
+        );
+        assert_eq!(flow.run.hand_no(), 1, "the aborted hand does not count");
+        assert_eq!(
+            flow.run.dealer(),
+            Seat(1),
+            "the dealer stays for the redeal"
+        );
+        let begun = apply(
+            &machine,
+            &ended.state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-2".to_owned(),
+            },
+        )
+        .expect("the next hand starts");
+        assert_eq!(begun.state.lifecycle().phase(), Phase::Playing);
+        assert_eq!(
+            begun
+                .state
+                .flow
+                .as_ref()
+                .expect("a flow exists")
+                .run
+                .dealer(),
+            Seat(1)
+        );
+    }
+
+    #[test]
+    fn reset_chips_restores_stacks_and_is_available_mid_hand() {
+        let (machine, owner, guest, mut state) = two_member_state();
+        // No default stack is set yet: a reset is refused.
+        let refused = apply(&machine, &state, &owner, &TableCommand::ResetChips)
+            .expect_err("a reset needs a default stack");
+        assert_eq!(refused.status(), StatusClass::InvalidArgument);
+        let set = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetDefaultStack { amount: 500 },
+        )
+        .expect("the leader sets a default stack");
+        state = set.state;
+        let granted = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::AdjustStack {
+                member: MemberId(2),
+                kind: AdjustKind::Grant,
+                amount: 100,
+                note: "welcome chips".to_owned(),
+            },
+        )
+        .expect("the leader grants chips");
+        state = granted.state;
+        assert_eq!(state.chips.stack(MemberId(2)), 100);
+        // A non-leader cannot reset.
+        let refused = apply(&machine, &state, &guest, &TableCommand::ResetChips)
+            .expect_err("a non-leader cannot reset chips");
+        assert_eq!(refused.status(), StatusClass::PermissionDenied);
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = moved.state;
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand starts with two seated");
+        state = begun.state;
+        // Mid-hand: the reset restores the funded member to the default.
+        // (AdjustStack would be refused here.)
+        let reset = apply(&machine, &state, &owner, &TableCommand::ResetChips)
+            .expect("the leader resets chips mid-hand");
+        assert_eq!(reset.state.chips.stack(MemberId(2)), 500);
+        assert_eq!(reset.state.chips.stack(MemberId(1)), 0, "never funded");
+        assert!(
+            reset
+                .events
+                .iter()
+                .any(|event| matches!(event, TableEvent::ChipAdjusted { .. })),
+            "the reset appends a ledger entry"
+        );
+    }
+
+    #[test]
+    fn move_deal_moves_the_dealer_and_is_leader_only() {
+        let (machine, owner, guest, mut state) = two_member_state();
+        // With no game selected there is no run to move.
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::MoveDeal { seat: Seat(2) },
+        )
+        .expect_err("no game is selected");
+        assert!(matches!(
+            refused,
+            TableError::Lifecycle(LifecycleError::NoGameSelected)
+        ));
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        // A non-leader cannot move the deal.
+        let refused = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::MoveDeal { seat: Seat(2) },
+        )
+        .expect_err("a non-leader cannot move the deal");
+        assert_eq!(refused.status(), StatusClass::PermissionDenied);
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::MoveDeal { seat: Seat(2) },
+        )
+        .expect("the leader moves the deal");
+        state = moved.state;
+        assert_eq!(
+            state.flow.as_ref().expect("a run exists").run.dealer(),
+            Seat(2)
+        );
+        let seated = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = seated.state;
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand starts with two seated");
+        state = begun.state;
+        assert_eq!(
+            state.flow.as_ref().expect("a flow exists").run.dealer(),
+            Seat(2),
+            "the moved seat deals the first hand"
+        );
+        // A seat outside the hand cannot take the deal.
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::MoveDeal { seat: Seat(3) },
+        )
+        .expect_err("seat 3 is not in this 2-seat hand");
+        assert!(matches!(refused, TableError::Flow(_)));
     }
 
     #[test]

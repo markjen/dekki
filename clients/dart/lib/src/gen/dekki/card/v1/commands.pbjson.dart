@@ -176,6 +176,24 @@ const ApplyCommandRequest$json = {
       '9': 0,
       '10': 'endHand'
     },
+    {
+      '1': 'reset_chips',
+      '3': 20,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.Empty',
+      '9': 0,
+      '10': 'resetChips'
+    },
+    {
+      '1': 'move_deal',
+      '3': 21,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.MoveDeal',
+      '9': 0,
+      '10': 'moveDeal'
+    },
   ],
   '8': [
     {'1': 'command'},
@@ -202,7 +220,9 @@ final $typed_data.Uint8List applyCommandRequestDescriptor = $convert.base64Decod
     'lvbhJMChFidWxrX2FkanVzdF9zdGFjaxgRIAEoCzIeLmRla2tpLmNhcmQudjEuQnVsa0FkanVz'
     'dFN0YWNrSABSD2J1bGtBZGp1c3RTdGFjaxJCCg1yZW1vdmVfbWVtYmVyGBIgASgLMhsuZGVra2'
     'kuY2FyZC52MS5SZW1vdmVNZW1iZXJIAFIMcmVtb3ZlTWVtYmVyEjEKCGVuZF9oYW5kGBMgASgL'
-    'MhQuZGVra2kuY2FyZC52MS5FbXB0eUgAUgdlbmRIYW5kQgkKB2NvbW1hbmQ=');
+    'MhQuZGVra2kuY2FyZC52MS5FbXB0eUgAUgdlbmRIYW5kEjcKC3Jlc2V0X2NoaXBzGBQgASgLMh'
+    'QuZGVra2kuY2FyZC52MS5FbXB0eUgAUgpyZXNldENoaXBzEjYKCW1vdmVfZGVhbBgVIAEoCzIX'
+    'LmRla2tpLmNhcmQudjEuTW92ZURlYWxIAFIIbW92ZURlYWxCCQoHY29tbWFuZA==');
 
 @$core.Deprecated('Use seatChangeDescriptor instead')
 const SeatChange$json = {
@@ -252,6 +272,18 @@ const RemoveMember$json = {
 /// Descriptor for `RemoveMember`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List removeMemberDescriptor = $convert.base64Decode(
     'CgxSZW1vdmVNZW1iZXISGwoJbWVtYmVyX2lkGAEgASgJUghtZW1iZXJJZA==');
+
+@$core.Deprecated('Use moveDealDescriptor instead')
+const MoveDeal$json = {
+  '1': 'MoveDeal',
+  '2': [
+    {'1': 'seat_number', '3': 1, '4': 1, '5': 13, '10': 'seatNumber'},
+  ],
+};
+
+/// Descriptor for `MoveDeal`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List moveDealDescriptor = $convert.base64Decode(
+    'CghNb3ZlRGVhbBIfCgtzZWF0X251bWJlchgBIAEoDVIKc2VhdE51bWJlcg==');
 
 @$core.Deprecated('Use adjustStackDescriptor instead')
 const AdjustStack$json = {

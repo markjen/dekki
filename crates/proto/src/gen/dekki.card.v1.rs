@@ -2265,7 +2265,7 @@ pub struct ApplyCommandRequest {
     pub expected_turn_token: u64,
     /// The one command to apply. Leader-only and owner-only variants are
     /// refused for other callers; see docs/api/permissions.md.
-    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19")]
+    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21")]
     pub command: ::core::option::Option<apply_command_request::Command>,
 }
 /// Nested message and enum types in `ApplyCommandRequest`.
@@ -2325,6 +2325,20 @@ pub mod apply_command_request {
         /// to idle, so the next hand can start.
         #[prost(message, tag="19")]
         EndHand(super::Empty),
+        /// Restore every funded member's stack to the table's default stack.
+        /// Leader only, always available — including mid-hand (#73).
+        /// Members with ledger history restore to the default; members with
+        /// no entries stay at 0; members already at the default are skipped.
+        /// Refused when no default stack is set.
+        #[prost(message, tag="20")]
+        ResetChips(super::Empty),
+        /// Move the dealer button to another seat. Leader only, always
+        /// available in any phase (#73). The seat is the flow seat
+        /// (1-based, in hand order). The moved seat is the rotation origin:
+        /// it deals the next hand when the table is between hands, and the
+        /// seat after it deals when a hand is in progress or just settled.
+        #[prost(message, tag="21")]
+        MoveDeal(super::MoveDeal),
     }
 }
 impl ::prost::Name for ApplyCommandRequest {
@@ -2370,6 +2384,18 @@ impl ::prost::Name for RemoveMember {
 const NAME: &'static str = "RemoveMember";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.RemoveMember".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.RemoveMember".into() }}
+/// Move the dealer button to another seat. Leader only.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct MoveDeal {
+    /// The flow seat (1-based, in hand order) the dealer button moves to.
+    #[prost(uint32, tag="1")]
+    pub seat_number: u32,
+}
+impl ::prost::Name for MoveDeal {
+const NAME: &'static str = "MoveDeal";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.MoveDeal".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.MoveDeal".into() }}
 /// One host stack adjustment (#63). Leader only, between hands.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

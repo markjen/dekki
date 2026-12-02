@@ -12,6 +12,7 @@
 //! | `CommitHost` `adjust` | [`Chips::apply`] with [`ChipCommand::Adjust`] |
 //! | `CommitHost` `adjust`, several at once | [`ChipCommand::BulkAdjust`] |
 //! | `default_stack` (table setting) | [`ChipCommand::SetDefaultStack`] |
+//! | `CommitHost` `adjust` to the default, several at once, any phase | [`ChipCommand::Reset`] |
 //! | `log`, `ListChipEntries` | [`Chips::entries`] (the service reads it) |
 //!
 //! **Authority is re-checked here, at commit.** A host command is drafted
@@ -31,14 +32,27 @@
 //! commits a command in full or refuses it, so a bulk that fails any one
 //! adjustment applies none of them — and `default_stack` is a stored
 //! setting that moves no chips and changes no transition: setting it issues
-//! nothing, and a member is funded only by an explicit host grant. The
-//! model already requires the acting leader in the log: every `adjust`
+//! nothing, and a member is funded only by an explicit host grant. A reset
+//! is the same bulk-of-corrections argument, with one deliberate
+//! relaxation: it is phase-independent (an admin override, always
+//! available, including mid-hand), where `ChipLedger.tla`'s `ValidHost`
+//! requires the idle phase. The relaxation is safe because a reset only
+//! moves ledger stacks, never escrow: each per-member correction keeps
+//! the ledger conserved (`issued` moves with the stack), the hand's pot
+//! is untouched, and `Settle` still pays exactly the pot it holds, so a
+//! mid-hand reset cannot disturb settlement. The hand in progress keeps
+//! its module stacks; the reset takes effect for the next hand's starting
+//! stacks. The model already requires the acting leader in the log: every `adjust`
 //! event carries `who = leader` (`OnlyLeaderHostActions`), so each ledger
 //! entry records its actor and the history still names the leader after a
 //! leadership transfer. The service must drive `Ledger::begin_hand` /
 //! `Ledger::settle` alongside the lifecycle's hand start/end so the
 //! ledger's hand flag stays in step with the lifecycle phase; that
-//! integration belongs to the table service (#73).
+//! integration belongs to the table service (#73). Until it lands, the
+//! ledger's hand flag is never set, so a reset's per-member `adjust`
+//! calls are never refused for a hand in progress; if the integration
+//! lands, a reset needs a ledger path that bypasses the hand flag, since
+//! it is always available by design.
 //!
 //! **Bulk review.** A bulk adjustment is one request carrying every change
 //! with its own reason. The client presents the whole batch for an explicit
@@ -101,6 +115,13 @@ pub enum ChipCommand {
         /// The adjustments, in order. Must be non-empty.
         adjustments: Vec<Adjustment>,
     },
+    /// Restore every funded member's stack to the table's default stack
+    /// (#73, admin action). Leader only, always available — including
+    /// mid-hand, unlike the other chip commands. Members with ledger
+    /// history restore to the default; members with no entries stay at
+    /// 0 (they were never funded); members already at the default are
+    /// skipped (no entry). Refused when no default stack is set.
+    Reset,
 }
 
 /// An event a chip command appends to the table's history. Adjustments
@@ -133,6 +154,10 @@ pub enum ChipError {
     /// A bulk adjustment with no adjustments.
     #[error("a bulk adjustment needs at least one change")]
     EmptyBulk,
+    /// A chip reset with no default stack set: there is nothing to
+    /// restore to. Set a default stack first.
+    #[error("no default stack is set to reset to")]
+    NoDefaultStack,
     /// A bulk adjustment with more than [`MAX_BULK_ADJUSTMENTS`]
     /// adjustments. Refused before anything is applied: each adjustment is
     /// a ledger write in one commit, and the commit store caps a
@@ -151,7 +176,9 @@ impl ChipError {
         match self {
             Self::Lifecycle(e) => e.status(),
             Self::Ledger(e) => ledger_status(e),
-            Self::EmptyBulk | Self::BulkTooLarge { .. } => StatusClass::InvalidArgument,
+            Self::EmptyBulk | Self::BulkTooLarge { .. } | Self::NoDefaultStack => {
+                StatusClass::InvalidArgument
+            }
         }
     }
 }
@@ -233,12 +260,15 @@ impl<S: Clone> Chips<S> {
     /// Apply one host chip command, re-checking authority, phase and
     /// membership against `table` at commit time. On success the result is
     /// the next chip state and the events it appends; on refusal nothing
-    /// changes.
+    /// changes. [`ChipCommand::Reset`] is the exception to the phase
+    /// check: it is an admin action, always available, including
+    /// mid-hand.
     ///
     /// # Errors
     ///
     /// [`ChipError::Lifecycle`] when the actor is not the current leader, is
-    /// not a member, the table is archived, or a hand is in play;
+    /// not a member, the table is archived, or (except for a reset) a hand
+    /// is in play;
     /// [`ChipError::Ledger`] when the ledger refuses (bounds, reason, sign,
     /// conservation); [`ChipError::EmptyBulk`] for an empty bulk command;
     /// [`ChipError::BulkTooLarge`] for a bulk command over
@@ -310,6 +340,58 @@ impl<S: Clone> Chips<S> {
                         adjustment.kind,
                         adjustment.amount,
                         &adjustment.note,
+                    )?;
+                    events.push(ChipEvent::Adjusted(entry));
+                }
+                Ok((next, events))
+            }
+            ChipCommand::Reset => {
+                authorize(table, actor, Capability::ResetChips)?;
+                // No `require_idle`: a reset is an admin action, always
+                // available, including mid-hand. It restores ledger
+                // stacks only: the hand in progress keeps its module
+                // stacks, and the reset takes effect for the next hand's
+                // starting stacks (which the service reads from the
+                // ledger at `BeginHand`). Escrowed chips are untouched,
+                // so a mid-hand reset cannot disturb settlement: each
+                // adjustment keeps the ledger conserved, and `Settle`
+                // still pays the pot it holds.
+                let default = self.default_stack;
+                if default == 0 {
+                    return Err(ChipError::NoDefaultStack);
+                }
+                // Members with ledger history restore to the default;
+                // members with no entries stay at 0 (never funded).
+                // Zero deltas are skipped: they would append a
+                // zero-amount entry, which the ledger refuses.
+                let mut next = self.clone();
+                let mut events = Vec::new();
+                for member in table.members() {
+                    if !next
+                        .ledger
+                        .entries()
+                        .iter()
+                        .any(|entry| entry.member == *member)
+                    {
+                        continue;
+                    }
+                    let current = next.ledger.stack(*member);
+                    let delta = i64::try_from(default)
+                        .map_err(|_| ChipError::Ledger(LedgerError::Overflow))?
+                        .checked_sub(
+                            i64::try_from(current)
+                                .map_err(|_| ChipError::Ledger(LedgerError::Overflow))?,
+                        )
+                        .ok_or(ChipError::Ledger(LedgerError::Overflow))?;
+                    if delta == 0 {
+                        continue;
+                    }
+                    let entry = next.ledger.adjust(
+                        actor,
+                        *member,
+                        AdjustKind::Correction,
+                        delta,
+                        "reset to default stack",
                     )?;
                     events.push(ChipEvent::Adjusted(entry));
                 }
@@ -748,6 +830,118 @@ mod tests {
             ChipEvent::Adjusted(entry) => assert_eq!(entry.actor, Some(MemberId(2))),
             ChipEvent::DefaultStackSet { .. } => panic!("unexpected event"),
         }
+    }
+
+    #[test]
+    fn reset_restores_funded_members_to_the_default() {
+        let table = table_with_members();
+        let (chips, _) = chips()
+            .apply(
+                &table,
+                MemberId(1),
+                &ChipCommand::SetDefaultStack { amount: 500 },
+            )
+            .unwrap();
+        let (chips, _) = chips
+            .apply(&table, MemberId(1), &grant(MemberId(1), 700))
+            .unwrap();
+        let (chips, _) = chips
+            .apply(&table, MemberId(1), &grant(MemberId(2), 100))
+            .unwrap();
+        let (next, events) = chips
+            .apply(&table, MemberId(1), &ChipCommand::Reset)
+            .unwrap();
+        assert_eq!(next.stack(MemberId(1)), 500);
+        assert_eq!(next.stack(MemberId(2)), 500);
+        assert_eq!(next.ledger().issued(), 1000);
+        assert!(next.ledger().is_conserved());
+        assert_eq!(events.len(), 2);
+        // Each entry is a correction to the default, named as a reset.
+        for event in &events {
+            match event {
+                ChipEvent::Adjusted(entry) => {
+                    assert_eq!(entry.actor, Some(MemberId(1)));
+                    assert_eq!(entry.balance, 500);
+                }
+                ChipEvent::DefaultStackSet { .. } => panic!("unexpected event"),
+            }
+        }
+    }
+
+    #[test]
+    fn reset_skips_unfunded_members_and_members_already_at_default() {
+        let table = table_with_members();
+        let (chips, _) = chips()
+            .apply(
+                &table,
+                MemberId(1),
+                &ChipCommand::SetDefaultStack { amount: 500 },
+            )
+            .unwrap();
+        let (chips, _) = chips
+            .apply(&table, MemberId(1), &grant(MemberId(1), 500))
+            .unwrap();
+        // Member 2 has no entries; member 1 is already at the default.
+        let (next, events) = chips
+            .apply(&table, MemberId(1), &ChipCommand::Reset)
+            .unwrap();
+        assert_eq!(next.stack(MemberId(1)), 500);
+        assert_eq!(next.stack(MemberId(2)), 0, "never funded, stays at 0");
+        assert!(events.is_empty(), "no delta, no entry");
+        assert_eq!(next.ledger().issued(), 500);
+        assert!(next.ledger().is_conserved());
+    }
+
+    #[test]
+    fn reset_is_available_mid_hand() {
+        let idle = table_with_members();
+        let (chips, _) = chips()
+            .apply(
+                &idle,
+                MemberId(1),
+                &ChipCommand::SetDefaultStack { amount: 500 },
+            )
+            .unwrap();
+        let (chips, _) = chips
+            .apply(&idle, MemberId(1), &grant(MemberId(2), 100))
+            .unwrap();
+        let playing = playing_table();
+        let (next, events) = chips
+            .apply(&playing, MemberId(1), &ChipCommand::Reset)
+            .unwrap();
+        assert_eq!(next.stack(MemberId(2)), 500);
+        assert_eq!(events.len(), 1);
+        assert!(next.ledger().is_conserved());
+    }
+
+    #[test]
+    fn reset_is_leader_only() {
+        let table = table_with_members();
+        let (chips, _) = chips()
+            .apply(
+                &table,
+                MemberId(1),
+                &ChipCommand::SetDefaultStack { amount: 500 },
+            )
+            .unwrap();
+        let err = chips
+            .apply(&table, MemberId(2), &ChipCommand::Reset)
+            .unwrap_err();
+        assert_eq!(err, ChipError::Lifecycle(LifecycleError::PermissionDenied));
+    }
+
+    #[test]
+    fn reset_without_a_default_is_refused() {
+        let table = table_with_members();
+        let (chips, _) = chips()
+            .apply(&table, MemberId(1), &grant(MemberId(2), 100))
+            .unwrap();
+        let err = chips
+            .apply(&table, MemberId(1), &ChipCommand::Reset)
+            .unwrap_err();
+        assert_eq!(err, ChipError::NoDefaultStack);
+        assert_eq!(err.status(), StatusClass::InvalidArgument);
+        assert_eq!(chips.stack(MemberId(2)), 100, "nothing applied");
     }
 
     #[test]

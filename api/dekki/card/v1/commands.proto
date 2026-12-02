@@ -72,6 +72,18 @@ message ApplyCommandRequest {
     // who left mid-hand retire, their seats free and the table returns
     // to idle, so the next hand can start.
     Empty end_hand = 19;
+    // Restore every funded member's stack to the table's default stack.
+    // Leader only, always available — including mid-hand (#73).
+    // Members with ledger history restore to the default; members with
+    // no entries stay at 0; members already at the default are skipped.
+    // Refused when no default stack is set.
+    Empty reset_chips = 20;
+    // Move the dealer button to another seat. Leader only, always
+    // available in any phase (#73). The seat is the flow seat
+    // (1-based, in hand order). The moved seat is the rotation origin:
+    // it deals the next hand when the table is between hands, and the
+    // seat after it deals when a hand is in progress or just settled.
+    MoveDeal move_deal = 21;
   }
 }
 
@@ -93,6 +105,12 @@ message SetReady {
 message RemoveMember {
   // The member to remove.
   string member_id = 1;
+}
+
+// Move the dealer button to another seat. Leader only.
+message MoveDeal {
+  // The flow seat (1-based, in hand order) the dealer button moves to.
+  uint32 seat_number = 1;
 }
 
 // One host stack adjustment (#63). Leader only, between hands.

@@ -23,7 +23,15 @@
 //! | | dealer into the new hand's seats at `StartHand` |
 //! | `DealerSeated` | the dealer is always one of the hand's seats |
 //! | `DealerRotates` | the dealer moves one seat clockwise each hand,
-//! | | within the seats in play |
+//! | | within the seats in play; the model's ghost `base` (the rotation
+//! | | origin) is what `MoveDeal` moves, so the invariant still holds
+//! | | after an admin move — the engine stores only the dealer |
+//! | `Abort` | [`FlowAction::Abort`]: an unfinished hand is void, no
+//! | | winner is credited, the dealer stays for the redeal; the model's
+//! | | per-run `aborts` bound (`MaxAborts`) is a verification device
+//! | | only — the engine imposes no bound |
+//! | `MoveDeal` | [`FlowAction::MoveDealer`]: the leader moves the
+//! | | dealer button to any seat in play, in any phase |
 //! | `SelectGame` | lifecycle `SelectGame` (between hands only) |
 //! | `StartHand` | [`FlowAction::StartHand`] |
 //! | `Deal` | [`FlowAction::Deal`] |
@@ -122,6 +130,25 @@ pub enum FlowAction<M: GameModule> {
         /// The seat credited with the hand.
         winner: Seat,
     },
+    /// `Abort`: void an unfinished hand and return to the lobby for a
+    /// redeal. Enabled in dealing and playing; the hand does not count
+    /// (no winner is credited, the scores from completed hands are kept,
+    /// the hand number is unchanged) and the dealer stays, so the redeal
+    /// is dealt by the same seat unless the leader moves it with
+    /// `MoveDealer`. The hand is dropped, the turn token resets, and the
+    /// stage machine is at rest. The model's per-run abort bound is a
+    /// verification device only; the engine imposes no bound.
+    Abort,
+    /// `MoveDeal`: move the dealer button to `dealer`, in any phase.
+    /// The moved seat is the rotation origin: it deals the next hand
+    /// when the table is between hands, and the seat after it deals when
+    /// a hand is in progress or just settled (`NextHand` rotates one
+    /// seat from the moved button). The hand in progress is untouched:
+    /// its dealer was pinned at `StartHand`.
+    MoveDealer {
+        /// The seat the dealer button moves to.
+        dealer: Seat,
+    },
     /// `NextHand`: settled -> lobby for the next hand; the dealer rotates.
     NextHand,
 }
@@ -145,6 +172,8 @@ where
                 action: action.clone(),
             },
             Self::Settle { winner } => Self::Settle { winner: *winner },
+            Self::Abort => Self::Abort,
+            Self::MoveDealer { dealer } => Self::MoveDealer { dealer: *dealer },
             Self::NextHand => Self::NextHand,
         }
     }
@@ -171,6 +200,11 @@ where
                 .field("action", action)
                 .finish(),
             Self::Settle { winner } => f.debug_struct("Settle").field("winner", winner).finish(),
+            Self::Abort => f.write_str("Abort"),
+            Self::MoveDealer { dealer } => f
+                .debug_struct("MoveDealer")
+                .field("dealer", dealer)
+                .finish(),
             Self::NextHand => f.write_str("NextHand"),
         }
     }
@@ -265,6 +299,20 @@ pub enum FlowEvent<M: GameModule> {
         /// The credited seat.
         winner: Seat,
     },
+    /// An unfinished hand was voided; no winner was credited and the
+    /// hand does not count. The run is back in the lobby for a redeal.
+    HandAborted {
+        /// The hand number within the run.
+        hand_no: u32,
+    },
+    /// The dealer button moved to `dealer`. The hand in progress, if
+    /// any, is untouched.
+    DealerMoved {
+        /// The hand number within the run.
+        hand_no: u32,
+        /// The seat the dealer button moved to.
+        dealer: Seat,
+    },
     /// The next hand can start; the dealer rotated to `dealer`.
     NextHand {
         /// The new hand number within the run.
@@ -298,6 +346,11 @@ where
             Self::HandSettled { hand_no, winner } => Self::HandSettled {
                 hand_no: *hand_no,
                 winner: *winner,
+            },
+            Self::HandAborted { hand_no } => Self::HandAborted { hand_no: *hand_no },
+            Self::DealerMoved { hand_no, dealer } => Self::DealerMoved {
+                hand_no: *hand_no,
+                dealer: *dealer,
             },
             Self::NextHand { hand_no, dealer } => Self::NextHand {
                 hand_no: *hand_no,
@@ -333,6 +386,15 @@ where
                 .debug_struct("HandSettled")
                 .field("hand_no", hand_no)
                 .field("winner", winner)
+                .finish(),
+            Self::HandAborted { hand_no } => f
+                .debug_struct("HandAborted")
+                .field("hand_no", hand_no)
+                .finish(),
+            Self::DealerMoved { hand_no, dealer } => f
+                .debug_struct("DealerMoved")
+                .field("hand_no", hand_no)
+                .field("dealer", dealer)
                 .finish(),
             Self::NextHand { hand_no, dealer } => f
                 .debug_struct("NextHand")
@@ -383,6 +445,17 @@ where
                     winner: b_winner,
                 },
             ) => a_no == b_no && a_winner == b_winner,
+            (Self::HandAborted { hand_no: a }, Self::HandAborted { hand_no: b }) => a == b,
+            (
+                Self::DealerMoved {
+                    hand_no: a_no,
+                    dealer: a_dealer,
+                },
+                Self::DealerMoved {
+                    hand_no: b_no,
+                    dealer: b_dealer,
+                },
+            ) => a_no == b_no && a_dealer == b_dealer,
             (
                 Self::NextHand {
                     hand_no: a_no,
@@ -881,6 +954,52 @@ where
                     events: vec![FlowEvent::HandSettled {
                         hand_no: self.hand_no,
                         winner,
+                    }],
+                    state: next,
+                    audit: None,
+                })
+            }
+            FlowAction::Abort => {
+                if !matches!(self.phase, FlowPhase::Dealing | FlowPhase::Playing) {
+                    return Err(FlowError::NotPlaying);
+                }
+                if self.hand.is_none() {
+                    return Err(FlowError::NotPlaying);
+                }
+                // The hand is void: no winner is credited, the scores
+                // from completed hands are kept, the hand number and
+                // the dealer are unchanged, and the run returns to the
+                // lobby for a redeal.
+                let mut next = self.clone();
+                next.hand = None;
+                next.phase = FlowPhase::Lobby;
+                next.turn_token = 0;
+                Ok(FlowOutcome {
+                    events: vec![FlowEvent::HandAborted {
+                        hand_no: self.hand_no,
+                    }],
+                    state: next,
+                    audit: None,
+                })
+            }
+            FlowAction::MoveDealer { dealer } => {
+                // The dealer must be a seat in play: one of the hand's
+                // seats while a hand is in progress, any seat number
+                // between hands (the next hand wraps it into its seats
+                // at `StartHand`).
+                let seats = self
+                    .hand
+                    .as_ref()
+                    .map_or(MAX_SEATS as u8, |hand| hand.seat_count);
+                if dealer.0 < 1 || dealer.0 > seats {
+                    return Err(FlowError::NotSeated(dealer));
+                }
+                let mut next = self.clone();
+                next.dealer = dealer;
+                Ok(FlowOutcome {
+                    events: vec![FlowEvent::DealerMoved {
+                        hand_no: self.hand_no,
+                        dealer,
                     }],
                     state: next,
                     audit: None,

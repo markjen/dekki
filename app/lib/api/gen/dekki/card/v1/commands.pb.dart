@@ -39,6 +39,8 @@ enum ApplyCommandRequest_Command {
   bulkAdjustStack,
   removeMember,
   endHand,
+  resetChips,
+  moveDeal,
   notSet
 }
 
@@ -68,6 +70,8 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     BulkAdjustStack? bulkAdjustStack,
     RemoveMember? removeMember,
     $1.Empty? endHand,
+    $1.Empty? resetChips,
+    MoveDeal? moveDeal,
   }) {
     final $result = create();
     if (sessionId != null) {
@@ -127,6 +131,12 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     if (endHand != null) {
       $result.endHand = endHand;
     }
+    if (resetChips != null) {
+      $result.resetChips = resetChips;
+    }
+    if (moveDeal != null) {
+      $result.moveDeal = moveDeal;
+    }
     return $result;
   }
   ApplyCommandRequest._() : super();
@@ -153,13 +163,15 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     17: ApplyCommandRequest_Command.bulkAdjustStack,
     18: ApplyCommandRequest_Command.removeMember,
     19: ApplyCommandRequest_Command.endHand,
+    20: ApplyCommandRequest_Command.resetChips,
+    21: ApplyCommandRequest_Command.moveDeal,
     0: ApplyCommandRequest_Command.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'ApplyCommandRequest',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
-    ..oo(0, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19])
+    ..oo(0, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21])
     ..aOS(1, _omitFieldNames ? '' : 'sessionId')
     ..aOS(2, _omitFieldNames ? '' : 'requestId')
     ..a<$fixnum.Int64>(
@@ -200,6 +212,10 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
         subBuilder: RemoveMember.create)
     ..aOM<$1.Empty>(19, _omitFieldNames ? '' : 'endHand',
         subBuilder: $1.Empty.create)
+    ..aOM<$1.Empty>(20, _omitFieldNames ? '' : 'resetChips',
+        subBuilder: $1.Empty.create)
+    ..aOM<MoveDeal>(21, _omitFieldNames ? '' : 'moveDeal',
+        subBuilder: MoveDeal.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -517,6 +533,44 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   void clearEndHand() => clearField(19);
   @$pb.TagNumber(19)
   $1.Empty ensureEndHand() => $_ensure(18);
+
+  /// Restore every funded member's stack to the table's default stack.
+  /// Leader only, always available — including mid-hand (#73).
+  /// Members with ledger history restore to the default; members with
+  /// no entries stay at 0; members already at the default are skipped.
+  /// Refused when no default stack is set.
+  @$pb.TagNumber(20)
+  $1.Empty get resetChips => $_getN(19);
+  @$pb.TagNumber(20)
+  set resetChips($1.Empty v) {
+    setField(20, v);
+  }
+
+  @$pb.TagNumber(20)
+  $core.bool hasResetChips() => $_has(19);
+  @$pb.TagNumber(20)
+  void clearResetChips() => clearField(20);
+  @$pb.TagNumber(20)
+  $1.Empty ensureResetChips() => $_ensure(19);
+
+  /// Move the dealer button to another seat. Leader only, always
+  /// available in any phase (#73). The seat is the flow seat
+  /// (1-based, in hand order). The moved seat is the rotation origin:
+  /// it deals the next hand when the table is between hands, and the
+  /// seat after it deals when a hand is in progress or just settled.
+  @$pb.TagNumber(21)
+  MoveDeal get moveDeal => $_getN(20);
+  @$pb.TagNumber(21)
+  set moveDeal(MoveDeal v) {
+    setField(21, v);
+  }
+
+  @$pb.TagNumber(21)
+  $core.bool hasMoveDeal() => $_has(20);
+  @$pb.TagNumber(21)
+  void clearMoveDeal() => clearField(21);
+  @$pb.TagNumber(21)
+  MoveDeal ensureMoveDeal() => $_ensure(20);
 }
 
 /// Move a member to a seat, or back to the rail. Leader only.
@@ -720,6 +774,67 @@ class RemoveMember extends $pb.GeneratedMessage {
   $core.bool hasMemberId() => $_has(0);
   @$pb.TagNumber(1)
   void clearMemberId() => clearField(1);
+}
+
+/// Move the dealer button to another seat. Leader only.
+class MoveDeal extends $pb.GeneratedMessage {
+  factory MoveDeal({
+    $core.int? seatNumber,
+  }) {
+    final $result = create();
+    if (seatNumber != null) {
+      $result.seatNumber = seatNumber;
+    }
+    return $result;
+  }
+  MoveDeal._() : super();
+  factory MoveDeal.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory MoveDeal.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'MoveDeal',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..a<$core.int>(1, _omitFieldNames ? '' : 'seatNumber', $pb.PbFieldType.OU3)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  MoveDeal clone() => MoveDeal()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  MoveDeal copyWith(void Function(MoveDeal) updates) =>
+      super.copyWith((message) => updates(message as MoveDeal)) as MoveDeal;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static MoveDeal create() => MoveDeal._();
+  MoveDeal createEmptyInstance() => create();
+  static $pb.PbList<MoveDeal> createRepeated() => $pb.PbList<MoveDeal>();
+  @$core.pragma('dart2js:noInline')
+  static MoveDeal getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<MoveDeal>(create);
+  static MoveDeal? _defaultInstance;
+
+  /// The flow seat (1-based, in hand order) the dealer button moves to.
+  @$pb.TagNumber(1)
+  $core.int get seatNumber => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set seatNumber($core.int v) {
+    $_setUnsignedInt32(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasSeatNumber() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSeatNumber() => clearField(1);
 }
 
 /// One host stack adjustment (#63). Leader only, between hands.
