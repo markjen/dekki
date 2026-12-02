@@ -223,26 +223,24 @@ jobs:
         run: |
           set -euo pipefail
           report="$RUNNER_TEMP/e2e-report/e2e-report.json"
-          if [[ -f "$report" ]]; then
-            export REPORT="$report"
-            failed=$(node -e "const r = require(process.env.REPORT); console.log(r.steps.filter((s) => s.status === 'fail').map((s) => '- ' + s.name + ': ' + s.detail).join('\n') || '(no failed step recorded)')")
-            skipped=$(node -e "const r = require(process.env.REPORT); console.log(r.steps.filter((s) => s.status === 'skip').map((s) => '- ' + s.name + ' (blocked: ' + (s.blockedBy ?? '?') + ')').join('\n') || '(none)')")
-          else
-            # No report artifact: the run failed before the suite wrote
-            # one (e.g. the resolve step failed). File the issue anyway
-            # from the run logs.
-            failed='- (no report artifact: the run failed before the suite wrote a report — see the run logs)'
-            skipped='- (unknown — no report artifact)'
+          if [[ ! -f "$report" ]]; then
+            sections=$'- Failed steps:\n- (no report artifact — see the run logs)\n- Skipped steps (not yet shipped):\n- (unknown — no report artifact)'
+          elif ! sections=$(jq -er '
+            .steps | select(type == "array") |
+            (map(select(.status == "fail") | "- \(.name): \(.detail)")) as $failed |
+            (map(select(.status == "skip") | "- \(.name) (blocked: \(.blockedBy // "?"))")) as $skipped |
+            "- Failed steps:\n\(if $failed == [] then "(no failed step recorded)" else $failed | join("\n") end)\n" +
+            "- Skipped steps (not yet shipped):\n\(if $skipped == [] then "(none)" else $skipped | join("\n") end)"
+          ' "$report" 2>/dev/null); then
+            echo '::warning::The staging E2E report could not be read. See the run logs.'
+            sections=$'- Failed steps:\n- (report artifact could not be read — see the run logs)\n- Skipped steps (not yet shipped):\n- (unknown — unreadable report artifact)'
           fi
           body=$(cat <<EOF
           The staging gate failed: the e2e suite against staging is red, so the digest below must NOT be promoted to production. Production stays on its current revision.
           - Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           - Endpoint: ${SERVICE_URL:-unknown}
           - Image digest: ${IMAGE_DIGEST:-unknown}
-          - Failed steps:
-          ${failed}
-          - Skipped steps (not yet shipped):
-          ${skipped}
+          ${sections}
           - Full report and logs: the \`e2e-staging-report\` artifact on the run above (7-day retention; absent if the run failed before the suite wrote a report).
           EOF
           )
