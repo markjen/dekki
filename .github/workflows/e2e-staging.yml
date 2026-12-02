@@ -136,9 +136,20 @@ jobs:
           node <<'NODE'
           const fs = require('node:fs');
           const env = process.env;
-          const endpoint = env.GITHUB_EVENT_NAME === 'workflow_dispatch'
-            ? { service_url: env.MANUAL_SERVICE_URL, image_digest: env.MANUAL_IMAGE_DIGEST }
-            : JSON.parse(fs.readFileSync(`${env.RUNNER_TEMP}/staging-deploy/staging-deploy.json`, 'utf8'));
+          const failNoUrl = () => {
+            console.error('::error::No staging service URL: pass service_url to workflow_dispatch, or have the Deploy workflow (#93) upload a staging-deploy artifact.');
+            process.exit(1);
+          };
+          let endpoint;
+          if (env.GITHUB_EVENT_NAME === 'workflow_dispatch') {
+            endpoint = { service_url: env.MANUAL_SERVICE_URL, image_digest: env.MANUAL_IMAGE_DIGEST };
+          } else {
+            try {
+              endpoint = JSON.parse(fs.readFileSync(`${env.RUNNER_TEMP}/staging-deploy/staging-deploy.json`, 'utf8'));
+            } catch {
+              failNoUrl();
+            }
+          }
           const { service_url: serviceUrl, image_digest: digest } = endpoint;
           const imageDigest = digest ?? '';
           if (serviceUrl == null || serviceUrl === '') {
