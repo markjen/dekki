@@ -211,6 +211,9 @@ class _ReplayFelt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final titleStyle = Theme.of(context).textTheme.titleSmall;
+    final feltInk = context.dekkiColors.feltInk;
+    final headingStyle = titleStyle?.copyWith(color: feltInk);
     final revealed = state.revealedCards.entries
         .expand((entry) => entry.value.map((card) => (entry.key, card)))
         .toList();
@@ -228,7 +231,7 @@ class _ReplayFelt extends StatelessWidget {
           children: [
             Text(
               step == 0 ? 'Before the hand' : 'Board',
-              style: Theme.of(context).textTheme.titleSmall,
+              style: headingStyle,
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
@@ -250,7 +253,7 @@ class _ReplayFelt extends StatelessWidget {
               const SizedBox(height: 12),
               Text(
                 'Your cards',
-                style: Theme.of(context).textTheme.titleSmall,
+                style: headingStyle,
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
@@ -266,11 +269,7 @@ class _ReplayFelt extends StatelessWidget {
             ],
             if (dealt.isNotEmpty) ...[
               const SizedBox(height: 12),
-              Text(
-                'Dealt',
-                style: Theme.of(context).textTheme.titleSmall,
-                textAlign: TextAlign.center,
-              ),
+              Text('Dealt', style: headingStyle, textAlign: TextAlign.center),
               const SizedBox(height: 8),
               Wrap(
                 alignment: WrapAlignment.center,
@@ -286,7 +285,7 @@ class _ReplayFelt extends StatelessWidget {
               const SizedBox(height: 12),
               Text(
                 'Shown at showdown',
-                style: Theme.of(context).textTheme.titleSmall,
+                style: headingStyle,
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
