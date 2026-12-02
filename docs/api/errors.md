@@ -63,7 +63,7 @@ as service failures.
 | `unavailable` | 503 | `AUTHORITY_UNAVAILABLE` | The store is unavailable, contention exhausted the retries, or the authority is unreachable. The outcome is unknown — retry the exact request. |
 | `resource_exhausted` | 429 | `RATE_LIMITED` | A rate-limit counter exceeded its window cap (see [invites](invites.md)). |
 | `out_of_range` | 400 | `UNSPECIFIED` | A value outside its allowed range. |
-| `unimplemented` | 501 | `UNSPECIFIED` | An RPC this slice does not implement yet. Today: `ResolveInvite` and `JoinSession` (invites, #60/#175). |
+| `unimplemented` | 501 | `UNSPECIFIED` | An RPC this slice does not implement yet. |
 
 ## `ErrorReason` values
 

@@ -1,16 +1,15 @@
 //! Invite expiry, rotation and rate-limit lockout (#118).
 //!
 //! The decision under test is `dekki_invite::decide_guess` — the exact
-//! function the table service will call once `ResolveInvite` and
-//! `JoinSession` land (#60/#175). These checks run in-process, with an
+//! function the table service calls from `ResolveInvite` and
+//! `JoinSession` (#73). These checks run in-process, with an
 //! injected clock, so no 90-day wait and no hour-long lockout is needed
 //! to prove the behaviour: expiry is a `created_at_ms` 90 days in the
 //! past, lockout expiry is `now_ms` an hour later.
 //!
-//! The live half is a probe, not a pass condition: while the RPCs answer
-//! `unimplemented` the scenario reports `blocked` (the live invite checks
-//! wait on #60/#175); once they answer, the probe records what an
-//! unknown code gets, and the crate-level checks carry the verdict.
+//! The live half is a probe with a pinned contract: an unknown code
+//! must answer HTTP 400 `failed_precondition` (`INVITE_INACTIVE`),
+//! and the crate-level checks carry the verdict.
 //!
 //! Invite codes are never logged: only the decision names reach the
 //! report.
@@ -22,7 +21,7 @@ use dekki_invite::{
 use dekki_store::TableId;
 
 use crate::client::Client;
-use crate::config::{Config, now_ms};
+use crate::config::Config;
 use crate::report::Outcome;
 
 /// A tag set for `decide_guess`: the decision only threads the tags into
@@ -324,19 +323,21 @@ pub async fn run(cfg: &Option<Config>) -> Result<String, Outcome> {
         )
         .await
     {
-        Ok(_) => Ok(format!(
-            "{detail}; live ResolveInvite answered an unknown code (RPC is live; see report)"
+        // An unknown code must never resolve: the live contract (#73)
+        // is `failed_precondition` / `INVITE_INACTIVE` (HTTP 400).
+        Ok(_) => Err(Outcome::Failed(format!(
+            "{detail}; live ResolveInvite answered an unknown code"
+        ))),
+        Err(error) if error.code == "failed_precondition" && error.status == 400 => Ok(format!(
+            "{detail}; live ResolveInvite answered an unknown code with HTTP 400 failed_precondition"
         )),
-        Err(error) if error.code == "unimplemented" => Err(Outcome::Blocked(format!(
-            "{detail}; live ResolveInvite is unimplemented (HTTP {}), blocked on #60/#175",
+        Err(error) if error.code == "unimplemented" => Err(Outcome::Failed(format!(
+            "{detail}; live ResolveInvite is unimplemented (HTTP {}), but #73 is landed — the staging deploy is behind",
             error.status
         ))),
-        Err(error) => Ok(format!(
-            "{detail}; live ResolveInvite probe for an unknown code returned HTTP {} {} \
-             at {}ms (recorded, not asserted: the unknown-code contract is unpinned)",
-            error.status,
-            error.code,
-            now_ms()
-        )),
+        Err(error) => Err(Outcome::Failed(format!(
+            "{detail}; live ResolveInvite probe for an unknown code returned HTTP {} {} (expected HTTP 400 failed_precondition)",
+            error.status, error.code,
+        ))),
     }
 }

@@ -27,8 +27,8 @@ has no effect.
 | Action | RPC / command | Who |
 | --- | --- | --- |
 | Create a table | `CreateSession` | Any authenticated principal (guest or account). The creator becomes owner and sole member. |
-| Resolve an invite | `ResolveInvite` | Any authenticated principal. Unimplemented until invites land (#60). |
-| Join a table | `JoinSession` | Any authenticated principal presenting the active invite code. Joining creates membership and never confers host privileges or access to an existing member's seat. Unimplemented until invites land (#60). |
+| Resolve an invite | `ResolveInvite` | Any authenticated principal. |
+| Join a table | `JoinSession` | Any authenticated principal presenting the active invite code. Joining creates membership and never confers host privileges or access to an existing member's seat. |
 | Read the catalog | `GetRuleCatalog` | No authentication required; no membership required. |
 | Read a session | `GetSession` | Members only. Non-members get `PERMISSION_DENIED`. |
 | Read events | `ReadEvents` | Members only, filtered to what the viewer may see. |
@@ -61,7 +61,7 @@ commit time, not at draft time.
 Views are filtered by the viewer's membership and by the game rules:
 
 - The join code is visible only to the owner (members with
-  invite-management permission), and stays empty until invites land.
+  invite-management permission); every other viewer sees it empty.
 - A viewer sees their own dealt cards, public plays, the board, and
   rule-authorized showdown cards. Folded cards, burns and undealt order
   stay restricted, including when a hand ends.

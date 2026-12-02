@@ -334,7 +334,8 @@ async fn emitted_logs_and_crash_payloads_carry_no_cards_or_codes() {
     let capture = capture_logs();
 
     // The lobby flow: create, select Hold'em, seat, ready, and a
-    // refused hand start (one member cannot start a hand).
+    // refused hand start (one member cannot start a hand). The fresh
+    // session is version 1: the mint commit lands with the create.
     let app = router();
     let (status, created) = proto::<CreateSessionRequest, CreateSessionResponse>(
         app.clone(),
@@ -360,7 +361,7 @@ async fn emitted_logs_and_crash_payloads_carry_no_cards_or_codes() {
         &apply(
             &session_id,
             "123e4567-e89b-12d3-a456-426614174001",
-            0,
+            1,
             apply_command_request::Command::SelectGame(GameRules {
                 game: Game::TexasHoldEm as i32,
                 rules_version: "1".to_owned(),
@@ -374,7 +375,7 @@ async fn emitted_logs_and_crash_payloads_carry_no_cards_or_codes() {
     for (request_id, version, command) in [
         (
             "123e4567-e89b-12d3-a456-426614174002",
-            1,
+            2,
             apply_command_request::Command::SetSeat(dekki_proto::v1::SeatChange {
                 member_id: "1".to_owned(),
                 seat_number: Some(2),
@@ -382,12 +383,12 @@ async fn emitted_logs_and_crash_payloads_carry_no_cards_or_codes() {
         ),
         (
             "123e4567-e89b-12d3-a456-426614174003",
-            2,
+            3,
             apply_command_request::Command::SetReady(dekki_proto::v1::SetReady { ready: true }),
         ),
         (
             "123e4567-e89b-12d3-a456-426614174004",
-            3,
+            4,
             apply_command_request::Command::StartHand(dekki_proto::v1::Empty {}),
         ),
     ] {

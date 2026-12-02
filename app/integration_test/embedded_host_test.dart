@@ -4,10 +4,10 @@
 /// `crates/host/tests/host_integration.rs`.
 ///
 /// The full mini-game (a second member joining and the two `Reveal`
-/// actions) needs `JoinSession` (#60/#175) and the `Act` game-flow
-/// wiring (#73), so until those land the second client proves the
-/// negative, exactly as the Rust test does: it pairs, but it is not a
-/// member and cannot read the table.
+/// actions) needs the `Act` game-flow wiring (#73). `JoinSession`
+/// landed (#73), but this script does not join the second client, so
+/// it proves the negative, exactly as the Rust test does: it pairs,
+/// but it is not a member and cannot read the table.
 ///
 /// Run on an emulator or simulator from `app/`:
 ///
@@ -170,12 +170,14 @@ void main() {
       expect(createdSession.title, 'Friday');
       expect(createdSession.members, hasLength(1));
       expect(createdSession.members.first.displayName, 'Alice');
-      expect(createdSession.stateVersion.toInt(), 0);
-      expect(createdSession.eventCursor.toInt(), 0);
+      // The fresh session is version 1 at cursor 1: the mint commit
+      // lands with the create.
+      expect(createdSession.stateVersion.toInt(), 1);
+      expect(createdSession.eventCursor.toInt(), 1);
       final aliceMemberId = createdSession.members.first.memberId;
 
-      // Client B pairs, but it is not a member: invites (#60) do not
-      // exist yet, so the table stays closed to it.
+      // Client B pairs, but it is not a member: it has not joined with
+      // the invite code, so the table stays closed to it.
       final bob = await client.pair(base, session.localCode, 'bob');
       await expectLater(
         client.rpc<GetSessionResponse>(
@@ -272,14 +274,15 @@ void main() {
           ..limit = 100,
         ReadEventsResponse.fromBuffer,
       );
-      expect(eventsResponse.events, hasLength(4));
+      expect(eventsResponse.events, hasLength(5));
       expect(eventsResponse.events.map((event) => event.cursor.toInt()), <int>[
         1,
         2,
         3,
         4,
+        5,
       ]);
-      expect(eventsResponse.nextCursor.toInt(), 4);
+      expect(eventsResponse.nextCursor.toInt(), 5);
       expect(eventsResponse.hasMore, isFalse);
 
       final replayed = await client.rpc<ApplyCommandResponse>(
@@ -289,14 +292,14 @@ void main() {
         ApplyCommandRequest()
           ..sessionId = sessionId
           ..requestId = _requestId(5)
-          ..expectedStateVersion = Int64(3)
+          ..expectedStateVersion = Int64(4)
           ..authorityEpoch = Int64.ZERO
           ..expectedTurnToken = Int64.ZERO
           ..setReady = (SetReady()..ready = true),
         ApplyCommandResponse.fromBuffer,
       );
-      expect(replayed.committedStateVersion.toInt(), 4);
-      expect(replayed.committedEventCursor.toInt(), 4);
+      expect(replayed.committedStateVersion.toInt(), 5);
+      expect(replayed.committedEventCursor.toInt(), 5);
 
       // A stale write is a conflict, not a silent overwrite.
       await expectLater(

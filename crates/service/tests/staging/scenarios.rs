@@ -496,21 +496,21 @@ pub async fn authorization(cfg: &Config) -> SResult {
         "GetSession without credentials",
     )?;
     // The retired-member check lives in its own scenario: the owner
-    // cannot leave their own table, and no second member can join until
-    // JoinSession lands (#60/#175), so there is no live way to retire
-    // anyone yet (see `retired_member`).
+    // cannot leave their own table, so there is no live way to retire
+    // the owner yet (see `retired_member`). A second member can join
+    // now (`JoinSession`, #73), so the scenario can retire a guest
+    // once it drives the join → leave flow.
     Ok("authorization holds: non-member, guest refused permission_denied; missing credentials unauthenticated".to_owned())
 }
 
-/// A retired member loses live views. Blocked while there is no live
-/// way to retire anyone: the owner cannot leave their own table
+/// A retired member loses live views. Blocked until the scenario drives
+/// the join → leave flow: the owner cannot leave their own table
 /// (`LifecycleError::PermissionDenied` — ownership transfer does not
-/// exist yet), and no second member can join until `JoinSession` lands
-/// (#60/#175). The machine-level property (a retired member can no
-/// longer act or read) is covered by the service unit tests. Once
-/// JoinSession lands, this becomes a real join → leave → denied-read
-/// check: if the owner leave ever succeeds, the read denial below is
-/// asserted instead of the block.
+/// exist yet). A second member can join now (`JoinSession`, #73), so
+/// this becomes a real join → leave → denied-read check once the
+/// scenario drives that flow. The machine-level property (a retired
+/// member can no longer act or read) is covered by the service unit
+/// tests.
 pub async fn retired_member(cfg: &Config) -> SResult {
     let client = Client::new(&cfg.base_url);
     let http = reqwest::Client::new();
@@ -549,9 +549,9 @@ pub async fn retired_member(cfg: &Config) -> SResult {
         }
         Err(error) if error.status == 403 && error.code == "permission_denied" => Err(Blocked(
             "owner LeaveSession is refused permission_denied: the owner cannot leave \
-                 their own table until ownership transfer exists, and no second member can \
-                 join until JoinSession lands (#60/#175) — there is no live way to retire \
-                 a member yet; the machine-level retired-member denial is covered by \
+                 their own table until ownership transfer exists. A second member can \
+                 join now (JoinSession, #73), so the scenario still needs the join → leave \
+                 flow to retire one; the machine-level retired-member denial is covered by \
                  service unit tests"
                 .to_owned(),
         )),

@@ -8,16 +8,18 @@
 //! their request ID, so retrying `CreateSession` with the same request ID
 //! returns the same session instead of creating a duplicate.
 //!
-//! Slices still to land in #73: invites (`ResolveInvite`, `JoinSession`:
-//! #60/#175 closed, but the wiring — code minting, envelope storage,
-//! create-time index reservation and KMS config — is still open). Those
-//! RPCs answer `UNIMPLEMENTED` until then. Seating (`set_seat`,
+//! Slices still to land in #73: the SQLite serde leg (blocked on the
+//! #276 codec decision) and the real `GetRuleCatalog` / entrypoint
+//! (blocked on the game modules and #290). Seating (`set_seat`,
 //! `set_ready`) landed in slice 2; chips (`adjust_stack`,
 //! `set_default_stack`, `bulk_adjust_stack`, #63) landed in slice 3;
 //! game flow (`act`, hand views, turn tokens) landed in the game-flow
 //! slice: `BeginHand` starts the run's flow and deals, `Act` applies one
 //! game action through the module, and `GetSession` / `ApplyCommand`
-//! views carry the live hand.
+//! views carry the live hand. Invites landed in this slice:
+//! `CreateSession` mints a real join code, `ResolveInvite` resolves it
+//! without joining, and `JoinSession` admits a member under it
+//! (`spec/InviteLimits.tla`, `spec/StoreIndexes.tla`).
 //!
 //! [`CardTableService`]: dekki_proto::v1
 
@@ -30,29 +32,42 @@ use dekki_game_bigtwo::Action as BigTwoAction;
 use dekki_game_euchre::Action as EuchreAction;
 use dekki_game_hearts::Action as HeartsAction;
 use dekki_game_holdem::Action as HoldemAction;
+use dekki_invite::{
+    Buckets, FAILURE_INDEX, FailureWindow, GuessDecision, INVITE_INDEX, InviteCode, InviteEnvelope,
+    InviteGeneration, InviteIndexTags, Kms, KmsError, LocalKms, PresentedCode, ResolvedInvite,
+    code_bucket_key, decide_guess, ip_bucket_key, reindex_ops, reserve_ops, tag_key,
+};
 use dekki_ledger::AdjustKind as LedgerAdjustKind;
 use dekki_proto::{
     prost::Message,
     v1::{
         AdjustKind as ProtoAdjustKind, AdjustStack, ApplyCommandRequest, ApplyCommandResponse,
-        CreateSessionRequest, CreateSessionResponse, ErrorInfo, ErrorReason, EventView,
-        GameSelected, GetSessionRequest, GetSessionResponse, HandStarted, MemberView,
-        ReadEventsRequest, ReadEventsResponse, ReportNameRequest, ReportNameResponse, ReportReason,
-        SessionView, TurnCommand, apply_command_request, event_view,
+        Authority, CreateSessionRequest, CreateSessionResponse, ErrorInfo, ErrorReason, EventView,
+        GameSelected, GetSessionRequest, GetSessionResponse, HandStarted, JoinSessionRequest,
+        JoinSessionResponse, MemberView, ReadEventsRequest, ReadEventsResponse, ReportNameRequest,
+        ReportNameResponse, ReportReason, ResolveInviteRequest, ResolveInviteResponse, SessionView,
+        TurnCommand, apply_command_request, event_view,
     },
 };
 use dekki_rules_core::{Card, Seat};
-use dekki_store::{Outcome, Page, Store, StoreError, TableId, clamp_limit, execute_indexed};
+use dekki_store::{
+    IndexOp, MAX_CONFLICT_RETRIES, Outcome, Page, Store, StoreError, TableId, clamp_limit,
+    execute_indexed,
+};
 use dekki_table::{
     StatusClass,
     chips::Adjustment,
-    command::{CommandError, Context, Head, PayloadDigest, ReceiptKey, Request, RequestId},
+    command::{
+        CommandError, Context, Decision, Head, PayloadDigest, ReceiptKey, Request, RequestId,
+        process,
+    },
     lifecycle::MemberId,
     projection::{chip_entry, hand_id_for},
 };
 use rand::RngCore;
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 use crate::{
     account::deletion::IdentityDeleter,
@@ -60,7 +75,9 @@ use crate::{
     flow::{TurnAction, card_from_proto, suit_from_proto},
     jwks_refresh::JwksRefresher,
     logging,
-    machine::{SessionState, TableCommand, TableError, TableEvent, TableMachine, wire_phase},
+    machine::{
+        MintedInvite, SessionState, TableCommand, TableError, TableEvent, TableMachine, wire_phase,
+    },
     safety::{
         names::{NameKind, NameRejection, validate_name},
         reports::{
@@ -145,6 +162,12 @@ pub enum ServiceError {
     /// An RPC this slice does not implement yet.
     #[error("unimplemented: {0}")]
     Unimplemented(&'static str),
+    /// The presented invite code is not the session's active invite:
+    /// wrong, malformed, rotated or expired. A counted failure
+    /// presents the same way, so a guesser is never told the guess
+    /// was charged.
+    #[error("the invite is not active")]
+    InviteInactive,
 }
 
 impl ServiceError {
@@ -161,6 +184,7 @@ impl ServiceError {
             Self::RateLimited(_) => wire("resource_exhausted", 429, ErrorReason::RateLimited),
             Self::InvalidName { .. } => wire("invalid_argument", 400, ErrorReason::InvalidName),
             Self::Unimplemented(_) => wire("unimplemented", 501, ErrorReason::Unspecified),
+            Self::InviteInactive => wire("failed_precondition", 400, ErrorReason::InviteInactive),
         }
     }
 
@@ -233,6 +257,84 @@ impl From<StoreError> for ServiceError {
     }
 }
 
+impl From<KmsError> for ServiceError {
+    fn from(_error: KmsError) -> Self {
+        // `KmsError` carries no secrets, but the wire message stays
+        // fixed: a caller cannot act on the distinction, and the
+        // distinction is visible in the server log if the call site
+        // records it.
+        Self::Unavailable("invite cryptography failed".to_owned())
+    }
+}
+
+/// An ephemeral `LocalKms` for `Service::new`: fresh random keys per
+/// process, index version 1. See `Service::new` — production must
+/// replace it with `with_invite_kms`.
+fn ephemeral_invite_kms() -> LocalKms {
+    let mut rng = rand::thread_rng();
+    let mut index_key = Zeroizing::new([0; 32]);
+    let mut wrapping_key = Zeroizing::new([0; 32]);
+    rng.fill_bytes(index_key.as_mut());
+    rng.fill_bytes(wrapping_key.as_mut());
+    LocalKms::new([(1, index_key)], wrapping_key).expect("fresh random keys are valid")
+}
+
+/// A sized `Kms` over any boxed implementation. The invite crate's
+/// functions take `&impl Kms` (sized), so a bare `Arc<dyn Kms>` cannot
+/// be passed to them; this wrapper delegates and keeps the service
+/// able to hold `LocalKms` now and `GcpKms` later (#74) behind one
+/// field.
+#[derive(Clone)]
+struct DynKms(Arc<dyn Kms + Send + Sync>);
+
+impl Kms for DynKms {
+    fn index_tag(&self, version: u32, code: &InviteCode) -> Result<[u8; 32], KmsError> {
+        self.0.index_tag(version, code)
+    }
+
+    fn wrap_key(&self, context: &[u8], key: &[u8; 32]) -> Result<Vec<u8>, KmsError> {
+        self.0.wrap_key(context, key)
+    }
+
+    fn unwrap_key(
+        &self,
+        context: &[u8],
+        wrapped_key: &[u8],
+    ) -> Result<Zeroizing<[u8; 32]>, KmsError> {
+        self.0.unwrap_key(context, wrapped_key)
+    }
+}
+
+/// A freshly minted code with the machine command that installs it.
+/// The code itself is carried so the create can answer with it; the
+/// machine command carries only the sealed envelope and tags.
+struct MintedCode {
+    /// The code, for the create response only — never logged.
+    code: InviteCode,
+    /// The installable mint: envelope, tags and creation time.
+    invite: MintedInvite,
+}
+
+/// A fresh code minted for a rotation or restore, with the tags the
+/// old code held so the service can reindex in the same commit.
+struct RotationMint {
+    /// The installable mint for the new epoch.
+    invite: MintedInvite,
+    /// The old code's tags, if the session had a code; `None` for a
+    /// session created before invites, where there is nothing to release.
+    old_tags: Option<InviteIndexTags>,
+    /// The new code's tags.
+    new_tags: InviteIndexTags,
+}
+
+/// The outcome of charging a guess against an unknown code.
+enum UnknownCharge {
+    /// The guess was counted in both buckets.
+    Counted,
+    /// A bucket refused the guess: the code or the IP is locked.
+    RateLimited,
+}
+
 /// The counter read the readiness probe uses. The value is ignored: the
 /// read itself is the probe — it exercises the backend path (one document
 /// read on Firestore, one `SELECT` on SQLite), so a backend outage fails
@@ -253,6 +355,16 @@ pub struct Service<St, V> {
     /// yet run (phase `Retired`); the deletion completes on a later
     /// drive once a deleter is attached.
     deleter: Option<Arc<dyn IdentityDeleter + Send + Sync>>,
+    /// The invite KMS: HMAC tags for the code index and envelope
+    /// encryption for the recoverable code (#60/#73). A sized wrapper
+    /// over any KMS implementation (`LocalKms` now, `GcpKms` with
+    /// #74), so the service type never changes when the backend does.
+    invite_kms: DynKms,
+    /// The HMAC index key version new codes reserve under.
+    invite_index_version: u32,
+    /// The previous HMAC index key version, for lookups during a key
+    /// rotation; `None` outside one.
+    invite_index_previous_version: Option<u32>,
 }
 
 impl<St, V> Clone for Service<St, V> {
@@ -264,6 +376,9 @@ impl<St, V> Clone for Service<St, V> {
             reports: Arc::clone(&self.reports),
             key_refresher: self.key_refresher.clone(),
             deleter: self.deleter.clone(),
+            invite_kms: self.invite_kms.clone(),
+            invite_index_version: self.invite_index_version,
+            invite_index_previous_version: self.invite_index_previous_version,
         }
     }
 }
@@ -276,6 +391,13 @@ where
     /// Build a service over `store`, verifying credentials with `verifier`.
     /// Reports go to a fresh in-memory queue; use
     /// [`Service::with_report_store`] to share or inspect one.
+    ///
+    /// The invite KMS is an ephemeral per-process `LocalKms`: invites
+    /// work within the process, but envelopes sealed under it cannot be
+    /// opened after a restart, so owners lose the displayed code (joins
+    /// by holders of the code still work — the HMAC tags are stored).
+    /// Production must call [`Service::with_invite_kms`] with keys from
+    /// the environment; see `dekki-server.rs`.
     #[must_use]
     pub fn new(store: St, verifier: V) -> Self {
         Self::with_report_store(store, verifier, Arc::new(MemoryReportStore::new()))
@@ -291,6 +413,9 @@ where
             reports,
             key_refresher: None,
             deleter: None,
+            invite_kms: DynKms(Arc::new(ephemeral_invite_kms())),
+            invite_index_version: 1,
+            invite_index_previous_version: None,
         }
     }
 
@@ -302,6 +427,26 @@ where
     pub fn with_identity_deleter(self, deleter: Arc<dyn IdentityDeleter + Send + Sync>) -> Self {
         Self {
             deleter: Some(deleter),
+            ..self
+        }
+    }
+
+    /// Use `kms` for invite codes, reserving new codes under index key
+    /// version `current` and resolving lookups against `previous` too
+    /// during a key rotation. The binary builds the `LocalKms` from
+    /// `DEKKI_INVITE_INDEX_KEYS` / `DEKKI_INVITE_WRAP_KEY`; `GcpKms`
+    /// wiring stays with #74.
+    #[must_use]
+    pub fn with_invite_kms(
+        self,
+        kms: Arc<dyn Kms + Send + Sync>,
+        current: u32,
+        previous: Option<u32>,
+    ) -> Self {
+        Self {
+            invite_kms: DynKms(kms),
+            invite_index_version: current,
+            invite_index_previous_version: previous,
             ..self
         }
     }
@@ -433,6 +578,13 @@ where
     /// The title and display name go through name validation (#71); the
     /// canonicalized (trimmed, NFC-normalized) forms are stored.
     ///
+    /// The response carries the session's real join code: the create
+    /// mints one right after the head exists (`MintInvite`, with the
+    /// HMAC-tag reservation in the same commit), and a retry returns
+    /// the same code by opening the stored envelope instead of minting
+    /// again. A session whose mint never landed (crash between the
+    /// create and the mint) completes the mint on the retry.
+    ///
     /// # Errors
     ///
     /// [`ServiceError::InvalidArgument`] for a missing or malformed
@@ -443,7 +595,7 @@ where
         principal: &Principal,
         request: &CreateSessionRequest,
     ) -> Result<CreateSessionResponse, ServiceError> {
-        let _ = parse_request_id(&request.request_id)?;
+        let request_id = parse_request_id(&request.request_id)?;
         let title = validate_name(NameKind::TableTitle, &request.title).map_err(|reason| {
             ServiceError::InvalidName {
                 kind: NameKind::TableTitle,
@@ -476,11 +628,549 @@ where
             }
             Err(error) => return Err(error.into()),
         }
+        let join_code = self.mint_invite_or_existing(&table, principal, request_id)?;
         let head = self.store.head(&table)?;
         Ok(CreateSessionResponse {
             session: Some(self.view(&table, &head, principal)?),
-            // No join code until the #73 invites slice lands: the field stays empty.
-            join_code: String::new(),
+            join_code,
+        })
+    }
+
+    /// Mint the session's invite, or return the existing code when the
+    /// mint already landed. The mint is one machine commit
+    /// (`MintInvite`) with the tag reservation riding it, so the code,
+    /// its envelope and its index entry land together or not at all.
+    /// A concurrent mint, a stale head, or a code collision retries
+    /// here (fresh code on collision); a refusal after another mint
+    /// landed returns that mint's code.
+    fn mint_invite_or_existing(
+        &self,
+        table: &TableId,
+        principal: &Principal,
+        request_id: RequestId,
+    ) -> Result<String, ServiceError> {
+        for _ in 0..=MAX_CONFLICT_RETRIES {
+            let head = self.store.head(table)?;
+            if head.state.invite_envelope.is_some() {
+                return Ok(self.open_join_code(table, &head.state));
+            }
+            let now_ms = now_ms();
+            let minted = self.mint_invite(table, now_ms)?;
+            let store_request = Request {
+                key: ReceiptKey {
+                    principal: principal.clone(),
+                    request_id,
+                },
+                digest: mint_digest(table),
+                expected_version: head.version,
+                expected_turn_token: 0,
+                authority_epoch: head.authority_epoch,
+                command: TableCommand::MintInvite {
+                    invite: minted.invite.clone(),
+                },
+            };
+            let ctx = Context {
+                now_ms,
+                seed: new_seed(),
+            };
+            let ops = reserve_ops(&minted.invite.tags, table);
+            match execute_indexed(
+                &*self.store,
+                &self.machine,
+                table,
+                &store_request,
+                &ctx,
+                |_| ops.clone(),
+            ) {
+                Ok(Outcome::Committed(_)) => return Ok(minted.code.for_sharing()),
+                Ok(Outcome::Replayed(_)) => {
+                    // The mint already committed under this request ID
+                    // (a lost response, retried): the head holds its code.
+                    let head = self.store.head(table)?;
+                    return Ok(self.open_join_code(table, &head.state));
+                }
+                Ok(Outcome::Refused(error)) => {
+                    // A refusal after another mint landed (a concurrent
+                    // create, or a retry past the mint) returns that
+                    // mint's code. A stale version — the head moved
+                    // under a non-mint command — retries on the fresh
+                    // head; anything else is the error.
+                    let head = self.store.head(table)?;
+                    if head.state.invite_envelope.is_some() {
+                        return Ok(self.open_join_code(table, &head.state));
+                    }
+                    if matches!(error, CommandError::StaleVersion { .. }) {
+                        continue;
+                    }
+                    return Err(ServiceError::Refused(error));
+                }
+                Err(StoreError::IndexConflict { .. }) => {
+                    // Another table holds this code: draw a fresh one.
+                    // The failed commit wrote nothing, so no receipt
+                    // blocks the retry.
+                    continue;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Err(ServiceError::Unavailable(
+            "too much contention; retry the exact request".to_owned(),
+        ))
+    }
+
+    /// Draw a fresh code, seal its envelope and compute its HMAC tags
+    /// under the current (and previous) index key versions. The code
+    /// never leaves this value except through `for_sharing` on the
+    /// response path.
+    fn mint_invite(&self, table: &TableId, now_ms: u64) -> Result<MintedCode, ServiceError> {
+        let mut entropy = [0; 5];
+        rand::thread_rng().fill_bytes(&mut entropy);
+        let code = InviteCode::from_entropy(entropy);
+        let tags = InviteIndexTags::compute(
+            &self.invite_kms,
+            &code,
+            self.invite_index_version,
+            self.invite_index_previous_version,
+        )?;
+        let envelope = InviteEnvelope::seal(&self.invite_kms, table.0.as_bytes(), &code)?;
+        Ok(MintedCode {
+            code,
+            invite: MintedInvite {
+                envelope,
+                tags,
+                created_at_ms: now_ms,
+            },
+        })
+    }
+
+    /// The current join code for the owner, from the stored envelope.
+    /// Empty when no code is minted yet, or when the envelope cannot be
+    /// opened (the wrapping key changed): the owner rotates to mint a
+    /// fresh code. Never fails the view: the code is a display value,
+    /// not the session.
+    fn open_join_code(&self, table: &TableId, state: &SessionState) -> String {
+        state
+            .invite_envelope
+            .as_ref()
+            .and_then(|envelope| envelope.open(&self.invite_kms, table.0.as_bytes()).ok())
+            .map(|code| code.for_sharing())
+            .unwrap_or_default()
+    }
+
+    /// Resolve a join code to the session it names: title and authority,
+    /// without joining and without charging any bucket. Malformed,
+    /// unknown, rotated or expired codes answer
+    /// [`ServiceError::InviteInactive`]; a code whose tags resolve but
+    /// whose session is gone answers [`ServiceError::NotFound`].
+    ///
+    /// # Errors
+    ///
+    /// [`ServiceError::InviteInactive`] for a code that is not the
+    /// session's active invite, or [`ServiceError::NotFound`] when the
+    /// resolved session does not exist.
+    pub fn resolve_invite(
+        &self,
+        _principal: &Principal,
+        request: &ResolveInviteRequest,
+    ) -> Result<ResolveInviteResponse, ServiceError> {
+        let code = InviteCode::parse(&request.join_code).ok_or(ServiceError::InviteInactive)?;
+        let tags = self.invite_tags(&code)?;
+        let table = self
+            .resolve_tags(&tags)?
+            .ok_or(ServiceError::InviteInactive)?;
+        let head = self.store.head(&table)?;
+        let generation = head.state.invite_generation();
+        // The tags resolve only while the code is current, so the epoch
+        // always matches; the check that bites is the 90-day expiry.
+        if !generation.admits(generation.epoch, now_ms()) {
+            return Err(ServiceError::InviteInactive);
+        }
+        Ok(ResolveInviteResponse {
+            title: head.state.title.clone(),
+            authority: Authority::Cloud as i32,
+        })
+    }
+
+    /// Join a session with a join code. The session is found through
+    /// the HMAC-tag index; the join itself is one machine commit
+    /// (`Join` with the resolved epoch), so a concurrent rotation
+    /// between the resolve and the commit re-decides instead of
+    /// admitting under a dead code. Retrying with the same request ID
+    /// replays the original receipt and returns the same session with
+    /// no duplicate member.
+    ///
+    /// A guess against an unknown code charges both rolling buckets
+    /// (per code and per client IP) and answers
+    /// [`ServiceError::InviteInactive`]; a guess during a lockout
+    /// answers [`ServiceError::RateLimited`]. See
+    /// [`Service::join_session_at`] for the clock-injected form.
+    ///
+    /// # Errors
+    ///
+    /// [`ServiceError::InvalidArgument`] for a malformed request ID,
+    /// [`ServiceError::InvalidName`] for a rejected display name,
+    /// [`ServiceError::InviteInactive`] for a code that is not the
+    /// session's active invite, [`ServiceError::RateLimited`] during a
+    /// lockout, or [`ServiceError::Unavailable`] when the store fails.
+    pub fn join_session(
+        &self,
+        principal: &Principal,
+        request: &JoinSessionRequest,
+        client_ip: &str,
+    ) -> Result<JoinSessionResponse, ServiceError> {
+        self.join_session_at(principal, request, client_ip, now_ms())
+    }
+
+    /// [`Service::join_session`] with an explicit clock, for tests.
+    pub(crate) fn join_session_at(
+        &self,
+        principal: &Principal,
+        request: &JoinSessionRequest,
+        client_ip: &str,
+        now_ms: u64,
+    ) -> Result<JoinSessionResponse, ServiceError> {
+        let request_id = parse_request_id(&request.request_id)?;
+        let display_name =
+            validate_name(NameKind::DisplayName, &request.display_name).map_err(|reason| {
+                ServiceError::InvalidName {
+                    kind: NameKind::DisplayName,
+                    reason,
+                }
+            })?;
+        let code = InviteCode::parse(&request.join_code).ok_or(ServiceError::InviteInactive)?;
+        let tags = self.invite_tags(&code)?;
+        let Some(table) = self.resolve_tags(&tags)? else {
+            // An unknown code has no session head to commit its charge
+            // against: persist the bucket windows directly (see
+            // `persist_bucket_puts`), then answer inactive. A rotated
+            // code lands here too — its tags were released, so the
+            // receipt of a join that committed under it is unreachable
+            // and a retry after rotation is refused. The joiner is
+            // already a member (their accounts entry landed with the
+            // join), so they still see the table in `ListMySessions`;
+            // replaying across a rotation would need the old tags kept
+            // as tombstones, a StoreIndexes model change, so it stays
+            // a documented limitation of this slice.
+            return match self.charge_unknown_guess(&code, &tags, client_ip, now_ms)? {
+                UnknownCharge::Counted => Err(ServiceError::InviteInactive),
+                UnknownCharge::RateLimited => Err(ServiceError::RateLimited("invite".to_owned())),
+            };
+        };
+        for _ in 0..=MAX_CONFLICT_RETRIES {
+            let head = self.store.head(&table)?;
+            let generation = head.state.invite_generation();
+            // A retry whose first response was lost: the join already
+            // committed under this request ID, so replay it before any
+            // decision — a lockout in force, or a code that has since
+            // expired, must not refuse a join that already landed. The
+            // digest pins the payload (epoch + display name): a
+            // different digest is a different join, not a replay, and
+            // falls through to the decision below.
+            let replay_digest = join_digest(
+                u32::try_from(generation.epoch).unwrap_or(u32::MAX),
+                &display_name,
+            );
+            if self
+                .store
+                .receipt(
+                    &table,
+                    &ReceiptKey {
+                        principal: principal.clone(),
+                        request_id,
+                    },
+                )?
+                .is_some_and(|receipt| receipt.digest == replay_digest)
+            {
+                let head = self.store.head(&table)?;
+                return Ok(JoinSessionResponse {
+                    session: Some(self.view(&table, &head, principal)?),
+                });
+            }
+            let (mut code_window, mut ip_window) = self.load_buckets(&tags, client_ip)?;
+            let decision = decide_guess(
+                Some(PresentedCode {
+                    code: &code,
+                    tags: &tags,
+                }),
+                Some(ResolvedInvite {
+                    table: table.clone(),
+                    epoch: generation.epoch,
+                }),
+                &table,
+                generation,
+                client_ip,
+                &mut Buckets {
+                    code: &mut code_window,
+                    ip: &mut ip_window,
+                },
+                now_ms,
+            );
+            match decision {
+                GuessDecision::Admit { epoch, .. } => {
+                    let invite_epoch = u32::try_from(epoch).unwrap_or(u32::MAX);
+                    let store_request = Request {
+                        key: ReceiptKey {
+                            principal: principal.clone(),
+                            request_id,
+                        },
+                        digest: join_digest(invite_epoch, &display_name),
+                        expected_version: head.version,
+                        expected_turn_token: 0,
+                        authority_epoch: head.authority_epoch,
+                        command: TableCommand::Join {
+                            invite_epoch,
+                            display_name: display_name.clone(),
+                        },
+                    };
+                    let ctx = Context {
+                        now_ms,
+                        seed: new_seed(),
+                    };
+                    let existing = self.store.receipt(&table, &store_request.key)?;
+                    match process(
+                        &self.machine,
+                        &head,
+                        existing.as_ref(),
+                        &store_request,
+                        &ctx,
+                    ) {
+                        Decision::Replay(_) => {
+                            // A retry of a committed join: the member is
+                            // already there; return the current view.
+                            let head = self.store.head(&table)?;
+                            return Ok(JoinSessionResponse {
+                                session: Some(self.view(&table, &head, principal)?),
+                            });
+                        }
+                        Decision::Refused(error) => {
+                            // A retry of a committed join re-derives the
+                            // expected version from the moved head, so
+                            // `process` refuses it as reused even though
+                            // the payload is identical. The digest pins
+                            // the payload (epoch + display name, under
+                            // this principal and request ID): a digest
+                            // match is the same join, replayed. A
+                            // different digest is a genuine reuse.
+                            if matches!(error, CommandError::RequestReused)
+                                && existing
+                                    .as_ref()
+                                    .is_some_and(|receipt| receipt.digest == store_request.digest)
+                            {
+                                let head = self.store.head(&table)?;
+                                return Ok(JoinSessionResponse {
+                                    session: Some(self.view(&table, &head, principal)?),
+                                });
+                            }
+                            return Err(ServiceError::Refused(error));
+                        }
+                        Decision::Commit(commit) => {
+                            // The accounts index is maintained with the
+                            // head (#257): the joiner's entry lands in
+                            // the same commit, so `ListMySessions` (#86)
+                            // lists the table for them.
+                            let ops =
+                                accounts_ops(&table, &store_request.command, principal, &commit);
+                            match self
+                                .store
+                                .commit_indexed(&table, head.version, &commit, &ops)
+                            {
+                                Ok(()) => {
+                                    let head = self.store.head(&table)?;
+                                    return Ok(JoinSessionResponse {
+                                        session: Some(self.view(&table, &head, principal)?),
+                                    });
+                                }
+                                Err(StoreError::Conflict) => continue,
+                                Err(error) => return Err(error.into()),
+                            }
+                        }
+                    }
+                }
+                GuessDecision::Inactive => return Err(ServiceError::InviteInactive),
+                GuessDecision::Counted { ops } => {
+                    // Unreachable for a resolved code: a current code
+                    // admits and a stale one is inactive. Persist
+                    // defensively and answer inactive.
+                    self.persist_bucket_puts(&ops)?;
+                    return Err(ServiceError::InviteInactive);
+                }
+                GuessDecision::RateLimited {
+                    new_code_lock,
+                    new_ip_lock,
+                    ops,
+                } => {
+                    // A lockout already in force carries no ops; a newly
+                    // started one persists its windows first, then the
+                    // alert fires — only after the write commits.
+                    self.persist_bucket_puts(&ops)?;
+                    if new_code_lock {
+                        self.emit_lockout("code", &code_bucket_key(&tags));
+                    }
+                    if new_ip_lock {
+                        self.emit_lockout("ip", &ip_bucket_key(client_ip));
+                    }
+                    return Err(ServiceError::RateLimited("invite".to_owned()));
+                }
+            }
+        }
+        Err(ServiceError::Unavailable(
+            "too much contention; retry the exact request".to_owned(),
+        ))
+    }
+
+    /// Charge one guess against an unknown code: both buckets, decided
+    /// by `decide_guess` with no session to resolve to (the dummy
+    /// session and generation are unused when the code resolves
+    /// nowhere). The windows persist through `put_entry`: there is no
+    /// head for the `Count` backstops to ride on, so concurrent
+    /// guesses against unknown codes can undercount — the backstop
+    /// still protects every charge against a real code, which rides
+    /// its session's head commit.
+    fn charge_unknown_guess(
+        &self,
+        code: &InviteCode,
+        tags: &InviteIndexTags,
+        client_ip: &str,
+        now_ms: u64,
+    ) -> Result<UnknownCharge, ServiceError> {
+        let (mut code_window, mut ip_window) = self.load_buckets(tags, client_ip)?;
+        // The presented code is well-formed (parsed by the caller) but
+        // resolves nowhere, so `decide_guess` can only count it or
+        // rate-limit it; the session and generation it is handed are
+        // never consulted on that path.
+        let dummy_session = TableId(String::new());
+        let dummy_generation = InviteGeneration {
+            epoch: 0,
+            created_at_ms: 0,
+        };
+        let decision = decide_guess(
+            Some(PresentedCode { code, tags }),
+            None,
+            &dummy_session,
+            dummy_generation,
+            client_ip,
+            &mut Buckets {
+                code: &mut code_window,
+                ip: &mut ip_window,
+            },
+            now_ms,
+        );
+        match decision {
+            GuessDecision::Counted { ops } => {
+                self.persist_bucket_puts(&ops)?;
+                Ok(UnknownCharge::Counted)
+            }
+            GuessDecision::RateLimited {
+                new_code_lock,
+                new_ip_lock,
+                ops,
+            } => {
+                self.persist_bucket_puts(&ops)?;
+                if new_code_lock {
+                    self.emit_lockout("code", &code_bucket_key(tags));
+                }
+                if new_ip_lock {
+                    self.emit_lockout("ip", &ip_bucket_key(client_ip));
+                }
+                Ok(UnknownCharge::RateLimited)
+            }
+            // A well-formed unknown code is never inactive or admitted.
+            GuessDecision::Inactive | GuessDecision::Admit { .. } => Ok(UnknownCharge::Counted),
+        }
+    }
+
+    /// The HMAC tags for a presented code under the current and
+    /// previous index key versions.
+    fn invite_tags(&self, code: &InviteCode) -> Result<InviteIndexTags, ServiceError> {
+        Ok(InviteIndexTags::compute(
+            &self.invite_kms,
+            code,
+            self.invite_index_version,
+            self.invite_index_previous_version,
+        )?)
+    }
+
+    /// The table holding a code's tags, checking the current key
+    /// version first and the previous version during a key rotation.
+    fn resolve_tags(&self, tags: &InviteIndexTags) -> Result<Option<TableId>, ServiceError> {
+        if let Some(table) = self
+            .store
+            .index_owner(INVITE_INDEX, &tag_key(&tags.current))?
+        {
+            return Ok(Some(table));
+        }
+        if let Some(previous) = tags.previous
+            && let Some(table) = self.store.index_owner(INVITE_INDEX, &tag_key(&previous))?
+        {
+            return Ok(Some(table));
+        }
+        Ok(None)
+    }
+
+    /// Both rolling buckets for one attempt, freshly loaded from the
+    /// durable keyed index. A missing or undecodable window starts
+    /// empty: the encoding is written only by this service, so a bad
+    /// value is a tampered bucket, and a tampered bucket only ever
+    /// weakens rate limiting for the tamperer.
+    fn load_buckets(
+        &self,
+        tags: &InviteIndexTags,
+        client_ip: &str,
+    ) -> Result<(FailureWindow, FailureWindow), ServiceError> {
+        let code = self
+            .store
+            .entry(FAILURE_INDEX, &code_bucket_key(tags))?
+            .and_then(|bytes| FailureWindow::decode(&bytes))
+            .unwrap_or_default();
+        let ip = self
+            .store
+            .entry(FAILURE_INDEX, &ip_bucket_key(client_ip))?
+            .and_then(|bytes| FailureWindow::decode(&bytes))
+            .unwrap_or_default();
+        Ok((code, ip))
+    }
+
+    /// Persist the `Put` operations of a decided charge through
+    /// `put_entry`, for attempts with no head commit to ride on. The
+    /// `Count` backstops in the same decision have no standalone form
+    /// and are skipped: they only apply inside a head commit, which is
+    /// exactly what the unknown-code path has none of.
+    fn persist_bucket_puts(&self, ops: &[IndexOp]) -> Result<(), ServiceError> {
+        for op in ops {
+            if let IndexOp::Put { index, key, value } = op {
+                self.store.put_entry(index, key, value)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The lockout alert, after the lockout write commits. The bucket
+    /// is named by a truncated hash, never the raw key: the code tag
+    /// and the client IP stay out of the log.
+    fn emit_lockout(&self, scope: &str, bucket_key: &str) {
+        logging::emit(
+            "invite_lockout",
+            &[
+                ("scope", json!(scope)),
+                ("bucket", json!(logging::table_hash(bucket_key))),
+            ],
+        );
+    }
+
+    /// Mint a fresh code for a rotation or restore, with the tags the
+    /// old code held for the reindex. The mint reads the head the
+    /// command will commit against; a head that moved before the
+    /// commit re-decides in the machine, and the reindex releases
+    /// tags the table no longer holds as a no-op.
+    fn mint_for_rotation(&self, session_id: &str) -> Result<RotationMint, ServiceError> {
+        let table = TableId(session_id.to_owned());
+        let head = self.store.head(&table)?;
+        let minted = self.mint_invite(&table, now_ms())?;
+        let new_tags = minted.invite.tags;
+        Ok(RotationMint {
+            invite: minted.invite,
+            old_tags: head.state.invite_tags,
+            new_tags,
         })
     }
 
@@ -620,7 +1310,22 @@ where
             }
             _ => None,
         };
-        let command = command_for(request, hand_id.as_deref())?;
+        // A rotation or restore mints its fresh code before the commit:
+        // the machine installs the sealed envelope with the epoch bump,
+        // and the reindex rides the same commit. A refused command
+        // discards the mint; it is never returned or reserved.
+        let minted = match &request.command {
+            Some(apply_command_request::Command::RotateInvite(_))
+            | Some(apply_command_request::Command::Restore(_)) => {
+                Some(self.mint_for_rotation(&request.session_id)?)
+            }
+            _ => None,
+        };
+        let command = command_for(
+            request,
+            hand_id.as_deref(),
+            minted.as_ref().map(|mint| &mint.invite),
+        )?;
         // A committed hand start is the "hands" counter the cost
         // dashboard divides by (#101): replays do not count twice.
         let is_begin_hand = matches!(command, TableCommand::BeginHand { .. });
@@ -637,17 +1342,29 @@ where
             command,
         };
         let ctx = new_context();
-        // The account table index is maintained with the head (#257):
-        // `accounts_ops` derives the membership operations from each
-        // decided commit, so a retried command re-derives them from the
-        // fresh commit and a replayed request applies none.
+        // The account table index is maintained with the head (#257),
+        // and a rotation or restore reindexes the invite in the same
+        // commit that bumps the epoch: release the old code's tags,
+        // reserve the new code's. `accounts_ops` derives the membership
+        // operations from each decided commit, so a retried command
+        // re-derives them from the fresh commit and a replayed request
+        // applies none.
         let outcome = execute_indexed(
             &*self.store,
             &self.machine,
             &table,
             &store_request,
             &ctx,
-            |commit| accounts_ops(&table, &store_request.command, principal, commit),
+            |commit| {
+                let mut ops = accounts_ops(&table, &store_request.command, principal, commit);
+                if let Some(mint) = &minted {
+                    match mint.old_tags {
+                        Some(old) => ops.extend(reindex_ops(&old, &mint.new_tags, &table)),
+                        None => ops.extend(reserve_ops(&mint.new_tags, &table)),
+                    }
+                }
+                ops
+            },
         )?;
         let committed = matches!(outcome, Outcome::Committed(_));
         let receipt = match outcome {
@@ -717,8 +1434,10 @@ where
     }
 
     /// The authorized view of `head`, or `PERMISSION_DENIED` for a
-    /// non-member. The join code is only visible to the owner, and stays
-    /// empty until the #73 invites slice lands.
+    /// non-member. The join code is only visible to the owner: the
+    /// service opens the stored envelope for them, and nobody else.
+    /// A session with no minted code yet (or an unopenable envelope)
+    /// shows no code.
     fn view(
         &self,
         table: &TableId,
@@ -775,7 +1494,12 @@ where
                 let run_id = state.game_run_id.as_ref()?;
                 flow.hand_view(viewer_member, rules, run_id)
             }),
-            join_code: None,
+            join_code: if viewer_member == lifecycle.owner() {
+                let code = self.open_join_code(table, state);
+                if code.is_empty() { None } else { Some(code) }
+            } else {
+                None
+            },
             default_stack: state.chips.default_stack(),
             game_run_id: state.game_run_id.clone(),
             game_scores: state
@@ -859,13 +1583,52 @@ fn command_digest(request: &ApplyCommandRequest) -> PayloadDigest {
 
 /// A fresh per-request context: wall-clock time and request entropy.
 pub(crate) fn new_context() -> Context {
-    let now_ms = SystemTime::now()
+    Context {
+        now_ms: now_ms(),
+        seed: new_seed(),
+    }
+}
+
+/// Wall-clock time in milliseconds since the Unix epoch; 0 when the
+/// clock is unavailable (tests inject their own time instead).
+fn now_ms() -> u64 {
+    SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
+        .unwrap_or(0)
+}
+
+/// Fresh request entropy for one context.
+fn new_seed() -> [u8; 32] {
     let mut seed = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut seed);
-    Context { now_ms, seed }
+    seed
+}
+
+/// The receipt digest for a mint: SHA-256 over the mint's domain and
+/// table. The envelope is drawn fresh per attempt and is not part of
+/// it, so a retried mint replays the original receipt instead of
+/// minting a second code.
+fn mint_digest(table: &TableId) -> PayloadDigest {
+    let mut hasher = Sha256::new();
+    hasher.update(b"dekki:mint-invite:v1");
+    hasher.update([0]);
+    hasher.update(table.0.as_bytes());
+    PayloadDigest(hasher.finalize().into())
+}
+
+/// The receipt digest for a join: SHA-256 over the join's domain, the
+/// resolved invite epoch and the display name. A retry with a
+/// different name or under a different epoch is an idempotency
+/// conflict, not a second membership.
+fn join_digest(invite_epoch: u32, display_name: &str) -> PayloadDigest {
+    let mut hasher = Sha256::new();
+    hasher.update(b"dekki:join-session:v1");
+    hasher.update([0]);
+    hasher.update(invite_epoch.to_le_bytes());
+    hasher.update([0]);
+    hasher.update(display_name.as_bytes());
+    PayloadDigest(hasher.finalize().into())
 }
 
 /// Map a wire command onto the machine command, or `UNIMPLEMENTED` for the
@@ -873,9 +1636,13 @@ pub(crate) fn new_context() -> Context {
 ///
 /// `hand_id` is the new hand's ID, supplied by `apply_command` for a
 /// `start_hand` (the `HandStarted` event's cursor) and `None` otherwise.
+/// `invite` is the freshly minted code for a `rotate_invite` or
+/// `restore`, supplied by `apply_command` for those commands and `None`
+/// otherwise; the caller guarantees it is present for them.
 fn command_for(
     request: &ApplyCommandRequest,
     hand_id: Option<&str>,
+    invite: Option<&MintedInvite>,
 ) -> Result<TableCommand, ServiceError> {
     use apply_command_request::Command as Wire;
     match &request.command {
@@ -888,9 +1655,15 @@ fn command_for(
                 .to_owned(),
         }),
         Some(Wire::EndHand(_)) => Ok(TableCommand::EndHand),
-        Some(Wire::RotateInvite(_)) => Ok(TableCommand::RotateInvite),
+        Some(Wire::RotateInvite(_)) => Ok(TableCommand::RotateInvite {
+            invite: invite
+                .expect("apply_command mints for rotate_invite")
+                .clone(),
+        }),
         Some(Wire::Archive(_)) => Ok(TableCommand::Archive),
-        Some(Wire::Restore(_)) => Ok(TableCommand::Restore),
+        Some(Wire::Restore(_)) => Ok(TableCommand::Restore {
+            invite: invite.expect("apply_command mints for restore").clone(),
+        }),
         Some(Wire::LeaveSession(_)) => Ok(TableCommand::Leave),
         Some(Wire::RemoveMember(request)) => {
             let member = request
@@ -1277,7 +2050,7 @@ mod tests {
             )),
         };
         assert_eq!(
-            command_for(&request, None).expect("end_hand maps"),
+            command_for(&request, None, None).expect("end_hand maps"),
             TableCommand::EndHand
         );
     }
@@ -1297,7 +2070,7 @@ mod tests {
             )),
         };
         assert_eq!(
-            command_for(&request, None).expect("remove_member maps"),
+            command_for(&request, None, None).expect("remove_member maps"),
             TableCommand::RemoveMember {
                 member: MemberId(2),
             }
@@ -1311,7 +2084,7 @@ mod tests {
             ..request.clone()
         };
         assert!(matches!(
-            command_for(&bad, None),
+            command_for(&bad, None, None),
             Err(ServiceError::InvalidArgument(_))
         ));
     }
@@ -1390,7 +2163,7 @@ mod tests {
             )),
         };
         service
-            .apply_command(&owner, &archive(0, "123e4567-e89b-12d3-a456-426614174001"))
+            .apply_command(&owner, &archive(1, "123e4567-e89b-12d3-a456-426614174001"))
             .expect("owner archives");
         assert_eq!(
             service.store().entry(ACCOUNTS_INDEX, &key).unwrap(),
@@ -1400,7 +2173,7 @@ mod tests {
             command: Some(apply_command_request::Command::Restore(
                 dekki_proto::v1::Empty {},
             )),
-            ..archive(1, "123e4567-e89b-12d3-a456-426614174002")
+            ..archive(2, "123e4567-e89b-12d3-a456-426614174002")
         };
         service
             .apply_command(&owner, &restore)
@@ -1431,17 +2204,18 @@ mod tests {
             .expect("create succeeds");
         let session_id = created.session.expect("view").session_id;
         let table = TableId(session_id.clone());
-        // JoinSession is not wired in the service yet, so seed the guest
-        // through the store's own execute path with the same Put the
-        // service will derive for Join; the leave below still goes
-        // through the service and its `execute_indexed` wiring.
+        // Seed the guest through the store's own execute path with the
+        // same Put the service derives for Join; the leave below still
+        // goes through the service and its `execute_indexed` wiring.
         let join = Request {
             key: ReceiptKey {
                 principal: guest.clone(),
                 request_id: RequestId(1),
             },
             digest: PayloadDigest([0; 32]),
-            expected_version: 0,
+            // The fresh session is version 1: the mint commit lands
+            // with the create.
+            expected_version: 1,
             expected_turn_token: 0,
             authority_epoch: 0,
             command: TableCommand::Join {
@@ -1471,7 +2245,7 @@ mod tests {
         let leave = ApplyCommandRequest {
             session_id: session_id.clone(),
             request_id: "123e4567-e89b-12d3-a456-426614174001".to_owned(),
-            expected_state_version: 1,
+            expected_state_version: 2,
             authority_epoch: 0,
             expected_turn_token: 0,
             command: Some(apply_command_request::Command::LeaveSession(
@@ -1973,8 +2747,9 @@ mod tests {
                 u128::try_from(index + 1).expect("small number"),
             );
         }
-        // Select Hearts (version 3), seat the three guests (4, 5, 6).
-        let mut version = 3;
+        // Select Hearts (version 4: create is version 1 after the mint
+        // commit, plus three joins), seat the three guests (5, 6, 7).
+        let mut version = 4;
         let selected = apply(
             &service,
             &owner,
@@ -2020,7 +2795,10 @@ mod tests {
         let session = begun.session.expect("begin returns a session");
         let hand = session.active_hand.expect("a hand is dealt");
         assert_eq!(hand.stage, "passing");
-        assert_eq!(hand.hand_id, "hand-8");
+        // The mint commit's SessionChanged event takes cursor 1, so the
+        // three joins take 2–4, SelectGame 5, the seats 6–8, and the
+        // hand starts at cursor 9.
+        assert_eq!(hand.hand_id, "hand-9");
         let acting_id = hand.acting_member_id.expect("a member is to act");
         let acting: u64 = acting_id.parse().expect("a numeric member ID");
         let actor = if acting == 1 {
@@ -2149,5 +2927,474 @@ mod tests {
             ))
         );
         assert_eq!(failed.expect_err("unavailable").wire().code, "unavailable");
+    }
+
+    // --- Invite slice (#73) ---
+
+    type TestService =
+        Service<MemoryStore<SessionState, TableEvent, Principal>, dekki_auth::TestVerifier>;
+
+    fn test_service() -> TestService {
+        Service::new(MemoryStore::default(), dekki_auth::TestVerifier)
+    }
+
+    /// Create a session and return its ID plus the owner's join code.
+    fn create_owned_session(service: &TestService) -> (String, String) {
+        let owner = principal("owner");
+        let created = service
+            .create_session(
+                &owner,
+                &CreateSessionRequest {
+                    request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+                    title: "Friday game".to_owned(),
+                    display_name: "Owner".to_owned(),
+                },
+            )
+            .expect("create succeeds");
+        let view = created.session.expect("create returns a view");
+        let code = view.join_code.expect("the owner sees the code");
+        (view.session_id, code)
+    }
+
+    fn join_request(request_id: &str, code: &str, display_name: &str) -> JoinSessionRequest {
+        JoinSessionRequest {
+            request_id: request_id.to_owned(),
+            join_code: code.to_owned(),
+            display_name: display_name.to_owned(),
+        }
+    }
+
+    /// A fresh UUID-shaped request ID for the `n`th guess, so every
+    /// attempt is a new receipt.
+    fn guess_request_id(n: u32) -> String {
+        format!("123e4567-e89b-12d3-a456-{n:012}")
+    }
+
+    #[test]
+    fn create_mints_a_real_join_code_and_a_retry_returns_the_same_code() {
+        let service = test_service();
+        let owner = principal("owner");
+        let (session_id, code) = create_owned_session(&service);
+        assert_eq!(code.len(), 9, "an 8-char code with its dash");
+        assert!(
+            dekki_invite::InviteCode::parse(&code).is_some(),
+            "the code parses: {code}"
+        );
+        // Retrying the create returns the same session and the same code.
+        let retried = service
+            .create_session(
+                &owner,
+                &CreateSessionRequest {
+                    request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+                    title: "Friday game".to_owned(),
+                    display_name: "Owner".to_owned(),
+                },
+            )
+            .expect("a create retry succeeds");
+        let view = retried.session.expect("a retry returns a view");
+        assert_eq!(view.session_id, session_id);
+        assert_eq!(view.join_code.as_deref(), Some(code.as_str()));
+    }
+
+    #[test]
+    fn resolve_invite_answers_the_title_for_a_live_code() {
+        let service = test_service();
+        let (_, code) = create_owned_session(&service);
+        let resolved = service
+            .resolve_invite(
+                &principal("guest"),
+                &ResolveInviteRequest {
+                    join_code: code.clone(),
+                },
+            )
+            .expect("a live code resolves");
+        assert_eq!(resolved.title, "Friday game");
+        assert_eq!(resolved.authority, dekki_proto::v1::Authority::Cloud as i32);
+    }
+
+    #[test]
+    fn resolve_rejects_unknown_malformed_and_rotated_codes() {
+        let service = test_service();
+        let owner = principal("owner");
+        let (session_id, code) = create_owned_session(&service);
+        for bad in ["ABCD-EFGH", "not a code!!", ""] {
+            let refused = service.resolve_invite(
+                &principal("guest"),
+                &ResolveInviteRequest {
+                    join_code: bad.to_owned(),
+                },
+            );
+            assert!(
+                matches!(refused, Err(ServiceError::InviteInactive)),
+                "resolving {bad:?} is inactive: {refused:?}"
+            );
+        }
+        // Rotate: the old code dies, the new code resolves.
+        let rotated = apply(
+            &service,
+            &owner,
+            &session_id,
+            "123e4567-e89b-12d3-a456-426614174001",
+            1,
+            0,
+            apply_command_request::Command::RotateInvite(dekki_proto::v1::Empty {}),
+        );
+        assert_eq!(rotated.committed_state_version, 2);
+        let refused = service.resolve_invite(
+            &principal("guest"),
+            &ResolveInviteRequest {
+                join_code: code.clone(),
+            },
+        );
+        assert!(
+            matches!(refused, Err(ServiceError::InviteInactive)),
+            "the rotated code is inactive: {refused:?}"
+        );
+        let view = service
+            .get_session(
+                &owner,
+                &GetSessionRequest {
+                    session_id: session_id.clone(),
+                },
+            )
+            .expect("owner reads")
+            .session
+            .expect("view");
+        let new_code = view.join_code.expect("the owner sees the new code");
+        assert_ne!(new_code, code);
+        service
+            .resolve_invite(
+                &principal("guest"),
+                &ResolveInviteRequest {
+                    join_code: new_code,
+                },
+            )
+            .expect("the new code resolves");
+    }
+
+    #[test]
+    fn join_admits_and_replays_idempotently() {
+        let service = test_service();
+        let guest = principal("guest");
+        let (session_id, code) = create_owned_session(&service);
+        let joined = service
+            .join_session(
+                &guest,
+                &join_request("123e4567-e89b-12d3-a456-426614174001", &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("a live code admits");
+        let view = joined.session.expect("join returns a view");
+        assert_eq!(view.session_id, session_id);
+        assert_eq!(view.members.len(), 2);
+        // The new member's view carries no code: only the owner sees it.
+        assert_eq!(view.join_code, None);
+        // Retrying with the same request ID replays the original receipt.
+        let replayed = service
+            .join_session(
+                &guest,
+                &join_request("123e4567-e89b-12d3-a456-426614174001", &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("a join retry replays");
+        let view = replayed.session.expect("a retry returns a view");
+        assert_eq!(view.session_id, session_id);
+        assert_eq!(view.members.len(), 2, "no duplicate member");
+    }
+
+    #[test]
+    fn a_join_retry_with_a_different_name_is_a_genuine_reuse() {
+        let service = test_service();
+        let guest = principal("guest");
+        let (session_id, code) = create_owned_session(&service);
+        let request_id = "123e4567-e89b-12d3-a456-426614174001";
+        service
+            .join_session(
+                &guest,
+                &join_request(request_id, &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("guest joins");
+        // Same request ID, different display name: the digest differs,
+        // so this is a genuine reuse, not a replay — refused, not
+        // admitted under either name.
+        let reused = service.join_session(
+            &guest,
+            &join_request(request_id, &code, "Someone Else"),
+            "203.0.113.7",
+        );
+        assert!(
+            matches!(
+                reused,
+                Err(ServiceError::Refused(CommandError::RequestReused))
+            ),
+            "a reused request ID with a different payload is refused: {reused:?}"
+        );
+        let view = service
+            .get_session(&guest, &GetSessionRequest { session_id })
+            .expect("guest reads")
+            .session
+            .expect("view");
+        assert_eq!(view.members.len(), 2);
+    }
+
+    #[test]
+    fn join_records_the_joiner_in_the_accounts_index() {
+        use crate::accounts::{ACCOUNTS_INDEX, account_key, account_key_prefix};
+
+        let service = test_service();
+        let guest = principal("guest");
+        let (session_id, code) = create_owned_session(&service);
+        service
+            .join_session(
+                &guest,
+                &join_request("123e4567-e89b-12d3-a456-426614174001", &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("guest joins");
+        // The joiner's entry lands with the head, as a member (#257):
+        // without it `ListMySessions` (#86) would never list the table
+        // for them.
+        let table = TableId(session_id);
+        let key = account_key(&guest, &table);
+        assert_eq!(
+            service.store().entry(ACCOUNTS_INDEX, &key).unwrap(),
+            Some(AccountMembership::Member.as_bytes().to_vec())
+        );
+        let page = service
+            .store()
+            .list_entries(ACCOUNTS_INDEX, &account_key_prefix(&guest), None, 0)
+            .unwrap();
+        assert_eq!(page.entries.len(), 1);
+        assert_eq!(page.entries[0].0, key);
+    }
+
+    #[test]
+    fn a_join_retry_replays_while_the_ip_is_locked() {
+        let service = test_service();
+        let guest = principal("guest");
+        let (session_id, code) = create_owned_session(&service);
+        let request_id = "123e4567-e89b-12d3-a456-426614174001";
+        service
+            .join_session(
+                &guest,
+                &join_request(request_id, &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("guest joins");
+        // Lock the IP with bad guesses, as in
+        // `a_valid_code_is_refused_while_the_ip_is_locked`.
+        let table = TableId(session_id.clone());
+        let head = service.store().head(&table).expect("the table exists");
+        let now = head.state.invite_created_at_ms + 1_000;
+        for n in 0..50 {
+            let bad = format!("AAAA-{n:04}");
+            service
+                .join_session_at(
+                    &guest,
+                    &join_request(&guess_request_id(n), &bad, "Guest"),
+                    "203.0.113.7",
+                    now,
+                )
+                .expect_err("bad guesses answer inactive");
+        }
+        service
+            .join_session_at(
+                &guest,
+                &join_request(&guess_request_id(50), "AAAA-0050", "Guest"),
+                "203.0.113.7",
+                now,
+            )
+            .expect_err("the fifty-first guess starts the lockout");
+        // The retry carries the same request ID as the committed join:
+        // the stored receipt replays it instead of the lockout
+        // refusing it.
+        let replayed = service
+            .join_session_at(
+                &guest,
+                &join_request(request_id, &code, "Guest"),
+                "203.0.113.7",
+                now,
+            )
+            .expect("a join retry replays through the lockout");
+        let view = replayed.session.expect("a retry returns a view");
+        assert_eq!(view.session_id, session_id);
+        assert_eq!(view.members.len(), 2, "no duplicate member");
+    }
+
+    #[test]
+    fn a_join_retry_replays_after_the_code_expires() {
+        let service = test_service();
+        let guest = principal("guest");
+        let (session_id, code) = create_owned_session(&service);
+        let request_id = "123e4567-e89b-12d3-a456-426614174001";
+        service
+            .join_session(
+                &guest,
+                &join_request(request_id, &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("guest joins");
+        // Ninety-one days later the code is past its 90-day lifetime,
+        // so a fresh guess would be inactive — but the stored receipt
+        // replays the committed join.
+        let table = TableId(session_id.clone());
+        let head = service.store().head(&table).expect("the table exists");
+        let now = head.state.invite_created_at_ms + 91 * 24 * 60 * 60 * 1_000;
+        let replayed = service
+            .join_session_at(
+                &guest,
+                &join_request(request_id, &code, "Guest"),
+                "203.0.113.7",
+                now,
+            )
+            .expect("a join retry replays after expiry");
+        let view = replayed.session.expect("a retry returns a view");
+        assert_eq!(view.session_id, session_id);
+        assert_eq!(view.members.len(), 2, "no duplicate member");
+    }
+
+    #[test]
+    fn owner_sees_the_join_code_and_other_members_do_not() {
+        let service = test_service();
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let (session_id, code) = create_owned_session(&service);
+        service
+            .join_session(
+                &guest,
+                &join_request("123e4567-e89b-12d3-a456-426614174001", &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("guest joins");
+        let owner_view = service
+            .get_session(
+                &owner,
+                &GetSessionRequest {
+                    session_id: session_id.clone(),
+                },
+            )
+            .expect("owner reads")
+            .session
+            .expect("view");
+        assert_eq!(owner_view.join_code.as_deref(), Some(code.as_str()));
+        let guest_view = service
+            .get_session(&guest, &GetSessionRequest { session_id })
+            .expect("guest reads")
+            .session
+            .expect("view");
+        assert_eq!(guest_view.join_code, None);
+    }
+
+    #[test]
+    fn unknown_code_guesses_rate_limit_after_ten() {
+        let service = test_service();
+        let guest = principal("guest");
+        for n in 0..10 {
+            let refused = service.join_session_at(
+                &guest,
+                &join_request(&guess_request_id(n), "ABCD-EFGH", "Guest"),
+                "203.0.113.7",
+                1_000,
+            );
+            assert!(
+                matches!(refused, Err(ServiceError::InviteInactive)),
+                "guess {n} is inactive: {refused:?}"
+            );
+        }
+        let limited = service.join_session_at(
+            &guest,
+            &join_request(&guess_request_id(10), "ABCD-EFGH", "Guest"),
+            "203.0.113.7",
+            1_000,
+        );
+        assert!(
+            matches!(limited, Err(ServiceError::RateLimited(_))),
+            "the eleventh guess is rate-limited: {limited:?}"
+        );
+    }
+
+    #[test]
+    fn one_ip_rate_limits_after_fifty_unknown_guesses() {
+        let service = test_service();
+        let guest = principal("guest");
+        // Each guess uses a fresh code, so only the IP bucket accumulates.
+        for n in 0..50 {
+            let code = format!("AAAA-{n:04}");
+            let refused = service.join_session_at(
+                &guest,
+                &join_request(&guess_request_id(n), &code, "Guest"),
+                "203.0.113.7",
+                1_000,
+            );
+            assert!(
+                matches!(refused, Err(ServiceError::InviteInactive)),
+                "guess {n} is inactive: {refused:?}"
+            );
+        }
+        let limited = service.join_session_at(
+            &guest,
+            &join_request(&guess_request_id(50), "AAAA-0050", "Guest"),
+            "203.0.113.7",
+            1_000,
+        );
+        assert!(
+            matches!(limited, Err(ServiceError::RateLimited(_))),
+            "the fifty-first guess from one IP is rate-limited: {limited:?}"
+        );
+    }
+
+    #[test]
+    fn a_valid_code_is_refused_while_the_ip_is_locked() {
+        let service = test_service();
+        let guest = principal("guest");
+        let (session_id, code) = create_owned_session(&service);
+        // The guesses run just after the mint: `admits` requires the
+        // guess time to be at or after the code's creation, and the
+        // lockout must still be in force at that time.
+        let table = TableId(session_id.clone());
+        let head = service.store().head(&table).expect("the table exists");
+        let now = head.state.invite_created_at_ms + 1_000;
+        for n in 0..50 {
+            let bad = format!("AAAA-{n:04}");
+            service
+                .join_session_at(
+                    &guest,
+                    &join_request(&guess_request_id(n), &bad, "Guest"),
+                    "203.0.113.7",
+                    now,
+                )
+                .expect_err("bad guesses answer inactive");
+        }
+        // The fifty-first bad guess starts the IP lockout.
+        let limited = service.join_session_at(
+            &guest,
+            &join_request(&guess_request_id(50), "AAAA-0050", "Guest"),
+            "203.0.113.7",
+            now,
+        );
+        assert!(
+            matches!(limited, Err(ServiceError::RateLimited(_))),
+            "the fifty-first guess starts the lockout: {limited:?}"
+        );
+        let refused = service.join_session_at(
+            &guest,
+            &join_request(&guess_request_id(51), &code, "Guest"),
+            "203.0.113.7",
+            now,
+        );
+        assert!(
+            matches!(refused, Err(ServiceError::RateLimited(_))),
+            "a valid code is refused while the IP is locked: {refused:?}"
+        );
+        // A different IP is unaffected: the lockout is per client.
+        service
+            .join_session_at(
+                &guest,
+                &join_request(&guess_request_id(52), &code, "Guest"),
+                "203.0.113.8",
+                now,
+            )
+            .expect("another IP joins with the live code");
     }
 }
