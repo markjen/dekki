@@ -9,16 +9,12 @@
 // ApplyCommand (select game, start hand) and ReadEvents polling, with the
 // trivial bot from lib/src/hearts_bot.dart.
 //
-// One step is blocked on the server today, and the example asserts the
-// blocker instead of pretending it works:
-// - starting a hand needs at least two seated members, and this starter
-//   never seats anyone (seating landed with #218) and never joins a
-//   second member, so the hand start is refused.
-// Playing a card is live since the #73 game-flow slice landed, but no cards
-// are dealt yet: a hand needs two seated members and the second member
-// has not joined, so the hand start is refused and the play below is
-// rejected with `invalid_argument` (no hand, so no hand_id). When the hand
-// view deals cards, the bot submits its own pick; until then it demonstrates
+// Bob joins with the live code (#73), so the table has two members. One
+// step is still blocked: starting a hand needs at least two seated members,
+// and this starter never seats anyone (seating landed with #218), so the
+// hand start is refused and no cards are dealt. The play below is rejected
+// with `invalid_argument` (no hand, so no hand_id). When the hand view
+// deals cards, the bot submits its own pick; until then it demonstrates
 // the call shape with the canonical opening lead (2 of clubs), which the
 // server refuses before validating the play.
 
@@ -28,18 +24,6 @@ import 'package:dekki/dekki.dart';
 import 'package:dekki/src/gen/dekki/card/v1/commands.pb.dart';
 import 'package:dekki/src/gen/dekki/card/v1/hearts.pb.dart';
 import 'package:fixnum/fixnum.dart';
-
-void expectUnimplemented(Object error, String blocker) {
-  assert(error is DekkiException, 'expected a DekkiException, got $error');
-  final e = error as DekkiException;
-  assert(e.httpStatus == 501, 'expected HTTP 501, got ${e.httpStatus}');
-  assert(
-    e.code == 'unimplemented',
-    'expected code unimplemented, got ${e.code}',
-  );
-  assert(e.message.contains(blocker), 'expected $blocker in ${e.message}');
-  assert(e.errorInfo?.domain == 'dekki.card.v1');
-}
 
 void expectInvalidArgument(Object error, String message) {
   assert(error is DekkiException, 'expected a DekkiException, got $error');
@@ -76,6 +60,7 @@ Future<void> main() async {
     assert(created.hasSession(), 'CreateSession returned no session');
     final session = created.session;
     assert(session.sessionId.isNotEmpty);
+    assert(created.joinCode.isNotEmpty, 'CreateSession returned no join code');
     final sessionId = session.sessionId;
     print('Created session $sessionId.');
     print('Join code: ${created.joinCode}');
@@ -116,11 +101,10 @@ Future<void> main() async {
           : Int64.ZERO;
       print('Started a hand at state ${started.committedStateVersion}.');
     } on DekkiException catch (e) {
-      // A hand needs at least two seated members. The creator is not
-      // seated yet (seating landed with #218, but this starter does not
-      // seat members), and no second member has joined (this starter
-      // never joins one): assert that blocker and continue with the
-      // steps that work.
+      // A hand needs at least two seated members. Nobody is seated yet
+      // (seating landed with #218, but this starter does not seat
+      // members), so assert that blocker and continue with the steps
+      // that work.
       assert(e.code == 'failed_precondition', 'unexpected code ${e.code}');
       assert(e.message.contains('not enough seated members'), e.message);
       print('Hand start blocked as expected: ${e.message}.');
@@ -154,24 +138,23 @@ Future<void> main() async {
     );
     print('Polled to cursor $lastCursor (${seen.length} new event(s)).');
 
-    // Join is blocked on the server until #60: assert the blocker.
-    try {
-      await bob.joinSession(joinCode: created.joinCode, displayName: 'Bob');
-      assert(false, 'JoinSession unexpectedly succeeded');
-    } catch (error) {
-      expectUnimplemented(error, '#60');
-      assert(
-        (error as DekkiException).errorInfo?.metadata['method'] ==
-            'Unimplemented',
-      );
-      print('Join blocked as expected: ${(error as DekkiException).message}');
-    }
+    // Bob joins with the live code (#73): the second member is in.
+    final joined = await bob.joinSession(
+      joinCode: created.joinCode,
+      displayName: 'Bob',
+    );
+    assert(joined.hasSession(), 'JoinSession returned no session');
+    assert(
+      joined.session.members.length == 2,
+      'expected 2 members, saw ${joined.session.members.length}',
+    );
+    print('Bob joined; ${joined.session.members.length} member(s).');
 
     // Play a card. With no cards dealt yet the bot demonstrates the call
     // with the canonical opening lead; once hands are dealt it plays its
     // own pick. No hand is dealt in this run (the hand start needs a
-    // second seated member, blocked on #60), so the server rejects the
-    // play: hand_id is required.
+    // second seated member, and this starter never seats anyone), so the
+    // server rejects the play: hand_id is required.
     final view = await alice.getSession(sessionId);
     final ownCards = view.hasSession() && view.session.hasActiveHand()
         ? view.session.activeHand.ownCards
@@ -186,7 +169,7 @@ Future<void> main() async {
       ownCards.isNotEmpty
           ? 'Bot holds ${ownCards.map(formatCard).join(' ')} '
                 'and plays ${formatCard(playCard)}.'
-          : 'No cards dealt yet (a second member cannot join until #60); '
+          : 'No cards dealt yet (no one is seated); '
                 'demonstrating the play call with 2♣.',
     );
     try {
@@ -194,8 +177,16 @@ Future<void> main() async {
         ApplyCommandRequest(
           sessionId: sessionId,
           requestId: newRequestId(),
-          expectedStateVersion: handStateVersion,
-          authorityEpoch: handAuthorityEpoch,
+          // The join bumped the state version after the hand-start
+          // attempt, so the play carries the fresh view's version, not
+          // the stale one: otherwise the server answers StaleVersion
+          // before validating the play.
+          expectedStateVersion: view.hasSession()
+              ? view.session.stateVersion
+              : handStateVersion,
+          authorityEpoch: view.hasSession()
+              ? view.session.authorityEpoch
+              : handAuthorityEpoch,
           expectedTurnToken: Int64.ZERO,
           act: TurnCommand(
             handId: handId,
@@ -217,7 +208,7 @@ Future<void> main() async {
 
     print(
       'Hearts starter example passed '
-      '(lifecycle live; join blocked, play rejected without a hand, see above).',
+      '(lifecycle live; Bob joined, play rejected without a hand, see above).',
     );
   } finally {
     alice.close();

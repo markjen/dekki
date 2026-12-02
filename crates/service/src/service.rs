@@ -3105,6 +3105,42 @@ mod tests {
     }
 
     #[test]
+    fn a_join_retry_with_a_different_name_is_a_genuine_reuse() {
+        let service = test_service();
+        let guest = principal("guest");
+        let (session_id, code) = create_owned_session(&service);
+        let request_id = "123e4567-e89b-12d3-a456-426614174001";
+        service
+            .join_session(
+                &guest,
+                &join_request(request_id, &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("guest joins");
+        // Same request ID, different display name: the digest differs,
+        // so this is a genuine reuse, not a replay — refused, not
+        // admitted under either name.
+        let reused = service.join_session(
+            &guest,
+            &join_request(request_id, &code, "Someone Else"),
+            "203.0.113.7",
+        );
+        assert!(
+            matches!(
+                reused,
+                Err(ServiceError::Refused(CommandError::RequestReused))
+            ),
+            "a reused request ID with a different payload is refused: {reused:?}"
+        );
+        let view = service
+            .get_session(&guest, &GetSessionRequest { session_id })
+            .expect("guest reads")
+            .session
+            .expect("view");
+        assert_eq!(view.members.len(), 2);
+    }
+
+    #[test]
     fn join_records_the_joiner_in_the_accounts_index() {
         use crate::accounts::{ACCOUNTS_INDEX, account_key, account_key_prefix};
 

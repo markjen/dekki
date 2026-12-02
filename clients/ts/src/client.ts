@@ -252,8 +252,9 @@ export class DekkiClient {
   }
 
   /**
-   * Create a table as its owner. The returned `joinCode` is empty until
-   * invites land (#60); the session ID is the stable handle either way.
+   * Create a table as its owner. The returned `joinCode` is the live
+   * invite code for the table (only the owner sees it); the session ID
+   * is the stable handle either way.
    *
    * The request ID is the idempotency key: reusing it with the same command
    * replays the original receipt instead of creating a second table.

@@ -197,8 +197,9 @@ class DekkiClient {
     GetRuleCatalogResponse.fromBuffer,
   );
 
-  /// Create a table as its owner. The returned `joinCode` is empty until
-  /// invites land (#60); the session ID is the stable handle either way.
+  /// Create a table as its owner. The returned `joinCode` is the live
+  /// invite code for the table (only the owner sees it); the session ID
+  /// is the stable handle either way.
   ///
   /// The request ID is the idempotency key: reusing it with the same command
   /// replays the original receipt instead of creating a second table.
@@ -216,17 +217,19 @@ class DekkiClient {
     CreateSessionResponse.fromBuffer,
   );
 
-  /// Resolve a join code to its table title without joining.
-  /// Blocked on the server until invites land (#60): today it answers
-  /// `unimplemented`.
+  /// Resolve a join code to its table title without joining. A code
+  /// that is wrong, rotated or expired answers `failed_precondition` /
+  /// `INVITE_INACTIVE`.
   Future<ResolveInviteResponse> resolveInvite(String joinCode) => _call(
     'ResolveInvite',
     ResolveInviteRequest(joinCode: joinCode),
     ResolveInviteResponse.fromBuffer,
   );
 
-  /// Join a table with a join code. Blocked on the server until invites land
-  /// (#60): today it answers `unimplemented`.
+  /// Join a table with a join code. A guess against an unknown code
+  /// answers `failed_precondition` / `INVITE_INACTIVE`; exceeding the
+  /// per-code or per-IP failure budget answers `resource_exhausted` /
+  /// `RATE_LIMITED`.
   Future<JoinSessionResponse> joinSession({
     required String joinCode,
     required String displayName,
