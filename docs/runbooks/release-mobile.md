@@ -31,8 +31,10 @@ the code must be in the range 1 through 2,100,000,000. Choose a tag whose code
 is higher than every code previously uploaded for this package.
 
 The workflow verifies the bundle's upload certificate and commits an edit
-on the internal track. Confirm the version appears there and install it as
-an internal tester. If Play Console requires an initial manual bundle upload,
+on the internal track. The track update replaces the internal track rather
+than appending to it: it deactivates any prior internal release, so only
+the new version code stays active. Confirm the version appears there and
+install it as an internal tester. If Play Console requires an initial manual bundle upload,
 use the registered upload key and choose a lower version code than the next
 tag. After a failed workflow, check the internal track before retrying so a
 successfully committed release is not submitted again.
