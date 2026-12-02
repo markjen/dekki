@@ -21,7 +21,7 @@ use dekki_service::{
     http::service_router,
     machine::{SessionState, TableCommand, TableEvent, TableMachine},
 };
-use dekki_store::{IndexOp, MemoryStore, Outcome, Page, Store, StoreError, TableId, execute};
+use dekki_store::{IndexOp, IndexPage, MemoryStore, Outcome, Page, Store, StoreError, TableId, execute};
 use dekki_table::command::{
     Commit, Context, Head, PayloadDigest, Receipt, ReceiptKey, Request, RequestId,
 };
@@ -36,6 +36,14 @@ struct Shared(Arc<Memory>);
 impl Store<SessionState, TableEvent, Principal> for Shared {
     fn create(&self, table: &TableId, head: Head<SessionState>) -> Result<(), StoreError> {
         self.0.create(table, head)
+    }
+    fn create_indexed(
+        &self,
+        table: &TableId,
+        head: Head<SessionState>,
+        ops: &[IndexOp],
+    ) -> Result<(), StoreError> {
+        self.0.create_indexed(table, head, ops)
     }
     fn head(&self, table: &TableId) -> Result<Head<SessionState>, StoreError> {
         self.0.head(table)
@@ -67,6 +75,15 @@ impl Store<SessionState, TableEvent, Principal> for Shared {
     }
     fn put_entry(&self, index: &str, key: &str, value: &[u8]) -> Result<(), StoreError> {
         self.0.put_entry(index, key, value)
+    }
+    fn list_entries(
+        &self,
+        index: &str,
+        prefix: &str,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<IndexPage, StoreError> {
+        self.0.list_entries(index, prefix, after, limit)
     }
     fn events_after(
         &self,
