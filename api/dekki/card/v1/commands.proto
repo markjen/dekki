@@ -178,12 +178,15 @@ message TurnCommand {
   }
 }
 
-// The receipt for a committed command, plus a fresh authorized view.
+// The receipt for a committed command, plus a fresh authorized view when
+// the caller is still an active member.
 message ApplyCommandResponse {
   // Receipt is stable on replay. The session is a fresh authorized view.
   uint64 committed_state_version = 1;
   // The event cursor the command committed at; resume ReadEvents after it.
   uint64 committed_event_cursor = 2;
-  // A fresh authorized view of the session after the command.
+  // A fresh authorized view of the session after the command. Absent when
+  // the command retired the caller (LeaveSession between hands): the
+  // receipt still proves the committed membership change (#354).
   SessionView session = 3;
 }
