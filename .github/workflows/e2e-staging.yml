@@ -245,7 +245,12 @@ jobs:
           EOF
           )
           title='[e2e-staging] staging gate failure'
-          existing=$(gh issue list --search 'e2e-staging gate failure in:title' --state open --json number --jq '.[0].number // empty' || true)
+          if ! matches=$(gh api --paginate 'repos/{owner}/{repo}/issues?state=open&sort=created&direction=desc&per_page=100' |
+            jq -r --arg title "$title" '.[] | select(.title == $title and (has("pull_request") | not)) | .number'); then
+            echo '::error::Could not look up the staging failure tracking issue.'
+            exit 1
+          fi
+          existing=${matches%%$'\n'*}
           if [[ -n "$existing" ]]; then
             gh issue comment "$existing" --body "$body"
             echo "Updated tracking issue #$existing"
