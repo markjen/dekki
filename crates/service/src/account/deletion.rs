@@ -3,7 +3,7 @@
 //!
 //! The driver retires one membership per table — at once on an idle
 //! table, at settlement on a table with a hand in progress — and only
-//! then deletes the account index entry and the Identity Platform user,
+//! then deletes the account index entries and the Identity Platform user,
 //! in that order. Each table-side retirement commits with the updated
 //! deletion record in the same atomic step (`IndexOp::Put` on the
 //! account index), so a retry or crash resumes from the committed
@@ -59,7 +59,8 @@ use crate::{
 };
 
 /// The keyed index holding per-user account records: the deletion
-/// record, and (once #86 maintains it) the membership references.
+/// record, and one membership entry per table (maintained with the head
+/// since #279).
 pub const ACCOUNT_INDEX: &str = "accounts";
 
 /// The keyed-index key for one principal's deletion record.
