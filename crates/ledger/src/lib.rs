@@ -93,7 +93,7 @@ pub enum AdjustKind {
 /// and `None` for a system settlement award.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Entry<S, M> {
-    /// 1-based position in the ledger.
+    /// Monotonic sequence number.
     pub seq: u64,
     /// The table session this ledger belongs to, stamped on every entry so a
     /// record attributes itself without its enclosing storage key.

@@ -524,6 +524,16 @@ mod tests {
         .unwrap()
     }
 
+    // The production ledger instantiation must be serializable, so the
+    // Firestore adapter can encode the real head type (#294): the bench
+    // measures a `Ledger<u32, usize>` stand-in instead, because
+    // `dekki-ledger` cannot depend on `dekki-table`.
+    #[test]
+    fn production_ledger_head_is_serializable() {
+        fn assert_serialize<T: serde::Serialize>() {}
+        assert_serialize::<Ledger<String, MemberId>>();
+    }
+
     fn grant(member: MemberId, amount: i64) -> ChipCommand {
         ChipCommand::Adjust {
             member,
