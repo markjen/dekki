@@ -8,7 +8,8 @@ Pre-hand table lobby, seating, and ready controls (owned by #87).
 - `lobby_screen.dart` — the lobby screen over `TableReadSync` /
   `TableCommandSync`: seat list with the ★ leader, rail, Share invite
   until seats fill, Start hand / Ready, Choose game with settings inline,
-  table menu (rotate invite, archive, leave), and the rail view during a
+  table menu (leader: Chips, Move deal, End hand during a hand; owner:
+  rotate invite, archive; everyone: leave), and the rail view during a
   hand (public plays only).
 - `report_name_validation.dart` — display-name and table-title
   validation for the report flow (#71).

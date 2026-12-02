@@ -225,7 +225,9 @@ void main() {
     await _pump(tester, captured, handInProgress: true);
 
     expect(
-      find.text('Chips change between hands — available when this hand ends.'),
+      find.text(
+        'Chip adjustments change between hands — available when this hand ends.',
+      ),
       findsOneWidget,
     );
     await tester.tap(find.byKey(const ValueKey('host-chips-member-leo')));
@@ -250,6 +252,82 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('host-chips-member-leo')));
     await tester.pumpAndSettle();
     expect(find.text('Adjust Leo'), findsNothing);
+    expect(find.text('Reset chips'), findsNothing);
+    expect(captured, isEmpty);
+  });
+
+  testWidgets('reset chips stays enabled during a hand for the leader', (
+    tester,
+  ) async {
+    final captured = <ApplyCommandRequest>[];
+    await _pump(tester, captured, handInProgress: true);
+
+    // Adjustments are disabled mid-hand, but the reset is not.
+    final setDefault = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('host-chips-set-default-stack')),
+    );
+    expect(setDefault.onPressed, isNull);
+    final reset = tester.widget<OutlinedButton>(
+      find.byKey(const ValueKey('host-chips-reset')),
+    );
+    expect(reset.onPressed, isNotNull);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('host-chips-reset')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('host-chips-reset')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('returns to the default stack'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Reset chips'));
+    await tester.pumpAndSettle();
+
+    expect(captured.length, 1);
+    expect(
+      captured.single.whichCommand(),
+      ApplyCommandRequest_Command.resetChips,
+    );
+  });
+
+  testWidgets('reset chips confirms and submits between hands', (tester) async {
+    final captured = <ApplyCommandRequest>[];
+    await _pump(tester, captured);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('host-chips-reset')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('host-chips-reset')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Reset chips'));
+    await tester.pumpAndSettle();
+    expect(captured.length, 1);
+    expect(
+      captured.single.whichCommand(),
+      ApplyCommandRequest_Command.resetChips,
+    );
+  });
+
+  testWidgets('reset chips cancels without submitting', (tester) async {
+    final captured = <ApplyCommandRequest>[];
+    await _pump(tester, captured);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('host-chips-reset')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('host-chips-reset')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(captured, isEmpty);
+  });
+
+  testWidgets('reset chips is disabled without a default stack', (
+    tester,
+  ) async {
+    final captured = <ApplyCommandRequest>[];
+    await _pump(tester, captured, defaultStack: 0);
+
+    expect(find.textContaining('Set a default stack first'), findsOneWidget);
+    final reset = tester.widget<OutlinedButton>(
+      find.byKey(const ValueKey('host-chips-reset')),
+    );
+    expect(reset.onPressed, isNull);
     expect(captured, isEmpty);
   });
 }

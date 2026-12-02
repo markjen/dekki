@@ -9,7 +9,9 @@
 /// it becomes a ledger row players can see. Bulk changes (top up
 /// everyone below a level) go through a review list first. During a
 /// hand the sheet is editing-disabled, with a note on when chips become
-/// available again.
+/// available again — except Reset chips, which stays available
+/// mid-hand (#286): it restores every funded member's stack to the
+/// default stack, and members with no chip history stay at 0.
 ///
 /// The sheet sends nothing itself: [onSubmit] hands the drafted
 /// `ApplyCommandRequest` to the caller — the lobby's `_submit`, which
@@ -17,9 +19,8 @@
 /// `onConfirm` (#263). The caller pops the sheet after a commit; a
 /// refused draft shows the refreshed lobby, never an error toast.
 ///
-/// Wiring follow-up (not this PR): the lobby owns no "Chips" entry yet,
-/// so nothing opens this sheet from `LobbyScreen` — see
-/// `README.md` in this directory.
+/// The lobby opens this sheet from its table menu (`LobbyScreen`,
+/// #286).
 library;
 
 import 'package:fixnum/fixnum.dart';
@@ -27,6 +28,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../api/gen/dekki/card/v1/commands.pb.dart';
+import '../../../api/gen/dekki/card/v1/common.pb.dart' as wire;
 import '../../../api/gen/dekki/card/v1/table.pb.dart';
 import '../../../core/core.dart';
 import '../lobby_view_model.dart';
@@ -64,7 +66,7 @@ class HostChipsSheet extends StatefulWidget {
   final String leaderMemberId;
 
   /// True while a hand is in play: editing is disabled, with a note on
-  /// when chips become available again.
+  /// when chips become available again. Reset chips stays enabled.
   final bool handInProgress;
 
   /// Called with the drafted command when the host applies a change.
@@ -195,6 +197,35 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
     });
   }
 
+  /// Asks for confirmation, then resets every funded member's stack to
+  /// the default stack. Unlike adjustments, reset stays available
+  /// during a hand (#286).
+  Future<void> _confirmReset() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Reset all chips'),
+        content: Text(
+          'Every funded member’s stack returns to the default stack '
+          '(${formatChips(widget.defaultStack)}). Members with no chip '
+          'history stay at 0. This applies at once, even during a hand.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Reset chips'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    widget.onSubmit?.call(ApplyCommandRequest(resetChips: wire.Empty()));
+  }
+
   @override
   Widget build(BuildContext context) {
     // The sheet shell lays the body out with unbounded height, so bound
@@ -210,7 +241,9 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
           children: [
             if (widget.handInProgress)
               const DekkiStatusBanner(
-                message: 'Chips change between hands — available when this hand ends.',
+                message:
+                    'Chip adjustments change between hands — available '
+                    'when this hand ends.',
               ),
             if (!_viewerIsLeader)
               const DekkiStatusBanner(message: 'Only the host adjusts chips.'),
@@ -226,6 +259,10 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
               ],
               const SizedBox(height: 16),
               _bulkSection(context),
+              if (_viewerIsLeader) ...[
+                const SizedBox(height: 16),
+                _resetSection(context),
+              ],
             ],
           ],
         ),
@@ -550,6 +587,37 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
           ),
           onChanged: (_) => setState(() {}),
           enabled: !_editingDisabled,
+        ),
+      ],
+    );
+  }
+
+  /// Reset chips (#286): leader only, and unlike adjustments it stays
+  /// available during a hand. The server refuses the reset when no
+  /// default stack is set, so the button stays disabled until one is.
+  Widget _resetSection(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final hasDefault = widget.defaultStack > 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Reset chips', style: textTheme.titleSmall),
+        const SizedBox(height: 4),
+        Text(
+          hasDefault
+              ? 'Restores every funded member’s stack to the default '
+                    'stack (${formatChips(widget.defaultStack)}). Members '
+                    'with no chip history stay at 0. Works during a hand, '
+                    'too.'
+              : 'Set a default stack first — reset restores every funded '
+                    'member’s stack to it.',
+          style: textTheme.bodySmall,
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton(
+          key: const ValueKey('host-chips-reset'),
+          onPressed: hasDefault ? _confirmReset : null,
+          child: const Text('Reset all chips'),
         ),
       ],
     );
