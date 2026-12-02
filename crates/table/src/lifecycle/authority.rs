@@ -3,8 +3,9 @@
 //! Every host action asks [`authorize`] for its [`Capability`], so who holds
 //! a capability is decided in one place. This follows
 //! `spec/TableLifecycle.tla`: invite rotation and archiving stay with the
-//! owner (`OnlyOwnerControlsTable`), and game selection, hand start/end and
-//! host chip management belong to the current leader (`OnlyLeaderHostActions`). The check runs in
+//! owner (`OnlyOwnerControlsTable`), and game selection, hand start/end,
+//! host chip management and the admin actions (reset chips, move deal)
+//! belong to the current leader (`OnlyLeaderHostActions`). The check runs in
 //! [`super::TableLifecycle::apply`], at commit, against the leader at that
 //! moment, never against the leader the client saw when it drafted.
 
@@ -31,6 +32,13 @@ pub enum Capability {
     AdjustChips,
     /// Set the default stack for newly funded players. Current leader (#63).
     SetDefaultStack,
+    /// Restore every funded member's stack to the table's default stack.
+    /// Current leader; an admin action, always available — including
+    /// mid-hand, unlike `AdjustChips` (#73).
+    ResetChips,
+    /// Move the dealer button to another seat. Current leader; an admin
+    /// action, always available in any phase (#73).
+    MoveDeal,
 }
 
 /// Whether `actor` holds `capability` on `table` right now.
@@ -52,7 +60,9 @@ pub fn authorize(
         | Capability::MoveSeat
         | Capability::EndHand
         | Capability::AdjustChips
-        | Capability::SetDefaultStack => table.leader() == Some(actor),
+        | Capability::SetDefaultStack
+        | Capability::ResetChips
+        | Capability::MoveDeal => table.leader() == Some(actor),
     };
     if allowed {
         Ok(())

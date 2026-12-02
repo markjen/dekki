@@ -1,0 +1,1677 @@
+//! Game-flow routing for the table service (#73, game-flow `act` slice).
+//!
+//! The service holds one [`GameRun`] per table run: the [`GameFlow`] for
+//! the selected game, behind an enum because the flow is generic over the
+//! module. [`FlowState`] pairs the run with the hand's seat map
+//! (flow seats are compacted `1..=seat_count`; the table's seat numbers
+//! can have gaps) and the hand ID. The machine drives it:
+//! `BeginHand` starts the flow and deals, `Act` applies one
+//! [`FlowAction::Game`](dekki_table::flow::FlowAction::Game) through the
+//! module, and the turn token comes from the flow.
+//!
+//! The flow itself is modelled (`spec/GameFlow.tla`, `PlayStep` / `Deal` /
+//! phase ordering; TLC passes on this base), so this module adds no new
+//! model: it wires the modelled flow to the wire commands, the way the
+//! flow's docs assign the command-processor wiring to the table service.
+//!
+//! Two boundaries are deliberate:
+//!
+//! * **Entropy.** Deals draw from [`RequestEntropy`]: `StdRng` (ChaCha)
+//!   seeded with the request [`Context`](dekki_table::command::Context)
+//!   seed, which the service draws once per request from the OS CSPRNG.
+//!   A transaction retry reuses the same `Context`, so it reproduces the
+//!   same deal; the shuffle never depends on `DeterministicEntropy`
+//!   (SplitMix64), which the rules core reserves for tests and replays.
+//! * **Errors.** Module errors can name card faces (Hearts and Big Two
+//!   `CardNotInHand`), which must never reach a client or a log (#101),
+//!   so the service never surfaces a module error's `Display`. Every
+//!   refusal is mapped to a [`FlowRefusal`] with a fixed card-free
+//!   message, a wire status and an [`ErrorReason`].
+//!
+//! What this slice does not do: per-action event projection (an `act`
+//! commits one `TableEvent::SessionChanged`; the `cards_played` /
+//! `wager` event shapes are a history-projection follow-up, and adding a
+//! `TableEvent` variant would touch `history/mod.rs`, owned by #265's
+//! pending landing); shuffle-audit storage (the deal's `DeckShuffled`
+//! record is dropped — no audit store exists yet, so the `HandStarted`
+//! shuffle commitment stays empty as before); the timer fallback
+//! (`automatic_action` wiring awaits the stored deadline in #75); and
+//! the Hold'em dead-button advance / run-dealer plumbing (#161, #79 —
+//! the modules draw their own button/dealer from entropy, as the flow's
+//! generic `Deal` prescribes; the flow's rotating dealer is not passed
+//! into `deal_with_button` / `deal_with_dealer` yet).
+
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+
+use dekki_game_bigtwo::{
+    Action as BigTwoAction, BigTwo, BigTwoConfig, BigTwoError, BigTwoState, hand_result,
+};
+use dekki_game_euchre::{
+    Action as EuchreAction, Config as EuchreConfig, Error as EuchreError, Euchre,
+    Phase as EuchrePhase, State as EuchreState,
+    rules::{Team, score_hand, team_of},
+};
+use dekki_game_hearts::{
+    Action as HeartsAction, Error as HeartsError, Hearts, HeartsRules, Phase as HeartsPhase,
+    State as HeartsState,
+};
+use dekki_game_holdem::{
+    Action as HoldemAction, Config as HoldemConfig, Error as HoldemError, Holdem, Outcome,
+    Phase as HoldemPhase, State as HoldemState, Street as HoldemStreet,
+};
+use dekki_proto::v1::{
+    AllInOption, CallOption, Card as ProtoCard, CardSelection, Empty, ErrorReason, GameRules,
+    GameScore, HandView, LegalAction, MemberAmount, PlayedCards, Pot as ProtoPot, TrumpOptions,
+    WagerOption, game_rules::Settings as WireSettings, legal_action::Action as WireLegalAction,
+};
+use dekki_rules_core::{Card, Entropy, GameModule, HandCards, Rank, Seat, Suit, Zone};
+use dekki_table::{
+    StatusClass,
+    flow::{FlowAction, FlowError, FlowPhase, GameFlow, MAX_SEATS},
+    lifecycle::{Game, MemberId},
+};
+use rand::{RngCore, SeedableRng, rngs::StdRng};
+
+/// Request-scoped entropy for deals. See the module docs.
+pub struct RequestEntropy(StdRng);
+
+impl RequestEntropy {
+    /// A ChaCha stream seeded with the request context seed (256 bits of
+    /// OS entropy drawn once per request).
+    #[must_use]
+    pub fn from_seed(seed: [u8; 32]) -> Self {
+        Self(StdRng::from_seed(seed))
+    }
+}
+
+impl Entropy for RequestEntropy {
+    fn next_u64(&mut self) -> u64 {
+        self.0.next_u64()
+    }
+
+    fn fill_bytes(&mut self, out: &mut [u8]) {
+        self.0.fill_bytes(out);
+    }
+}
+
+/// Why the flow refused a command: the wire status, the machine-readable
+/// reason and a fixed card-free message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlowRefusal {
+    /// The Connect/gRPC status class.
+    pub status: StatusClass,
+    /// The machine-readable reason carried in `ErrorInfo`.
+    pub reason: ErrorReason,
+    /// A fixed message with no card faces, seats beyond numbers, or
+    /// other private data.
+    pub message: &'static str,
+}
+
+impl std::fmt::Display for FlowRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.message)
+    }
+}
+
+impl std::error::Error for FlowRefusal {}
+
+impl FlowRefusal {
+    /// No hand is in progress on this table.
+    #[must_use]
+    pub const fn no_hand() -> Self {
+        Self {
+            status: StatusClass::FailedPrecondition,
+            reason: ErrorReason::InvalidPhase,
+            message: "no hand is in progress",
+        }
+    }
+
+    /// The action names a hand other than the current one.
+    #[must_use]
+    pub const fn wrong_hand() -> Self {
+        Self {
+            status: StatusClass::FailedPrecondition,
+            reason: ErrorReason::InvalidPhase,
+            message: "the action names a different hand",
+        }
+    }
+
+    /// The actor holds no seat in the current hand.
+    #[must_use]
+    pub const fn not_seated() -> Self {
+        Self {
+            status: StatusClass::PermissionDenied,
+            reason: ErrorReason::NotAuthorized,
+            message: "you are not seated in this hand",
+        }
+    }
+
+    /// The selected rules name no known game or version.
+    #[must_use]
+    pub const fn invalid_rules() -> Self {
+        Self {
+            status: StatusClass::InvalidArgument,
+            reason: ErrorReason::Unspecified,
+            message: "unknown or versionless game rules",
+        }
+    }
+
+    /// A turn action whose game slot does not match the hand's game.
+    #[must_use]
+    pub const fn wrong_game() -> Self {
+        Self {
+            status: StatusClass::InvalidArgument,
+            reason: ErrorReason::Unspecified,
+            message: "turn action does not match the hand's game",
+        }
+    }
+
+    /// The hand is complete but has no single winner to credit (a tie
+    /// the per-game rules do not break).
+    #[must_use]
+    pub const fn no_winner() -> Self {
+        Self {
+            status: StatusClass::FailedPrecondition,
+            reason: ErrorReason::Unspecified,
+            message: "the hand has no single winner to credit",
+        }
+    }
+}
+
+/// Map a flow refusal onto a [`FlowRefusal`], refining the module error
+/// per game. The flow-level arms follow [`FlowError::status`]; the
+/// module arms never copy the module error's `Display` (it can name a
+/// card face).
+fn flow_refusal<M: GameModule>(
+    error: FlowError<M>,
+    map_module: impl FnOnce(&M::Error) -> FlowRefusal,
+) -> FlowRefusal {
+    match error {
+        FlowError::NotSeated(_) => FlowRefusal {
+            status: StatusClass::PermissionDenied,
+            reason: ErrorReason::NotAuthorized,
+            message: "seat is not in this hand",
+        },
+        FlowError::Overflow => FlowRefusal {
+            status: StatusClass::OutOfRange,
+            reason: ErrorReason::Unspecified,
+            message: "a table counter would overflow",
+        },
+        FlowError::NotLobby => FlowRefusal {
+            status: StatusClass::FailedPrecondition,
+            reason: ErrorReason::InvalidPhase,
+            message: "a hand can only start between hands",
+        },
+        FlowError::NotDealing => FlowRefusal {
+            status: StatusClass::FailedPrecondition,
+            reason: ErrorReason::InvalidPhase,
+            message: "the hand is not being dealt",
+        },
+        FlowError::NotPlaying => FlowRefusal {
+            status: StatusClass::FailedPrecondition,
+            reason: ErrorReason::InvalidPhase,
+            message: "no hand is in play",
+        },
+        FlowError::NotSettled => FlowRefusal {
+            status: StatusClass::FailedPrecondition,
+            reason: ErrorReason::InvalidPhase,
+            message: "the hand has not settled",
+        },
+        FlowError::HandNotComplete => FlowRefusal {
+            status: StatusClass::FailedPrecondition,
+            reason: ErrorReason::InvalidPhase,
+            message: "the hand is not complete",
+        },
+        FlowError::TooFewSeats => FlowRefusal {
+            status: StatusClass::FailedPrecondition,
+            reason: ErrorReason::InvalidPhase,
+            message: "at least two seats are needed to start a hand",
+        },
+        FlowError::TooManySeats => FlowRefusal {
+            status: StatusClass::FailedPrecondition,
+            reason: ErrorReason::InvalidPhase,
+            message: "a hand holds at most ten seats",
+        },
+        FlowError::BadStartingStacks => FlowRefusal {
+            status: StatusClass::FailedPrecondition,
+            reason: ErrorReason::InvalidPhase,
+            message: "every seat needs a starting stack",
+        },
+        FlowError::Module(error) => map_module(&error),
+    }
+}
+
+/// A Hearts refusal, card-free. `CardNotInHand` and `DuplicatePassCard`
+/// name the card in their `Display`; the message here never does.
+fn hearts_refusal(error: &HeartsError) -> FlowRefusal {
+    use StatusClass::FailedPrecondition as Pre;
+    match error {
+        HeartsError::NotYourTurn(_) => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::NotYourTurn,
+            message: "it is not your turn",
+        },
+        HeartsError::CardNotInHand(_, _) | HeartsError::DuplicatePassCard(_) => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::IllegalCard,
+            message: "the card is not in your hand",
+        },
+        HeartsError::IllegalPlay(_) => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::IllegalCard,
+            message: "the play is not legal now",
+        },
+        HeartsError::NotPassing | HeartsError::NotPlaying | HeartsError::HandComplete => {
+            FlowRefusal {
+                status: Pre,
+                reason: ErrorReason::InvalidPhase,
+                message: "the hand is not in that phase",
+            }
+        }
+        HeartsError::AlreadyPassed(_) => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::InvalidPhase,
+            message: "you already passed this hand",
+        },
+        HeartsError::NotSeated(_) => FlowRefusal {
+            status: StatusClass::PermissionDenied,
+            reason: ErrorReason::NotAuthorized,
+            message: "seat is not in this hand",
+        },
+        HeartsError::WrongSeatCount => FlowRefusal {
+            status: StatusClass::InvalidArgument,
+            reason: ErrorReason::Unspecified,
+            message: "hearts needs exactly four seats",
+        },
+        HeartsError::WrongMatch | HeartsError::Card(_) => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::Unspecified,
+            message: "the hand refused the action",
+        },
+    }
+}
+
+/// A Euchre refusal, card-free.
+fn euchre_refusal(error: &EuchreError) -> FlowRefusal {
+    use StatusClass::FailedPrecondition as Pre;
+    match error {
+        EuchreError::NotYourTurn(_) => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::NotYourTurn,
+            message: "it is not your turn",
+        },
+        EuchreError::IllegalAction => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::IllegalCard,
+            message: "that action is not legal now",
+        },
+        EuchreError::NotSeated(_) => FlowRefusal {
+            status: StatusClass::PermissionDenied,
+            reason: ErrorReason::NotAuthorized,
+            message: "seat is not in this hand",
+        },
+        EuchreError::WrongSeatCount => FlowRefusal {
+            status: StatusClass::InvalidArgument,
+            reason: ErrorReason::Unspecified,
+            message: "euchre needs exactly four seats",
+        },
+        EuchreError::InvalidTargetScore | EuchreError::DefendAloneUnsupported => {
+            FlowRefusal::invalid_rules()
+        }
+        EuchreError::Card(_) => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::Unspecified,
+            message: "the hand refused the action",
+        },
+    }
+}
+
+/// A Big Two refusal, card-free. `CardNotInHand` names the card in its
+/// `Display`; the message here never does.
+fn big_two_refusal(error: &BigTwoError) -> FlowRefusal {
+    use StatusClass::FailedPrecondition as Pre;
+    match error {
+        BigTwoError::NotYourTurn(_) => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::NotYourTurn,
+            message: "it is not your turn",
+        },
+        BigTwoError::CardNotInHand(_) => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::IllegalCard,
+            message: "the card is not in your hand",
+        },
+        BigTwoError::IllegalCombination
+        | BigTwoError::WrongCardCount
+        | BigTwoError::MissingOpeningCard
+        | BigTwoError::DoesNotBeatCurrent => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::IllegalCard,
+            message: "the play is not a legal combination",
+        },
+        BigTwoError::CannotPassOnLead => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::IllegalCard,
+            message: "cannot pass on a fresh lead",
+        },
+        BigTwoError::HandComplete | BigTwoError::AlreadyPassed(_) => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::InvalidPhase,
+            message: "the hand is not in that phase",
+        },
+        BigTwoError::HandIncomplete => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::InvalidPhase,
+            message: "the hand is not complete",
+        },
+        BigTwoError::SeatCount(_) => FlowRefusal {
+            status: StatusClass::InvalidArgument,
+            reason: ErrorReason::Unspecified,
+            message: "Big Two needs exactly four seats",
+        },
+        BigTwoError::Card(_) => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::Unspecified,
+            message: "the hand refused the action",
+        },
+    }
+}
+
+/// A Hold'em refusal, card-free.
+fn holdem_refusal(error: &HoldemError) -> FlowRefusal {
+    use StatusClass::FailedPrecondition as Pre;
+    match error {
+        HoldemError::NotYourTurn(_) => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::NotYourTurn,
+            message: "it is not your turn",
+        },
+        HoldemError::IllegalAction => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::IllegalWager,
+            message: "that action is not legal now",
+        },
+        HoldemError::HandComplete => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::InvalidPhase,
+            message: "the hand is complete",
+        },
+        HoldemError::NotSeated(_) => FlowRefusal {
+            status: StatusClass::PermissionDenied,
+            reason: ErrorReason::NotAuthorized,
+            message: "seat is not in this hand",
+        },
+        HoldemError::InvalidBlinds
+        | HoldemError::InvalidStartingStack
+        | HoldemError::WrongSeatCount
+        | HoldemError::TooFewPlayers
+        | HoldemError::BadStacks => FlowRefusal::invalid_rules(),
+        HoldemError::DeadButtonUnsupported => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::InvalidPhase,
+            message: "the button seat holds no chips (dead-button advance is #161)",
+        },
+        HoldemError::Overflow => FlowRefusal {
+            status: StatusClass::OutOfRange,
+            reason: ErrorReason::Unspecified,
+            message: "chip arithmetic overflowed",
+        },
+        HoldemError::Pots(_) | HoldemError::Eval(_) | HoldemError::Card(_) => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::Unspecified,
+            message: "the hand refused the action",
+        },
+    }
+}
+
+/// One decoded turn action: the per-game wire slot, already mapped onto
+/// the module's action. The slot must match the hand's game; a mismatch
+/// is refused by [`GameRun::apply_game`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TurnAction {
+    /// A Hearts turn action.
+    Hearts(HeartsAction),
+    /// A Euchre turn action.
+    Euchre(EuchreAction),
+    /// A Big Two turn action.
+    BigTwo(BigTwoAction),
+    /// A Hold'em turn action.
+    Holdem(HoldemAction),
+}
+
+/// The engine card for a wire card, or `None` when the rank or suit is
+/// not a real card. The wire rank is the face value (2-14); the wire
+/// suit is 1-4 in canonical order.
+#[must_use]
+pub fn card_from_proto(card: &ProtoCard) -> Option<Card> {
+    let rank = Rank::ALL
+        .get(usize::try_from(card.rank - 2).ok()?)
+        .copied()?;
+    let suit = Suit::ALL
+        .get(usize::try_from(card.suit - 1).ok()?)
+        .copied()?;
+    Some(Card::new(rank, suit))
+}
+
+/// The wire card for an engine card.
+#[must_use]
+pub fn card_to_proto(card: Card) -> ProtoCard {
+    ProtoCard {
+        rank: rank_to_proto(card.rank()),
+        suit: suit_to_proto(card.suit()),
+    }
+}
+
+fn rank_to_proto(rank: Rank) -> i32 {
+    match rank {
+        Rank::Two => 2,
+        Rank::Three => 3,
+        Rank::Four => 4,
+        Rank::Five => 5,
+        Rank::Six => 6,
+        Rank::Seven => 7,
+        Rank::Eight => 8,
+        Rank::Nine => 9,
+        Rank::Ten => 10,
+        Rank::Jack => 11,
+        Rank::Queen => 12,
+        Rank::King => 13,
+        Rank::Ace => 14,
+    }
+}
+
+/// The engine suit for a wire suit value, or `None` when it is not a
+/// real suit.
+#[must_use]
+pub fn suit_from_proto(value: i32) -> Option<Suit> {
+    Suit::ALL.get(usize::try_from(value - 1).ok()?).copied()
+}
+
+/// The wire suit for an engine suit.
+#[must_use]
+pub fn suit_to_proto(suit: Suit) -> i32 {
+    match suit {
+        Suit::Clubs => 1,
+        Suit::Diamonds => 2,
+        Suit::Hearts => 3,
+        Suit::Spades => 4,
+    }
+}
+
+/// One table run's game flow: the flow for the selected game, behind an
+/// enum because [`GameFlow`] is generic over the module.
+#[derive(Clone, Debug, PartialEq)]
+pub enum GameRun {
+    /// A Hearts run.
+    Hearts(GameFlow<Hearts>),
+    /// A Euchre run.
+    Euchre(GameFlow<Euchre>),
+    /// A Big Two run.
+    BigTwo(GameFlow<BigTwo>),
+    /// A Hold'em run. Boxed: the Hold'em flow is the largest variant by
+    /// far (a full deck plus pots), and an unboxed enum would carry its
+    /// size in every run.
+    Holdem(Box<GameFlow<Holdem>>),
+}
+
+impl GameRun {
+    /// The game this run plays.
+    #[must_use]
+    pub const fn game(&self) -> Game {
+        match self {
+            Self::Hearts(_) => Game::Hearts,
+            Self::Euchre(_) => Game::Euchre,
+            Self::BigTwo(_) => Game::BigTwo,
+            Self::Holdem(_) => Game::Holdem,
+        }
+    }
+
+    /// The run's hand phase.
+    #[must_use]
+    pub fn phase(&self) -> FlowPhase {
+        match self {
+            Self::Hearts(flow) => flow.phase(),
+            Self::Euchre(flow) => flow.phase(),
+            Self::BigTwo(flow) => flow.phase(),
+            Self::Holdem(flow) => flow.phase(),
+        }
+    }
+
+    /// The per-hand turn token: 0 between hands, 1 from the deal, then
+    /// one higher per game action.
+    #[must_use]
+    pub fn turn_token(&self) -> u64 {
+        match self {
+            Self::Hearts(flow) => flow.turn_token(),
+            Self::Euchre(flow) => flow.turn_token(),
+            Self::BigTwo(flow) => flow.turn_token(),
+            Self::Holdem(flow) => flow.turn_token(),
+        }
+    }
+
+    /// The current hand number within the run, starting at 1.
+    #[must_use]
+    pub fn hand_no(&self) -> u32 {
+        match self {
+            Self::Hearts(flow) => flow.hand_no(),
+            Self::Euchre(flow) => flow.hand_no(),
+            Self::BigTwo(flow) => flow.hand_no(),
+            Self::Holdem(flow) => flow.hand_no(),
+        }
+    }
+
+    /// Run points per seat position: `scores()[n - 1]` is seat `n`'s total.
+    #[must_use]
+    pub fn scores(&self) -> [u32; MAX_SEATS] {
+        match self {
+            Self::Hearts(flow) => flow.scores(),
+            Self::Euchre(flow) => flow.scores(),
+            Self::BigTwo(flow) => flow.scores(),
+            Self::Holdem(flow) => flow.scores(),
+        }
+    }
+
+    /// The team per seat position (`0` is unteamed). Euchre pins the
+    /// fixed opposite teams (seats 1 and 3 vs 2 and 4); the other games
+    /// do not team.
+    #[must_use]
+    pub fn teams(&self) -> [u8; MAX_SEATS] {
+        match self {
+            Self::Hearts(flow) => flow.teams(),
+            Self::Euchre(flow) => flow.teams(),
+            Self::BigTwo(flow) => flow.teams(),
+            Self::Holdem(flow) => flow.teams(),
+        }
+    }
+
+    /// A new run for `game` under `rules`: the module's config from the
+    /// wire settings, defaulting every unset numeric field to the
+    /// module's default (0 means default, as `HeartsRules` documents).
+    /// A settings block for a different game, or a rules version other
+    /// than the module's, is refused.
+    ///
+    /// # Errors
+    ///
+    /// [`FlowRefusal::invalid_rules`] for an unknown version, a
+    /// mismatched settings block, or an out-of-range option.
+    pub fn new(game: Game, rules: &GameRules) -> Result<Self, FlowRefusal> {
+        let version: u32 = rules
+            .rules_version
+            .parse()
+            .map_err(|_| FlowRefusal::invalid_rules())?;
+        match game {
+            Game::Hearts => {
+                if version != Hearts::RULES_VERSION {
+                    return Err(FlowRefusal::invalid_rules());
+                }
+                let config = match &rules.settings {
+                    None => HeartsRules::default(),
+                    Some(WireSettings::Hearts(settings)) => HeartsRules {
+                        target_score: settings.target_score,
+                    },
+                    Some(_) => return Err(FlowRefusal::invalid_rules()),
+                };
+                Ok(Self::Hearts(GameFlow::new(config, [0; MAX_SEATS])))
+            }
+            Game::Euchre => {
+                if version != Euchre::RULES_VERSION {
+                    return Err(FlowRefusal::invalid_rules());
+                }
+                let defaults = EuchreConfig::default();
+                let config = match &rules.settings {
+                    None => defaults,
+                    Some(WireSettings::Euchre(settings)) => {
+                        let target_score = match u8::try_from(settings.target_score) {
+                            Ok(0) => defaults.target_score,
+                            Ok(score) => score,
+                            Err(_) => return Err(FlowRefusal::invalid_rules()),
+                        };
+                        EuchreConfig {
+                            target_score,
+                            stick_the_dealer: settings.stick_the_dealer,
+                            allow_defend_alone: settings.allow_defend_alone,
+                        }
+                    }
+                    Some(_) => return Err(FlowRefusal::invalid_rules()),
+                };
+                let mut teams = [0; MAX_SEATS];
+                teams[0] = 1;
+                teams[1] = 2;
+                teams[2] = 1;
+                teams[3] = 2;
+                Ok(Self::Euchre(GameFlow::new(config, teams)))
+            }
+            Game::BigTwo => {
+                if version != BigTwo::RULES_VERSION {
+                    return Err(FlowRefusal::invalid_rules());
+                }
+                match &rules.settings {
+                    None | Some(WireSettings::BigTwo(_)) => {}
+                    Some(_) => return Err(FlowRefusal::invalid_rules()),
+                }
+                Ok(Self::BigTwo(GameFlow::new(
+                    BigTwoConfig::default(),
+                    [0; MAX_SEATS],
+                )))
+            }
+            Game::Holdem => {
+                if version != Holdem::RULES_VERSION {
+                    return Err(FlowRefusal::invalid_rules());
+                }
+                let defaults = HoldemConfig::default();
+                let config = match &rules.settings {
+                    None => defaults,
+                    Some(WireSettings::HoldEm(settings)) => HoldemConfig {
+                        small_blind: nonzero_or(settings.small_blind, defaults.small_blind),
+                        big_blind: nonzero_or(settings.big_blind, defaults.big_blind),
+                        starting_stack: nonzero_or(
+                            settings.starting_stack,
+                            defaults.starting_stack,
+                        ),
+                    },
+                    Some(_) => return Err(FlowRefusal::invalid_rules()),
+                };
+                if config.validate().is_err() {
+                    return Err(FlowRefusal::invalid_rules());
+                }
+                Ok(Self::Holdem(Box::new(GameFlow::new(
+                    config,
+                    [0; MAX_SEATS],
+                ))))
+            }
+        }
+    }
+
+    /// Start the next hand on this run and deal it, in one step: a
+    /// settled run first moves to the lobby (`NextHand`, rotating the
+    /// dealer), then `StartHand` pins the seats and stacks and `Deal`
+    /// shuffles through the module. The deal's audit record is dropped
+    /// (no audit store exists yet — see the module docs); the dealt
+    /// hand is visible in the view.
+    ///
+    /// # Errors
+    ///
+    /// The [`FlowRefusal`] for the first precondition that fails: the
+    /// run is mid-hand, the seat count does not fit the game, or the
+    /// module refuses the deal.
+    pub fn start_hand(
+        self,
+        seat_count: u8,
+        starting_stacks: BTreeMap<Seat, u64>,
+        entropy: &mut dyn Entropy,
+    ) -> Result<Self, FlowRefusal> {
+        match self {
+            Self::Hearts(flow) => Ok(Self::Hearts(start_flow(
+                flow,
+                &Hearts,
+                seat_count,
+                starting_stacks,
+                entropy,
+                hearts_refusal,
+            )?)),
+            Self::Euchre(flow) => Ok(Self::Euchre(start_flow(
+                flow,
+                &Euchre,
+                seat_count,
+                starting_stacks,
+                entropy,
+                euchre_refusal,
+            )?)),
+            Self::BigTwo(flow) => Ok(Self::BigTwo(start_flow(
+                flow,
+                &BigTwo,
+                seat_count,
+                starting_stacks,
+                entropy,
+                big_two_refusal,
+            )?)),
+            Self::Holdem(flow) => Ok(Self::Holdem(Box::new(start_flow(
+                *flow,
+                &Holdem,
+                seat_count,
+                starting_stacks,
+                entropy,
+                holdem_refusal,
+            )?))),
+        }
+    }
+
+    /// Apply one game action by `seat` through the module: the
+    /// `PlayStep` of `spec/GameFlow.tla`. The module enforces the turn
+    /// and the legality; this only routes. A turn action whose slot does
+    /// not match the hand's game is refused.
+    ///
+    /// # Errors
+    ///
+    /// The [`FlowRefusal`] for the refusal: not the seat's turn, an
+    /// illegal card or combination, a hand that is not in play, or a
+    /// mismatched game slot.
+    pub fn apply_game(
+        self,
+        seat: Seat,
+        action: &TurnAction,
+        entropy: &mut dyn Entropy,
+    ) -> Result<Self, FlowRefusal> {
+        match (self, action) {
+            (Self::Hearts(flow), TurnAction::Hearts(action)) => {
+                let outcome = flow
+                    .apply(
+                        &Hearts,
+                        FlowAction::Game {
+                            seat,
+                            action: action.clone(),
+                        },
+                        entropy,
+                    )
+                    .map_err(|error| flow_refusal(error, hearts_refusal))?;
+                Ok(Self::Hearts(outcome.state))
+            }
+            (Self::Euchre(flow), TurnAction::Euchre(action)) => {
+                let outcome = flow
+                    .apply(
+                        &Euchre,
+                        FlowAction::Game {
+                            seat,
+                            action: *action,
+                        },
+                        entropy,
+                    )
+                    .map_err(|error| flow_refusal(error, euchre_refusal))?;
+                Ok(Self::Euchre(outcome.state))
+            }
+            (Self::BigTwo(flow), TurnAction::BigTwo(action)) => {
+                let outcome = flow
+                    .apply(
+                        &BigTwo,
+                        FlowAction::Game {
+                            seat,
+                            action: action.clone(),
+                        },
+                        entropy,
+                    )
+                    .map_err(|error| flow_refusal(error, big_two_refusal))?;
+                Ok(Self::BigTwo(outcome.state))
+            }
+            (Self::Holdem(flow), TurnAction::Holdem(action)) => {
+                let outcome = (*flow)
+                    .apply(
+                        &Holdem,
+                        FlowAction::Game {
+                            seat,
+                            action: *action,
+                        },
+                        entropy,
+                    )
+                    .map_err(|error| flow_refusal(error, holdem_refusal))?;
+                Ok(Self::Holdem(Box::new(outcome.state)))
+            }
+            _ => Err(FlowRefusal::wrong_game()),
+        }
+    }
+
+    /// The seat to act now, if any: the seat whose legal actions are
+    /// non-empty. Every module returns no actions for a seat that is not
+    /// to act, so the scan finds the acting seat without per-game turn
+    /// fields; a complete hand, or a hand with no cards yet, has none.
+    #[must_use]
+    pub fn acting_seat(&self) -> Option<Seat> {
+        match self {
+            Self::Hearts(flow) => acting_seat_for(flow, &Hearts),
+            Self::Euchre(flow) => acting_seat_for(flow, &Euchre),
+            Self::BigTwo(flow) => acting_seat_for(flow, &BigTwo),
+            Self::Holdem(flow) => acting_seat_for(flow, &Holdem),
+        }
+    }
+
+    /// The dealer for the current or next hand; rotates each hand.
+    #[must_use]
+    pub fn dealer(&self) -> Seat {
+        match self {
+            Self::Hearts(flow) => flow.dealer(),
+            Self::Euchre(flow) => flow.dealer(),
+            Self::BigTwo(flow) => flow.dealer(),
+            Self::Holdem(flow) => flow.dealer(),
+        }
+    }
+
+    /// Whether the current hand's module state reports the hand
+    /// complete. `false` when no hand is dealt or the module state is
+    /// absent.
+    #[must_use]
+    pub fn is_complete(&self) -> bool {
+        match self {
+            Self::Hearts(flow) => is_complete_for(flow, &Hearts),
+            Self::Euchre(flow) => is_complete_for(flow, &Euchre),
+            Self::BigTwo(flow) => is_complete_for(flow, &BigTwo),
+            Self::Holdem(flow) => is_complete_for(flow, &Holdem),
+        }
+    }
+
+    /// The run-point winner of the current hand, if it is complete and
+    /// has a single winner. The caller is the service's `EndHand`: a
+    /// finished hand settles by crediting this seat one run point. The
+    /// rules are per game, from the module state:
+    /// * Hold'em: a fold win credits the sole remaining contender; a
+    ///   showdown credits the largest award, ties to the lowest seat
+    ///   (awards are seats-ascending).
+    /// * Hearts: the lowest hand score (fewest points taken); ties to
+    ///   the lowest seat. A moon-shooter scores −26, so they win the
+    ///   hand.
+    /// * Big Two: the first seat in the finishing order.
+    /// * Euchre: the team that won the hand, credited to its lowest
+    ///   seat (seats 1 and 3 are team one, 2 and 4 team two; the team's
+    ///   points are summed in the view, so either seat credits the
+    ///   team).
+    ///
+    /// Returns `None` when the hand is not complete, or when no single
+    /// winner exists (a tie the rules above do not break — unreachable
+    /// for the shipped games, whose completion always names one).
+    #[must_use]
+    pub fn winner(&self) -> Option<Seat> {
+        match self {
+            Self::Hearts(flow) => {
+                let state = flow.hand()?.game_state()?;
+                let scores = state.hand_scores?;
+                scores
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, score)| *score)
+                    .map(|(index, _)| Seat(u8::try_from(index + 1).unwrap_or(u8::MAX)))
+            }
+            Self::Euchre(flow) => {
+                let state = flow.hand()?.game_state()?;
+                let maker = state.maker?;
+                let maker_team = team_of(maker);
+                let (one, two) = score_hand(
+                    maker_team,
+                    state.tricks[maker_team.index()],
+                    state.alone.is_some(),
+                );
+                let winning = if one > two {
+                    Team::One
+                } else if two > one {
+                    Team::Two
+                } else {
+                    return None;
+                };
+                Some(match winning {
+                    Team::One => Seat(1),
+                    Team::Two => Seat(2),
+                })
+            }
+            Self::BigTwo(flow) => {
+                let hand = flow.hand()?;
+                let (state, cards) = (hand.game_state()?, hand.cards()?);
+                hand_result(state, cards).and_then(|result| result.winner())
+            }
+            Self::Holdem(flow) => {
+                let state = flow.hand()?.game_state()?;
+                match &state.outcome {
+                    Some(Outcome::FoldWin { winner, .. }) => Some(*winner),
+                    Some(Outcome::Showdown(showdown)) => showdown
+                        .awards
+                        .iter()
+                        .min_by_key(|(seat, amount)| (Reverse(*amount), *seat))
+                        .map(|(seat, _)| *seat),
+                    None => None,
+                }
+            }
+        }
+    }
+
+    /// End the hand in progress: a finished hand settles (the winner is
+    /// credited one run point), an unfinished hand aborts (void, no
+    /// winner) so the next hand can start. A hand still being dealt
+    /// aborts too. Between hands there is nothing to end.
+    ///
+    /// # Errors
+    ///
+    /// The [`FlowRefusal`] for the refusal: a complete hand with no
+    /// single winner to credit, or a flow refusal from the settle or
+    /// abort step.
+    pub fn end_hand(self, entropy: &mut dyn Entropy) -> Result<Self, FlowRefusal> {
+        let phase = self.phase();
+        match phase {
+            FlowPhase::Playing => {
+                if self.is_complete() {
+                    self.settle(entropy)
+                } else {
+                    self.abort(entropy)
+                }
+            }
+            FlowPhase::Dealing => self.abort(entropy),
+            FlowPhase::Settled | FlowPhase::Lobby => Ok(self),
+        }
+    }
+
+    /// Settle the finished hand, crediting its winner one run point.
+    ///
+    /// # Errors
+    ///
+    /// [`FlowRefusal::no_winner`] when the hand is not complete or has
+    /// no single winner; otherwise the flow refusal from the settle
+    /// step.
+    pub fn settle(self, entropy: &mut dyn Entropy) -> Result<Self, FlowRefusal> {
+        let winner = self.winner().ok_or_else(FlowRefusal::no_winner)?;
+        match self {
+            Self::Hearts(flow) => Ok(Self::Hearts(apply_flow(
+                flow,
+                &Hearts,
+                FlowAction::Settle { winner },
+                entropy,
+                hearts_refusal,
+            )?)),
+            Self::Euchre(flow) => Ok(Self::Euchre(apply_flow(
+                flow,
+                &Euchre,
+                FlowAction::Settle { winner },
+                entropy,
+                euchre_refusal,
+            )?)),
+            Self::BigTwo(flow) => Ok(Self::BigTwo(apply_flow(
+                flow,
+                &BigTwo,
+                FlowAction::Settle { winner },
+                entropy,
+                big_two_refusal,
+            )?)),
+            Self::Holdem(flow) => Ok(Self::Holdem(Box::new(apply_flow(
+                *flow,
+                &Holdem,
+                FlowAction::Settle { winner },
+                entropy,
+                holdem_refusal,
+            )?))),
+        }
+    }
+
+    /// Void the unfinished hand and return to the lobby for a redeal.
+    ///
+    /// # Errors
+    ///
+    /// The [`FlowRefusal`] from the abort step.
+    pub fn abort(self, entropy: &mut dyn Entropy) -> Result<Self, FlowRefusal> {
+        match self {
+            Self::Hearts(flow) => Ok(Self::Hearts(apply_flow(
+                flow,
+                &Hearts,
+                FlowAction::Abort,
+                entropy,
+                hearts_refusal,
+            )?)),
+            Self::Euchre(flow) => Ok(Self::Euchre(apply_flow(
+                flow,
+                &Euchre,
+                FlowAction::Abort,
+                entropy,
+                euchre_refusal,
+            )?)),
+            Self::BigTwo(flow) => Ok(Self::BigTwo(apply_flow(
+                flow,
+                &BigTwo,
+                FlowAction::Abort,
+                entropy,
+                big_two_refusal,
+            )?)),
+            Self::Holdem(flow) => Ok(Self::Holdem(Box::new(apply_flow(
+                *flow,
+                &Holdem,
+                FlowAction::Abort,
+                entropy,
+                holdem_refusal,
+            )?))),
+        }
+    }
+
+    /// Move the dealer button to `dealer`, in any phase.
+    ///
+    /// # Errors
+    ///
+    /// The [`FlowRefusal`] from the move step (the seat is not in this
+    /// hand).
+    pub fn move_dealer(self, dealer: Seat, entropy: &mut dyn Entropy) -> Result<Self, FlowRefusal> {
+        match self {
+            Self::Hearts(flow) => Ok(Self::Hearts(apply_flow(
+                flow,
+                &Hearts,
+                FlowAction::MoveDealer { dealer },
+                entropy,
+                hearts_refusal,
+            )?)),
+            Self::Euchre(flow) => Ok(Self::Euchre(apply_flow(
+                flow,
+                &Euchre,
+                FlowAction::MoveDealer { dealer },
+                entropy,
+                euchre_refusal,
+            )?)),
+            Self::BigTwo(flow) => Ok(Self::BigTwo(apply_flow(
+                flow,
+                &BigTwo,
+                FlowAction::MoveDealer { dealer },
+                entropy,
+                big_two_refusal,
+            )?)),
+            Self::Holdem(flow) => Ok(Self::Holdem(Box::new(apply_flow(
+                *flow,
+                &Holdem,
+                FlowAction::MoveDealer { dealer },
+                entropy,
+                holdem_refusal,
+            )?))),
+        }
+    }
+}
+
+/// Whether the hand `flow` holds reports complete through `module`.
+/// `false` when no hand is dealt or the module state is absent.
+fn is_complete_for<M: GameModule>(flow: &GameFlow<M>, module: &M) -> bool
+where
+    M::Config: Clone,
+    M::State: Clone,
+{
+    flow.hand()
+        .and_then(|hand| hand.game_state())
+        .is_some_and(|state| module.is_complete(state))
+}
+
+/// Apply one flow action to `flow`, mapping refusals through the
+/// module's refusal function. Pure: the caller commits the returned
+/// flow.
+fn apply_flow<M: GameModule>(
+    flow: GameFlow<M>,
+    module: &M,
+    action: FlowAction<M>,
+    entropy: &mut dyn Entropy,
+    map_module: impl Fn(&M::Error) -> FlowRefusal,
+) -> Result<GameFlow<M>, FlowRefusal>
+where
+    M::Config: Clone,
+    M::State: Clone,
+{
+    flow.apply(module, action, entropy)
+        .map(|outcome| outcome.state)
+        .map_err(|error| flow_refusal(error, map_module))
+}
+
+/// Start and deal one hand on `flow`, moving a settled run to the lobby
+/// first. Pure: the caller commits the returned flow.
+fn start_flow<M: GameModule>(
+    flow: GameFlow<M>,
+    module: &M,
+    seat_count: u8,
+    starting_stacks: BTreeMap<Seat, u64>,
+    entropy: &mut dyn Entropy,
+    map_module: impl Fn(&M::Error) -> FlowRefusal,
+) -> Result<GameFlow<M>, FlowRefusal>
+where
+    M::Config: Clone,
+    M::State: Clone,
+{
+    let mut flow = flow;
+    if flow.phase() == FlowPhase::Settled {
+        flow = flow
+            .apply(module, FlowAction::NextHand, entropy)
+            .map_err(|error| flow_refusal(error, &map_module))?
+            .state;
+    }
+    flow = flow
+        .apply(
+            module,
+            FlowAction::StartHand {
+                seat_count,
+                starting_stacks,
+            },
+            entropy,
+        )
+        .map_err(|error| flow_refusal(error, &map_module))?
+        .state;
+    flow = flow
+        .apply(module, FlowAction::Deal, entropy)
+        .map_err(|error| flow_refusal(error, &map_module))?
+        .state;
+    Ok(flow)
+}
+
+/// The acting seat of `flow`, via the legal-actions scan.
+fn acting_seat_for<M: GameModule>(flow: &GameFlow<M>, module: &M) -> Option<Seat>
+where
+    M::Config: Clone,
+    M::State: Clone,
+{
+    let hand = flow.hand()?;
+    let (state, cards) = (hand.game_state()?, hand.cards()?);
+    (1..=hand.seat_count())
+        .map(Seat)
+        .find(|seat| !module.legal_actions(state, cards, *seat).is_empty())
+}
+
+/// A proto `0` means the module default; any other value is used as-is.
+const fn nonzero_or(value: u64, default: u64) -> u64 {
+    if value == 0 { default } else { value }
+}
+
+/// The game-flow state of one table run, held in [`SessionState`](crate::machine::SessionState).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlowState {
+    /// The run's flow for the selected game.
+    pub run: GameRun,
+    /// The members in flow-seat order: `hand_members[n - 1]` is the
+    /// member in flow `Seat(n)` of the current (or most recent) hand.
+    pub hand_members: Vec<MemberId>,
+    /// The current hand's ID (`hand-<start cursor>`, matching the
+    /// history projection), set at `BeginHand`.
+    pub hand_id: String,
+}
+
+impl FlowState {
+    /// The member in flow `seat`, if that seat plays in this hand.
+    #[must_use]
+    pub fn member_at(&self, seat: Seat) -> Option<MemberId> {
+        seat.0
+            .checked_sub(1)
+            .and_then(|index| self.hand_members.get(usize::from(index)).copied())
+    }
+
+    /// The flow seat of `member` in this hand, if they play in it.
+    #[must_use]
+    pub fn seat_of(&self, member: MemberId) -> Option<Seat> {
+        self.hand_members
+            .iter()
+            .position(|held| *held == member)
+            .map(|index| Seat(u8::try_from(index + 1).unwrap_or(u8::MAX)))
+    }
+
+    /// The run's scores as wire [`GameScore`]s, in seat order. Teamed
+    /// seats share one entry (Euchre: seats 1 and 3, seats 2 and 4),
+    /// with the team's summed points; unteamed seats get one entry each.
+    #[must_use]
+    pub fn game_scores(&self) -> Vec<GameScore> {
+        let scores = self.run.scores();
+        let teams = self.run.teams();
+        // Group key: a nonzero team groups its seats under one entry;
+        // team 0 is unteamed, so each seat gets a unique negative key.
+        let mut groups: Vec<(i64, Vec<String>, i64)> = Vec::new();
+        for (index, member) in self.hand_members.iter().enumerate() {
+            let team = teams[index];
+            let key: i64 = if team == 0 {
+                -1 - i64::try_from(index).unwrap_or(0)
+            } else {
+                i64::from(team)
+            };
+            let points = i64::from(scores[index]);
+            if let Some(group) = groups.iter_mut().find(|(held, _, _)| *held == key) {
+                group.1.push(member.0.to_string());
+                group.2 += points;
+            } else {
+                groups.push((key, vec![member.0.to_string()], points));
+            }
+        }
+        groups
+            .into_iter()
+            .map(|(_, member_ids, points)| GameScore { member_ids, points })
+            .collect()
+    }
+
+    /// The authorized hand view for `viewer`, or `None` when no hand is
+    /// dealt (between hands, or before the first hand). The view carries
+    /// only what the viewer may see: their own cards, the public board
+    /// and current play, and their own legal actions. `turn_deadline`
+    /// stays absent: no deadline source exists until the host timer
+    /// lands (#75), so absence means "no timer", never an invented
+    /// deadline.
+    #[must_use]
+    pub fn hand_view(
+        &self,
+        viewer: MemberId,
+        rules: &GameRules,
+        game_run_id: &str,
+    ) -> Option<HandView> {
+        let viewer_seat = self.seat_of(viewer);
+        match &self.run {
+            GameRun::Hearts(flow) => flow.hand().and_then(|hand| {
+                let (state, cards) = (hand.game_state()?, hand.cards()?);
+                Some(hearts_view(
+                    self,
+                    state,
+                    cards,
+                    viewer_seat,
+                    rules,
+                    game_run_id,
+                ))
+            }),
+            GameRun::Euchre(flow) => flow.hand().and_then(|hand| {
+                let (state, cards) = (hand.game_state()?, hand.cards()?);
+                Some(euchre_view(
+                    self,
+                    state,
+                    cards,
+                    viewer_seat,
+                    rules,
+                    game_run_id,
+                ))
+            }),
+            GameRun::BigTwo(flow) => flow.hand().and_then(|hand| {
+                let (state, cards) = (hand.game_state()?, hand.cards()?);
+                Some(big_two_view(
+                    self,
+                    state,
+                    cards,
+                    viewer_seat,
+                    rules,
+                    game_run_id,
+                ))
+            }),
+            GameRun::Holdem(flow) => flow.hand().and_then(|hand| {
+                let (state, cards) = (hand.game_state()?, hand.cards()?);
+                Some(holdem_view(
+                    self,
+                    state,
+                    cards,
+                    viewer_seat,
+                    rules,
+                    game_run_id,
+                ))
+            }),
+        }
+    }
+}
+
+/// The hand-view fields every game shares.
+struct CommonView {
+    acting_member_id: Option<String>,
+    own_cards: Vec<ProtoCard>,
+    board: Vec<ProtoCard>,
+}
+
+fn common_view(
+    state: &FlowState,
+    cards: &HandCards,
+    viewer_seat: Option<Seat>,
+    acting_seat: Option<Seat>,
+) -> CommonView {
+    CommonView {
+        acting_member_id: acting_seat
+            .and_then(|seat| state.member_at(seat))
+            .map(|member| member.0.to_string()),
+        own_cards: viewer_seat
+            .map(|seat| sorted_cards(cards.cards_in(Zone::Hand(seat))))
+            .unwrap_or_default(),
+        board: sorted_cards(cards.cards_in(Zone::Board)),
+    }
+}
+
+/// Cards as wire cards, sorted by engine ID so the view is stable.
+fn sorted_cards(cards: Vec<Card>) -> Vec<ProtoCard> {
+    let mut cards = cards;
+    cards.sort_by_key(|card| card.id());
+    cards.into_iter().map(card_to_proto).collect()
+}
+
+/// The current trick as one `PlayedCards` per seat, in play order.
+fn trick_play(state: &FlowState, trick: &[(Seat, Card)]) -> Vec<PlayedCards> {
+    trick
+        .iter()
+        .filter_map(|(seat, card)| {
+            state.member_at(*seat).map(|member| PlayedCards {
+                member_id: member.0.to_string(),
+                cards: vec![card_to_proto(*card)],
+            })
+        })
+        .collect()
+}
+
+/// One card-selection action over `eligible` cards.
+fn selection(eligible: Vec<Card>, min_cards: u32, max_cards: u32) -> LegalAction {
+    LegalAction {
+        action: Some(WireLegalAction::PlayCards(CardSelection {
+            eligible_cards: sorted_cards(eligible),
+            min_cards,
+            max_cards,
+        })),
+    }
+}
+
+/// The Hearts hand view: stage from the hand phase, the current trick,
+/// and the viewer's legal pass/play selections. A pass is one action
+/// over the whole hand (choose any three); the engine enumerates the
+/// 286 combinations, the view does not.
+fn hearts_view(
+    state: &FlowState,
+    hand_state: &HeartsState,
+    cards: &HandCards,
+    viewer_seat: Option<Seat>,
+    rules: &GameRules,
+    game_run_id: &str,
+) -> HandView {
+    let stage = match hand_state.phase {
+        HeartsPhase::Passing => "passing",
+        HeartsPhase::Playing => "playing",
+        HeartsPhase::Complete => "complete",
+    };
+    let common = common_view(state, cards, viewer_seat, state.run.acting_seat());
+    let mut legal_actions = Vec::new();
+    if let Some(seat) = viewer_seat {
+        let actions = Hearts.legal_actions(hand_state, cards, seat);
+        let mut plays = Vec::new();
+        let mut passing = false;
+        for action in actions {
+            match action {
+                HeartsAction::Pass(_) => passing = true,
+                HeartsAction::Play(card) => plays.push(card),
+            }
+        }
+        if passing {
+            legal_actions.push(LegalAction {
+                action: Some(WireLegalAction::PassCards(CardSelection {
+                    eligible_cards: common.own_cards.clone(),
+                    min_cards: 3,
+                    max_cards: 3,
+                })),
+            });
+        }
+        if !plays.is_empty() {
+            legal_actions.push(selection(plays, 1, 1));
+        }
+    }
+    HandView {
+        hand_id: state.hand_id.clone(),
+        rules: Some(rules.clone()),
+        stage: stage.to_owned(),
+        acting_member_id: common.acting_member_id,
+        own_cards: common.own_cards,
+        board: common.board,
+        current_play: trick_play(state, &hand_state.trick),
+        legal_actions,
+        pots: vec![],
+        shuffle_commitment: vec![],
+        street_commitments: vec![],
+        scores: state.game_scores(),
+        game_run_id: game_run_id.to_owned(),
+        turn_deadline_unix_ms: None,
+    }
+}
+
+/// The Euchre hand view: the upcard rides on the board while it is
+/// still on the table (both bidding rounds); the trump choice covers
+/// both naming a suit in round two and, with the upcard's suit as the
+/// only eligible suit, ordering it up in round one — the client sends
+/// `order_up` for that choice in round one. `go_alone` has no generic
+/// slot: the maker sees only `pass_turn` in the declare-alone phase,
+/// so going alone needs the per-game view — recorded on #73 as a wire
+/// gap rather than invented here.
+fn euchre_view(
+    state: &FlowState,
+    hand_state: &EuchreState,
+    cards: &HandCards,
+    viewer_seat: Option<Seat>,
+    rules: &GameRules,
+    game_run_id: &str,
+) -> HandView {
+    let stage = match hand_state.phase {
+        EuchrePhase::BidRound1 => "bid-round-one",
+        EuchrePhase::BidRound2 => "bid-round-two",
+        EuchrePhase::DealerDiscard => "dealer-discard",
+        EuchrePhase::DeclareAlone => "declare-alone",
+        EuchrePhase::Play => "play",
+        EuchrePhase::Complete => "complete",
+    };
+    let mut common = common_view(state, cards, viewer_seat, state.run.acting_seat());
+    if matches!(
+        hand_state.phase,
+        EuchrePhase::BidRound1 | EuchrePhase::BidRound2
+    ) {
+        common.board = vec![card_to_proto(hand_state.upcard)];
+    }
+    let mut legal_actions = Vec::new();
+    if let Some(seat) = viewer_seat {
+        let actions = Euchre.legal_actions(hand_state, cards, seat);
+        let mut trump_suits = Vec::new();
+        let mut order_up = false;
+        let mut pass = false;
+        let mut discards = Vec::new();
+        let mut plays = Vec::new();
+        for action in actions {
+            match action {
+                EuchreAction::OrderUp => order_up = true,
+                EuchreAction::Pass => pass = true,
+                EuchreAction::NameTrump(suit) => trump_suits.push(suit),
+                EuchreAction::Discard(card) => discards.push(card),
+                EuchreAction::GoAlone => {}
+                EuchreAction::Play(card) => plays.push(card),
+            }
+        }
+        if order_up {
+            legal_actions.push(LegalAction {
+                action: Some(WireLegalAction::ChooseTrump(TrumpOptions {
+                    eligible_suits: vec![suit_to_proto(hand_state.upcard.suit())],
+                    may_go_alone: true,
+                })),
+            });
+        }
+        if !trump_suits.is_empty() {
+            legal_actions.push(LegalAction {
+                action: Some(WireLegalAction::ChooseTrump(TrumpOptions {
+                    eligible_suits: trump_suits
+                        .iter()
+                        .map(|suit| suit_to_proto(*suit))
+                        .collect(),
+                    may_go_alone: true,
+                })),
+            });
+        }
+        if !discards.is_empty() {
+            legal_actions.push(LegalAction {
+                action: Some(WireLegalAction::Discard(CardSelection {
+                    eligible_cards: sorted_cards(discards),
+                    min_cards: 1,
+                    max_cards: 1,
+                })),
+            });
+        }
+        if !plays.is_empty() {
+            legal_actions.push(selection(plays, 1, 1));
+        }
+        if pass {
+            legal_actions.push(LegalAction {
+                action: Some(WireLegalAction::PassTurn(Empty {})),
+            });
+        }
+    }
+    HandView {
+        hand_id: state.hand_id.clone(),
+        rules: Some(rules.clone()),
+        stage: stage.to_owned(),
+        acting_member_id: common.acting_member_id,
+        own_cards: common.own_cards,
+        board: common.board,
+        current_play: trick_play(state, &hand_state.trick),
+        legal_actions,
+        pots: vec![],
+        shuffle_commitment: vec![],
+        street_commitments: vec![],
+        scores: state.game_scores(),
+        game_run_id: game_run_id.to_owned(),
+        turn_deadline_unix_ms: None,
+    }
+}
+
+/// The Big Two hand view: the current combination as one play, and the
+/// viewer's legal plays as one selection over the union of the cards in
+/// any legal combination (the engine validates the chosen combination;
+/// the exact pattern groups live in the per-game view).
+fn big_two_view(
+    state: &FlowState,
+    hand_state: &BigTwoState,
+    cards: &HandCards,
+    viewer_seat: Option<Seat>,
+    rules: &GameRules,
+    game_run_id: &str,
+) -> HandView {
+    let stage = if hand_state.is_complete() {
+        "complete"
+    } else {
+        "playing"
+    };
+    let common = common_view(state, cards, viewer_seat, state.run.acting_seat());
+    let current_play = match hand_state.current_owner() {
+        Some(owner) if !hand_state.current_play().is_empty() => state
+            .member_at(owner)
+            .map(|member| PlayedCards {
+                member_id: member.0.to_string(),
+                cards: sorted_cards(hand_state.current_play().to_vec()),
+            })
+            .into_iter()
+            .collect(),
+        _ => vec![],
+    };
+    let mut legal_actions = Vec::new();
+    if let Some(seat) = viewer_seat {
+        let actions = BigTwo.legal_actions(hand_state, cards, seat);
+        let mut union: Vec<Card> = Vec::new();
+        let mut pass = false;
+        let mut min_len = usize::MAX;
+        let mut max_len = 0;
+        for action in actions {
+            match action {
+                BigTwoAction::Play(combination) => {
+                    min_len = min_len.min(combination.len());
+                    max_len = max_len.max(combination.len());
+                    for card in combination {
+                        if !union.contains(&card) {
+                            union.push(card);
+                        }
+                    }
+                }
+                BigTwoAction::Pass => pass = true,
+            }
+        }
+        if !union.is_empty() {
+            legal_actions.push(selection(
+                union,
+                u32::try_from(min_len).unwrap_or(1),
+                u32::try_from(max_len).unwrap_or(5),
+            ));
+        }
+        if pass {
+            legal_actions.push(LegalAction {
+                action: Some(WireLegalAction::PassTurn(Empty {})),
+            });
+        }
+    }
+    HandView {
+        hand_id: state.hand_id.clone(),
+        rules: Some(rules.clone()),
+        stage: stage.to_owned(),
+        acting_member_id: common.acting_member_id,
+        own_cards: common.own_cards,
+        board: common.board,
+        current_play,
+        legal_actions,
+        pots: vec![],
+        shuffle_commitment: vec![],
+        street_commitments: vec![],
+        scores: state.game_scores(),
+        game_run_id: game_run_id.to_owned(),
+        turn_deadline_unix_ms: None,
+    }
+}
+
+/// The Hold'em hand view: the street as the stage, the board, the pots
+/// and the street commitments from the module state, and the betting
+/// options (with their ranges) as the legal actions.
+fn holdem_view(
+    state: &FlowState,
+    hand_state: &HoldemState,
+    cards: &HandCards,
+    viewer_seat: Option<Seat>,
+    rules: &GameRules,
+    game_run_id: &str,
+) -> HandView {
+    let stage = if hand_state.phase == HoldemPhase::Complete {
+        "complete"
+    } else {
+        match hand_state.street {
+            HoldemStreet::Preflop => "preflop",
+            HoldemStreet::Flop => "flop",
+            HoldemStreet::Turn => "turn",
+            HoldemStreet::River => "river",
+        }
+    };
+    let common = common_view(state, cards, viewer_seat, state.run.acting_seat());
+    let pots = Holdem
+        .current_pots(hand_state)
+        .into_iter()
+        .map(|pot| ProtoPot {
+            amount: pot.amount,
+            eligible_member_ids: pot
+                .eligible
+                .iter()
+                .filter_map(|seat| state.member_at(*seat))
+                .map(|member| member.0.to_string())
+                .collect(),
+        })
+        .collect();
+    let street_commitments = state
+        .hand_members
+        .iter()
+        .enumerate()
+        .map(|(index, member)| MemberAmount {
+            member_id: member.0.to_string(),
+            amount: hand_state.street_bet[index],
+        })
+        .collect();
+    let mut legal_actions = Vec::new();
+    if let Some(seat) = viewer_seat {
+        let options = Holdem.legal_options(hand_state, seat);
+        if options.check {
+            legal_actions.push(LegalAction {
+                action: Some(WireLegalAction::Check(Empty {})),
+            });
+        }
+        if let Some(additional) = options.call_amount {
+            legal_actions.push(LegalAction {
+                action: Some(WireLegalAction::Call(CallOption {
+                    additional_chips: additional,
+                })),
+            });
+        }
+        if let Some((min_target, max_target)) = options.wager {
+            legal_actions.push(LegalAction {
+                action: Some(WireLegalAction::Wager(WagerOption {
+                    min_street_total: min_target,
+                    max_street_total: max_target,
+                })),
+            });
+        }
+        if options.fold {
+            legal_actions.push(LegalAction {
+                action: Some(WireLegalAction::Fold(Empty {})),
+            });
+        }
+        if let Some(total) = options.all_in_total {
+            legal_actions.push(LegalAction {
+                action: Some(WireLegalAction::AllIn(AllInOption {
+                    street_total: total,
+                })),
+            });
+        }
+    }
+    HandView {
+        hand_id: state.hand_id.clone(),
+        rules: Some(rules.clone()),
+        stage: stage.to_owned(),
+        acting_member_id: common.acting_member_id,
+        own_cards: common.own_cards,
+        board: common.board,
+        current_play: vec![],
+        legal_actions,
+        pots,
+        shuffle_commitment: vec![],
+        street_commitments,
+        scores: state.game_scores(),
+        game_run_id: game_run_id.to_owned(),
+        turn_deadline_unix_ms: None,
+    }
+}

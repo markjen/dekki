@@ -21,8 +21,12 @@ MODEL_STATE_BUDGET = {
     # (lobby -> dealing -> playing -> settled, dealer rotation, run
     # scores, pinned game) joined the stage machine (#64); parameterizing
     # the per-run seat count (2..4) and checking 4 hands took it to
-    # 6,074 states. The 10,000 budget leaves headroom for one more hand.
-    "GameFlow": 10_000,
+    # 6,074 states. The Abort (#73) and MoveDeal admin actions took it
+    # to 63,554 states: the per-run `aborts` counter (MaxAborts = 2) and
+    # the new abort / move-dealer branches multiply the reachable
+    # (phase, dealer, hand) combinations. The 100,000 budget leaves
+    # headroom for one more admin action.
+    "GameFlow": 100_000,
     "Hearts": 40_000,
     # HeartsMatch checks two-hand matches (Target 16, MaxHands 2):
     # score folding, the target end, the shared tie, the cap end, and

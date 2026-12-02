@@ -9,15 +9,17 @@
 // ApplyCommand (select game, start hand) and ReadEvents polling, with the
 // trivial bot from src/hearts-bot.ts.
 //
-// Two steps are blocked on the server today, and the example asserts the
-// blockers instead of pretending they work:
+// One step is blocked on the server today, and the example asserts the
+// blocker instead of pretending it works:
 // - joining with a second player answers `unimplemented` until invites land
-//   (#60);
-// - playing a card answers `unimplemented` until the #73 game-flow slice
-//   lands, and no cards are dealt until then either. When the hand view
-//   deals cards, the bot submits its own pick; until then it demonstrates
-//   the call shape with the canonical opening lead (2 of clubs), which the
-//   server refuses before validating the play.
+//   (#60).
+// Playing a card is live since the #73 game-flow slice landed, but no cards
+// are dealt yet: a hand needs two seated members and the second member
+// cannot join until #60, so the hand start is refused and the play below is
+// rejected with `invalid_argument` (no hand, so no hand_id). When the hand
+// view deals cards, the bot submits its own pick; until then it demonstrates
+// the call shape with the canonical opening lead (2 of clubs), which the
+// server refuses before validating the play.
 
 import assert from 'node:assert/strict';
 import { create } from '@bufbuild/protobuf';
@@ -43,6 +45,14 @@ function expectUnimplemented(error: unknown, blocker: string): asserts error is 
   assert.equal(error.httpStatus, 501);
   assert.equal(error.code, 'unimplemented');
   assert.ok(error.message.includes(blocker), `expected ${blocker} in ${error.message}`);
+  assert.equal(error.errorInfo?.domain, 'dekki.card.v1');
+}
+
+function expectInvalidArgument(error: unknown, message: string): asserts error is DekkiError {
+  assert.ok(error instanceof DekkiError, `expected a DekkiError, got ${String(error)}`);
+  assert.equal(error.httpStatus, 400);
+  assert.equal(error.code, 'invalid_argument');
+  assert.ok(error.message.includes(message), `expected ${message} in ${error.message}`);
   assert.equal(error.errorInfo?.domain, 'dekki.card.v1');
 }
 
@@ -127,6 +137,9 @@ try {
 
 // Play a card. With no cards dealt yet the bot demonstrates the call with
 // the canonical opening lead; once hands are dealt it plays its own pick.
+// No hand is dealt in this run (the hand start needs a second seated
+// member, blocked on #60), so the server rejects the play: hand_id is
+// required.
 const view = await alice.getSession(sessionId);
 const ownCards = view.session?.activeHand?.ownCards ?? [];
 const handId = view.session?.activeHand?.handId ?? '';
@@ -134,7 +147,7 @@ const playCard = ownCards.length > 0 ? chooseHeartsCard(ownCards) : card(Rank.TW
 console.log(
   ownCards.length > 0
     ? `Bot holds ${ownCards.map(formatCard).join(' ')} and plays ${formatCard(playCard)}.`
-    : 'No cards dealt yet (game flow lands with #73); demonstrating the play call with 2♣.',
+    : 'No cards dealt yet (a second member cannot join until #60); demonstrating the play call with 2♣.',
 );
 try {
   await alice.applyCommand({
@@ -158,9 +171,9 @@ try {
   });
   assert.fail('playing a card unexpectedly succeeded');
 } catch (error) {
-  expectUnimplemented(error, '#73');
+  expectInvalidArgument(error, 'hand_id is required');
   assert.equal(error.errorInfo?.metadata['method'], 'ApplyCommand');
-  console.log(`Card play blocked as expected: ${error.message}`);
+  console.log(`Card play rejected as expected: ${error.message}`);
 }
 
-console.log('Hearts starter example passed (lifecycle live; join and play blocked, see above).');
+console.log('Hearts starter example passed (lifecycle live; join blocked, play rejected without a hand, see above).');

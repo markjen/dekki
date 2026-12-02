@@ -707,7 +707,15 @@ mod tests {
             },
             3,
         );
-        execute_command(service, &table, owner, TableCommand::BeginHand, 4);
+        execute_command(
+            service,
+            &table,
+            owner,
+            TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+            4,
+        );
         table
     }
 

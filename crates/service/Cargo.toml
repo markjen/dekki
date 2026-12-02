@@ -19,8 +19,13 @@ test-principal = ["dekki-auth/test-principal"]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 base64 = "0.22"
 dekki-auth = { workspace = true }
+dekki-game-bigtwo = { workspace = true }
+dekki-game-euchre = { workspace = true }
+dekki-game-hearts = { workspace = true }
+dekki-game-holdem = { workspace = true }
 dekki-ledger = { workspace = true }
 dekki-proto = { workspace = true }
+dekki-rules-core = { workspace = true }
 dekki-store = { workspace = true }
 dekki-table = { workspace = true }
 jsonwebtoken = "9"
@@ -43,7 +48,6 @@ unicode-normalization = "0.1"
 base64 = "0.22"
 dekki-auth = { workspace = true, features = ["test-principal"] }
 dekki-invite = { workspace = true }
-dekki-rules-core = { workspace = true }
 # The redaction test (#101) plays a real hand through the scripted
 # mini-game, so it needs the `testgame` feature. The module never
 # appears in the production rule catalog.
