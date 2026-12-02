@@ -3,6 +3,23 @@
 # traffic (see the variables). Alerts have no recipient until
 # `alert_email` is set; the policies exist either way so the wiring is
 # reviewed once.
+#
+# Ordering (#310): each policy references its log-based metric only as
+# a filter string, so Terraform sees no dependency on the metric
+# resource. Without an explicit edge the policy create can race ahead
+# of the metric create and fail with NOT_FOUND — the #53 apply hit
+# exactly that for rpc_latency and invite_lockouts (both succeeded on
+# the immediate retry). Each policy below therefore depends on its own
+# metric. Note the metric still needs a few minutes to become visible
+# to Monitoring after creation, so a fresh-environment apply may still
+# need one retry of the policy creates; that is a GCP propagation lag,
+# not a config error.
+#
+# Checking live state: list policies with
+# `gcloud monitoring policies list --project=<project>` — NOT
+# `gcloud monitoring alerts list`, which lists fired alert incidents
+# (empty until a threshold ever fires) and will look like the policies
+# are missing (#310).
 
 locals {
   notification_channels = var.alert_email == "" ? [] : [
@@ -24,6 +41,8 @@ resource "google_monitoring_alert_policy" "rpc_errors" {
   project      = var.project_id
   display_name = "Dekki ${var.env}: RPC errors above ${var.rpc_error_threshold} in 5m"
   combiner     = "OR"
+
+  depends_on = [google_logging_metric.rpc_errors]
 
   documentation {
     content   = "RPC error count from the structured rpc log lines. Check Cloud Run logs for jsonPayload.event=\"rpc\" with code != ok, then the service error breakdown in docs/architecture.md."
@@ -53,6 +72,8 @@ resource "google_monitoring_alert_policy" "rpc_latency" {
   display_name = "Dekki ${var.env}: RPC p95 latency above ${var.rpc_latency_p95_ms}ms"
   combiner     = "OR"
 
+  depends_on = [google_logging_metric.rpc_latency]
+
   documentation {
     content   = "RPC p95 latency from the structured rpc log lines. Compare with the Cloud Run request-latency panel on the operations dashboard; a service-side p95 far above the Cloud Run p95 points at Firestore commit latency (see docs/architecture.md cost metrics)."
     mime_type = "text/markdown"
@@ -80,6 +101,8 @@ resource "google_monitoring_alert_policy" "invite_lockouts" {
   project      = var.project_id
   display_name = "Dekki ${var.env}: invite lockouts above ${var.invite_lockout_threshold} in 10m"
   combiner     = "OR"
+
+  depends_on = [google_logging_metric.invite_lockouts]
 
   documentation {
     content   = "Invite lockout spikes: possible credential-stuffing against join codes. The metric has no events until the invite admission slice (#60) emits event=\"invite_lockout\"; until then this policy stays quiet."
