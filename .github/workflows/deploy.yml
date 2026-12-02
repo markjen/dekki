@@ -344,12 +344,45 @@ jobs:
           echo "Production app root is instantiated."
 
       - name: Dispatch the production apply
+        id: dispatch
         env:
           GH_TOKEN: ${{ github.token }}
           GATED_DIGEST: ${{ steps.resolve.outputs.image_digest }}
         run: |
           set -euo pipefail
-          gh workflow run terraform-apply.yml --ref main \
-            -f environment=production \
-            -f image_digest="$GATED_DIGEST"
-          echo "Dispatched terraform-apply.yml for production with $GATED_DIGEST"
+          apply_run_id=$(jq -cn --arg digest "$GATED_DIGEST" \
+            '{ref:"main", return_run_details:true, inputs:{environment:"production", image_digest:$digest}}' |
+            gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/terraform-apply.yml/dispatches" \
+              --input - --jq '.workflow_run_id // empty')
+          if [[ ! "$apply_run_id" =~ ^[1-9][0-9]*$ ]]; then
+            echo '::error::The production apply dispatch did not return a workflow run ID.'
+            exit 1
+          fi
+          echo "apply_run_id=$apply_run_id" >> "$GITHUB_OUTPUT"
+          echo "Dispatched production apply run $apply_run_id for $GATED_DIGEST"
+
+      - name: Wait for the production apply to finish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPLY_RUN_ID: ${{ steps.dispatch.outputs.apply_run_id }}
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 1500))
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$APPLY_RUN_ID"
+          while [[ $SECONDS -lt $deadline ]]; do
+            status=$(gh run view "$APPLY_RUN_ID" --json status,conclusion --jq '"\(.status)/\(.conclusion)"')
+            echo "Production apply run $APPLY_RUN_ID: $status"
+            case "$status" in
+              completed/success)
+                echo "Production apply succeeded: $run_url"
+                exit 0
+                ;;
+              completed/*)
+                echo "::error::Production apply run $APPLY_RUN_ID ended $status — see $run_url"
+                exit 1
+                ;;
+            esac
+            sleep 30
+          done
+          echo "::error::Timed out waiting for production apply run $APPLY_RUN_ID. Check its current status at $run_url"
+          exit 1
