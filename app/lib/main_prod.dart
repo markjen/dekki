@@ -9,7 +9,14 @@ import 'core/crash_reporting.dart';
 void main() {
   final reporter = installCrashReporting();
   runZonedGuarded(
-    () => runApp(DekkiApp(config: AppConfig.forFlavor(AppFlavor.prod))),
+    () => runApp(
+      DekkiApp(
+        config: AppConfig.forFlavor(
+          AppFlavor.prod,
+          apiBaseUrlOverride: AppConfig.environmentApiBaseUrlOverride(),
+        ),
+      ),
+    ),
     reporter.report,
   );
 }

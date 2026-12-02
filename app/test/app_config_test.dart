@@ -28,7 +28,7 @@ void main() {
       final config = AppConfig.forFlavor(AppFlavor.staging);
       expect(config.flavor, AppFlavor.staging);
       expect(config.appName, 'Dekki Staging');
-      expect(config.apiBaseUrl, Uri.parse('https://api.staging.dekki.example'));
+      expect(config.apiBaseUrl, Uri.parse('https://api.staging.dekki.games'));
       expect(config.bundleId, 'app.dekki.staging');
     });
 
@@ -36,7 +36,7 @@ void main() {
       final config = AppConfig.forFlavor(AppFlavor.prod);
       expect(config.flavor, AppFlavor.prod);
       expect(config.appName, 'Dekki');
-      expect(config.apiBaseUrl, Uri.parse('https://api.dekki.example'));
+      expect(config.apiBaseUrl, Uri.parse('https://api.dekki.games'));
       expect(config.bundleId, 'app.dekki');
     });
 

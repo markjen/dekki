@@ -48,6 +48,21 @@ output "dns_zone_name" {
   value       = module.dns.zone_name
 }
 
+output "play_url" {
+  description = "HTTPS URL of the staging web app (Firebase Hosting, #61)."
+  value       = module.web.play_url
+}
+
+output "api_url" {
+  description = "HTTPS URL of the table service's staging custom domain (Cloud Run domain mapping, #61)."
+  value       = module.web.api_url
+}
+
+output "hosting_site_id" {
+  description = "Firebase Hosting site ID serving the staging web app."
+  value       = module.web.hosting_site_id
+}
+
 output "dns_name" {
   description = "DNS name the staging zone is authoritative for."
   value       = module.dns.dns_name

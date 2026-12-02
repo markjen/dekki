@@ -14,6 +14,17 @@ provider "google" {
   user_project_override = true
 }
 
+# Firebase Hosting resources live in the google-beta provider only
+# (see infra/modules/web/versions.tf); same project/quota settings
+# as the google block above, so user-credential applies work there too.
+provider "google-beta" {
+  project = var.project_id
+  region  = var.region
+
+  billing_project       = var.project_id
+  user_project_override = true
+}
+
 module "app" {
   source = "../../modules/app"
 

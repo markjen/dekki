@@ -4,5 +4,12 @@ import 'app.dart';
 import 'app_config.dart';
 
 void main() {
-  runApp(DekkiApp(config: AppConfig.forFlavor(AppFlavor.staging)));
+  runApp(
+    DekkiApp(
+      config: AppConfig.forFlavor(
+        AppFlavor.staging,
+        apiBaseUrlOverride: AppConfig.environmentApiBaseUrlOverride(),
+      ),
+    ),
+  );
 }
