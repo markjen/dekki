@@ -3,6 +3,23 @@
 # traffic (see the variables). Alerts have no recipient until
 # `alert_email` is set; the policies exist either way so the wiring is
 # reviewed once.
+#
+# Ordering (#310): each policy references its log-based metric only as
+# a filter string, so Terraform sees no dependency on the metric
+# resource. Without an explicit edge the policy create can race ahead
+# of the metric create and fail with NOT_FOUND — the #53 apply hit
+# exactly that for rpc_latency and invite_lockouts (both succeeded on
+# the immediate retry). Each policy below therefore depends on its own
+# metric. Note the metric still needs a few minutes to become visible
+# to Monitoring after creation, so a fresh-environment apply may still
+# need one retry of the policy creates; that is a GCP propagation lag,
+# not a config error.
+#
+# Checking live state: list policies with
+# `gcloud monitoring policies list --project=<project>` — NOT
+# `gcloud monitoring alerts list`, which lists fired alert incidents
+# (empty until a threshold ever fires) and will look like the policies
+# are missing (#310).
 
 locals {
   notification_channels = var.alert_email == "" ? [] : [
