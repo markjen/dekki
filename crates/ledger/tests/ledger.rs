@@ -7,8 +7,10 @@
 //!   reference together and checks, after every step: the same stacks,
 //!   escrow, issued total and phase; `ChipConservation`; no negative or
 //!   over-maximum stack; `ReceiptCorrect` (one commit entry per request in
-//!   the hand, and a retry replays it); the entries are append-only and
-//!   replay to the stacks; and a refused operation changes nothing.
+//!   the hand, and a retry replays it); the entries the operations returned
+//!   — the caller's event log, since the head keeps no history (#294) —
+//!   replay to the stacks with continuous sequence numbers; and a refused
+//!   operation changes nothing.
 
 use std::collections::BTreeMap;
 
@@ -189,13 +191,17 @@ fn commits_escrow_chips_and_retries_replay_the_receipt() {
     l.begin_hand().unwrap();
     let first = l.commit(0, 2, RequestId(1)).unwrap();
     assert_eq!((first.amount, first.balance, first.hand), (-2, 8, Some(1)));
-    let entries = l.entries().len();
+    let before = (l.stack(0), l.escrow(0), l.issued());
     assert_eq!(
         l.commit(0, 2, RequestId(1)),
         Ok(first),
         "a retry replays the receipt"
     );
-    assert_eq!(l.entries().len(), entries, "and appends nothing");
+    assert_eq!(
+        (l.stack(0), l.escrow(0), l.issued()),
+        before,
+        "and changes nothing"
+    );
     assert_eq!(l.commit(0, 3, RequestId(1)), Err(E::RequestReused));
     assert_eq!(l.commit(0, 9, RequestId(2)), Err(E::InsufficientChips));
     assert_eq!(l.commit(2, 1, RequestId(3)), Err(E::UnknownMember));
@@ -293,11 +299,14 @@ fn a_wrong_award_total_reports_the_settle_guard_first() {
 
 #[test]
 fn every_entry_carries_the_session() {
-    let mut l = funded();
+    let mut l = ledger();
+    let mut entries = Vec::new();
+    entries.push(l.adjust(0, 0, AdjustKind::Grant, 10, "buy-in").unwrap());
+    entries.push(l.adjust(1, 1, AdjustKind::Grant, 10, "buy-in").unwrap());
     l.begin_hand().unwrap();
-    l.commit(0, 1, RequestId(1)).unwrap();
+    entries.push(l.commit(0, 1, RequestId(1)).unwrap());
     assert_eq!(l.session(), SESSION);
-    assert!(l.entries().iter().all(|e| e.session == SESSION));
+    assert!(entries.iter().all(|e| e.session == SESSION));
 }
 
 #[test]
@@ -312,6 +321,91 @@ fn a_new_hand_clears_the_receipts() {
         again.hand,
         Some(2),
         "the same ID in a new hand is a new request"
+    );
+}
+
+/// #294: a member who cashed out to zero keeps their stack entry across
+/// hand boundaries, so the head still distinguishes them from a member
+/// who was never funded (#317 depends on this).
+#[test]
+fn zero_balance_stack_entries_survive_hand_boundaries() {
+    let mut l = funded();
+    l.begin_hand().unwrap();
+    l.commit(0, 10, RequestId(1)).unwrap();
+    l.settle(&BTreeMap::from([(1, 10)])).unwrap();
+    assert_eq!(l.stack(0), 0);
+    assert_eq!(
+        l.stack_entry(0),
+        Some(0),
+        "a zero balance keeps its stack entry"
+    );
+    l.begin_hand().unwrap();
+    assert_eq!(l.stack_entry(0), Some(0));
+    l.settle(&BTreeMap::new()).unwrap();
+    assert_eq!(l.stack_entry(0), Some(0));
+    assert_eq!(l.stack_entry(2), None, "never funded, still no entry");
+}
+
+/// #294: the head holds no history, so its serialized size stays flat
+/// across hands. Two members funded with 100 each; every hand both commit
+/// 2, member 0 takes the 4-chip pot, then corrections restore both stacks
+/// to 100 — so the ledger state at each checkpoint is identical except
+/// for the `hands` and `next_seq` counters and the sequence numbers inside
+/// the current hand's receipts, whose digit widths grow by a few bytes at
+/// most. Baseline (pre-compaction, same script): 965 bytes after hand 1
+/// growing linearly to 108,619 after hand 200 (~542 bytes/hand).
+#[test]
+fn head_size_stays_flat_across_hands() {
+    let mut l: Ledger<u32, usize> = Ledger::new(SESSION, Limits::default()).unwrap();
+    l.adjust(0, 0, AdjustKind::Grant, 100, "buy-in").unwrap();
+    l.adjust(1, 1, AdjustKind::Grant, 100, "buy-in").unwrap();
+    let mut seqs = vec![1, 2];
+    let mut sizes = Vec::new();
+    let mut played = 0u32;
+    for checkpoint in [1u32, 10, 50, 100, 200] {
+        for _ in played..checkpoint {
+            l.begin_hand().unwrap();
+            seqs.push(l.commit(0, 2, RequestId(1)).unwrap().seq);
+            seqs.push(l.commit(1, 2, RequestId(2)).unwrap().seq);
+            for award in l.settle(&BTreeMap::from([(0, 4)])).unwrap() {
+                seqs.push(award.seq);
+            }
+            seqs.push(
+                l.adjust(0, 0, AdjustKind::Correction, -2, "top-up")
+                    .unwrap()
+                    .seq,
+            );
+            seqs.push(
+                l.adjust(1, 1, AdjustKind::Correction, 2, "top-up")
+                    .unwrap()
+                    .seq,
+            );
+        }
+        played = checkpoint;
+        assert_eq!((l.stack(0), l.stack(1)), (100, 100));
+        assert!(l.is_conserved());
+        sizes.push(serde_json::to_vec(&l).unwrap().len());
+    }
+    // Sequence numbers stay continuous with no stored history.
+    assert_eq!(
+        seqs,
+        (1..=seqs.len() as u64).collect::<Vec<_>>(),
+        "seq is continuous across compaction"
+    );
+    assert_eq!(seqs.len(), 2 + 5 * 200, "five entries per hand");
+    // Flat: only counter digit widths move — hand 100 to 200 is one byte
+    // (`next_seq` 502 to 1002); hand 1 to 200 is nine.
+    assert!(
+        sizes[4].saturating_sub(sizes[3]) <= 4,
+        "head grew from {} to {} bytes between hands 100 and 200: {sizes:?}",
+        sizes[3],
+        sizes[4]
+    );
+    assert!(
+        sizes[4].saturating_sub(sizes[0]) <= 16,
+        "head grew from {} to {} bytes over 200 hands: {sizes:?}",
+        sizes[0],
+        sizes[4]
     );
 }
 
@@ -386,6 +480,10 @@ proptest! {
     fn random_walk(steps in prop::collection::vec(step(), 0..80)) {
         let mut l = ledger();
         let mut r = reference::Ref::default();
+        // The caller's event log: every entry the operations returned, in
+        // order. The head keeps no history (#294), so the walk mirrors
+        // the log itself and replays it against the ledger.
+        let mut log: Vec<Entry<u32, usize>> = Vec::new();
         for (i, s) in steps.into_iter().enumerate() {
             let before = l.clone();
             let applied = match s {
@@ -394,6 +492,9 @@ proptest! {
                     let got = l.adjust(m, m, k, a, if note { "note" } else { "" });
                     let want = r.adjust(m, i128::from(a), sign_ok, note);
                     prop_assert_eq!(got.is_ok(), want, "step {} {:?}: {:?}", i, s, got);
+                    if let Ok(entry) = got {
+                        log.push(entry);
+                    }
                     want
                 }
                 Step::Begin => {
@@ -407,13 +508,30 @@ proptest! {
                     prop_assert_eq!(got.is_ok(), want.is_some(), "step {} {:?}: {:?}", i, s, got);
                     if want == Some(false) {
                         prop_assert_eq!(&l, &before, "a retry changes nothing");
+                        // The retry rebuilds the original entry from its
+                        // receipt: it must match the logged commit for this
+                        // hand — the same request ID in an earlier hand is
+                        // a different request (receipts clear per hand).
+                        let replayed = got.unwrap();
+                        let logged = log.iter().find(|e| {
+                            e.hand == l.hand()
+                                && e.member == m
+                                && matches!(e.reason, Reason::Commit(r) if r == RequestId(req))
+                        });
+                        prop_assert_eq!(Some(&replayed), logged, "a retry replays the logged entry");
+                    } else if let Ok(entry) = got {
+                        log.push(entry);
                     }
                     want == Some(true)
                 }
                 Step::Refund(m, a) => {
                     let got = l.refund(m, a);
                     prop_assert_eq!(got.is_ok(), r.refund(m, i128::from(a)), "step {} {:?}: {:?}", i, s, got);
-                    got.is_ok()
+                    let applied = got.is_ok();
+                    if let Ok(entry) = got {
+                        log.push(entry);
+                    }
+                    applied
                 }
                 Step::Settle(w, exact) => {
                     let pot = l.pot().unwrap();
@@ -421,7 +539,11 @@ proptest! {
                     let map: BTreeMap<usize, u64> = (0..N).filter(|m| awards[*m] > 0).map(|m| (m, awards[m])).collect();
                     let got = l.settle(&map);
                     prop_assert_eq!(got.is_ok(), r.settle(&awards.map(i128::from)), "step {} {:?} awards {:?}: {:?}", i, s, awards, got);
-                    got.is_ok()
+                    let applied = got.is_ok();
+                    if let Ok(entries) = got {
+                        log.extend(entries);
+                    }
+                    applied
                 }
             };
             if !applied && !matches!(s, Step::Commit(..)) {
@@ -431,11 +553,10 @@ proptest! {
             prop_assert!(l.is_conserved(), "ChipConservation after step {}", i);
             prop_assert!(l.members().all(|m| l.stack(m) <= LIMITS.ceiling), "every stack within the ceiling");
             prop_assert!(l.issued() <= LIMITS.ceiling, "ceiling");
-            prop_assert!(l.entries().starts_with(before.entries()), "entries are append-only");
-            prop_assert!(replays(l.entries(), &l), "entries replay to the stacks");
+            prop_assert!(replays(&log, &l), "the logged entries replay to the stacks");
             // ReceiptCorrect: each request in this hand has exactly one commit entry, by its member.
             if let Some(hand) = l.hand() {
-                let commits: Vec<(usize, RequestId)> = l.entries().iter()
+                let commits: Vec<(usize, RequestId)> = log.iter()
                     .filter(|e| e.hand == Some(hand))
                     .filter_map(|e| match e.reason { Reason::Commit(req) => Some((e.member, req)), _ => None })
                     .collect();

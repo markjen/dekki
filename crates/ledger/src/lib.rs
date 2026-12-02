@@ -3,16 +3,29 @@
 //!
 //! Chips are integers scoped to one table (`docs/architecture.md`). The
 //! ledger keeps each member's stack, the chips each member has committed to
-//! the current hand (escrow), the total ever issued, and an append-only list
-//! of [`Entry`] records. Every operation either applies in full and returns
-//! its new entries, or refuses and changes nothing.
+//! the current hand (escrow), the total ever issued, and the receipts for
+//! the current hand's requests. Every operation either applies in full and
+//! returns its new entries, or refuses and changes nothing.
+//!
+//! The head holds no history (#294): the entries an operation returns are
+//! appended to the event log (`TableEvent::ChipAdjusted`) by the caller,
+//! and that log is the archive — the ledger itself keeps no entry list, so
+//! the head stays flat across hands. A retry still returns the original
+//! entry: each receipt is self-contained (sequence, amount, balance), so
+//! the entry is rebuilt from the receipt without any head history.
+//! Sequence numbers stay continuous across hands through the monotonic
+//! `next_seq` counter.
+//!
+//! Retention: ledger receipts live for the current hand only (cleared by
+//! `begin_hand`); command receipts live 24h under the store's Firestore
+//! TTL; ledger history lives in the event log, retained indefinitely.
 //!
 //! | TLA+ | Rust |
 //! | --- | --- |
 //! | `s.stack`, `s.inPot`, `s.issued` | [`Ledger::stack`], [`Ledger::escrow`], [`Ledger::issued`] |
 //! | `s.phase`, `s.hand` | [`Ledger::hand`] (`Some` while a hand is in play) |
 //! | `s.receipts` | per-hand request receipts, see [`Ledger::commit`] |
-//! | `log` | [`Ledger::entries`] |
+//! | `log` | the event log, not the head: the caller appends each returned entry as `TableEvent::ChipAdjusted` |
 //! | `CommitHost` `adjust` | [`Ledger::adjust`] |
 //! | `CommitHost` `start` | [`Ledger::begin_hand`] |
 //! | `Bet`, `Retry` | [`Ledger::commit`] |
@@ -35,16 +48,18 @@ mod verified;
 
 use std::collections::BTreeMap;
 
+use serde::Serialize;
+
 /// The published amount ceiling: 2^53 − 1, so every amount is exact in a
 /// JavaScript number even though ProtoJSON sends 64-bit integers as strings.
 pub const AMOUNT_CEILING: u64 = (1 << 53) - 1;
 
 /// A client request identifier, scoped by the caller to the principal and table.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub struct RequestId(pub u64);
 
 /// Why a stack changed. Matches the ledger reasons in `docs/user-flows.md`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum Reason {
     /// Host grant between hands, with the host's note.
     Grant(String),
@@ -76,7 +91,7 @@ pub enum AdjustKind {
 /// `actor` is who acted, as the model's `log` event `who`: the acting
 /// leader for a host adjustment, the member for their own commit or refund,
 /// and `None` for a system settlement award.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Entry<S, M> {
     /// 1-based position in the ledger.
     pub seq: u64,
@@ -99,7 +114,7 @@ pub struct Entry<S, M> {
 }
 
 /// Bounds for one table.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Limits {
     /// The largest stack a **host adjustment** may create. Winnings, refunds
     /// and settlement are not capped by it: a legal pot must always settle
@@ -186,7 +201,7 @@ pub fn checked_apply(stack: u64, delta: i64, max: u64) -> Result<u64, LedgerErro
 }
 
 /// One table session's chip ledger, generic over the session and member keys.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Ledger<S, M> {
     session: S,
     limits: Limits,
@@ -195,8 +210,15 @@ pub struct Ledger<S, M> {
     issued: u64,
     hand: Option<u32>,
     hands: u32,
-    receipts: BTreeMap<(M, RequestId), (u64, u64)>,
-    entries: Vec<Entry<S, M>>,
+    /// Per-hand request receipts, nested by member: (sequence, amount,
+    /// balance) — self-contained, so a retry rebuilds the original entry
+    /// without any stored history. Nested (rather than keyed by a tuple)
+    /// so the ledger stays JSON-serializable: JSON object keys must be
+    /// strings, and a tuple key has no string form.
+    receipts: BTreeMap<M, BTreeMap<RequestId, (u64, u64, u64)>>,
+    /// The next sequence number to assign. Monotonic across hands, so
+    /// `seq` stays continuous even though the head keeps no entry list.
+    next_seq: u64,
 }
 
 impl<S: Clone, M: Ord + Copy> Ledger<S, M> {
@@ -219,7 +241,7 @@ impl<S: Clone, M: Ord + Copy> Ledger<S, M> {
             hand: None,
             hands: 0,
             receipts: BTreeMap::new(),
-            entries: Vec::new(),
+            next_seq: 0,
         })
     }
 
@@ -297,7 +319,9 @@ impl<S: Clone, M: Ord + Copy> Ledger<S, M> {
 
     /// `Bet` and `Retry`: move `amount` from `member`'s stack into escrow under
     /// `request`. A retry with the same request and amount returns the
-    /// original entry and changes nothing.
+    /// original entry and changes nothing. The entry is rebuilt from the
+    /// self-contained receipt (sequence, amount, balance) — the head keeps
+    /// no entry list (#294).
     ///
     /// # Errors
     ///
@@ -310,9 +334,26 @@ impl<S: Clone, M: Ord + Copy> Ledger<S, M> {
         request: RequestId,
     ) -> Result<Entry<S, M>, LedgerError> {
         let hand = self.hand.ok_or(LedgerError::NoHandInProgress)?;
-        if let Some(&(seq, original)) = self.receipts.get(&(member, request)) {
+        if let Some(&(seq, original, balance)) = self
+            .receipts
+            .get(&member)
+            .and_then(|by_request| by_request.get(&request))
+        {
             return if original == amount {
-                Ok(self.entry(seq).clone())
+                // The receipt carries everything the entry held: the
+                // actor is the committing member, the reason is this
+                // request's commit, and the amount is the negated commit.
+                let delta = i64::try_from(amount).map_err(|_| LedgerError::Overflow)?;
+                Ok(Entry {
+                    seq,
+                    session: self.session.clone(),
+                    member,
+                    actor: Some(member),
+                    hand: Some(hand),
+                    reason: Reason::Commit(request),
+                    amount: -delta,
+                    balance,
+                })
             } else {
                 Err(LedgerError::RequestReused)
             };
@@ -337,7 +378,10 @@ impl<S: Clone, M: Ord + Copy> Ledger<S, M> {
             -delta,
             balance,
         );
-        self.receipts.insert((member, request), (entry.seq, amount));
+        self.receipts
+            .entry(member)
+            .or_default()
+            .insert(request, (entry.seq, amount, entry.balance));
         Ok(entry)
     }
 
@@ -425,10 +469,15 @@ impl<S: Clone, M: Ord + Copy> Ledger<S, M> {
         amount: i64,
         balance: u64,
     ) -> Entry<S, M> {
-        let entry = Entry {
-            seq: u64::try_from(self.entries.len())
-                .unwrap_or(u64::MAX)
-                .saturating_add(1),
+        // The sequence is monotonic across hands: it comes from the
+        // counter, not from a stored entry list, so it stays continuous
+        // after compaction (#294). It saturates at `u64::MAX` rather than
+        // wrapping — unreachable in practice, and a wrap would alias
+        // receipts.
+        let seq = self.next_seq.saturating_add(1);
+        self.next_seq = seq;
+        Entry {
+            seq,
             session: self.session.clone(),
             member,
             actor,
@@ -436,14 +485,7 @@ impl<S: Clone, M: Ord + Copy> Ledger<S, M> {
             reason,
             amount,
             balance,
-        };
-        self.entries.push(entry.clone());
-        entry
-    }
-
-    fn entry(&self, seq: u64) -> &Entry<S, M> {
-        let index = usize::try_from(seq - 1).unwrap_or(usize::MAX);
-        &self.entries[index]
+        }
     }
 
     /// A member's stack (0 for members with no entries).
@@ -498,12 +540,6 @@ impl<S: Clone, M: Ord + Copy> Ledger<S, M> {
     #[must_use]
     pub const fn limits(&self) -> Limits {
         self.limits
-    }
-
-    /// Every entry, oldest first.
-    #[must_use]
-    pub fn entries(&self) -> &[Entry<S, M>] {
-        &self.entries
     }
 
     /// Members with a stack entry, in order.
