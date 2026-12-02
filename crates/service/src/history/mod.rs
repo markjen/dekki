@@ -140,7 +140,10 @@ where
     ///
     /// Rows come from the committed `TableEvent::ChipAdjusted` events,
     /// mapped by `dekki_table::projection::chip_entry`. Host adjustments
-    /// happen between hands, so no row carries a hand.
+    /// happen between hands, so their rows carry no hand; a hand's
+    /// settlement rows (commits, refunds, awards, #288) carry the hand
+    /// they belong to — the latest `HandStarted` before the entry, the
+    /// same hand_id `hand_starts` derives.
     ///
     /// # Errors
     ///
@@ -156,11 +159,20 @@ where
         let head = self.store().head(&table)?;
         let viewer = self.history_member(&head, principal)?;
         let events = self.read_all_events(&table)?;
+        let mut current_hand: Option<String> = None;
         let entries: Vec<ChipEntry> = events
             .iter()
             .filter_map(|sequenced| match &sequenced.event {
+                TableEvent::HandStarted { .. } => {
+                    current_hand = Some(hand_id_for(sequenced.cursor));
+                    None
+                }
                 TableEvent::ChipAdjusted { entry } => {
-                    Some(chip_entry(&table.0, entry, None, sequenced.cursor))
+                    // Only a hand's rows carry a hand: the ledger's
+                    // hand counter marks them (`entry.hand`), and the
+                    // hand is the latest one started before this entry.
+                    let hand_id = entry.hand.is_some().then(|| current_hand.clone()).flatten();
+                    Some(chip_entry(&table.0, entry, hand_id, sequenced.cursor))
                 }
                 _ => None,
             })
@@ -305,9 +317,10 @@ fn decode_page_token(token: &str) -> Result<Option<u64>, ServiceError> {
 /// the live event read.
 /// Project one committed event into its hand-replay view, or `None` for
 /// event kinds a hand replay never carries. Chip events are not hand
-/// events: host adjustments are refused during a hand, so a replay range
-/// never contains one; the deny-by-default rule drops them if one ever
-/// appears.
+/// events: a hand's settlement rows (commits, refunds, awards, #288)
+/// occur mid-hand and are surfaced by `ListChipEntries`, not by the
+/// replay, so the deny-by-default rule still drops them if one appears
+/// in a replay range.
 fn project_event(
     sequenced: &Sequenced<TableEvent>,
     head_version: u64,
@@ -457,6 +470,22 @@ mod tests {
             },
             3,
         );
+        // Fund every seated member (#288): the hand deals the ledger's
+        // stacks, so the members need chips before `BeginHand`.
+        for (request_number, member) in [(4, MemberId(1)), (5, MemberId(2)), (6, MemberId(3))] {
+            execute_command(
+                service,
+                &table,
+                &owner,
+                TableCommand::AdjustStack {
+                    member,
+                    kind: AdjustKind::Grant,
+                    amount: 100,
+                    note: "test funding".to_owned(),
+                },
+                request_number,
+            );
+        }
         // #218 seats the owner in seat one when the game is selected; the
         // two guests join on the rail, so seat them before the hand starts
         // (#86 follow-up): BeginHand refuses with NotEnoughSeated below two
@@ -469,7 +498,7 @@ mod tests {
                 member: MemberId(2),
                 seat: Some(2),
             },
-            4,
+            7,
         );
         execute_command(
             service,
@@ -479,7 +508,7 @@ mod tests {
                 member: MemberId(3),
                 seat: Some(3),
             },
-            5,
+            8,
         );
         execute_command(
             service,
@@ -488,7 +517,7 @@ mod tests {
             TableCommand::BeginHand {
                 hand_id: "hand-6".to_owned(),
             },
-            6,
+            9,
         );
         session_id
     }
@@ -887,6 +916,22 @@ mod tests {
         // Seat guest two (MemberId(3); guest one retired as MemberId(2)):
         // #218 seats only the owner at game selection, and BeginHand
         // refuses while a present member is on the rail.
+        // Fund both seated members first (#288): the hand deals the
+        // ledger's stacks.
+        for (request_number, member) in [(5, MemberId(1)), (6, MemberId(3))] {
+            execute_command(
+                &service,
+                &table,
+                &owner,
+                TableCommand::AdjustStack {
+                    member,
+                    kind: AdjustKind::Grant,
+                    amount: 100,
+                    note: "test funding".to_owned(),
+                },
+                request_number,
+            );
+        }
         execute_command(
             &service,
             &table,
@@ -895,7 +940,7 @@ mod tests {
                 member: MemberId(3),
                 seat: Some(2),
             },
-            5,
+            7,
         );
         execute_command(
             &service,
@@ -904,7 +949,7 @@ mod tests {
             TableCommand::BeginHand {
                 hand_id: "hand-6".to_owned(),
             },
-            6,
+            8,
         );
         // The retired member reads history...
         let hands = service
@@ -1038,6 +1083,119 @@ mod tests {
         assert_eq!(owner_rows.entries.len(), 1);
         assert_eq!(owner_rows.entries[0].member_id, "1");
         assert_eq!(owner_rows.entries[0].delta, 1_000);
+    }
+
+    #[test]
+    fn list_chip_entries_carries_the_hand_for_settlement_rows() {
+        // #288: a hand's settlement rows (the blinds committed, the
+        // abort's refunds) carry the hand they belong to; a host grant
+        // between hands carries none.
+        let service = service();
+        let owner = principal("owner");
+        let guest = principal("guest-one");
+        let created = service
+            .create_session(
+                &owner,
+                &CreateSessionRequest {
+                    request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+                    title: "Friday".to_owned(),
+                    display_name: "Owner".to_owned(),
+                },
+            )
+            .expect("create succeeds");
+        let session_id = created.session.expect("view").session_id;
+        let table = TableId(session_id.clone());
+        execute_command(
+            &service,
+            &table,
+            &guest,
+            TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest One".to_owned(),
+            },
+            1,
+        );
+        for (request_number, member) in [(2, MemberId(1)), (3, MemberId(2))] {
+            execute_command(
+                &service,
+                &table,
+                &owner,
+                TableCommand::AdjustStack {
+                    member,
+                    kind: AdjustKind::Grant,
+                    amount: 100,
+                    note: "test funding".to_owned(),
+                },
+                request_number,
+            );
+        }
+        execute_command(
+            &service,
+            &table,
+            &owner,
+            TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+            4,
+        );
+        execute_command(
+            &service,
+            &table,
+            &owner,
+            TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+            5,
+        );
+        execute_command(
+            &service,
+            &table,
+            &owner,
+            TableCommand::BeginHand {
+                hand_id: "hand-6".to_owned(),
+            },
+            6,
+        );
+        // End the unfinished hand: the blinds are refunded.
+        execute_command(&service, &table, &owner, TableCommand::EndHand, 7);
+        // The hand's id, as `list_hands` derives it.
+        let hands = service
+            .list_hands(
+                &owner,
+                &ListHandsRequest {
+                    session_id: session_id.clone(),
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("list succeeds");
+        assert_eq!(hands.hands.len(), 1);
+        let hand_id = hands.hands[0].hand_id.clone();
+        // The owner's rows, newest first: refund, commit, grant.
+        let rows = service
+            .list_chip_entries(
+                &owner,
+                &ListChipEntriesRequest {
+                    session_id,
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("list succeeds");
+        assert_eq!(rows.entries.len(), 3);
+        let (refund, commit, grant) = (&rows.entries[0], &rows.entries[1], &rows.entries[2]);
+        assert_eq!(refund.hand_id.as_deref(), Some(hand_id.as_str()));
+        assert_eq!(refund.kind, ChipEntryKind::Refund as i32);
+        assert_eq!(commit.hand_id.as_deref(), Some(hand_id.as_str()));
+        assert_eq!(commit.kind, ChipEntryKind::Contribution as i32);
+        assert_eq!(
+            refund.delta, -commit.delta,
+            "the abort refunds the blind in full"
+        );
+        assert_eq!(grant.hand_id, None, "a host grant carries no hand");
+        assert_eq!(grant.delta, 100);
+        assert_eq!(grant.kind, ChipEntryKind::HostAdjustment as i32);
     }
 
     #[test]

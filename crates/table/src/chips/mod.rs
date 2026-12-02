@@ -12,7 +12,11 @@
 //! | `CommitHost` `adjust` | [`Chips::apply`] with [`ChipCommand::Adjust`] |
 //! | `CommitHost` `adjust`, several at once | [`ChipCommand::BulkAdjust`] |
 //! | `default_stack` (table setting) | [`ChipCommand::SetDefaultStack`] |
-//! | `CommitHost` `adjust` to the default, several at once, any phase | [`ChipCommand::Reset`] |
+//! | `CommitHost` `adjust` to the default, several at once | [`ChipCommand::Reset`] |
+//! | `CommitHost` `start` | [`Chips::begin_hand`] |
+//! | `Bet`, `Retry` | [`Chips::commit`] |
+//! | (uncalled excess) | [`Chips::refund`] |
+//! | `Settle(awards)` | [`Chips::settle`] |
 //! | `log`, `ListChipEntries` | [`Chips::entries`] (the service reads it) |
 //!
 //! **Authority is re-checked here, at commit.** A host command is drafted
@@ -25,34 +29,21 @@
 //! `spec/ChipLedger.tla`; `spec/alternatives/ChipLedgerNoRecheck.cfg` shows
 //! what breaks without it.
 //!
-//! **Model note.** No model change was needed for this module:
-//! single-adjustment behaviour is already `ChipLedger.tla` (checked by TLC
-//! in CI), a bulk adjustment is those same adjustments applied in one
-//! [`command::process`](crate::command::process) transaction — the processor
-//! commits a command in full or refuses it, so a bulk that fails any one
-//! adjustment applies none of them — and `default_stack` is a stored
-//! setting that moves no chips and changes no transition: setting it issues
-//! nothing, and a member is funded only by an explicit host grant. A reset
-//! is the same bulk-of-corrections argument, with one deliberate
-//! relaxation: it is phase-independent (an admin override, always
-//! available, including mid-hand), where `ChipLedger.tla`'s `ValidHost`
-//! requires the idle phase. The relaxation is safe because a reset only
-//! moves ledger stacks, never escrow: each per-member correction keeps
-//! the ledger conserved (`issued` moves with the stack), the hand's pot
-//! is untouched, and `Settle` still pays exactly the pot it holds, so a
-//! mid-hand reset cannot disturb settlement. The hand in progress keeps
-//! its module stacks; the reset takes effect for the next hand's starting
-//! stacks. The model already requires the acting leader in the log: every `adjust`
-//! event carries `who = leader` (`OnlyLeaderHostActions`), so each ledger
-//! entry records its actor and the history still names the leader after a
-//! leadership transfer. The service must drive `Ledger::begin_hand` /
-//! `Ledger::settle` alongside the lifecycle's hand start/end so the
-//! ledger's hand flag stays in step with the lifecycle phase; that
-//! integration belongs to the table service (#73). Until it lands, the
-//! ledger's hand flag is never set, so a reset's per-member `adjust`
-//! calls are never refused for a hand in progress; if the integration
-//! lands, a reset needs a ledger path that bypasses the hand flag, since
-//! it is always available by design.
+//! **Settlement is driven by the table service, not by a host command**
+//! (#288). The service opens the ledger hand at `BeginHand`, commits each
+//! blind, call and wager the module posts (and refunds each uncalled
+//! excess) as the hand plays, and settles the module's awards — or refunds
+//! the whole pot — at `EndHand`. Those calls are system-driven: the
+//! authorizing command (`BeginHand`, `Act`, `EndHand`) is already checked
+//! by the machine, so the methods below check only the ledger's own phase
+//! and conservation guards. A hand's starting stacks are pinned at the
+//! deal, so a chip reset mid-hand would rewrite the stacks under a hand
+//! already in play: since #288 a reset is refused during a hand, like the
+//! other chip commands (`spec/SettlementIntegration.tla` models the
+//! refusal; its mid-hand-reset alternative breaks the settled-stack
+//! invariants). The ledger's hand flag and the lifecycle phase stay in
+//! step because the service opens and closes them in the same machine
+//! transaction.
 //!
 //! **Bulk review.** A bulk adjustment is one request carrying every change
 //! with its own reason. The client presents the whole batch for an explicit
@@ -60,7 +51,7 @@
 //! the engine applies the batch atomically or refuses it as a whole, so a
 //! reviewed batch can never land half-applied.
 
-use dekki_ledger::{AdjustKind, Entry, Ledger, LedgerError, Limits};
+use dekki_ledger::{AdjustKind, Entry, Ledger, LedgerError, Limits, RequestId};
 use thiserror::Error;
 
 use crate::StatusClass;
@@ -116,11 +107,13 @@ pub enum ChipCommand {
         adjustments: Vec<Adjustment>,
     },
     /// Restore every funded member's stack to the table's default stack
-    /// (#73, admin action). Leader only, always available — including
-    /// mid-hand, unlike the other chip commands. Members with ledger
-    /// history restore to the default; members with no entries stay at
-    /// 0 (they were never funded); members already at the default are
-    /// skipped (no entry). Refused when no default stack is set.
+    /// (#73, admin action). Leader only, between hands: a reset during a
+    /// hand is refused since #288, because the hand's starting stacks
+    /// are already pinned and a reset would rewrite the stacks under it
+    /// (see the module docs). Members with ledger history restore to the
+    /// default; members with no entries stay at 0 (they were never
+    /// funded); members already at the default are skipped (no entry).
+    /// Refused when no default stack is set.
     Reset,
 }
 
@@ -257,18 +250,96 @@ impl<S: Clone> Chips<S> {
         self.ledger.entries()
     }
 
+    /// Open the next ledger hand (#288, service-driven): the service
+    /// calls this from `BeginHand`, in the same machine transaction that
+    /// starts the flow's hand, so the ledger's hand flag stays in step
+    /// with the lifecycle phase. Clears the per-hand request receipts.
+    /// Returns the ledger's hand number.
+    ///
+    /// # Errors
+    ///
+    /// [`LedgerError::HandInProgress`] when a hand is already in play.
+    pub fn begin_hand(&mut self) -> Result<u32, LedgerError> {
+        self.ledger.begin_hand()
+    }
+
+    /// Commit `amount` of `member`'s stack into the hand's escrow (#288,
+    /// service-driven): one blind, call or wager the module posted. The
+    /// `request` identifies the game action that moved the chips (the
+    /// flow's turn token); a retry with the same request and amount
+    /// returns the original entry and changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`LedgerError::NoHandInProgress`] when no hand is in play,
+    /// [`LedgerError::ZeroAmount`], [`LedgerError::InsufficientChips`],
+    /// [`LedgerError::UnknownMember`], or
+    /// [`LedgerError::RequestReused`] when the request was used with
+    /// another amount.
+    pub fn commit(
+        &mut self,
+        member: MemberId,
+        amount: u64,
+        request: RequestId,
+    ) -> Result<Entry<S, MemberId>, LedgerError> {
+        self.ledger.commit(member, amount, request)
+    }
+
+    /// Return `amount` of `member`'s escrow to their stack (#288,
+    /// service-driven): the uncalled excess the module returned at a
+    /// street close.
+    ///
+    /// # Errors
+    ///
+    /// [`LedgerError::NoHandInProgress`] when no hand is in play,
+    /// [`LedgerError::ZeroAmount`], or
+    /// [`LedgerError::InsufficientChips`] when the escrow holds less.
+    pub fn refund(
+        &mut self,
+        member: MemberId,
+        amount: u64,
+    ) -> Result<Entry<S, MemberId>, LedgerError> {
+        self.ledger.refund(member, amount)
+    }
+
+    /// Pay the hand's awards from escrow and close the hand (#288,
+    /// service-driven): the service calls this from `EndHand` with the
+    /// module's outcome awards (a fold win pays the whole pot to its
+    /// winner; a showdown pays the pot credits with the odd-chip rule).
+    /// An aborted hand is refunded first and settled with no awards,
+    /// which closes the hand with nothing left to pay. Returns one entry
+    /// per non-zero award, in member order.
+    ///
+    /// # Errors
+    ///
+    /// [`LedgerError::NoHandInProgress`] when no hand is in play, or
+    /// [`LedgerError::SettleMismatch`] when the awards do not pay out
+    /// exactly the chips in the pot.
+    pub fn settle(
+        &mut self,
+        awards: &std::collections::BTreeMap<MemberId, u64>,
+    ) -> Result<Vec<Entry<S, MemberId>>, LedgerError> {
+        self.ledger.settle(awards)
+    }
+
+    /// A member's chips committed to the current hand (#288): the escrow
+    /// the service refunds when a hand aborts.
+    #[must_use]
+    pub fn escrow(&self, member: MemberId) -> u64 {
+        self.ledger.escrow(member)
+    }
+
     /// Apply one host chip command, re-checking authority, phase and
     /// membership against `table` at commit time. On success the result is
     /// the next chip state and the events it appends; on refusal nothing
-    /// changes. [`ChipCommand::Reset`] is the exception to the phase
-    /// check: it is an admin action, always available, including
-    /// mid-hand.
+    /// changes. Every command needs the table between hands, including
+    /// [`ChipCommand::Reset`] since #288 (a reset during a hand would
+    /// rewrite the stacks under the hand's pinned starting stacks).
     ///
     /// # Errors
     ///
     /// [`ChipError::Lifecycle`] when the actor is not the current leader, is
-    /// not a member, the table is archived, or (except for a reset) a hand
-    /// is in play;
+    /// not a member, the table is archived, or a hand is in play;
     /// [`ChipError::Ledger`] when the ledger refuses (bounds, reason, sign,
     /// conservation); [`ChipError::EmptyBulk`] for an empty bulk command;
     /// [`ChipError::BulkTooLarge`] for a bulk command over
@@ -347,15 +418,13 @@ impl<S: Clone> Chips<S> {
             }
             ChipCommand::Reset => {
                 authorize(table, actor, Capability::ResetChips)?;
-                // No `require_idle`: a reset is an admin action, always
-                // available, including mid-hand. It restores ledger
-                // stacks only: the hand in progress keeps its module
-                // stacks, and the reset takes effect for the next hand's
-                // starting stacks (which the service reads from the
-                // ledger at `BeginHand`). Escrowed chips are untouched,
-                // so a mid-hand reset cannot disturb settlement: each
-                // adjustment keeps the ledger conserved, and `Settle`
-                // still pays the pot it holds.
+                // A reset is refused during a hand since #288: the hand's
+                // starting stacks are already pinned, and a reset would
+                // rewrite the ledger stacks under it, so the settled
+                // stacks would no longer match the module's awards
+                // (spec/SettlementIntegration.tla). The host ends the
+                // hand first, then resets.
+                Self::require_idle(table)?;
                 let default = self.default_stack;
                 if default == 0 {
                     return Err(ChipError::NoDefaultStack);
@@ -893,7 +962,14 @@ mod tests {
     }
 
     #[test]
-    fn reset_is_available_mid_hand() {
+    fn reset_is_refused_mid_hand() {
+        // Counterexample replay for
+        // spec/alternatives/SettlementIntegrationMidHandReset.cfg (expects
+        // SettledStacksReflectAwards): a reset in the middle of a hand
+        // would rewrite the stacks under the hand's pinned starting
+        // stacks, so the settled stacks would no longer match the
+        // module's awards. The reset is refused; the host ends the hand
+        // first, then resets.
         let idle = table_with_members();
         let (chips, _) = chips()
             .apply(
@@ -906,12 +982,88 @@ mod tests {
             .apply(&idle, MemberId(1), &grant(MemberId(2), 100))
             .unwrap();
         let playing = playing_table();
-        let (next, events) = chips
+        let err = chips
             .apply(&playing, MemberId(1), &ChipCommand::Reset)
+            .unwrap_err();
+        assert_eq!(err, ChipError::Lifecycle(LifecycleError::HandInProgress));
+        assert_eq!(err.status(), StatusClass::FailedPrecondition);
+        assert_eq!(chips.stack(MemberId(2)), 100, "nothing applied");
+        assert!(chips.ledger().is_conserved());
+    }
+
+    #[test]
+    fn settlement_commits_bets_and_pays_awards() {
+        // The service path (#288) at the chips layer: open the hand,
+        // commit the blinds and a call, settle the showdown awards.
+        let idle = table_with_members();
+        let (chips, _) = chips()
+            .apply(&idle, MemberId(1), &grant(MemberId(1), 100))
             .unwrap();
-        assert_eq!(next.stack(MemberId(2)), 500);
-        assert_eq!(events.len(), 1);
-        assert!(next.ledger().is_conserved());
+        let (mut chips, _) = chips
+            .apply(&idle, MemberId(1), &grant(MemberId(2), 100))
+            .unwrap();
+        assert_eq!(chips.begin_hand().unwrap(), 1);
+        // Blinds: seat 1 posts 1, seat 2 posts 2; seat 1 calls 1.
+        chips.commit(MemberId(1), 1, RequestId(1)).unwrap();
+        chips.commit(MemberId(2), 2, RequestId(1)).unwrap();
+        chips.commit(MemberId(1), 1, RequestId(2)).unwrap();
+        assert_eq!(chips.stack(MemberId(1)), 98);
+        assert_eq!(chips.stack(MemberId(2)), 98);
+        assert_eq!(chips.escrow(MemberId(1)), 2);
+        assert_eq!(chips.escrow(MemberId(2)), 2);
+        assert!(chips.ledger().is_conserved());
+        // A retry with the same request and amount returns the original
+        // entry and changes nothing.
+        let retry = chips.commit(MemberId(1), 1, RequestId(2)).unwrap();
+        assert_eq!(retry.amount, -1);
+        assert_eq!(chips.entries().len(), 5, "no duplicate entry");
+        // Showdown: seat 2 wins the 4-chip pot.
+        let awards = chips
+            .settle(&std::collections::BTreeMap::from([(MemberId(2), 4)]))
+            .unwrap();
+        assert_eq!(awards.len(), 1);
+        assert_eq!(awards[0].member, MemberId(2));
+        assert_eq!(awards[0].amount, 4);
+        assert_eq!(awards[0].hand, Some(1));
+        assert_eq!(chips.stack(MemberId(1)), 98);
+        assert_eq!(chips.stack(MemberId(2)), 102);
+        assert_eq!(chips.ledger().hand(), None, "the hand is closed");
+        assert!(chips.ledger().is_conserved());
+        // The hand's entries carry its hand number; the grants do not.
+        assert!(
+            chips.entries()[2..]
+                .iter()
+                .all(|entry| entry.hand == Some(1)),
+            "commits and awards carry the hand"
+        );
+    }
+
+    #[test]
+    fn settlement_refunds_an_aborted_hand() {
+        // The service path (#288) for an aborted hand: refund every
+        // escrow, then settle with no awards to close the hand.
+        let idle = table_with_members();
+        let (chips, _) = chips()
+            .apply(&idle, MemberId(1), &grant(MemberId(1), 100))
+            .unwrap();
+        let (mut chips, _) = chips
+            .apply(&idle, MemberId(1), &grant(MemberId(2), 100))
+            .unwrap();
+        chips.begin_hand().unwrap();
+        chips.commit(MemberId(1), 10, RequestId(1)).unwrap();
+        chips.commit(MemberId(2), 10, RequestId(1)).unwrap();
+        for member in [MemberId(1), MemberId(2)] {
+            let held = chips.escrow(member);
+            if held > 0 {
+                chips.refund(member, held).unwrap();
+            }
+        }
+        let closed = chips.settle(&std::collections::BTreeMap::new()).unwrap();
+        assert!(closed.is_empty(), "no awards on an aborted hand");
+        assert_eq!(chips.stack(MemberId(1)), 100);
+        assert_eq!(chips.stack(MemberId(2)), 100);
+        assert_eq!(chips.ledger().hand(), None, "the hand is closed");
+        assert!(chips.ledger().is_conserved());
     }
 
     #[test]

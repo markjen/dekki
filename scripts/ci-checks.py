@@ -51,7 +51,14 @@ MODEL_STATE_BUDGET = {
     # deferral while any hand is in progress. 96 distinct states for two
     # tables; the 500 budget leaves headroom for a third table.
     "PrivacyData": 500,
-    "SettlementIntegration": 24_000,
+    # #288 extended the integration check to the service path: BeginHand
+    # pins the starting stacks, Bet steps escrow chips one at a time,
+    # Settle pays the pot credits (or the fold-win winner-takes-all),
+    # Abort refunds, and Reset is refused mid-hand (the mid-hand-reset
+    # alternative breaks the settled-stack invariants). 412,104 distinct
+    # states locally; the 500,000 budget leaves headroom for one more
+    # hand-path action.
+    "SettlementIntegration": 500_000,
     # Two tables racing index-carrying commits on independent heads (#175).
     "StoreIndexes": 250_000,
     "TableLifecycle": 200_000,

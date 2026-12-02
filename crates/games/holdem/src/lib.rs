@@ -1013,6 +1013,43 @@ impl GameModule for Holdem {
         self.deal_with_button(config, seats, button, &stacks, entropy)
     }
 
+    /// Deal with the table's real starting stacks (#288): the hand's
+    /// escrow is the members' chips, so the ledger can commit the blinds
+    /// and wagers the deal posts. Seats with zero chips sit out, as in
+    /// [`Self::deal_with_button`]; the button is drawn among the seats
+    /// that hold chips, so a broke seat can never be dealt the button
+    /// (a dead button is #161). The flow's rotating dealer is still not
+    /// passed in (see the module docs); the button stays entropy-drawn.
+    fn deal_with_stacks(
+        &self,
+        config: &Self::Config,
+        seats: u8,
+        stacks: &[u64],
+        entropy: &mut dyn Entropy,
+    ) -> Result<Dealt<Self::State, Self::Event>, Self::Error> {
+        config.validate()?;
+        if !(2..=10).contains(&seats) {
+            return Err(Error::WrongSeatCount);
+        }
+        if stacks.len() != usize::from(seats) {
+            return Err(Error::BadStacks);
+        }
+        let eligible: Vec<Seat> = stacks
+            .iter()
+            .enumerate()
+            .filter(|&(_, &stack)| stack > 0)
+            .map(|(index, _)| Seat(u8::try_from(index + 1).unwrap_or(u8::MAX)))
+            .collect();
+        if eligible.len() < 2 {
+            return Err(Error::TooFewPlayers);
+        }
+        let button = eligible[usize::try_from(
+            uniform_below(entropy, u64::try_from(eligible.len()).unwrap_or(0)).unwrap_or(0),
+        )
+        .unwrap_or(0)];
+        self.deal_with_button(config, seats, button, stacks, entropy)
+    }
+
     /// The actions `seat` may take now. `WagerTo` carries the minimum
     /// wager target; [`Holdem::legal_options`] (and the proto
     /// `WagerOption`) carry the full range, and [`Self::apply`] accepts

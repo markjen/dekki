@@ -120,7 +120,7 @@ Each action in [HoldemBetting.tla](../../spec/HoldemBetting.tla) maps to a singl
 
 | Model action | Planned command / Engine step | Atomic boundary and precondition |
 | --- | --- | --- |
-| `Init` | `StartHand` (`holdem`, planned #79) | Single transaction pins seats, button, and stacks; posts SB/BB (clamped to stack for short all-ins); moves blinds to escrow; sets `currentBet`, `lastFullRaise = big_blind`, unset `lastActedBet`, and first preflop actor (or triggers street close if all-in). |
+| `Init` | `StartHand` (`holdem`, planned #79) | Single transaction pins seats, button, and the ledger's stacks — the deal plays the table's real stacks since #288, so the escrow is the members' chips — posts SB/BB (clamped to stack for short all-ins); moves blinds to escrow; sets `currentBet`, `lastFullRaise = big_blind`, unset `lastActedBet`, and first preflop actor (or triggers street close if all-in). |
 | `Check(p)` | `ApplyCommand(TurnCommand::check)` *(planned #79)* | Single transaction verifies `p == turn`, `streetBet[p] == currentBet`, records `lastActedBet[p] = streetBet[p]`, and advances `turn` (or closes street). |
 | `Call(p)` | `ApplyCommand(TurnCommand::call)` *(planned #79)* | Single transaction verifies `p == turn`, `streetBet[p] < currentBet`, moves `min(stack[p], currentBet - streetBet[p])` to escrow, records `lastActedBet[p] = streetBet'[p]`, and advances `turn`. |
 | `Fold(p)` | `ApplyCommand(TurnCommand::fold)` *(planned #79)* | Single transaction verifies `p == turn`, `streetBet[p] < currentBet`, adds `p` to `folded`, records `lastActedBet[p]`, and advances `turn` (or closes street on fold win). |

@@ -14,6 +14,18 @@
 //! model: it wires the modelled flow to the wire commands, the way the
 //! flow's docs assign the command-processor wiring to the table service.
 //!
+//! **Settlement write-through (#288).** A Hold'em hand plays with the
+//! table's real stacks: the deal draws them from the hand's pinned
+//! starting stacks (see [`GameModule::deal_with_stacks`](dekki_rules_core::GameModule::deal_with_stacks)),
+//! and each flow step reports its chip movements ([`ChipMovement`]) —
+//! the blinds the deal posted, each call or wager, and any uncalled
+//! excess a street close returned — so the machine can commit them to
+//! the ledger in event order. [`GameRun::settlement_awards`] reports the
+//! completed hand's awards for `EndHand`. The settlement itself is
+//! modelled in `spec/SettlementIntegration.tla` (TLC passes on this
+//! base); this module only translates the modelled steps into the
+//! machine's ledger calls.
+//!
 //! Two boundaries are deliberate:
 //!
 //! * **Entropy.** Deals draw from [`RequestEntropy`]: `StdRng` (ChaCha)
@@ -57,8 +69,8 @@ use dekki_game_hearts::{
     State as HeartsState,
 };
 use dekki_game_holdem::{
-    Action as HoldemAction, Config as HoldemConfig, Error as HoldemError, Holdem, Outcome,
-    Phase as HoldemPhase, State as HoldemState, Street as HoldemStreet,
+    Action as HoldemAction, Config as HoldemConfig, Error as HoldemError, Event as HoldemEvent,
+    Holdem, Outcome, Phase as HoldemPhase, State as HoldemState, Street as HoldemStreet,
 };
 use dekki_proto::v1::{
     AllInOption, CallOption, Card as ProtoCard, CardSelection, Empty, ErrorReason, GameRules,
@@ -68,7 +80,7 @@ use dekki_proto::v1::{
 use dekki_rules_core::{Card, Entropy, GameModule, HandCards, Rank, Seat, Suit, Zone};
 use dekki_table::{
     StatusClass,
-    flow::{FlowAction, FlowError, FlowPhase, GameFlow, MAX_SEATS},
+    flow::{FlowAction, FlowError, FlowEvent, FlowOutcome, FlowPhase, GameFlow, MAX_SEATS},
     lifecycle::{Game, MemberId},
 };
 use rand::{RngCore, SeedableRng, rngs::StdRng};
@@ -405,8 +417,12 @@ fn holdem_refusal(error: &HoldemError) -> FlowRefusal {
         HoldemError::InvalidBlinds
         | HoldemError::InvalidStartingStack
         | HoldemError::WrongSeatCount
-        | HoldemError::TooFewPlayers
         | HoldemError::BadStacks => FlowRefusal::invalid_rules(),
+        HoldemError::TooFewPlayers => FlowRefusal {
+            status: Pre,
+            reason: ErrorReason::InvalidPhase,
+            message: "at least two seated players need chips to start a hand",
+        },
         HoldemError::DeadButtonUnsupported => FlowRefusal {
             status: Pre,
             reason: ErrorReason::InvalidPhase,
@@ -423,6 +439,64 @@ fn holdem_refusal(error: &HoldemError) -> FlowRefusal {
             message: "the hand refused the action",
         },
     }
+}
+
+/// One chip movement a flow step produced, for the ledger write-through
+/// (#288). The order is the module's event order: a street close can
+/// return uncalled excess to a seat that committed in the same step, so
+/// a refund must never be applied before its commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChipMovement {
+    /// `seat` committed `amount` chips to the pot (a blind, call or wager).
+    Commit {
+        /// The seat that paid.
+        seat: Seat,
+        /// Chips committed.
+        amount: u64,
+    },
+    /// `amount` chips of uncalled excess returned to `seat`.
+    Refund {
+        /// The seat the excess returns to.
+        seat: Seat,
+        /// Chips returned.
+        amount: u64,
+    },
+}
+
+/// The chip movements a Hold'em flow step's events produced, in event
+/// order (#288): a blind, call or wager commits chips to the pot; a
+/// street close returns uncalled excess to its owner. Checks, folds,
+/// board deals, fold wins and showdowns move no chips at this step —
+/// the awards settle at `EndHand`.
+fn holdem_movements(events: &[FlowEvent<Holdem>]) -> Vec<ChipMovement> {
+    let mut movements = Vec::new();
+    for event in events {
+        if let FlowEvent::Game(game) = event {
+            match game {
+                HoldemEvent::BlindPosted { seat, amount }
+                | HoldemEvent::Called { seat, amount, .. }
+                | HoldemEvent::Wagered { seat, amount, .. } => {
+                    if *amount > 0 {
+                        movements.push(ChipMovement::Commit {
+                            seat: *seat,
+                            amount: *amount,
+                        });
+                    }
+                }
+                HoldemEvent::StreetClosed {
+                    uncalled_return: Some((seat, amount)),
+                    ..
+                } if *amount > 0 => {
+                    movements.push(ChipMovement::Refund {
+                        seat: *seat,
+                        amount: *amount,
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+    movements
 }
 
 /// One decoded turn action: the per-game wire slot, already mapped onto
@@ -688,59 +762,86 @@ impl GameRun {
     /// dealer), then `StartHand` pins the seats and stacks and `Deal`
     /// shuffles through the module. The deal's audit record is dropped
     /// (no audit store exists yet — see the module docs); the dealt
-    /// hand is visible in the view.
+    /// hand is visible in the view. The second result is the deal's chip
+    /// movements for the ledger write-through (#288): the blinds the deal
+    /// posted, and any uncalled excess a run-out at deal time returned.
     ///
     /// # Errors
     ///
     /// The [`FlowRefusal`] for the first precondition that fails: the
-    /// run is mid-hand, the seat count does not fit the game, or the
-    /// module refuses the deal.
+    /// run is mid-hand, the seat count does not fit the game, fewer than
+    /// two seats hold chips, or the module refuses the deal.
     pub fn start_hand(
         self,
         seat_count: u8,
         starting_stacks: BTreeMap<Seat, u64>,
         entropy: &mut dyn Entropy,
-    ) -> Result<Self, FlowRefusal> {
+    ) -> Result<(Self, Vec<ChipMovement>), FlowRefusal> {
         match self {
-            Self::Hearts(flow) => Ok(Self::Hearts(start_flow(
-                flow,
-                &Hearts,
-                seat_count,
-                starting_stacks,
-                entropy,
-                hearts_refusal,
-            )?)),
-            Self::Euchre(flow) => Ok(Self::Euchre(start_flow(
-                flow,
-                &Euchre,
-                seat_count,
-                starting_stacks,
-                entropy,
-                euchre_refusal,
-            )?)),
-            Self::BigTwo(flow) => Ok(Self::BigTwo(start_flow(
-                flow,
-                &BigTwo,
-                seat_count,
-                starting_stacks,
-                entropy,
-                big_two_refusal,
-            )?)),
-            Self::Holdem(flow) => Ok(Self::Holdem(Box::new(start_flow(
-                *flow,
-                &Holdem,
-                seat_count,
-                starting_stacks,
-                entropy,
-                holdem_refusal,
-            )?))),
+            Self::Hearts(flow) => Ok((
+                Self::Hearts(
+                    start_flow(
+                        flow,
+                        &Hearts,
+                        seat_count,
+                        starting_stacks,
+                        entropy,
+                        hearts_refusal,
+                    )?
+                    .state,
+                ),
+                Vec::new(),
+            )),
+            Self::Euchre(flow) => Ok((
+                Self::Euchre(
+                    start_flow(
+                        flow,
+                        &Euchre,
+                        seat_count,
+                        starting_stacks,
+                        entropy,
+                        euchre_refusal,
+                    )?
+                    .state,
+                ),
+                Vec::new(),
+            )),
+            Self::BigTwo(flow) => Ok((
+                Self::BigTwo(
+                    start_flow(
+                        flow,
+                        &BigTwo,
+                        seat_count,
+                        starting_stacks,
+                        entropy,
+                        big_two_refusal,
+                    )?
+                    .state,
+                ),
+                Vec::new(),
+            )),
+            Self::Holdem(flow) => {
+                let dealt = start_flow(
+                    *flow,
+                    &Holdem,
+                    seat_count,
+                    starting_stacks,
+                    entropy,
+                    holdem_refusal,
+                )?;
+                let movements = holdem_movements(&dealt.events);
+                Ok((Self::Holdem(Box::new(dealt.state)), movements))
+            }
         }
     }
 
     /// Apply one game action by `seat` through the module: the
     /// `PlayStep` of `spec/GameFlow.tla`. The module enforces the turn
     /// and the legality; this only routes. A turn action whose slot does
-    /// not match the hand's game is refused.
+    /// not match the hand's game is refused. The second result is the
+    /// step's chip movements for the ledger write-through (#288): the
+    /// call or wager the action posted, and any uncalled excess the
+    /// street close returned.
     ///
     /// # Errors
     ///
@@ -752,7 +853,7 @@ impl GameRun {
         seat: Seat,
         action: &TurnAction,
         entropy: &mut dyn Entropy,
-    ) -> Result<Self, FlowRefusal> {
+    ) -> Result<(Self, Vec<ChipMovement>), FlowRefusal> {
         match (self, action) {
             (Self::Hearts(flow), TurnAction::Hearts(action)) => {
                 let outcome = flow
@@ -765,7 +866,7 @@ impl GameRun {
                         entropy,
                     )
                     .map_err(|error| flow_refusal(error, hearts_refusal))?;
-                Ok(Self::Hearts(outcome.state))
+                Ok((Self::Hearts(outcome.state), Vec::new()))
             }
             (Self::Euchre(flow), TurnAction::Euchre(action)) => {
                 let outcome = flow
@@ -778,7 +879,7 @@ impl GameRun {
                         entropy,
                     )
                     .map_err(|error| flow_refusal(error, euchre_refusal))?;
-                Ok(Self::Euchre(outcome.state))
+                Ok((Self::Euchre(outcome.state), Vec::new()))
             }
             (Self::BigTwo(flow), TurnAction::BigTwo(action)) => {
                 let outcome = flow
@@ -791,7 +892,7 @@ impl GameRun {
                         entropy,
                     )
                     .map_err(|error| flow_refusal(error, big_two_refusal))?;
-                Ok(Self::BigTwo(outcome.state))
+                Ok((Self::BigTwo(outcome.state), Vec::new()))
             }
             (Self::Holdem(flow), TurnAction::Holdem(action)) => {
                 let outcome = (*flow)
@@ -804,7 +905,8 @@ impl GameRun {
                         entropy,
                     )
                     .map_err(|error| flow_refusal(error, holdem_refusal))?;
-                Ok(Self::Holdem(Box::new(outcome.state)))
+                let movements = holdem_movements(&outcome.events);
+                Ok((Self::Holdem(Box::new(outcome.state)), movements))
             }
             _ => Err(FlowRefusal::wrong_game()),
         }
@@ -917,6 +1019,42 @@ impl GameRun {
                     None => None,
                 }
             }
+        }
+    }
+
+    /// The chip awards the completed Hold'em hand settles (#288): a fold
+    /// win pays the whole pot to its winner, a showdown pays the pot
+    /// credits with the odd-chip rule. `None` when the hand is not a
+    /// completed Hold'em hand — another game, or no outcome yet — so the
+    /// caller refunds instead of settling.
+    #[must_use]
+    pub fn settlement_awards(&self) -> Option<Vec<(Seat, u64)>> {
+        match self {
+            Self::Holdem(flow) => {
+                let state = flow.hand()?.game_state()?;
+                match &state.outcome {
+                    Some(Outcome::FoldWin { winner, amount }) => Some(vec![(*winner, *amount)]),
+                    Some(Outcome::Showdown(showdown)) => Some(showdown.awards.clone()),
+                    None => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// The Hold'em hand's current per-seat stacks, in seat order
+    /// (`None` for another game, or before the deal). The machine's
+    /// settlement test reads the completed hand's stacks as the oracle
+    /// for the ledger stacks after `EndHand`.
+    #[cfg(test)]
+    #[must_use]
+    pub fn holdem_stacks(&self) -> Option<Vec<u64>> {
+        match self {
+            Self::Holdem(flow) => {
+                let state = flow.hand()?.game_state()?;
+                Some(state.stacks[..usize::from(state.seat_count)].to_vec())
+            }
+            _ => None,
         }
     }
 
@@ -1096,7 +1234,9 @@ where
 }
 
 /// Start and deal one hand on `flow`, moving a settled run to the lobby
-/// first. Pure: the caller commits the returned flow.
+/// first. Pure: the caller commits the returned flow. The returned
+/// outcome carries the deal's events, so the caller can drive the
+/// ledger write-through from them (#288).
 fn start_flow<M: GameModule>(
     flow: GameFlow<M>,
     module: &M,
@@ -1104,7 +1244,7 @@ fn start_flow<M: GameModule>(
     starting_stacks: BTreeMap<Seat, u64>,
     entropy: &mut dyn Entropy,
     map_module: impl Fn(&M::Error) -> FlowRefusal,
-) -> Result<GameFlow<M>, FlowRefusal>
+) -> Result<FlowOutcome<M>, FlowRefusal>
 where
     M::Config: Clone,
     M::State: Clone,
@@ -1127,11 +1267,8 @@ where
         )
         .map_err(|error| flow_refusal(error, &map_module))?
         .state;
-    flow = flow
-        .apply(module, FlowAction::Deal, entropy)
-        .map_err(|error| flow_refusal(error, &map_module))?
-        .state;
-    Ok(flow)
+    flow.apply(module, FlowAction::Deal, entropy)
+        .map_err(|error| flow_refusal(error, &map_module))
 }
 
 /// The acting seat of `flow`, via the legal-actions scan.
