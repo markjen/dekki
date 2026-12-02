@@ -1,7 +1,7 @@
 # TLS test fixtures
 
-Two self-signed certificates for `localhost` / `127.0.0.1`, used only
-by `test/api/local_tls_test.dart`:
+Certificates for `localhost` / `127.0.0.1`, used only by
+`test/api/local_tls_test.dart`:
 
 * `localhost-p256-*` — ECDSA P-256, the **live** loopback server. Dart's
   TLS client offers `ecdsa_secp256r1_sha256`, so the handshake
@@ -12,6 +12,13 @@ by `test/api/local_tls_test.dart`:
   (0x0807) — so this certificate is only read offline: the DER walk
   over it must produce the SHA-256 of its 32-byte key, exactly the
   fingerprint the daemon's clients pin.
+* `localhost-ca-*` / `localhost-ca-signed-*` — a P-256 test CA and a
+  leaf it signed, for the #296 regression test: the leaf chains to a
+  root a client can trust, but carries a different key from the
+  pinned fixture, so the pin — not the chain — must decide. The CA
+  private key is deliberately **not** committed: nothing at test
+  runtime needs it (the server presents the leaf, the trusting
+  control client needs only the CA certificate).
 
 Generated with:
 
@@ -23,6 +30,20 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
   -keyout localhost-p256-key.pem -out localhost-p256-cert.pem \
   -days 3650 -nodes -subj "/CN=localhost" \
   -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
+  -keyout localhost-ca-key.pem -out localhost-ca-cert.pem \
+  -days 3650 -nodes -subj "/CN=dekki-test-ca" \
+  -addext "basicConstraints=critical,CA:TRUE" \
+  -addext "keyUsage=critical,keyCertSign,cRLSign"
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
+  -keyout localhost-ca-signed-key.pem -out /tmp/leaf.csr -nodes \
+  -subj "/CN=localhost"
+printf '[v3]\nsubjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n' > /tmp/leaf.ext
+openssl x509 -req -in /tmp/leaf.csr -CA localhost-ca-cert.pem \
+  -CAkey localhost-ca-key.pem -CAcreateserial \
+  -out localhost-ca-signed-cert.pem -days 3650 \
+  -extensions v3 -extfile /tmp/leaf.ext
+# Then delete localhost-ca-key.pem: it is not committed (see above).
 ```
 
 The private keys are test-only: they secure nothing but a loopback
@@ -40,6 +61,11 @@ openssl x509 -in localhost-ed25519-cert.pem -pubkey -noout |
 
 # P-256: last 65 bytes of the SPKI DER -> 76deffa0…
 openssl x509 -in localhost-p256-cert.pem -pubkey -noout |
+  openssl pkey -pubin -inform PEM -outform DER |
+  python3 -c "import sys, hashlib; print(hashlib.sha256(sys.stdin.buffer.read()[-65:]).hexdigest())"
+
+# CA-signed P-256 leaf: last 65 bytes of the SPKI DER -> 5378b1c1…
+openssl x509 -in localhost-ca-signed-cert.pem -pubkey -noout |
   openssl pkey -pubin -inform PEM -outform DER |
   python3 -c "import sys, hashlib; print(hashlib.sha256(sys.stdin.buffer.read()[-65:]).hexdigest())"
 ```
