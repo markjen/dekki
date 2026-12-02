@@ -10,11 +10,13 @@ class DekkiDetailRow {
     required this.label,
     required this.value,
     this.tabular = true,
+    this.onTap,
   });
 
   final String label;
   final String value;
   final bool tabular;
+  final VoidCallback? onTap;
 }
 
 /// Reusable bottom sheet shell with grab handle, header, autofocused Close
@@ -212,32 +214,46 @@ Future<void> showDekkiDetailsSheet({
         children: [
           for (var i = 0; i < rows.length; i++) ...[
             if (i > 0) const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    rows[i].label,
-                    style: textTheme.bodyMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
+            InkWell(
+              onTap: rows[i].onTap,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: rows[i].onTap == null
+                      ? 0
+                      : kMinInteractiveDimension,
                 ),
-                const SizedBox(width: 12),
-                Text(
-                  rows[i].value,
-                  textAlign: TextAlign.end,
-                  style: rows[i].tabular
-                      ? DekkiTheme.tabular(
-                          textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        )
-                      : textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        rows[i].label,
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w500,
                         ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      rows[i].value,
+                      textAlign: TextAlign.end,
+                      style: rows[i].tabular
+                          ? DekkiTheme.tabular(
+                              textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            )
+                          : textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                    ),
+                    if (rows[i].onTap != null) ...[
+                      const SizedBox(width: 4),
+                      Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+                    ],
+                  ],
                 ),
-              ],
+              ),
             ),
           ],
           if (actions.isNotEmpty) ...[
