@@ -175,10 +175,12 @@ final class LocalPairingService {
     return false;
   }
 
-  /// Pairs with the host using [code] for local principal [subject]:
-  /// presents the code at `POST /local/v1/pair` and stores the
-  /// returned reconnect credential in secure storage. Returns the
-  /// credential.
+  /// Pairs with the host using [code]: presents the code at
+  /// `POST /local/v1/pair` and stores the host-minted subject and
+  /// its reconnect credential in secure storage. Returns the
+  /// credential. The client never chooses the subject (#295): the
+  /// host mints a fresh random subject per pairing, so one client
+  /// cannot claim another principal's identity.
   ///
   /// Throws [LocalPairingException] with [LocalPairingFailure.aborted]
   /// after a SAS mismatch, [LocalPairingFailure.sasMismatch] when the
@@ -186,7 +188,7 @@ final class LocalPairingService {
   /// [LocalPairingFailure.wrongCode] for a refused code,
   /// [LocalPairingFailure.locked] when the host rate-limits pairing,
   /// or [LocalPairingFailure.network] when the host cannot be reached.
-  Future<String> pair({required String code, required String subject}) async {
+  Future<String> pair({required String code}) async {
     _throwIfAborted();
     if (!sasConfirmed) {
       throw const LocalPairingException(
@@ -194,8 +196,8 @@ final class LocalPairingService {
         'confirm the short authentication string before pairing',
       );
     }
-    final response = await _postPair(code: code, subject: subject);
-    return _handlePairResponse(response, subject: subject);
+    final response = await _postPair(code: code);
+    return _handlePairResponse(response);
   }
 
   /// Closes the pinned client, releasing its connections. A later
@@ -227,15 +229,12 @@ final class LocalPairingService {
     }
   }
 
-  Future<http.Response> _postPair({
-    required String code,
-    required String subject,
-  }) async {
+  Future<http.Response> _postPair({required String code}) async {
     try {
       return await _pinned().post(
         endpoint.resolve('/local/v1/pair'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'code': code, 'subject': subject}),
+        body: jsonEncode({'code': code}),
       );
     } on LocalTlsRejected catch (error) {
       throw LocalPairingException(
@@ -264,10 +263,7 @@ final class LocalPairingService {
     return body;
   }
 
-  Future<String> _handlePairResponse(
-    http.Response response, {
-    required String subject,
-  }) async {
+  Future<String> _handlePairResponse(http.Response response) async {
     switch (response.statusCode) {
       case 200:
         final body = _decodeJson(response);
@@ -276,6 +272,13 @@ final class LocalPairingService {
           throw const LocalPairingException(
             LocalPairingFailure.unexpected,
             'the host returned no credential',
+          );
+        }
+        final subject = body['subject'];
+        if (subject is! String || subject.isEmpty) {
+          throw const LocalPairingException(
+            LocalPairingFailure.unexpected,
+            'the host returned no subject',
           );
         }
         await _credentialStore.save(

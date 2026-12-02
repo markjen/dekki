@@ -49,7 +49,8 @@ void main() {
         }
         return http.Response(
           jsonEncode({
-            'credential': 'credential-for-alice',
+            'subject': 'lp-0123456789abcdef0123456789abcdef',
+            'credential': 'credential-for-lp-0123456789abcdef0123456789abcdef',
             'expires_in_s': 2592000,
           }),
           200,
@@ -102,7 +103,7 @@ void main() {
       final service = discoveredService(memory: memory);
       addTearDown(service.close);
       await expectLater(
-        service.pair(code: 'ABCD-EFGH', subject: 'alice'),
+        service.pair(code: 'ABCD-EFGH'),
         throwsA(
           isA<LocalPairingException>().having(
             (error) => error.failure,
@@ -124,7 +125,7 @@ void main() {
       expect(service.confirmSas('000-000'), isFalse);
       expect(service.aborted, isTrue);
       await expectLater(
-        service.pair(code: 'ABCD-EFGH', subject: 'alice'),
+        service.pair(code: 'ABCD-EFGH'),
         throwsA(
           isA<LocalPairingException>().having(
             (error) => error.failure,
@@ -144,12 +145,12 @@ void main() {
       addTearDown(service.close);
       expect(service.confirmSas(shortAuthString(fingerprint)), isTrue);
       expect(
-        await service.pair(code: 'ABCD-EFGH', subject: 'alice'),
-        'credential-for-alice',
+        await service.pair(code: 'ABCD-EFGH'),
+        'credential-for-lp-0123456789abcdef0123456789abcdef',
       );
       expect(await store(memory).read(fingerprint), (
-        subject: 'alice',
-        credential: 'credential-for-alice',
+        subject: 'lp-0123456789abcdef0123456789abcdef',
+        credential: 'credential-for-lp-0123456789abcdef0123456789abcdef',
       ));
     });
 
@@ -159,7 +160,7 @@ void main() {
       addTearDown(service.close);
       expect(service.confirmSas(shortAuthString(fingerprint)), isTrue);
       await expectLater(
-        service.pair(code: 'XXXX-XXXX', subject: 'mallory'),
+        service.pair(code: 'XXXX-XXXX'),
         throwsA(
           isA<LocalPairingException>().having(
             (error) => error.failure,
@@ -189,12 +190,50 @@ void main() {
       addTearDown(service.close);
       expect(service.sasConfirmed, isTrue);
       expect(
-        await service.pair(code: 'ABCD-EFGH', subject: 'alice'),
-        'credential-for-alice',
+        await service.pair(code: 'ABCD-EFGH'),
+        'credential-for-lp-0123456789abcdef0123456789abcdef',
       );
       expect(await store(memory).read(fingerprint), (
-        subject: 'alice',
-        credential: 'credential-for-alice',
+        subject: 'lp-0123456789abcdef0123456789abcdef',
+        credential: 'credential-for-lp-0123456789abcdef0123456789abcdef',
+      ));
+    });
+
+    test('the pair request sends no subject: the host mints it', () async {
+      final memory = MemoryStore();
+      var sawSubjectField = false;
+      final client = MockClient((request) async {
+        if (request.url.path == '/local/v1/pair') {
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          sawSubjectField = body.containsKey('subject');
+          return http.Response(
+            jsonEncode({
+              'subject': 'lp-0123456789abcdef0123456789abcdef',
+              'credential':
+                  'credential-for-lp-0123456789abcdef0123456789abcdef',
+              'expires_in_s': 2592000,
+            }),
+            200,
+          );
+        }
+        return http.Response('not found', 404);
+      });
+      final payload = LocalPairQrPayload(
+        host: '192.168.1.10:8443',
+        fingerprint: fingerprint,
+        code: 'ABCD-EFGH',
+      );
+      final service = pairingFromQr(
+        payload,
+        clientFactory: ({required endpoint, required fingerprint}) => client,
+        credentialStore: store(memory),
+      );
+      addTearDown(service.close);
+      await service.pair(code: 'ABCD-EFGH');
+      expect(sawSubjectField, isFalse);
+      expect(await store(memory).read(fingerprint), (
+        subject: 'lp-0123456789abcdef0123456789abcdef',
+        credential: 'credential-for-lp-0123456789abcdef0123456789abcdef',
       ));
     });
   });
@@ -209,11 +248,11 @@ void main() {
         await credentials.save(
           fingerprint: fingerprint,
           subject: 'alice',
-          credential: 'credential-for-alice',
+          credential: 'credential-for-lp-0123456789abcdef0123456789abcdef',
         );
         expect(await credentials.read(fingerprint), (
           subject: 'alice',
-          credential: 'credential-for-alice',
+          credential: 'credential-for-lp-0123456789abcdef0123456789abcdef',
         ));
         // A pair with only the subject stored reads as absent.
         await memory.delete(
@@ -223,7 +262,7 @@ void main() {
         await credentials.save(
           fingerprint: fingerprint,
           subject: 'alice',
-          credential: 'credential-for-alice',
+          credential: 'credential-for-lp-0123456789abcdef0123456789abcdef',
         );
         await credentials.delete(fingerprint);
         expect(await credentials.read(fingerprint), isNull);

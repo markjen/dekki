@@ -11,11 +11,22 @@
 //! [`dekki_auth::LocalHostVerifier`].
 //!
 //! The code is the pairing secret, so wrong guesses are rate-limited
-//! in memory: ten failures in a rolling hour locks pairing for an
-//! hour, mirroring the invite limits in `docs/architecture.md`. The
-//! lock is per-process and resets on restart, which is acceptable for
-//! a pairing secret with 40 bits of entropy: the window still bounds
-//! an online guessing run against one daemon lifetime.
+//! in memory, per source: ten failures from one peer address in a
+//! rolling hour lock pairing for that address for an hour, and a
+//! hundred failures across all sources in a rolling hour lock pairing
+//! globally for an hour, mirroring the invite limits in
+//! `docs/architecture.md`. One noisy device can therefore lock itself
+//! out but not everyone else; the global ceiling still bounds an
+//! online guessing run against one daemon lifetime (the code has 40
+//! bits of entropy). The limits are per-process and reset on restart.
+//!
+//! The subject of a paired credential is minted by the host, never
+//! chosen by the client (#295): a client that could pick its own
+//! subject could mint a credential for another player's subject.
+//! Each successful pair returns a fresh random 128-bit subject
+//! (`lp-<32 hex>`), so two pairings never share a subject. The
+//! operator CLI (`dekki-host issue-credential`) still takes a subject:
+//! the operator holds the data directory, so that path is trusted.
 //!
 //! The pairing routes live on the same HTTPS listener as the table
 //! service, behind the same CORS origin. They are not part of the
@@ -33,16 +44,20 @@ pub mod sas;
 pub use qr::{QrPayload, lan_endpoint, qr_host};
 pub use sas::{sas_matches, short_auth_string};
 
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use axum::{
     Json, Router,
-    http::{HeaderValue, Method, StatusCode, header::AUTHORIZATION},
+    extract::{ConnectInfo, FromRequestParts},
+    http::{HeaderValue, Method, StatusCode, header::AUTHORIZATION, request::Parts},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
 use dekki_auth::{AuthError, LocalCredentialIssuer};
+use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tower_http::cors::CorsLayer;
@@ -53,11 +68,24 @@ use crate::key::HostKey;
 /// How long a reconnect credential stays valid: 30 days.
 pub const CREDENTIAL_TTL_S: u64 = 30 * 24 * 60 * 60;
 
-/// Failed pairing guesses that lock the endpoint, per rolling hour.
-pub const MAX_PAIR_FAILURES: u32 = 10;
+/// Failed pairing guesses from one source that lock that source, per
+/// rolling hour.
+pub const MAX_PAIR_FAILURES_PER_SOURCE: u32 = 10;
 
-/// How long a pairing lockout lasts.
+/// Failed pairing guesses across all sources that lock pairing
+/// globally, per rolling hour. A distributed guessing run still hits
+/// a ceiling; one source alone cannot reach it without first locking
+/// itself out at [`MAX_PAIR_FAILURES_PER_SOURCE`].
+pub const MAX_PAIR_FAILURES_GLOBAL: u32 = 100;
+
+/// How long the pairing failure window lasts.
+pub const PAIR_FAILURE_WINDOW: Duration = Duration::from_secs(60 * 60);
+
+/// How long a pairing lockout lasts, per source or global.
 pub const PAIR_LOCKOUT: Duration = Duration::from_secs(60 * 60);
+
+/// Prefix for host-minted local principal subjects.
+pub const SUBJECT_PREFIX: &str = "lp-";
 
 /// State for the pairing routes: the host identity and the failure
 /// guard. Cheap to clone: the key and code are small, the guard is one
@@ -105,6 +133,10 @@ impl Pairing {
     }
 
     /// Issue a reconnect credential for local principal `subject`.
+    /// The operator path: the caller holds the data directory, so a
+    /// chosen subject is trusted here. The pairing endpoint never
+    /// uses this — it mints the subject itself (see
+    /// [`Self::issue_paired_credential`]).
     ///
     /// # Errors
     ///
@@ -117,12 +149,51 @@ impl Pairing {
             .unwrap_or(0);
         self.key.issuer().issue(subject, now_s, ttl_s)
     }
+
+    /// Issue a reconnect credential with a host-minted subject: 128
+    /// random bits, so a client can never claim another principal's
+    /// subject (#295). Returns the subject and the credential.
+    ///
+    /// # Errors
+    ///
+    /// [`AuthError::InvalidKey`] when randomness or signing fails.
+    pub fn issue_paired_credential(&self, ttl_s: u64) -> Result<(String, String), AuthError> {
+        let subject = generate_subject()?;
+        let credential = self.issue_credential(&subject, ttl_s)?;
+        Ok((subject, credential))
+    }
 }
 
-/// The pairing failure window: timestamps of recent failures plus the
-/// lockout deadline. All state is process-local.
+/// Mint a fresh local principal subject: `lp-` plus 32 lowercase hex
+/// characters (128 random bits from the OS RNG).
+fn generate_subject() -> Result<String, AuthError> {
+    let mut bytes = [0u8; 16];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| AuthError::InvalidKey)?;
+    let mut subject = String::with_capacity(SUBJECT_PREFIX.len() + 32);
+    subject.push_str(SUBJECT_PREFIX);
+    for byte in bytes {
+        subject.push_str(&format!("{byte:02x}"));
+    }
+    Ok(subject)
+}
+
+/// The pairing failure window, per source plus a global ceiling: a
+/// source is a peer IP address (`None` when the peer address is
+/// unavailable, e.g. in-process tests — those requests share one
+/// bucket). All state is process-local.
 #[derive(Debug)]
 struct PairGuard {
+    per_source: HashMap<Option<IpAddr>, SourceGuard>,
+    global_failures: Vec<Instant>,
+    global_locked_until: Option<Instant>,
+}
+
+/// The failure window for one source: timestamps of recent failures
+/// plus the lockout deadline.
+#[derive(Debug, Default)]
+struct SourceGuard {
     failures: Vec<Instant>,
     locked_until: Option<Instant>,
 }
@@ -130,35 +201,84 @@ struct PairGuard {
 impl PairGuard {
     fn new() -> Self {
         Self {
-            failures: Vec::new(),
-            locked_until: None,
+            per_source: HashMap::new(),
+            global_failures: Vec::new(),
+            global_locked_until: None,
         }
     }
 
-    /// Whether pairing is locked right now.
-    fn locked(&mut self) -> bool {
+    /// Drop stale failures and expired locks, and forget sources with
+    /// nothing left to remember, so the map stays bounded.
+    fn prune(&mut self, now: Instant) {
+        self.global_failures
+            .retain(|at| now.duration_since(*at) < PAIR_FAILURE_WINDOW);
+        if self.global_locked_until.is_some_and(|until| now >= until) {
+            self.global_locked_until = None;
+        }
+        self.per_source.retain(|_, guard| {
+            guard
+                .failures
+                .retain(|at| now.duration_since(*at) < PAIR_FAILURE_WINDOW);
+            if guard.locked_until.is_some_and(|until| now >= until) {
+                guard.locked_until = None;
+            }
+            guard.locked_until.is_some() || !guard.failures.is_empty()
+        });
+    }
+
+    /// Whether pairing is locked right now for `source`: the global
+    /// ceiling, or this source's own lockout.
+    fn locked(&mut self, source: Option<IpAddr>) -> bool {
         let now = Instant::now();
-        if let Some(until) = self.locked_until
-            && now < until
-        {
+        self.prune(now);
+        if self.global_locked_until.is_some_and(|until| now < until) {
             return true;
         }
-        self.locked_until = None;
-        self.failures
-            .retain(|at| now.duration_since(*at) < Duration::from_secs(3_600));
-        false
+        self.per_source
+            .get(&source)
+            .is_some_and(|guard| guard.locked_until.is_some_and(|until| now < until))
     }
 
-    /// Record a failed guess; lock when the window is full.
-    fn record_failure(&mut self) {
+    /// Record a failed guess from `source`: against that source's
+    /// window and the global window, locking whichever fills first.
+    fn record_failure(&mut self, source: Option<IpAddr>) {
         let now = Instant::now();
-        self.failures
-            .retain(|at| now.duration_since(*at) < Duration::from_secs(3_600));
-        self.failures.push(now);
-        if self.failures.len() >= MAX_PAIR_FAILURES as usize {
-            self.locked_until = Some(now + PAIR_LOCKOUT);
-            self.failures.clear();
+        self.prune(now);
+        let guard = self.per_source.entry(source).or_default();
+        guard.failures.push(now);
+        if guard.failures.len() >= MAX_PAIR_FAILURES_PER_SOURCE as usize {
+            guard.locked_until = Some(now + PAIR_LOCKOUT);
+            guard.failures.clear();
         }
+        self.global_failures.push(now);
+        if self.global_failures.len() >= MAX_PAIR_FAILURES_GLOBAL as usize {
+            self.global_locked_until = Some(now + PAIR_LOCKOUT);
+            self.global_failures.clear();
+        }
+    }
+}
+
+/// The peer IP for per-source pairing throttling. `ConnectInfo`
+/// does not implement axum's `OptionalFromRequestParts`, so
+/// `Option<ConnectInfo<SocketAddr>>` is not a valid extractor; this
+/// reads the extension directly and never rejects. `None` when the
+/// router is not served with connect info (in-process requests share
+/// one bucket).
+struct PeerIp(Option<IpAddr>);
+
+impl<S> FromRequestParts<S> for PeerIp
+where
+    S: Send + Sync,
+{
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        Ok(Self(
+            parts
+                .extensions
+                .get::<ConnectInfo<SocketAddr>>()
+                .map(|ConnectInfo(addr)| addr.ip()),
+        ))
     }
 }
 
@@ -172,7 +292,7 @@ pub fn pairing_router(pairing: Pairing, origin: HeaderValue) -> Router {
     Router::new()
         .route(
             "/local/v1/pair",
-            post(|Json(request): Json<PairRequest>| pair(pair_state, request)),
+            post(|PeerIp(peer), Json(request): Json<PairRequest>| pair(pair_state, peer, request)),
         )
         .route("/local/v1/info", get(|| info(info_state)))
         .layer(
@@ -183,17 +303,19 @@ pub fn pairing_router(pairing: Pairing, origin: HeaderValue) -> Router {
         )
 }
 
-/// The pairing request: the local code and the principal ID the client
-/// wants credentials for.
+/// The pairing request: just the local code. The subject is minted
+/// by the host (#295); a `subject` field in the request, if sent by
+/// an old client, is ignored.
 #[derive(Deserialize)]
 struct PairRequest {
     code: String,
-    subject: String,
 }
 
-/// The pairing response: the reconnect credential and its lifetime.
+/// The pairing response: the host-minted subject, the reconnect
+/// credential for it, and its lifetime.
 #[derive(Serialize)]
 struct PairResponse {
+    subject: String,
     credential: String,
     expires_in_s: u64,
 }
@@ -206,11 +328,15 @@ struct InfoResponse {
     service: &'static str,
 }
 
-async fn pair(pairing: Pairing, request: PairRequest) -> Response {
+async fn pair(pairing: Pairing, source: Option<IpAddr>, request: PairRequest) -> Response {
+    // Per-source throttling (#295): the peer IP is the source. The
+    // router is served with `into_make_service_with_connect_info`, so
+    // a live request always carries one; `None` only happens for
+    // in-process requests, which share one bucket.
     let locked = pairing
         .guard
         .lock()
-        .map(|mut guard| guard.locked())
+        .map(|mut guard| guard.locked(source))
         .unwrap_or(false);
     if locked {
         return (
@@ -223,7 +349,7 @@ async fn pair(pairing: Pairing, request: PairRequest) -> Response {
     }
     if !pairing.code.matches(&request.code) {
         if let Ok(mut guard) = pairing.guard.lock() {
-            guard.record_failure();
+            guard.record_failure(source);
         }
         return (
             StatusCode::UNAUTHORIZED,
@@ -231,18 +357,14 @@ async fn pair(pairing: Pairing, request: PairRequest) -> Response {
         )
             .into_response();
     }
-    match pairing.issue_credential(&request.subject, CREDENTIAL_TTL_S) {
-        Ok(credential) => (
+    match pairing.issue_paired_credential(CREDENTIAL_TTL_S) {
+        Ok((subject, credential)) => (
             StatusCode::OK,
             Json(PairResponse {
+                subject,
                 credential,
                 expires_in_s: CREDENTIAL_TTL_S,
             }),
-        )
-            .into_response(),
-        Err(AuthError::InvalidSubject) => (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"code": "invalid_argument", "message": "subject must be non-empty and at most 128 bytes"})),
         )
             .into_response(),
         Err(_) => (
@@ -287,7 +409,7 @@ mod tests {
 
     use axum::body::Body;
     use axum::http::Request;
-    use dekki_auth::{LocalHostVerifier, Verifier};
+    use dekki_auth::{LocalHostVerifier, Principal, Verifier};
     use tower::ServiceExt;
 
     fn pairing() -> Pairing {
@@ -301,40 +423,89 @@ mod tests {
         HeaderValue::from_static("http://localhost:8081")
     }
 
-    #[tokio::test]
-    async fn pair_issues_a_verifiable_credential() {
-        let state = pairing();
-        let code = state.code.for_sharing();
-        let app = pairing_router(state.clone(), origin());
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .method(Method::POST)
-                    .uri("/local/v1/pair")
-                    .header("content-type", "application/json")
-                    .body(Body::from(
-                        serde_json::to_vec(&json!({"code": code, "subject": "alice"})).unwrap(),
-                    ))
-                    .unwrap(),
-            )
-            .await
+    fn peer(ip: &str) -> SocketAddr {
+        format!("{ip}:12345").parse().expect("peer address")
+    }
+
+    /// A pair request from `peer` (`None` shares the in-process
+    /// bucket, as a request without peer info does).
+    fn pair_request(code: &str, peer: Option<SocketAddr>) -> Request<Body> {
+        let mut request = Request::builder()
+            .method(Method::POST)
+            .uri("/local/v1/pair")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                serde_json::to_vec(&json!({"code": code})).unwrap(),
+            ))
             .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let body: serde_json::Value = serde_json::from_slice(
+        if let Some(addr) = peer {
+            request.extensions_mut().insert(ConnectInfo(addr));
+        }
+        request
+    }
+
+    async fn body_json(response: Response) -> serde_json::Value {
+        serde_json::from_slice(
             &axum::body::to_bytes(response.into_body(), usize::MAX)
                 .await
                 .unwrap(),
         )
-        .unwrap();
-        let credential = body["credential"].as_str().expect("credential");
-        assert_eq!(body["expires_in_s"], CREDENTIAL_TTL_S);
+        .unwrap()
+    }
+
+    fn verify_credential(state: &Pairing, credential: &str, now_s: u64) -> Principal {
         let verifier = LocalHostVerifier::new(state.key.public_key());
-        let now_s = SystemTime::now()
+        verifier.verify(credential, now_s).expect("verify")
+    }
+
+    fn now_s() -> u64 {
+        SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("system time")
-            .as_secs();
-        let principal = verifier.verify(credential, now_s).expect("verify");
-        assert_eq!(principal.subject, "alice");
+            .as_secs()
+    }
+
+    #[test]
+    fn generated_subjects_are_unique_128_bit_hex() {
+        let first = generate_subject().expect("subject");
+        let second = generate_subject().expect("subject");
+        assert_ne!(first, second);
+        for subject in [first, second] {
+            assert!(subject.starts_with(SUBJECT_PREFIX), "{subject}");
+            let hex = &subject[SUBJECT_PREFIX.len()..];
+            assert_eq!(hex.len(), 32, "{subject}");
+            assert!(hex.chars().all(|c| c.is_ascii_hexdigit()), "{subject}");
+        }
+    }
+
+    #[tokio::test]
+    async fn pair_issues_a_host_generated_subject() {
+        let state = pairing();
+        let code = state.code.for_sharing();
+        let app = pairing_router(state.clone(), origin());
+        // An old client still sending a chosen subject gets a
+        // host-minted one instead: the request field is ignored.
+        let mut request = Request::builder()
+            .method(Method::POST)
+            .uri("/local/v1/pair")
+            .header("content-type", "application/json")
+            .body(Body::from(
+                serde_json::to_vec(&json!({"code": code, "subject": "alice"})).unwrap(),
+            ))
+            .unwrap();
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(peer("192.0.2.1")));
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = body_json(response).await;
+        let subject = body["subject"].as_str().expect("subject");
+        assert_ne!(subject, "alice", "the client cannot choose its subject");
+        assert!(subject.starts_with(SUBJECT_PREFIX), "{subject}");
+        assert_eq!(body["expires_in_s"], CREDENTIAL_TTL_S);
+        let credential = body["credential"].as_str().expect("credential");
+        let principal = verify_credential(&state, credential, now_s());
+        assert_eq!(principal.subject, subject);
         assert_eq!(
             principal.issuer,
             format!("dekki-host:{}", state.key.fingerprint())
@@ -342,42 +513,82 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn wrong_code_is_unauthenticated_and_locks_after_ten() {
+    async fn second_pairing_gets_a_different_subject() {
         let state = pairing();
+        let code = state.code.for_sharing();
         let app = pairing_router(state.clone(), origin());
-        for _ in 0..MAX_PAIR_FAILURES {
+        let mut subjects = Vec::new();
+        for _ in 0..2 {
             let response = app
                 .clone()
-                .oneshot(
-                    Request::builder()
-                        .method(Method::POST)
-                        .uri("/local/v1/pair")
-                        .header("content-type", "application/json")
-                        .body(Body::from(
-                            serde_json::to_vec(&json!({"code": "0000-0000", "subject": "alice"}))
-                                .unwrap(),
-                        ))
-                        .unwrap(),
-                )
+                .oneshot(pair_request(&code, Some(peer("192.0.2.1"))))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = body_json(response).await;
+            let subject = body["subject"].as_str().expect("subject").to_owned();
+            let credential = body["credential"].as_str().expect("credential").to_owned();
+            let principal = verify_credential(&state, &credential, now_s());
+            assert_eq!(principal.subject, subject);
+            subjects.push(subject);
+        }
+        assert_ne!(subjects[0], subjects[1], "no subject is ever reused");
+    }
+
+    #[tokio::test]
+    async fn wrong_code_locks_only_its_source() {
+        let state = pairing();
+        let app = pairing_router(state.clone(), origin());
+        let noisy = peer("192.0.2.1");
+        let quiet = peer("192.0.2.2");
+        for _ in 0..MAX_PAIR_FAILURES_PER_SOURCE {
+            let response = app
+                .clone()
+                .oneshot(pair_request("0000-0000", Some(noisy)))
                 .await
                 .unwrap();
             assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         }
-        // The eleventh attempt — even with the right code — is locked.
+        // The eleventh attempt from the noisy source — even with the
+        // right code — is locked.
         let response = app
-            .oneshot(
-                Request::builder()
-                    .method(Method::POST)
-                    .uri("/local/v1/pair")
-                    .header("content-type", "application/json")
-                    .body(Body::from(
-                        serde_json::to_vec(
-                            &json!({"code": state.code.for_sharing(), "subject": "alice"}),
-                        )
-                        .unwrap(),
-                    ))
-                    .unwrap(),
-            )
+            .clone()
+            .oneshot(pair_request(&state.code.for_sharing(), Some(noisy)))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        // Another source with the right code still pairs: one device
+        // cannot lock everyone else out.
+        let response = app
+            .oneshot(pair_request(&state.code.for_sharing(), Some(quiet)))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn global_ceiling_locks_every_source() {
+        let state = pairing();
+        let app = pairing_router(state.clone(), origin());
+        // Ten failures each from ten sources: no single source locks
+        // itself out, but the global ceiling (100) is reached.
+        for source in 1..=MAX_PAIR_FAILURES_GLOBAL / MAX_PAIR_FAILURES_PER_SOURCE {
+            let peer_addr = peer(&format!("192.0.2.{source}"));
+            for _ in 0..MAX_PAIR_FAILURES_PER_SOURCE {
+                let response = app
+                    .clone()
+                    .oneshot(pair_request("0000-0000", Some(peer_addr)))
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+            }
+        }
+        // A fresh source with the right code is now locked globally.
+        let response = app
+            .oneshot(pair_request(
+                &state.code.for_sharing(),
+                Some(peer("198.51.100.1")),
+            ))
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);

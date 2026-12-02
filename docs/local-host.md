@@ -131,10 +131,19 @@ no recovery for a lost key.
   authenticates the host, and it is never served by any endpoint.
 * **Local principal.** The client's identity on the host, issued as an
   ES256 JWT (`iss = dekki-host:<fingerprint>`, `aud = dekki-local`,
-  30-day TTL) and presented as a bearer token on reconnect. The client
-  keeps the principal and its credential in secure device storage
-  (Keychain on iOS, Keystore on Android), never in plain preferences
-  or a file.
+  30-day TTL) and presented as a bearer token on reconnect. The
+  subject is minted by the host at pairing — a fresh random 128-bit
+  value (`lp-<32 hex>`) per pairing, returned in the pair response —
+  so a client can never claim another principal's subject (#295).
+  The client keeps the principal and its credential in secure device
+  storage (Keychain on iOS, Keystore on Android), never in plain
+  preferences or a file.
+
+  There is no revocation for a paired credential short of rotating
+  the host key: a leaked 30-day credential stays valid until it
+  expires, or until the operator deletes `host-key.der` and restarts
+  the daemon (which creates a new host identity, so every client
+  must re-pair) — see [Data and identity](#data-and-identity).
 
 ## Pairing
 
@@ -250,21 +259,30 @@ either path.
 POST /local/v1/pair
 Content-Type: application/json
 
-{"code": "ABCD-EFGH", "subject": "alice"}
+{"code": "ABCD-EFGH"}
 ```
 
 The code is compared constant-time after normalization (case,
 whitespace, hyphens and Crockford aliases, the same as invite codes).
-On success the host issues the reconnect credential:
+On success the host issues the reconnect credential for a subject it
+mints — a fresh random 128-bit value per pairing, so two pairings
+never share a subject and a client can never claim another
+principal's subject (#295). A `subject` field in the request, if sent
+by an old client, is ignored.
 
 ```json
-{"credential": "<ES256 JWT>", "expires_in_s": 2592000}
+{"subject": "lp-0123456789abcdef0123456789abcdef", "credential": "<ES256 JWT>", "expires_in_s": 2592000}
 ```
 
-Failures: wrong code is `401 unauthenticated`; ten failures in a
-rolling hour lock pairing for an hour (`429 resource_exhausted`),
-even for the right code. The lock is per-process and resets on
-restart. A bad subject is `400 invalid_argument`.
+Failures: wrong code is `401 unauthenticated`. Pairing is throttled
+per source (the peer IP): ten failures from one source in a rolling
+hour lock pairing for that source for an hour (`429
+resource_exhausted`); a hundred failures across all sources in a
+rolling hour lock pairing globally for an hour. One noisy device can
+lock itself out but not everyone else. The limits are per-process and
+reset on restart. The operator CLI (`dekki-host issue-credential`)
+still takes a subject: the operator holds the data directory, so
+that path is trusted.
 
 `GET /local/v1/info` answers `{"fingerprint": "<64 hex>",
 "service": "dekki-host"}`. It never serves the code.
