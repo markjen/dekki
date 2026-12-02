@@ -701,12 +701,17 @@ First-apply steps for staging (see also
    origin to `https://api.staging.dekki.games` returns
    `access-control-allow-origin: https://play.staging.dekki.games`.
 
-Do NOT apply the production root: the apex zone is not delegated
-(#53, registrar step pending), dekki-prod is not a Firebase project
-yet, and Cloud Run domain mappings are a preview feature Google
-states is not production-ready — the prod apply waits for the
-release issue, which also decides whether `api.dekki.games` stays
-on a domain mapping or moves to a load balancer.
+Apply the production root with web hosting disabled: the
+production web module is gated off by default
+(`var.enable_web = false` in `infra/envs/production/web.tf`,
+#320), so an ordinary production app apply (#304) runs with no
+web resources created. The release prerequisites apply to
+*enabling* web hosting, not to the root apply — do not flip
+`enable_web` to true until the apex zone is delegated (#53,
+registrar step pending), dekki-prod is a Firebase project, and
+the Cloud Run domain-mapping question is settled. The release
+issue also decides whether `api.dekki.games` stays on a domain
+mapping or moves to a load balancer.
 
 ### What is deferred (see #61 scope comment)
 
