@@ -1,5 +1,5 @@
 //! Binary entrypoint for `dekki`.
 
 fn main() {
-    let _ = dekki_cli::crate_name();
+    std::process::exit(dekki_cli::cli::run(std::env::args().skip(1).collect()));
 }
