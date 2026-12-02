@@ -1,6 +1,7 @@
 //! HTTP service library and dekki-server binary.
 
 pub mod account;
+pub mod accounts;
 pub mod flow;
 pub mod history;
 pub mod http;

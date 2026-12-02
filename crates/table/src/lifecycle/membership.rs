@@ -120,6 +120,15 @@ impl<P: Ord + Clone> Membership<P> {
             .map(|(member, _)| *member)
     }
 
+    /// The principal bound to `member`, whether active, leaving or
+    /// retired. The binding survives retirement (`retire` keeps the
+    /// map), so the service can still resolve a removed member's
+    /// principal to maintain their account table index entry (#257).
+    #[must_use]
+    pub fn principal_for(&self, member: MemberId) -> Option<&P> {
+        self.principals.get(&member)
+    }
+
     /// Bind a new member ID to an authenticated principal using an active invite.
     /// # Errors
     /// Refuses reused IDs, a principal with a live membership, a stale invite or an unavailable table.

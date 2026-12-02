@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use dekki_table::command::{Commit, Head, Receipt, ReceiptKey, Sequenced};
 
-use crate::{IndexOp, Page, Store, StoreError, TableId};
+use crate::{IndexOp, IndexPage, Page, Store, StoreError, TableId};
 
 /// A fault to inject into the next matching [`Store::commit`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,11 +154,23 @@ impl<S, E, P: Ord> MemoryStore<S, E, P> {
 }
 
 impl<S: Clone, E: Clone, P: Ord + Clone> Store<S, E, P> for MemoryStore<S, E, P> {
-    fn create(&self, table: &TableId, head: Head<S>) -> Result<(), StoreError> {
+    fn create_indexed(
+        &self,
+        table: &TableId,
+        head: Head<S>,
+        ops: &[IndexOp],
+    ) -> Result<(), StoreError> {
         let mut inner = self.lock();
         if inner.tables.contains_key(table) {
             return Err(StoreError::AlreadyExists);
         }
+        // Refuse the whole create when an operation is refused: the
+        // staged copy is only swapped in with the new head.
+        let staged = if ops.is_empty() {
+            None
+        } else {
+            Some(inner.indexes.staged(ops)?)
+        };
         let oldest_retained = head.next_cursor;
         inner.tables.insert(
             table.clone(),
@@ -169,6 +181,9 @@ impl<S: Clone, E: Clone, P: Ord + Clone> Store<S, E, P> for MemoryStore<S, E, P>
                 oldest_retained,
             },
         );
+        if let Some(staged) = staged {
+            inner.indexes = staged;
+        }
         Ok(())
     }
 
@@ -272,6 +287,51 @@ impl<S: Clone, E: Clone, P: Ord + Clone> Store<S, E, P> for MemoryStore<S, E, P>
             .entries
             .insert((index.to_owned(), key.to_owned()), value.to_vec());
         Ok(())
+    }
+
+    fn list_entries(
+        &self,
+        index: &str,
+        prefix: &str,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<IndexPage, StoreError> {
+        let limit = usize::try_from(crate::clamp_limit(Some(limit))).unwrap_or(usize::MAX);
+        let inner = self.lock();
+        // The map is keyed by (index, key), so the range starts at the
+        // first entry of this index at or after the lower bound and
+        // stops at the first key outside the prefix. The start is never
+        // below the prefix, so a cursor from another scan cannot widen it.
+        let start = match after {
+            Some(after) if after >= prefix => (index.to_owned(), after.to_owned()),
+            _ => (index.to_owned(), prefix.to_owned()),
+        };
+        let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut more = false;
+        for ((entry_index, key), value) in inner.indexes.entries.range(start..) {
+            if entry_index != index || !key.starts_with(prefix) {
+                break;
+            }
+            if let Some(after) = after
+                && key.as_str() <= after
+            {
+                continue;
+            }
+            if entries.len() == limit {
+                more = true;
+                break;
+            }
+            entries.push((key.clone(), value.clone()));
+        }
+        let next_after = if more {
+            entries.last().map(|(key, _)| key.clone())
+        } else {
+            None
+        };
+        Ok(IndexPage {
+            entries,
+            next_after,
+        })
     }
 
     fn events_after(&self, table: &TableId, after: u64, limit: u32) -> Result<Page<E>, StoreError> {

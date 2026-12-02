@@ -31,7 +31,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use dekki_rules_core::{DeterministicEntropy, Seat};
-use dekki_store::{MemoryStore, Outcome, Page, Store, StoreError, TableId, execute};
+use dekki_store::{
+    IndexOp, IndexPage, MemoryStore, Outcome, Page, Store, StoreError, TableId, execute,
+};
 use dekki_table::command::{
     Applied, Context, Head, Machine, PayloadDigest, ReceiptKey, Request, RequestId,
 };
@@ -130,6 +132,15 @@ where
         self.inner.create(table, head)
     }
 
+    fn create_indexed(
+        &self,
+        table: &TableId,
+        head: Head<S>,
+        ops: &[IndexOp],
+    ) -> Result<(), StoreError> {
+        self.inner.create_indexed(table, head, ops)
+    }
+
     fn head(&self, table: &TableId) -> Result<Head<S>, StoreError> {
         self.head_reads.fetch_add(1, Ordering::Relaxed);
         self.inner.head(table)
@@ -169,6 +180,16 @@ where
 
     fn put_entry(&self, index: &str, key: &str, value: &[u8]) -> Result<(), StoreError> {
         self.inner.put_entry(index, key, value)
+    }
+
+    fn list_entries(
+        &self,
+        index: &str,
+        prefix: &str,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<IndexPage, StoreError> {
+        self.inner.list_entries(index, prefix, after, limit)
     }
 
     fn events_after(&self, table: &TableId, after: u64, limit: u32) -> Result<Page<E>, StoreError> {
