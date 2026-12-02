@@ -36,7 +36,7 @@
 //!   identity, so status afterwards reports the deletion instead of
 //!   "no deletion ever requested".
 
-use dekki_auth::{Principal, PrincipalKind, Verifier};
+use dekki_auth::{Principal, Verifier};
 use dekki_proto::v1::{
     AccountDeletionPhase, AccountDeletionStatus, DeleteAccountRequest, DeleteAccountResponse,
     GetAccountDeletionStatusRequest, GetAccountDeletionStatusResponse,
@@ -164,7 +164,7 @@ where
         principal: &Principal,
         request: &DeleteAccountRequest,
     ) -> Result<DeleteAccountResponse, ServiceError> {
-        if matches!(principal.kind, PrincipalKind::Guest) {
+        if principal.is_guest() {
             return Err(ServiceError::InvalidArgument(
                 "guests clear their data on the device instead of deleting an account".to_owned(),
             ));
@@ -240,7 +240,7 @@ where
         tables: &[TableId],
         deleter: &dyn IdentityDeleter,
     ) -> Result<DriveOutcome, ServiceError> {
-        if matches!(principal.kind, PrincipalKind::Guest) {
+        if principal.is_guest() {
             return Err(ServiceError::InvalidArgument(
                 "guests clear their data on the device instead of deleting an account".to_owned(),
             ));
