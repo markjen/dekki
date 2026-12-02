@@ -139,7 +139,15 @@ jobs:
           # DNS-only production root is unaffected.
           # Persist the exact args for the post-apply no-drift check:
           # a plan with different variables would show a false diff.
-          printf '%s\n' "${args[@]}" > "$RUNNER_TEMP/plan-args.txt"
+          # With no args (a root without service_image) write an
+          # empty file: printf with no arguments would emit a blank
+          # line, which mapfile reads back as one empty-string arg
+          # and terraform rejects ("Too many command line arguments").
+          if ((${#args[@]})); then
+            printf '%s\n' "${args[@]}" > "$RUNNER_TEMP/plan-args.txt"
+          else
+            : > "$RUNNER_TEMP/plan-args.txt"
+          fi
           terraform init -input=false
           terraform plan -input=false -out=tfplan "${args[@]}"
 
