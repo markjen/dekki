@@ -42,6 +42,8 @@ resource "google_monitoring_alert_policy" "rpc_errors" {
   display_name = "Dekki ${var.env}: RPC errors above ${var.rpc_error_threshold} in 5m"
   combiner     = "OR"
 
+  depends_on = [google_logging_metric.rpc_errors]
+
   documentation {
     content   = "RPC error count from the structured rpc log lines. Check Cloud Run logs for jsonPayload.event=\"rpc\" with code != ok, then the service error breakdown in docs/architecture.md."
     mime_type = "text/markdown"
@@ -70,6 +72,8 @@ resource "google_monitoring_alert_policy" "rpc_latency" {
   display_name = "Dekki ${var.env}: RPC p95 latency above ${var.rpc_latency_p95_ms}ms"
   combiner     = "OR"
 
+  depends_on = [google_logging_metric.rpc_latency]
+
   documentation {
     content   = "RPC p95 latency from the structured rpc log lines. Compare with the Cloud Run request-latency panel on the operations dashboard; a service-side p95 far above the Cloud Run p95 points at Firestore commit latency (see docs/architecture.md cost metrics)."
     mime_type = "text/markdown"
@@ -97,6 +101,8 @@ resource "google_monitoring_alert_policy" "invite_lockouts" {
   project      = var.project_id
   display_name = "Dekki ${var.env}: invite lockouts above ${var.invite_lockout_threshold} in 10m"
   combiner     = "OR"
+
+  depends_on = [google_logging_metric.invite_lockouts]
 
   documentation {
     content   = "Invite lockout spikes: possible credential-stuffing against join codes. The metric has no events until the invite admission slice (#60) emits event=\"invite_lockout\"; until then this policy stays quiet."
