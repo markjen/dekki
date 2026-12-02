@@ -212,7 +212,7 @@ where
     /// the page size only when entries were skipped or the list ended.
     ///
     /// `updated_at_unix_ms` is 0 (unknown): the head carries no activity
-    /// time yet (follow-up on #86).
+    /// time yet (#359).
     ///
     /// # Errors
     ///
