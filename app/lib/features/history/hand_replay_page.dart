@@ -211,9 +211,9 @@ class _ReplayFelt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final headingStyle = Theme.of(
-      context,
-    ).textTheme.titleSmall?.copyWith(color: context.dekkiColors.feltInk);
+    final titleStyle = Theme.of(context).textTheme.titleSmall;
+    final feltInk = context.dekkiColors.feltInk;
+    final headingStyle = titleStyle?.copyWith(color: feltInk);
     final revealed = state.revealedCards.entries
         .expand((entry) => entry.value.map((card) => (entry.key, card)))
         .toList();
@@ -428,9 +428,8 @@ class _StepList extends StatelessWidget {
           leading: CircleAvatar(radius: 14, child: Text('${index + 1}')),
           title: Text(
             replayEventDescription(event, viewerMemberId: viewerMemberId),
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              fontWeight: current ? FontWeight.bold : null,
-            ),
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(fontWeight: current ? FontWeight.bold : null),
           ),
           onTap: () => onStepChanged(index + 1),
         );
