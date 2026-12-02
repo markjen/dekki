@@ -6,5 +6,26 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[lints]
-workspace = true
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Lints are spelled out instead of inherited (`workspace = true`):
+# Cargo forbids overriding a workspace `forbid` lint, and the C ABI
+# needs `unsafe_code` — raw pointers and `#[unsafe(no_mangle)]` are
+# unsafe by construction. Every other lint mirrors the workspace
+# table; every unsafe block documents its contract in `src/lib.rs`.
+[lints.rust]
+unsafe_code = "allow"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(dekki_verus)'] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+dekki-host = { workspace = true }
+# Only for `HeaderValue` in `HostConfig`: `axum::http` re-exports this crate.
+http = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+
+[dev-dependencies]
+tempfile = "3"

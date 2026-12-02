@@ -1,0 +1,318 @@
+name: Mobile native
+
+# Builds the embedded-host native libraries (Android `.so` via cargo-ndk,
+# iOS `xcframework`), runs the plugin unit tests against the host
+# `cdylib`, measures the app-size impact, and runs the on-device
+# integration test on an emulator and a simulator (#104).
+#
+# This is not a required check: the emulator/simulator jobs are slow
+# and flaky-prone, and the workflow only runs when the native code, the
+# plugin, or the embedded-host test changes. The required Flutter jobs
+# (`flutter-checks`, `flutter-ios`) still build the app without the
+# native libraries (see the podspec note) and stay fast.
+
+on:
+  pull_request:
+    paths:
+      - 'crates/ffi/**'
+      - 'crates/host/**'
+      - 'app/packages/dekki_host/**'
+      - 'app/integration_test/embedded_host_test.dart'
+      - 'app/pubspec.yaml'
+      - 'app/pubspec.lock'
+      - 'app/ios/Runner/Info.plist'
+      - 'scripts/build-android-ffi.sh'
+      - 'scripts/build-ios-ffi.sh'
+      - '.github/workflows/mobile-native.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'crates/ffi/**'
+      - 'crates/host/**'
+      - 'app/packages/dekki_host/**'
+      - 'app/integration_test/embedded_host_test.dart'
+      - 'app/pubspec.yaml'
+      - 'app/pubspec.lock'
+      - 'app/ios/Runner/Info.plist'
+      - 'scripts/build-android-ffi.sh'
+      - 'scripts/build-ios-ffi.sh'
+      - '.github/workflows/mobile-native.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-native-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The NDK version Flutter 3.50 pins (packages/flutter_tools/lib/src/
+  # android/gradle_utils.dart). Update together with app/.fvmrc.
+  ANDROID_NDK_VERSION: '28.2.13676358'
+  CARGO_NDK_VERSION: '4.1.2'
+
+jobs:
+  android-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 17 for Android builds
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: app/android/**/*.gradle*
+
+      - name: Set up pinned Flutter SDK
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version-file: app/.fvmrc
+          cache: true
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: 12266719
+          packages: platform-tools emulator ndk;${{ env.ANDROID_NDK_VERSION }}
+
+      - name: Verify pinned Rust toolchain
+        shell: bash
+        run: |
+          rustc --version
+          cargo --version
+          rustup target add aarch64-linux-android x86_64-linux-android
+
+      - name: Install pinned cargo-ndk
+        shell: bash
+        run: cargo install cargo-ndk --version "$CARGO_NDK_VERSION"
+
+      - name: Build Android FFI libraries
+        shell: bash
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.ANDROID_NDK_VERSION }}
+        run: |
+          set -euo pipefail
+          bash scripts/build-android-ffi.sh
+
+      - name: Upload Android FFI libraries
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dekki-ffi-android
+          path: app/packages/dekki_host/android/src/main/jniLibs
+          retention-days: 7
+
+      - name: Run plugin checks and unit tests (Linux cdylib)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release -p dekki-ffi
+          cd app/packages/dekki_host
+          flutter pub get
+          dart format --output=none --set-exit-if-changed lib test
+          flutter analyze --fatal-infos
+          DEKKI_FFI_LIB=../../../target/release/libdekki_ffi.so flutter test
+
+      - name: Build app APK with the plugin and measure sizes
+        shell: bash
+        working-directory: app
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter build apk --debug --flavor dev -t lib/main_dev.dart
+          {
+            echo '## Mobile native sizes (Android)'
+            echo ''
+            echo '| Artifact | Size |'
+            echo '| --- | ---: |'
+            echo "| libdekki_ffi.so (arm64-v8a) | $(du -h ../app/packages/dekki_host/android/src/main/jniLibs/arm64-v8a/libdekki_ffi.so | cut -f1) |"
+            echo "| libdekki_ffi.so (x86_64) | $(du -h ../app/packages/dekki_host/android/src/main/jniLibs/x86_64/libdekki_ffi.so | cut -f1) |"
+            echo "| app-dev-debug.apk (with plugin) | $(du -h build/app/outputs/flutter-apk/app-dev-debug.apk | cut -f1) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          stat -c%s build/app/outputs/flutter-apk/app-dev-debug.apk > /tmp/apk-size-with-plugin.txt
+          cp build/app/outputs/flutter-apk/app-dev-debug.apk /tmp/app-dev-debug-with-plugin.apk
+
+      # The APK delta is the recorded app-size impact (#104): the same
+      # debug APK built from the base revision, which has no plugin.
+      - name: Check out base revision for the size comparison
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Build base APK and report the size delta
+        if: github.event_name == 'pull_request'
+        shell: bash
+        working-directory: base/app
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter build apk --debug --flavor dev -t lib/main_dev.dart
+          with_plugin=$(cat /tmp/apk-size-with-plugin.txt)
+          base_size=$(stat -c%s build/app/outputs/flutter-apk/app-dev-debug.apk)
+          delta=$((with_plugin - base_size))
+          {
+            echo ''
+            echo '| app-dev-debug.apk (base, no plugin) | Size |'
+            echo '| --- | ---: |'
+            echo "| app-dev-debug.apk (base) | $(du -h build/app/outputs/flutter-apk/app-dev-debug.apk | cut -f1) |"
+            echo "| APK size delta | ${delta} bytes |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  android-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    needs: android-native
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 17 for Android builds
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: app/android/**/*.gradle*
+
+      - name: Set up pinned Flutter SDK
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version-file: app/.fvmrc
+          cache: true
+
+      # The emulator runner needs a provisioned SDK and system image;
+      # it does not install them itself.
+      - name: Set up Android SDK and emulator image
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: 12266719
+          packages: platform-tools emulator system-images;android-34;google_apis;x86_64
+
+      - name: Download Android FFI libraries
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dekki-ffi-android
+          path: ffi-android
+
+      # The artifact holds the jniLibs contents; place each `.so` under
+      # its ABI directory regardless of how the upload nested them.
+      - name: Place Android FFI libraries in the plugin
+        shell: bash
+        run: |
+          set -euo pipefail
+          jni=packages/dekki_host/android/src/main/jniLibs
+          mkdir -p "$jni/arm64-v8a" "$jni/x86_64"
+          while IFS= read -r -d '' so; do
+            abi=$(basename "$(dirname "$so")")
+            cp "$so" "$jni/$abi/libdekki_ffi.so"
+          done < <(find ../ffi-android -name 'libdekki_ffi.so' -print0)
+          test -f "$jni/arm64-v8a/libdekki_ffi.so"
+          test -f "$jni/x86_64/libdekki_ffi.so"
+
+      # The stock ubuntu runners have /dev/kvm but the runner user
+      # cannot open it; without this the emulator runner disables
+      # hardware acceleration and the emulator refuses to boot
+      # ("Software CPU emulation is not supported"). Same step as the
+      # interop workflow's Enable KVM.
+      - name: Enable KVM
+        shell: bash
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run embedded-host integration test on the emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          # One line: the action runs each script line as a separate
+          # `sh -c` invocation, so a bare `cd app` line would not carry
+          # over to the next line.
+          # --flavor dev: without a flavor, Gradle builds
+          # app-{dev,staging,prod}-debug.apk and flutter looks for
+          # app-debug.apk, which does not exist ("Gradle build failed to
+          # produce an .apk file" with no Gradle error).
+          script: cd app && flutter pub get && flutter test --flavor dev integration_test/embedded_host_test.dart
+
+  ios-native:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up pinned Flutter SDK
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version-file: app/.fvmrc
+          cache: true
+
+      - name: Verify pinned Rust toolchain
+        shell: bash
+        run: |
+          rustc --version
+          cargo --version
+
+      - name: Build iOS xcframework
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/build-ios-ffi.sh
+
+      - name: Run plugin checks and unit tests (macOS cdylib)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release -p dekki-ffi
+          cd app/packages/dekki_host
+          flutter pub get
+          dart format --output=none --set-exit-if-changed lib test
+          flutter analyze --fatal-infos
+          DEKKI_FFI_LIB=../../../target/release/libdekki_ffi.dylib flutter test
+
+      - name: Build app for iOS with the plugin and measure sizes
+        shell: bash
+        working-directory: app
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter build ios --no-codesign --flavor dev -t lib/main_dev.dart
+          {
+            echo '## Mobile native sizes (iOS)'
+            echo ''
+            echo '| Artifact | Size |'
+            echo '| --- | ---: |'
+            echo "| DekkiFfi.xcframework | $(du -sh ../app/packages/dekki_host/ios/dekki_host/DekkiFfi.xcframework | cut -f1) |"
+            echo "| libdekki_ffi.dylib (device arm64) | $(du -h ../app/packages/dekki_host/ios/dekki_host/DekkiFfi.xcframework/ios-arm64/libdekki_ffi.dylib | cut -f1) |"
+            echo "| Runner.app (with plugin) | $(du -sh build/ios/iphoneos/Runner.app | cut -f1) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run embedded-host integration test on the simulator
+        shell: bash
+        working-directory: app
+        run: |
+          set -euo pipefail
+          device=$(xcrun simctl list devices available | grep -m 1 'iPhone' | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          echo "Simulator: $device"
+          xcrun simctl boot "$device" || true
+          xcrun simctl bootstatus "$device" -b
+          flutter test integration_test/embedded_host_test.dart -d "$device"

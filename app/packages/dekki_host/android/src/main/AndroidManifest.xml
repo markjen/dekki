@@ -1,0 +1,22 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  package="app.dekki.dekki_host">
+
+  <!-- The embedded host serves HTTPS on the local network, and the
+       app discovers it over mDNS (raw UDP; no nearby-devices
+       permission is needed). -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+  <!-- Foreground service, so the OS keeps the host alive while the
+       app is in the foreground. Android 14+ requires the matching
+       data-sync service permission for the dataSync service type. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+  <application>
+    <service
+      android:name=".DekkiHostService"
+      android:exported="false"
+      android:foregroundServiceType="dataSync" />
+  </application>
+</manifest>

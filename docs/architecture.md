@@ -159,7 +159,7 @@ ChipLedger's chip actions map to `dekki_ledger::Ledger`. The leader re-check abo
 
 `crates/ledger/tests/ledger.rs` walks the ledger against an independent reference. After every step it checks `ChipConservation`, the bounds, `ReceiptCorrect`, that entries are append-only and replay to the stacks, and that refusals change nothing. Removing the settle guard makes it fail.
 
-[LocalAuthority](../spec/LocalAuthority.tla) maps to the local host (`crates/host`, `crates/store-sqlite`, and the Nearby envelope) as follows. One designated host is the sole authoritative writer for the table's lifetime; play freezes during host outages and never promotes a client.
+[LocalAuthority](../spec/LocalAuthority.tla) maps to the local host (`crates/host`, `crates/store-sqlite`, and the Nearby envelope) as follows. One designated host is the sole authoritative writer for the table's lifetime; play freezes during host outages and never promotes a client. The embedded host is the same authority, not a second one: `crates/ffi` exposes `crates/host` over a narrow C ABI and `app/packages/dekki_host` starts it inside the phone app's process. Stopping the app (or the session) is a `HostCrash`; restarting it is a `HostRecover`, with the same recovery rule — no new model actions.
 
 | LocalAuthority action | Command or handler | Atomic boundary and precondition |
 | --- | --- | --- |
