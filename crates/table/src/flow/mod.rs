@@ -880,8 +880,16 @@ where
                 let Some(hand) = &self.hand else {
                     return Err(FlowError::NotDealing);
                 };
+                // The deal plays the hand's pinned starting stacks
+                // (#288): a chip game deals the stacks its table holds,
+                // so the escrow the deal posts is the members' chips.
+                // Score-only games ignore the stacks in their default
+                // `deal_with_stacks` and deal as before.
+                let stacks: Vec<u64> = (1..=hand.seat_count)
+                    .map(|seat| hand.starting_stacks.get(&Seat(seat)).copied().unwrap_or(0))
+                    .collect();
                 let dealt = module
-                    .deal(&self.config, hand.seat_count, entropy)
+                    .deal_with_stacks(&self.config, hand.seat_count, &stacks, entropy)
                     .map_err(FlowError::Module)?;
                 let mut next = self.clone();
                 let mut next_hand = hand.clone();
@@ -890,10 +898,22 @@ where
                 next.hand = Some(next_hand);
                 next.phase = FlowPhase::Playing;
                 next.turn_token = 1;
+                // The deal's module events travel with the outcome
+                // (#288): a Hold'em deal posts the blinds, and a deal
+                // that runs the hand out at once can close streets too.
+                // The service reads them for the ledger write-through.
+                // The `Dealt` marker closes the step, as before.
+                let mut events: Vec<FlowEvent<M>> = dealt
+                    .transition
+                    .events
+                    .into_iter()
+                    .map(FlowEvent::Game)
+                    .collect();
+                events.push(FlowEvent::Dealt {
+                    hand_no: self.hand_no,
+                });
                 Ok(FlowOutcome {
-                    events: vec![FlowEvent::Dealt {
-                        hand_no: self.hand_no,
-                    }],
+                    events,
                     state: next,
                     audit: Some(dealt.record),
                 })

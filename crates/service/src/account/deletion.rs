@@ -726,6 +726,23 @@ mod tests {
             },
             2,
         );
+        // Fund both members (#288): the hand deals the ledger's stacks.
+        // High request numbers, so they cannot collide with the small
+        // numbers the callers use after this helper returns.
+        for (request_number, member) in [(100, MemberId(1)), (101, MemberId(2))] {
+            execute_command(
+                service,
+                &table,
+                owner,
+                TableCommand::AdjustStack {
+                    member,
+                    kind: dekki_ledger::AdjustKind::Grant,
+                    amount: 100,
+                    note: "test funding".to_owned(),
+                },
+                request_number,
+            );
+        }
         execute_command(
             service,
             &table,

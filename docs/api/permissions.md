@@ -40,7 +40,7 @@ has no effect.
 | Adjust a stack | `ApplyCommand` → `adjust_stack` | Acting leader, between hands. |
 | Bulk-adjust stacks | `ApplyCommand` → `bulk_adjust_stack` | Acting leader, between hands; atomic or refused as a whole. |
 | Set the default stack | `ApplyCommand` → `set_default_stack` | Acting leader, between hands; moves no chips. |
-| Reset chips | `ApplyCommand` → `reset_chips` | Acting leader, always available — including mid-hand. Restores every funded member's stack to the default stack; members with no entries stay at 0. Refused when no default stack is set. |
+| Reset chips | `ApplyCommand` → `reset_chips` | Acting leader, between hands only since #288 (refused mid-hand: the hand's starting stacks are already pinned). Restores every funded member's stack to the default stack; members with no entries stay at 0. Refused when no default stack is set. |
 | Move the deal | `ApplyCommand` → `move_deal` | Acting leader, always available in any phase. Moves the dealer button to the given flow seat. |
 | Play a turn | `ApplyCommand` → `act` | The member whose turn it is, in the active hand. |
 | Rotate the invite | `ApplyCommand` → `rotate_invite` | **Owner only.** |

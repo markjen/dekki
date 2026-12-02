@@ -73,6 +73,29 @@ pub trait GameModule {
         entropy: &mut dyn Entropy,
     ) -> Result<Dealt<Self::State, Self::Event>, Self::Error>;
 
+    /// Shuffle and deal a new hand for `seats` seats with these starting
+    /// stacks, one per seat in seat order. A chip game deals the stacks
+    /// its table actually holds, so the hand's escrow is the members'
+    /// chips (#288); a score-only game has no stacks to carry and the
+    /// default deals as [`Self::deal`] does, ignoring them. The table
+    /// passes the hand's pinned starting stacks; a module that uses
+    /// them must refuse a stack list of the wrong length.
+    ///
+    /// # Errors
+    ///
+    /// The seat count, the config, or the stack list is invalid for this
+    /// game.
+    fn deal_with_stacks(
+        &self,
+        config: &Self::Config,
+        seats: u8,
+        stacks: &[u64],
+        entropy: &mut dyn Entropy,
+    ) -> Result<Dealt<Self::State, Self::Event>, Self::Error> {
+        let _ = stacks;
+        self.deal(config, seats, entropy)
+    }
+
     /// The actions `seat` may take now. Empty when it is not their turn.
     fn legal_actions(
         &self,

@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use dekki_auth::Principal;
-use dekki_ledger::{AdjustKind, Entry, Limits};
+use dekki_ledger::{AdjustKind, Entry, Limits, RequestId};
 use dekki_proto::v1::GameRules;
 use dekki_rules_core::Seat;
 use dekki_table::{
@@ -26,6 +26,7 @@ use dekki_table::{
     account::delete::TOMBSTONE_NAME,
     chips::{Adjustment, ChipCommand, ChipError, ChipEvent, Chips},
     command::{Applied, Context, Machine},
+    flow::FlowPhase,
     lifecycle::{
         Capability, DeleteOutcome, Game, LifecycleAction, LifecycleError, MemberId, MemberState,
         Membership, Mode, Phase, TableLifecycle, authorize,
@@ -33,7 +34,7 @@ use dekki_table::{
     seating::{Seating, SeatingError},
 };
 
-use crate::flow::{FlowRefusal, FlowState, GameRun, RequestEntropy, TurnAction};
+use crate::flow::{ChipMovement, FlowRefusal, FlowState, GameRun, RequestEntropy, TurnAction};
 
 /// The creator's member ID.
 pub const OWNER_ID: MemberId = MemberId(1);
@@ -182,10 +183,9 @@ pub enum TableCommand {
         adjustments: Vec<Adjustment>,
     },
     /// Restore every funded member's stack to the table's default stack
-    /// (#73, admin action). Leader only, always available — including
-    /// mid-hand. Members with ledger history restore to the default;
-    /// members with no entries stay at 0; members already at the
-    /// default are skipped. Refused when no default stack is set.
+    /// (#73, admin action). Leader only, between hands: a reset during a
+    /// hand is refused since #288, because the hand's starting stacks
+    /// are already pinned (see `Chips::apply`).
     ResetChips,
     /// Move the dealer button to another seat (#73, admin action).
     /// Leader only, always available in any phase. The seat is the flow
@@ -305,6 +305,92 @@ pub enum TableError {
     /// The authenticated principal is not a member of this table.
     #[error("not a member of this table")]
     NotMember,
+}
+
+/// Apply one flow step's chip movements to the ledger, in event order
+/// (#288): commits move chips from the member's stack into the hand's
+/// escrow, refunds return uncalled excess to the stack. The `request`
+/// identifies the game action that moved the chips (the flow's turn
+/// token after the step), so a retried commit returns its original
+/// entry. Returns the ledger entries the movements appended, for the
+/// history projection.
+///
+/// # Errors
+///
+/// The [`ChipError`] for the first ledger refusal: no hand is in play,
+/// a stack that cannot cover its commit, or an escrow that cannot cover
+/// its refund. A refusal changes nothing: the machine drops the whole
+/// cloned state.
+fn apply_movements(
+    chips: &mut Chips<String>,
+    flow_state: &FlowState,
+    movements: &[ChipMovement],
+    request: RequestId,
+) -> Result<Vec<Entry<String, MemberId>>, ChipError> {
+    let mut entries = Vec::new();
+    for movement in movements {
+        match *movement {
+            ChipMovement::Commit { seat, amount } => {
+                let member = flow_state
+                    .member_at(seat)
+                    .expect("a movement names a seat in the hand");
+                entries.push(
+                    chips
+                        .commit(member, amount, request)
+                        .map_err(ChipError::Ledger)?,
+                );
+            }
+            ChipMovement::Refund { seat, amount } => {
+                let member = flow_state
+                    .member_at(seat)
+                    .expect("a movement names a seat in the hand");
+                entries.push(chips.refund(member, amount).map_err(ChipError::Ledger)?);
+            }
+        }
+    }
+    Ok(entries)
+}
+
+/// Settle the ledger hand `flow_state` just ended (#288): a finished
+/// Hold'em hand pays the module's outcome awards from escrow; anything
+/// else (an aborted hand, or a score-only game) refunds every escrowed
+/// chip and settles with no awards, which closes the hand with nothing
+/// left to pay. Returns the ledger entries the settle appended, for the
+/// history projection.
+///
+/// # Errors
+///
+/// The [`ChipError`] for the first ledger refusal: the awards do not pay
+/// out exactly the pot, or the escrow cannot be refunded. A refusal
+/// changes nothing: the machine drops the whole cloned state.
+fn settle_hand(
+    chips: &mut Chips<String>,
+    flow_state: &FlowState,
+) -> Result<Vec<Entry<String, MemberId>>, ChipError> {
+    let mut entries = Vec::new();
+    if let Some(awards) = flow_state.run.settlement_awards() {
+        let mut by_member = BTreeMap::new();
+        for (seat, amount) in awards {
+            if amount > 0 {
+                let member = flow_state
+                    .member_at(seat)
+                    .expect("an award names a seat in the hand");
+                by_member.insert(member, amount);
+            }
+        }
+        entries.extend(chips.settle(&by_member).map_err(ChipError::Ledger)?);
+    } else {
+        // No awards to pay: refund every escrowed chip to its stack,
+        // then settle with no awards to close the hand.
+        for member in flow_state.hand_members.iter().copied() {
+            let held = chips.escrow(member);
+            if held > 0 {
+                entries.push(chips.refund(member, held).map_err(ChipError::Ledger)?);
+            }
+        }
+        entries.extend(chips.settle(&BTreeMap::new()).map_err(ChipError::Ledger)?);
+    }
+    Ok(entries)
 }
 
 impl TableError {
@@ -635,23 +721,40 @@ impl Machine for TableMachine {
                 // same run reuses it (scores and dealer carry over).
                 // A flow for another game cannot survive `SelectGame`
                 // (which clears it), so a mismatch here rebuilds.
-                let mut run = match next.flow.take() {
+                let run = match next.flow.take() {
                     Some(existing) if existing.run.game() == game => existing.run,
                     _ => GameRun::new(game, &rules)?,
                 };
                 let mut deal_entropy = RequestEntropy::from_seed(ctx.seed);
-                run = run.start_hand(seat_count, starting_stacks, &mut deal_entropy)?;
-                next.flow = Some(FlowState {
+                let (run, movements) =
+                    run.start_hand(seat_count, starting_stacks, &mut deal_entropy)?;
+                let flow_state = FlowState {
                     run,
                     hand_members: seated,
                     hand_id: hand_id.clone(),
-                });
+                };
+                // Settlement write-through (#288): open the ledger hand
+                // in the same transaction, then commit the blinds the
+                // deal posted (and refund any uncalled excess a run-out
+                // at deal time returned). The ledger hand flag and the
+                // lifecycle phase stay in step: both open here and both
+                // close at `EndHand`.
+                next.chips.begin_hand().map_err(ChipError::Ledger)?;
+                let request = RequestId(flow_state.run.turn_token());
+                let entries = apply_movements(&mut next.chips, &flow_state, &movements, request)?;
+                next.flow = Some(flow_state);
+                let mut events = vec![TableEvent::HandStarted {
+                    rules,
+                    game_run_id: run_id,
+                }];
+                events.extend(
+                    entries
+                        .into_iter()
+                        .map(|entry| TableEvent::ChipAdjusted { entry }),
+                );
                 Ok(Applied {
                     state: next,
-                    events: vec![TableEvent::HandStarted {
-                        rules,
-                        game_run_id: run_id,
-                    }],
+                    events,
                 })
             }
             TableCommand::EndHand => {
@@ -679,15 +782,22 @@ impl Machine for TableMachine {
                         .insert(*member, TOMBSTONE_NAME.to_owned());
                     next.pending_deletion.remove(member);
                 }
-                // Drive the flow: a finished hand settles (its winner is
-                // credited one run point), an unfinished hand aborts
-                // (void, no winner) so the next hand can start. The
-                // lifecycle end above is what authorizes the leader; the
-                // flow drive is refused if there is no hand to end. A
-                // hand still being dealt aborts too.
+                // Settlement write-through (#288): a finished hand settles
+                // the module's awards from escrow; an unfinished hand
+                // refunds every escrowed chip and closes with no awards.
+                // The ledger hand opened at `BeginHand` closes here, in
+                // the same transaction as the flow and the seat releases
+                // below. When no hand is in progress (the flow is already
+                // settled or in the lobby) the ledger hand is already
+                // closed and there is nothing to settle.
+                let mut entries = Vec::new();
                 if let Some(mut flow_state) = next.flow.take() {
+                    let phase_before = flow_state.run.phase();
                     let mut deal_entropy = RequestEntropy::from_seed(ctx.seed);
                     flow_state.run = flow_state.run.end_hand(&mut deal_entropy)?;
+                    if matches!(phase_before, FlowPhase::Playing | FlowPhase::Dealing) {
+                        entries = settle_hand(&mut next.chips, &flow_state)?;
+                    }
                     next.flow = Some(flow_state);
                 }
                 let lifecycle = next.lifecycle().clone();
@@ -700,9 +810,15 @@ impl Machine for TableMachine {
                         next.display_names.remove(&member);
                     }
                 }
+                let mut events = vec![TableEvent::SessionChanged];
+                events.extend(
+                    entries
+                        .into_iter()
+                        .map(|entry| TableEvent::ChipAdjusted { entry }),
+                );
                 Ok(Applied {
                     state: next,
-                    events: vec![TableEvent::SessionChanged],
+                    events,
                 })
             }
             TableCommand::Act { hand_id, action } => {
@@ -722,11 +838,23 @@ impl Machine for TableMachine {
                 let mut next = state.clone();
                 let mut flow_state = next.flow.take().expect("a flow exists");
                 let mut entropy = RequestEntropy::from_seed(ctx.seed);
-                flow_state.run = flow_state.run.apply_game(seat, action, &mut entropy)?;
+                let (run, movements) = flow_state.run.apply_game(seat, action, &mut entropy)?;
+                flow_state.run = run;
+                // Settlement write-through (#288): commit the call or
+                // wager the action posted, and refund any uncalled
+                // excess the street close returned, in event order.
+                let request = RequestId(flow_state.run.turn_token());
+                let entries = apply_movements(&mut next.chips, &flow_state, &movements, request)?;
                 next.flow = Some(flow_state);
+                let mut events = vec![TableEvent::SessionChanged];
+                events.extend(
+                    entries
+                        .into_iter()
+                        .map(|entry| TableEvent::ChipAdjusted { entry }),
+                );
                 Ok(Applied {
                     state: next,
-                    events: vec![TableEvent::SessionChanged],
+                    events,
                 })
             }
             TableCommand::RotateInvite => {
@@ -992,6 +1120,8 @@ mod tests {
         )
         .expect("leader seats the guest");
         state = seated.state;
+        // Fund both members (#288): the hand deals the ledger's stacks.
+        state = fund_both(&machine, &state, &owner);
         let begun = apply(
             &machine,
             &state,
@@ -1259,6 +1389,8 @@ mod tests {
         )
         .expect("guest marks ready");
         state = ready.state;
+        // Fund both members (#288): the hand deals the ledger's stacks.
+        state = fund_both(&machine, &state, &owner);
         let begun = apply(
             &machine,
             &state,
@@ -1424,7 +1556,7 @@ mod tests {
 
     #[test]
     fn end_hand_settles_a_mid_hand_leave() {
-        let (machine, owner, guest, mut state) = two_member_state();
+        let (machine, owner, guest, mut state) = funded_two_member_state();
         let selected = apply(
             &machine,
             &state,
@@ -1525,6 +1657,21 @@ mod tests {
         )
         .expect("leader seats the rejoined guest");
         state = moved.state;
+        // The rejoined member is a new membership with no chips (#288):
+        // fund them before the next hand.
+        let granted = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::AdjustStack {
+                member: MemberId(3),
+                kind: AdjustKind::Grant,
+                amount: 100,
+                note: "test funding".to_owned(),
+            },
+        )
+        .expect("host grants the rejoined guest");
+        state = granted.state;
         let begun = apply(
             &machine,
             &state,
@@ -1539,7 +1686,7 @@ mod tests {
 
     #[test]
     fn end_hand_is_leader_only_and_requires_a_hand() {
-        let (machine, owner, guest, mut state) = two_member_state();
+        let (machine, owner, guest, mut state) = funded_two_member_state();
         let refused = apply(&machine, &state, &owner, &TableCommand::EndHand)
             .expect_err("ending a hand between hands is refused");
         assert_eq!(refused.status(), StatusClass::FailedPrecondition);
@@ -1581,7 +1728,7 @@ mod tests {
 
     #[test]
     fn end_hand_settles_a_finished_hand_and_credits_the_winner() {
-        let (machine, owner, guest, mut state) = two_member_state();
+        let (machine, owner, guest, mut state) = funded_two_member_state();
         let selected = apply(
             &machine,
             &state,
@@ -1669,8 +1816,174 @@ mod tests {
     }
 
     #[test]
+    fn end_hand_settles_holdem_chips_to_the_ledger() {
+        // #288: a Hold'em hand settles its chips — the blinds, the calls
+        // and the showdown awards move through the ledger, so the stacks
+        // after the hand are the module's final stacks and the total is
+        // conserved.
+        let (machine, owner, guest, mut state) = funded_two_member_state();
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = moved.state;
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand starts with two seated");
+        // The deal posts the blinds: 3 chips leave the stacks for the
+        // pot. Which seat posts which blind depends on the drawn button,
+        // so only the totals are pinned.
+        assert_eq!(
+            begun.state.chips.stack(MemberId(1)) + begun.state.chips.stack(MemberId(2)),
+            197,
+            "the blinds leave the stacks"
+        );
+        assert_eq!(
+            begun.state.chips.escrow(MemberId(1)) + begun.state.chips.escrow(MemberId(2)),
+            3,
+            "the blinds are in escrow"
+        );
+        assert!(begun.state.chips.ledger().is_conserved());
+        assert!(
+            begun
+                .events
+                .iter()
+                .any(|event| matches!(event, TableEvent::ChipAdjusted { .. })),
+            "the deal's blinds append ledger entries"
+        );
+        state = begun.state;
+        // Play to the showdown without folding: check when it is offered,
+        // call otherwise. No raises, so the pot stays the blinds plus
+        // the calls that close each street.
+        let mut steps = 0;
+        while !state
+            .flow
+            .as_ref()
+            .expect("a flow exists")
+            .run
+            .is_complete()
+        {
+            assert!(steps < 40, "the hand completes within forty actions");
+            steps += 1;
+            let acting_id = hand_view(&state, MemberId(1))
+                .acting_member_id
+                .expect("a member is to act");
+            let acting: u64 = acting_id.parse().expect("a numeric member ID");
+            let view = hand_view(&state, MemberId(acting));
+            let action = {
+                use dekki_proto::v1::legal_action::Action as WireLegalAction;
+                if view
+                    .legal_actions
+                    .iter()
+                    .any(|legal| matches!(legal.action, Some(WireLegalAction::Check(_))))
+                {
+                    TurnAction::Holdem(dekki_game_holdem::Action::Check)
+                } else {
+                    TurnAction::Holdem(dekki_game_holdem::Action::Call)
+                }
+            };
+            let who = if acting == 1 { &owner } else { &guest };
+            let applied = apply(
+                &machine,
+                &state,
+                who,
+                &TableCommand::Act {
+                    hand_id: "hand-1".to_owned(),
+                    action,
+                },
+            )
+            .expect("check-or-call applies");
+            state = applied.state;
+            assert!(
+                state.chips.ledger().is_conserved(),
+                "conserved after every action"
+            );
+        }
+        // The hand completed without a fold: a showdown with awards.
+        let flow = state.flow.as_ref().expect("a flow exists");
+        let awards = flow.run.settlement_awards().expect("a showdown has awards");
+        assert!(!awards.is_empty(), "the showdown pays at least one award");
+        let module_stacks = flow.run.holdem_stacks().expect("Hold'em stacks");
+        let ended = apply(&machine, &state, &owner, &TableCommand::EndHand)
+            .expect("the leader settles the hand");
+        // The settlement appended award entries, and the run point went
+        // to the showdown winner.
+        assert!(
+            ended.events.iter().any(|event| matches!(
+                event,
+                TableEvent::ChipAdjusted { entry }
+                    if entry.reason == dekki_ledger::Reason::Award
+            )),
+            "the settlement appends award entries"
+        );
+        assert_eq!(
+            ended
+                .state
+                .flow
+                .as_ref()
+                .expect("a flow exists")
+                .run
+                .scores()
+                .iter()
+                .sum::<u32>(),
+            1,
+            "exactly one run point is credited"
+        );
+        state = ended.state;
+        // The ledger stacks are the module's final stacks, the pot is
+        // empty, and the total is conserved.
+        for (seat, expected) in module_stacks.iter().enumerate() {
+            let member = state
+                .flow
+                .as_ref()
+                .expect("a flow exists")
+                .member_at(Seat(u8::try_from(seat + 1).expect("seat fits")))
+                .expect("a seat in the hand");
+            assert_eq!(
+                state.chips.stack(member),
+                *expected,
+                "seat {} settles to the module's stack",
+                seat + 1
+            );
+        }
+        assert_eq!(
+            state.chips.stack(MemberId(1)) + state.chips.stack(MemberId(2)),
+            200,
+            "the pot is paid out in full"
+        );
+        assert_eq!(
+            state.chips.escrow(MemberId(1)) + state.chips.escrow(MemberId(2)),
+            0,
+            "the pot is empty"
+        );
+        assert!(state.chips.ledger().is_conserved());
+    }
+
+    #[test]
     fn end_hand_aborts_an_unfinished_hand_and_redeals() {
-        let (machine, owner, _guest, mut state) = two_member_state();
+        let (machine, owner, _guest, mut state) = funded_two_member_state();
         let selected = apply(
             &machine,
             &state,
@@ -1741,8 +2054,78 @@ mod tests {
     }
 
     #[test]
-    fn reset_chips_restores_stacks_and_is_available_mid_hand() {
-        let (machine, owner, guest, mut state) = two_member_state();
+    fn end_hand_refunds_an_aborted_holdem_hand() {
+        // #288: an aborted hand refunds every escrowed chip — the blinds
+        // come back and the stacks are whole again, so the next hand
+        // starts from the same stacks.
+        let (machine, owner, _guest, mut state) = funded_two_member_state();
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = moved.state;
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand starts with two seated");
+        state = begun.state;
+        assert_eq!(
+            state.chips.stack(MemberId(1)) + state.chips.stack(MemberId(2)),
+            197,
+            "the blinds are committed"
+        );
+        let ended = apply(&machine, &state, &owner, &TableCommand::EndHand)
+            .expect("the leader ends the unfinished hand");
+        state = ended.state;
+        assert_eq!(state.chips.stack(MemberId(1)), 100, "the blinds come back");
+        assert_eq!(state.chips.stack(MemberId(2)), 100, "the blinds come back");
+        assert_eq!(
+            state.chips.escrow(MemberId(1)) + state.chips.escrow(MemberId(2)),
+            0,
+            "the pot is empty"
+        );
+        assert!(state.chips.ledger().is_conserved());
+        assert!(
+            ended.events.iter().any(|event| matches!(
+                event,
+                TableEvent::ChipAdjusted { entry }
+                    if matches!(entry.reason, dekki_ledger::Reason::Refund)
+            )),
+            "the abort appends refund entries"
+        );
+    }
+
+    #[test]
+    fn reset_chips_is_refused_mid_hand() {
+        // Counterexample replay for
+        // spec/alternatives/SettlementIntegrationMidHandReset.cfg (expects
+        // SettledStacksReflectAwards): a reset in the middle of a hand
+        // would rewrite the stacks under the hand's pinned starting
+        // stacks, so the settled stacks would no longer match the
+        // module's awards. The reset is refused mid-hand; it works
+        // between hands.
+        let (machine, owner, guest, mut state) = funded_two_member_state();
         // No default stack is set yet: a reset is refused.
         let refused = apply(&machine, &state, &owner, &TableCommand::ResetChips)
             .expect_err("a reset needs a default stack");
@@ -1755,20 +2138,6 @@ mod tests {
         )
         .expect("the leader sets a default stack");
         state = set.state;
-        let granted = apply(
-            &machine,
-            &state,
-            &owner,
-            &TableCommand::AdjustStack {
-                member: MemberId(2),
-                kind: AdjustKind::Grant,
-                amount: 100,
-                note: "welcome chips".to_owned(),
-            },
-        )
-        .expect("the leader grants chips");
-        state = granted.state;
-        assert_eq!(state.chips.stack(MemberId(2)), 100);
         // A non-leader cannot reset.
         let refused = apply(&machine, &state, &guest, &TableCommand::ResetChips)
             .expect_err("a non-leader cannot reset chips");
@@ -1804,12 +2173,34 @@ mod tests {
         )
         .expect("hand starts with two seated");
         state = begun.state;
-        // Mid-hand: the reset restores the funded member to the default.
-        // (AdjustStack would be refused here.)
+        // Mid-hand: the reset is refused, and the blinds stay committed
+        // (which seat posts which blind depends on the drawn button, so
+        // only the totals are pinned). AdjustStack is refused here too.
+        let refused = apply(&machine, &state, &owner, &TableCommand::ResetChips)
+            .expect_err("a mid-hand reset is refused");
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+        assert_eq!(
+            state.chips.stack(MemberId(1)) + state.chips.stack(MemberId(2)),
+            197,
+            "the blinds are committed"
+        );
+        assert_eq!(
+            state.chips.escrow(MemberId(1)) + state.chips.escrow(MemberId(2)),
+            3,
+            "the blinds are in escrow"
+        );
+        assert!(state.chips.ledger().is_conserved());
+        // After the hand ends (aborted: the blinds are refunded), the
+        // reset works and both members restore to the default.
+        let ended = apply(&machine, &state, &owner, &TableCommand::EndHand)
+            .expect("the leader ends the hand");
+        state = ended.state;
+        assert_eq!(state.chips.stack(MemberId(1)), 100);
+        assert_eq!(state.chips.stack(MemberId(2)), 100);
         let reset = apply(&machine, &state, &owner, &TableCommand::ResetChips)
-            .expect("the leader resets chips mid-hand");
+            .expect("the leader resets between hands");
+        assert_eq!(reset.state.chips.stack(MemberId(1)), 500);
         assert_eq!(reset.state.chips.stack(MemberId(2)), 500);
-        assert_eq!(reset.state.chips.stack(MemberId(1)), 0, "never funded");
         assert!(
             reset
                 .events
@@ -1821,7 +2212,7 @@ mod tests {
 
     #[test]
     fn move_deal_moves_the_dealer_and_is_leader_only() {
-        let (machine, owner, guest, mut state) = two_member_state();
+        let (machine, owner, guest, mut state) = funded_two_member_state();
         // With no game selected there is no run to move.
         let refused = apply(
             &machine,
@@ -1945,6 +2336,8 @@ mod tests {
         )
         .expect("leader seats the guest");
         state = moved.state;
+        // Fund both members (#288): the hand deals the ledger's stacks.
+        state = fund_both(&machine, &state, &owner);
         let begun = apply(
             &machine,
             &state,
@@ -2136,6 +2529,38 @@ mod tests {
         (machine, owner, guest, joined.state)
     }
 
+    /// Grant both members the default 100-chip stack each (#288): a
+    /// Hold'em hand deals the ledger's stacks, so the members need chips
+    /// before `BeginHand`. The grant is the host funding the test table.
+    fn fund_both(machine: &TableMachine, state: &SessionState, owner: &Principal) -> SessionState {
+        let mut state = state.clone();
+        for member in [MemberId(1), MemberId(2)] {
+            let granted = apply(
+                machine,
+                &state,
+                owner,
+                &TableCommand::AdjustStack {
+                    member,
+                    kind: AdjustKind::Grant,
+                    amount: 100,
+                    note: "test funding".to_owned(),
+                },
+            )
+            .expect("host grants the test stack");
+            state = granted.state;
+        }
+        state
+    }
+
+    /// Two members with the default 100-chip stack each (#288): a
+    /// Hold'em hand deals the ledger's stacks, so the members need chips
+    /// before `BeginHand`. The stacks persist across the test's hands.
+    fn funded_two_member_state() -> (TableMachine, Principal, Principal, SessionState) {
+        let (machine, owner, guest, state) = two_member_state();
+        let state = fund_both(&machine, &state, &owner);
+        (machine, owner, guest, state)
+    }
+
     #[test]
     fn owner_removes_member_between_hands() {
         let (machine, owner, guest, mut state) = two_member_state();
@@ -2238,7 +2663,7 @@ mod tests {
 
     #[test]
     fn request_delete_waits_for_settlement_mid_hand() {
-        let (machine, owner, guest, mut state) = two_member_state();
+        let (machine, owner, guest, mut state) = funded_two_member_state();
         let selected = apply(
             &machine,
             &state,
@@ -2381,7 +2806,7 @@ mod tests {
 
     #[test]
     fn remove_member_frees_the_seat_between_hands() {
-        let (machine, owner, guest, mut state) = two_member_state();
+        let (machine, owner, guest, mut state) = funded_two_member_state();
         let selected = apply(
             &machine,
             &state,
@@ -2457,6 +2882,21 @@ mod tests {
         )
         .expect("leader seats the rejoined guest");
         state = moved.state;
+        // The rejoined member is a new membership with no chips (#288):
+        // fund them before the hand.
+        let granted = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::AdjustStack {
+                member: MemberId(3),
+                kind: AdjustKind::Grant,
+                amount: 100,
+                note: "test funding".to_owned(),
+            },
+        )
+        .expect("host grants the rejoined guest");
+        state = granted.state;
         let begun = apply(
             &machine,
             &state,
@@ -2629,7 +3069,7 @@ mod tests {
 
     #[test]
     fn only_owner_can_remove_and_not_during_a_hand() {
-        let (machine, owner, guest, mut state) = two_member_state();
+        let (machine, owner, guest, mut state) = funded_two_member_state();
         let refused = apply(
             &machine,
             &state,
@@ -2691,7 +3131,7 @@ mod tests {
 
     #[test]
     fn adjust_refused_during_hand() {
-        let (machine, owner, _guest, mut state) = two_member_state();
+        let (machine, owner, _guest, mut state) = funded_two_member_state();
         let selected = apply(
             &machine,
             &state,
@@ -2945,7 +3385,7 @@ mod tests {
 
     #[test]
     fn act_refuses_the_wrong_game_slot() {
-        let (machine, owner, _guest, mut state) = two_member_state();
+        let (machine, owner, _guest, mut state) = funded_two_member_state();
         let selected = apply(
             &machine,
             &state,
@@ -2996,7 +3436,7 @@ mod tests {
 
     #[test]
     fn act_refuses_a_rail_member() {
-        let (machine, owner, _guest, mut state) = two_member_state();
+        let (machine, owner, _guest, mut state) = funded_two_member_state();
         let selected = apply(
             &machine,
             &state,
@@ -3086,7 +3526,7 @@ mod tests {
 
     #[test]
     fn act_plays_a_holdem_action_and_advances_the_turn() {
-        let (machine, owner, guest, mut state) = two_member_state();
+        let (machine, owner, guest, mut state) = funded_two_member_state();
         let selected = apply(
             &machine,
             &state,
