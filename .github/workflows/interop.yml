@@ -296,13 +296,30 @@ jobs:
           script: |
             adb reverse tcp:8080 tcp:8080
             bash "$RUNNER_TEMP/dekki-mobile-interop.sh" "$ANDROID_SERIAL" "$RUNNER_TEMP/dekki-android-interop"
+      - name: Check whether the Android Connect test retried
+        id: android-retried
+        if: always() && matrix.platform == 'Android'
+        shell: bash
+        run: |
+          # A second attempt log exists only when a DDS startup failure
+          # triggered a retry (see #326): the recovered attempt's log
+          # must be uploaded even though the job then passed.
+          if [[ -f "${{ runner.temp }}/dekki-android-interop/flutter-test.attempt-2.log" ]]; then
+            echo 'retried=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'retried=false' >> "$GITHUB_OUTPUT"
+          fi
       - name: Exercise Connect from the iOS simulator
         if: matrix.platform == 'iOS'
         run: |
           python3 scripts/ios-connect-interop.py \
             "$RUNNER_TEMP/dekki-mobile-interop.sh" "$RUNNER_TEMP/dekki-ios-interop"
       - name: Upload Android emulator diagnostics
-        if: failure() && matrix.platform == 'Android'
+        # Upload on terminal failure (the old behavior) and when a DDS
+        # startup failure was recovered by retry: without the second
+        # condition a recovered run drops both attempt logs with the
+        # runner (see #326 review).
+        if: (failure() || steps.android-retried.outputs.retried == 'true') && matrix.platform == 'Android'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: android-connect-interop-diagnostics
