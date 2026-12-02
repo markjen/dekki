@@ -714,6 +714,13 @@ dependencies = [
 [[package]]
 name = "dekki-cli"
 version = "0.1.0"
+dependencies = [
+ "dekki-proto",
+ "rand 0.8.8",
+ "reqwest",
+ "serde_json",
+ "thiserror",
+]
 
 [[package]]
 name = "dekki-ffi"

@@ -12,3 +12,10 @@ workspace = true
 [[bin]]
 name = "dekki"
 path = "src/bin/dekki.rs"
+
+[dependencies]
+dekki-proto = { workspace = true }
+rand = "0.8"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
