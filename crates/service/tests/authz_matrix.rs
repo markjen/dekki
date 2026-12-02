@@ -378,7 +378,7 @@ async fn authz_matrix_create_is_open_to_any_authenticated_principal() {
 
 #[tokio::test]
 async fn authz_matrix_unimplemented_rpcs_still_authenticate() {
-    // ResolveInvite, JoinSession and ListMySessions are unimplemented,
+    // ResolveInvite and JoinSession are unimplemented,
     // but they decode and authenticate first: 501 for any credential,
     // 401 without one. The 501 must not leak whether the code or the
     // session exists.
@@ -402,14 +402,6 @@ async fn authz_matrix_unimplemented_rpcs_still_authenticate() {
             }
             .encode_to_vec(),
         ),
-        (
-            format!("{PREFIX}/ListMySessions"),
-            ListMySessionsRequest {
-                page_token: String::new(),
-                page_size: 10,
-            }
-            .encode_to_vec(),
-        ),
     ] {
         for (token, expected) in [
             (Some(OWNER), StatusCode::NOT_IMPLEMENTED),
@@ -422,6 +414,38 @@ async fn authz_matrix_unimplemented_rpcs_still_authenticate() {
                 "{path} as {token:?}"
             );
         }
+    }
+}
+
+#[tokio::test]
+async fn authz_matrix_list_my_sessions_is_caller_scoped() {
+    // ListMySessions takes no session ID: it lists the caller's own
+    // tables, so any credential gets 200 (a stranger an empty list) and
+    // no credential gets 401. Contents are covered by the service tests
+    // in `crates/service/src/history/mod.rs`.
+    let app = router();
+    let _ = create_session(app.clone(), "123e4567-e89b-12d3-a456-426614174032").await;
+    let body = ListMySessionsRequest {
+        page_token: String::new(),
+        page_size: 10,
+    }
+    .encode_to_vec();
+    for (token, expected) in [
+        (Some(OWNER), StatusCode::OK),
+        (Some(STRANGER), StatusCode::OK),
+        (None, StatusCode::UNAUTHORIZED),
+    ] {
+        assert_eq!(
+            call(
+                app.clone(),
+                &format!("{PREFIX}/ListMySessions"),
+                token,
+                body.clone()
+            )
+            .await,
+            expected,
+            "ListMySessions as {token:?}"
+        );
     }
 }
 

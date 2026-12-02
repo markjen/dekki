@@ -168,10 +168,13 @@ Findings:
   participants, so a retired member can read any hand on a table they
   belonged to. Documented in `history/mod.rs`; per-hand scoping is a
   follow-up once hand starts record seats.
-- **F-05 (open, #86): `ListMySessions` is unimplemented.** The store has
-  point lookup only and the accounts index is never populated, so there is
-  no session enumeration surface at all — good for privacy, but the RPC
-  cannot be used until #86 lands.
+- **F-05 (resolved, #86): `ListMySessions` is caller-scoped.** It scans
+  only the caller's own `{issuer}/{subject}/` prefix of the account table
+  index and checks each entry against the table's head. An entry the head
+  does not back (a missing table, or a membership that never knew the
+  caller) is skipped, so a stale or forged index entry reveals nothing.
+  There is no session ID in the request, so a stranger gets an empty
+  list, never another account's tables.
 - **F-06 (accepted limitation): member-vs-host is not exercisable yet.**
   Until `JoinSession` lands, the only member is the owner (who is also
   host), so the matrix cannot distinguish a plain member from the host.
@@ -467,7 +470,7 @@ reach instead: the owner's `LeaveSession` is refused with 403.
 | ListHands | 200 | 403 | 401 | 200 |
 | GetHand | 200 / 404 unknown hand | 403 | 401 | 200 / 404 unknown hand |
 | ListChipEntries | 200 | 403 | 401 | 200 |
-| ListMySessions | 501 (unimplemented, #86) | 501 | 401 | 501 |
+| ListMySessions | 200 (own tables) | 200 (empty: none of theirs) | 401 | 200 (history-only) |
 | ResolveInvite / JoinSession | 501 (unimplemented, #60/#175) | 501 | 401 | 501 |
 | GetRuleCatalog | 200 (public, no auth by design) | 200 | 200 | 200 |
 
@@ -520,7 +523,7 @@ change generated-code compatibility (protobuf) and the icon font
 | F-02 | High | Open (#60) | No code supplies `client_ip` yet — must come from transport, not a header |
 | F-03 | Low | Accepted risk | Shared-NAT IP lockout can collateral-block players |
 | F-04 | Medium | Open (#55/#70) | History scoped to table, not hand |
-| F-05 | Low | Open (#86) | `ListMySessions` unimplemented — no enumeration surface |
+| F-05 | Low | Resolved (#86) | `ListMySessions` is caller-scoped and verified against each head |
 | F-06 | Medium | Open (#60) | Member-vs-host not exercisable until a second member exists |
 | F-07 | Medium | Open (#73) | Shuffle commitment computed but not published on the wire |
 | F-08 | Medium | Unverified | Crash reporting: nothing wired; scrub rules must land with any integration |

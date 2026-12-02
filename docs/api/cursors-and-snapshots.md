@@ -66,8 +66,9 @@ The list RPCs (`ListMySessions`, `ListHands`, `GetHand`,
 | `page_size` | Default 50, maximum 100; larger values are clamped by the server. |
 | `next_page_token` | Empty on the last page; pass it as `page_token` for the next page. |
 
-`ListMySessions` is unimplemented until the store gains enumeration
-(#86). Hand summaries and chip rows are derived at read time from the
+`ListMySessions` returns the caller's tables in session-ID order.
+Its page can be shorter than `page_size` when stale index entries were
+skipped; keep paging until `next_page_token` is empty. Hand summaries and chip rows are derived at read time from the
 committed per-table event log.
 
 ## Polling
