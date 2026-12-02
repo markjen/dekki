@@ -131,6 +131,7 @@ pub fn run_all<St: ContractStore>(make: impl Fn() -> St) {
     keyed_entries_put_standalone(&make());
     keyed_entries_list_by_prefix(&make());
     keyed_entries_list_is_bounded(&make());
+    keyed_entries_list_scopes_to_index_before_limiting(&make());
     create_indexed_writes_head_and_ops_together(&make());
 }
 
@@ -509,6 +510,46 @@ fn keyed_entries_list_is_bounded<St: ContractStore>(store: &St) {
         .list_entries("accounts", "cap/", page.next_after.as_deref(), 10_000)
         .unwrap();
     assert_eq!(rest.entries.len(), 100);
+    assert_eq!(rest.next_after, None);
+}
+
+/// An empty-prefix scan is scoped to the named index before the page
+/// limit applies: rows in another index that sort earlier must not
+/// fill the page window and end the scan early (#356).
+fn keyed_entries_list_scopes_to_index_before_limiting<St: ContractStore>(store: &St) {
+    setup(store);
+    let a = table();
+    let put = |index: &str, key: &str| IndexOp::Put {
+        index: index.into(),
+        key: key.into(),
+        value: b"member".to_vec(),
+    };
+    let ops = vec![
+        // The other index's rows sort before the target rows: with an
+        // empty prefix and a small limit they would fill the query
+        // window first if the scan were not scoped to the index.
+        put("other-index", "a/1"),
+        put("other-index", "a/2"),
+        put("other-index", "a/3"),
+        put("accounts", "z/1"),
+        put("accounts", "z/2"),
+        put("accounts", "z/3"),
+    ];
+    run_indexed(store, &a, &request(1, 1, 0, 0), &ops).unwrap();
+
+    let page = store.list_entries("accounts", "", None, 2).unwrap();
+    assert_eq!(
+        page.entries,
+        vec![
+            ("z/1".to_owned(), b"member".to_vec()),
+            ("z/2".to_owned(), b"member".to_vec()),
+        ]
+    );
+    assert_eq!(page.next_after.as_deref(), Some("z/2"));
+    let rest = store
+        .list_entries("accounts", "", page.next_after.as_deref(), 2)
+        .unwrap();
+    assert_eq!(rest.entries, vec![("z/3".to_owned(), b"member".to_vec())]);
     assert_eq!(rest.next_after, None);
 }
 
