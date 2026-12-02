@@ -93,9 +93,11 @@ use crate::{
     machine::{SessionState, TableCommand, TableEvent, TableMachine},
 };
 
-/// The timer callback path on the table service. The Terraform module
-/// builds the full URL from the service URI plus this path, and the
-/// OIDC audience is that full URL.
+/// The timer callback path on the table service. The full URL is
+/// configured via `DEKKI_TIMER_CALLBACK_URL` (Terraform builds it
+/// from the environment's service URL, `infra/modules/app` — never
+/// from the service resource's own URI, #289); it is also the OIDC
+/// audience for delivery tokens.
 pub const TIMER_CALLBACK_PATH: &str = "/internal/timers/deliver";
 
 /// The payload kind for a turn deadline. Presence kinds join later.
@@ -119,9 +121,10 @@ const METADATA_TOKEN_URL: &str =
 /// Where deadlines are scheduled and delivered.
 ///
 /// The callback URL is the service's own URL plus
-/// [`TIMER_CALLBACK_PATH`]; it is also the OIDC audience Cloud Tasks
-/// mints the delivery token for, so the scheduler and the verifier
-/// must agree on it exactly.
+/// [`TIMER_CALLBACK_PATH`], configured via
+/// `DEKKI_TIMER_CALLBACK_URL`; it is also the OIDC audience Cloud
+/// Tasks mints the delivery token for, so the scheduler and the
+/// verifier must agree on it exactly.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TimerConfig {
     /// GCP project holding the queue.

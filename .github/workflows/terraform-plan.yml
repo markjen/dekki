@@ -17,8 +17,11 @@
 # billing_account_id and operator_email have no Terraform defaults
 # (see infra/bootstrap/variables.tf); the bootstrap plan step reads
 # them from the repo variables TF_VAR_BILLING_ACCOUNT_ID /
-# TF_VAR_OPERATOR_EMAIL. The staging root needs no variables (its
-# defaults are the staging environment).
+# TF_VAR_OPERATOR_EMAIL. The staging root's observability module
+# needs its billing account too (#101, #289): the staging plan step
+# reads it from the same TF_VAR_BILLING_ACCOUNT_ID repo variable,
+# which is the account linked to dekki-staging. All other staging
+# variables have defaults.
 #
 # This workflow cannot be proven from a PR branch: a dispatch from any
 # other ref fails the WIF condition. Prove it after merge with
@@ -115,6 +118,11 @@ jobs:
 
       - name: Plan staging root
         working-directory: infra/envs/staging
+        env:
+          # Same billing account as the bootstrap root (verified
+          # linked to dekki-staging); required by the observability
+          # module (#101, #289).
+          TF_VAR_observability_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
         run: |
           terraform init -input=false
           terraform plan -input=false -out=tfplan

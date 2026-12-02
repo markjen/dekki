@@ -22,4 +22,13 @@ module "app" {
   env           = var.env
   service_image = var.service_image
   max_instances = var.max_instances
+
+  # The table service's public URL (#289): the module cannot derive
+  # it from the service resource itself (self-referential), and the
+  # run.app hash is assigned by Google, not the project number.
+  # Verified live (gcloud run services describe, 2026-12-01); stable
+  # for this project and service name. If the service is ever
+  # recreated under a different project, update this from the new
+  # module.app.service_uri output and re-apply.
+  service_url = "https://dekki-table-service-zimr2y22fa-uc.a.run.app"
 }
