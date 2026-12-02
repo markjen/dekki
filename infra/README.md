@@ -356,13 +356,67 @@ production app root (the #52 rollout).
 
 ### Apply record (production DNS)
 
-Not applied yet — this PR only adds the root. Once it merges, apply
-it (operator, or the apply identity once #93 exists) and record the
-run here: the apex zone's `dns_name_servers` output (four
-nameservers for the registrar step) and `dnssec_ds_records` output
-(the DS record for the registrar step). Then the owner does the
-Squarespace nameserver + DS steps (DNS section above, steps 3–4)
-and the `dig` verification (step 5).
+First apply, 2026-12-01 ~19:24–19:30 PT (2026-12-02 03:24–03:30 UTC),
+operator (repository owner) (agent `rosie/dekki-53-apply`, claims
+`c7576a642d2e8497618aa0e8f1cd7a63bf1560f5` then
+`9a9e84c62e9e0d1de836d4b296d7cca4ac4f7246` after main moved to
+`4c8a39c` mid-apply, issue #53, base main `4c8a39c`). Plan: 16 to
+add, 0 to change, 0 to destroy. Applied with
+`GOOGLE_OAUTH_ACCESS_TOKEN` from `gcloud auth print-access-token`
+and `-var observability_billing_account_id=01A109-24E28A-C1DE6A`
+(the billing account is deliberately not a committed default).
+Plan files deleted after the apply.
+
+The apply ran in three passes: the first created 14 of 16
+resources, then failed on two alert policies
+(`invite_lockouts`, `rpc_latency` — a log-metric propagation
+race; both succeeded on the immediate retry) and on the billing
+budget (403: `billingbudgets.googleapis.com` not enabled in
+`dekki-prod` — it is not among the bootstrap root's 19 APIs).
+Workaround, operator action: enabled the API with
+`gcloud services enable billingbudgets.googleapis.com
+--project=dekki-prod`, then re-applied. Follow-up: add
+`billingbudgets.googleapis.com` to the bootstrap root's API list
+so the enablement is codified in Terraform instead of a one-off
+operator enable. The budget was created on the third pass
+(`billingAccounts/01A109-24E28A-C1DE6A/budgets/b2dcbef2-1ded-4090-832f-6927c8e44030`).
+
+All 16 resources live in state
+(`gs://dekki-tfstate/envs/production/default.tfstate`): the apex
+zone `dekki-games` (DNSSEC on) + CAA, SPF (`v=spf1 -all`), DMARC
+(`p=none`), the `staging.` NS + DS delegations, and the
+observability set (5 log-based metrics, 3 alert policies, the
+dashboard, the $100 placeholder billing budget).
+
+Outputs for the registrar step (also verified live with
+`gcloud dns managed-zones describe` and
+`gcloud dns record-sets list`):
+
+- Nameservers: `ns-cloud-e1.googledomains.com.`,
+  `ns-cloud-e2.googledomains.com.`,
+  `ns-cloud-e3.googledomains.com.`,
+  `ns-cloud-e4.googledomains.com.`
+- DS record: `56515 8 2 9ADD17E03BBE9A0C9D2DB1C000E45842F0BA71BA73C54610A64CAE9DA0554D4F`
+
+Live zone check: `staging.dekki.games.` NS points at the staging
+zone's `ns-cloud-b1..b4.googledomains.com.` and its DS is
+`14924 8 2 B6122C50285C6AD4A6C7535DFF0294A8E7537B6067D7C07687F0B58C73FB35DB`,
+matching the values pinned in `dns.tf`.
+
+Post-apply plan reports 0 to add, 2 to change — both are
+perpetual provider/API normalization diffs, not drift, and the
+DNS zone itself shows no diff:
+- the budget's `budget_filter.projects` flips between the
+  configured `projects/dekki-prod` and the API-stored
+  `projects/72223511323` (project number);
+- the dashboard's `dashboard_json` is server-normalized (the
+  `etag` is dropped, empty `style: {}` removed, default
+  `targetAxis: "Y1"` and `xPos`/`yPos` 0 added).
+Neither is chased in this PR; fixing the budget one means
+passing the project number in `infra/modules/observability/budgets.tf`.
+
+The owner still does the Squarespace nameserver + DS steps (DNS
+section above, steps 3–4) and the `dig` verification (step 5).
 
 ## DNS (#53)
 
@@ -423,10 +477,9 @@ a code change.
 
 ### Remaining manual steps (owner / device browser — not Terraform)
 
-1. **Apex zone first.** Apply the production env root's DNS
-   instantiation (this PR adds the root; the apply runs once it
-   merges — see the production apply record above). Its
-   `dns_name_servers` output is
+1. **Apex zone first.** The production env root's DNS
+   instantiation is applied (see the production apply record
+   above). Its `dns_name_servers` output is
    the four nameservers the registrar must point at; its
    `dnssec_ds_records` output is the DS record for step 3.
 2. **Apex delegation of staging.** In this PR, the apex
@@ -457,10 +510,12 @@ a code change.
 
 ### Open items
 
-- Registrar steps 3–4 (nameservers + DS at Squarespace) once the
-  production root is applied. Until then `dig NS dekki.games`
-  still shows Squarespace and nothing under `dekki.games` resolves
-  from Cloud DNS.
+- Registrar steps 3–4 (nameservers + DS at Squarespace): the
+  production root is applied (see the production apply record
+  above for the four nameservers and the DS record). Until the
+  registrar step is done, `dig NS dekki.games` still shows
+  Squarespace and nothing under `dekki.games` resolves from
+  Cloud DNS.
 - Mail provider choice (support mailbox + auth-email sender): sets
   the apex `mx_records` / `spf_record` / `dkim_records` /
   `dmarc_rua`. Until then the restrictive defaults stand.
