@@ -88,6 +88,28 @@ apply). Therefore:
    proves the queue `getIamPolicy`/`setIamPolicy` calls succeed
    from GitHub Actions (#194).
 
+## Invite keys before deploying live invites
+
+The staging and production app roots initially set `invite_keys = {}`.
+Their first reviewed apply provisions `dekki-invite-index-keys` and
+`dekki-invite-wrap-key` and gives the Cloud Run runtime identity access.
+Use the currently serving digest when applying to an existing service.
+
+1. Seed both secret versions in the corresponding project through the
+   approved Secret Manager process. The index secret contains the
+   service's versioned index key list. The wrap secret contains its
+   separate wrapping key. Keep both values out of Git, Terraform input,
+   logs and workflow output.
+2. Set `index_version` and `wrap_version` in that root's `invite_keys`
+   object through a reviewed change. These are the two numeric Secret
+   Manager version IDs, independent of the key versions inside the
+   index secret. Cloud Run binds both references together at revision
+   creation.
+3. Attach the references before deploying an image that requires them
+   (#361). In staging, confirm `/readyz` on the replacement revision and
+   record the staging E2E result. Provision and attach production's own
+   versions before allowing promotion of the invite-enabled image.
+
 ## Red e2e: production stays put
 
 A red "E2E against staging" run blocks promotion by construction:

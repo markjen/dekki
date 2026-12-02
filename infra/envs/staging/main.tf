@@ -45,6 +45,9 @@ module "app" {
   idp_jwks_secret  = "dekki-idp-jwks"
   task_jwks_secret = "dekki-task-jwks"
 
+  # Provision first, then attach both versions per docs/runbooks/deploy.md.
+  invite_keys = {}
+
   # The table service's public URL (#289): the module cannot derive
   # it from the service resource itself (self-referential), and the
   # run.app hash is assigned by Google, not the project number.

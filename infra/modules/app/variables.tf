@@ -65,9 +65,29 @@ variable "service_memory" {
 }
 
 variable "secrets" {
-  description = "Secret Manager container names to create, with the runtime identity granted secretAccessor on each. Values are NEVER in Terraform: deliver them out of band (gcloud secrets versions add) after apply. Empty today — no secret values exist yet; the first PR that needs a value adds its name here."
+  description = "Additional Secret Manager container names to create, with the runtime identity granted secretAccessor on each. Operators deliver values outside Terraform after apply."
   type        = set(string)
   default     = []
+}
+
+variable "invite_keys" {
+  description = "Invite Secret Manager configuration. Null omits invite secrets. An empty object provisions the containers and grants runtime access. Set both version numbers after the operator has supplied the values."
+  type = object({
+    index_version = optional(number)
+    wrap_version  = optional(number)
+  })
+  default = null
+
+  validation {
+    condition = var.invite_keys == null ? true : (
+      (var.invite_keys.index_version == null && var.invite_keys.wrap_version == null) ||
+      alltrue([
+        for version in [var.invite_keys.index_version, var.invite_keys.wrap_version] :
+        version == null ? false : version > 0 && version == floor(version)
+      ])
+    )
+    error_message = "Set both invite key versions to positive integers, or leave both unset while provisioning containers."
+  }
 }
 
 variable "idp_jwks_secret" {
