@@ -44,15 +44,21 @@ push to main (server paths) ──> Deploy workflow ──> build + push image
    staging apply green (its post-apply plan is clean), staging
    serves the digest, `/health` and `/readyz` answer 200.
 2. The "E2E against staging" run triggered by that deploy is green.
-3. The Deploy promote job dispatches the production apply, which
-   goes green; the production revision's image digest equals the
-   staging digest:
+3. The Deploy promote job records the dispatched production apply's
+   run ID and goes green only when that run succeeds. Verify that the
+   production revision's image digest equals the staging digest:
    `gcloud run services describe dekki-table-service --project dekki-prod --region us-central1 --format='value(spec.template.spec.containers[0].image)'`
 
+The promote job waits up to 25 minutes for the protected apply. If the
+apply fails or the wait times out, open the exact apply run from the
+promotion log. A run awaiting approval or still executing may continue
+after a timeout, so check its status before dispatching again.
+
 Until the production app root lands (separate issue — the prod root
-is DNS-only today), step 3 is replaced by the promote job failing
-with that blocker named. That failure is expected, not an incident:
-staging is still deployed and gated, and production is untouched.
+is DNS-only today), the promote job is expected to fail at the
+"Check the production app root exists" step with that blocker named.
+That failure is expected, not an incident: staging is still deployed
+and gated, and production is untouched.
 
 ## Normal deploy
 
