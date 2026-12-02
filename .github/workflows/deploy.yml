@@ -285,36 +285,33 @@ jobs:
         id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
-          E2E_SHA: ${{ github.event.workflow_run.head_sha }}
+          E2E_RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
-          # The e2e run gated the deploy of this SHA. Find that deploy
-          # run and re-read its staging-deploy artifact — the digest
-          # is the promotion's source of truth, not this run's SHA.
-          deploy_run=$(gh run list --workflow deploy.yml --branch main --status success \
-            --commit "$E2E_SHA" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [[ -z "$deploy_run" ]]; then
-            echo "::error::No successful Deploy run found for $E2E_SHA — cannot determine the gated digest, promotion blocked."
-            exit 1
-          fi
-          gh run download "$deploy_run" --name staging-deploy --dir "$RUNNER_TEMP/staging-deploy"
-          digest=$(jq -r '.image_digest' "$RUNNER_TEMP/staging-deploy/staging-deploy.json")
-          if [[ -z "$digest" || "$digest" == "null" ]]; then
-            echo "::error::staging-deploy artifact from run $deploy_run has no image_digest."
+          # Multiple Deploy runs can share a commit, so use the exact E2E report.
+          report_dir="$RUNNER_TEMP/e2e-staging-report"
+          gh run download "$E2E_RUN_ID" --name e2e-staging-report --dir "$report_dir"
+          if ! digest=$(jq -ers --arg prefix "$STAGING_IMAGE@sha256:" '
+            select(length == 1) | .[0] | select(.verdict == "pass") | .imageDigest | strings |
+            select(startswith($prefix) and (ltrimstr($prefix) | length == 64 and test("^[0-9a-f]{64}$")))
+          ' "$report_dir/e2e-report.json"); then
+            echo "::error::E2E run $E2E_RUN_ID has no passing report with a valid staging image digest."
             exit 1
           fi
           echo "image_digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "Gated digest: $digest (deploy run $deploy_run)"
+          echo "Gated digest: $digest (E2E run $E2E_RUN_ID)"
 
       - name: Verify staging still serves the gated digest
         shell: bash
+        env:
+          GATED_DIGEST: ${{ steps.resolve.outputs.image_digest }}
         run: |
           set -euo pipefail
           serving=$(gcloud run services describe "${{ env.STAGING_SERVICE }}" \
             --project "${{ env.STAGING_PROJECT }}" --region "${{ env.STAGING_REGION }}" \
             --format='value(spec.template.spec.containers[0].image)')
-          if [[ "$serving" != "${{ steps.resolve.outputs.image_digest }}" ]]; then
-            echo "::error::Staging now serves $serving, not the gated digest ${{ steps.resolve.outputs.image_digest }} — a newer deploy superseded it. Promotion blocked; the newer deploy's e2e run will promote its own digest."
+          if [[ "$serving" != "$GATED_DIGEST" ]]; then
+            echo "::error::Staging now serves $serving, not the gated digest $GATED_DIGEST — a newer deploy superseded it. Promotion blocked; the newer deploy's e2e run will promote its own digest."
             exit 1
           fi
           echo "Staging serves the gated digest."
@@ -332,9 +329,10 @@ jobs:
       - name: Dispatch the production apply
         env:
           GH_TOKEN: ${{ github.token }}
+          GATED_DIGEST: ${{ steps.resolve.outputs.image_digest }}
         run: |
           set -euo pipefail
           gh workflow run terraform-apply.yml --ref main \
             -f environment=production \
-            -f image_digest="${{ steps.resolve.outputs.image_digest }}"
-          echo "Dispatched terraform-apply.yml for production with ${{ steps.resolve.outputs.image_digest }}"
+            -f image_digest="$GATED_DIGEST"
+          echo "Dispatched terraform-apply.yml for production with $GATED_DIGEST"
