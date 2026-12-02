@@ -122,28 +122,37 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          MANUAL_SERVICE_URL: ${{ inputs.service_url }}
+          MANUAL_IMAGE_DIGEST: ${{ inputs.image_digest }}
+          DEPLOY_RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
-          if [[ "${{ github.event_name }}" == 'workflow_dispatch' ]]; then
-            service_url='${{ inputs.service_url }}'
-            image_digest='${{ inputs.image_digest }}'
-          else
+          if [[ "$GITHUB_EVENT_NAME" == 'workflow_run' ]]; then
             # Read the deployed revision URL and digest from the deploy
             # run's staging-deploy artifact (contract owned by #93).
-            gh run download '${{ github.event.workflow_run.id }}' \
+            gh run download "$DEPLOY_RUN_ID" \
               --name staging-deploy --dir "$RUNNER_TEMP/staging-deploy"
-            service_url=$(node -e "console.log(require('$RUNNER_TEMP/staging-deploy/staging-deploy.json').service_url)")
-            image_digest=$(node -e "console.log(require('$RUNNER_TEMP/staging-deploy/staging-deploy.json').image_digest ?? '')")
           fi
-          if [[ -z "$service_url" ]]; then
-            echo '::error::No staging service URL: pass service_url to workflow_dispatch, or have the Deploy workflow (#93) upload the staging-deploy artifact.'
-            exit 1
-          fi
-          {
-            echo "service_url=$service_url"
-            echo "image_digest=$image_digest"
-          } >> "$GITHUB_OUTPUT"
-          echo "Gating staging endpoint $service_url${image_digest:+ (digest $image_digest)}"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const env = process.env;
+          const endpoint = env.GITHUB_EVENT_NAME === 'workflow_dispatch'
+            ? { service_url: env.MANUAL_SERVICE_URL, image_digest: env.MANUAL_IMAGE_DIGEST }
+            : JSON.parse(fs.readFileSync(`${env.RUNNER_TEMP}/staging-deploy/staging-deploy.json`, 'utf8'));
+          const { service_url: serviceUrl, image_digest: digest } = endpoint;
+          const imageDigest = digest ?? '';
+          if (serviceUrl == null || serviceUrl === '') {
+            console.error('::error::No staging service URL: pass service_url to workflow_dispatch, or have the Deploy workflow (#93) upload a staging-deploy artifact.');
+            process.exit(1);
+          }
+          const isSingleLine = (value) => typeof value === 'string' && !/[\r\n\0]/.test(value);
+          if (!isSingleLine(serviceUrl) || !isSingleLine(imageDigest)) {
+            console.error('::error::The staging service URL and image digest must be single-line strings.');
+            process.exit(1);
+          }
+          fs.appendFileSync(env.GITHUB_OUTPUT, `service_url=${serviceUrl}\nimage_digest=${imageDigest}\n`);
+          console.log(`Gating staging endpoint ${serviceUrl}${imageDigest ? ` (digest ${imageDigest})` : ''}`);
+          NODE
       - name: Run the suite against staging
         shell: bash
         env:
