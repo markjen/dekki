@@ -54,6 +54,12 @@ apply fails or the wait times out, open the exact apply run from the
 promotion log. A run awaiting approval or still executing may continue
 after a timeout, so check its status before dispatching again.
 
+Until the production app root lands (separate issue — the prod root
+is DNS-only today), the promote job is expected to fail at the
+"Check the production app root exists" step with that blocker named.
+That failure is expected, not an incident: staging is still deployed
+and gated, and production is untouched.
+
 ## Normal deploy
 
 Nothing to do by hand: push to `main` (or merge a PR) and the chain
