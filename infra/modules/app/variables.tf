@@ -69,3 +69,15 @@ variable "secrets" {
   type        = set(string)
   default     = []
 }
+
+variable "idp_jwks_secret" {
+  description = "Secret Manager secret holding the Identity Platform JWKS JSON (DEKKI_IDP_JWKS_JSON), fetched from https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com. Owned by the deploy workflow (#93): it creates the container and writes a fresh version on every deploy. This module only wires the Cloud Run secret env var and grants the runtime identity secretAccessor — never the container or the value."
+  type        = string
+  default     = "dekki-idp-jwks"
+}
+
+variable "task_jwks_secret" {
+  description = "Secret Manager secret holding Google's OIDC certs for timer deliveries (DEKKI_TASK_JWKS_JSON), fetched from https://www.googleapis.com/oauth2/v3/certs. Owned by the deploy workflow (#93), same shape as idp_jwks_secret."
+  type        = string
+  default     = "dekki-task-jwks"
+}

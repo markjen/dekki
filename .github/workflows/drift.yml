@@ -1,0 +1,170 @@
+# Drift detection (#93).
+#
+# Daily full `terraform plan -detailed-exitcode` of the bootstrap and
+# staging roots as the matching plan identities (the github-plan WIF
+# provider accepts this workflow's tokens as well as
+# terraform-plan.yml's — both are read-only, main-only, no
+# environment). A refresh-only plan would miss config drift vs
+# state, so this is a full plan. The operator root is excluded by
+# design: it is operator-only, and its drift is caught by the
+# operator's own plan runs (see infra/README.md).
+#
+# Exit 0 = clean: any open drift issue for the root is closed.
+# Exit 2 = drift: one open issue per root is created or updated with
+# a summary (change counts + resource addresses only — never the
+# full plan output, which can carry sensitive values), and the plan
+# file is uploaded as a restricted 1-day artifact.
+# Exit 1 = error: an issue is filed pointing at the run logs.
+#
+# Fix drift in code and reconcile through the pipeline; never fix
+# live by hand without a matching IaC update (see
+# docs/runbooks/deploy.md).
+
+name: Drift detection
+
+on:
+  schedule:
+    # Daily, 06:00 UTC. Staggered away from staging-verify (07:00
+    # UTC) so the two scheduled jobs never contend.
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  issues: write
+
+concurrency:
+  group: drift
+  cancel-in-progress: true
+
+jobs:
+  drift:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: bootstrap
+            root: infra/bootstrap
+            project_number: "72223511323"
+            service_account: dekki-plan-production@dekki-prod.iam.gserviceaccount.com
+          - name: staging
+            root: infra/envs/staging
+            project_number: "633758633000"
+            service_account: dekki-plan-staging@dekki-staging.iam.gserviceaccount.com
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: 1.9.8
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@71fee32a0bb7e97b4d33d548e7d957010649d8fa # v2.1.3
+        with:
+          workload_identity_provider: projects/${{ matrix.project_number }}/locations/global/workloadIdentityPools/github/providers/github-plan
+          service_account: ${{ matrix.service_account }}
+
+      # The plan's stdout is redirected to a file, never printed: a
+      # full plan can carry sensitive values. Only the exit code and
+      # the address-only summary below ever reach the log or an issue.
+      - name: Plan
+        id: plan
+        working-directory: ${{ matrix.root }}
+        env:
+          TF_VAR_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
+          TF_VAR_operator_email: ${{ vars.TF_VAR_OPERATOR_EMAIL }}
+          TF_VAR_observability_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
+        run: |
+          set +e
+          terraform init -input=false >/dev/null
+          terraform plan -input=false -detailed-exitcode -out=tfplan > plan-output.txt 2>&1
+          code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          # -detailed-exitcode: 0 = clean, 1 = error, 2 = diff.
+          # Exit 0 here; the reporting steps below decide the outcome
+          # from the code (a failing step would stop them running).
+          exit 0
+
+      - name: Summarize drift
+        if: steps.plan.outputs.exit_code == '2'
+        id: summary
+        working-directory: ${{ matrix.root }}
+        run: |
+          set -euo pipefail
+          # Addresses and change counts only — terraform show -json
+          # can include values, so only these two fields are read.
+          terraform show -json tfplan > tfplan.json
+          {
+            echo "## Drift in \`${{ matrix.root }}\`"
+            echo
+            echo "Full plan: the \`drift-plan-${{ matrix.name }}\` artifact on the run below (1-day retention; never pasted into an issue)."
+            echo
+            echo "### Changes by action"
+            echo
+            jq -r '
+              [.resource_changes[] | select(.change.actions != ["no-op"]) | .change.actions | join(",")]
+              | group_by(.) | map("\(.[0]): \(length)") | .[]
+            ' tfplan.json
+            echo
+            echo "### Resources"
+            echo
+            jq -r '.resource_changes[] | select(.change.actions != ["no-op"]) | "- \(.change.actions | join(",")): \(.address)"' tfplan.json
+          } > "$RUNNER_TEMP/drift-summary.md"
+          cat "$RUNNER_TEMP/drift-summary.md"
+
+      - name: Upload plan
+        if: steps.plan.outputs.exit_code == '2'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: drift-plan-${{ matrix.name }}
+          path: ${{ matrix.root }}/tfplan
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Report drift or error
+        if: steps.plan.outputs.exit_code != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROOT: ${{ matrix.root }}
+          CODE: ${{ steps.plan.outputs.exit_code }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="[drift] $ROOT"
+          existing=$(gh issue list --search "$title in:title" --state open --json number --jq '.[0].number // empty' || true)
+          if [[ "$CODE" == "2" ]]; then
+            body=$(cat "$RUNNER_TEMP/drift-summary.md"; printf '\n- Run: %s\n' "$RUN_URL")
+            label_arg="--label drift"
+          else
+            body="The drift run for \`$ROOT\` errored (terraform plan exit 1) — no drift verdict. See the run logs: $RUN_URL"
+            label_arg="--label drift"
+          fi
+          if [[ -n "$existing" ]]; then
+            gh issue comment "$existing" --body "$body"
+            echo "Updated drift issue #$existing"
+          else
+            gh issue create --title "$title" --body "$body" $label_arg
+          fi
+
+      - name: Close the drift issue when clean
+        if: steps.plan.outputs.exit_code == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROOT: ${{ matrix.root }}
+        run: |
+          set -euo pipefail
+          title="[drift] $ROOT"
+          existing=$(gh issue list --search "$title in:title" --state open --json number --jq '.[0].number // empty' || true)
+          if [[ -n "$existing" ]]; then
+            gh issue comment "$existing" --body "Drift run is clean again for \`$ROOT\` — closing. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            gh issue close "$existing"
+            echo "Closed drift issue #$existing"
+          else
+            echo "No open drift issue for $ROOT."
+          fi
