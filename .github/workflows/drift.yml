@@ -109,7 +109,7 @@ jobs:
             echo
             jq -r '
               [.resource_changes[] | select(.change.actions != ["no-op"]) | .change.actions | join(",")]
-              | group_by(.) | map("\(.[0]): \(length)") | .[]
+              | sort | group_by(.) | map("\(.[0]): \(length)") | .[]
             ' tfplan.json
             echo
             echo "### Resources"
