@@ -21,6 +21,18 @@ locals {
     managed_by = "terraform"
   }
 
+  invite_secrets = var.invite_keys == null ? {} : {
+    DEKKI_INVITE_INDEX_KEYS = {
+      name    = "dekki-invite-index-keys"
+      version = var.invite_keys.index_version
+    }
+    DEKKI_INVITE_WRAP_KEY = {
+      name    = "dekki-invite-wrap-key"
+      version = var.invite_keys.wrap_version
+    }
+  }
+  managed_secrets = setunion(var.secrets, toset([for secret in local.invite_secrets : secret.name]))
+
   # KMS rotation: 90 days. Architecture requires rotation at least
   # annually; the service resolves invite lookups against both the
   # current and previous HMAC key versions until reindexed.
@@ -158,6 +170,21 @@ resource "google_cloud_run_v2_service" "table" {
           secret_key_ref {
             secret  = var.task_jwks_secret
             version = "latest"
+          }
+        }
+      }
+
+      # Attach invite keys only after the operator has seeded versions.
+      # Refer to the IAM grant so Cloud Run waits for runtime access.
+      dynamic "env" {
+        for_each = { for name, secret in local.invite_secrets : name => secret if secret.version != null }
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret_iam_member.secrets_accessor[env.value.name].secret_id
+              version = tostring(env.value.version)
+            }
           }
         }
       }
@@ -478,11 +505,10 @@ resource "google_storage_bucket_iam_member" "audit_writer" {
 
 # ---------------------------------------------------------- Secret Manager
 # Containers only — values are delivered out of band, never in Git,
-# plan output or Terraform state. Empty by default (var.secrets); see
-# variables.tf.
+# plan output or Terraform state. See variables.tf.
 
 resource "google_secret_manager_secret" "secrets" {
-  for_each = var.secrets
+  for_each = local.managed_secrets
 
   project   = var.project_id
   secret_id = each.value
@@ -494,7 +520,7 @@ resource "google_secret_manager_secret" "secrets" {
 }
 
 resource "google_secret_manager_secret_iam_member" "secrets_accessor" {
-  for_each = var.secrets
+  for_each = local.managed_secrets
 
   project   = var.project_id
   secret_id = google_secret_manager_secret.secrets[each.value].secret_id
