@@ -2,14 +2,21 @@
 //!
 //! Configuration via environment:
 //!
-//! * `DEKKI_INTEROP_ADDR` — bind address (default `127.0.0.1:8080`).
-//! * `DEKKI_INTEROP_ORIGIN` — the one allowed browser origin for CORS
-//!   (default `http://localhost:8081`).
+//! * `DEKKI_INTEROP_ADDR` — bind address. When unset, the server binds
+//!   `0.0.0.0:${PORT:-8080}`: Cloud Run injects `PORT`, so a deployed
+//!   revision passes its startup probe with no extra config; local runs
+//!   default to port 8080.
+//! * `DEKKI_INTEROP_ORIGIN` — the one allowed browser origin for CORS.
+//!   Required in `identity-platform` mode (Terraform sets it per
+//!   environment); in `test` mode it defaults to `http://localhost:8081`.
 //! * `DEKKI_AUTH_MODE` — `identity-platform` (default) or `test`.
 //!   `test` needs the `test-principal` cargo feature and must never be
 //!   enabled in a production build: it accepts any well-formed test token.
-//! * `DEKKI_IDENTITY_PLATFORM_PROJECT` — the Identity Platform project ID
-//!   (default `dekki-prod`).
+//! * `DEKKI_IDENTITY_PLATFORM_PROJECT` — the Identity Platform project ID.
+//!   Required in `identity-platform` mode (Terraform sets it to the
+//!   environment's project); there is no default, so a misconfigured
+//!   deployment refuses to start instead of verifying tokens against
+//!   the wrong project.
 //! * `DEKKI_IDP_JWKS_PATH` or `DEKKI_IDP_JWKS_JSON` — the signing-key set
 //!   for the Identity Platform verifier. Without keys every verification
 //!   fails; the in-process key refresh lands with the deploy pipeline
@@ -62,11 +69,22 @@ impl Verifier for AnyVerifier {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let address = std::env::var("DEKKI_INTEROP_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".into());
-    let origin =
-        std::env::var("DEKKI_INTEROP_ORIGIN").unwrap_or_else(|_| "http://localhost:8081".into());
-    let origin: HeaderValue = origin.parse()?;
+    let address = bind_address()?;
     let auth_mode = std::env::var("DEKKI_AUTH_MODE").unwrap_or_else(|_| "identity-platform".into());
+
+    // In identity-platform mode the project and origin are required:
+    // silently defaulting the project to dekki-prod would verify staging
+    // tokens against production, and a default origin would let a
+    // misconfigured deployment serve CORS for localhost. Refusing to
+    // start makes the misconfiguration visible instead. Test mode keeps
+    // the local default origin (see #290).
+    let origin = match auth_mode.as_str() {
+        "identity-platform" => required_env("DEKKI_INTEROP_ORIGIN")?,
+        _ => {
+            std::env::var("DEKKI_INTEROP_ORIGIN").unwrap_or_else(|_| "http://localhost:8081".into())
+        }
+    };
+    let origin: HeaderValue = origin.parse()?;
 
     let verifier = match auth_mode.as_str() {
         "test" => {
@@ -89,8 +107,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         "identity-platform" => {
-            let project = std::env::var("DEKKI_IDENTITY_PLATFORM_PROJECT")
-                .unwrap_or_else(|_| "dekki-prod".into());
+            let project = required_env("DEKKI_IDENTITY_PLATFORM_PROJECT")?;
             let mut verifier = IdentityPlatformVerifier::new(&project);
             load_keys(&mut verifier)?;
             AnyVerifier::IdentityPlatform(verifier)
@@ -110,6 +127,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind(address).await?;
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+/// The bind address: `DEKKI_INTEROP_ADDR` when set, otherwise
+/// `0.0.0.0:${PORT:-8080}`. Cloud Run injects `PORT` and requires the
+/// service to listen on all interfaces; binding loopback would fail
+/// the startup probe (see #290).
+fn bind_address() -> Result<String, Box<dyn std::error::Error>> {
+    if let Ok(address) = std::env::var("DEKKI_INTEROP_ADDR") {
+        return Ok(address);
+    }
+    let port = match std::env::var("PORT") {
+        Ok(port) => port
+            .parse::<u16>()
+            .map_err(|_| format!("invalid PORT value {port:?}: expected a TCP port number"))?,
+        Err(_) => 8080,
+    };
+    Ok(format!("0.0.0.0:{port}"))
+}
+
+/// One required env var: an unset or empty value is a startup error,
+/// not a silent default.
+fn required_env(name: &str) -> Result<String, Box<dyn std::error::Error>> {
+    match std::env::var(name) {
+        Ok(value) if !value.is_empty() => Ok(value),
+        _ => Err(format!("{name} is required in identity-platform mode; set it (Terraform sets it per environment)").into()),
+    }
 }
 
 /// The timer callback router, when the timer config and the OIDC keys

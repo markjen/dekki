@@ -35,6 +35,11 @@ variable "service_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/hello:latest"
 }
 
+variable "allowed_origin" {
+  description = "The one allowed browser origin for CORS (DEKKI_INTEROP_ORIGIN). The web app's origin for this environment: staging https://play.staging.dekki.games, production https://play.dekki.games (see docs/roadmap.md, Domains). The binary refuses to start in identity-platform mode without it, so there is no default."
+  type        = string
+}
+
 variable "min_instances" {
   description = "Minimum Cloud Run instances. Zero keeps the environment request-billed with no idle cost."
   type        = number

@@ -17,11 +17,12 @@ provider "google" {
 module "app" {
   source = "../../modules/app"
 
-  project_id    = var.project_id
-  region        = var.region
-  env           = var.env
-  service_image = var.service_image
-  max_instances = var.max_instances
+  project_id     = var.project_id
+  region         = var.region
+  env            = var.env
+  service_image  = var.service_image
+  max_instances  = var.max_instances
+  allowed_origin = "https://play.staging.dekki.games"
 
   # The table service's public URL (#289): the module cannot derive
   # it from the service resource itself (self-referential), and the

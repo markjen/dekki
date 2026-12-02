@@ -18,6 +18,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /usr/local/bin/dekki-server /usr/local/bin/dekki-server
 
-# The service listens on 8080 by default; override with DEKKI_INTEROP_ADDR.
+# The service binds 0.0.0.0:${PORT:-8080} by default; override with
+# DEKKI_INTEROP_ADDR. Cloud Run injects PORT, so no env vars are
+# needed for the bind address (see #290).
 EXPOSE 8080
 ENTRYPOINT ["dekki-server"]

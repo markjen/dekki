@@ -45,10 +45,26 @@ jobs:
       - name: Build dekki-server image
         run: docker build -t dekki-server:ci .
 
+      # Without the project and origin Terraform sets, identity-platform
+      # mode must refuse to start instead of verifying tokens against
+      # a default project (#290).
+      - name: Refuse to start without required config
+        run: |
+          if docker run --rm dekki-server:ci; then
+            echo "dekki-server started without DEKKI_IDENTITY_PLATFORM_PROJECT / DEKKI_INTEROP_ORIGIN; expected a startup error"
+            exit 1
+          fi
+
       - name: Smoke-test the image
         run: |
+          # Only the env vars Terraform sets for the environment: the
+          # Identity Platform project and the allowed origin, plus
+          # PORT, which Cloud Run injects. No DEKKI_INTEROP_ADDR —
+          # the binary binds 0.0.0.0:$PORT on its own (#290).
           docker run -d --name dekki-server-ci -p 18099:8080 \
-            -e DEKKI_INTEROP_ADDR=0.0.0.0:8080 \
+            -e PORT=8080 \
+            -e DEKKI_IDENTITY_PLATFORM_PROJECT=dekki-staging \
+            -e DEKKI_INTEROP_ORIGIN=https://play.staging.dekki.games \
             dekki-server:ci
           # The image runs in identity-platform mode with no keys loaded,
           # so auth fails; the server still answers health probes and the

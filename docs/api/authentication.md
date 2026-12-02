@@ -30,10 +30,13 @@ a minute for an unknown `kid`).
 | `sub` | Non-empty Identity Platform user ID |
 | `exp` / `iat` / `auth_time` | Within 60 seconds of clock skew |
 
-Projects: `dekki-prod` (production, default), `dekki-staging`,
+Projects: `dekki-prod` (production), `dekki-staging`,
 `dekki-sandbox` (planned; see [sandbox](sandbox.md)). The project in
 `iss` and `aud` must be the project the service is deployed for — a token
-minted for staging does not authenticate against production.
+minted for staging does not authenticate against production. The server
+takes the project from `DEKKI_IDENTITY_PLATFORM_PROJECT` (set per
+environment by Terraform) and refuses to start without it; there is no
+default (see #290).
 
 Tokens are verified without I/O by the service: the deployment refreshes
 the signing keys and hands them to the verifier. If verification fails

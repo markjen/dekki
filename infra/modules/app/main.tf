@@ -114,6 +114,23 @@ resource "google_cloud_run_v2_service" "table" {
         name           = "http1"
       }
 
+      # Cloud config (#290): the binary binds 0.0.0.0:${PORT:-8080} on
+      # its own (Cloud Run injects PORT), so no DEKKI_INTEROP_ADDR is
+      # set here. The Identity Platform project and the one allowed
+      # browser origin are set explicitly: without them the binary
+      # refuses to start in identity-platform mode instead of
+      # verifying tokens against the wrong project or serving CORS
+      # for a default origin.
+      env {
+        name  = "DEKKI_IDENTITY_PLATFORM_PROJECT"
+        value = var.project_id
+      }
+
+      env {
+        name  = "DEKKI_INTEROP_ORIGIN"
+        value = var.allowed_origin
+      }
+
       # Cloud Tasks timer config (#94). The callback URL is also the
       # OIDC audience for delivery tokens; the invoker email is the
       # identity the tokens are minted as (see tasks.tf). The callback

@@ -18,7 +18,7 @@ the environment:
 
 | Environment | Base URL |
 | --- | --- |
-| Local server | `http://127.0.0.1:8080` (default `DEKKI_INTEROP_ADDR`) |
+| Local server | `http://127.0.0.1:8080` (binds `0.0.0.0:${PORT:-8080}`; override with `DEKKI_INTEROP_ADDR`) |
 | Staging | `staging.` subdomain of `dekki.games` (private alpha; see #53) |
 | Production | `api.dekki.games` (not published yet) |
 | Sandbox | `sandbox.dekki.games` (planned; see [sandbox](sandbox.md)) |
@@ -88,9 +88,15 @@ Bodies over the limit are refused by the HTTP layer before the RPC runs.
 ## CORS
 
 Browser clients are allowed through CORS for one configured origin per
-deployment (the local server defaults to `http://localhost:8081`, set by
-`DEKKI_INTEROP_ORIGIN`). `POST` is allowed with the `Authorization`,
-`Content-Type` and `Connect-Protocol-Version` headers. The
+deployment. In `identity-platform` mode the origin is required
+(`DEKKI_INTEROP_ORIGIN`, set per environment by Terraform — staging
+`https://play.staging.dekki.games`, production
+`https://play.dekki.games`); the server refuses to start without it,
+and likewise without `DEKKI_IDENTITY_PLATFORM_PROJECT`, instead of
+silently verifying tokens against a default project (see #290). In
+`test` mode the origin defaults to `http://localhost:8081`. `POST` is
+allowed with the `Authorization`, `Content-Type` and
+`Connect-Protocol-Version` headers. The
 `Access-Control-Allow-Origin` header echoes the configured origin only —
 it is never `*`, and an unconfigured origin gets no allow header. The
 interop test checks both the configured origin and an unconfigured one.
