@@ -859,20 +859,22 @@ where
         let prefix = prefix.to_owned();
         let after = after.map(str::to_owned);
         block_on(&self.handle, async {
-            // One range on the `key` field, ordered by it: the automatic
-            // single-field index serves it, so no composite index is
-            // needed and no Terraform change comes with this method. The
-            // `index` match is checked in Rust below: account keys start
-            // with an issuer URL, which no other keyed index uses, so no
-            // other index's entries fall in the range — the check is
-            // defense in depth. A future keyed index must keep its keys
-            // out of the account prefix space (see the store docs).
+            // The query is scoped to the named index before the page
+            // limit applies: an equality filter on `index` plus the
+            // range and order on `key`, served by the
+            // `keyed_entries_by_index_key` composite index Terraform
+            // declares. Without the index filter, rows in another
+            // index could fill the `limit + 1` window and end the scan
+            // with an empty page while matching rows exist later in
+            // the named index (#356). The `index` match is still
+            // checked in Rust below, as defense in depth.
             let docs: Vec<KeyedDoc> = self
                 .db
                 .fluent()
                 .select()
                 .from(KEYED)
                 .filter(|f| {
+                    let index = f.field("index").equal(index.clone());
                     let lower = match after.as_deref() {
                         Some(cursor) => f.field("key").greater_than(cursor.to_owned()),
                         None => f.field("key").greater_than_or_equal(prefix.clone()),
@@ -883,7 +885,7 @@ where
                     // The scan never goes below the prefix, so a cursor
                     // from another scan cannot widen it.
                     let floor = f.field("key").greater_than_or_equal(prefix.clone());
-                    f.for_all([lower, upper, floor])
+                    f.for_all([index, lower, upper, floor])
                 })
                 .order(|o| o.fields([o.field("key").asc()]))
                 .limit(limit + 1)
