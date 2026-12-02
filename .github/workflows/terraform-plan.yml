@@ -2,10 +2,10 @@
 #
 # Plans the bootstrap root (as the production plan identity — the only
 # plan identity with read on all three projects, because the bootstrap
-# root spans them) and the staging application root (as the staging
-# plan identity, scoped to its own project). It runs only from main
-# (the WIF plan providers condition on ref == refs/heads/main and
-# workflow == this file).
+# root spans them) and the staging and production application roots
+# (as their own plan identities, each scoped to its own project). It
+# runs only from main (the WIF plan providers condition on
+# ref == refs/heads/main and workflow == this file).
 #
 # The plan jobs declare NO GitHub environment on purpose (#136): their
 # tokens carry no environment claim, and the plan identities are bound
@@ -17,11 +17,11 @@
 # billing_account_id and operator_email have no Terraform defaults
 # (see infra/bootstrap/variables.tf); the bootstrap plan step reads
 # them from the repo variables TF_VAR_BILLING_ACCOUNT_ID /
-# TF_VAR_OPERATOR_EMAIL. The staging root's observability module
-# needs its billing account too (#101, #289): the staging plan step
-# reads it from the same TF_VAR_BILLING_ACCOUNT_ID repo variable,
-# which is the account linked to dekki-staging. All other staging
-# variables have defaults.
+# TF_VAR_OPERATOR_EMAIL. The staging and production roots'
+# observability modules need their billing account too (#101, #289):
+# the plan steps read it from the same TF_VAR_BILLING_ACCOUNT_ID
+# repo variable, which is the account linked to dekki-staging and
+# dekki-prod. All other staging/production variables have defaults.
 #
 # This workflow cannot be proven from a PR branch: a dispatch from any
 # other ref fails the WIF condition. Prove it after merge with
@@ -132,6 +132,54 @@ jobs:
         with:
           name: terraform-plan-staging
           path: infra/envs/staging/tfplan
+          retention-days: 1
+          if-no-files-found: error
+
+  # Production application root (#304), planned as the production
+  # plan identity (scoped to dekki-prod). Same pattern as the
+  # staging job above; the bootstrap job also runs as this identity
+  # because that root spans all three projects.
+  plan-production:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: 1.9.8
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@71fee32a0bb7e97b4d33d548e7d957010649d8fa # v2.1.3
+        with:
+          # Hardcoded production values: the project number is
+          # var.project_numbers["production"] and the service account is
+          # google_service_account.plan["production"].email — see
+          # infra/bootstrap/variables.tf and main.tf. GitHub Actions
+          # cannot read Terraform variables, so keep these in sync by
+          # hand if the projects are ever recreated.
+          workload_identity_provider: projects/72223511323/locations/global/workloadIdentityPools/github/providers/github-plan
+          service_account: dekki-plan-production@dekki-prod.iam.gserviceaccount.com
+
+      - name: Plan production root
+        working-directory: infra/envs/production
+        env:
+          # Same billing account as the bootstrap root (verified
+          # linked to dekki-prod, #53 apply); required by the
+          # observability module (#101, #289).
+          TF_VAR_observability_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
+        run: |
+          terraform init -input=false
+          terraform plan -input=false -out=tfplan
+
+      - name: Upload plan
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: terraform-plan-production
+          path: infra/envs/production/tfplan
           retention-days: 1
           if-no-files-found: error
 

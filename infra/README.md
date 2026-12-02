@@ -131,13 +131,14 @@ includes `getIamPolicy` (proof run 46233245203).
   hardcoded). No cloud credentials anywhere in this workflow, so
   untrusted PRs cannot reach Google Cloud.
 - `.github/workflows/terraform-plan.yml` — credentialed plan of the
-  bootstrap root as the production plan identity, on
+  bootstrap root as the production plan identity, plus the staging
+  and production application roots as their own plan identities, on
   `workflow_dispatch` from main only, with NO GitHub environment (the
   plan token carries no environment claim, #136). It reads
   `billing_account_id` / `operator_email` from the repo variables
-  `TF_VAR_BILLING_ACCOUNT_ID` / `TF_VAR_OPERATOR_EMAIL`. It is a stub
-  until the application root exists: it plans the bootstrap root only,
-  and the plan artifact is kept one day. The same file has an opt-in
+  `TF_VAR_BILLING_ACCOUNT_ID` / `TF_VAR_OPERATOR_EMAIL`, and the
+  staging/production observability billing account from the same
+  `TF_VAR_BILLING_ACCOUNT_ID`. The plan artifact is kept one day. The same file has an opt-in
   `negative_test_impersonation` input that attempts to authenticate as
   the production apply identity — expected to fail, proving a plan
   token cannot impersonate an apply identity (#136); run it with
@@ -344,15 +345,16 @@ record — see the note on `timers_enqueuer` in
 
 ## Production environment root (`infra/envs/production/`)
 
-DNS only for now (#53): the apex `dekki.games` zone + the
-`staging.` delegation (NS + DS from the staging root's outputs,
-pinned in `dns.tf`). State at
+The apex `dekki.games` zone + the `staging.` delegation (NS + DS
+from the staging root's outputs, pinned in `dns.tf`), plus the app
+module instantiation (#304) — the same shape as the staging root,
+with production values. State at
 `gs://dekki-tfstate/envs/production/default.tfstate`. Applied by an
 authorized operator until the apply workflow (#93) exists; the
 apply identity (`dekki-apply-production`) holds `roles/dns.admin`
 on `dekki-prod` (bootstrap), so no operator-only grant is needed
-for this root. The app module instantiation comes with the
-production app root (the #52 rollout).
+for this root — except the Firestore runtime binding, which lives
+in the operator root (#196, #304).
 
 ### Apply record (production DNS)
 
@@ -417,6 +419,37 @@ passing the project number in `infra/modules/observability/budgets.tf`.
 
 The owner still does the Squarespace nameserver + DS steps (DNS
 section above, steps 3–4) and the `dig` verification (step 5).
+
+### Apply record (production app root)
+
+Not applied yet — this PR only adds the instantiation. The first
+apply is operator-run (the apply workflow, #93, does not exist
+yet); record the run here once it happens, with a no-drift
+post-apply plan. The operator sequence:
+
+1. Apply the operator root first (or in the same session): it now
+   carries the `dekki-runtime-production` Firestore binding (#304)
+   alongside the staging one. Order is free — the binding allows a
+   not-yet-created member — but the binding must exist before the
+   production service serves traffic.
+2. Apply this root with the defaults (`service_url` unset): the
+   Cloud Run service is created with timers disabled (it logs
+   `timer_disabled`) and the hello placeholder image, since the
+   deploy pipeline (#93) has not supplied a built image yet.
+   The DNS + observability resources from the #53 apply are
+   already in state; expect only the app-module resources to add.
+3. Set `service_url` from the `service_uri` output and re-apply,
+   so the timer callback URL is wired (#289). Do not guess the
+   run.app hash — read it from the output.
+4. Run a fresh plan in this root and in the operator root: both
+   must show no changes. (Note: the #53 post-apply plan shows 2
+   perpetual provider/API normalization diffs on the budget and
+   dashboard — those are not drift; see the DNS apply record above.)
+
+Until step 2 happens, promotion stays blocked by design (#304):
+the promote job in the deploy pipeline (#93) fails loudly while
+this root does not instantiate the app module, instead of
+dispatching an apply that would deploy nothing.
 
 ## DNS (#53)
 
@@ -532,8 +565,9 @@ an IAM condition on the `(default)` database). State at
 `gs://dekki-tfstate/operator/default.tfstate`. Applied by an
 authorized operator with a user token only — never by CI, and never
 by the `terraform-plan.yml` workflow (it has no plan job for this
-root). Per-environment via variables; only staging is applied today
-(prod and sandbox app roots do not exist yet).
+root). The staging binding follows the root's variables; the
+production binding (#304) is a second static resource with
+production values pinned, because this root holds one state file.
 
 Why operator-only (#196, owner decision Nov 29, 2026): there is no
 database-level IAM policy, so the binding is project-level, and the

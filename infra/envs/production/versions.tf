@@ -1,13 +1,12 @@
-# Production environment root: DNS only for now (#53).
-#
-# The apex zone (dekki.games) + the staging. delegation live here.
-# The app module instantiation comes with the production app root
-# (the #52 rollout); until then this root holds only the DNS
-# instantiation. State lives in the shared bucket under prefix
+# Production environment root: the apex zone (dekki.games) + the
+# staging. delegation live here, plus the app module instantiation
+# (#304). State lives in the shared bucket under prefix
 # envs/production. Applied by an authorized operator until the apply
 # workflow (#93) exists; the apply identity
 # (dekki-apply-production) holds roles/dns.admin on dekki-prod
-# (bootstrap), so no operator-only grant is needed for this root.
+# (bootstrap), so no operator-only grant is needed for this root —
+# except the Firestore runtime binding, which lives in the operator
+# root (#196, #304).
 
 terraform {
   required_version = "1.9.8"
