@@ -15,8 +15,22 @@ repo=${repo%.git}
 pr=$(gh api "repos/$repo/pulls/$1")
 head=$(jq -r .head.sha <<<"$pr")
 reviews=$(gh api --paginate "repos/$repo/pulls/$1/reviews" --jq \
-  '.[] | select(.state != "COMMENTED") | "\(.user.login)=\(.state)"' \
-  | awk -F= '{last[$1]=$2} END {for (u in last) printf "%s%s=%s", (n++ ? "," : ""), u, last[u]}')
+  '.[] |
+   (if .state == "COMMENTED" then
+      (.body // "" | split("\n") | .[0] // "" | sub("\r$"; "")) |
+      select(. == "LAND" or . == "LAND WITH NITS" or . == "CHANGES REQUESTED")
+    else .state end) as $verdict |
+   [.user.login, $verdict, (.commit_id // "")] | @tsv' \
+  | awk -F '\t' -v head="$head" '
+      { verdict[$1] = $2; commit[$1] = $3 }
+      END {
+        for (reviewer in verdict) {
+          printf "%s%s=%s", (count++ ? "," : ""), reviewer, verdict[reviewer]
+          if (commit[reviewer] != "") {
+            printf "@%s%s", substr(commit[reviewer], 1, 12), (commit[reviewer] == head ? "" : " (prior head)")
+          }
+        }
+      }')
 jq -r --arg reviews "$reviews" '[.html_url, .head.sha, .mergeable_state, $reviews] | @tsv' <<<"$pr"
 gh api --paginate "repos/$repo/commits/$head/check-runs" --jq \
   '.check_runs[] | [(.conclusion // .status), .name, .html_url] | @tsv'
