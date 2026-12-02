@@ -820,6 +820,8 @@ name = "dekki-ledger"
 version = "0.1.0"
 dependencies = [
  "proptest",
+ "serde",
+ "serde_json",
  "thiserror",
 ]
 
@@ -920,6 +922,7 @@ dependencies = [
  "dekki-proto",
  "dekki-rules-core",
  "proptest",
+ "serde",
  "stats_alloc",
  "thiserror",
 ]

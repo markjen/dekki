@@ -82,6 +82,7 @@ toolchain (`rust-toolchain.toml`):
 | `allocations` | `crates/table/benches/allocations.rs` | Heap allocations and bytes per mini-game hand (#109) |
 | `encoding` | `crates/service/benches/encoding.rs` | Response encode time and size for the hot responses (#109) |
 | `scripted-hand-store` | `crates/store/benches/scripted_hand.rs` | Logical store reads/writes per scripted hand (#109) |
+| `ledger-head-size` | `crates/ledger/benches/head_size.rs` | Ledger head JSON size after 1/10/50/100/200 scripted hands (#294) |
 
 Each suite runs repeated samples and reports the median and workload size.
 The hand-rolled suites (`deal-replay`, `allocations`, `encoding`,
@@ -121,6 +122,8 @@ DEKKI_BENCH=1 cargo test --release --locked -p dekki-service --bench encoding \
   -- --nocapture --test-threads=1
 DEKKI_BENCH=1 cargo test --release --locked -p dekki-store --features testgame \
   --bench scripted_hand -- --nocapture --test-threads=1
+cargo test --release --locked -p dekki-ledger --bench head_size \
+  -- --nocapture --test-threads=1
 ```
 
 Run the hand-rolled suites with `cargo test --release`, not `cargo bench`:

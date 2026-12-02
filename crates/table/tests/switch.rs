@@ -413,7 +413,6 @@ fn switch_preserves_stacks() {
             .unwrap();
     }
     let before: Vec<u64> = MEMBERS.iter().map(|m| ledger.stack(*m)).collect();
-    let entries_before = ledger.entries().len();
     let outcome = switch_game(
         &table,
         &seats,
@@ -426,11 +425,10 @@ fn switch_preserves_stacks() {
     )
     .unwrap();
     assert_eq!(outcome.table.game(), Some(Game::Hearts));
-    // The ledger was never passed to the switch: every stack and every
-    // entry is exactly what it was before.
+    // The ledger was never passed to the switch: every stack is exactly
+    // what it was before.
     let after: Vec<u64> = MEMBERS.iter().map(|m| ledger.stack(*m)).collect();
     assert_eq!(after, before);
-    assert_eq!(ledger.entries().len(), entries_before);
     assert!(ledger.is_conserved());
 }
 

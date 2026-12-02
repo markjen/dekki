@@ -1,8 +1,10 @@
 //! Host chip management, ported from `spec/ChipLedger.tla` (#63).
 //!
 //! The table's chips live in a [`dekki_ledger::Ledger`]: each member's stack,
-//! the chips committed to the current hand, the total issued, and the
-//! append-only entry history. This module is the table-side half of that
+//! the chips committed to the current hand, the total issued. The head keeps
+//! no entry history (#294): each operation returns its entries and the
+//! caller appends them to the event log (`TableEvent::ChipAdjusted`), which
+//! is the archive. This module is the table-side half of that
 //! model: it owns the ledger plus the `default_stack` setting, and it applies
 //! the host chip commands [`ChipCommand`] against the [`TableLifecycle`]
 //! state that authorizes them.
@@ -17,7 +19,7 @@
 //! | `Bet`, `Retry` | [`Chips::commit`] |
 //! | (uncalled excess) | [`Chips::refund`] |
 //! | `Settle(awards)` | [`Chips::settle`] |
-//! | `log`, `ListChipEntries` | [`Chips::entries`] (the service reads it) |
+//! | `log`, `ListChipEntries` | the event log (`TableEvent::ChipAdjusted`); the head keeps no history (#294) |
 //!
 //! **Authority is re-checked here, at commit.** A host command is drafted
 //! from the client's view and this module re-checks, against the lifecycle
@@ -219,7 +221,8 @@ impl<S: Clone> Chips<S> {
         })
     }
 
-    /// The ledger: stacks, escrow, issued total and entry history.
+    /// The ledger: stacks, escrow and issued total. The head keeps no
+    /// entry history (#294) — the entries are returned to the caller.
     #[must_use]
     pub const fn ledger(&self) -> &Ledger<S, MemberId> {
         &self.ledger
@@ -241,13 +244,6 @@ impl<S: Clone> Chips<S> {
     #[must_use]
     pub fn stack(&self, member: MemberId) -> u64 {
         self.ledger.stack(member)
-    }
-
-    /// Every ledger entry, oldest first. This is the history
-    /// `ListChipEntries` reads.
-    #[must_use]
-    pub fn entries(&self) -> &[Entry<S, MemberId>] {
-        self.ledger.entries()
     }
 
     /// Open the next ledger hand (#288, service-driven): the service
@@ -528,6 +524,16 @@ mod tests {
         .unwrap()
     }
 
+    // The production ledger instantiation must be serializable, so the
+    // Firestore adapter can encode the real head type (#294): the bench
+    // measures a `Ledger<u32, usize>` stand-in instead, because
+    // `dekki-ledger` cannot depend on `dekki-table`.
+    #[test]
+    fn production_ledger_head_is_serializable() {
+        fn assert_serialize<T: serde::Serialize>() {}
+        assert_serialize::<Ledger<String, MemberId>>();
+    }
+
     fn grant(member: MemberId, amount: i64) -> ChipCommand {
         ChipCommand::Adjust {
             member,
@@ -559,8 +565,6 @@ mod tests {
             }
             ChipEvent::DefaultStackSet { .. } => panic!("unexpected event"),
         }
-        assert_eq!(next.entries().len(), 1);
-        assert_eq!(next.entries()[0].actor, Some(MemberId(1)));
     }
 
     #[test]
@@ -624,17 +628,17 @@ mod tests {
             ChipError::Ledger(LedgerError::ZeroAmount)
         );
         // Nothing applied by any of the refusals.
-        assert_eq!(base.entries().len(), 0);
         assert_eq!(base.ledger().issued(), 0);
     }
 
     #[test]
     fn correction_and_removal() {
         let table = table_with_members();
-        let (next, _) = chips()
+        let (next, events) = chips()
             .apply(&table, MemberId(1), &grant(MemberId(2), 100))
             .unwrap();
-        let (next, _) = next
+        let mut count = events.len();
+        let (next, events) = next
             .apply(
                 &table,
                 MemberId(1),
@@ -646,8 +650,9 @@ mod tests {
                 },
             )
             .unwrap();
+        count += events.len();
         assert_eq!(next.stack(MemberId(2)), 80);
-        let (next, _) = next
+        let (next, events) = next
             .apply(
                 &table,
                 MemberId(1),
@@ -659,10 +664,11 @@ mod tests {
                 },
             )
             .unwrap();
+        count += events.len();
         assert_eq!(next.stack(MemberId(2)), 0);
         assert_eq!(next.ledger().issued(), 0);
         assert!(next.ledger().is_conserved());
-        assert_eq!(next.entries().len(), 3);
+        assert_eq!(count, 3, "one event per adjustment");
     }
 
     #[test]
@@ -806,7 +812,6 @@ mod tests {
             .unwrap_err();
         assert_eq!(err, ChipError::Ledger(LedgerError::ExceedsTableMaximum));
         // The first, valid adjustment did not land either.
-        assert_eq!(base.entries().len(), 0);
         assert_eq!(base.stack(MemberId(1)), 0);
         assert_eq!(base.ledger().issued(), 0);
     }
@@ -843,7 +848,6 @@ mod tests {
         };
         let (next, events) = chips().apply(&table, MemberId(1), &at_cap).unwrap();
         assert_eq!(events.len(), MAX_BULK_ADJUSTMENTS);
-        assert_eq!(next.entries().len(), MAX_BULK_ADJUSTMENTS);
         assert_eq!(next.stack(MemberId(1)), (MAX_BULK_ADJUSTMENTS / 2) as u64);
         assert_eq!(next.stack(MemberId(2)), (MAX_BULK_ADJUSTMENTS / 2) as u64);
         // One more is refused outright, before anything is applied.
@@ -866,7 +870,6 @@ mod tests {
             }
         );
         assert_eq!(err.status(), StatusClass::InvalidArgument);
-        assert_eq!(base.entries().len(), 0);
         assert_eq!(base.ledger().issued(), 0);
     }
 
@@ -1011,9 +1014,11 @@ mod tests {
             .unwrap();
         assert_eq!(chips.begin_hand().unwrap(), 1);
         // Blinds: seat 1 posts 1, seat 2 posts 2; seat 1 calls 1.
-        chips.commit(MemberId(1), 1, RequestId(1)).unwrap();
-        chips.commit(MemberId(2), 2, RequestId(1)).unwrap();
-        chips.commit(MemberId(1), 1, RequestId(2)).unwrap();
+        let commits = [
+            chips.commit(MemberId(1), 1, RequestId(1)).unwrap(),
+            chips.commit(MemberId(2), 2, RequestId(1)).unwrap(),
+            chips.commit(MemberId(1), 1, RequestId(2)).unwrap(),
+        ];
         assert_eq!(chips.stack(MemberId(1)), 98);
         assert_eq!(chips.stack(MemberId(2)), 98);
         assert_eq!(chips.escrow(MemberId(1)), 2);
@@ -1021,9 +1026,15 @@ mod tests {
         assert!(chips.ledger().is_conserved());
         // A retry with the same request and amount returns the original
         // entry and changes nothing.
+        let before = (chips.stack(MemberId(1)), chips.escrow(MemberId(1)));
         let retry = chips.commit(MemberId(1), 1, RequestId(2)).unwrap();
         assert_eq!(retry.amount, -1);
-        assert_eq!(chips.entries().len(), 5, "no duplicate entry");
+        assert_eq!(retry, commits[2], "the retry replays the logged entry");
+        assert_eq!(
+            (chips.stack(MemberId(1)), chips.escrow(MemberId(1))),
+            before,
+            "no duplicate entry"
+        );
         // Showdown: seat 2 wins the 4-chip pot.
         let awards = chips
             .settle(&std::collections::BTreeMap::from([(MemberId(2), 4)]))
@@ -1038,10 +1049,8 @@ mod tests {
         assert!(chips.ledger().is_conserved());
         // The hand's entries carry its hand number; the grants do not.
         assert!(
-            chips.entries()[2..]
-                .iter()
-                .all(|entry| entry.hand == Some(1)),
-            "commits and awards carry the hand"
+            commits.iter().all(|entry| entry.hand == Some(1)),
+            "commits carry the hand"
         );
     }
 

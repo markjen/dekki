@@ -28,12 +28,14 @@ mod membership;
 
 use std::collections::BTreeSet;
 
+use serde::Serialize;
+
 pub use crate::status::StatusClass;
 pub use authority::{Capability, authorize};
 pub use membership::{DeleteOutcome, MemberState, Membership};
 
 /// Stable table-scoped member identity. Seats and display names live elsewhere.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub struct MemberId(pub u64);
 
 /// Which authority hosts the table for its lifetime.

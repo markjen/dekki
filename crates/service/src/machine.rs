@@ -62,9 +62,11 @@ pub struct SessionState {
     /// flag is a lobby signal shown in the member view and never gates a
     /// hand start. Cleared on game selection and on hand start.
     pub ready: BTreeMap<MemberId, bool>,
-    /// The table's chips: member stacks, the default stack for newly funded
-    /// players, and the append-only ledger history (#63). Keyed by the
-    /// table ID, which the ledger stamps on every entry.
+    /// The table's chips: member stacks and the default stack for newly
+    /// funded players (#63). The head keeps no ledger history (#294) — each
+    /// operation returns its entries and the service appends them to the
+    /// event log. Keyed by the table ID, which the ledger stamps on every
+    /// entry.
     pub chips: Chips<String>,
     /// Members whose account deletion is pending until the hand in
     /// progress settles (#97). The `EndHand` arm drains this set at
