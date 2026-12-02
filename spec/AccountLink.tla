@@ -1,6 +1,17 @@
 ----------------------------- MODULE AccountLink -----------------------------
 EXTENDS Naturals, FiniteSets
 
+\* Principal identity is `(issuer, subject)` (#292): the sign-in provider
+\* is not part of a principal, so a guest and an account with the same
+\* Identity Platform UID are one principal. This model covers the
+\* distinct-UID case only: `Guest` and `Account` here are two different
+\* principals (two UIDs), the "existing account" path of #66. An in-place
+\* upgrade (Firebase `linkWithCredential`) keeps the UID, so it is the
+\* same principal and needs no link: membership and receipts resolve
+\* automatically. `Membership.tla` already assumes this: its `Principals`
+\* set has no provider dimension, and `Join` admits at most one active
+\* membership per principal.
+
 CONSTANT HoldConflicts
 VARIABLES begun, principal, retired, status, playing, stacks, conflictOwner
 

@@ -1135,6 +1135,79 @@ mod tests {
         assert!(matches!(begun.events[0], TableEvent::HandStarted { .. }));
     }
 
+    /// The same user (same `iss` + `sub`) keeps their membership when
+    /// they upgrade from guest to account (#292): the guest join
+    /// resolves under the account provider, and the account principal
+    /// can act — no `PERMISSION_DENIED`, no second membership.
+    #[test]
+    fn guest_upgrade_keeps_membership_across_providers() {
+        let machine = TableMachine;
+        let owner = principal("owner");
+        let mut state = SessionState::create(
+            "Friday game".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        let guest = Principal {
+            issuer: "dekki-test".to_owned(),
+            subject: "guest".to_owned(),
+            kind: PrincipalKind::Guest,
+        };
+        let joined = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest".to_owned(),
+            },
+        )
+        .expect("guest joins");
+        state = joined.state;
+        assert_eq!(state.membership.active_member(&guest), Some(MemberId(2)));
+
+        // The same user after linking a Google credential: same subject,
+        // provider `google.com` instead of anonymous.
+        let account = Principal {
+            issuer: "dekki-test".to_owned(),
+            subject: "guest".to_owned(),
+            kind: PrincipalKind::Account {
+                provider: "google.com".to_owned(),
+            },
+        };
+        assert_eq!(
+            state.membership.active_member(&account),
+            Some(MemberId(2)),
+            "one member across providers"
+        );
+        let ready = apply(
+            &machine,
+            &state,
+            &account,
+            &TableCommand::SetReady { ready: true },
+        )
+        .expect("the upgraded account can act as the same member");
+        state = ready.state;
+        assert_eq!(state.membership.active_member(&account), Some(MemberId(2)));
+
+        // And the upgraded account cannot join a second time.
+        assert_eq!(
+            apply(
+                &machine,
+                &state,
+                &account,
+                &TableCommand::Join {
+                    invite_epoch: 1,
+                    display_name: "Guest".to_owned(),
+                },
+            )
+            .expect_err("already a member")
+            .status(),
+            StatusClass::AlreadyExists
+        );
+    }
+
     #[test]
     fn begin_hand_needs_two_members() {
         let machine = TableMachine;
