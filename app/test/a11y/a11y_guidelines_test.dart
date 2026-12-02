@@ -16,6 +16,8 @@ library;
 
 import 'package:dekki/app_config.dart';
 import 'package:dekki/core/core.dart';
+import 'package:dekki/features/history/history_page.dart';
+import 'package:dekki/features/history/history_source.dart';
 import 'package:dekki/features/home/create_table_page.dart';
 import 'package:dekki/features/home/recent_tables.dart';
 import 'package:dekki/features/join/invite_resolution.dart';
@@ -37,6 +39,43 @@ import 'a11y_test_helpers.dart';
 
 void main() {
   setUpAll(loadBundledRobotoFonts);
+
+  group('history details', () {
+    for (final brightness in Brightness.values) {
+      testWidgets('table ledger and hand replay (${brightness.name})', (
+        tester,
+      ) async {
+        setPhoneSize(tester);
+        await tester.pumpWidget(
+          buildDekkiTestApp(
+            brightness: brightness,
+            child: HistoryPage(source: FakeHistorySource()),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Friday cards'));
+        await tester.pumpAndSettle();
+        expect(find.text('Hand 12'), findsOneWidget);
+        await checkA11yGuidelines(tester);
+
+        await tester.tap(find.text('Chips'));
+        await tester.pumpAndSettle();
+        expect(find.text('Pot award · Hand 12'), findsOneWidget);
+        await checkA11yGuidelines(tester);
+
+        await tester.tap(find.text('Pot award · Hand 12'));
+        await tester.pumpAndSettle();
+        expect(find.text('Step 0 of 16'), findsOneWidget);
+        await checkA11yGuidelines(tester);
+
+        await tester.tap(find.widgetWithText(FilledButton, 'Next'));
+        await tester.pumpAndSettle();
+        expect(find.text('Step 1 of 16'), findsOneWidget);
+        await checkA11yGuidelines(tester);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
 
   group('home shell', () {
     for (final brightness in Brightness.values) {
