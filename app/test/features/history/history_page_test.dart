@@ -234,14 +234,17 @@ void main() {
       // scrollable: the replay page has two Scrollables, the felt's and
       // the step list's, so the list's own Scrollable is named here).
       await tester.scrollUntilVisible(
-        find.text('Board: A♣ K♦ 5♥'),
+        find.text('Board: Ace of clubs, King of diamonds, 5 of hearts'),
         200,
         scrollable: find.descendant(
           of: find.byType(ListView),
           matching: find.byType(Scrollable),
         ),
       );
-      expect(find.text('Board: A♣ K♦ 5♥'), findsOneWidget);
+      expect(
+        find.text('Board: Ace of clubs, King of diamonds, 5 of hearts'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.widgetWithText(OutlinedButton, 'Previous'));
       await tester.pumpAndSettle();
@@ -289,14 +292,16 @@ void main() {
       await pumpReplay(tester);
 
       await tester.scrollUntilVisible(
-        find.text('Board: A♣ K♦ 5♥'),
+        find.text('Board: Ace of clubs, King of diamonds, 5 of hearts'),
         200,
         scrollable: find.descendant(
           of: find.byType(ListView),
           matching: find.byType(Scrollable),
         ),
       );
-      await tester.tap(find.text('Board: A♣ K♦ 5♥'));
+      await tester.tap(
+        find.text('Board: Ace of clubs, King of diamonds, 5 of hearts'),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Step 8 of 16'), findsOneWidget);
     });
