@@ -19,7 +19,8 @@ OPTIONS:
     --token <TOKEN>    Bearer credential [env: DEKKI_TOKEN]. A test principal (test:alice)
                        against a test server, a local host's reconnect credential, or a
                        Firebase ID token for cloud endpoints.
-    --json             Print responses as ProtoJSON, one object per line, for automation.
+    --json             Print one JSON object per line, for automation: ProtoJSON responses,
+                       or for --script one {\"step\": N, ...} object per step.
     -h, --help         Print this help.
 
 COMMANDS:
@@ -30,8 +31,9 @@ COMMANDS:
                                         or '{\"act\": {\"handId\": \"hand-8\", \"hearts\": {...}}}'.
                                         Any game's move works; version and epoch are filled in.
     play <session> auto                 Play the caller's first legal action (Hearts).
-    events <session> [--after <N>] [--follow]
-                                        Read events after a cursor; --follow keeps polling.
+    events <session> [--after <N>] [--limit <N>] [--follow]
+                                        Read every event after a cursor, page by page (--limit
+                                        sets the page size); --follow then keeps polling.
     replay <session> <hand>             Show a finished hand's replay.
     --script <file>                     Drive several players through a scripted hand.
 
@@ -95,7 +97,14 @@ fn dispatch(args: Vec<String>) -> Result<(), CliError> {
                 let script = serde_json::from_str(&text)
                     .map_err(|e| CliError::Usage(format!("{path} is not JSON: {e}")))?;
                 let client = Client::new(&options.endpoint, options.token.clone());
-                return run_script(&client, &script, &mut |line| println!("{line}"));
+                let json = options.json;
+                return run_script(&client, &script, &mut |step| {
+                    if json {
+                        println!("{}", step.json());
+                    } else {
+                        println!("{step}");
+                    }
+                });
             }
             _ => rest.push(arg),
         }
@@ -154,9 +163,16 @@ fn dispatch(args: Vec<String>) -> Result<(), CliError> {
                 })
                 .transpose()?
                 .unwrap_or(0);
+            let limit = flag(&rest, "--limit")
+                .map(|a| {
+                    a.parse()
+                        .map_err(|_| CliError::Usage("--limit takes a number".into()))
+                })
+                .transpose()?
+                .unwrap_or(0);
             let follow = rest.iter().any(|a| a == "--follow");
             loop {
-                let page = client.events(&session, after, 0)?;
+                let page = client.events(&session, after, limit)?;
                 for event in &page.events {
                     emit(&options, event, || format!("{event:?}"))?;
                 }
@@ -164,12 +180,16 @@ fn dispatch(args: Vec<String>) -> Result<(), CliError> {
                     emit(&options, snapshot, || "reset: reloaded the snapshot".into())?;
                 }
                 after = page.next_cursor;
+                if page.has_more {
+                    continue;
+                }
                 if !follow {
+                    if !options.json {
+                        println!("cursor {after}");
+                    }
                     return Ok(());
                 }
-                if !page.has_more {
-                    std::thread::sleep(Duration::from_secs(1));
-                }
+                std::thread::sleep(Duration::from_secs(1));
             }
         }
         "replay" => {
@@ -182,7 +202,63 @@ fn dispatch(args: Vec<String>) -> Result<(), CliError> {
     }
 }
 
-/// Run a script, calling `out` with one line per step.
+/// What one script step did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    /// A `create` step made this session.
+    Created {
+        /// The step's index.
+        step: usize,
+        /// The new session.
+        session_id: String,
+    },
+    /// A `command` step committed this state version.
+    Applied {
+        /// The step's index.
+        step: usize,
+        /// The committed state version.
+        version: u64,
+    },
+    /// An `auto_hand` step played this many moves.
+    AutoHand {
+        /// The step's index.
+        step: usize,
+        /// Moves played before nobody could act.
+        moves: u32,
+    },
+}
+
+impl Step {
+    /// The step as one JSON object, for `--json`.
+    #[must_use]
+    pub fn json(&self) -> serde_json::Value {
+        match self {
+            Self::Created { step, session_id } => {
+                serde_json::json!({"step": step, "created": session_id})
+            }
+            Self::Applied { step, version } => {
+                serde_json::json!({"step": step, "committedStateVersion": version.to_string()})
+            }
+            Self::AutoHand { step, moves } => {
+                serde_json::json!({"step": step, "autoHandMoves": moves})
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for Step {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Created { step, session_id } => write!(f, "step {step}: created {session_id}"),
+            Self::Applied { step, version } => write!(f, "step {step}: version {version}"),
+            Self::AutoHand { step, moves } => {
+                write!(f, "step {step}: auto hand played {moves} moves")
+            }
+        }
+    }
+}
+
+/// Run a script, calling `out` once per step.
 ///
 /// # Errors
 ///
@@ -190,7 +266,7 @@ fn dispatch(args: Vec<String>) -> Result<(), CliError> {
 pub fn run_script(
     base: &Client,
     script: &serde_json::Value,
-    out: &mut dyn FnMut(String),
+    out: &mut dyn FnMut(Step),
 ) -> Result<(), CliError> {
     let players: Vec<Client> = script["players"]
         .as_array()
@@ -233,14 +309,17 @@ pub fn run_script(
                 .session
                 .map(|s| s.session_id)
                 .ok_or_else(|| CliError::Transport("create returned no session".into()))?;
-            out(format!("step {n}: created {id}"));
+            out(Step::Created {
+                step: n,
+                session_id: id.clone(),
+            });
             session = Some(id);
         } else if let Some(command) = step.get("command") {
             let applied = player("as")?.apply_json(&session_id()?, command)?;
-            out(format!(
-                "step {n}: version {}",
-                applied.committed_state_version
-            ));
+            out(Step::Applied {
+                step: n,
+                version: applied.committed_state_version,
+            });
         } else if step["auto_hand"].as_bool() == Some(true) {
             let id = session_id()?;
             let mut moves = 0u32;
@@ -253,7 +332,7 @@ pub fn run_script(
                 }
                 break;
             }
-            out(format!("step {n}: auto hand played {moves} moves"));
+            out(Step::AutoHand { step: n, moves });
         } else {
             return Err(CliError::Usage(format!(
                 "step {n} is not create, command or auto_hand"

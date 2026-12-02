@@ -120,9 +120,10 @@ impl Client {
 
 use dekki_proto::v1::{
     ApplyCommandRequest, ApplyCommandResponse, CardList, CreateSessionRequest,
-    CreateSessionResponse, GetHandRequest, GetHandResponse, GetSessionRequest, GetSessionResponse,
-    HeartsCommand, JoinSessionRequest, JoinSessionResponse, ReadEventsRequest, ReadEventsResponse,
-    SessionView, TurnCommand, apply_command_request, hearts_command, legal_action, turn_command,
+    CreateSessionResponse, Game, GameRules, GetHandRequest, GetHandResponse, GetSessionRequest,
+    GetSessionResponse, HeartsCommand, JoinSessionRequest, JoinSessionResponse, ReadEventsRequest,
+    ReadEventsResponse, SessionView, TurnCommand, apply_command_request, hearts_command,
+    legal_action, turn_command,
 };
 
 impl Client {
@@ -310,6 +311,13 @@ pub fn auto_command(
     let Some(hand) = &view.active_hand else {
         return Ok(None);
     };
+    // Card actions such as `PlayCards` are shared by several games, so the
+    // hand's game decides the translation, not the action's shape.
+    if hand.rules.as_ref().map(GameRules::game) != Some(Game::Hearts) {
+        return Err(CliError::Usage(
+            "auto covers Hearts only; send this game's move with `play`".into(),
+        ));
+    }
     if hand.acting_member_id.as_deref() != Some(view.viewer_member_id.as_str()) {
         return Ok(None);
     }
@@ -342,7 +350,7 @@ pub fn auto_command(
         }
         _ => {
             return Err(CliError::Usage(
-                "auto covers Hearts only; send this game's move with `play`".into(),
+                "auto has no Hearts move for this legal action; use `play`".into(),
             ));
         }
     };
@@ -374,7 +382,44 @@ pub fn request_id() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::request_id;
+    use super::{CliError, auto_command, request_id};
+    use dekki_proto::v1::{
+        Card, CardSelection, Game, GameRules, HandView, LegalAction, SessionView, legal_action,
+    };
+
+    fn view(game: Game) -> SessionView {
+        SessionView {
+            viewer_member_id: "1".into(),
+            active_hand: Some(HandView {
+                hand_id: "hand-1".into(),
+                rules: Some(GameRules {
+                    game: game.into(),
+                    ..GameRules::default()
+                }),
+                acting_member_id: Some("1".into()),
+                legal_actions: vec![LegalAction {
+                    action: Some(legal_action::Action::PlayCards(CardSelection {
+                        eligible_cards: vec![Card::default()],
+                        min_cards: 1,
+                        max_cards: 1,
+                    })),
+                }],
+                ..HandView::default()
+            }),
+            ..SessionView::default()
+        }
+    }
+
+    #[test]
+    fn auto_plays_hearts_cards_only() {
+        assert!(matches!(auto_command(&view(Game::Hearts)), Ok(Some(_))));
+        for game in [Game::Euchre, Game::BigTwo] {
+            assert!(
+                matches!(auto_command(&view(game)), Err(CliError::Usage(_))),
+                "{game:?} PlayCards must not become a Hearts command"
+            );
+        }
+    }
 
     #[test]
     fn request_ids_are_uuid_v4() {

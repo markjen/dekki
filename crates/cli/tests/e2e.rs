@@ -7,11 +7,15 @@
 //! seating, the deal and all 56 moves (4 passes, then 52 cards).
 
 use std::net::SocketAddr;
+use std::process::Command;
 use std::sync::{Arc, mpsc};
 
 use axum::http::HeaderValue;
 use dekki_auth::{Principal, PrincipalKind, TestVerifier};
-use dekki_cli::{Client, cli::run_script};
+use dekki_cli::{
+    Client,
+    cli::{Step, run_script},
+};
 use dekki_service::{
     Service,
     http::service_router,
@@ -143,21 +147,23 @@ fn a_scripted_hearts_hand_plays_end_to_end() {
     let players = ["test:owner", "test:bob", "test:carol", "test:dave"];
 
     // 1. The owner creates the table through the CLI.
-    let mut lines = Vec::new();
+    let mut steps = Vec::new();
     run_script(
         &base,
         &json!({
             "players": players,
             "steps": [{"as": 0, "create": {"title": "CLI smoke", "name": "Owner"}}]
         }),
-        &mut |line| lines.push(line),
+        &mut |step| steps.push(step),
     )
     .expect("create runs");
-    let session = lines[0]
-        .rsplit(' ')
-        .next()
-        .expect("the create line names the session")
-        .to_owned();
+    let Some(Step::Created {
+        session_id: session,
+        ..
+    }) = steps.pop()
+    else {
+        panic!("the create step names the session");
+    };
 
     // 2. Three guests join through the store (no JoinSession over HTTP yet).
     let table = TableId(session.clone());
@@ -177,13 +183,12 @@ fn a_scripted_hearts_hand_plays_end_to_end() {
             {"auto_hand": true}
         ]
     });
-    lines.clear();
-    run_script(&base, &script, &mut |line| lines.push(line)).expect("the hand runs");
+    run_script(&base, &script, &mut |step| steps.push(step)).expect("the hand runs");
 
     assert_eq!(
-        lines.last().map(String::as_str),
-        Some("step 5: auto hand played 56 moves"),
-        "four passes, then thirteen tricks of four cards: {lines:#?}"
+        steps.last(),
+        Some(&Step::AutoHand { step: 5, moves: 56 }),
+        "four passes, then thirteen tricks of four cards: {steps:#?}"
     );
     let view = base
         .as_principal(players[0])
@@ -195,4 +200,91 @@ fn a_scripted_hearts_hand_plays_end_to_end() {
         "nobody can act once the hand is over: stage {}",
         hand.stage
     );
+}
+
+/// Run the built `dekki` binary; returns stdout lines, failing on a nonzero exit.
+fn dekki(endpoint: &str, args: &[&str]) -> Vec<String> {
+    let output = Command::new(env!("CARGO_BIN_EXE_dekki"))
+        .args(["--endpoint", endpoint, "--token", "test:owner"])
+        .args(args)
+        .output()
+        .expect("the binary runs");
+    assert!(
+        output.status.success(),
+        "dekki {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .expect("utf-8 output")
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn json_scripts_and_paged_events_from_the_binary() {
+    let store = Arc::new(Memory::default());
+    let endpoint = serve(Shared(store));
+    let dir = std::env::temp_dir().join(format!("dekki-cli-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a temp dir");
+    let path = dir.join("script.json");
+    std::fs::write(
+        &path,
+        json!({
+            "players": ["test:owner"],
+            "steps": [
+                {"as": 0, "create": {"title": "JSON", "name": "Owner"}},
+                {"as": 0, "command": {"selectGame": {"game": "GAME_HEARTS", "rulesVersion": "1"}}},
+                {"as": 0, "command": {"selectGame": {"game": "GAME_EUCHRE", "rulesVersion": "1"}}}
+            ]
+        })
+        .to_string(),
+    )
+    .expect("the script is written");
+
+    // `--json --script` prints one JSON object per step.
+    let lines = dekki(
+        &endpoint,
+        &["--json", "--script", path.to_str().expect("a utf-8 path")],
+    );
+    let objects: Vec<serde_json::Value> = lines
+        .iter()
+        .map(|line| serde_json::from_str(line).expect("each line is JSON"))
+        .collect();
+    assert_eq!(objects.len(), 3, "{lines:#?}");
+    assert_eq!(objects[1]["step"], 1);
+    assert!(
+        objects[1]["committedStateVersion"].is_string(),
+        "{lines:#?}"
+    );
+    let session = objects[0]["created"]
+        .as_str()
+        .expect("the create step names the session")
+        .to_owned();
+
+    // A one-shot read drains every page, not just the first.
+    let client = Client::new(&endpoint, Some("test:owner".into()));
+    let mut total = 0;
+    let mut after = 0;
+    loop {
+        let page = client.events(&session, after, 0).expect("events read");
+        total += page.events.len();
+        after = page.next_cursor;
+        if !page.has_more {
+            break;
+        }
+    }
+    assert!(
+        total >= 2,
+        "two selections, so two pages at limit 1: {total}"
+    );
+    let lines = dekki(&endpoint, &["--json", "events", &session, "--limit", "1"]);
+    assert_eq!(
+        lines.len(),
+        total,
+        "one ProtoJSON event per line: {lines:#?}"
+    );
+    let lines = dekki(&endpoint, &["events", &session, "--limit", "1"]);
+    assert_eq!(lines.last(), Some(&format!("cursor {after}")));
+    std::fs::remove_dir_all(&dir).ok();
 }
