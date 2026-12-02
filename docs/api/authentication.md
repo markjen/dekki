@@ -50,13 +50,21 @@ tables will not recognise the player.
 
 ## Upgrading a guest to an account
 
-Linking a new credential to a guest principal preserves membership: the
-guest's tables, seats and chip stacks move to the account. When the
-credential already belongs to an existing account, the linking flow
-requires proving control of **both** identities, and transfers the
-guest's memberships idempotently; conflicting membership pairs are held
-for an explicit resolution, and established member and ledger IDs are
-kept.
+A principal is identified by `(iss, sub)` only — the sign-in provider is
+not part of the identity (#292). Which upgrade path applies depends on
+whether the UID changes:
+
+- **In-place upgrade (same UID).** Linking a new credential to the guest
+  with Firebase `linkWithCredential` keeps the Identity Platform UID, so
+  the guest and the account are the same principal: the guest's tables,
+  seats and chip stacks — and any in-flight request receipts — resolve
+  automatically, with no linking flow involved.
+- **Existing account (new UID).** Signing in with a credential that
+  already belongs to a different account uses a different UID, so it is a
+  different principal. The linking flow then requires proving control of
+  **both** identities, and transfers the guest's memberships idempotently;
+  conflicting membership pairs are held for an explicit resolution, and
+  established member and ledger IDs are kept.
 
 The linking RPCs are defined in
 [`api/dekki/card/v1/account.proto`](../../api/dekki/card/v1/account.proto)

@@ -126,6 +126,42 @@ fn an_anonymous_token_is_a_guest() {
     assert_eq!(p.kind, PrincipalKind::Guest);
 }
 
+/// The same user (same `sub`) is one principal however they sign in
+/// (#292): anonymous, Google and Apple tokens verify to equal
+/// principals, so membership and receipts resolve across the change.
+#[test]
+fn the_same_subject_is_one_principal_across_providers() {
+    let v = verifier();
+    let with_provider = |provider: &str| {
+        let mut c = claims();
+        c["firebase"]["sign_in_provider"] = json!(provider);
+        v.verify(&sign(&c, Some(KID)), NOW).unwrap()
+    };
+    let anonymous = with_provider("anonymous");
+    let google = with_provider("google.com");
+    let apple = with_provider("apple.com");
+    assert_eq!(anonymous, google);
+    assert_eq!(google, apple);
+    assert_eq!(anonymous.kind, PrincipalKind::Guest);
+    assert_eq!(
+        google.kind,
+        PrincipalKind::Account {
+            provider: "google.com".into()
+        }
+    );
+    assert_eq!(
+        apple.kind,
+        PrincipalKind::Account {
+            provider: "apple.com".into()
+        }
+    );
+
+    let mut other = claims();
+    other["sub"] = json!("uid-456");
+    let other = v.verify(&sign(&other, Some(KID)), NOW).unwrap();
+    assert_ne!(anonymous, other, "a different subject is a different user");
+}
+
 #[test]
 fn each_claim_check_rejects() {
     let v = verifier();

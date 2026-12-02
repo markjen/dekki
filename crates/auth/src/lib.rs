@@ -51,7 +51,16 @@ pub trait Verifier {
 pub const CLOCK_SKEW_S: u64 = 60;
 
 /// Who is making a request, as established by a verifier.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+///
+/// A principal's identity is `(issuer, subject)` only: the same Identity
+/// Platform user keeps the same identity however they sign in, whether the
+/// credential is anonymous, Google, or Apple (`#292`). Equality, ordering
+/// and hashing ignore [`Self::kind`], so membership bindings and receipt
+/// keys — which compare whole principals — resolve across a provider
+/// change. Guest vs account is an attribute the service reads for policy
+/// (for example, account deletion refuses guests), never part of the
+/// identity.
+#[derive(Clone, Debug)]
 pub struct Principal {
     /// The token issuer, for example `https://securetoken.google.com/dekki-prod`.
     pub issuer: String,
@@ -59,6 +68,44 @@ pub struct Principal {
     pub subject: String,
     /// Whether the principal is a guest or a signed-in account.
     pub kind: PrincipalKind,
+}
+
+impl PartialEq for Principal {
+    fn eq(&self, other: &Self) -> bool {
+        self.issuer == other.issuer && self.subject == other.subject
+    }
+}
+
+impl Eq for Principal {}
+
+impl PartialOrd for Principal {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Principal {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (&self.issuer, &self.subject).cmp(&(&other.issuer, &other.subject))
+    }
+}
+
+impl std::hash::Hash for Principal {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.issuer.hash(state);
+        self.subject.hash(state);
+    }
+}
+
+impl Principal {
+    /// Whether this principal signed in anonymously (or as a local guest).
+    ///
+    /// This is a policy attribute, not identity: a guest and an account
+    /// with the same `(issuer, subject)` are the same principal.
+    #[must_use]
+    pub const fn is_guest(&self) -> bool {
+        matches!(self.kind, PrincipalKind::Guest)
+    }
 }
 
 /// The kind of principal.
@@ -200,5 +247,57 @@ mod tests {
     fn only_unknown_keys_suggest_a_refresh() {
         assert!(AuthError::UnknownKey.retry_after_key_refresh());
         assert!(!AuthError::BadSignature.retry_after_key_refresh());
+    }
+
+    fn principal(kind: PrincipalKind) -> Principal {
+        Principal {
+            issuer: "https://securetoken.google.com/dekki-prod".to_owned(),
+            subject: "uid-123".to_owned(),
+            kind,
+        }
+    }
+
+    /// Principal identity is `(issuer, subject)` (#292): the same user
+    /// signing in anonymously, with Google, or with Apple is one
+    /// principal, and kind stays an attribute for policy.
+    #[test]
+    fn identity_ignores_the_sign_in_provider() {
+        use std::collections::{BTreeSet, HashSet};
+
+        let guest = principal(PrincipalKind::Guest);
+        let google = principal(PrincipalKind::Account {
+            provider: "google.com".to_owned(),
+        });
+        let apple = principal(PrincipalKind::Account {
+            provider: "apple.com".to_owned(),
+        });
+        assert_eq!(guest, google);
+        assert_eq!(google, apple);
+        assert_eq!(guest.cmp(&google), std::cmp::Ordering::Equal);
+        assert_eq!(
+            HashSet::from([guest.clone(), google.clone(), apple.clone()]).len(),
+            1,
+            "one hash identity across providers"
+        );
+        assert_eq!(
+            BTreeSet::from([guest.clone(), google.clone(), apple.clone()]).len(),
+            1,
+            "one ordering identity across providers"
+        );
+        assert!(guest.is_guest());
+        assert!(!google.is_guest());
+        assert_ne!(guest.kind, google.kind, "kind is still recorded");
+
+        let other_subject = Principal {
+            subject: "uid-456".to_owned(),
+            ..guest.clone()
+        };
+        let other_issuer = Principal {
+            issuer: "https://securetoken.google.com/other".to_owned(),
+            ..guest.clone()
+        };
+        assert_ne!(guest, other_subject);
+        assert_ne!(guest, other_issuer);
+        assert_ne!(guest.cmp(&other_subject), std::cmp::Ordering::Equal);
     }
 }

@@ -93,6 +93,11 @@ impl<P: Ord + Clone> Membership<P> {
     }
 
     /// Resolve an authenticated principal to their current live membership ID.
+    ///
+    /// Resolution is by principal identity (`issuer`, `subject`) only
+    /// (#292): the same user presenting as a guest or under another
+    /// sign-in provider resolves to the same member, because `Principal`
+    /// equality ignores kind.
     #[must_use]
     pub fn active_member(&self, principal: &P) -> Option<MemberId> {
         self.table.members.iter().copied().find(|member| {
@@ -103,7 +108,10 @@ impl<P: Ord + Clone> Membership<P> {
     /// Resolve an authenticated principal to their member ID, whether
     /// active, leaving or retired. History reads use this: a retired
     /// member keeps access to the history they took part in (#70, #86).
-    /// Live access still requires [`Self::active_member`].
+    /// Live access still requires [`Self::active_member`]. Like
+    /// [`Self::active_member`], resolution is by principal identity
+    /// (`issuer`, `subject`) only, so a provider change does not lose
+    /// the member (#292).
     #[must_use]
     pub fn member_for(&self, principal: &P) -> Option<MemberId> {
         self.principals

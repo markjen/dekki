@@ -181,22 +181,15 @@ fn shared_router(store: SharedStore) -> Router {
         .merge(health_router(service))
 }
 
-/// Join a guest straight through the store-backed machine, as the
+/// Join a principal straight through the store-backed machine, as the
 /// service-level tests do.
-fn join_guest(
+fn join_principal(
     store: &MemoryStore<SessionState, TableEvent, Principal>,
     table: &TableId,
-    subject: &str,
+    who: Principal,
     display_name: &str,
     request_number: u128,
 ) {
-    let who = Principal {
-        issuer: "dekki-test".to_owned(),
-        subject: subject.to_owned(),
-        kind: PrincipalKind::Account {
-            provider: "test".to_owned(),
-        },
-    };
     let head = store.head(table).expect("the table exists");
     let request = CommandRequest {
         key: ReceiptKey {
@@ -226,6 +219,30 @@ fn join_guest(
     assert!(
         matches!(outcome, dekki_store::Outcome::Committed(_)),
         "join commits: {outcome:?}"
+    );
+}
+
+/// Join a guest straight through the store-backed machine, as the
+/// service-level tests do.
+fn join_guest(
+    store: &MemoryStore<SessionState, TableEvent, Principal>,
+    table: &TableId,
+    subject: &str,
+    display_name: &str,
+    request_number: u128,
+) {
+    join_principal(
+        store,
+        table,
+        Principal {
+            issuer: "dekki-test".to_owned(),
+            subject: subject.to_owned(),
+            kind: PrincipalKind::Account {
+                provider: "test".to_owned(),
+            },
+        },
+        display_name,
+        request_number,
     );
 }
 
@@ -874,6 +891,97 @@ async fn report_name_round_trip() {
         info.metadata.get("name_reason").map(String::as_str),
         Some("blocked_word")
     );
+}
+
+/// A guest who upgrades to an account keeps their membership and their
+/// receipts (#292): `test-guest:guest` and `test:guest` are the same
+/// subject under different providers, so one principal. A command filed
+/// as a guest replays under the account credential, and a fresh command
+/// from the account credential is admitted as the same member.
+#[tokio::test]
+async fn provider_change_keeps_membership_and_receipts() {
+    use dekki_proto::v1::SetReady;
+
+    let store = Arc::new(MemoryStore::default());
+    let app = shared_router(SharedStore(store.clone()));
+    let (status, created) = proto::<CreateSessionRequest, CreateSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/CreateSession",
+        Some(OWNER),
+        &create_request("123e4567-e89b-12d3-a456-426614174040"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let session_id = created
+        .session
+        .expect("create returns a session")
+        .session_id;
+    let table = TableId(session_id.clone());
+
+    // The guest joins as a guest principal (subject "guest").
+    join_principal(
+        &store,
+        &table,
+        Principal {
+            issuer: "dekki-test".to_owned(),
+            subject: "guest".to_owned(),
+            kind: PrincipalKind::Guest,
+        },
+        "Guest",
+        1,
+    );
+
+    // Marking ready as the guest commits at version 2.
+    let ready = apply_command_request::Command::SetReady(SetReady { ready: true });
+    let (status, first) = apply(
+        app.clone(),
+        "test-guest:guest",
+        &apply_request(
+            &session_id,
+            "123e4567-e89b-12d3-a456-426614174041",
+            1,
+            0,
+            ready.clone(),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(first.committed_state_version, 2);
+
+    // The same user, now signed in with an account credential (same
+    // subject, provider `test` instead of anonymous), retries the
+    // identical request: the original receipt replays, no new version.
+    let (status, replayed) = apply(
+        app.clone(),
+        "test:guest",
+        &apply_request(
+            &session_id,
+            "123e4567-e89b-12d3-a456-426614174041",
+            1,
+            0,
+            ready,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(replayed.committed_state_version, 2);
+
+    // A fresh command from the account credential is admitted as the
+    // same member.
+    let (status, applied) = apply(
+        app.clone(),
+        "test:guest",
+        &apply_request(
+            &session_id,
+            "123e4567-e89b-12d3-a456-426614174042",
+            2,
+            0,
+            apply_command_request::Command::SetReady(SetReady { ready: false }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(applied.committed_state_version, 3);
 }
 
 #[tokio::test]
