@@ -170,7 +170,12 @@ jobs:
           # On an Android test failure, capture host and emulator state so a
           # Dart Development Service startup failure is diagnosable (see #202):
           # the flutter output alone shows only "Failed to start Dart
-          # Development Service" with zero tests run.
+          # Development Service" with zero tests run. Also capture whether
+          # the app is still alive and whether the ADB forward still
+          # exists, so a post-start VM service attach failure can be
+          # attributed: a dead app points upstream of DDS, a live app
+          # with a dropped forward points at the forward, and a live
+          # app with the forward intact points at DDS itself (see #332).
           capture_android_diagnostics() {
             local dir=$1 device=$2
             echo "Capturing Android emulator diagnostics into $dir"
@@ -185,6 +190,12 @@ jobs:
             timeout 30 flutter devices > "$dir/flutter-devices.txt" 2>&1 || true
             (ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true) > "$dir/listening-ports.txt" 2>&1 || true
             ps aux | grep -i '[d]art' > "$dir/dart-processes.txt" 2>&1 || true
+            # Empty pid file means the app is gone; a missing 37951 entry
+            # in the forward list means the VM service forward dropped.
+            # (pidof exits 1 when the app is gone; the || true keeps the
+            # capture going and the empty file is itself the signal.)
+            timeout 30 adb -s "$device" shell pidof app.dekki.dev > "$dir/adb-app-pid.txt" 2>&1 || true
+            timeout 30 adb forward --list > "$dir/adb-forwards.txt" 2>&1 || true
           }
           # True when flutter never ran a test: DDS failed to start and the
           # test file failed to load with zero tests passed (see #326).
@@ -196,6 +207,35 @@ jobs:
             grep -qF 'Failed to start Dart Development Service' "$log" \
               && grep -qF 'Failed to load' "$log" \
               && grep -qF '0 tests passed' "$log"
+          }
+          # True when flutter never ran a test because the VM service
+          # attach failed after DDS started (see #332): DDS printed its
+          # endpoint, but the test device could not connect to it
+          # (connection refused) and the load timed out with zero tests
+          # passed. The refused ports in the log are Dart's local
+          # ephemeral ports, not the destination — the destination was
+          # the advertised DDS endpoint. An assertion failure always
+          # runs at least one test and never prints "Failed to load",
+          # so a real test failure never matches.
+          is_vm_service_attach_failure() {
+            local log=$1
+            grep -qF 'Dart Development Service started at' "$log" \
+              && grep -qF 'Connecting to the VM Service timed out.' "$log" \
+              && grep -qF 'Failed to load' "$log" \
+              && grep -qF '0 tests passed' "$log"
+          }
+          # Names the pre-test harness failure in a log, or 'none'.
+          # Used to retry both DDS startup and VM service attach
+          # failures and to name the cause in the step log.
+          pre_test_harness_failure() {
+            local log=$1
+            if is_dds_startup_failure "$log"; then
+              echo 'DDS startup failure'
+            elif is_vm_service_attach_failure "$log"; then
+              echo 'VM service attach failure (DDS started, test could not connect)'
+            else
+              echo 'none'
+            fi
           }
           device=$1
           if [[ ${2:-} != ios ]]; then
@@ -211,9 +251,12 @@ jobs:
             # emulator, APK, and Dart VM service are all up (see #326): the
             # VM service connection drops during the DDS handshake, flutter
             # reports "Failed to start Dart Development Service", and the
-            # run ends with zero tests run. That is a pre-test harness
-            # failure, not a protocol assertion failure, so retry the
-            # identical invocation a bounded number of times. Any other
+            # run ends with zero tests run. The attach can also fail after
+            # DDS starts (see #332): DDS prints its endpoint, but the test
+            # device cannot connect to it (connection refused) and the load
+            # times out, again with zero tests run. Both are pre-test
+            # harness failures, not protocol assertion failures, so retry
+            # the identical invocation a bounded number of times. Any other
             # failure — including a test assertion failure, where at least
             # one test ran — fails immediately with no retry, so assertion
             # failures stay visible and fail fast. Each attempt keeps its
@@ -237,19 +280,20 @@ jobs:
                 echo "Android Connect test passed on attempt $attempt"
                 exit 0
               fi
-              if ! is_dds_startup_failure "$attempt_log"; then
-                echo "Flutter test failed (exit $status) on attempt $attempt; not a DDS startup failure, so no retry. Last 200 lines of verbose output:"
+              failure_kind=$(pre_test_harness_failure "$attempt_log")
+              if [[ "$failure_kind" == none ]]; then
+                echo "Flutter test failed (exit $status) on attempt $attempt; not a pre-test harness failure, so no retry. Last 200 lines of verbose output:"
                 tail -n 200 "$attempt_log"
                 capture_android_diagnostics "$diag_dir" "$device" || true
                 exit "$status"
               fi
               if [[ "$attempt" -ge "$max_attempts" ]]; then
-                echo "Flutter test failed with a DDS startup failure on all $max_attempts attempts (last exit $status); last 200 lines of verbose output:"
+                echo "Flutter test failed with a $failure_kind on all $max_attempts attempts (last exit $status); last 200 lines of verbose output:"
                 tail -n 200 "$attempt_log"
                 capture_android_diagnostics "$diag_dir" "$device" || true
                 exit "$status"
               fi
-              echo "DDS failed to start on attempt $attempt (exit $status); retrying in ${retry_delay_seconds}s..."
+              echo "$failure_kind on attempt $attempt (exit $status); retrying in ${retry_delay_seconds}s..."
               sleep "$retry_delay_seconds"
               attempt=$((attempt + 1))
             done
@@ -301,9 +345,9 @@ jobs:
         if: always() && matrix.platform == 'Android'
         shell: bash
         run: |
-          # A second attempt log exists only when a DDS startup failure
-          # triggered a retry (see #326): the recovered attempt's log
-          # must be uploaded even though the job then passed.
+          # A second attempt log exists only when a pre-test harness
+          # failure triggered a retry (see #326, #332): the recovered
+          # attempt's log must be uploaded even though the job then passed.
           if [[ -f "${{ runner.temp }}/dekki-android-interop/flutter-test.attempt-2.log" ]]; then
             echo 'retried=true' >> "$GITHUB_OUTPUT"
           else
@@ -315,10 +359,10 @@ jobs:
           python3 scripts/ios-connect-interop.py \
             "$RUNNER_TEMP/dekki-mobile-interop.sh" "$RUNNER_TEMP/dekki-ios-interop"
       - name: Upload Android emulator diagnostics
-        # Upload on terminal failure (the old behavior) and when a DDS
-        # startup failure was recovered by retry: without the second
-        # condition a recovered run drops both attempt logs with the
-        # runner (see #326 review).
+        # Upload on terminal failure (the old behavior) and when a
+        # pre-test harness failure was recovered by retry: without the
+        # second condition a recovered run drops both attempt logs with
+        # the runner (see #326 review).
         if: (failure() || steps.android-retried.outputs.retried == 'true') && matrix.platform == 'Android'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
