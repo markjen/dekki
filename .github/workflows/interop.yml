@@ -94,12 +94,16 @@ jobs:
 
           # Flutter picks an ephemeral origin for its browser test harness.
           # Read the launch URL so Rust can allow that exact origin with CORS.
+          # Identity-platform mode also requires the project var (#290):
+          # the value is a dummy here — no credentials are verified, the
+          # catalog fixture is served without auth.
           cat > "$CHROME_EXECUTABLE" <<'CHROME'
           #!/usr/bin/env bash
           set -euo pipefail
           for argument in "$@"; do
             if [[ "$argument" =~ ^(http://(localhost|127\.0\.0\.1|\[::1\]):[0-9]+)/ ]]; then
-              DEKKI_INTEROP_ORIGIN="${BASH_REMATCH[1]}" "$DEKKI_INTEROP_SERVER" \
+              DEKKI_IDENTITY_PLATFORM_PROJECT=dekki-test \
+                DEKKI_INTEROP_ORIGIN="${BASH_REMATCH[1]}" "$DEKKI_INTEROP_SERVER" \
                 </dev/null >"$DEKKI_INTEROP_LOG" 2>&1 &
               echo "$!" > "$DEKKI_INTEROP_PID"
               curl --fail --silent --show-error --retry 8 --retry-connrefused \
@@ -151,7 +155,12 @@ jobs:
         run: |
           cat > "$RUNNER_TEMP/dekki-mobile-interop.sh" <<'RUNNER'
           set -euo pipefail
-          "$GITHUB_WORKSPACE/target/debug/dekki-server" &
+          # Identity-platform mode requires the project and origin vars
+          # (#290); the values are dummies here — no credentials are
+          # verified, the catalog fixture is served without auth.
+          DEKKI_IDENTITY_PLATFORM_PROJECT=dekki-test \
+            DEKKI_INTEROP_ORIGIN=http://localhost:8081 \
+            "$GITHUB_WORKSPACE/target/debug/dekki-server" &
           server=$!
           trap 'kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 8 --retry-connrefused \
