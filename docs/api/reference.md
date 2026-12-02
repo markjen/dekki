@@ -24,7 +24,7 @@ unauthenticated.
 | `ApplyCommand` | `ApplyCommandRequest` | `ApplyCommandResponse` | Apply one command, atomically and idempotently. |
 | `ReadEvents` | `ReadEventsRequest` | `ReadEventsResponse` | Events after a cursor; a stale cursor returns a snapshot. |
 | `ReportName` | `ReportNameRequest` | `ReportNameResponse` | Report a display name or table title (#71). |
-| `ListMySessions` | `ListMySessionsRequest` | `ListMySessionsResponse` | The caller's sessions. Unimplemented until store enumeration lands (#86). |
+| `ListMySessions` | `ListMySessionsRequest` | `ListMySessionsResponse` | The caller's sessions, resumable and archived (history-only for a member who left), in session-ID order. |
 | `ListHands` | `ListHandsRequest` | `ListHandsResponse` | Hand summaries for one session. |
 | `GetHand` | `GetHandRequest` | `GetHandResponse` | One hand's summary and events. |
 | `ListChipEntries` | `ListChipEntriesRequest` | `ListChipEntriesResponse` | Chip ledger entries for one session. |
@@ -146,7 +146,7 @@ unauthenticated.
   max 100).
 - **`ListMySessionsResponse`** — `sessions`, `next_page_token`.
 - **`SessionSummary`** — `session_id`, `title`, `phase`,
-  `updated_at_unix_ms`.
+  `updated_at_unix_ms` (0 until the service records table activity times).
 - **`ListHandsRequest`** — `session_id`, `page_token`, `page_size`.
 - **`ListHandsResponse`** — `hands`, `next_page_token`.
 - **`GetHandRequest`** — `session_id`, `hand_id`, `page_token`,

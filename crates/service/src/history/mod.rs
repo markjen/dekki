@@ -1,5 +1,6 @@
 //! History reads: `ListHands`, `GetHand` and `ListChipEntries` over the
-//! committed event log, plus the `ListMySessions` placeholder.
+//! committed event log, plus `ListMySessions` over the account table index
+//! (`crate::accounts`), verified against each table's head.
 //!
 //! Every read verifies membership first, and accepts active, leaving or
 //! retired members: a retired member keeps access to the history they
@@ -30,9 +31,9 @@ use dekki_auth::{Principal, Verifier};
 use dekki_proto::v1::{
     ChipEntry, EventView, GameSelected, GetHandRequest, GetHandResponse, HandStarted,
     ListChipEntriesRequest, ListChipEntriesResponse, ListHandsRequest, ListHandsResponse,
-    ListMySessionsRequest, ListMySessionsResponse, event_view,
+    ListMySessionsRequest, ListMySessionsResponse, SessionSummary, event_view,
 };
-use dekki_store::{Page, Store, TableId};
+use dekki_store::{Page, Store, StoreError, TableId};
 use dekki_table::{
     command::{CommandError, Head, Sequenced},
     lifecycle::MemberId,
@@ -44,7 +45,8 @@ use dekki_table::{
 
 use crate::{
     Service, ServiceError,
-    machine::{SessionState, TableError, TableEvent},
+    accounts::{ACCOUNTS_INDEX, account_key_prefix},
+    machine::{SessionState, TableError, TableEvent, wire_phase},
 };
 
 impl<St, V> Service<St, V>
@@ -194,24 +196,105 @@ where
         })
     }
 
-    /// `ListMySessions` is not implemented yet: the store contract has
-    /// point lookup only (`Store::entry`), no enumeration, and the account
-    /// table index is never populated. It needs a #257 follow-up — either a
-    /// store list method (trait plus the Memory/SQLite/Firestore adapters
-    /// and contract tests) or index-maintenance wiring in the #73 service
-    /// paths — before this RPC can return anything. See #86.
+    /// List the caller's tables, resumable and archived, with bounded paging.
+    ///
+    /// The account table index ([`crate::accounts`]) is scanned by the
+    /// caller's `{issuer}/{subject}/` prefix in key order, so tables come
+    /// back in table-ID order. The index is a hint and the head is the
+    /// truth. Each entry is verified against its table's head on every
+    /// read: an entry for a table that no longer exists, or whose
+    /// membership does not know the caller, is skipped. A retired or
+    /// leaving member still sees the table (history-only, per #70), with
+    /// the table's own phase.
+    ///
+    /// The page token names the last table scanned, so skipped entries
+    /// never repeat or stall paging. A page can hold fewer sessions than
+    /// the page size only when entries were skipped or the list ended.
+    ///
+    /// `updated_at_unix_ms` is 0 (unknown): the head carries no activity
+    /// time yet (follow-up on #86).
     ///
     /// # Errors
     ///
-    /// Always [`ServiceError::Unimplemented`].
+    /// `INVALID_ARGUMENT` for a malformed page token, or a store error.
     pub fn list_my_sessions(
         &self,
-        _principal: &Principal,
-        _request: &ListMySessionsRequest,
+        principal: &Principal,
+        request: &ListMySessionsRequest,
     ) -> Result<ListMySessionsResponse, ServiceError> {
-        Err(ServiceError::Unimplemented(
-            "list_my_sessions: blocked on store enumeration — the Store trait has point lookup only and the accounts index is never populated (see #86)",
-        ))
+        let prefix = account_key_prefix(principal);
+        let page_size = clamp_page_size(request.page_size) as usize;
+        let mut after = match request.page_token.as_str() {
+            "" => None,
+            token => Some(format!("{prefix}{}", decode_table_token(token)?)),
+        };
+        let mut sessions = Vec::new();
+        let mut last_scanned = None;
+        let mut exhausted = false;
+        while sessions.len() < page_size {
+            let want = u32::try_from(page_size - sessions.len()).unwrap_or(u32::MAX);
+            let scan =
+                self.store()
+                    .list_entries(ACCOUNTS_INDEX, &prefix, after.as_deref(), want)?;
+            for (key, _standing) in &scan.entries {
+                let Some(table) = key.strip_prefix(&prefix) else {
+                    continue;
+                };
+                last_scanned = Some(table.to_owned());
+                if let Some(summary) =
+                    self.verified_summary(&TableId(table.to_owned()), principal)?
+                {
+                    sessions.push(summary);
+                }
+            }
+            match scan.next_after {
+                Some(next) if !scan.entries.is_empty() => after = Some(next),
+                _ => {
+                    exhausted = true;
+                    break;
+                }
+            }
+        }
+        if !exhausted {
+            // A full page: look one entry ahead so the last page ends with
+            // an empty token instead of one more, empty page.
+            exhausted = self
+                .store()
+                .list_entries(ACCOUNTS_INDEX, &prefix, after.as_deref(), 1)?
+                .entries
+                .is_empty();
+        }
+        let next_page_token = match (exhausted, last_scanned) {
+            (false, Some(table)) => encode_table_token(&table),
+            _ => String::new(),
+        };
+        Ok(ListMySessionsResponse {
+            sessions,
+            next_page_token,
+        })
+    }
+
+    /// The caller's summary of `table`, or `None` when the index entry is
+    /// stale: the table is gone or its membership never knew the caller.
+    fn verified_summary(
+        &self,
+        table: &TableId,
+        principal: &Principal,
+    ) -> Result<Option<SessionSummary>, ServiceError> {
+        let head = match self.store().head(table) {
+            Ok(head) => head,
+            Err(StoreError::NotFound) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        if head.state.membership.member_for(principal).is_none() {
+            return Ok(None);
+        }
+        Ok(Some(SessionSummary {
+            session_id: table.0.clone(),
+            title: head.state.title.clone(),
+            phase: wire_phase(head.state.lifecycle().phase()) as i32,
+            updated_at_unix_ms: 0,
+        }))
     }
 
     /// The caller's member ID for history reads: any member the table ever
@@ -298,6 +381,30 @@ fn hand_starts(events: &[Sequenced<TableEvent>]) -> Vec<HandStart> {
 }
 
 /// Decode a history page token: empty means the first page.
+/// Encode a table ID as an opaque `ListMySessions` page token: `t1-` plus
+/// the lowercase hex of its UTF-8 bytes.
+fn encode_table_token(table: &str) -> String {
+    let hex: String = table.bytes().map(|b| format!("{b:02x}")).collect();
+    format!("t1-{hex}")
+}
+
+/// Decode a `ListMySessions` page token back to its table ID.
+fn decode_table_token(token: &str) -> Result<String, ServiceError> {
+    let invalid =
+        || ServiceError::InvalidArgument("page_token is not a valid session token".into());
+    let hex = token.strip_prefix("t1-").ok_or_else(invalid)?;
+    if hex.is_empty() || hex.len() % 2 != 0 {
+        return Err(invalid());
+    }
+    let bytes = (0..hex.len())
+        .step_by(2)
+        .map(|i| {
+            u8::from_str_radix(hex.get(i..i + 2).ok_or_else(invalid)?, 16).map_err(|_| invalid())
+        })
+        .collect::<Result<Vec<u8>, _>>()?;
+    String::from_utf8(bytes).map_err(|_| invalid())
+}
+
 fn decode_page_token(token: &str) -> Result<Option<u64>, ServiceError> {
     match token {
         "" => Ok(None),
@@ -357,7 +464,9 @@ mod tests {
     use dekki_table::command::{Context, PayloadDigest, ReceiptKey, Request, RequestId};
     use event_view::Event as WireEvent;
 
+    use crate::accounts::{AccountMembership, account_key};
     use crate::machine::{TableCommand, TableMachine};
+    use dekki_table::lifecycle::Phase;
 
     fn principal(subject: &str) -> Principal {
         Principal {
@@ -1292,21 +1401,178 @@ mod tests {
         assert!(matches!(missing, Err(ServiceError::NotFound)));
     }
 
-    #[test]
-    fn list_my_sessions_is_unimplemented_with_its_blocker() {
-        let service = service();
-        let refused = service.list_my_sessions(
-            &principal("owner"),
+    fn create(
+        service: &Service<
+            MemoryStore<SessionState, TableEvent, Principal>,
+            dekki_auth::TestVerifier,
+        >,
+        who: &Principal,
+        title: &str,
+        request: u8,
+    ) -> String {
+        service
+            .create_session(
+                who,
+                &CreateSessionRequest {
+                    request_id: format!("123e4567-e89b-12d3-a456-4266141740{request:02x}"),
+                    title: title.to_owned(),
+                    display_name: "Me".to_owned(),
+                },
+            )
+            .expect("create succeeds")
+            .session
+            .expect("view")
+            .session_id
+    }
+
+    fn list(
+        service: &Service<
+            MemoryStore<SessionState, TableEvent, Principal>,
+            dekki_auth::TestVerifier,
+        >,
+        who: &Principal,
+        page_token: &str,
+        page_size: u32,
+    ) -> Result<ListMySessionsResponse, ServiceError> {
+        service.list_my_sessions(
+            who,
             &ListMySessionsRequest {
-                page_token: String::new(),
-                page_size: 0,
+                page_token: page_token.to_owned(),
+                page_size,
             },
+        )
+    }
+
+    #[test]
+    fn list_my_sessions_lists_only_the_callers_tables() {
+        let service = service();
+        let owner = principal("owner");
+        let first = create(&service, &owner, "Friday", 1);
+        let second = create(&service, &owner, "Saturday", 2);
+        create(&service, &principal("someone-else"), "Theirs", 3);
+
+        let listed = list(&service, &owner, "", 0).expect("list succeeds");
+        let mut ids: Vec<_> = listed
+            .sessions
+            .iter()
+            .map(|s| s.session_id.clone())
+            .collect();
+        ids.sort();
+        let mut expected = vec![first.clone(), second];
+        expected.sort();
+        assert_eq!(ids, expected);
+        assert!(listed.next_page_token.is_empty(), "one page holds both");
+        let friday = listed
+            .sessions
+            .iter()
+            .find(|s| s.session_id == first)
+            .expect("listed");
+        assert_eq!(friday.title, "Friday");
+        assert_eq!(friday.phase, wire_phase(Phase::Idle) as i32);
+
+        let nobody = list(&service, &principal("nobody"), "", 0).expect("list succeeds");
+        assert!(nobody.sessions.is_empty() && nobody.next_page_token.is_empty());
+    }
+
+    #[test]
+    fn list_my_sessions_skips_stale_index_entries() {
+        let service = service();
+        let owner = principal("owner");
+        let stranger = principal("stranger");
+        let table = create(&service, &owner, "Friday", 1);
+        // Entries the head does not back: a table the stranger never
+        // joined, and a table that does not exist.
+        for id in [table.as_str(), "no-such-table"] {
+            service
+                .store()
+                .put_entry(
+                    ACCOUNTS_INDEX,
+                    &account_key(&stranger, &TableId(id.to_owned())),
+                    AccountMembership::Member.as_bytes(),
+                )
+                .expect("put succeeds");
+        }
+        let listed = list(&service, &stranger, "", 0).expect("list succeeds");
+        assert!(listed.sessions.is_empty(), "{listed:?}");
+        assert!(listed.next_page_token.is_empty());
+    }
+
+    #[test]
+    fn list_my_sessions_keeps_retired_members_tables() {
+        let service = service();
+        let session = session_with_hand(&service);
+        let guest = principal("guest-one");
+        // The helper joins through the machine alone, so record the
+        // guest's entry as the service's join path would, then retire them.
+        service
+            .store()
+            .put_entry(
+                ACCOUNTS_INDEX,
+                &account_key(&guest, &TableId(session.clone())),
+                AccountMembership::Retired.as_bytes(),
+            )
+            .expect("put succeeds");
+        let listed = list(&service, &guest, "", 0).expect("list succeeds");
+        assert_eq!(
+            listed
+                .sessions
+                .iter()
+                .map(|s| s.session_id.as_str())
+                .collect::<Vec<_>>(),
+            [session.as_str()],
+            "a member the head knows keeps the table, history-only"
         );
-        assert!(matches!(
-            refused,
-            Err(ServiceError::Unimplemented(message))
-                if message.contains("store enumeration")
-        ));
+    }
+
+    #[test]
+    fn list_my_sessions_pages_without_repeats_or_gaps() {
+        let service = service();
+        let owner = principal("owner");
+        let mut created: Vec<String> = (0..5)
+            .map(|n| create(&service, &owner, &format!("Table {n}"), n))
+            .collect();
+        created.sort();
+
+        let mut seen = Vec::new();
+        let mut token = String::new();
+        let mut pages = 0;
+        loop {
+            let page = list(&service, &owner, &token, 2).expect("list succeeds");
+            assert!(page.sessions.len() <= 2, "bounded: {page:?}");
+            seen.extend(page.sessions.into_iter().map(|s| s.session_id));
+            pages += 1;
+            if page.next_page_token.is_empty() {
+                break;
+            }
+            token = page.next_page_token;
+        }
+        assert_eq!(seen, created, "key order, each table once");
+        assert_eq!(pages, 3, "2 + 2 + 1, with no trailing empty page");
+    }
+
+    #[test]
+    fn list_my_sessions_refuses_malformed_tokens() {
+        let service = service();
+        for token in [
+            "garbage",
+            "t1-",
+            "t1-abc",
+            "t1-zz",
+            "v1-0000000000000001",
+            "t1-ff",
+        ] {
+            assert!(
+                matches!(
+                    list(&service, &principal("owner"), token, 0),
+                    Err(ServiceError::InvalidArgument(_))
+                ),
+                "{token}"
+            );
+        }
+        assert_eq!(
+            decode_table_token(&encode_table_token("tbl-1")).ok(),
+            Some("tbl-1".into())
+        );
     }
 
     #[test]

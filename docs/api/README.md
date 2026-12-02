@@ -146,7 +146,7 @@ The runnable examples were checked against a real server:
 
 Things the docs describe as not yet available — `ResolveInvite` and
 `JoinSession` answering `unimplemented`, the empty production catalog,
-the empty `joinCode`, `ListMySessions` unimplemented, the sandbox — are
+the empty `joinCode`, the sandbox — are
 stated as such because the code says so, not because they were assumed.
 
 ## Publication
