@@ -197,7 +197,9 @@ jobs:
           deadline=$((SECONDS + 1500))
           after='${{ needs.build-push.outputs.apply_after }}'
           while [[ $SECONDS -lt $deadline ]]; do
-            run_id=$(gh run list --workflow terraform-apply.yml --branch main --limit 10 --json databaseId,createdAt --jq --arg after "$after" '.[] | select(.createdAt > $after) | .databaseId' | head -n 1)
+            run_id=$(gh run list --workflow terraform-apply.yml --branch main --limit 10 \
+              --json databaseId,createdAt | jq -r --arg after "$after" \
+              'first(.[] | select(.createdAt > $after) | .databaseId) // empty')
             if [[ -n "$run_id" ]]; then
               status=$(gh run view "$run_id" --json status,conclusion --jq '"\(.status)/\(.conclusion)"')
               echo "Apply run $run_id: $status"
@@ -298,8 +300,8 @@ jobs:
           # The e2e run gated the deploy of this SHA. Find that deploy
           # run and re-read its staging-deploy artifact — the digest
           # is the promotion's source of truth, not this run's SHA.
-          deploy_run=$(gh run list --workflow deploy.yml --branch main --status success --limit 20 \
-            --json databaseId,headSha --jq --arg sha "$E2E_SHA" '.[] | select(.headSha == $sha) | .databaseId' | head -n 1)
+          deploy_run=$(gh run list --workflow deploy.yml --branch main --status success \
+            --commit "$E2E_SHA" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           if [[ -z "$deploy_run" ]]; then
             echo "::error::No successful Deploy run found for $E2E_SHA — cannot determine the gated digest, promotion blocked."
             exit 1
