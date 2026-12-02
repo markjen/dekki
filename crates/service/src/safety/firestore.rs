@@ -11,7 +11,7 @@
 //! | Collection | Document | Contents |
 //! | --- | --- | --- |
 //! | `name_reports` | `{report_id}` | One [`ReportDoc`]: the report as filed. |
-//! | `name_report_rate_limits` | `{sha256(reporter)}` | One [`RateDoc`]: the reporter's filing timestamps in the rolling window. |
+//! | `name_report_rate_limits` | `{sha256(issuer, subject)}` | One [`RateDoc`]: the reporter's filing timestamps in the rolling window. |
 //!
 //! A submit is one Firestore transaction: read the report document (a hit
 //! means this reporter already filed `request_id`, so the retry is
@@ -21,14 +21,21 @@
 //! write are atomic, so two racing submits from one reporter cannot both
 //! slip under the cap.
 //!
+//! The reporter identity is the canonical `(issuer, subject)` pair
+//! ([`dekki_auth::Principal`]): the issuer is the Identity Platform
+//! project, so the same user keeps the same quota and idempotency scope
+//! however they sign in, while two issuers sharing a report store stay
+//! separate. The rate document ID hashes that pair, never the subject
+//! alone.
+//!
 //! `created_ms` is stored as a zero-padded twenty-digit string, like the
 //! cursors in `dekki-store-firestore`: Firestore orders strings
 //! lexicographically, so the padding makes that order numeric order over
 //! the full `u64` range, and `list` can order by it with the automatic
 //! single-field index — no composite index or Terraform change is needed.
-//! The reporter subject is stored in full, as the in-memory queue does:
-//! it is the abuse-handling key, and these collections are ops-only (see
-//! `docs/runbooks/reports.md`).
+//! The reporter issuer and subject are stored in full, as the in-memory
+//! queue does: together they are the abuse-handling key, and these
+//! collections are ops-only (see `docs/runbooks/reports.md`).
 //!
 //! ## Client choice
 //!
@@ -50,6 +57,7 @@
 //! the runbook, not this read.
 
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use dekki_proto::v1::ReportReason;
 use firestore::{FirestoreDb, FirestoreDbOptions, errors::FirestoreError};
@@ -127,12 +135,17 @@ fn dec_u64(value: &str) -> Option<u64> {
     value.parse().ok()
 }
 
-/// The rate document for `reporter_subject`: the first 32 hex characters
-/// of the SHA-256 of a domain-separated subject, so the document ID
-/// carries no subject in the clear.
-fn rate_doc_id(reporter_subject: &str) -> String {
+/// The rate document for a reporter: the first 32 hex characters of the
+/// SHA-256 of a domain-separated canonical `(issuer, subject)` identity,
+/// so the document ID carries no identity in the clear. The issuer is
+/// part of the hash: two issuers sharing a report store never share one
+/// quota, and the `v2` domain keeps these keys distinct from the
+/// subject-only keys the previous version wrote.
+fn rate_doc_id(reporter_issuer: &str, reporter_subject: &str) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(b"dekki:report-rate:v1");
+    hasher.update(b"dekki:report-rate:v2");
+    hasher.update([0]);
+    hasher.update(reporter_issuer.as_bytes());
     hasher.update([0]);
     hasher.update(reporter_subject.as_bytes());
     let digest = hasher.finalize();
@@ -167,6 +180,11 @@ enum SubmitTxn {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 struct ReportDoc {
     report_id: String,
+    /// The reporting principal's issuer. Stored in full with the
+    /// subject: together they are the abuse-handling key. `#[serde(default)]`
+    /// so records written before the issuer was stored still decode.
+    #[serde(default)]
+    reporter_issuer: String,
     reporter_subject: String,
     session_id: String,
     #[serde(default)]
@@ -183,6 +201,7 @@ impl ReportDoc {
     fn from_report(report: &Report) -> Self {
         Self {
             report_id: report.report_id.clone(),
+            reporter_issuer: report.reporter_issuer.clone(),
             reporter_subject: report.reporter_subject.clone(),
             session_id: report.session_id.clone(),
             reported_member_id: report.reported_member_id.clone(),
@@ -209,6 +228,7 @@ impl ReportDoc {
         })?;
         Ok(Report {
             report_id: self.report_id,
+            reporter_issuer: self.reporter_issuer,
             reporter_subject: self.reporter_subject,
             session_id: self.session_id,
             reported_member_id: self.reported_member_id,
@@ -237,15 +257,48 @@ pub struct FirestoreReportStore {
     rates: String,
 }
 
+/// How long the startup database probe may take. The probe is one
+/// document read; thirty seconds bounds a hung endpoint without failing
+/// a slow-but-healthy start — a loaded host can take seconds to answer
+/// even a local emulator, so the bound is generous for one read while
+/// still failing startup promptly on a dead database.
+const STARTUP_PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Prove the configured database answers, with one non-mutating read.
+/// `FirestoreDb::with_options` only builds the client: the endpoint can
+/// accept a connection while the configured database is missing or the
+/// service account lacks access, and without this probe the server would
+/// start normally and the first report would get a 503 despite the
+/// startup guarantee in `reports_service`. [`FirestoreDb::ping`] reads a
+/// document that is never written — `NOT_FOUND` means reachable and
+/// authenticated — in a single attempt, deliberately not retried. The
+/// probe runs on a clone with `timeout` so a hung endpoint cannot stall
+/// startup past the bound.
+fn probe_database(
+    db: &FirestoreDb,
+    handle: &tokio::runtime::Handle,
+    timeout: Duration,
+) -> Result<(), ReportStoreError> {
+    block_on(handle, db.clone_with_request_timeout(Some(timeout)).ping()).map_err(|error| {
+        ReportStoreError::Unavailable(format!("Firestore database probe failed: {error}"))
+    })
+}
+
 impl FirestoreReportStore {
     /// Open the `(default)` database in `project_id`. Against the
     /// emulator, `FIRESTORE_EMULATOR_HOST` must name it and no credentials
     /// are looked up; otherwise Application Default Credentials are used.
     ///
+    /// Opening proves the configured database answers (see
+    /// [`probe_database`]): a missing database or a service account
+    /// without access fails here, at startup, rather than on the first
+    /// report.
+    ///
     /// # Errors
     ///
     /// [`ReportStoreError::Unavailable`] when the client cannot be built
-    /// (no credentials, emulator unreachable).
+    /// (no credentials, emulator unreachable) or the database does not
+    /// answer the startup probe.
     pub fn open(project_id: impl Into<String>) -> Result<Self, ReportStoreError> {
         Self::open_with_prefix(project_id, "")
     }
@@ -256,7 +309,8 @@ impl FirestoreReportStore {
     ///
     /// # Errors
     ///
-    /// [`ReportStoreError::Unavailable`] when the client cannot be built.
+    /// [`ReportStoreError::Unavailable`] when the client cannot be built
+    /// or the database does not answer the startup probe.
     pub fn open_with_prefix(
         project_id: impl Into<String>,
         prefix: &str,
@@ -266,6 +320,7 @@ impl FirestoreReportStore {
         let db = block_on(&handle, FirestoreDb::with_options(options)).map_err(|error| {
             ReportStoreError::Unavailable(format!("Firestore client failed: {error}"))
         })?;
+        probe_database(&db, &handle, STARTUP_PROBE_TIMEOUT)?;
         Ok(Self {
             db,
             handle,
@@ -307,7 +362,7 @@ impl ReportStore for FirestoreReportStore {
                             report_id: report.report_id.clone(),
                         });
                     }
-                    let rate_id = rate_doc_id(&report.reporter_subject);
+                    let rate_id = rate_doc_id(&report.reporter_issuer, &report.reporter_subject);
                     let rate: Option<RateDoc> = tx_db
                         .fluent()
                         .select()
@@ -381,11 +436,20 @@ impl ReportStore for FirestoreReportStore {
     }
 }
 
+/// The issuer every test report files under, unless the test is about
+/// issuer separation.
+#[cfg(test)]
+const ISSUER: &str = "https://securetoken.google.com/dekki-test";
+/// A second issuer, for tests that two issuers stay separate.
+#[cfg(test)]
+const OTHER_ISSUER: &str = "https://securetoken.google.com/dekki-staging";
+
 /// One filed report, for the unit and emulator tests below.
 #[cfg(test)]
-fn report(subject: &str, id: &str, now_ms: u64) -> Report {
+fn report(issuer: &str, subject: &str, id: &str, now_ms: u64) -> Report {
     Report {
         report_id: id.to_owned(),
+        reporter_issuer: issuer.to_owned(),
         reporter_subject: subject.to_owned(),
         session_id: "session".to_owned(),
         reported_member_id: Some("2".to_owned()),
@@ -402,7 +466,7 @@ mod tests {
 
     #[test]
     fn report_doc_round_trips() {
-        let filed = report("alice", "r1", 1_000);
+        let filed = report(ISSUER, "alice", "r1", 1_000);
         let doc = ReportDoc::from_report(&filed);
         // The reason is the proto name, and the timestamp is zero-padded.
         assert_eq!(doc.reason, "REPORT_REASON_OFFENSIVE_NAME");
@@ -412,13 +476,13 @@ mod tests {
 
     #[test]
     fn report_doc_rejects_unknown_reason_and_timestamp() {
-        let mut doc = ReportDoc::from_report(&report("alice", "r1", 1_000));
+        let mut doc = ReportDoc::from_report(&report(ISSUER, "alice", "r1", 1_000));
         doc.reason = "REPORT_REASON_NOPE".to_owned();
         assert!(matches!(
             doc.into_report(),
             Err(ReportStoreError::Unavailable(_))
         ));
-        let mut doc = ReportDoc::from_report(&report("alice", "r1", 1_000));
+        let mut doc = ReportDoc::from_report(&report(ISSUER, "alice", "r1", 1_000));
         doc.created_ms = "not-a-number".to_owned();
         assert!(matches!(
             doc.into_report(),
@@ -452,10 +516,16 @@ mod tests {
     }
 
     #[test]
-    fn rate_doc_id_is_stable_and_subject_specific() {
-        assert_eq!(rate_doc_id("alice"), rate_doc_id("alice"));
-        assert_ne!(rate_doc_id("alice"), rate_doc_id("bob"));
-        assert_eq!(rate_doc_id("alice").len(), 32);
+    fn rate_doc_id_is_stable_and_per_canonical_identity() {
+        assert_eq!(rate_doc_id(ISSUER, "alice"), rate_doc_id(ISSUER, "alice"));
+        assert_ne!(rate_doc_id(ISSUER, "alice"), rate_doc_id(ISSUER, "bob"));
+        // The same subject under another issuer gets another key, so
+        // two issuers sharing a report store never share one quota.
+        assert_ne!(
+            rate_doc_id(ISSUER, "alice"),
+            rate_doc_id(OTHER_ISSUER, "alice")
+        );
+        assert_eq!(rate_doc_id(ISSUER, "alice").len(), 32);
     }
 }
 
@@ -487,7 +557,7 @@ mod emulator_tests {
         for i in 0..3 {
             let outcome = store
                 .submit(
-                    report("alice", &format!("r{i}"), 1_000 + i as u64),
+                    report(ISSUER, "alice", &format!("r{i}"), 1_000 + i as u64),
                     &format!("q{i}"),
                     1_000,
                 )
@@ -508,11 +578,11 @@ mod emulator_tests {
     fn emulator_retry_is_idempotent_and_free() {
         let store = store();
         let first = store
-            .submit(report("alice", "r1", 1_000), "req-1", 1_000)
+            .submit(report(ISSUER, "alice", "r1", 1_000), "req-1", 1_000)
             .expect("first submit");
         assert!(matches!(first, SubmitOutcome::Stored(_)));
         let retry = store
-            .submit(report("alice", "r1", 2_000), "req-1", 2_000)
+            .submit(report(ISSUER, "alice", "r1", 2_000), "req-1", 2_000)
             .expect("retry answers");
         assert_eq!(
             retry,
@@ -528,7 +598,7 @@ mod emulator_tests {
         let store = store();
         for i in 0..MAX_REPORTS_PER_HOUR {
             let outcome = store.submit(
-                report("alice", &format!("r{i}"), 1_000),
+                report(ISSUER, "alice", &format!("r{i}"), 1_000),
                 &format!("req-{i}"),
                 1_000,
             );
@@ -537,14 +607,14 @@ mod emulator_tests {
                 "report {i}"
             );
         }
-        let over = store.submit(report("alice", "r-over", 1_001), "req-over", 1_001);
+        let over = store.submit(report(ISSUER, "alice", "r-over", 1_001), "req-over", 1_001);
         assert_eq!(over, Err(ReportStoreError::RateLimited));
         // Another reporter is unaffected.
-        let other = store.submit(report("bob", "r-bob", 1_001), "req-bob", 1_001);
+        let other = store.submit(report(ISSUER, "bob", "r-bob", 1_001), "req-bob", 1_001);
         assert!(matches!(other, Ok(SubmitOutcome::Stored(_))));
         // Retrying an earlier request still answers Duplicate, not
         // RateLimited: a retry never consumes quota.
-        let retry = store.submit(report("alice", "r0", 1_002), "req-0", 1_002);
+        let retry = store.submit(report(ISSUER, "alice", "r0", 1_002), "req-0", 1_002);
         assert_eq!(
             retry,
             Ok(SubmitOutcome::Duplicate {
@@ -552,5 +622,50 @@ mod emulator_tests {
             })
         );
         assert_eq!(store.list(100).len(), MAX_REPORTS_PER_HOUR + 1);
+    }
+
+    #[test]
+    fn emulator_rate_limit_is_per_canonical_identity() {
+        let store = store();
+        // The same subject under the first issuer files up to the cap.
+        for i in 0..MAX_REPORTS_PER_HOUR {
+            let outcome = store.submit(
+                report(ISSUER, "alice", &format!("r{i}"), 1_000),
+                &format!("req-{i}"),
+                1_000,
+            );
+            assert!(
+                matches!(outcome, Ok(SubmitOutcome::Stored(_))),
+                "report {i}"
+            );
+        }
+        let over = store.submit(report(ISSUER, "alice", "r-over", 1_001), "req-over", 1_001);
+        assert_eq!(over, Err(ReportStoreError::RateLimited));
+        // The same subject under another issuer is another reporter:
+        // its own quota, unaffected by the first issuer's exhaustion.
+        let other_issuer = store.submit(
+            report(OTHER_ISSUER, "alice", "r-other", 1_001),
+            "req-other",
+            1_001,
+        );
+        assert!(matches!(other_issuer, Ok(SubmitOutcome::Stored(_))));
+    }
+
+    #[test]
+    fn startup_probe_maps_a_ping_failure_to_unavailable() {
+        // An already-expired timeout: the ping cannot complete, so the
+        // probe must report the database unavailable. This pins the
+        // failure mapping — and that the timeout is actually applied —
+        // without needing a dead database; the success path is covered
+        // by every emulator test, which opens a store against the
+        // emulator through this same probe.
+        let handle = runtime_handle();
+        let options = FirestoreDbOptions::new("dekki-test".to_owned());
+        let db =
+            block_on(&handle, FirestoreDb::with_options(options)).expect("emulator-backed client");
+        assert!(matches!(
+            probe_database(&db, &handle, Duration::from_nanos(1)),
+            Err(ReportStoreError::Unavailable(_))
+        ));
     }
 }

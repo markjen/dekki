@@ -41,7 +41,7 @@ intake for them.
 | `reported_name` | The name as it read when filed (names can change after). |
 | `reason` | `OFFENSIVE_NAME`, `IMPERSONATION`, `SPAM`, `OTHER`. |
 | `detail` | Reporter free text, at most 500 characters. |
-| `reporter` (log only) | Truncated hash of the reporter's subject, for correlation. The full subject stays in the report store (Firestore `name_reports` when configured, else the in-memory queue) for abuse handling. |
+| `reporter` (log only) | Truncated hash of the reporter's canonical identity (issuer, subject), for correlation. The full issuer and subject stay in the report store (Firestore `name_reports` when configured, else the in-memory queue) for abuse handling. |
 
 A report never contains game state: no cards, hands, stacks, invite
 codes or tokens. The reporter's free text is untrusted user content —
@@ -58,13 +58,15 @@ With `DEKKI_REPORTS_FIRESTORE_PROJECT` set, reports are durable in the
 
 | Collection | Document | Contents |
 | --- | --- | --- |
-| `name_reports` | `{report_id}` | One report as filed: reporter subject, session, reported member (absent for a title report), reported name, reason (`REPORT_REASON_*`), detail, `created_ms` (zero-padded, newest first). |
-| `name_report_rate_limits` | `{sha256(reporter)}` | The reporter's filing timestamps in the rolling window. |
+| `name_reports` | `{report_id}` | One report as filed: reporter issuer and subject, session, reported member (absent for a title report), reported name, reason (`REPORT_REASON_*`), detail, `created_ms` (zero-padded, newest first). |
+| `name_report_rate_limits` | `{sha256(issuer, subject)}` | The reporter's filing timestamps in the rolling window. |
 
 Triage from the Firestore console: `name_reports`, ordered by
 `created_ms` descending (the automatic single-field index covers it;
-no composite index is needed). The reporter's full subject is stored
-here, as in the in-memory queue — it is the abuse-handling key. These
+no composite index is needed). The reporter's full issuer and subject
+are stored here, as in the in-memory queue — together they are the
+abuse-handling key, and the quota is per canonical `(issuer, subject)`
+identity, so two issuers sharing a store never share one quota. These
 collections are ops-only: do not paste a reporter's subject or free
 text into public issues or chats.
 
