@@ -252,7 +252,7 @@ where
         let handle = axum_server::Handle::new();
         let serve = axum_server::bind_rustls(addr, rustls_config)
             .handle(handle.clone())
-            .serve(router.into_make_service());
+            .serve(router.into_make_service_with_connect_info::<SocketAddr>());
         let mut serve_task = tokio::spawn(serve);
         // A listener failure fails the daemon instead of hanging until
         // the shutdown signal and then exiting 0: the serve task is

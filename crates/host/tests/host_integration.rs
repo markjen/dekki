@@ -140,10 +140,10 @@ fn read_fingerprint(data_dir: &Path) -> String {
 }
 
 /// Pair with `code` and return the reconnect credential.
-fn pair(client: &reqwest::blocking::Client, daemon: &Daemon, subject: &str) -> String {
+fn pair(client: &reqwest::blocking::Client, daemon: &Daemon) -> String {
     let response = client
         .post(format!("{}/local/v1/pair", daemon.base))
-        .json(&serde_json::json!({"code": daemon.code, "subject": subject}))
+        .json(&serde_json::json!({"code": daemon.code}))
         .send()
         .expect("pair request");
     assert_eq!(response.status(), StatusCode::OK, "pairing succeeds");
@@ -223,13 +223,13 @@ fn two_clients_play_the_lobby_script_through_the_daemon() {
     // A wrong code does not pair.
     let refused = client
         .post(format!("{}/local/v1/pair", daemon.base))
-        .json(&serde_json::json!({"code": "0000-0000", "subject": "mallory"}))
+        .json(&serde_json::json!({"code": "0000-0000"}))
         .send()
         .expect("bad pair request");
     assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
 
     // Client A pairs and creates the table.
-    let alice = pair(&client, &daemon, "alice");
+    let alice = pair(&client, &daemon);
     let created: CreateSessionResponse = rpc(
         &client,
         &daemon,
@@ -252,7 +252,7 @@ fn two_clients_play_the_lobby_script_through_the_daemon() {
 
     // Client B pairs, but it is not a member: invites (#60) do not
     // exist yet, so the table stays closed to it.
-    let bob = pair(&client, &daemon, "bob");
+    let bob = pair(&client, &daemon);
     let refused = rpc::<GetSessionRequest, GetSessionResponse>(
         &client,
         &daemon,
@@ -459,7 +459,7 @@ fn restart_resumes_from_committed_state() {
     let dir = tempfile::tempdir().expect("temp dir");
     let daemon = Daemon::start(dir.path());
     let client = insecure_client();
-    let alice = pair(&client, &daemon, "alice");
+    let alice = pair(&client, &daemon);
     let created: CreateSessionResponse = rpc(
         &client,
         &daemon,

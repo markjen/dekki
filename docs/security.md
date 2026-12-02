@@ -348,6 +348,19 @@ Verified in `crates/auth/src/local.rs`, `docs/nearby-envelope.md`,
 - **Reconnect credentials** are ES256 JWTs (`iss = dekki-host:<fp>`,
   `aud = dekki-local`, `sub` = local principal, `exp` from a TTL) and are
   verified against the pinned host key only.
+- **Pairing threat model (#295).** The local code is shared with every
+  player (it is in the QR payload), so it proves only that the client
+  was shown the code — it must not let one player act as another. The
+  pair endpoint therefore mints the subject itself (a fresh random
+  128-bit value per pairing) and ignores any subject the client sends;
+  the operator CLI, which holds the data directory, is the only path
+  that takes a chosen subject. Wrong-code guessing is throttled per
+  source IP (10 failures in a rolling hour locks that source for an
+  hour), with a global ceiling of 100 failures in a rolling hour
+  locking pairing for everyone for an hour, so one device on the LAN
+  cannot lock pairing out for the rest. There is no revocation for a
+  leaked 30-day credential short of rotating the host key (delete
+  `host-key.der` and restart; every client must re-pair).
 - **Envelope bounds** (spec): 64 KiB frames, 1 MiB reassembled payload
   limit, one incomplete logical message per direction, nonconsecutive
   chunks / changed correlation IDs / oversize declarations rejected, and
