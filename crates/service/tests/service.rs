@@ -43,12 +43,12 @@ fn router() -> Router {
         .merge(health_router(service))
 }
 
-/// A store that delegates to the memory store but fails the counter read
-/// the readiness probe uses, so `/readyz` can be shown to fail closed
-/// while liveness still answers.
-struct FailingCountStore(MemoryStore<SessionState, TableEvent, Principal>);
+/// A memory store with an injectable counter read for readiness tests.
+struct ProbeStore<F>(MemoryStore<SessionState, TableEvent, Principal>, F);
 
-impl Store<SessionState, TableEvent, Principal> for FailingCountStore {
+impl<F: Fn() -> Result<u32, StoreError>> Store<SessionState, TableEvent, Principal>
+    for ProbeStore<F>
+{
     fn create(&self, table: &TableId, head: Head<SessionState>) -> Result<(), StoreError> {
         self.0.create(table, head)
     }
@@ -80,7 +80,7 @@ impl Store<SessionState, TableEvent, Principal> for FailingCountStore {
     }
 
     fn count(&self, _counter: &str, _window: u64) -> Result<u32, StoreError> {
-        Err(StoreError::Unavailable("injected probe failure".to_owned()))
+        self.1()
     }
 
     fn entry(&self, index: &str, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
@@ -102,7 +102,10 @@ impl Store<SessionState, TableEvent, Principal> for FailingCountStore {
 }
 
 fn failing_router() -> Router {
-    let service = Service::new(FailingCountStore(MemoryStore::default()), TestVerifier);
+    let store = ProbeStore(MemoryStore::default(), || {
+        Err(StoreError::Unavailable("injected probe failure".to_owned()))
+    });
+    let service = Service::new(store, TestVerifier);
     catalog_router(HeaderValue::from_static(ORIGIN))
         .merge(service_router(
             service.clone(),
@@ -1098,6 +1101,28 @@ async fn readiness_answers_from_the_store() {
     // only its backend is down.
     let (status, _) = get(failing_router(), "/health").await;
     assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn liveness_answers_while_readiness_waits_for_the_store() {
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let gate = std::sync::Mutex::new(Some((started_tx, release_rx)));
+    let store = ProbeStore(MemoryStore::default(), move || {
+        let (started, release) = gate.lock().unwrap().take().unwrap();
+        started.send(()).unwrap();
+        release
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .map_err(|error| StoreError::Unavailable(error.to_string()))?;
+        Ok(0)
+    });
+    let app = health_router(Service::new(store, TestVerifier));
+    let ready = tokio::spawn(get(app.clone(), "/readyz"));
+
+    started_rx.await.unwrap();
+    assert_eq!(get(app, "/healthz").await.0, StatusCode::OK);
+    release_tx.send(()).unwrap();
+    assert_eq!(ready.await.unwrap().0, StatusCode::OK);
 }
 
 #[tokio::test]
