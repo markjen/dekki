@@ -1117,8 +1117,7 @@ where
             );
         }
     };
-    let table = TableId(payload.table.clone());
-    let table_hash = Some(table.0.as_str());
+    let table_hash = Some(payload.table.as_str());
     let delivery = match payload.to_deadline() {
         Ok(delivery) => delivery,
         Err(error) => {
@@ -1131,9 +1130,25 @@ where
         }
     };
 
-    let ctx = delivery_context();
-    let (store, machine) = state.service.timer_parts();
-    match execute_timeout(store, machine, &table, system_principal(), delivery, &ctx) {
+    let table = TableId(payload.table.clone());
+    let outcome = tokio::task::spawn_blocking(move || {
+        let (store, machine) = state.service.timer_parts();
+        let ctx = delivery_context();
+        execute_timeout(store, machine, &table, system_principal(), delivery, &ctx)
+    })
+    .await;
+    let outcome = match outcome {
+        Ok(outcome) => outcome,
+        Err(_) => {
+            log_rpc("TimerDeliver", table_hash, "unavailable", elapsed_ms());
+            return fail(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "unavailable",
+                "timer worker failed".to_owned(),
+            );
+        }
+    };
+    match outcome {
         Ok(TimeoutOutcome::NoAction) => {
             log_rpc("TimerDeliver", table_hash, "no_action", elapsed_ms());
             (StatusCode::OK, axum::Json(json!({"applied": false}))).into_response()

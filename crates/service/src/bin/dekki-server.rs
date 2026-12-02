@@ -93,12 +93,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // its internal wait builds a throwaway runtime and drops it while
     // the outer runtime is active — the server died at startup on
     // every debug run (#306). The fetches themselves run on the
-    // blocking thread pool, so they never stall this current-thread
-    // runtime.
+    // blocking thread pool, so they never stall the async workers.
     let http_client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
-    tokio::runtime::Builder::new_current_thread()
+    tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?
         .block_on(run(http_client))
