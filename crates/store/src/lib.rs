@@ -343,11 +343,10 @@ pub trait Store<S, E, P> {
     /// needs a consistent view verifies each entry against its table's
     /// head, as `ListMySessions` does (#86).
     ///
-    /// Key-space rule: a future keyed index must keep its keys out of
-    /// the account prefix space — account keys start with an issuer
-    /// URL (`{issuer}/{subject}/{table}`), which no other keyed index
-    /// uses, so a scan of another index's prefix can never return
-    /// account entries.
+    /// The scan is scoped to the named index before the page limit
+    /// applies, so rows in another index never fill the page window:
+    /// an empty-prefix scan with a small limit still reaches matching
+    /// rows that sort after another index's rows (#356).
     ///
     /// # Errors
     ///

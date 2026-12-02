@@ -540,6 +540,7 @@ where
         };
         let report = Report {
             report_id: report_id_for(principal, &request.request_id),
+            reporter_issuer: principal.issuer.clone(),
             reporter_subject: principal.subject.clone(),
             session_id: request.session_id.clone(),
             reported_member_id,
@@ -559,6 +560,7 @@ where
             Err(ReportStoreError::RateLimited) => {
                 Err(ServiceError::RateLimited("reports".to_owned()))
             }
+            Err(ReportStoreError::Unavailable(message)) => Err(ServiceError::Unavailable(message)),
         }
     }
 
@@ -787,11 +789,17 @@ fn session_id_for(principal: &Principal, request_id: &str) -> TableId {
 }
 
 /// The report ID for a filing: the first 128 bits of the SHA-256 of the
-/// reporter's subject and request ID, hex-encoded. Retries derive the same
-/// ID, so the queue's idempotency key and the returned ID agree.
+/// reporter's canonical `(issuer, subject)` identity and request ID,
+/// hex-encoded. Retries derive the same ID, so the queue's idempotency
+/// key and the returned ID agree. The issuer is the Identity Platform
+/// project, not the sign-in provider, so the same user keeps the same
+/// ID however they sign in, while two issuers sharing a report store
+/// never collide on one request ID.
 fn report_id_for(principal: &Principal, request_id: &str) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(b"dekki:report-name:v1");
+    hasher.update(b"dekki:report-name:v2");
+    hasher.update([0]);
+    hasher.update(principal.issuer.as_bytes());
     hasher.update([0]);
     hasher.update(principal.subject.as_bytes());
     hasher.update([0]);
@@ -1089,7 +1097,14 @@ fn log_report(report: &Report) {
     for byte in digest.iter().take(6) {
         table.push_str(&format!("{byte:02x}"));
     }
-    let reporter_digest = Sha256::digest(report.reporter_subject.as_bytes());
+    // The reporter digest covers the canonical (issuer, subject)
+    // identity, so two issuers' same-subject reporters do not share
+    // one log digest.
+    let mut reporter_hasher = Sha256::new();
+    reporter_hasher.update(report.reporter_issuer.as_bytes());
+    reporter_hasher.update([0]);
+    reporter_hasher.update(report.reporter_subject.as_bytes());
+    let reporter_digest = reporter_hasher.finalize();
     let mut reporter = String::with_capacity(12);
     for byte in reporter_digest.iter().take(6) {
         reporter.push_str(&format!("{byte:02x}"));
@@ -1133,6 +1148,52 @@ mod tests {
         assert_eq!(parsed, RequestId(0x123e4567_e89b_12d3_a456_426614174000));
         assert!(parse_request_id("not-a-uuid").is_err());
         assert!(parse_request_id("").is_err());
+    }
+
+    #[test]
+    fn report_ids_are_per_canonical_identity() {
+        let request_id = "123e4567-e89b-12d3-a456-426614174000";
+        let alice = principal("alice");
+        // A provider change keeps the identity: same issuer and
+        // subject, different sign-in provider, same report ID.
+        let alice_apple = Principal {
+            issuer: alice.issuer.clone(),
+            subject: alice.subject.clone(),
+            kind: PrincipalKind::Account {
+                provider: "apple.com".to_owned(),
+            },
+        };
+        assert_eq!(
+            report_id_for(&alice, request_id),
+            report_id_for(&alice_apple, request_id)
+        );
+        // A guest with the same (issuer, subject) is the same
+        // principal too: kind is a policy attribute, never identity.
+        let alice_guest = Principal {
+            issuer: alice.issuer.clone(),
+            subject: alice.subject.clone(),
+            kind: PrincipalKind::Guest,
+        };
+        assert_eq!(
+            report_id_for(&alice, request_id),
+            report_id_for(&alice_guest, request_id)
+        );
+        // The same subject under another issuer is another reporter:
+        // a different report ID, so the two never share idempotency.
+        let alice_other_issuer = Principal {
+            issuer: "https://securetoken.google.com/dekki-staging".to_owned(),
+            subject: alice.subject.clone(),
+            kind: alice.kind.clone(),
+        };
+        assert_ne!(
+            report_id_for(&alice, request_id),
+            report_id_for(&alice_other_issuer, request_id)
+        );
+        // And a different subject under the same issuer differs too.
+        assert_ne!(
+            report_id_for(&alice, request_id),
+            report_id_for(&principal("bob"), request_id)
+        );
     }
 
     #[test]
@@ -1926,5 +1987,51 @@ mod tests {
             stale,
             Err(ServiceError::Refused(CommandError::StaleTurn))
         ));
+    }
+
+    #[test]
+    fn report_store_unavailable_is_a_retryable_503() {
+        use crate::safety::reports::{Report, ReportStoreError, SubmitOutcome};
+
+        /// A report store whose backend is down: every submit fails.
+        struct DownStore;
+
+        impl crate::safety::reports::ReportStore for DownStore {
+            fn submit(
+                &self,
+                _report: Report,
+                _request_id: &str,
+                _now_ms: u64,
+            ) -> Result<SubmitOutcome, ReportStoreError> {
+                Err(ReportStoreError::Unavailable(
+                    "Firestore operation failed: down".to_owned(),
+                ))
+            }
+
+            fn list(&self, _limit: usize) -> Vec<Report> {
+                Vec::new()
+            }
+        }
+
+        let store = MemoryStore::default();
+        let service = Service::with_report_store(
+            store,
+            dekki_auth::TestVerifier,
+            std::sync::Arc::new(DownStore),
+        );
+        let session_id = session_for_reporting(&service);
+        let owner = principal("owner");
+        let failed = service.report_name_at(
+            &owner,
+            &report_request(&session_id, "123e4567-e89b-12d3-a456-426614176000"),
+            1_000,
+        );
+        assert_eq!(
+            failed,
+            Err(ServiceError::Unavailable(
+                "Firestore operation failed: down".to_owned()
+            ))
+        );
+        assert_eq!(failed.expect_err("unavailable").wire().code, "unavailable");
     }
 }

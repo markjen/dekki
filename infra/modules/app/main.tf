@@ -320,6 +320,27 @@ resource "google_firestore_index" "ledger_by_member" {
   }
 }
 
+# Keyed-index scans: scoped by index, ordered by key. `list_entries`
+# filters `index` for equality and ranges and orders on `key`, so the
+# composite index scopes the scan to the named index before the page
+# limit applies (#356).
+resource "google_firestore_index" "keyed_entries_by_index_key" {
+  project     = var.project_id
+  database    = google_firestore_database.default.name
+  collection  = "keyed_entries"
+  query_scope = "COLLECTION"
+  api_scope   = "ANY_API"
+
+  fields {
+    field_path = "index"
+    order      = "ASCENDING"
+  }
+  fields {
+    field_path = "key"
+    order      = "ASCENDING"
+  }
+}
+
 # TTL only on transient receipts: a receipt document expires at its
 # expiresAt timestamp. No other collection gets TTL (hands, events and
 # ledger entries are retained per the history policy).

@@ -15,6 +15,12 @@ workspace = true
 # well-formed test token.
 test-principal = ["dekki-auth/test-principal"]
 
+# Firestore-backed report-store tests (#71). Needs a running emulator:
+# FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 (see
+# .github/workflows/firestore.yml). Off by default so the ordinary
+# `cargo test --workspace` run stays hermetic.
+emulator = []
+
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 base64 = "0.22"
@@ -28,6 +34,7 @@ dekki-proto = { workspace = true }
 dekki-rules-core = { workspace = true }
 dekki-store = { workspace = true }
 dekki-table = { workspace = true }
+firestore = "=0.67.0"
 jsonwebtoken = "9"
 rand = "0.8"
 # NB: no `rustls-native-certs` feature — reqwest dropped that optional
