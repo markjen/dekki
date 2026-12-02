@@ -181,12 +181,8 @@ String handGroupLabel(HandGroup group) {
   return '${group.game} · ${formatHistoryDate(group.date!)}';
 }
 
-/// Short card label, e.g. `A♣`, from the wire card. Returns `??` for a
-/// card the client cannot map (defensive: the API should never send one).
-String cardShortLabel(Card card) {
-  final playing = tablePlayingCard(card);
-  return playing?.shortLabel ?? '??';
-}
+String _cardName(Card card) =>
+    tablePlayingCard(card)?.accessibleName ?? 'Unknown card';
 
 /// One-line, human-readable description of a replay event, using only
 /// what the event carries. Member IDs are shown verbatim: the history
@@ -215,11 +211,11 @@ String replayEventDescription(EventView event, {String? viewerMemberId}) {
           '${event.chipEntry.reason.isEmpty ? '' : ' · ${event.chipEntry.reason}'}',
     EventView_Event.sessionChanged => 'Table updated',
     EventView_Event.boardRevealed =>
-      'Board: ${event.boardRevealed.cards.map(cardShortLabel).join(' ')}',
+      'Board: ${event.boardRevealed.cards.map(_cardName).join(', ')}',
     EventView_Event.ruleProgress => _describeProgress(event.ruleProgress),
     EventView_Event.cardsRevealed =>
       '${event.cardsRevealed.memberId} showed '
-          '${event.cardsRevealed.cards.map(cardShortLabel).join(' ')}',
+          '${event.cardsRevealed.cards.map(_cardName).join(', ')}',
     EventView_Event.privateCardMove => _describePrivateMove(
       event.privateCardMove,
     ),
@@ -238,12 +234,12 @@ String _describeDealt(CardsDealt dealt, String? viewerMemberId) {
   if (viewerMemberId == null || dealt.memberId != viewerMemberId) {
     return '${dealt.memberId} dealt $count';
   }
-  final faces = dealt.visibleCards.map(cardShortLabel).join(' ');
+  final faces = dealt.visibleCards.map(_cardName).join(', ');
   return '${dealt.memberId} dealt $count · your cards: $faces';
 }
 
 String _describePlayed(PlayedCards played) {
-  final faces = played.cards.map(cardShortLabel).join(' ');
+  final faces = played.cards.map(_cardName).join(', ');
   return '${played.memberId} played $faces';
 }
 
@@ -280,6 +276,6 @@ String _describePrivateMove(PrivateCardMove move) {
   if (move.visibleCards.isEmpty) {
     return '${move.memberId} passed $count$recipient';
   }
-  final faces = move.visibleCards.map(cardShortLabel).join(' ');
+  final faces = move.visibleCards.map(_cardName).join(', ');
   return '${move.memberId} passed $count$recipient · $faces';
 }
