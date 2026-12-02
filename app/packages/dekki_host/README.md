@@ -11,7 +11,7 @@ host and what to show.
 ```dart
 import 'package:dekki_host/dekki_host.dart';
 
-final session = await DekkiHost.start(dataDir: dataDir);
+final session = await DekkiHost().start(dataDir: dataDir);
 print('hosting on port ${session.port}');
 print('fingerprint: ${session.fingerprint}');
 print('local code: ${session.localCode}'); // show guests to join
@@ -86,15 +86,24 @@ simulator.
 
 Measured in CI by the `mobile-native` workflow (debug APK with the
 plugin vs the same APK from the base revision; iOS `Runner.app` and
-the xcframework). Numbers from the first CI run on this PR:
+the xcframework). Numbers from the mobile-native run on this PR's
+head `afa2e50` (run 46795634018):
 
 | Artifact | Size |
 | --- | ---: |
-| `libdekki_ffi.so` (arm64-v8a) | TBD |
-| `libdekki_ffi.so` (x86_64) | TBD |
+| `libdekki_ffi.so` (arm64-v8a) | 13 MB |
+| `libdekki_ffi.so` (x86_64) | 14 MB |
 | APK size delta (debug, with plugin vs base) | TBD |
-| `DekkiFfi.xcframework` | TBD |
-| `Runner.app` (with plugin) | TBD |
+| `DekkiFfi.xcframework` | 33 MB |
+| `libdekki_ffi.dylib` (device arm64) | 11 MB |
+| `libdekki_ffi.dylib` (simulator universal) | 22 MB |
+| `Runner.app` (with plugin) | 29.8 MB |
+
+The APK size delta could not be recovered from that run: the workflow
+writes it only to the job step summary, which GitHub does not expose
+through the API, and the job log records only the `.so` sizes. The
+`Runner.app` figure is the size Flutter reported when building it in
+that run.
 
 ## Tests
 
