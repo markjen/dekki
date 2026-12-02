@@ -4,16 +4,9 @@
 # the deployed staging service. Only a green run promotes the same image
 # digest to production; a red run blocks promotion, uploads the failed step
 # and logs as a restricted artifact, and opens or updates a tracking issue.
-# This workflow never deploys or promotes anything itself — promotion stays
-# with #93 (manual, protected, digest-pinned).
-#
-# TODO(#93): the `workflow_run` trigger below names the deploy workflow
-# "Deploy". Confirm that name when deploy.yml lands and adjust it if the
-# deploy workflow is named differently. The deploy workflow must also
-# upload a `staging-deploy` artifact holding {"service_url": ..., 
-# "image_digest": ...} for the staging job to read the deployed revision
-# URL and image digest from. Until #93 lands, run this suite on demand via
-# workflow_dispatch.
+# The staging Deploy run uploads a `staging-deploy` artifact with the
+# service URL and image digest. Deploy owns promotion. A manually
+# dispatched E2E run is available for diagnostics without promotion.
 name: E2E against staging
 
 on:
@@ -93,7 +86,13 @@ jobs:
 
   e2e-staging:
     name: E2E suite against staging
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    # Only a staging Deploy run uploads the artifact used by this job.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.event == 'push' ||
+      github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

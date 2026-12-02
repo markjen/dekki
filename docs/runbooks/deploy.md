@@ -101,6 +101,29 @@ The e2e workflow opens or updates a tracking issue titled
 cause, push the fix to `main` — the whole chain (build → staging →
 e2e → promote) re-runs from the new commit. Never promote by hand.
 
+### Workflow handoff event fixtures
+
+These are the expected job decisions for the workflow conditions in
+`e2e-staging.yml` and `deploy.yml`. The upstream event and conclusion
+are fields of `github.event.workflow_run`.
+
+| Job | Trigger | Upstream event | Upstream conclusion | Decision |
+| --- | --- | --- | --- | --- |
+| Staging E2E | `workflow_run` | `push` | `success` | Run |
+| Staging E2E | `workflow_run` | `workflow_dispatch` | `success` | Run |
+| Staging E2E | `workflow_run` | `workflow_run` | `success` | Skip |
+| Staging E2E | `workflow_run` | `push` | `failure` | Skip |
+| Staging E2E | `workflow_run` | `push` | `cancelled` | Skip |
+| Staging E2E | `workflow_dispatch` | — | — | Run |
+| Staging E2E | `pull_request` | — | — | Skip |
+| Promote | `workflow_run` | `workflow_run` | `success` | Run |
+| Promote | `workflow_run` | `workflow_run` | `failure` | Skip |
+| Promote | `workflow_run` | `workflow_run` | `cancelled` | Skip |
+| Promote | `workflow_run` | `workflow_dispatch` | `success` | Skip |
+| Promote | `workflow_run` | `pull_request` | `success` | Skip |
+| Promote | `push` | — | — | Skip |
+| Promote | `workflow_dispatch` | — | — | Skip |
+
 ## Rollback
 
 The immediate step is a traffic shift to the previous revision —
