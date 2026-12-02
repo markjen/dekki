@@ -6,10 +6,10 @@
 # answer (#53/#61) — all three are variables below, set with -var or a
 # tfvars file (never committed with a real value; see infra/README.md).
 #
-# The production app root does not exist yet, so `service_name` is the
-# name the app module will create (`infra/modules/app/main.tf`). Once
-# the production app root lands, wire it to `module.app.service_name`
-# like the staging root does.
+# The production app root (#304) is instantiated in main.tf, so
+# `service_name` is wired to the app module like the staging root
+# does (the observability module observes that service, and the
+# Firestore database for its read/write metrics).
 
 variable "observability_billing_account_id" {
   description = "Billing account ID for the production billing budget. Required: no default, like the bootstrap root."
@@ -37,10 +37,11 @@ variable "observability_enable_uptime_checks" {
 module "observability" {
   source = "../../modules/observability"
 
-  project_id   = var.project_id
-  region       = var.region
-  env          = var.env
-  service_name = "dekki-table-service"
+  project_id         = var.project_id
+  region             = var.region
+  env                = var.env
+  service_name       = module.app.service_name
+  firestore_database = module.app.firestore_database
 
   billing_account_id   = var.observability_billing_account_id
   alert_email          = var.observability_alert_email

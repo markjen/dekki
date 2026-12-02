@@ -26,3 +26,15 @@ variable "domain" {
   type        = string
   default     = "dekki.games"
 }
+
+variable "service_image" {
+  description = "Container image for the Cloud Run table service."
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/hello:latest"
+}
+
+variable "max_instances" {
+  description = "Maximum Cloud Run instances (cost cap)."
+  type        = number
+  default     = 10
+}

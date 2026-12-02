@@ -43,3 +43,22 @@ resource "google_project_iam_member" "runtime_firestore" {
     expression  = "resource.name == \"projects/${var.project_id}/databases/${var.firestore_database}\""
   }
 }
+
+# Production binding (#304): same grant for dekki-runtime-production
+# on dekki-prod. A second static resource (not a second apply of
+# this root with -var overrides): this root holds one state file,
+# so re-applying it with production variables would replace the
+# staging binding above instead of adding one. The operator applies
+# this root once with the defaults and gets both bindings; the
+# production app root creates the runtime identity itself.
+resource "google_project_iam_member" "runtime_firestore_production" {
+  project = "dekki-prod"
+  role    = "roles/datastore.user"
+  member  = "serviceAccount:dekki-runtime-production@dekki-prod.iam.gserviceaccount.com"
+
+  condition {
+    title       = "dekki-runtime-production Firestore access"
+    description = "Restrict dekki-runtime-production datastore.user to the (default) Firestore database."
+    expression  = "resource.name == \"projects/dekki-prod/databases/(default)\""
+  }
+}
