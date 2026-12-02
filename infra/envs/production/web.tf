@@ -20,4 +20,5 @@ module "web" {
   subdomain       = ""
   zone_name       = module.dns.zone_name
   hosting_site_id = "dekki-prod"
+  service_name    = module.app.service_name
 }

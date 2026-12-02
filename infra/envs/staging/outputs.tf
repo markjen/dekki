@@ -49,18 +49,18 @@ output "dns_zone_name" {
 }
 
 output "play_url" {
-  description = "HTTPS URL of the staging web app (Firebase Hosting, #61)."
-  value       = module.web.play_url
+  description = "HTTPS URL of the staging web app (Firebase Hosting, #61). Null while var.enable_web is false."
+  value       = length(module.web) > 0 ? module.web[0].play_url : null
 }
 
 output "api_url" {
-  description = "HTTPS URL of the table service's staging custom domain (Cloud Run domain mapping, #61)."
-  value       = module.web.api_url
+  description = "HTTPS URL of the table service's staging custom domain (Cloud Run domain mapping, #61). Null while var.enable_web is false."
+  value       = length(module.web) > 0 ? module.web[0].api_url : null
 }
 
 output "hosting_site_id" {
-  description = "Firebase Hosting site ID serving the staging web app."
-  value       = module.web.hosting_site_id
+  description = "Firebase Hosting site ID serving the staging web app. Null while var.enable_web is false."
+  value       = length(module.web) > 0 ? module.web[0].hosting_site_id : null
 }
 
 output "dns_name" {

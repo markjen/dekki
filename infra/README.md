@@ -667,10 +667,16 @@ the app module, `infra/envs/staging/main.tf`, #290).
 ### Apply record
 
 Not applied yet — this PR only adds the module and both env roots.
-Once it merges, apply the staging root through the reviewed apply
-path (`terraform-apply.yml`, #93) and record the run here: the site
-import (see below), the `custom_domain_required_dns_updates` output
-(any records Firebase still requires), and the `dig` / `curl`
+The staging instantiation is gated off by default
+(`var.enable_web = false` in `infra/envs/staging/web.tf`): the
+automatic staging apply runs a full-root apply on every server
+push, and would fail creating the already-existing site and the
+unverified `api.` mapping. Once it merges, do the site import and
+the domain verification (steps 1–2 below), flip `enable_web` to
+true in a follow-up, then apply the staging root through the
+reviewed apply path (`terraform-apply.yml`, #93) and record the
+run here: the `custom_domain_required_dns_updates` output (any
+records Firebase still requires), and the `dig` / `curl`
 verification.
 
 First-apply steps for staging (see also
@@ -680,7 +686,7 @@ First-apply steps for staging (see also
    project is already a Firebase project, so `dekki-staging`
    already exists as a site:
    `terraform -chdir=infra/envs/staging import
-   'module.web.google_firebase_hosting_site.site'
+   'module.web[0].google_firebase_hosting_site.site'
    'projects/dekki-staging/sites/dekki-staging'`.
 2. Verify ownership of the base domain `dekki.games` for the
    staging project (Search Console, once per project) — the
@@ -717,11 +723,9 @@ on a domain mapping or moves to a load balancer.
   associated-domains entitlement, Dart initial-link handler) — a
   mobile follow-up; until it lands, a `play.` link opens the web
   join screen, not the installed app.
-- The staging apply itself, the device verification, and a
-  credentialed plan job for the production root (the plan workflow
-  has jobs only for bootstrap and staging, so the production root
-  gets fmt/validate but no credentialed plan until a follow-up
-  adds the job).
+- The staging apply itself and the device verification. (The
+  production root already gets a credentialed plan:
+  `terraform-plan.yml` has a "Plan production root" job.)
 
 ## Operator root (`infra/operator/`)
 
