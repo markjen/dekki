@@ -138,9 +138,15 @@ fn bind_address() -> Result<String, Box<dyn std::error::Error>> {
         return Ok(address);
     }
     let port = match std::env::var("PORT") {
-        Ok(port) => port
-            .parse::<u16>()
-            .map_err(|_| format!("invalid PORT value {port:?}: expected a TCP port number"))?,
+        Ok(port) => {
+            let port = port
+                .parse::<u16>()
+                .map_err(|_| format!("invalid PORT value {port:?}: expected a TCP port number"))?;
+            if port == 0 {
+                return Err("invalid PORT value \"0\": expected a TCP port number".into());
+            }
+            port
+        }
         Err(_) => 8080,
     };
     Ok(format!("0.0.0.0:{port}"))

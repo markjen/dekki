@@ -10,8 +10,9 @@
 mock_provider "google" {}
 
 variables {
-  project_id = "dekki-staging"
-  env        = "staging"
+  project_id     = "dekki-staging"
+  env            = "staging"
+  allowed_origin = "https://play.staging.dekki.games"
 }
 
 run "plan_with_service_url" {

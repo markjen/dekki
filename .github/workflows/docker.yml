@@ -50,7 +50,9 @@ jobs:
       # a default project (#290).
       - name: Refuse to start without required config
         run: |
-          if docker run --rm dekki-server:ci; then
+          # Bound the wait: if the binary ever started, `timeout` kills
+          # it instead of hanging until the job timeout.
+          if timeout 15 docker run --rm dekki-server:ci; then
             echo "dekki-server started without DEKKI_IDENTITY_PLATFORM_PROJECT / DEKKI_INTEROP_ORIGIN; expected a startup error"
             exit 1
           fi
