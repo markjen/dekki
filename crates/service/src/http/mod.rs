@@ -397,9 +397,10 @@ where
 async fn run_service_call<T: Send + 'static>(
     call: impl FnOnce() -> Result<T, ServiceError> + Send + 'static,
 ) -> Result<T, ServiceError> {
-    tokio::task::spawn_blocking(call)
-        .await
-        .map_err(|_| ServiceError::Unavailable("service worker failed".into()))?
+    tokio::task::spawn_blocking(call).await.map_err(|error| {
+        crate::logging::log_blocking_worker_failure("http_service", &error);
+        ServiceError::Unavailable("service worker failed".into())
+    })?
 }
 
 async fn create_session<St, V>(
