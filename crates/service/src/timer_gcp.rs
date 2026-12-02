@@ -1139,7 +1139,8 @@ where
     .await;
     let outcome = match outcome {
         Ok(outcome) => outcome,
-        Err(_) => {
+        Err(error) => {
+            crate::logging::log_blocking_worker_failure("timer_callback", &error);
             log_rpc("TimerDeliver", table_hash, "unavailable", elapsed_ms());
             return fail(
                 StatusCode::SERVICE_UNAVAILABLE,
