@@ -28,7 +28,7 @@ block.
 | Instantiation | Hosts | Root | Status |
 | --- | --- | --- | --- |
 | Staging | `play.staging.dekki.games`, `api.staging.dekki.games` | `infra/envs/staging/web.tf` | Code in this PR, gated off by default (`var.enable_web = false`); flip it once the site import and the domain verification below are done, then apply through the reviewed apply path. |
-| Production | `play.dekki.games`, `api.dekki.games` | `infra/envs/production/web.tf` | **Code only.** Do not apply until #53's apex zone + registrar delegation are live and dekki-prod is a Firebase project (release issue). |
+| Production | `play.dekki.games`, `api.dekki.games` | `infra/envs/production/web.tf` | Gated off by default (`var.enable_web = false`, #320): the production root applies with web hosting disabled. Do not flip `enable_web` to true until #53's apex zone + registrar delegation are live and dekki-prod is a Firebase project (release issue). |
 | Sandbox | — | — | With the sandbox env root, when it exists. |
 
 The apex info site (#62) gets its own named Firebase site, not a
