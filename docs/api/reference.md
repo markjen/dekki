@@ -146,7 +146,8 @@ unauthenticated.
   max 100).
 - **`ListMySessionsResponse`** — `sessions`, `next_page_token`.
 - **`SessionSummary`** — `session_id`, `title`, `phase`,
-  `updated_at_unix_ms` (0 until the service records table activity times).
+  `updated_at_unix_ms` (the table's last committed change; never moves
+  backwards; 0 for a table created before activity times were recorded).
 - **`ListHandsRequest`** — `session_id`, `page_token`, `page_size`.
 - **`ListHandsResponse`** — `hands`, `next_page_token`.
 - **`GetHandRequest`** — `session_id`, `hand_id`, `page_token`,

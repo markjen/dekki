@@ -61,6 +61,10 @@ MODEL_STATE_BUDGET = {
     "SettlementIntegration": 500_000,
     # Two tables racing index-carrying commits on independent heads (#175).
     "StoreIndexes": 250_000,
+    # Table activity time (#359): two instances with clocks 0..3 and up to
+    # three commits, 208 distinct states locally; 2,000 leaves headroom for
+    # a third instance.
+    "TableActivity": 2_000,
     "TableLifecycle": 200_000,
     # The leader rail move (`rail` request kind, #73 slice 2) added a third
     # host command alongside move/start: 374,056 distinct states locally.

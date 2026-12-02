@@ -211,8 +211,8 @@ where
     /// never repeat or stall paging. A page can hold fewer sessions than
     /// the page size only when entries were skipped or the list ended.
     ///
-    /// `updated_at_unix_ms` is 0 (unknown): the head carries no activity
-    /// time yet (#359).
+    /// `updated_at_unix_ms` is the head's last activity time (#359), or 0
+    /// for a table created before the service recorded it.
     ///
     /// # Errors
     ///
@@ -293,7 +293,7 @@ where
             session_id: table.0.clone(),
             title: head.state.title.clone(),
             phase: wire_phase(head.state.lifecycle().phase()) as i32,
-            updated_at_unix_ms: 0,
+            updated_at_unix_ms: head.state.last_activity_ms,
         }))
     }
 
@@ -1468,6 +1468,10 @@ mod tests {
             .find(|s| s.session_id == first)
             .expect("listed");
         assert_eq!(friday.title, "Friday");
+        assert!(
+            friday.updated_at_unix_ms > 0,
+            "create stamps the activity time (#359)"
+        );
         assert_eq!(friday.phase, wire_phase(Phase::Idle) as i32);
 
         let nobody = list(&service, &principal("nobody"), "", 0).expect("list succeeds");

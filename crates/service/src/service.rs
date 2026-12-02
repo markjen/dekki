@@ -430,7 +430,9 @@ where
                 }
             })?;
         let table = session_id_for(principal, &request.request_id);
-        let state = SessionState::create(title, principal.clone(), display_name, table.0.clone());
+        let mut state =
+            SessionState::create(title, principal.clone(), display_name, table.0.clone());
+        state.last_activity_ms = new_context().now_ms;
         let head = Head::new(state, 0);
         // The creator's account entry lands in the same atomic step as
         // the head (#257): a table is never listed without its creator,
