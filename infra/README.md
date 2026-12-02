@@ -48,15 +48,22 @@ or folder.
   Scheduler, DNS, Monitoring, Logging, Firebase, Firebase Hosting.
   Enabling an API does not create the resource (Firestore database,
   Identity Platform config, DNS zone); the application roots do that.
-- One WIF pool `github` per project, each with two providers:
+- One WIF pool `github` per project, each with three providers:
   `github-plan` (repository `markjen/dekki`, ref `refs/heads/main`,
-  workflow file `.github/workflows/terraform-plan.yml`, no environment
-  — the credentialed plan workflow) and `github-apply` (same, plus
-  `environment` equal to the matching GitHub environment, workflow
-  file `.github/workflows/terraform-apply.yml` — the file is added by
-  #93; the provider and binding are already correct for it).
-- One plan and one apply service account per environment
-  (`dekki-plan-<env>`, `dekki-apply-<env>`). Plan is read-only
+  workflow files `.github/workflows/terraform-plan.yml` and
+  `.github/workflows/drift.yml`, no environment — the credentialed
+  plan workflow and the read-only drift workflow share the plan
+  identities, #93) and `github-apply` (same, plus `environment`
+  equal to the matching GitHub environment, workflow file
+  `.github/workflows/terraform-apply.yml` — the apply workflow added
+  by #93), and `github-deploy` (same repository/ref, workflow file
+  `.github/workflows/deploy.yml`, no environment claim — the deploy
+  workflow, #93; the deploy job declares the staging environment
+  for secret scoping, but the promotion path must not be gated by a
+  human approval, so the provider carries no environment claim).
+- One plan, one apply and one deploy service account per environment
+  (`dekki-plan-<env>`, `dekki-apply-<env>`, `dekki-deploy-<env>`).
+  Plan is read-only
   (`roles/viewer` plus `roles/serviceusage.serviceUsageConsumer` on
   its own project — #198: `roles/viewer` lacks
   `serviceusage.services.use`, so plan refreshes of API-backed
@@ -69,17 +76,30 @@ or folder.
   admin, KMS admin, Identity Platform admin, Service Usage admin,
   Cloud Scheduler admin, Cloud Tasks admin, Service Account User, DNS
   admin, Firebase Hosting admin, Monitoring admin, Logging config
-  writer — plus three conditional grants (see below). The apply
+  writer — plus three conditional grants (see below). Deploy holds
+  only the narrow roles the deploy workflow needs on its own
+  project: Artifact Registry writer (push the image), Cloud Run
+  viewer (verify the serving revision), Secret Manager admin
+  (create the JWKS secret containers and add key versions) — no
+  run.admin, no serviceAccountUser on the runtime identity, no
+  Firestore/KMS/IAM grants. Only the staging deploy account is
+  exercised today: promotion dispatches the apply workflow rather
+  than touching production GCP directly, so the production and
+  sandbox deploy accounts exist for symmetry and a future
+  direct-prod path. The apply
   accounts do **not** hold WIF administration, and their IAM-adjacent
   grants are conditioned so they cannot change the state bucket or
   their own IAM: this root stays operator-applied (see below).
 - WIF bindings: plan accounts accept `principalSet` on
-  `attribute.workflow_ref/markjen/dekki/.github/workflows/terraform-plan.yml@refs/heads/main`;
-  apply accounts accept `principalSet` on
-  `attribute.workflow_ref/markjen/dekki/.github/workflows/terraform-apply.yml@refs/heads/main`.
+  `attribute.workflow_ref/markjen/dekki/.github/workflows/terraform-plan.yml@refs/heads/main`
+  and on `.../drift.yml@refs/heads/main`; apply accounts accept
+  `principalSet` on
+  `attribute.workflow_ref/markjen/dekki/.github/workflows/terraform-apply.yml@refs/heads/main`;
+  deploy accounts accept `principalSet` on
+  `attribute.workflow_ref/markjen/dekki/.github/workflows/deploy.yml@refs/heads/main`.
   The provider conditions gate token issue; the bindings gate
-  impersonation. Plan and apply are separated by which workflow runs,
-  not only by environment (#136).
+  impersonation. Plan, apply and deploy are separated by which
+  workflow runs, not only by environment (#136, extended by #93).
 - Conditional apply grants (#137), each with an IAM condition:
   `roles/resourcemanager.projectIamAdmin` (may only grant the
   write-only telemetry roles in `local.grantable_roles` —
@@ -142,6 +162,36 @@ includes `getIamPolicy` (proof run 46233245203).
   the production apply identity — expected to fail, proving a plan
   token cannot impersonate an apply identity (#136); run it with
   `gh workflow run terraform-plan.yml --ref main -f negative_test_impersonation=true`.
+  Plan output is redirected to a file, never printed (#93): a plan
+  can carry sensitive values. A production app-root plan job is
+  still owed once that root lands (separate issue, #93).
+- `.github/workflows/deploy.yml` ("Deploy", #93) — push to main
+  builds and pushes the `dekki-server` image, fetches fresh JWKS
+  into Secret Manager, dispatches `terraform-apply.yml` for staging
+  with the exact digest, verifies staging serves it, and uploads the
+  `staging-deploy` artifact (`{"service_url", "image_digest"}`) that
+  `e2e-staging.yml` reads. A second trigger on the "E2E against
+  staging" run promotes the gated digest to production by
+  dispatching `terraform-apply.yml` for production — no human gate;
+  the gates are the reviewed PR to main and the green e2e run
+  (Mark, Nov 29). Runs as `dekki-deploy-staging` via the
+  `github-deploy` provider. See `docs/runbooks/deploy.md`.
+- `.github/workflows/terraform-apply.yml` (#93) — dispatch-only
+  apply of one environment root as `dekki-apply-<env>` via the
+  `github-apply` provider. Inputs: `environment`
+  (staging|production|sandbox) and `image_digest` (required when the
+  root declares `service_image` — applying without one would revert
+  the service to the hello placeholder). Plans, uploads the plan as
+  a 1-day artifact, applies, then verifies a clean post-apply plan.
+  The bootstrap and operator roots stay operator-applied and are
+  never applied by this workflow.
+- `.github/workflows/drift.yml` (#93) — daily (06:00 UTC) full
+  `terraform plan -detailed-exitcode` of the bootstrap and staging
+  roots as the plan identities (the `github-plan` provider accepts
+  this workflow's tokens too). Files or updates one `[drift] <root>`
+  issue per root with change counts and addresses only, uploads the
+  plan as a 1-day artifact, and closes the issue when a later run is
+  clean. The operator root is excluded (operator-only).
 
 ### Apply record
 
@@ -217,6 +267,17 @@ the role half of the condition is real and enforced. Both test
 bindings were removed again immediately; the staging project policy
 was verified clean afterwards, and a final operator plan reports
 no drift.
+
+Fifth apply — deploy identity (#93), PENDING at merge time: this
+PR adds the `github-deploy` provider per project, the
+`dekki-deploy-<env>` service accounts with their narrow roles
+(`local.deploy_roles`), and the deploy WIF bindings, plus the
+`drift.yml` principal sets on the plan bindings. An authorized
+operator applies the bootstrap root after merge (before the first
+`deploy.yml` run can authenticate) and records the run here: plan
+(additions only — 3 providers, 3 SAs, 9 role bindings, 3 deploy
+WIF bindings, and the 3 plan WIF bindings replaced by 6, one per
+env per workflow file) and the no-drift post-apply plan.
 
 ## Staging environment root (`infra/envs/staging/`)
 
@@ -297,6 +358,16 @@ Actions, and record a no-drift post-apply plan in the staging apply
 record — see the note on `timers_enqueuer` in
 `infra/modules/app/main.tf`. Until #93 lands and that proof runs,
 #194 stays open.
+
+Note on the live service's env vars (#93): as of 2026-12-01 the
+staging Cloud Run service has ZERO env vars although the module
+declares `DEKKI_TIMER_*` blocks. That is not drift vs state — the
+timer env vars landed in the module with #94 (PR #239, Nov 30),
+after this root's only apply (Nov 29), and the root has never been
+re-applied since. The first apply-identity plan will show them as
+additions, plus the #93 env vars (the JWKS secret refs) and the
+image change. (#290, merged Dec 1, now sets the Identity Platform
+project and origin in the module too.)
 
 ### Non-automatable steps
 

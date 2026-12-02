@@ -76,8 +76,10 @@ jobs:
           TF_VAR_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
           TF_VAR_operator_email: ${{ vars.TF_VAR_OPERATOR_EMAIL }}
         run: |
+          # Redirected to a file, never printed: a plan can carry
+          # sensitive values. On failure only the tail is shown.
           terraform init -input=false
-          terraform plan -input=false -out=tfplan
+          terraform plan -input=false -out=tfplan >plan-output.txt 2>&1 || { tail -n 30 plan-output.txt; exit 1; }
 
       - name: Upload plan
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -124,8 +126,10 @@ jobs:
           # module (#101, #289).
           TF_VAR_observability_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
         run: |
+          # Redirected to a file, never printed: a plan can carry
+          # sensitive values. On failure only the tail is shown.
           terraform init -input=false
-          terraform plan -input=false -out=tfplan
+          terraform plan -input=false -out=tfplan >plan-output.txt 2>&1 || { tail -n 30 plan-output.txt; exit 1; }
 
       - name: Upload plan
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

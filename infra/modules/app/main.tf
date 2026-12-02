@@ -87,12 +87,13 @@ resource "google_artifact_registry_repository" "dekki" {
 # pipeline a target to replace via var.service_image. Request-based
 # billing (cpu_idle) with zero minimum instances and a capped maximum.
 # The timer env vars below are the service's Cloud Tasks config (#94);
-# the OIDC signing keys are NOT env vars here — the deploy pipeline
-# (#93) fetches Google's certs into DEKKI_TASK_JWKS_JSON, and without
-# them the binary does not serve the timer callback. Authentication
-# is at the application layer (Identity Platform tokens), so the
-# service is publicly invocable; the runtime identity, not the
-# caller, holds all data access.
+# the OIDC signing keys arrive as secret env vars (var.idp_jwks_secret
+# / var.task_jwks_secret): the deploy pipeline (#93) fetches Google's
+# certs into Secret Manager on every deploy, and the runtime identity
+# reads them as `latest` at instance start. Authentication is at the
+# application layer (Identity Platform tokens), so the service is
+# publicly invocable; the runtime identity, not the caller, holds all
+# data access.
 
 resource "google_cloud_run_v2_service" "table" {
   project             = var.project_id
@@ -129,6 +130,36 @@ resource "google_cloud_run_v2_service" "table" {
       env {
         name  = "DEKKI_INTEROP_ORIGIN"
         value = var.allowed_origin
+      }
+
+      # JWKS secrets (#93): the deploy workflow fetches Google's certs
+      # into these Secret Manager secrets on every deploy and writes a
+      # new version; the service reads `latest` at instance start.
+      # The containers are owned by the deploy workflow, not by this
+      # module — Cloud Run refuses to deploy a revision referencing a
+      # secret with no versions, so Terraform-owned containers would
+      # deadlock the first apply (containers created, service update
+      # fails for lack of versions, versions writable only after the
+      # containers exist). This module only wires the references and
+      # grants the runtime identity secretAccessor on them.
+      env {
+        name = "DEKKI_IDP_JWKS_JSON"
+        value_source {
+          secret_key_ref {
+            secret  = var.idp_jwks_secret
+            version = "latest"
+          }
+        }
+      }
+
+      env {
+        name = "DEKKI_TASK_JWKS_JSON"
+        value_source {
+          secret_key_ref {
+            secret  = var.task_jwks_secret
+            version = "latest"
+          }
+        }
       }
 
       # Cloud Tasks timer config (#94). The callback URL is also the
@@ -446,6 +477,19 @@ resource "google_secret_manager_secret_iam_member" "secrets_accessor" {
 
   project   = var.project_id
   secret_id = google_secret_manager_secret.secrets[each.value].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+# JWKS secrets (#93): the containers are owned by the deploy workflow
+# (see the env vars above), so this module grants access only — the
+# secret_id is a name, not a managed resource, and no value ever
+# passes through Terraform.
+resource "google_secret_manager_secret_iam_member" "jwks_accessor" {
+  for_each = toset([var.idp_jwks_secret, var.task_jwks_secret])
+
+  project   = var.project_id
+  secret_id = each.value
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.runtime.email}"
 }

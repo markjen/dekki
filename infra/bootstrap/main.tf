@@ -131,6 +131,33 @@ locals {
     "roles/monitoring.metricWriter",
     "roles/cloudtrace.agent",
   ]
+
+  # Roles the per-environment deploy service accounts hold on their
+  # own project (#93). Narrow by design: the deploy workflow builds
+  # and pushes the image, fetches JWKS into Secret Manager, and
+  # verifies the staging revision — it never applies Terraform
+  # (the apply workflow does that as the apply identity) and never
+  # creates revisions or deploys as the runtime identity, so it holds
+  # no run.admin, no serviceAccountUser on the runtime identity, and
+  # no Firestore/KMS/IAM grants. The one broad grant is
+  # secretmanager.admin: creating a JWKS secret container is a
+  # project-level operation, so it cannot be scoped to the two secret
+  # names; the account is single-purpose (deploy.yml on main only)
+  # and per-environment, and the only secrets in these projects are
+  # the JWKS ones. If a finer split ever matters, the create can move
+  # to an operator step and this can drop to secret-level admin.
+  deploy_roles = [
+    # #93: push the built image to the env's Artifact Registry repo.
+    # Project-level because the repo is created by the app module in
+    # another root; the env's only repository is `dekki`.
+    "roles/artifactregistry.writer",
+    # #93: describe the Cloud Run service to verify the serving
+    # revision carries the deployed digest. Read-only; revisions are
+    # created by the apply identity, not here.
+    "roles/run.viewer",
+    # #93: create the JWKS secret containers and add key versions.
+    "roles/secretmanager.admin",
+  ]
 }
 
 # ---------------------------------------------------------------- projects
@@ -280,20 +307,29 @@ resource "google_storage_bucket_iam_member" "tfstate_apply" {
 }
 
 # ------------------------------------------- Workload Identity Federation
-# One pool per environment project, each with two providers:
-#   github-plan  — plan workflow, runs on main, no GitHub environment
+# One pool per environment project, each with three providers:
+#   github-plan  — plan + drift workflows, run on main, no GitHub
+#                   environment (both are read-only; drift.yml needs
+#                   the same plan identities to run
+#                   `terraform plan -detailed-exitcode`, #93)
 #   github-apply — apply workflow, runs on main inside the matching
 #                   GitHub environment (staging / production / sandbox)
-# Plan and apply identities are separated by WHICH WORKFLOW runs, not
-# only by environment: both providers map attribute.workflow_ref from
-# the token, the provider conditions require the matching workflow
-# file, and the service-account IAM bindings below accept only that
-# workflow's principal set. A plan token therefore cannot match an
-# apply binding even though it runs on main. (An earlier comment
-# claimed plan tokens never carry an environment claim; that was
-# wrong — the plan workflow used to declare `environment: production`
-# and its token did carry it. The plan job now declares no
-# environment, so its token carries no environment claim either.)
+#   github-deploy — deploy workflow, runs on main, no GitHub
+#                   environment (the deploy job declares the staging
+#                   environment for secret scoping, but the provider
+#                   carries no environment claim: the promotion path
+#                   must not be gated by a human approval, #93 §4)
+# Plan, apply and deploy identities are separated by WHICH WORKFLOW
+# runs, not only by environment: the providers map
+# attribute.workflow_ref from the token, the provider conditions
+# require the matching workflow file, and the service-account IAM
+# bindings below accept only that workflow's principal set. A plan
+# token therefore cannot match an apply or deploy binding even though
+# it runs on main. (An earlier comment claimed plan tokens never
+# carry an environment claim; that was wrong — the plan workflow used
+# to declare `environment: production` and its token did carry it.
+# The plan job now declares no environment, so its token carries no
+# environment claim either.)
 
 resource "google_iam_workload_identity_pool" "github" {
   for_each = local.envs
@@ -311,7 +347,7 @@ resource "google_iam_workload_identity_pool_provider" "github_plan" {
   workload_identity_pool_id          = google_iam_workload_identity_pool.github[each.key].workload_identity_pool_id
   workload_identity_pool_provider_id = "github-plan"
   display_name                       = "GitHub plan"
-  description                        = "OIDC provider for the credentialed Terraform plan workflow (main, no environment)."
+  description                        = "OIDC provider for the credentialed Terraform plan and drift workflows (main, no environment)."
 
   attribute_mapping = {
     "google.subject"        = "assertion.sub"
@@ -324,7 +360,11 @@ resource "google_iam_workload_identity_pool_provider" "github_plan" {
     "attribute.workflow_ref" = "assertion.workflow_ref"
   }
 
-  attribute_condition = "assertion.repository == \"${var.github_repo}\" && assertion.ref == \"refs/heads/main\" && assertion.workflow_ref == \"${var.github_repo}/.github/workflows/terraform-plan.yml@refs/heads/main\""
+  # Both the plan workflow and the drift workflow (#93) are read-only
+  # and run only from main; they share the plan identities, so the
+  # condition names both workflow files. Neither may impersonate an
+  # apply or deploy identity: those providers name their own files.
+  attribute_condition = "assertion.repository == \"${var.github_repo}\" && assertion.ref == \"refs/heads/main\" && (assertion.workflow_ref == \"${var.github_repo}/.github/workflows/terraform-plan.yml@refs/heads/main\" || assertion.workflow_ref == \"${var.github_repo}/.github/workflows/drift.yml@refs/heads/main\")"
 
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"
@@ -348,10 +388,43 @@ resource "google_iam_workload_identity_pool_provider" "github_apply" {
     "attribute.workflow_ref" = "assertion.workflow_ref"
   }
 
-  # The apply workflow file does not exist yet (added by #93); the
-  # condition and binding below are already correct for it, so no
-  # bootstrap change is needed when #93 lands.
+  # The apply workflow file is added by #93 alongside this provider;
+  # the condition and binding below are already correct for it.
   attribute_condition = "assertion.repository == \"${var.github_repo}\" && assertion.ref == \"refs/heads/main\" && assertion.environment == \"${each.value.github_env}\" && assertion.workflow_ref == \"${var.github_repo}/.github/workflows/terraform-apply.yml@refs/heads/main\""
+
+  oidc {
+    issuer_uri = "https://token.actions.githubusercontent.com"
+  }
+}
+
+# #93: the deploy workflow's provider. One per project, like plan and
+# apply. No environment claim: the deploy workflow authenticates once
+# as the staging deploy identity for the build/push/JWKS/verify steps
+# (the staging deploy job declares `environment: staging` for secret
+# scoping, but the token needs no environment claim to impersonate
+# the staging deploy SA), and promotion dispatches the apply workflow
+# rather than touching production GCP directly — so no production
+# deploy credential is exercised on the promotion path at all. The
+# production and sandbox deploy SAs below exist for symmetry and for
+# a future direct-prod path; only staging's is used today.
+resource "google_iam_workload_identity_pool_provider" "github_deploy" {
+  for_each = local.envs
+
+  project                            = each.value.project_id
+  workload_identity_pool_id          = google_iam_workload_identity_pool.github[each.key].workload_identity_pool_id
+  workload_identity_pool_provider_id = "github-deploy"
+  display_name                       = "GitHub deploy"
+  description                        = "OIDC provider for the deploy workflow (main, no environment)."
+
+  attribute_mapping = {
+    "google.subject"         = "assertion.sub"
+    "attribute.repository"   = "assertion.repository"
+    "attribute.ref"          = "assertion.ref"
+    "attribute.environment"  = "assertion.environment"
+    "attribute.workflow_ref" = "assertion.workflow_ref"
+  }
+
+  attribute_condition = "assertion.repository == \"${var.github_repo}\" && assertion.ref == \"refs/heads/main\" && assertion.workflow_ref == \"${var.github_repo}/.github/workflows/deploy.yml@refs/heads/main\""
 
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"
@@ -361,7 +434,10 @@ resource "google_iam_workload_identity_pool_provider" "github_apply" {
 # ------------------------------------------------- plan / apply identities
 # One pair per environment, in that environment's project. Plan is
 # read-only; apply holds the roles the application roots need on their
-# own project (see local.apply_roles).
+# own project (see local.apply_roles). Deploy (#93) is a third
+# identity per environment: it builds/pushes the image, fetches JWKS
+# into Secret Manager and verifies the staging revision, and holds
+# only local.deploy_roles.
 
 resource "google_service_account" "plan" {
   for_each = local.envs
@@ -379,6 +455,15 @@ resource "google_service_account" "apply" {
   account_id   = "dekki-apply-${each.key}"
   display_name = "dekki ${each.key} Terraform apply"
   description  = "Terraform apply identity for dekki ${each.key}, assumed by GitHub Actions via Workload Identity Federation from the ${each.value.github_env} environment."
+}
+
+resource "google_service_account" "deploy" {
+  for_each = local.envs
+
+  project      = each.value.project_id
+  account_id   = "dekki-deploy-${each.key}"
+  display_name = "dekki ${each.key} deploy"
+  description  = "Deploy identity for dekki ${each.key}: builds and pushes the service image, fetches JWKS into Secret Manager and verifies the staging revision. Assumed by GitHub Actions via Workload Identity Federation from deploy.yml on main."
 }
 
 resource "google_project_iam_member" "plan_viewer" {
@@ -436,6 +521,18 @@ resource "google_project_iam_member" "apply_roles" {
   project = local.envs[each.value.env].project_id
   role    = each.value.role
   member  = "serviceAccount:${google_service_account.apply[each.value.env].email}"
+}
+
+# #93: the deploy identities' narrow roles (see local.deploy_roles).
+resource "google_project_iam_member" "deploy_roles" {
+  for_each = {
+    for pair in setproduct(keys(local.envs), local.deploy_roles) :
+    "${pair[0]}-${pair[1]}" => { env = pair[0], role = pair[1] }
+  }
+
+  project = local.envs[each.value.env].project_id
+  role    = each.value.role
+  member  = "serviceAccount:${google_service_account.deploy[each.value.env].email}"
 }
 
 # IAM-adjacent grants, each with a condition (see #137). None of
@@ -505,15 +602,22 @@ resource "google_project_iam_member" "apply_storage_admin" {
 
 # Only tokens from the plan workflow file on main may assume the plan
 # identity; only tokens from the apply workflow file on main inside
-# the matching GitHub environment may assume the apply identity. The
-# provider conditions above enforce the same rules at token issue
-# time; these bindings enforce them at impersonation time.
+# the matching GitHub environment may assume the apply identity; only
+# tokens from the deploy workflow file on main may assume the deploy
+# identity. The provider conditions above enforce the same rules at
+# token issue time; these bindings enforce them at impersonation time.
+# The plan binding covers both the plan and drift workflows (#93):
+# both are read-only and run only from main, and they share the plan
+# identities.
 resource "google_service_account_iam_member" "plan_wif" {
-  for_each = local.envs
+  for_each = {
+    for pair in setproduct(keys(local.envs), ["terraform-plan.yml", "drift.yml"]) :
+    "${pair[0]}-${pair[1]}" => { env = pair[0], workflow = pair[1] }
+  }
 
-  service_account_id = google_service_account.plan[each.key].name
+  service_account_id = google_service_account.plan[each.value.env].name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/projects/${each.value.project_number}/locations/global/workloadIdentityPools/github/attribute.workflow_ref/${var.github_repo}/.github/workflows/terraform-plan.yml@refs/heads/main"
+  member             = "principalSet://iam.googleapis.com/projects/${local.envs[each.value.env].project_number}/locations/global/workloadIdentityPools/github/attribute.workflow_ref/${var.github_repo}/.github/workflows/${each.value.workflow}@refs/heads/main"
 }
 
 resource "google_service_account_iam_member" "apply_wif" {
@@ -522,4 +626,12 @@ resource "google_service_account_iam_member" "apply_wif" {
   service_account_id = google_service_account.apply[each.key].name
   role               = "roles/iam.workloadIdentityUser"
   member             = "principalSet://iam.googleapis.com/projects/${each.value.project_number}/locations/global/workloadIdentityPools/github/attribute.workflow_ref/${var.github_repo}/.github/workflows/terraform-apply.yml@refs/heads/main"
+}
+
+resource "google_service_account_iam_member" "deploy_wif" {
+  for_each = local.envs
+
+  service_account_id = google_service_account.deploy[each.key].name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principalSet://iam.googleapis.com/projects/${each.value.project_number}/locations/global/workloadIdentityPools/github/attribute.workflow_ref/${var.github_repo}/.github/workflows/deploy.yml@refs/heads/main"
 }

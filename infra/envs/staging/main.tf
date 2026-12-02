@@ -24,6 +24,16 @@ module "app" {
   max_instances  = var.max_instances
   allowed_origin = "https://play.staging.dekki.games"
 
+  # JWKS secrets (#93): the deploy workflow owns the containers and
+  # writes a fresh key version on every deploy; the module wires them
+  # as secret env vars and grants the runtime identity access. Names
+  # are the module defaults, passed explicitly so the contract is
+  # visible at the root. The first deploy after this lands creates
+  # them — a standalone plan/apply before that first deploy fails on
+  # the missing secrets (see docs/runbooks/deploy.md).
+  idp_jwks_secret  = "dekki-idp-jwks"
+  task_jwks_secret = "dekki-task-jwks"
+
   # The table service's public URL (#289): the module cannot derive
   # it from the service resource itself (self-referential), and the
   # run.app hash is assigned by Google, not the project number.

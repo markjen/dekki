@@ -1,0 +1,347 @@
+# Deploy (#93).
+#
+# Push to main builds the dekki-server image, pushes it to Artifact
+# Registry, fetches fresh JWKS into Secret Manager, and applies the
+# staging root with the exact image digest. A successful deploy
+# uploads the staging-deploy artifact {"service_url", "image_digest"}
+# that e2e-staging.yml reads — the workflow name MUST stay "Deploy"
+# and the artifact name MUST stay "staging-deploy" (that contract is
+# owned by #191).
+#
+# Promotion is a second trigger on this file, not a second file: when
+# the "E2E against staging" run concludes success, the promote job
+# re-reads the digest that run gated, verifies the live staging
+# service actually serves it, and dispatches terraform-apply.yml for
+# production with that digest. There is no human approval gate on
+# promotion: the gates are the reviewed PR to main (required checks +
+# review) and the green e2e run (Mark, Nov 29). A red e2e run never
+# reaches this job — e2e-staging only runs its suite on a successful
+# deploy, and this job only runs on a successful e2e run — so prod
+# stays on its current revision.
+#
+# Promotion is built but UNPROVEN until the production app root
+# lands (separate issue — the prod root is DNS-only today): the
+# promote job fails loudly with the blocker named when the prod root
+# does not instantiate the app module yet, instead of dispatching an
+# apply that would deploy nothing.
+#
+# First run after merge: the deploy job creates the JWKS secret
+# containers (the app module only wires them — see
+# infra/modules/app/main.tf) and writes the first key versions, then
+# dispatches the staging apply. No standalone terraform-apply.yml
+# run may precede it: the apply fails on the missing secrets (see
+# docs/runbooks/deploy.md).
+#
+# No long-lived keys anywhere: Google access is short-lived WIF
+# tokens as dekki-deploy-staging; the apply runs as the separate
+# dekki-apply-<env> identity via terraform-apply.yml.
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - crates/service/**
+      - crates/auth/**
+      - crates/store/**
+      - crates/table/**
+      - crates/proto/**
+      - .github/workflows/deploy.yml
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["E2E against staging"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+  actions: write
+
+# Deploys serialize: two concurrent deploys would dispatch two
+# applies on the same root and fight over the state lock. Queued
+# runs wait; none is ever cancelled mid-flight.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  STAGING_PROJECT: dekki-staging
+  STAGING_PROJECT_NUMBER: "633758633000"
+  STAGING_REGION: us-central1
+  STAGING_SERVICE: dekki-table-service
+  STAGING_IMAGE: us-central1-docker.pkg.dev/dekki-staging/dekki/dekki-server
+
+jobs:
+  build-push:
+    # The push/dispatch path only. The workflow_run (promote) path
+    # skips straight to the promote job.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      image_digest: ${{ steps.push.outputs.image_digest }}
+      apply_after: ${{ steps.dispatch.outputs.apply_after }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@71fee32a0bb7e97b4d33d548e7d957010649d8fa # v2.1.3
+        with:
+          workload_identity_provider: projects/${{ env.STAGING_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github/providers/github-deploy
+          service_account: dekki-deploy-staging@${{ env.STAGING_PROJECT }}.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
+        with:
+          version: ">= 495.0.0"
+
+      - name: Build and push the server image
+        id: push
+        run: |
+          set -euo pipefail
+          gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
+          docker buildx build . \
+            --tag "${{ env.STAGING_IMAGE }}:${{ github.sha }}" \
+            --metadata-file "$RUNNER_TEMP/build-metadata.json" \
+            --push
+          digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/build-metadata.json")
+          if [[ -z "$digest" || "$digest" == "null" ]]; then
+            echo "::error::No image digest in the build metadata — the push did not record one."
+            exit 1
+          fi
+          echo "image_digest=${{ env.STAGING_IMAGE }}@${digest}" >> "$GITHUB_OUTPUT"
+          echo "Pushed ${{ env.STAGING_IMAGE }}@${digest}"
+
+      - name: Fetch JWKS into Secret Manager
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The Identity Platform verifier (crates/auth) trusts the
+          # securetoken JWKS; timer deliveries verify against
+          # Google's OIDC certs (crates/service/src/timer_gcp.rs).
+          # Both are public key sets — no secret material is fetched
+          # from anywhere private — but they ride in Secret Manager
+          # so the service reads them as env vars, never from the
+          # image or Terraform state. A new version per deploy keeps
+          # rotation to a redeploy (in-process refresh is #291).
+          fetch() {
+            local url="$1" secret="$2"
+            local jwks
+            jwks=$(curl -fsSL --max-time 30 "$url")
+            if ! echo "$jwks" | jq -e '.keys | length > 0' >/dev/null; then
+              echo "::error::JWKS fetch from $url returned no keys."
+              exit 1
+            fi
+            if ! gcloud secrets describe "$secret" --project "${{ env.STAGING_PROJECT }}" >/dev/null 2>&1; then
+              gcloud secrets create "$secret" --project "${{ env.STAGING_PROJECT }}" --replication-policy=automatic
+            fi
+            echo "$jwks" | gcloud secrets versions add "$secret" --project "${{ env.STAGING_PROJECT }}" --data-file=-
+            echo "Wrote a new version of $secret ($(echo "$jwks" | jq -r '.keys | length') keys)"
+          }
+          fetch "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com" "dekki-idp-jwks"
+          fetch "https://www.googleapis.com/oauth2/v3/certs" "dekki-task-jwks"
+
+      - name: Dispatch the staging apply
+        id: dispatch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Record the dispatch time (minus a margin for clock skew)
+          # so the verify job can identify this apply run afterwards:
+          # the apply run's head SHA is main's tip at dispatch time,
+          # which a newer push may already have moved past.
+          echo "apply_after=$(date -u -d '120 seconds ago' +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          gh workflow run terraform-apply.yml --ref main \
+            -f environment=staging \
+            -f image_digest="${{ steps.push.outputs.image_digest }}"
+          echo "Dispatched terraform-apply.yml for staging with ${{ steps.push.outputs.image_digest }}"
+
+  deploy-staging:
+    needs: build-push
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: staging
+    steps:
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@71fee32a0bb7e97b4d33d548e7d957010649d8fa # v2.1.3
+        with:
+          workload_identity_provider: projects/${{ env.STAGING_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github/providers/github-deploy
+          service_account: dekki-deploy-staging@${{ env.STAGING_PROJECT }}.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
+        with:
+          version: ">= 495.0.0"
+
+      - name: Wait for the staging apply to finish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.build-push.outputs.image_digest }}
+        run: |
+          set -euo pipefail
+          # The apply run this deploy dispatched is the newest
+          # terraform-apply.yml run on main created after the
+          # dispatch (identified by time, not head SHA — see the
+          # dispatch step). Poll it to completion (the apply workflow
+          # itself verifies a no-drift post-apply plan before it goes
+          # green).
+          deadline=$((SECONDS + 1500))
+          after='${{ needs.build-push.outputs.apply_after }}'
+          while [[ $SECONDS -lt $deadline ]]; do
+            run_id=$(gh run list --workflow terraform-apply.yml --branch main --limit 10 --json databaseId,createdAt --jq --arg after "$after" '.[] | select(.createdAt > $after) | .databaseId' | head -n 1)
+            if [[ -n "$run_id" ]]; then
+              status=$(gh run view "$run_id" --json status,conclusion --jq '"\(.status)/\(.conclusion)"')
+              echo "Apply run $run_id: $status"
+              case "$status" in
+                completed/success)
+                  echo "Staging apply succeeded."
+                  exit 0
+                  ;;
+                completed/*)
+                  echo "::error::Staging apply run $run_id ended $status — see https://github.com/${{ github.repository }}/actions/runs/$run_id"
+                  exit 1
+                  ;;
+              esac
+            fi
+            sleep 30
+          done
+          echo "::error::Timed out waiting for the staging apply run to appear or finish."
+          exit 1
+
+      - name: Verify staging serves the deployed digest
+        shell: bash
+        env:
+          DIGEST: ${{ needs.build-push.outputs.image_digest }}
+        run: |
+          set -euo pipefail
+          serving=$(gcloud run services describe "${{ env.STAGING_SERVICE }}" \
+            --project "${{ env.STAGING_PROJECT }}" --region "${{ env.STAGING_REGION }}" \
+            --format='value(spec.template.spec.containers[0].image)')
+          if [[ "$serving" != "$DIGEST" ]]; then
+            echo "::error::Staging serves $serving, not the deployed digest $DIGEST."
+            exit 1
+          fi
+          service_url=$(gcloud run services describe "${{ env.STAGING_SERVICE }}" \
+            --project "${{ env.STAGING_PROJECT }}" --region "${{ env.STAGING_REGION }}" \
+            --format='value(status.url)')
+          echo "SERVICE_URL=$service_url" >> "$GITHUB_ENV"
+          # Health + readiness: /readyz is store-backed, so this also
+          # proves the binary booted with its store. Authenticated
+          # RPCs are the e2e suite's job, not this step's.
+          for _ in $(seq 1 30); do
+            if curl -fsS "$service_url/health" >/dev/null && curl -fsS "$service_url/readyz" >/dev/null; then
+              echo "Staging healthy at $service_url (digest $DIGEST)"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Staging did not answer /health + /readyz at $service_url within 5 minutes."
+          exit 1
+
+      - name: Upload the staging-deploy artifact
+        shell: bash
+        env:
+          DIGEST: ${{ needs.build-push.outputs.image_digest }}
+        run: |
+          set -euo pipefail
+          jq -n --arg service_url "$SERVICE_URL" --arg image_digest "$DIGEST" \
+            '{service_url: $service_url, image_digest: $image_digest}' \
+            > staging-deploy.json
+          cat staging-deploy.json
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: staging-deploy
+          path: staging-deploy.json
+          retention-days: 7
+          if-no-files-found: error
+
+  promote:
+    # Triggered by the E2E against staging run completing. Only a
+    # green e2e run promotes; a red run never reaches this job.
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          ref: main
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@71fee32a0bb7e97b4d33d548e7d957010649d8fa # v2.1.3
+        with:
+          workload_identity_provider: projects/${{ env.STAGING_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github/providers/github-deploy
+          service_account: dekki-deploy-staging@${{ env.STAGING_PROJECT }}.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
+        with:
+          version: ">= 495.0.0"
+
+      - name: Resolve the gated digest
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          E2E_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          # The e2e run gated the deploy of this SHA. Find that deploy
+          # run and re-read its staging-deploy artifact — the digest
+          # is the promotion's source of truth, not this run's SHA.
+          deploy_run=$(gh run list --workflow deploy.yml --branch main --status success --limit 20 \
+            --json databaseId,headSha --jq --arg sha "$E2E_SHA" '.[] | select(.headSha == $sha) | .databaseId' | head -n 1)
+          if [[ -z "$deploy_run" ]]; then
+            echo "::error::No successful Deploy run found for $E2E_SHA — cannot determine the gated digest, promotion blocked."
+            exit 1
+          fi
+          gh run download "$deploy_run" --name staging-deploy --dir "$RUNNER_TEMP/staging-deploy"
+          digest=$(jq -r '.image_digest' "$RUNNER_TEMP/staging-deploy/staging-deploy.json")
+          if [[ -z "$digest" || "$digest" == "null" ]]; then
+            echo "::error::staging-deploy artifact from run $deploy_run has no image_digest."
+            exit 1
+          fi
+          echo "image_digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Gated digest: $digest (deploy run $deploy_run)"
+
+      - name: Verify staging still serves the gated digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          serving=$(gcloud run services describe "${{ env.STAGING_SERVICE }}" \
+            --project "${{ env.STAGING_PROJECT }}" --region "${{ env.STAGING_REGION }}" \
+            --format='value(spec.template.spec.containers[0].image)')
+          if [[ "$serving" != "${{ steps.resolve.outputs.image_digest }}" ]]; then
+            echo "::error::Staging now serves $serving, not the gated digest ${{ steps.resolve.outputs.image_digest }} — a newer deploy superseded it. Promotion blocked; the newer deploy's e2e run will promote its own digest."
+            exit 1
+          fi
+          echo "Staging serves the gated digest."
+
+      - name: Check the production app root exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -q 'module "app"' infra/envs/production/main.tf; then
+            echo "::error::Promotion blocked: infra/envs/production does not instantiate the app module yet (production app root issue — DNS-only today). No apply was dispatched and production is untouched."
+            exit 1
+          fi
+          echo "Production app root is instantiated."
+
+      - name: Dispatch the production apply
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh workflow run terraform-apply.yml --ref main \
+            -f environment=production \
+            -f image_digest="${{ steps.resolve.outputs.image_digest }}"
+          echo "Dispatched terraform-apply.yml for production with ${{ steps.resolve.outputs.image_digest }}"
