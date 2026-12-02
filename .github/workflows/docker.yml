@@ -73,7 +73,7 @@ jobs:
             -e DEKKI_INVITE_INDEX_KEYS=1:0101010101010101010101010101010101010101010101010101010101010101 \
             -e DEKKI_INVITE_WRAP_KEY=0202020202020202020202020202020202020202020202020202020202020202 \
             dekki-server:ci
-          # The image runs in identity-platform mode with no keys loaded,
+          # The image runs in identity-platform mode with no signing keys loaded,
           # so auth fails; the server still answers health probes and the
           # catalog fixture. /readyz is 503 until the signing keys have
           # ever loaded (#291), so wait for the background fetch to land

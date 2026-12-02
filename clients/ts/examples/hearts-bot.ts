@@ -140,9 +140,9 @@ try {
     sessionId,
     requestId: globalThis.crypto.randomUUID(),
     // The join bumped the state version after the hand-start attempt,
-    // so the play carries the fresh view's version, not the stale one:
-    // otherwise the server answers StaleVersion before validating the
-    // play.
+    // so the play carries the fresh view's version. (This play is
+    // rejected for its empty hand_id before the version is checked, so
+    // the fresh version only matters once hands are dealt.)
     expectedStateVersion: view.session?.stateVersion ?? handStateVersion,
     authorityEpoch: view.session?.authorityEpoch ?? handAuthorityEpoch,
     expectedTurnToken: 0n,

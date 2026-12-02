@@ -419,7 +419,6 @@ where
         }
     }
 
-
     /// Attach the Identity Platform deleter (#97). Without it, drives
     /// retire tables but the identity step stays pending: the response
     /// reports `Retired`, never `Complete`, and a later drive with a
@@ -431,7 +430,6 @@ where
             ..self
         }
     }
-
 
     /// Use `kms` for invite codes, reserving new codes under index key
     /// version `current` and resolving lookups against `previous` too
