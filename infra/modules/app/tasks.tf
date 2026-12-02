@@ -42,6 +42,6 @@ output "timer_invoker_service_account" {
 }
 
 output "timer_callback_url" {
-  description = "HTTPS URL of the timer callback; also the OIDC audience for task tokens."
-  value       = "${google_cloud_run_v2_service.table.uri}/internal/timers/deliver"
+  description = "HTTPS URL of the timer callback; also the OIDC audience for task tokens. Empty while var.service_url is unset (timers disabled)."
+  value       = local.timer_callback_url
 }

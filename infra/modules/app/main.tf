@@ -34,6 +34,16 @@ locals {
     "roles/monitoring.metricWriter",
     "roles/cloudtrace.agent",
   ]
+
+  # Timer callback URL (#94, #289): the service's own URL plus
+  # /internal/timers/deliver, also the OIDC audience for delivery
+  # tokens. Built from var.service_url, NOT from
+  # google_cloud_run_v2_service.table.uri — the service resource may
+  # not reference its own attributes (Terraform rejects
+  # self-referential blocks at plan time, while validate passes).
+  # Empty when var.service_url is unset: the env var is then omitted
+  # and the service runs with timers disabled.
+  timer_callback_url = var.service_url == "" ? "" : "${var.service_url}/internal/timers/deliver"
 }
 
 # ------------------------------------------------------- runtime identity
@@ -106,7 +116,11 @@ resource "google_cloud_run_v2_service" "table" {
 
       # Cloud Tasks timer config (#94). The callback URL is also the
       # OIDC audience for delivery tokens; the invoker email is the
-      # identity the tokens are minted as (see tasks.tf).
+      # identity the tokens are minted as (see tasks.tf). The callback
+      # URL comes from var.service_url (local.timer_callback_url),
+      # never from this resource's own uri (#289: self-referential).
+      # The block is omitted while var.service_url is unset, and the
+      # service then runs with timers disabled.
       env {
         name  = "DEKKI_TIMER_PROJECT_ID"
         value = var.project_id
@@ -122,9 +136,12 @@ resource "google_cloud_run_v2_service" "table" {
         value = google_cloud_tasks_queue.timers.name
       }
 
-      env {
-        name  = "DEKKI_TIMER_CALLBACK_URL"
-        value = "${google_cloud_run_v2_service.table.uri}/internal/timers/deliver"
+      dynamic "env" {
+        for_each = local.timer_callback_url != "" ? [local.timer_callback_url] : []
+        content {
+          name  = "DEKKI_TIMER_CALLBACK_URL"
+          value = env.value
+        }
       }
 
       env {

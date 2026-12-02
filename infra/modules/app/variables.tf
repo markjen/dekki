@@ -23,6 +23,12 @@ variable "env" {
   }
 }
 
+variable "service_url" {
+  description = "Public HTTPS URL of the Cloud Run table service (its run.app URL), used to build the timer callback URL (DEKKI_TIMER_CALLBACK_URL). It cannot be derived inside the module: the service resource may not reference its own uri (Terraform rejects self-referential blocks at plan time, #289), and the run.app hash is assigned by Google — it is not the project number (verified: staging's is dekki-table-service-zimr2y22fa-uc.a.run.app, not ...-633758633000...). The hash is stable for a given project and service name, so set it once per environment. Empty (the default) omits the callback env var and the service runs with timers disabled (it logs timer_disabled); a new environment applies first with the default, then sets this from the deployed service's URI (module.app.service_uri output) and re-applies."
+  type        = string
+  default     = ""
+}
+
 variable "service_image" {
   description = "Container image for the Cloud Run table service. Defaults to the Cloud Run hello image until the deploy pipeline (#93) supplies the built service image as this variable; never deploy imperatively with gcloud run deploy, or Terraform will report image drift."
   type        = string
