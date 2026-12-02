@@ -44,6 +44,7 @@ step passed; exit 1 means a step failed. Skipped steps never fail the run.
 | `DEKKI_E2E_IDENTITY_API_KEY` | — | Identity Platform web API key (public client key) for anonymous sign-in. Required in `identity-platform` mode. |
 | `DEKKI_E2E_IDENTITY_BASE_URL` | `https://identitytoolkit.googleapis.com` | Identity Toolkit base URL; point at the Auth emulator to test the sign-in shape locally. |
 | `DEKKI_E2E_IMAGE_DIGEST` | — | Image digest under test; recorded in the report. |
+| `DEKKI_E2E_REVISION` | — | Expected Cloud Run revision. Staging deployment supplies it, and every table-service response must identify that revision. |
 | `DEKKI_E2E_RUN_ID` | random | Run id; every table and display name is `e2e-<runId>…`. |
 | `DEKKI_E2E_REPORT` | `e2e-report.json` | Report path. |
 
