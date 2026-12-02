@@ -199,9 +199,10 @@ jobs:
           }
           # True when flutter never ran a test: DDS failed to start and the
           # test file failed to load with zero tests passed (see #326).
-          # The DDS failure string only appears for that pre-test startup
-          # failure, and an assertion failure always runs at least one
-          # test, so a real test failure never matches.
+          # The guard is 'Failed to load', which only appears when the
+          # test file never loads — an assertion failure loads the file,
+          # so a real test failure never matches even when it passes
+          # zero tests.
           is_dds_startup_failure() {
             local log=$1
             grep -qF 'Failed to start Dart Development Service' "$log" \
@@ -214,9 +215,10 @@ jobs:
           # (connection refused) and the load timed out with zero tests
           # passed. The refused ports in the log are Dart's local
           # ephemeral ports, not the destination — the destination was
-          # the advertised DDS endpoint. An assertion failure always
-          # runs at least one test and never prints "Failed to load",
-          # so a real test failure never matches.
+          # the advertised DDS endpoint. The guard is "Failed to load",
+          # which only appears when the test file never loads — an
+          # assertion failure loads the file, so a real test failure
+          # never matches even when it passes zero tests.
           is_vm_service_attach_failure() {
             local log=$1
             grep -qF 'Dart Development Service started at' "$log" \
