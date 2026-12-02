@@ -70,12 +70,19 @@ jobs:
             dekki-server:ci
           # The image runs in identity-platform mode with no keys loaded,
           # so auth fails; the server still answers health probes and the
-          # catalog fixture.
+          # catalog fixture. /readyz is 503 until the signing keys have
+          # ever loaded (#291), so wait for the background fetch to land
+          # before probing readiness: a failed fetch retries after 60s,
+          # so the deadline covers one retry.
           for _ in 1 2 3 4 5 6 7 8 9 10; do
             if curl -fsS http://127.0.0.1:18099/health >/dev/null; then break; fi
             sleep 1
           done
           curl -fsS http://127.0.0.1:18099/health
+          for _ in $(seq 1 150); do
+            if curl -fsS http://127.0.0.1:18099/readyz >/dev/null; then break; fi
+            sleep 1
+          done
           curl -fsS http://127.0.0.1:18099/readyz
           curl -fsS -X POST http://127.0.0.1:18099/dekki.card.v1.CardTableService/GetRuleCatalog \
             -H 'Content-Type: application/json' -H 'connect-protocol-version: 1' -d '{}' \

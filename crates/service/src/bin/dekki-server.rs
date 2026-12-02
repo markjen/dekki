@@ -86,8 +86,25 @@ impl Verifier for AnyVerifier {
     }
 }
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Build the blocking JWKS client before entering the runtime:
+    // reqwest documents that blocking `ClientBuilder::build()` panics
+    // when called from within an async runtime, and in debug builds
+    // its internal wait builds a throwaway runtime and drops it while
+    // the outer runtime is active — the server died at startup on
+    // every debug run (#306). The fetches themselves run on the
+    // blocking thread pool, so they never stall this current-thread
+    // runtime.
+    let http_client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(run(http_client))
+}
+
+async fn run(http_client: reqwest::blocking::Client) -> Result<(), Box<dyn std::error::Error>> {
     let address = bind_address()?;
     let auth_mode = std::env::var("DEKKI_AUTH_MODE").unwrap_or_else(|_| "identity-platform".into());
 
@@ -104,13 +121,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     let origin: HeaderValue = origin.parse()?;
-
-    // One shared blocking client for the JWKS fetches. The fetches run
-    // on the blocking thread pool, so they never stall this
-    // current-thread runtime.
-    let http_client = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(30))
-        .build()?;
 
     let (verifier, idp_refresher) = match auth_mode.as_str() {
         "test" => {
