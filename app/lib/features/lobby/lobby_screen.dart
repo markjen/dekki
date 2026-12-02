@@ -5,8 +5,9 @@
 /// table read sync: table name, connection status, selected game, seat
 /// list with the ★ leader, the rail, Share invite until seats fill, Start
 /// hand with its reason, Ready for everyone else, Choose game with
-/// per-game settings inline, and the table menu (rotate invite, archive,
-/// leave).
+/// per-game settings inline, and the table menu — leader: Chips (the
+/// host chips sheet, #286), Move deal, End hand during a hand; owner:
+/// rotate invite, archive; everyone: leave.
 ///
 /// The screen owns no authority: every button sends one command through
 /// [TableCommandSync] and the server re-checks the leader, phase and
@@ -18,9 +19,11 @@
 /// Presentation only, over modelled state: no TLA+ model is needed for
 /// this change because it adds no shared or durable state — it renders
 /// the `SessionView` the #73 projection already delivers and sends the
-/// commands #56/#58/#63 already model. The gaps where the projection
-/// does not yet deliver what the mockups show are recorded in
-/// `lobby_view_model.dart` and in the PR, not papered over here.
+/// commands #56/#58/#63/#73 already model (reset chips and move deal
+/// are #73's `reset_chips` and `move_deal`, end hand is #58's
+/// `end_hand`). The gaps where the projection does not yet deliver what
+/// the mockups show are recorded in `lobby_view_model.dart` and in the
+/// PR, not papered over here.
 library;
 
 import 'dart:async';
@@ -35,6 +38,7 @@ import '../../api/gen/dekki/card/v1/table.pb.dart';
 import '../../api/table_command_sync.dart';
 import '../../api/table_read_sync.dart';
 import '../../core/core.dart';
+import 'chips/host_chips_sheet.dart';
 import 'game_settings.dart';
 import 'lobby_view_model.dart';
 
@@ -391,6 +395,86 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     return confirmed ?? false;
   }
 
+  /// Opens the host chips sheet (#286). The sheet stays reachable
+  /// during a hand: adjustments disable then, but Reset chips does not.
+  Future<void> _openChipsSheet(LobbyViewModel model) {
+    return showHostChipsSheet(
+      context: context,
+      tableTitle: model.title,
+      members: model.session.members,
+      defaultStack: model.session.defaultStack.toInt(),
+      viewerMemberId: model.session.viewerMemberId,
+      leaderMemberId: model.leaderMemberId,
+      handInProgress: model.isPlaying,
+      onSubmit: (request) => unawaited(_submit(request)),
+    );
+  }
+
+  /// Moves the dealer button to a seated member's flow seat (#286).
+  ///
+  /// The projection carries no current dealer seat, so the picker shows
+  /// seats, not who deals now. The picked seat deals the next hand when
+  /// the table is between hands; the seat after it deals when a hand is
+  /// in progress or just settled.
+  Future<void> _moveDeal(LobbyViewModel model) async {
+    final seated = [
+      for (final seat in model.seats)
+        if (seat.member != null) seat,
+    ];
+    if (seated.isEmpty) return;
+    final picked = await showDekkiBottomSheet<int>(
+      context: context,
+      title: 'Move deal',
+      subtitle: 'The dealer button moves to that seat',
+      bodyBuilder: (sheetContext) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final seat in seated)
+            ListTile(
+              leading: CircleAvatar(
+                child: Text(_initials(seat.member!.displayName)),
+              ),
+              title: Text(
+                seat.member!.memberId == model.session.viewerMemberId
+                    ? '${seat.member!.displayName} (you)'
+                    : seat.member!.displayName,
+              ),
+              subtitle: Text('Seat ${seat.seatNumber}'),
+              onTap: () => Navigator.of(sheetContext).pop(seat.seatNumber),
+            ),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final seat = seated.firstWhere((entry) => entry.seatNumber == picked);
+    final name = seat.member!.displayName;
+    final confirmed = await _confirm(
+      'Move deal to seat $picked',
+      model.isPlaying
+          ? 'The dealer button moves to seat $picked ($name). The seat '
+                'after it deals when this hand ends.'
+          : 'Seat $picked ($name) deals the next hand.',
+      'Move deal',
+    );
+    if (!confirmed || !mounted) return;
+    await _submit(ApplyCommandRequest(moveDeal: MoveDeal(seatNumber: picked)));
+  }
+
+  /// Ends the current hand (#286, `end_hand`): a finished hand settles
+  /// and credits the winner one run point; an unfinished hand is voided
+  /// with no winner. The UI cannot tell which, so the confirm says both.
+  Future<void> _endHand(LobbyViewModel model) async {
+    final confirmed = await _confirm(
+      'End hand',
+      'Ends the current hand now. A finished hand settles and credits '
+          'the winner one run point; an unfinished hand is voided with '
+          'no winner.',
+      'End hand',
+    );
+    if (!confirmed || !mounted) return;
+    await _submit(ApplyCommandRequest(endHand: wire.Empty()));
+  }
+
   Future<void> _rotateInvite(LobbyViewModel model) async {
     final confirmed = await _confirm(
       'Rotate invite',
@@ -483,6 +567,12 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
             icon: const Icon(Icons.more_vert),
             onSelected: (choice) {
               switch (choice) {
+                case 'chips':
+                  unawaited(_openChipsSheet(model));
+                case 'moveDeal':
+                  unawaited(_moveDeal(model));
+                case 'endHand':
+                  unawaited(_endHand(model));
                 case 'rotate':
                   unawaited(_rotateInvite(model));
                 case 'archive':
@@ -492,6 +582,17 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
               }
             },
             itemBuilder: (context) => [
+              if (model.viewerIsLeader && !model.isArchived)
+                const PopupMenuItem(value: 'chips', child: Text('Chips')),
+              if (model.viewerIsLeader &&
+                  !model.isArchived &&
+                  model.seatedCount > 0)
+                const PopupMenuItem(
+                  value: 'moveDeal',
+                  child: Text('Move deal'),
+                ),
+              if (model.viewerIsLeader && !model.isArchived && model.isPlaying)
+                const PopupMenuItem(value: 'endHand', child: Text('End hand')),
               if (model.viewerIsOwner)
                 const PopupMenuItem(
                   value: 'rotate',

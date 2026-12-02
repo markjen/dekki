@@ -364,6 +364,127 @@ void main() {
     await sync.dispose();
   });
 
+  testWidgets('leader menu offers chips and move deal, and reset submits', (
+    tester,
+  ) async {
+    final transport = _Transport();
+    final commands = _CommandTransport();
+    final sync = _sync(transport);
+    await _show(tester, sync, commands);
+
+    await tester.tap(find.byTooltip('Table menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chips'), findsOneWidget);
+    expect(find.text('Move deal'), findsOneWidget);
+    expect(find.text('End hand'), findsNothing);
+    expect(commands.submitted, isEmpty);
+
+    await tester.tap(find.text('Chips'));
+    await tester.pumpAndSettle();
+    expect(find.text('Default stack'), findsOneWidget);
+    expect(find.text('Friday cards · between hands'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('host-chips-reset')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('host-chips-reset')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Reset chips'));
+    await tester.pumpAndSettle();
+
+    expect(commands.submitted, hasLength(1));
+    expect(
+      commands.submitted.single.whichCommand(),
+      ApplyCommandRequest_Command.resetChips,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('move deal sends the chosen seat after a confirm', (
+    tester,
+  ) async {
+    final transport = _Transport();
+    final commands = _CommandTransport();
+    final sync = _sync(transport);
+    await _show(tester, sync, commands);
+
+    await tester.tap(find.byTooltip('Table menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move deal'));
+    await tester.pumpAndSettle();
+    expect(find.text('The dealer button moves to that seat'), findsOneWidget);
+    // The sheet lists Sam too, so take the last matching tile (the sheet's).
+    await tester.tap(find.widgetWithText(ListTile, 'Sam').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Move deal to seat 2'), findsOneWidget);
+    expect(find.text('Seat 2 (Sam) deals the next hand.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Move deal'));
+    await tester.pumpAndSettle();
+
+    expect(commands.submitted, hasLength(1));
+    final deal = commands.submitted.single;
+    expect(deal.whichCommand(), ApplyCommandRequest_Command.moveDeal);
+    expect(deal.moveDeal.seatNumber, 2);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('during a hand the leader menu offers end hand', (tester) async {
+    final transport = _Transport()..phase = wire.Phase.PHASE_PLAYING;
+    final commands = _CommandTransport();
+    final sync = _sync(transport);
+    await _show(tester, sync, commands);
+
+    await tester.tap(find.byTooltip('Table menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chips'), findsOneWidget);
+    expect(find.text('Move deal'), findsOneWidget);
+    expect(find.text('End hand'), findsOneWidget);
+
+    // Chips stays reachable mid-hand, and the sheet says so.
+    await tester.tap(find.text('Chips'));
+    await tester.pumpAndSettle();
+    expect(find.text('Friday cards · hand in progress'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Table menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('End hand'));
+    await tester.pumpAndSettle();
+    expect(find.text('End hand'), findsWidgets);
+    expect(find.textContaining('A finished hand settles'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'End hand'));
+    await tester.pumpAndSettle();
+
+    expect(commands.submitted, hasLength(1));
+    expect(
+      commands.submitted.single.whichCommand(),
+      ApplyCommandRequest_Command.endHand,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('member menu hides the host actions', (tester) async {
+    final transport = _Transport()..viewerId = 'jo';
+    final commands = _CommandTransport();
+    final sync = _sync(transport);
+    await _show(tester, sync, commands);
+
+    await tester.tap(find.byTooltip('Table menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chips'), findsNothing);
+    expect(find.text('Move deal'), findsNothing);
+    expect(find.text('End hand'), findsNothing);
+    expect(find.text('Leave table'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('leave table confirms and calls back', (tester) async {
     final transport = _Transport()..viewerId = 'jo';
     final commands = _CommandTransport();
