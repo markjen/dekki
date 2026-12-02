@@ -36,12 +36,11 @@ Couplings, recorded not papered over:
   `formatSwitchChips` in `features/table/switch/switch_preview.dart`
   — the two must agree, per #263's own note; if the lobby formatter
   ever moves, this sheet follows it.
-- Nothing in this directory is wired into the member sheet yet: the
-  member sheet's Stack row has no ledger tap. That wiring is a
-  follow-up on #100 (`showChipLedgerSheet` with `fetchChipEntries`).
-  `lobby_screen.dart` opens the host chips sheet from the table menu
-  (#286); the sheet's Reset chips action stays available mid-hand,
-  unlike adjustments.
+- In `LobbyScreen`, the viewer's Stack row opens `showChipLedgerSheet`
+  when the caller supplies an authenticated `chipLedgerSource` (#100).
+  The Connect client is `fetchChipEntries`. In the table menu, Chips
+  opens the host chips sheet (#286). Its Reset chips action stays
+  available mid-hand.
 - The mockup's "Ask the host for chips" action has no wire command:
   no chip-request API exists on `main`, so the ledger sheet shows the
   out-of-chips note and no dead button. A request path (command or

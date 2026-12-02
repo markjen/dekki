@@ -38,6 +38,7 @@ import '../../api/gen/dekki/card/v1/table.pb.dart';
 import '../../api/table_command_sync.dart';
 import '../../api/table_read_sync.dart';
 import '../../core/core.dart';
+import 'chips/chip_ledger_sheet.dart';
 import 'chips/host_chips_sheet.dart';
 import 'game_settings.dart';
 import 'lobby_view_model.dart';
@@ -52,6 +53,7 @@ class LobbyScreen extends StatefulWidget {
     this.leaderMemberId,
     this.inviteCode,
     this.onShareInvite,
+    this.chipLedgerSource,
     this.railHandOf,
     this.onLeftTable,
     this.onTableArchived,
@@ -72,6 +74,9 @@ class LobbyScreen extends StatefulWidget {
 
   /// Opens the Share invite flow (#81). The button is hidden without it.
   final VoidCallback? onShareInvite;
+
+  /// Loads the authenticated viewer's chip entries when available.
+  final ChipLedgerSource? chipLedgerSource;
 
   /// Public hand snapshot for the rail view during a hand, when the
   /// caller has one. The projection carries no hand view yet (#55).
@@ -240,6 +245,7 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
   Future<void> _showMemberSheet(LobbyViewModel model, MemberView member) async {
     final session = model.session;
     final isViewer = member.memberId == session.viewerMemberId;
+    final chipLedgerSource = widget.chipLedgerSource;
     final seatNumber = member.hasSeatNumber() ? member.seatNumber : null;
     final actions = <Widget>[];
     if (model.viewerIsLeader && !isViewer) {
@@ -284,7 +290,25 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
         label: 'Seat',
         value: seatNumber == null ? 'On the rail' : 'Seat $seatNumber',
       ),
-      DekkiDetailRow(label: 'Stack', value: formatChips(member.stack.toInt())),
+      DekkiDetailRow(
+        label: 'Stack',
+        value: formatChips(member.stack.toInt()),
+        onTap: isViewer && chipLedgerSource != null
+            ? () => unawaited(
+                showChipLedgerSheet(
+                  context: context,
+                  sessionId: widget.sync.sessionId,
+                  memberName: member.displayName,
+                  balance: member.stack.toInt(),
+                  source: chipLedgerSource,
+                  memberNames: {
+                    for (final player in session.members)
+                      player.memberId: player.displayName,
+                  },
+                ),
+              )
+            : null,
+      ),
       DekkiDetailRow(
         label: 'Ready',
         value: member.ready ? 'Ready' : 'Not ready',

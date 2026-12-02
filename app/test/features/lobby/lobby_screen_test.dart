@@ -7,6 +7,7 @@ import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
 import 'package:dekki/api/table_command_sync.dart';
 import 'package:dekki/api/table_read_sync.dart';
 import 'package:dekki/core/core.dart';
+import 'package:dekki/features/lobby/chips/chip_ledger_sheet.dart';
 import 'package:dekki/features/lobby/game_settings.dart';
 import 'package:dekki/features/lobby/lobby_screen.dart';
 import 'package:dekki/features/lobby/lobby_view_model.dart';
@@ -15,6 +16,42 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('only the viewer can open their chip ledger from Stack', (
+    tester,
+  ) async {
+    final sync = _sync(_Transport());
+    final loadedSessions = <String>[];
+    await _show(
+      tester,
+      sync,
+      _CommandTransport(),
+      chipLedgerSource: (sessionId) async {
+        loadedSessions.add(sessionId);
+        return <ChipEntry>[];
+      },
+    );
+
+    await tester.tap(find.text('Sam'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Stack'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ChipLedgerSheet), findsNothing);
+    expect(loadedSessions, isEmpty);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Priya (you)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Stack'));
+    await tester.pumpAndSettle();
+    expect(find.text('Priya’s chips'), findsOneWidget);
+    expect(find.byType(ChipLedgerSheet), findsOneWidget);
+    expect(loadedSessions, ['table']);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('owner sees Start hand, Choose game and the owner menu', (
     tester,
   ) async {
@@ -631,6 +668,7 @@ Future<void> _show(
   String? leaderMemberId,
   String? inviteCode,
   VoidCallback? onShareInvite,
+  ChipLedgerSource? chipLedgerSource,
   LobbyRailHand? Function(SessionView session)? railHandOf,
   VoidCallback? onLeftTable,
 }) async {
@@ -654,6 +692,7 @@ Future<void> _show(
         leaderMemberId: leaderMemberId,
         inviteCode: inviteCode,
         onShareInvite: onShareInvite,
+        chipLedgerSource: chipLedgerSource,
         railHandOf: railHandOf,
         onLeftTable: onLeftTable,
       ),
