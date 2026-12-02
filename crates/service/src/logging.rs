@@ -308,6 +308,19 @@ pub fn emit_warn(event: &str, fields: &[(&str, Value)]) {
     emit_with_severity("WARNING", event, fields);
 }
 
+/// Log only the worker category and the kind of join failure.
+pub(crate) fn log_blocking_worker_failure(worker: &'static str, error: &tokio::task::JoinError) {
+    let reason = if error.is_panic() {
+        "panic"
+    } else {
+        "cancelled"
+    };
+    emit_warn(
+        "blocking_worker_failed",
+        &[("worker", json!(worker)), ("reason", json!(reason))],
+    );
+}
+
 fn emit_with_severity(severity: &str, event: &str, fields: &[(&str, Value)]) {
     let mut line = serde_json::Map::with_capacity(fields.len() + 2);
     line.insert("severity".to_owned(), Value::String(severity.to_owned()));
@@ -489,13 +502,22 @@ mod tests {
         assert_eq!(scrub_text(&once), once);
     }
 
-    #[test]
-    fn captured_lines_round_trip_through_the_sink() {
+    #[tokio::test]
+    async fn captured_lines_round_trip_through_the_sink() {
         let capture = capture_logs();
         log_rpc("ApplyCommand", Some("table-1"), "ok", 3);
         emit("hand_started", &[("hand_no", json!(1))]);
+        let panic = tokio::task::spawn_blocking(|| panic!("private worker data"))
+            .await
+            .unwrap_err();
+        let cancelled = tokio::spawn(std::future::pending::<()>());
+        cancelled.abort();
+        let cancelled = cancelled.await.unwrap_err();
+        log_blocking_worker_failure("http_service", &panic);
+        log_blocking_worker_failure("http_service", &cancelled);
+
         let lines = capture.lines();
-        assert_eq!(lines.len(), 2);
+        assert_eq!(lines.len(), 4);
         let rpc: Value = serde_json::from_str(&lines[0]).expect("rpc line is JSON");
         assert_eq!(rpc["severity"], "INFO");
         assert_eq!(rpc["event"], "rpc");
@@ -505,6 +527,18 @@ mod tests {
         let hand: Value = serde_json::from_str(&lines[1]).expect("hand line is JSON");
         assert_eq!(hand["event"], "hand_started");
         assert_eq!(hand["hand_no"], 1);
+        for (line, reason) in lines[2..].iter().zip(["panic", "cancelled"]) {
+            let worker: Value = serde_json::from_str(line).expect("worker line is JSON");
+            assert_eq!(
+                worker,
+                json!({
+                    "severity": "WARNING",
+                    "event": "blocking_worker_failed",
+                    "worker": "http_service",
+                    "reason": reason,
+                })
+            );
+        }
         drop(capture);
         // Dropping the capture restores stdout: the next line is not captured.
         let after = capture_logs();
