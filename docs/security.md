@@ -26,10 +26,11 @@ State at review time, because it changes what "verified" means:
   deploys a hello-image skeleton, and the deploy pipeline is issue #93.
   Nothing below has been proven against a live service; the staging
   verification is issue #118.
-- `JoinSession` / `ResolveInvite` answer `UNIMPLEMENTED` in the HTTP layer
-  (blocked on #60/#175), so no second member can exist yet. Authorization
-  findings are therefore about the owner/stranger boundary, not about
-  member-vs-host distinctions between two joined players.
+- `JoinSession` / `ResolveInvite` are live (#73): `CreateSession` mints a
+  real code, `ResolveInvite` answers the title for a live code, and
+  `JoinSession` admits a second member. Authorization findings below
+  still cover the owner/stranger boundary; member-vs-host distinctions
+  between two joined players are now exercisable (F-06).
 - Game flow (`act`, hand views) has not landed (#73 slice). No stored event
   carries hidden cards yet.
 
@@ -98,16 +99,17 @@ Verified in `crates/invite/src/limits.rs`, `admission.rs`, `index.rs`,
 
 Findings:
 
-- **F-01 (open, #60/#175): the limits are not live yet.** `ResolveInvite`
-  and `JoinSession` are `unimplemented_rpc` in
-  `crates/service/src/http/mod.rs` — they decode and authenticate, then
-  answer `UNIMPLEMENTED`. The library is reviewed; the endpoint is not.
-- **F-02 (open, #60): no code supplies `client_ip` yet.** The IP bucket
-  keys on a string the caller must provide. When the join endpoint is
-  wired, the IP must come from the transport (the connecting IP as seen by
-  Cloud Run), never from a client-supplied header — a spoofable header
-  would let an attacker pick a fresh bucket per guess. This is not
-  verifiable until the wiring lands.
+- **F-01 (closed, #73): the limits are live.** `ResolveInvite` and
+  `JoinSession` are wired in `crates/service/src/http/mod.rs` and the
+  per-code (10/hour) and per-IP (50/hour) buckets decide every guess,
+  with a one-hour lockout and an alert after the lockout write commits.
+- **F-02 (closed, #73): the IP comes from the transport.** `JoinSession`
+  reads the client IP as the last entry of `X-Forwarded-For` — the entry
+  Cloud Run appends, so it is the connecting IP as seen by Cloud Run.
+  A client can only prepend entries, never forge or remove the trailing
+  one, so a spoofed leading entry cannot pick a fresh bucket per guess.
+  Covered by `join_session_uses_the_last_forwarded_ip` in
+  `crates/service/tests/service.rs`.
 - **F-03 (accepted risk, note):** the IP bucket is shared by everyone
   behind one NAT/outbound IP, so a lockout can collateral-block innocent
   players on a shared network. The per-code bucket still protects the
@@ -176,9 +178,9 @@ Findings:
   There is no session ID in the request, so a stranger gets an empty
   list, never another account's tables.
 - **F-06 (accepted limitation): member-vs-host is not exercisable yet.**
-  Until `JoinSession` lands, the only member is the owner (who is also
-  host), so the matrix cannot distinguish a plain member from the host.
-  Re-extend the matrix when the second member exists.
+  A second member can now join (`JoinSession`, #73), so the matrix can
+  gain a plain-member column — but it has not been re-extended yet, and
+  until it is, the matrix cannot distinguish a plain member from the host.
 
 ### Hidden cards — leakage through views, logs, crash reports, timing, errors
 
@@ -451,10 +453,11 @@ Roles: **Owner** (creator, also host until #60 lands), **Stranger**
 (authenticated, not a member), **Unauthenticated** (no credential),
 **Retired** (a member who left; history reads only). Enforced by
 `crates/service/tests/authz_matrix.rs` over the real router, except the
-Retired column: no retired member can be constructed over HTTP yet — the
-owner cannot leave their own table (`leave` refuses the owner), and no
-second member can join until #60 lands. The Retired column is asserted
-one layer down, by the service-layer unit test
+Retired column: the owner cannot leave their own table (`leave` refuses
+the owner), so the matrix cannot retire the owner. A second member can
+join over HTTP now (`JoinSession`, #73) and leave to become retired,
+but the matrix does not exercise that path yet. The Retired column is
+asserted one layer down, by the service-layer unit test
 `retired_member_keeps_history_access_but_not_live_access` in
 `crates/service/src/history/mod.rs`, which joins and retires a guest
 directly against the machine. The HTTP matrix pins the rule it can
@@ -471,7 +474,7 @@ reach instead: the owner's `LeaveSession` is refused with 403.
 | GetHand | 200 / 404 unknown hand | 403 | 401 | 200 / 404 unknown hand |
 | ListChipEntries | 200 | 403 | 401 | 200 |
 | ListMySessions | 200 (own tables) | 200 (empty: none of theirs) | 401 | 200 (history-only) |
-| ResolveInvite / JoinSession | 501 (unimplemented, #60/#175) | 501 | 401 | 501 |
+| ResolveInvite / JoinSession | 200 resolve / 400 join (already a member) | 200 (live code) | 401 | 200 resolve / 200 join (fresh invite, new member ID) |
 | GetRuleCatalog | 200 (public, no auth by design) | 200 | 200 | 200 |
 
 \* Retired column: service-layer unit test, not the HTTP matrix (see
@@ -481,8 +484,8 @@ Notes: `GetHand` returns 404 for an unknown hand *after* the membership
 check, so a stranger still gets 403, never a hand-existence oracle.
 `CreateSession` is intentionally open to any authenticated principal —
 creating a session creates an empty table owned by the caller, not access
-to anyone else's. The member-vs-host column is missing until a second
-member can exist (F-06).
+to anyone else's. The member-vs-host column is missing: a second member
+can exist now (#73), but the matrix has not been re-extended yet (F-06).
 
 ## Dependency scanning
 
@@ -519,12 +522,12 @@ change generated-code compatibility (protobuf) and the icon font
 
 | ID | Severity | Status | Summary |
 | --- | --- | --- | --- |
-| F-01 | High | Open (#60/#175) | Invite rate limits not live — join RPCs unimplemented |
-| F-02 | High | Open (#60) | No code supplies `client_ip` yet — must come from transport, not a header |
+| F-01 | High | Closed (#73) | Invite rate limits live — per-code and per-IP buckets with lockouts |
+| F-02 | High | Closed (#73) | Client IP is the last `X-Forwarded-For` entry, appended by Cloud Run |
 | F-03 | Low | Accepted risk | Shared-NAT IP lockout can collateral-block players |
 | F-04 | Medium | Open (#55/#70) | History scoped to table, not hand |
 | F-05 | Low | Resolved (#86) | `ListMySessions` is caller-scoped and verified against each head |
-| F-06 | Medium | Open (#60) | Member-vs-host not exercisable until a second member exists |
+| F-06 | Medium | Open | Member-vs-host not yet in the matrix — a second member can join now (#73), re-extension still to do |
 | F-07 | Medium | Open (#73) | Shuffle commitment computed but not published on the wire |
 | F-08 | Medium | Unverified | Crash reporting: nothing wired; scrub rules must land with any integration |
 | F-09 | Low | Note | `log_report` prints reporter free text |
@@ -555,8 +558,10 @@ Not done by this review, in order:
    findings and fix high/critical ones before launch.
 3. **Cloud Armor decision** (see [Edge protection](#edge-protection)):
    evaluate before the first real deployment or before beta.
-4. **JoinSession wiring** (F-01, F-02, #60/#175): wire the endpoint, the
-   transport-derived client IP, and re-verify the rate limits live.
+4. **JoinSession wiring** (F-01, F-02, #73): done — the endpoint is
+   wired, the client IP is the last `X-Forwarded-For` entry, and the
+   rate limits are covered by service and HTTP tests; re-verify live
+   on staging (#118).
 5. **Pairing implementation** (F-15, F-16, F-17, #103): QR/fingerprint/
    short-auth-string/pinned TLS, secure storage, host key handling.
 6. **CSP with web hosting** (F-18, #61) and **deck-commitment publication**

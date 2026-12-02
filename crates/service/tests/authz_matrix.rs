@@ -165,13 +165,14 @@ async fn authz_matrix_member_rpcs() {
     );
 
     // ApplyCommand: owner applies, stranger is refused before anything
-    // commits, no credential is 401.
+    // commits, no credential is 401. The fresh session is version 1:
+    // the mint commit lands with the create.
     assert_eq!(
         call(
             app.clone(),
             &format!("{PREFIX}/ApplyCommand"),
             Some(OWNER),
-            set_ready(&session_id, "123e4567-e89b-12d3-a456-426614174001", 0,).encode_to_vec(),
+            set_ready(&session_id, "123e4567-e89b-12d3-a456-426614174001", 1,).encode_to_vec(),
         )
         .await,
         StatusCode::OK
@@ -181,7 +182,7 @@ async fn authz_matrix_member_rpcs() {
             app.clone(),
             &format!("{PREFIX}/ApplyCommand"),
             Some(STRANGER),
-            set_ready(&session_id, "123e4567-e89b-12d3-a456-426614174002", 1,).encode_to_vec(),
+            set_ready(&session_id, "123e4567-e89b-12d3-a456-426614174002", 2,).encode_to_vec(),
         )
         .await,
         StatusCode::FORBIDDEN
@@ -191,7 +192,7 @@ async fn authz_matrix_member_rpcs() {
             app.clone(),
             &format!("{PREFIX}/ApplyCommand"),
             None,
-            set_ready(&session_id, "123e4567-e89b-12d3-a456-426614174003", 1,).encode_to_vec(),
+            set_ready(&session_id, "123e4567-e89b-12d3-a456-426614174003", 2,).encode_to_vec(),
         )
         .await,
         StatusCode::UNAUTHORIZED
@@ -377,14 +378,12 @@ async fn authz_matrix_create_is_open_to_any_authenticated_principal() {
 }
 
 #[tokio::test]
-async fn authz_matrix_unimplemented_rpcs_still_authenticate() {
-    // ResolveInvite and JoinSession are unimplemented,
-    // but they decode and authenticate first: 501 for any credential,
-    // 401 without one. The 501 must not leak whether the code or the
-    // session exists.
+async fn authz_matrix_invites_authenticate_before_answering() {
+    // ResolveInvite and JoinSession are live (#73), but they still
+    // authenticate first: 400 for an unknown code with any credential,
+    // 401 without one. The 400 must not leak whether the code exists.
     let app = router();
-    let session_id = create_session(app.clone(), "123e4567-e89b-12d3-a456-426614174030").await;
-    let _ = session_id;
+    let _ = create_session(app.clone(), "123e4567-e89b-12d3-a456-426614174030").await;
     for (path, body) in [
         (
             format!("{PREFIX}/ResolveInvite"),
@@ -404,8 +403,8 @@ async fn authz_matrix_unimplemented_rpcs_still_authenticate() {
         ),
     ] {
         for (token, expected) in [
-            (Some(OWNER), StatusCode::NOT_IMPLEMENTED),
-            (Some(STRANGER), StatusCode::NOT_IMPLEMENTED),
+            (Some(OWNER), StatusCode::BAD_REQUEST),
+            (Some(STRANGER), StatusCode::BAD_REQUEST),
             (None, StatusCode::UNAUTHORIZED),
         ] {
             assert_eq!(
@@ -473,10 +472,9 @@ async fn authz_matrix_catalog_is_public_by_design() {
 async fn authz_matrix_owner_cannot_leave() {
     // The owner cannot leave their own table (`leave` refuses the owner
     // in `crates/table/src/lifecycle/membership.rs`), so no retired
-    // member can be constructed over HTTP yet: a second member cannot
-    // join until #60 lands, and the only member is the owner. The
-    // retired column of the matrix is therefore covered one layer down,
-    // by the service-layer unit test
+    // member can be constructed over HTTP yet: the only member is the
+    // owner. The retired column of the matrix is therefore covered one
+    // layer down, by the service-layer unit test
     // `retired_member_keeps_history_access_but_not_live_access` in
     // `crates/service/src/history/mod.rs`, which joins and retires a
     // guest directly against the machine. This test pins the rule the
@@ -488,7 +486,9 @@ async fn authz_matrix_owner_cannot_leave() {
     let leave = ApplyCommandRequest {
         session_id: session_id.clone(),
         request_id: "123e4567-e89b-12d3-a456-426614174041".to_owned(),
-        expected_state_version: 0,
+        // The fresh session is version 1: the mint commit lands with
+        // the create.
+        expected_state_version: 1,
         authority_epoch: 0,
         expected_turn_token: 0,
         command: Some(apply_command_request::Command::LeaveSession(

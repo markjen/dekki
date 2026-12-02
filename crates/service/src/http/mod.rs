@@ -35,10 +35,11 @@ use dekki_proto::{
         DeleteAccountRequest, DeleteAccountResponse, ErrorInfo, ErrorReason, Game, GameRules,
         GetAccountDeletionStatusRequest, GetAccountDeletionStatusResponse, GetHandRequest,
         GetHandResponse, GetRuleCatalogRequest, GetRuleCatalogResponse, GetSessionRequest,
-        GetSessionResponse, HoldEmRules, ListChipEntriesRequest, ListChipEntriesResponse,
-        ListHandsRequest, ListHandsResponse, ListMySessionsRequest, ListMySessionsResponse,
-        ReadEventsRequest, ReadEventsResponse, ReportNameRequest, ReportNameResponse, RuleOption,
-        game_rules::Settings,
+        GetSessionResponse, HoldEmRules, JoinSessionRequest, JoinSessionResponse,
+        ListChipEntriesRequest, ListChipEntriesResponse, ListHandsRequest, ListHandsResponse,
+        ListMySessionsRequest, ListMySessionsResponse, ReadEventsRequest, ReadEventsResponse,
+        ReportNameRequest, ReportNameResponse, ResolveInviteRequest, ResolveInviteResponse,
+        RuleOption, game_rules::Settings,
     },
 };
 use dekki_store::Store;
@@ -54,6 +55,7 @@ const PATH_PREFIX: &str = "/dekki.card.v1.CardTableService";
 const ACCOUNT_DELETION_PREFIX: &str = "/dekki.card.v1.AccountDeletionService";
 const CATALOG_PATH: &str = "/dekki.card.v1.CardTableService/GetRuleCatalog";
 const PROTOCOL_VERSION: HeaderName = HeaderName::from_static("connect-protocol-version");
+const FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 
 /// The catalog-only Connect router with one explicitly allowed browser origin.
 ///
@@ -86,11 +88,11 @@ where
         )
         .route(
             &format!("{PATH_PREFIX}/ResolveInvite"),
-            post(unimplemented_rpc::<St, V>),
+            post(resolve_invite::<St, V>),
         )
         .route(
             &format!("{PATH_PREFIX}/JoinSession"),
-            post(unimplemented_rpc::<St, V>),
+            post(join_session::<St, V>),
         )
         .route(
             &format!("{PATH_PREFIX}/GetSession"),
@@ -424,6 +426,69 @@ where
     .await
 }
 
+async fn resolve_invite<St, V>(
+    state: State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    unary::<St, V, ResolveInviteRequest, ResolveInviteResponse>(
+        state,
+        headers,
+        body,
+        "ResolveInvite",
+        |_| None,
+        |_| None,
+        |service, principal, request| service.resolve_invite(principal, request),
+    )
+    .await
+}
+
+async fn join_session<St, V>(
+    state: State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    // The guess buckets are per client IP (see `client_ip`); read the
+    // header before `unary` takes the headers.
+    let client_ip = client_ip(&headers);
+    unary::<St, V, JoinSessionRequest, JoinSessionResponse>(
+        state,
+        headers,
+        body,
+        "JoinSession",
+        |_| None,
+        |request| Some(request.request_id.clone()),
+        move |service, principal, request| service.join_session(principal, request, &client_ip),
+    )
+    .await
+}
+
+/// The client IP for the invite guess buckets (#73): the last entry
+/// of `X-Forwarded-For`, else `"unknown"`. Cloud Run appends the
+/// connecting IP to the end of the header, so the last entry is the
+/// IP as seen by Cloud Run; a client can only prepend entries, never
+/// forge or remove the trailing one — taking the first entry would
+/// let an attacker pick a fresh bucket per guess (security.md F-02).
+/// A header-less client shares the `"unknown"` bucket. Never logged.
+fn client_ip(headers: &HeaderMap) -> String {
+    headers
+        .get(FORWARDED_FOR)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.rsplit(',').next())
+        .map(str::trim)
+        .filter(|last| !last.is_empty())
+        .unwrap_or("unknown")
+        .to_owned()
+}
+
 async fn get_session<St, V>(
     state: State<Service<St, V>>,
     headers: HeaderMap,
@@ -628,59 +693,6 @@ where
         |service, principal, request| service.get_account_deletion_status(principal, request),
     )
     .await
-}
-
-/// RPCs that wait on the #73 invites slice: `ResolveInvite` and
-/// `JoinSession` need the code minting, envelope storage and KMS config
-/// that #60/#175 built the pieces for but never wired into the service.
-/// They still decode and authenticate, then answer `UNIMPLEMENTED`
-/// naming the blocker.
-async fn unimplemented_rpc<St, V>(
-    State(service): State<Service<St, V>>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response
-where
-    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
-    V: Verifier + Send + Sync + 'static,
-{
-    let started = Instant::now();
-    if headers
-        .get(PROTOCOL_VERSION)
-        .is_some_and(|version| version != "1")
-    {
-        return error(
-            StatusCode::BAD_REQUEST,
-            "invalid_argument",
-            "expected Connect protocol version 1",
-            Some(error_info("Unimplemented")),
-        );
-    }
-    match service.authenticate_with_refresh(bearer(&headers)).await {
-        Ok(_) => {}
-        Err(error) => {
-            crate::service::log_rpc_with_request(
-                "Unimplemented",
-                None,
-                None,
-                error.wire().code,
-                started.elapsed().as_millis(),
-            );
-            return service_error_response(&error, "Unimplemented");
-        }
-    }
-    let _ = body;
-    let error = ServiceError::Unimplemented(
-        "invites land in the next #73 slice (ResolveInvite/JoinSession), blocked on #60",
-    );
-    crate::service::log_rpc_with_request(
-        "Unimplemented",
-        None,
-        None,
-        error.wire().code,
-        started.elapsed().as_millis(),
-    );
-    service_error_response(&error, "Unimplemented")
 }
 
 /// The `Authorization: Bearer <token>` credential, if present and well-formed.

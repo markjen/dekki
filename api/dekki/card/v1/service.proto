@@ -17,11 +17,13 @@ service CardTableService {
   // with the same ID and payload replays the original receipt instead
   // of creating a second table.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
-  // Resolve a join code to its table title without joining. Answers
-  // `unimplemented` until invites land (#60/#175).
+  // Resolve a join code to its table title without joining. A code
+  // that is wrong, rotated or expired answers `failed_precondition` /
+  // `INVITE_INACTIVE` (#73).
   rpc ResolveInvite(ResolveInviteRequest) returns (ResolveInviteResponse);
-  // Join a table with a join code. Answers `unimplemented` until invites
-  // land (#60/#175).
+  // Join a table with a join code. A guess against an unknown code
+  // charges the per-code and per-IP failure buckets; exceeding either
+  // answers `resource_exhausted` / `RATE_LIMITED` (#73).
   rpc JoinSession(JoinSessionRequest) returns (JoinSessionResponse);
   // List the rule catalog: one option per game, with player counts,
   // defaults and rules versions. No membership required.

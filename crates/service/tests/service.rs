@@ -12,8 +12,9 @@ use dekki_proto::{
     v1::{
         ApplyCommandRequest, ApplyCommandResponse, CreateSessionRequest, CreateSessionResponse,
         ErrorInfo, ErrorReason, Game, GameRules, GetSessionRequest, GetSessionResponse,
-        ReadEventsRequest, ReadEventsResponse, ReportNameRequest, ReportNameResponse, ReportReason,
-        apply_command_request,
+        JoinSessionRequest, JoinSessionResponse, ReadEventsRequest, ReadEventsResponse,
+        ReportNameRequest, ReportNameResponse, ReportReason, ResolveInviteRequest,
+        ResolveInviteResponse, apply_command_request,
     },
 };
 use dekki_service::{
@@ -414,7 +415,7 @@ async fn create_get_select_read_round_trip() {
     assert_eq!(session.title, "Friday game");
     assert_eq!(session.owner_member_id, "1");
     assert_eq!(session.viewer_member_id, "1");
-    assert_eq!(session.state_version, 0);
+    assert_eq!(session.state_version, 1);
     let session_id = session.session_id.clone();
 
     // Retrying the same create returns the same session.
@@ -450,7 +451,7 @@ async fn create_get_select_read_round_trip() {
         &ApplyCommandRequest {
             session_id: session_id.clone(),
             request_id: "123e4567-e89b-12d3-a456-426614174001".to_owned(),
-            expected_state_version: 0,
+            expected_state_version: 1,
             authority_epoch: 0,
             expected_turn_token: 0,
             command: Some(apply_command_request::Command::SelectGame(GameRules {
@@ -462,9 +463,9 @@ async fn create_get_select_read_round_trip() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(applied.committed_state_version, 1);
+    assert_eq!(applied.committed_state_version, 2);
     let session = applied.session.expect("apply returns a session");
-    assert_eq!(session.state_version, 1);
+    assert_eq!(session.state_version, 2);
     assert!(session.selected_rules.is_some());
 
     // Replaying the same apply returns the original receipt, no new version.
@@ -475,7 +476,7 @@ async fn create_get_select_read_round_trip() {
         &ApplyCommandRequest {
             session_id: session_id.clone(),
             request_id: "123e4567-e89b-12d3-a456-426614174001".to_owned(),
-            expected_state_version: 0,
+            expected_state_version: 1,
             authority_epoch: 0,
             expected_turn_token: 0,
             command: Some(apply_command_request::Command::SelectGame(GameRules {
@@ -487,7 +488,7 @@ async fn create_get_select_read_round_trip() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(replayed.committed_state_version, 1);
+    assert_eq!(replayed.committed_state_version, 2);
 
     // A stale expected version is refused with ABORTED.
     let (status, body) = call(
@@ -525,7 +526,7 @@ async fn create_get_select_read_round_trip() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(events.events.len(), 1);
+    assert_eq!(events.events.len(), 2);
     assert!(!events.has_more);
     assert!(events.head_view.is_some());
 }
@@ -556,7 +557,7 @@ async fn seat_and_ready_round_trip() {
         &ApplyCommandRequest {
             session_id: session_id.clone(),
             request_id: "123e4567-e89b-12d3-a456-426614174001".to_owned(),
-            expected_state_version: 0,
+            expected_state_version: 1,
             authority_epoch: 0,
             expected_turn_token: 0,
             command: Some(apply_command_request::Command::SelectGame(GameRules {
@@ -577,7 +578,7 @@ async fn seat_and_ready_round_trip() {
     let seat_request = ApplyCommandRequest {
         session_id: session_id.clone(),
         request_id: "123e4567-e89b-12d3-a456-426614174002".to_owned(),
-        expected_state_version: 1,
+        expected_state_version: 2,
         authority_epoch: 0,
         expected_turn_token: 0,
         command: Some(apply_command_request::Command::SetSeat(SeatChange {
@@ -593,7 +594,7 @@ async fn seat_and_ready_round_trip() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(applied.committed_state_version, 2);
+    assert_eq!(applied.committed_state_version, 3);
     let session = applied.session.expect("apply returns a session");
     assert_eq!(session.members[0].seat_number, Some(2));
 
@@ -606,7 +607,7 @@ async fn seat_and_ready_round_trip() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(replayed.committed_state_version, 2);
+    assert_eq!(replayed.committed_state_version, 3);
 
     // The owner marks themselves ready.
     let (status, applied) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
@@ -616,7 +617,7 @@ async fn seat_and_ready_round_trip() {
         &ApplyCommandRequest {
             session_id: session_id.clone(),
             request_id: "123e4567-e89b-12d3-a456-426614174003".to_owned(),
-            expected_state_version: 2,
+            expected_state_version: 3,
             authority_epoch: 0,
             expected_turn_token: 0,
             command: Some(apply_command_request::Command::SetReady(SetReady {
@@ -626,7 +627,7 @@ async fn seat_and_ready_round_trip() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(applied.committed_state_version, 3);
+    assert_eq!(applied.committed_state_version, 4);
     let session = applied.session.expect("apply returns a session");
     assert!(session.members[0].ready);
 
@@ -639,7 +640,7 @@ async fn seat_and_ready_round_trip() {
         ApplyCommandRequest {
             session_id: session_id.clone(),
             request_id: "123e4567-e89b-12d3-a456-426614174004".to_owned(),
-            expected_state_version: 3,
+            expected_state_version: 4,
             authority_epoch: 0,
             expected_turn_token: 0,
             command: Some(apply_command_request::Command::SetSeat(SeatChange {
@@ -663,7 +664,7 @@ async fn seat_and_ready_round_trip() {
         ApplyCommandRequest {
             session_id: session_id.clone(),
             request_id: "123e4567-e89b-12d3-a456-426614174005".to_owned(),
-            expected_state_version: 3,
+            expected_state_version: 4,
             authority_epoch: 0,
             expected_turn_token: 0,
             command: Some(apply_command_request::Command::SetSeat(SeatChange {
@@ -686,7 +687,7 @@ async fn seat_and_ready_round_trip() {
         &ApplyCommandRequest {
             session_id: session_id.clone(),
             request_id: "123e4567-e89b-12d3-a456-426614174006".to_owned(),
-            expected_state_version: 3,
+            expected_state_version: 4,
             authority_epoch: 0,
             expected_turn_token: 0,
             command: Some(apply_command_request::Command::SetSeat(SeatChange {
@@ -766,8 +767,13 @@ async fn json_round_trip_and_health() {
     assert_eq!(response.status(), StatusCode::OK);
 }
 
+/// ResolveInvite answers a real failure for an unknown code (#73):
+/// the route is live, and a code that resolves nowhere is inactive
+/// (400 `failed_precondition` / `INVITE_INACTIVE`), not unimplemented.
 #[tokio::test]
-async fn unimplemented_rpcs_answer_501() {
+async fn resolve_invite_answers_inactive_for_unknown_codes() {
+    use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
+
     let app = router();
     let (status, body) = call(
         app,
@@ -780,9 +786,346 @@ async fn unimplemented_rpcs_answer_501() {
         .encode_to_vec(),
     )
     .await;
-    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(status, StatusCode::BAD_REQUEST);
     let error: Value = serde_json::from_slice(&body).expect("error is JSON");
-    assert_eq!(error["code"], "unimplemented");
+    assert_eq!(error["code"], "failed_precondition");
+    // The reason rides in the single ErrorInfo detail.
+    let details = error["details"].as_array().expect("details array");
+    assert_eq!(details.len(), 1, "one ErrorInfo detail");
+    let value = details[0]["value"].as_str().expect("detail value");
+    let bytes = STANDARD_NO_PAD.decode(value).expect("detail is base64");
+    let info = ErrorInfo::decode(bytes.as_slice()).expect("detail decodes");
+    assert_eq!(info.reason, ErrorReason::InviteInactive as i32);
+}
+
+/// A raw call with an `X-Forwarded-For` header, so join tests can
+/// pin the per-client-IP guess buckets (#73).
+async fn call_with_ip(
+    router: Router,
+    path: &str,
+    token: Option<&str>,
+    content_type: &str,
+    body: Vec<u8>,
+    forwarded_for: &str,
+) -> (StatusCode, Vec<u8>) {
+    let mut request = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header(CONTENT_TYPE, content_type)
+        .header("connect-protocol-version", "1")
+        .header("x-forwarded-for", forwarded_for)
+        .body(Body::from(body))
+        .expect("request builds");
+    if let Some(token) = token {
+        request.headers_mut().insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {token}").parse().expect("token header"),
+        );
+    }
+    let response = router.oneshot(request).await.expect("router responds");
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body reads")
+        .to_vec();
+    (status, bytes)
+}
+
+/// A proto call with an `X-Forwarded-For` header, so join tests can
+/// pin the per-client-IP guess buckets (#73).
+async fn proto_with_ip<Req: Message, Resp: Message + Default>(
+    router: Router,
+    path: &str,
+    token: Option<&str>,
+    forwarded_for: &str,
+    request: &Req,
+) -> (StatusCode, Resp) {
+    let (status, bytes) = call_with_ip(
+        router,
+        path,
+        token,
+        "application/proto",
+        request.encode_to_vec(),
+        forwarded_for,
+    )
+    .await;
+    (status, Resp::decode(bytes.as_slice()).unwrap_or_default())
+}
+
+/// The invite round trip over HTTP (#73): create mints a code, any
+/// authenticated caller resolves it, a guest joins with it, and the
+/// owner — only the owner — reads the code back.
+#[tokio::test]
+async fn invite_create_resolve_join_round_trip() {
+    let app = router();
+    let (status, created) = proto::<CreateSessionRequest, CreateSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/CreateSession",
+        Some(OWNER),
+        &create_request("123e4567-e89b-12d3-a456-426614174000"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let session = created.session.expect("create returns a session");
+    let session_id = session.session_id.clone();
+    let code = session.join_code.expect("the owner sees the code");
+
+    // Any authenticated caller resolves the code to the title.
+    let (status, resolved) = proto::<ResolveInviteRequest, ResolveInviteResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/ResolveInvite",
+        Some(GUEST),
+        &ResolveInviteRequest {
+            join_code: code.clone(),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(resolved.title, "Friday game");
+    assert_eq!(resolved.authority, 1, "cloud authority");
+
+    // The guest joins with the code.
+    let join = JoinSessionRequest {
+        request_id: "123e4567-e89b-12d3-a456-426614174001".to_owned(),
+        join_code: code.clone(),
+        display_name: "Guest".to_owned(),
+    };
+    let (status, joined) = proto::<JoinSessionRequest, JoinSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/JoinSession",
+        Some(GUEST),
+        &join,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let view = joined.session.expect("join returns a session");
+    assert_eq!(view.session_id, session_id);
+    assert_eq!(view.members.len(), 2);
+    assert_eq!(view.join_code, None, "a member never sees the code");
+
+    // Retrying the join replays: same session, no duplicate member.
+    let (status, replayed) = proto::<JoinSessionRequest, JoinSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/JoinSession",
+        Some(GUEST),
+        &join,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let view = replayed.session.expect("a retry returns a session");
+    assert_eq!(view.members.len(), 2);
+
+    // The owner reads the code back; the guest does not.
+    let (status, fetched) = proto::<GetSessionRequest, GetSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/GetSession",
+        Some(OWNER),
+        &GetSessionRequest {
+            session_id: session_id.clone(),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        fetched.session.expect("view").join_code.as_deref(),
+        Some(code.as_str())
+    );
+    let (status, fetched) = proto::<GetSessionRequest, GetSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/GetSession",
+        Some(GUEST),
+        &GetSessionRequest { session_id },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(fetched.session.expect("view").join_code, None);
+
+    // Joining without a credential is 401, and a wrong code is 400.
+    let (status, _) = proto::<JoinSessionRequest, JoinSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/JoinSession",
+        None,
+        &JoinSessionRequest {
+            request_id: "123e4567-e89b-12d3-a456-426614174002".to_owned(),
+            join_code: code.clone(),
+            display_name: "Guest".to_owned(),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, body) = call(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/JoinSession",
+        Some(GUEST),
+        "application/proto",
+        JoinSessionRequest {
+            request_id: "123e4567-e89b-12d3-a456-426614174003".to_owned(),
+            join_code: "ABCD-EFGH".to_owned(),
+            display_name: "Guest".to_owned(),
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let error: Value = serde_json::from_slice(&body).expect("error is JSON");
+    assert_eq!(error["code"], "failed_precondition");
+}
+
+/// Unknown-code guesses over HTTP rate-limit per code (#73): ten bad
+/// guesses from one IP answer 400, the eleventh 429 — and the code
+/// lockout does not block a different, live code from the same IP.
+#[tokio::test]
+async fn join_session_rate_limits_unknown_guesses_over_http() {
+    let app = router();
+    let (status, created) = proto::<CreateSessionRequest, CreateSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/CreateSession",
+        Some(OWNER),
+        &create_request("123e4567-e89b-12d3-a456-426614174000"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let code = created
+        .session
+        .expect("create returns a session")
+        .join_code
+        .expect("the owner sees the code");
+
+    for n in 0..10u32 {
+        let (status, _) = proto_with_ip::<JoinSessionRequest, JoinSessionResponse>(
+            app.clone(),
+            "/dekki.card.v1.CardTableService/JoinSession",
+            Some(GUEST),
+            "203.0.113.7",
+            &JoinSessionRequest {
+                request_id: format!("123e4567-e89b-12d3-a456-{n:012}"),
+                join_code: "ABCD-EFGH".to_owned(),
+                display_name: "Guest".to_owned(),
+            },
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "guess {n} is inactive");
+    }
+    let (status, body) = call_with_ip(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/JoinSession",
+        Some(GUEST),
+        "application/proto",
+        JoinSessionRequest {
+            request_id: "123e4567-e89b-12d3-a456-000000000010".to_owned(),
+            join_code: "ABCD-EFGH".to_owned(),
+            display_name: "Guest".to_owned(),
+        }
+        .encode_to_vec(),
+        "203.0.113.7",
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    let error: Value = serde_json::from_slice(&body).expect("error is JSON");
+    assert_eq!(error["code"], "resource_exhausted");
+
+    // The live code still admits from the same IP: the lockout is per
+    // code, and this IP is nowhere near its fifty-guess limit.
+    let (status, _) = proto_with_ip::<JoinSessionRequest, JoinSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/JoinSession",
+        Some(GUEST),
+        "203.0.113.7",
+        &JoinSessionRequest {
+            request_id: "123e4567-e89b-12d3-a456-000000000011".to_owned(),
+            join_code: code,
+            display_name: "Guest".to_owned(),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+/// The IP bucket keys on the last `X-Forwarded-For` entry (#73,
+/// security.md F-02): Cloud Run appends the connecting IP, so a
+/// client can only prepend entries. Fifty bad guesses from one
+/// trailing IP lock that IP even when the leading entry changes, and
+/// a different trailing IP is unaffected.
+#[tokio::test]
+async fn join_session_uses_the_last_forwarded_ip() {
+    let app = router();
+    let (status, created) = proto::<CreateSessionRequest, CreateSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/CreateSession",
+        Some(OWNER),
+        &create_request("123e4567-e89b-12d3-a456-426614174000"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let code = created
+        .session
+        .expect("create returns a session")
+        .join_code
+        .expect("the owner sees the code");
+
+    // Fifty bad guesses, each with a fresh code so only the IP bucket
+    // accumulates, all from the trailing IP 203.0.113.7 behind a
+    // varying leading entry.
+    for n in 0..50u32 {
+        let (status, _) = proto_with_ip::<JoinSessionRequest, JoinSessionResponse>(
+            app.clone(),
+            "/dekki.card.v1.CardTableService/JoinSession",
+            Some(GUEST),
+            "198.51.100.1, 203.0.113.7",
+            &JoinSessionRequest {
+                request_id: format!("123e4567-e89b-12d3-a456-{n:012}"),
+                join_code: format!("AAAA-{n:04}"),
+                display_name: "Guest".to_owned(),
+            },
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "guess {n} is inactive");
+    }
+    // The fifty-first bad guess starts the lockout for 203.0.113.7.
+    let (status, _) = proto_with_ip::<JoinSessionRequest, JoinSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/JoinSession",
+        Some(GUEST),
+        "198.51.100.1, 203.0.113.7",
+        &JoinSessionRequest {
+            request_id: "123e4567-e89b-12d3-a456-000000000050".to_owned(),
+            join_code: "AAAA-0050".to_owned(),
+            display_name: "Guest".to_owned(),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+
+    // The live code is refused from the same trailing IP even with a
+    // different leading entry: the bucket followed the last entry.
+    let (status, _) = proto_with_ip::<JoinSessionRequest, JoinSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/JoinSession",
+        Some(GUEST),
+        "198.51.100.9, 203.0.113.7",
+        &JoinSessionRequest {
+            request_id: "123e4567-e89b-12d3-a456-000000000051".to_owned(),
+            join_code: code.clone(),
+            display_name: "Guest".to_owned(),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+
+    // A different trailing IP is unaffected.
+    let (status, _) = proto_with_ip::<JoinSessionRequest, JoinSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/JoinSession",
+        Some(GUEST),
+        "198.51.100.9, 203.0.113.8",
+        &JoinSessionRequest {
+            request_id: "123e4567-e89b-12d3-a456-000000000052".to_owned(),
+            join_code: code,
+            display_name: "Guest".to_owned(),
+        },
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
 }
 
 /// The Connect error envelope carries one `ErrorInfo` detail naming the
@@ -972,7 +1315,7 @@ async fn provider_change_keeps_membership_and_receipts() {
         1,
     );
 
-    // Marking ready as the guest commits at version 2.
+    // Marking ready as the guest commits at version 3.
     let ready = apply_command_request::Command::SetReady(SetReady { ready: true });
     let (status, first) = apply(
         app.clone(),
@@ -980,14 +1323,14 @@ async fn provider_change_keeps_membership_and_receipts() {
         &apply_request(
             &session_id,
             "123e4567-e89b-12d3-a456-426614174041",
-            1,
+            2,
             0,
             ready.clone(),
         ),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(first.committed_state_version, 2);
+    assert_eq!(first.committed_state_version, 3);
 
     // The same user, now signed in with an account credential (same
     // subject, provider `test` instead of anonymous), retries the
@@ -998,14 +1341,14 @@ async fn provider_change_keeps_membership_and_receipts() {
         &apply_request(
             &session_id,
             "123e4567-e89b-12d3-a456-426614174041",
-            1,
+            2,
             0,
             ready,
         ),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(replayed.committed_state_version, 2);
+    assert_eq!(replayed.committed_state_version, 3);
 
     // A fresh command from the account credential is admitted as the
     // same member.
@@ -1015,14 +1358,14 @@ async fn provider_change_keeps_membership_and_receipts() {
         &apply_request(
             &session_id,
             "123e4567-e89b-12d3-a456-426614174042",
-            2,
+            3,
             0,
             apply_command_request::Command::SetReady(SetReady { ready: false }),
         ),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(applied.committed_state_version, 3);
+    assert_eq!(applied.committed_state_version, 4);
 }
 
 #[tokio::test]
@@ -1051,7 +1394,7 @@ async fn host_chip_commands_round_trip() {
         &ApplyCommandRequest {
             session_id: session_id.clone(),
             request_id: "123e4567-e89b-12d3-a456-426614174001".to_owned(),
-            expected_state_version: 0,
+            expected_state_version: 1,
             authority_epoch: 0,
             expected_turn_token: 0,
             command: Some(apply_command_request::Command::SelectGame(GameRules {
@@ -1068,7 +1411,7 @@ async fn host_chip_commands_round_trip() {
     let grant = ApplyCommandRequest {
         session_id: session_id.clone(),
         request_id: "123e4567-e89b-12d3-a456-426614174002".to_owned(),
-        expected_state_version: 1,
+        expected_state_version: 2,
         authority_epoch: 0,
         expected_turn_token: 0,
         command: Some(apply_command_request::Command::AdjustStack(AdjustStack {
@@ -1086,7 +1429,7 @@ async fn host_chip_commands_round_trip() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(applied.committed_state_version, 2);
+    assert_eq!(applied.committed_state_version, 3);
     let session = applied.session.expect("apply returns a session");
     assert_eq!(session.members[0].stack, 500);
 
@@ -1099,7 +1442,7 @@ async fn host_chip_commands_round_trip() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(replayed.committed_state_version, 2);
+    assert_eq!(replayed.committed_state_version, 3);
 
     // Setting the default stack moves no chips.
     let (status, applied) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
@@ -1109,7 +1452,7 @@ async fn host_chip_commands_round_trip() {
         &ApplyCommandRequest {
             session_id: session_id.clone(),
             request_id: "123e4567-e89b-12d3-a456-426614174003".to_owned(),
-            expected_state_version: 2,
+            expected_state_version: 3,
             authority_epoch: 0,
             expected_turn_token: 0,
             command: Some(apply_command_request::Command::SetDefaultStack(1_000)),
@@ -1117,7 +1460,7 @@ async fn host_chip_commands_round_trip() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(applied.committed_state_version, 3);
+    assert_eq!(applied.committed_state_version, 4);
     let session = applied.session.expect("apply returns a session");
     assert_eq!(session.default_stack, 1_000);
     assert_eq!(session.members[0].stack, 500);
@@ -1130,7 +1473,7 @@ async fn host_chip_commands_round_trip() {
         &ApplyCommandRequest {
             session_id: session_id.clone(),
             request_id: "123e4567-e89b-12d3-a456-426614174004".to_owned(),
-            expected_state_version: 3,
+            expected_state_version: 4,
             authority_epoch: 0,
             expected_turn_token: 0,
             command: Some(apply_command_request::Command::BulkAdjustStack(
@@ -1147,7 +1490,7 @@ async fn host_chip_commands_round_trip() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(applied.committed_state_version, 4);
+    assert_eq!(applied.committed_state_version, 5);
     let session = applied.session.expect("apply returns a session");
     assert_eq!(session.members[0].stack, 600);
 
@@ -1190,7 +1533,7 @@ async fn host_chip_commands_round_trip() {
         ApplyCommandRequest {
             session_id: session_id.clone(),
             request_id: "123e4567-e89b-12d3-a456-426614174005".to_owned(),
-            expected_state_version: 4,
+            expected_state_version: 5,
             authority_epoch: 0,
             expected_turn_token: 0,
             command: Some(apply_command_request::Command::AdjustStack(AdjustStack {
@@ -1215,7 +1558,7 @@ async fn host_chip_commands_round_trip() {
         &ApplyCommandRequest {
             session_id: session_id.clone(),
             request_id: "123e4567-e89b-12d3-a456-426614174006".to_owned(),
-            expected_state_version: 4,
+            expected_state_version: 5,
             authority_epoch: 0,
             expected_turn_token: 0,
             command: Some(apply_command_request::Command::AdjustStack(AdjustStack {
@@ -1286,7 +1629,7 @@ async fn read_events_clamps_oversized_limits() {
         .expect("create returns a session")
         .session_id;
 
-    // One game selection plus 501 invite rotations: 502 events.
+    // The mint, one game selection, plus 501 invite rotations: 503 events.
     let (status, _) = proto::<ApplyCommandRequest, ApplyCommandResponse>(
         app.clone(),
         "/dekki.card.v1.CardTableService/ApplyCommand",
@@ -1294,7 +1637,7 @@ async fn read_events_clamps_oversized_limits() {
         &ApplyCommandRequest {
             session_id: session_id.clone(),
             request_id: "123e4567-e89b-12d3-a456-426614174001".to_owned(),
-            expected_state_version: 0,
+            expected_state_version: 1,
             authority_epoch: 0,
             expected_turn_token: 0,
             command: Some(apply_command_request::Command::SelectGame(GameRules {
@@ -1314,7 +1657,7 @@ async fn read_events_clamps_oversized_limits() {
             &ApplyCommandRequest {
                 session_id: session_id.clone(),
                 request_id: format!("123e4567-e89b-12d3-a456-42661417{i:04}"),
-                expected_state_version: 1 + i,
+                expected_state_version: 2 + i,
                 authority_epoch: 0,
                 expected_turn_token: 0,
                 command: Some(apply_command_request::Command::RotateInvite(
@@ -1324,7 +1667,7 @@ async fn read_events_clamps_oversized_limits() {
         )
         .await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(applied.committed_state_version, 2 + i);
+        assert_eq!(applied.committed_state_version, 3 + i);
     }
 
     // A limit above the 500 maximum is clamped to one full page.
@@ -1343,7 +1686,7 @@ async fn read_events_clamps_oversized_limits() {
     assert_eq!(first.events.len(), 500);
     assert!(first.has_more);
 
-    // The next page carries the remaining two events.
+    // The next page carries the remaining three events.
     let (status, rest) = proto::<ReadEventsRequest, ReadEventsResponse>(
         app.clone(),
         "/dekki.card.v1.CardTableService/ReadEvents",
@@ -1356,7 +1699,7 @@ async fn read_events_clamps_oversized_limits() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(rest.events.len(), 2);
+    assert_eq!(rest.events.len(), 3);
     assert!(!rest.has_more);
 }
 
@@ -1388,14 +1731,14 @@ async fn act_round_trip_over_http() {
     join_guest(&store, &table, "third", "Third", 2);
     join_guest(&store, &table, "fourth", "Fourth", 3);
 
-    // Select Hearts (version 3) and seat the three guests (4, 5, 6).
+    // Select Hearts (version 4) and seat the three guests (5, 6, 7).
     let (status, applied) = apply(
         app.clone(),
         OWNER,
         &apply_request(
             &session_id,
             "123e4567-e89b-12d3-a456-426614174021",
-            3,
+            4,
             0,
             apply_command_request::Command::SelectGame(GameRules {
                 game: Game::Hearts as i32,
@@ -1427,7 +1770,7 @@ async fn act_round_trip_over_http() {
         assert_eq!(status, StatusCode::OK);
         version = applied.committed_state_version;
     }
-    assert_eq!(version, 7);
+    assert_eq!(version, 8);
 
     // Begin the hand: the view carries the dealt hand in the passing
     // phase, with the acting member holding thirteen cards.
@@ -1445,13 +1788,13 @@ async fn act_round_trip_over_http() {
     .await;
     assert_eq!(status, StatusCode::OK);
     version = begun.committed_state_version;
-    assert_eq!(version, 8);
+    assert_eq!(version, 9);
     let hand = begun
         .session
         .expect("begin returns a session")
         .active_hand
         .expect("a hand is dealt");
-    assert_eq!(hand.hand_id, "hand-8");
+    assert_eq!(hand.hand_id, "hand-9");
     assert_eq!(hand.stage, "passing");
     let acting_id = hand.acting_member_id.expect("a member is to act");
     let actor = token_for(&acting_id);
@@ -1499,7 +1842,7 @@ async fn act_round_trip_over_http() {
     // The pass applies and the turn moves on.
     let (status, acted) = apply(app.clone(), actor, &act).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(acted.committed_state_version, 9);
+    assert_eq!(acted.committed_state_version, 10);
     let next = acted
         .session
         .expect("act returns a session")
@@ -1512,7 +1855,7 @@ async fn act_round_trip_over_http() {
     // Replaying the same pass returns the original receipt.
     let (status, replayed) = apply(app.clone(), actor, &act).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(replayed.committed_state_version, 9);
+    assert_eq!(replayed.committed_state_version, 10);
 
     // The member who just passed cannot act again out of turn.
     let (status, body) = call(
@@ -1523,7 +1866,7 @@ async fn act_round_trip_over_http() {
         apply_request(
             &session_id,
             "123e4567-e89b-12d3-a456-426614174027",
-            9,
+            10,
             2,
             act.command.clone().expect("an act command"),
         )
@@ -1541,7 +1884,7 @@ async fn act_round_trip_over_http() {
         &apply_request(
             &session_id,
             "123e4567-e89b-12d3-a456-426614174028",
-            9,
+            10,
             2,
             act.command.clone().expect("an act command"),
         ),
@@ -1558,7 +1901,7 @@ async fn act_round_trip_over_http() {
         apply_request(
             &session_id,
             "123e4567-e89b-12d3-a456-426614174029",
-            9,
+            10,
             2,
             apply_command_request::Command::Act(TurnCommand {
                 hand_id: String::new(),
@@ -1593,7 +1936,7 @@ async fn act_round_trip_over_http() {
         apply_request(
             &fresh_id,
             "123e4567-e89b-12d3-a456-426614174031",
-            0,
+            1,
             0,
             act.command.clone().expect("an act command"),
         )

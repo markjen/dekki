@@ -89,17 +89,18 @@ curl -s -X POST http://127.0.0.1:8080/dekki.card.v1.CardTableService/CreateSessi
 ```
 
 ```json
-{"session": {"sessionId": "…", "title": "Friday Hearts", "authority": "AUTHORITY_CLOUD", "phase": "PHASE_BETWEEN_HANDS", "ownerMemberId": "…", "viewerMemberId": "…", "members": [{"memberId": "…", "displayName": "Alice"}]}}
+{"session": {"sessionId": "…", "title": "Friday Hearts", "authority": "AUTHORITY_CLOUD", "phase": "PHASE_BETWEEN_HANDS", "ownerMemberId": "…", "viewerMemberId": "…", "members": [{"memberId": "…", "displayName": "Alice"}], "joinCode": "…"}}
 ```
 
 ProtoJSON omits fields at their default value, so `stateVersion`,
 `eventCursor` and `authorityEpoch` (all `0`), the member's `stack`
-(`0`) and `ready` (`false`), `defaultStack` (`0`) and the empty
-`joinCode` are absent here; they appear once non-default.
+(`0`) and `ready` (`false`) and `defaultStack` (`0`) are absent here;
+they appear once non-default. The `joinCode` is present: the creator
+is the owner, so the response carries the minted code.
 
-The `joinCode` is absent — empty until invites land (#60). Pass the returned
-`sessionId` to `GetSession` with the same bearer token to fetch the
-authorized view again.
+Pass the returned `sessionId` to `GetSession` with the same bearer
+token to fetch the authorized view again — a non-owner's view omits
+the `joinCode`.
 
 The same flow in the TypeScript starter client
 ([`clients/ts/src/client.ts`](../../clients/ts/src/client.ts)):
@@ -144,9 +145,8 @@ The runnable examples were checked against a real server:
   `pollEvents`), whose behaviour is covered by `npm --prefix clients/ts test`
   in the interop workflow.
 
-Things the docs describe as not yet available — `ResolveInvite` and
-`JoinSession` answering `unimplemented`, the empty production catalog,
-the empty `joinCode`, the sandbox — are
+Things the docs describe as not yet available — the empty production catalog,
+the sandbox — are
 stated as such because the code says so, not because they were assumed.
 
 ## Publication

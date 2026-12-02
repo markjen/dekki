@@ -88,6 +88,36 @@ pub struct SessionState {
     /// Instance clocks can disagree, so a plain overwrite could move it
     /// backwards; 0 means a table created before this field existed.
     pub last_activity_ms: u64,
+    /// The sealed current invite code, if one has been minted (#73
+    /// invites slice). The envelope is the recoverable code under the
+    /// service KMS wrapping key, bound to the table ID; the service
+    /// opens it only to show the code to the owner. `None` until the
+    /// mint commit lands (and for sessions created before invites).
+    pub invite_envelope: Option<dekki_invite::InviteEnvelope>,
+    /// The current code's HMAC tags under the current and previous
+    /// index key versions, if minted. Stored so a rotation can release
+    /// them without opening the envelope; the index itself maps each
+    /// tag back to this table.
+    pub invite_tags: Option<dekki_invite::InviteIndexTags>,
+    /// When the current invite epoch's code was created, in Unix
+    /// milliseconds; 0 until minted. The 90-day expiry reads this
+    /// (`InviteGeneration::admits`).
+    pub invite_created_at_ms: u64,
+}
+
+/// One freshly minted invite, carried by the machine commands that
+/// install it (`MintInvite`, `RotateInvite`, `Restore`). The service
+/// draws the code and seals the envelope before the commit; the
+/// machine only stores it, so a refused command never leaks a code
+/// into the head.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MintedInvite {
+    /// The sealed code, bound to the table ID.
+    pub envelope: dekki_invite::InviteEnvelope,
+    /// The code's HMAC tags, for the index reservation/reindex.
+    pub tags: dekki_invite::InviteIndexTags,
+    /// When this code was created, in Unix milliseconds.
+    pub created_at_ms: u64,
 }
 
 impl SessionState {
@@ -117,6 +147,12 @@ impl SessionState {
             pending_deletion: BTreeSet::new(),
             flow: None,
             last_activity_ms: 0,
+            // No invite until the mint commit lands: `create_session`
+            // mints it right after the create, and a retry returns the
+            // minted code instead of minting again.
+            invite_envelope: None,
+            invite_tags: None,
+            invite_created_at_ms: 0,
         }
     }
 
@@ -124,6 +160,28 @@ impl SessionState {
     #[must_use]
     pub fn lifecycle(&self) -> &TableLifecycle {
         self.membership.table()
+    }
+
+    /// The current invite generation for the admission decision: the
+    /// lifecycle's epoch with the creation time of the code minted for
+    /// it (`InviteGeneration::admits`). Before the mint the epoch is 1
+    /// with creation time 0, so nothing admits until a code exists.
+    #[must_use]
+    pub fn invite_generation(&self) -> dekki_invite::InviteGeneration {
+        dekki_invite::InviteGeneration {
+            epoch: u64::from(self.lifecycle().invite_epoch()),
+            created_at_ms: self.invite_created_at_ms,
+        }
+    }
+
+    /// Install a minted invite as the session's current code: the sealed
+    /// envelope, its HMAC tags and the creation time, together. Called
+    /// by the `MintInvite`, `RotateInvite` and `Restore` arms, which
+    /// own the epoch change the code belongs to.
+    fn install_invite(&mut self, invite: &MintedInvite) {
+        self.invite_envelope = Some(invite.envelope.clone());
+        self.invite_tags = Some(invite.tags);
+        self.invite_created_at_ms = invite.created_at_ms;
     }
 
     /// The live member ID for `principal`, if they are a member.
@@ -231,11 +289,23 @@ pub enum TableCommand {
         action: TurnAction,
     },
     /// Invalidate the active invite and issue the next epoch (owner only).
-    RotateInvite,
+    /// The command carries the freshly minted code for the new epoch:
+    /// the machine stores its envelope with the epoch bump, and the
+    /// service reindexes the HMAC tags in the same commit, so the old
+    /// code dies at once and the new code is live from the same step.
+    RotateInvite {
+        /// The minted code for the new epoch.
+        invite: MintedInvite,
+    },
     /// Archive the table (owner only, between hands).
     Archive,
     /// Reopen an archived table with a fresh invite epoch (owner only).
-    Restore,
+    /// Like `RotateInvite`, the command carries the minted code for the
+    /// new epoch, installed with the epoch bump in one commit.
+    Restore {
+        /// The minted code for the new epoch.
+        invite: MintedInvite,
+    },
     /// Leave now if idle, or retire when the current hand ends.
     Leave,
     /// Remove another member between hands (owner only, #58). The
@@ -252,6 +322,17 @@ pub enum TableCommand {
     /// as "Deleted player". The owner is refused: deleting an owner's
     /// account archives the table instead (privacy-data.md §3).
     RequestDelete,
+    /// Mint the session's first invite (creator only, #73 invites
+    /// slice). `CreateSession` creates the head without a code and
+    /// mints right after, so the HMAC-tag reservation lands with this
+    /// head commit (`StoreIndexes` reserve) instead of beside the
+    /// create, which carries no index operations. Refused once an
+    /// invite exists: the mint is once per session, and rotations use
+    /// `RotateInvite`.
+    MintInvite {
+        /// The minted code for the session's first epoch.
+        invite: MintedInvite,
+    },
 }
 
 /// One committed event, in store order.
@@ -314,6 +395,11 @@ pub enum TableError {
     /// The authenticated principal is not a member of this table.
     #[error("not a member of this table")]
     NotMember,
+    /// The session already has a minted invite (#73 invites slice):
+    /// `MintInvite` runs once per session, and rotations use
+    /// `RotateInvite`.
+    #[error("the invite is already minted")]
+    InviteAlreadyMinted,
 }
 
 /// Apply one flow step's chip movements to the ledger, in event order
@@ -424,6 +510,8 @@ impl TableError {
             },
             Self::InvalidRules => StatusClass::InvalidArgument,
             Self::NotMember => StatusClass::PermissionDenied,
+            // Already in the requested state, like `GameUnchanged`.
+            Self::InviteAlreadyMinted => StatusClass::FailedPrecondition,
             Self::Chips(error) => error.clone().status(),
             Self::Flow(refusal) => refusal.status,
         }
@@ -884,13 +972,14 @@ impl TableMachine {
                     events,
                 })
             }
-            TableCommand::RotateInvite => {
+            TableCommand::RotateInvite { invite } => {
                 let actor = state
                     .active_member(principal)
                     .ok_or(TableError::NotMember)?;
                 let mut next = state.clone();
                 next.membership
                     .apply(LifecycleAction::RotateInvite { actor }, entropy(ctx))?;
+                next.install_invite(invite);
                 Ok(Applied {
                     state: next,
                     events: vec![TableEvent::SessionChanged],
@@ -908,13 +997,31 @@ impl TableMachine {
                     events: vec![TableEvent::SessionChanged],
                 })
             }
-            TableCommand::Restore => {
+            TableCommand::Restore { invite } => {
                 let actor = state
                     .active_member(principal)
                     .ok_or(TableError::NotMember)?;
                 let mut next = state.clone();
                 next.membership
                     .apply(LifecycleAction::Restore { actor }, entropy(ctx))?;
+                next.install_invite(invite);
+                Ok(Applied {
+                    state: next,
+                    events: vec![TableEvent::SessionChanged],
+                })
+            }
+            TableCommand::MintInvite { invite } => {
+                let actor = state
+                    .active_member(principal)
+                    .ok_or(TableError::NotMember)?;
+                if state.lifecycle().owner() != actor {
+                    return Err(TableError::Lifecycle(LifecycleError::PermissionDenied));
+                }
+                if state.invite_envelope.is_some() {
+                    return Err(TableError::InviteAlreadyMinted);
+                }
+                let mut next = state.clone();
+                next.install_invite(invite);
                 Ok(Applied {
                     state: next,
                     events: vec![TableEvent::SessionChanged],
@@ -1132,6 +1239,207 @@ mod tests {
                 .apply(&later, &principal("a"), &join("A again"), &at(9_000))
                 .is_err()
         );
+    }
+
+    /// A minted invite for command tests: the machine never opens the
+    /// envelope, so placeholder bytes stand in for a sealed code.
+    fn minted_invite() -> MintedInvite {
+        MintedInvite {
+            envelope: dekki_invite::InviteEnvelope {
+                wrapped_key: vec![1; 48],
+                ciphertext: vec![2; 28],
+            },
+            tags: dekki_invite::InviteIndexTags {
+                current: dekki_invite::IndexTag {
+                    version: 1,
+                    tag: [3; 32],
+                },
+                previous: None,
+            },
+            created_at_ms: 1_000,
+        }
+    }
+
+    /// A minted invite stamped at the given time, with placeholder
+    /// bytes derived from the stamp so a rotation visibly replaces
+    /// the envelope and tags.
+    fn minted_invite_at(created_at_ms: u64) -> MintedInvite {
+        let byte = u8::try_from(created_at_ms % 251).expect("a byte fits");
+        MintedInvite {
+            envelope: dekki_invite::InviteEnvelope {
+                wrapped_key: vec![byte; 48],
+                ciphertext: vec![byte; 28],
+            },
+            tags: dekki_invite::InviteIndexTags {
+                current: dekki_invite::IndexTag {
+                    version: 1,
+                    tag: [byte; 32],
+                },
+                previous: None,
+            },
+            created_at_ms,
+        }
+    }
+
+    fn fresh_state() -> (Principal, SessionState) {
+        let owner = principal("owner");
+        let state = SessionState::create(
+            "Friday game".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        (owner, state)
+    }
+
+    #[test]
+    fn mint_invite_installs_the_envelope_and_tags() {
+        let machine = TableMachine;
+        let (owner, state) = fresh_state();
+        assert!(state.invite_envelope.is_none());
+        assert!(state.invite_tags.is_none());
+        assert_eq!(state.invite_created_at_ms, 0);
+        let minted = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::MintInvite {
+                invite: minted_invite(),
+            },
+        )
+        .expect("owner mints");
+        assert!(minted.state.invite_envelope.is_some());
+        assert!(minted.state.invite_tags.is_some());
+        assert_eq!(minted.state.invite_created_at_ms, 1_000);
+        assert_eq!(
+            minted.state.invite_generation(),
+            dekki_invite::InviteGeneration {
+                epoch: 1,
+                created_at_ms: 1_000,
+            }
+        );
+        assert_eq!(minted.events, vec![TableEvent::SessionChanged]);
+    }
+
+    #[test]
+    fn second_mint_is_refused_and_a_member_non_owner_cannot_mint() {
+        let machine = TableMachine;
+        let (owner, state) = fresh_state();
+        let minted = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::MintInvite {
+                invite: minted_invite(),
+            },
+        )
+        .expect("owner mints");
+        let refused = apply(
+            &machine,
+            &minted.state,
+            &owner,
+            &TableCommand::MintInvite {
+                invite: minted_invite_at(2_000),
+            },
+        )
+        .expect_err("a second mint is refused");
+        assert_eq!(refused, TableError::InviteAlreadyMinted);
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+        // A non-member cannot mint at all.
+        let refused = apply(
+            &machine,
+            &state,
+            &principal("guest"),
+            &TableCommand::MintInvite {
+                invite: minted_invite(),
+            },
+        )
+        .expect_err("a non-member cannot mint");
+        assert_eq!(refused, TableError::NotMember);
+        // A member who is not the owner is refused by the lifecycle.
+        let joined = apply(
+            &machine,
+            &minted.state,
+            &principal("guest"),
+            &TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest".to_owned(),
+            },
+        )
+        .expect("guest joins");
+        let refused = apply(
+            &machine,
+            &joined.state,
+            &principal("guest"),
+            &TableCommand::MintInvite {
+                invite: minted_invite_at(2_000),
+            },
+        )
+        .expect_err("a non-owner member cannot mint");
+        assert_eq!(refused.status(), StatusClass::PermissionDenied);
+    }
+
+    #[test]
+    fn rotate_replaces_the_envelope_and_bumps_the_epoch() {
+        let machine = TableMachine;
+        let (owner, state) = fresh_state();
+        let minted = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::MintInvite {
+                invite: minted_invite(),
+            },
+        )
+        .expect("owner mints");
+        let rotated = apply(
+            &machine,
+            &minted.state,
+            &owner,
+            &TableCommand::RotateInvite {
+                invite: minted_invite_at(2_000),
+            },
+        )
+        .expect("owner rotates");
+        assert_eq!(rotated.state.invite_created_at_ms, 2_000);
+        assert_eq!(
+            rotated
+                .state
+                .invite_tags
+                .expect("tags installed")
+                .current
+                .tag,
+            [u8::try_from(2_000 % 251).expect("a byte fits"); 32]
+        );
+        assert_eq!(rotated.state.invite_generation().epoch, 2);
+    }
+
+    #[test]
+    fn restore_replaces_the_envelope_after_archive() {
+        let machine = TableMachine;
+        let (owner, state) = fresh_state();
+        let minted = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::MintInvite {
+                invite: minted_invite(),
+            },
+        )
+        .expect("owner mints");
+        let archived =
+            apply(&machine, &minted.state, &owner, &TableCommand::Archive).expect("owner archives");
+        let restored = apply(
+            &machine,
+            &archived.state,
+            &owner,
+            &TableCommand::Restore {
+                invite: minted_invite_at(3_000),
+            },
+        )
+        .expect("owner restores");
+        assert_eq!(restored.state.invite_created_at_ms, 3_000);
+        assert_eq!(restored.state.invite_generation().epoch, 2);
     }
 
     #[test]
@@ -1782,8 +2090,15 @@ mod tests {
         // The freed seat can be retaken: the guest rejoins under a fresh
         // invite, takes seat 2 again, and the next hand starts.
         state = ended.state;
-        let rotated =
-            apply(&machine, &state, &owner, &TableCommand::RotateInvite).expect("owner rotates");
+        let rotated = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::RotateInvite {
+                invite: minted_invite(),
+            },
+        )
+        .expect("owner rotates");
         state = rotated.state;
         let rejoined = apply(
             &machine,
@@ -2575,7 +2890,9 @@ mod tests {
             &machine,
             &state,
             &principal("stranger"),
-            &TableCommand::RotateInvite,
+            &TableCommand::RotateInvite {
+                invite: minted_invite(),
+            },
         )
         .expect_err("a stranger cannot rotate the invite");
         assert_eq!(refused, TableError::NotMember);
@@ -2630,16 +2947,30 @@ mod tests {
             "Owner".to_owned(),
             "table-1".to_owned(),
         );
-        let rotated =
-            apply(&machine, &state, &owner, &TableCommand::RotateInvite).expect("owner rotates");
+        let rotated = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::RotateInvite {
+                invite: minted_invite(),
+            },
+        )
+        .expect("owner rotates");
         state = rotated.state;
         assert_eq!(state.lifecycle().invite_epoch(), 2);
         let archived =
             apply(&machine, &state, &owner, &TableCommand::Archive).expect("owner archives");
         state = archived.state;
         assert_eq!(state.lifecycle().phase(), Phase::Archived);
-        let restored =
-            apply(&machine, &state, &owner, &TableCommand::Restore).expect("owner restores");
+        let restored = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::Restore {
+                invite: minted_invite(),
+            },
+        )
+        .expect("owner restores");
         state = restored.state;
         assert_eq!(state.lifecycle().phase(), Phase::Idle);
         assert_eq!(state.lifecycle().invite_epoch(), 3);
@@ -2743,8 +3074,15 @@ mod tests {
         assert_eq!(state.lifecycle().members().len(), 1);
         assert!(!state.display_names.contains_key(&MemberId(2)));
         // The retired member can no longer act or read the table.
-        let refused = apply(&machine, &state, &guest, &TableCommand::RotateInvite)
-            .expect_err("a retired member cannot act");
+        let refused = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::RotateInvite {
+                invite: minted_invite(),
+            },
+        )
+        .expect_err("a retired member cannot act");
         assert_eq!(refused, TableError::NotMember);
         // Rejoining needs a fresh invite and takes a new member ID.
         let stale = apply(
@@ -2758,8 +3096,15 @@ mod tests {
         )
         .expect_err("the pre-retirement invite is stale");
         assert_eq!(stale.status(), StatusClass::FailedPrecondition);
-        let rotated =
-            apply(&machine, &state, &owner, &TableCommand::RotateInvite).expect("owner rotates");
+        let rotated = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::RotateInvite {
+                invite: minted_invite(),
+            },
+        )
+        .expect("owner rotates");
         state = rotated.state;
         let rejoined = apply(
             &machine,
@@ -2811,8 +3156,15 @@ mod tests {
         );
         // The deleted member can no longer act, and rejoining needs a
         // fresh invite and a new member ID.
-        let refused = apply(&machine, &state, &guest, &TableCommand::RotateInvite)
-            .expect_err("a deleted member cannot act");
+        let refused = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::RotateInvite {
+                invite: minted_invite(),
+            },
+        )
+        .expect_err("a deleted member cannot act");
         assert_eq!(refused, TableError::NotMember);
         let stale = apply(
             &machine,
@@ -3023,8 +3375,15 @@ mod tests {
         // The freed seat can be retaken: the guest rejoins under a fresh
         // invite, takes seat 2 again, and the hand starts.
         state = removed.state;
-        let rotated =
-            apply(&machine, &state, &owner, &TableCommand::RotateInvite).expect("owner rotates");
+        let rotated = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::RotateInvite {
+                invite: minted_invite(),
+            },
+        )
+        .expect("owner rotates");
         state = rotated.state;
         let rejoined = apply(
             &machine,

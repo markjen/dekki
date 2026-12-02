@@ -11,11 +11,12 @@
 //
 // One step is blocked on the server today, and the example asserts the
 // blocker instead of pretending it works:
-// - joining with a second player answers `unimplemented` until invites land
-//   (#60).
+// - starting a hand needs at least two seated members, and this starter
+//   never seats anyone (seating landed with #218) and never joins a
+//   second member, so the hand start is refused.
 // Playing a card is live since the #73 game-flow slice landed, but no cards
 // are dealt yet: a hand needs two seated members and the second member
-// cannot join until #60, so the hand start is refused and the play below is
+// has not joined, so the hand start is refused and the play below is
 // rejected with `invalid_argument` (no hand, so no hand_id). When the hand
 // view deals cards, the bot submits its own pick; until then it demonstrates
 // the call shape with the canonical opening lead (2 of clubs), which the
@@ -77,11 +78,7 @@ Future<void> main() async {
     assert(session.sessionId.isNotEmpty);
     final sessionId = session.sessionId;
     print('Created session $sessionId.');
-    print(
-      created.joinCode.isEmpty
-          ? 'Join code is empty: invites land with #60.'
-          : 'Join code: ${created.joinCode}',
-    );
+    print('Join code: ${created.joinCode}');
 
     final selected = await alice.selectGame(
       sessionId,
@@ -121,14 +118,12 @@ Future<void> main() async {
     } on DekkiException catch (e) {
       // A hand needs at least two seated members. The creator is not
       // seated yet (seating landed with #218, but this starter does not
-      // seat members), and a second member cannot join until invites land
-      // (#60): assert that blocker and continue with the steps that work.
+      // seat members), and no second member has joined (this starter
+      // never joins one): assert that blocker and continue with the
+      // steps that work.
       assert(e.code == 'failed_precondition', 'unexpected code ${e.code}');
       assert(e.message.contains('not enough seated members'), e.message);
-      print(
-        'Hand start blocked as expected: ${e.message} '
-        '(join lands with #60).',
-      );
+      print('Hand start blocked as expected: ${e.message}.');
     }
 
     final firstPage = await alice.readEvents(sessionId);

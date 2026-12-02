@@ -197,10 +197,10 @@ change window.
 - **In-memory store.** The first staging deploys serve real RPCs
   but lose tables on rollout/restart (#74 open). `staging-verify`'s
   restart scenario is expected to fail until #74 lands.
-- **Invites, SQLite, catalog.** `ResolveInvite`/`JoinSession` are
-  still `UNIMPLEMENTED`, the SQLite leg of the integration matrix is
-  open, and `GetRuleCatalog` still serves the #54 fixture — all #73
-  remainder work that lands later through this same pipeline.
+- **SQLite, catalog.** The SQLite leg of the integration matrix is open,
+  and `GetRuleCatalog` still serves the #54 fixture — remainder work that
+  lands later through this same pipeline. Invites
+  (`ResolveInvite`/`JoinSession`) are live (#73).
 - **Staging-verify identity.** `dekki-staging-verify@` does not
   exist yet (operator task, noted in `infra/README.md`); until it
   is created, `staging-verify.yml` cannot run against the real

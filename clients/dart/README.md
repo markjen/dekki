@@ -72,14 +72,10 @@ default `http://127.0.0.1:8080`).
 
 Live on `main`: `CreateSession`, `GetSession`, `ApplyCommand` (select game,
 start hand, rotate invite, archive, restore, leave), `ReadEvents`,
-`GetRuleCatalog`, `ReportName`.
+`GetRuleCatalog`, `ReportName`, `ResolveInvite`, `JoinSession`.
 
 Blocked, and asserted as such by the example:
 
-- Joining with a second player answers `unimplemented` until invites land
-  (#60). Starting a hand needs at least two seated members, so it is
-  blocked by the same work (seating itself landed with #218, but this
-  starter does not seat members yet).
 - Playing a card answers `unimplemented` until the #73 game-flow slice
   lands, and no cards are dealt until then. The bot logic is implemented
   and unit-tested (`dart test`); the example submits its pick once the hand
