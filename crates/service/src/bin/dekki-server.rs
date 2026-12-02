@@ -334,18 +334,20 @@ fn invite_versions(keys: &[(u32, Zeroizing<[u8; 32]>)]) -> (u32, Option<u32>) {
 /// lists no keys.
 fn parse_invite_index_keys(value: &str) -> Result<InviteIndexKeys, Box<dyn std::error::Error>> {
     let mut keys = Vec::new();
-    for pair in value.split(',') {
+    for (index, pair) in value.split(',').enumerate() {
         let pair = pair.trim();
         if pair.is_empty() {
             continue;
         }
-        let (version, hex) = pair.split_once(':').ok_or_else(|| {
-            format!("invalid DEKKI_INVITE_INDEX_KEYS entry {pair:?}: expected version:hex32")
-        })?;
-        let version: u32 = version.trim().parse().map_err(|_| {
-            format!("invalid DEKKI_INVITE_INDEX_KEYS version {version:?}: expected a number")
-        })?;
-        keys.push((version, hex32(hex, "DEKKI_INVITE_INDEX_KEYS")?));
+        let entry = format!("DEKKI_INVITE_INDEX_KEYS entry {}", index + 1);
+        let (version, hex) = pair
+            .split_once(':')
+            .ok_or_else(|| format!("invalid {entry}: expected version:hex32"))?;
+        let version: u32 = version
+            .trim()
+            .parse()
+            .map_err(|_| format!("invalid {entry}: expected a numeric version"))?;
+        keys.push((version, hex32(hex, &entry)?));
     }
     if keys.is_empty() {
         return Err("DEKKI_INVITE_INDEX_KEYS must list at least one version:hex32 pair".into());
@@ -517,6 +519,23 @@ mod tests {
         assert!(parse_invite_index_keys("x:aa").is_err());
         assert!(parse_invite_index_keys("1:aa").is_err());
         assert!(parse_invite_index_keys("1:zz").is_err());
+    }
+
+    #[test]
+    fn invite_index_key_errors_include_the_position_without_the_value() {
+        let valid = format!("1:{}", "aa".repeat(32));
+        let sentinel = "test-only-key-material";
+        for invalid in [
+            sentinel.to_owned(),
+            format!("{sentinel}:{}", "bb".repeat(32)),
+            format!("2:{sentinel}"),
+        ] {
+            let error = parse_invite_index_keys(&format!("{valid},,{invalid}"))
+                .expect_err("malformed key entry is refused")
+                .to_string();
+            assert!(error.contains("DEKKI_INVITE_INDEX_KEYS entry 3"));
+            assert!(!error.contains(sentinel));
+        }
     }
 
     #[test]
