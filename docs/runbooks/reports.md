@@ -100,6 +100,42 @@ itself as the queue of record.
   There is no reporter ban action in the MVP; record the pattern on the
   issue and escalate to the owner.
 
+### Key versions (v1 → v2)
+
+Report IDs and rate-limit keys are versioned by the domain string
+hashed into them, so a key change is visible in the code even though
+both versions are 32 hex characters:
+
+- **v1 (before #275):** `report_id` was the first 128 bits of
+  SHA-256 over `dekki:report-name:v1`, the reporter's **subject** only,
+  and the request ID; idempotency and the hourly quota were keyed by
+  subject only.
+- **v2 (#275, Dec 2, 2026):** `report_id` hashes the reporter's
+  canonical `(issuer, subject)` identity instead
+  (`dekki:report-name:v2`); the Firestore rate document ID hashes the
+  same pair (`dekki:report-rate:v2`); the in-memory queue keys
+  idempotency and quota the same way. Two issuers sharing a store stay
+  separate, and a sign-in provider change keeps the same identity
+  because the issuer is the Identity Platform project, not the
+  provider.
+
+**No durable v1 keys were ever deployed, so no migration is needed.**
+Before #275 the only report store was the in-memory queue, which is
+lost on restart; the Firestore adapter shipped with v2 keys from its
+first version, and `DEKKI_REPORTS_FIRESTORE_PROJECT` is not set in any
+deployed environment yet. `ReportDoc.reporter_issuer` still defaults
+when absent, so a record written before the issuer was stored would
+decode — defensive only, since no such Firestore record exists.
+
+**Retry behavior across the transition:** a retry of a report filed
+before the #275 deploy derives a different (v2) `report_id`, so the
+store files it as a new report and returns the new ID instead of
+replaying the original. If a duplicate pair shows up in triage, dedupe
+by reporter identity, session, reported name, and reason. Rate-limit
+windows also restart under the new v2 rate documents — a reporter
+limited just before the deploy gets a fresh hour; that is one window,
+and acceptable.
+
 ## Triage
 
 Work newest first. For each report:
