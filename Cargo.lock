@@ -922,6 +922,7 @@ dependencies = [
  "dekki-proto",
  "dekki-rules-core",
  "proptest",
+ "serde",
  "stats_alloc",
  "thiserror",
 ]
