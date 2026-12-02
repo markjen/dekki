@@ -1419,6 +1419,12 @@ pub struct Pot {
     /// The members eligible to win this pot.
     #[prost(string, repeated, tag="2")]
     pub eligible_member_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// The members this pot went to, set once the hand is complete and
+    /// empty while it is in play: the tied best eligible hands at showdown
+    /// (in odd-chip order), the sole remaining member on a fold win, or the
+    /// sole contributor a refund pot returns to (#367).
+    #[prost(string, repeated, tag="3")]
+    pub winner_member_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 impl ::prost::Name for Pot {
 const NAME: &'static str = "Pot";
@@ -2136,6 +2142,18 @@ pub struct HandView {
     /// timer", never as an expired turn.
     #[prost(uint64, optional, tag="14")]
     pub turn_deadline_unix_ms: ::core::option::Option<u64>,
+    /// Members who folded this hand, in seat order. Public: a fold is seen
+    /// by the whole table. Empty for games without folding (#367).
+    #[prost(string, repeated, tag="15")]
+    pub folded_member_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Each dealt-in member's total chips put in this hand so far, blinds
+    /// included, while the hand is in play. Pots leave out any uncalled
+    /// excess on the current street, so mid-street these can exceed the pot
+    /// total by that excess until the street closes. Empty once the hand is
+    /// complete (settled chips show in `pots`) and for games without chips
+    /// (#367).
+    #[prost(message, repeated, tag="16")]
+    pub hand_contributions: ::prost::alloc::vec::Vec<MemberAmount>,
 }
 impl ::prost::Name for HandView {
 const NAME: &'static str = "HandView";

@@ -132,6 +132,7 @@ class Pot extends $pb.GeneratedMessage {
   factory Pot({
     $fixnum.Int64? amount,
     $core.Iterable<$core.String>? eligibleMemberIds,
+    $core.Iterable<$core.String>? winnerMemberIds,
   }) {
     final $result = create();
     if (amount != null) {
@@ -139,6 +140,9 @@ class Pot extends $pb.GeneratedMessage {
     }
     if (eligibleMemberIds != null) {
       $result.eligibleMemberIds.addAll(eligibleMemberIds);
+    }
+    if (winnerMemberIds != null) {
+      $result.winnerMemberIds.addAll(winnerMemberIds);
     }
     return $result;
   }
@@ -157,6 +161,7 @@ class Pot extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(1, _omitFieldNames ? '' : 'amount', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
     ..pPS(2, _omitFieldNames ? '' : 'eligibleMemberIds')
+    ..pPS(3, _omitFieldNames ? '' : 'winnerMemberIds')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -196,6 +201,13 @@ class Pot extends $pb.GeneratedMessage {
   /// The members eligible to win this pot.
   @$pb.TagNumber(2)
   $core.List<$core.String> get eligibleMemberIds => $_getList(1);
+
+  /// The members this pot went to, set once the hand is complete and
+  /// empty while it is in play: the tied best eligible hands at showdown
+  /// (in odd-chip order), the sole remaining member on a fold win, or the
+  /// sole contributor a refund pot returns to (#367).
+  @$pb.TagNumber(3)
+  $core.List<$core.String> get winnerMemberIds => $_getList(2);
 }
 
 /// A call: the extra chips needed to match the current bet.
