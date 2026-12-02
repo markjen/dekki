@@ -19,3 +19,11 @@ rand = "0.8"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+
+[dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+dekki-auth = { workspace = true, features = ["test-principal"] }
+dekki-service = { workspace = true }
+dekki-store = { workspace = true }
+dekki-table = { workspace = true }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }

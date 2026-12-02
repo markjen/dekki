@@ -715,11 +715,17 @@ dependencies = [
 name = "dekki-cli"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "dekki-auth",
  "dekki-proto",
+ "dekki-service",
+ "dekki-store",
+ "dekki-table",
  "rand 0.8.8",
  "reqwest",
  "serde_json",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
