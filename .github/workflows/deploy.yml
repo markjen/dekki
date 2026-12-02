@@ -259,9 +259,11 @@ jobs:
           if-no-files-found: error
 
   promote:
-    # Triggered by the E2E against staging run completing. Only a
-    # green e2e run promotes; a red run never reaches this job.
-    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+    # Only E2E triggered by a staging deployment supplies a gate verdict.
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
