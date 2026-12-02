@@ -7,14 +7,14 @@
 //! [`crate::service::log_rpc`]).
 //!
 //! [`ReportStore`] is the seam for the durable adapter: the MVP queue is
-//! [`MemoryReportStore`], held in process memory by the service. A
-//! Firestore-backed implementation replaces it without changing the RPC
-//! or the runbook's triage flow; that follow-up is recorded on #71.
-//! Until the durable adapter lands, each filed report is also written as
-//! a structured `report_filed` log line carrying the full report (see
-//! `docs/runbooks/reports.md`): Cloud Logging is the ops queue for the
-//! MVP, and the in-memory queue is what makes retries idempotent and
-//! rate-limited.
+//! [`MemoryReportStore`], held in process memory by the service, and
+//! [`super::firestore::FirestoreReportStore`] is the Firestore-backed
+//! implementation the server uses when `DEKKI_REPORTS_FIRESTORE_PROJECT`
+//! is set (see `docs/runbooks/reports.md`). Either store answers the same
+//! RPC; the in-memory queue is what tests and local runs use. Each filed
+//! report is also written as a structured `report_filed` log line
+//! carrying the full report: Cloud Logging stays the alertable signal,
+//! and Firestore is the queue of record once the adapter is configured.
 //!
 //! Abuse controls, all inside [`MemoryReportStore::submit`]:
 //!
@@ -44,6 +44,12 @@ pub const REPORT_WINDOW_MS: u64 = 3_600_000;
 pub struct Report {
     /// Deterministic from reporter + request ID, so retries are idempotent.
     pub report_id: String,
+    /// The reporting principal's issuer. A reporter's identity is the
+    /// canonical `(issuer, subject)` pair ([`dekki_auth::Principal`]):
+    /// the issuer is the Identity Platform project, so the same user
+    /// keeps the same identity however they sign in, while two issuers
+    /// sharing a store stay separate. Ops-only.
+    pub reporter_issuer: String,
     /// The reporting principal's subject, for abuse handling. Ops-only.
     pub reporter_subject: String,
     /// The reported table.
@@ -79,6 +85,11 @@ pub enum ReportStoreError {
     /// The reporter is over [`MAX_REPORTS_PER_HOUR`] in the window.
     #[error("reporter is over the report rate limit")]
     RateLimited,
+    /// The durable backend could not be reached, or a stored record is
+    /// corrupt. The caller retries the exact request: the outcome is
+    /// unknown, so a retry is idempotent by `request_id`.
+    #[error("report store unavailable: {0}")]
+    Unavailable(String),
 }
 
 /// The append-only report queue.
@@ -90,7 +101,9 @@ pub trait ReportStore: Send + Sync {
     ///
     /// # Errors
     ///
-    /// [`ReportStoreError::RateLimited`] when the reporter is over quota.
+    /// [`ReportStoreError::RateLimited`] when the reporter is over quota,
+    /// [`ReportStoreError::Unavailable`] when the backend cannot be
+    /// reached or a stored record is corrupt.
     fn submit(
         &self,
         report: Report,
@@ -114,10 +127,13 @@ pub struct MemoryReportStore {
 struct MemoryState {
     /// Reports in filing order.
     reports: Vec<Report>,
-    /// (reporter subject, request ID) -> report ID, for idempotency.
-    by_request: HashMap<(String, String), String>,
+    /// (reporter issuer, reporter subject, request ID) -> report ID, for
+    /// idempotency. Keyed by the canonical reporter identity, so two
+    /// issuers sharing a store never collide on one request ID.
+    by_request: HashMap<(String, String, String), String>,
     /// Filing timestamps per reporter, for the rolling rate-limit window.
-    attempts: HashMap<String, VecDeque<u64>>,
+    /// Keyed by the canonical `(issuer, subject)` identity.
+    attempts: HashMap<(String, String), VecDeque<u64>>,
 }
 
 impl MemoryReportStore {
@@ -136,16 +152,21 @@ impl ReportStore for MemoryReportStore {
         now_ms: u64,
     ) -> Result<SubmitOutcome, ReportStoreError> {
         let mut state = self.state.write().expect("report store lock");
-        let key = (report.reporter_subject.clone(), request_id.to_owned());
+        let reporter = (
+            report.reporter_issuer.clone(),
+            report.reporter_subject.clone(),
+        );
+        let key = (
+            reporter.0.clone(),
+            reporter.1.clone(),
+            request_id.to_owned(),
+        );
         if let Some(report_id) = state.by_request.get(&key) {
             return Ok(SubmitOutcome::Duplicate {
                 report_id: report_id.clone(),
             });
         }
-        let attempts = state
-            .attempts
-            .entry(report.reporter_subject.clone())
-            .or_default();
+        let attempts = state.attempts.entry(reporter).or_default();
         let window_start = now_ms.saturating_sub(REPORT_WINDOW_MS);
         while attempts.front().is_some_and(|old| *old <= window_start) {
             attempts.pop_front();
@@ -169,9 +190,16 @@ impl ReportStore for MemoryReportStore {
 mod tests {
     use super::*;
 
-    fn report(subject: &str, id: &str, now_ms: u64) -> Report {
+    /// The issuer every test report files under, unless the test is
+    /// about issuer separation.
+    const ISSUER: &str = "https://securetoken.google.com/dekki-test";
+    /// A second issuer, for tests that two issuers stay separate.
+    const OTHER_ISSUER: &str = "https://securetoken.google.com/dekki-staging";
+
+    fn report(issuer: &str, subject: &str, id: &str, now_ms: u64) -> Report {
         Report {
             report_id: id.to_owned(),
+            reporter_issuer: issuer.to_owned(),
             reporter_subject: subject.to_owned(),
             session_id: "session".to_owned(),
             reported_member_id: Some("2".to_owned()),
@@ -186,11 +214,11 @@ mod tests {
     fn retry_with_the_same_request_id_is_idempotent() {
         let store = MemoryReportStore::new();
         let first = store
-            .submit(report("alice", "r1", 1_000), "req-1", 1_000)
+            .submit(report(ISSUER, "alice", "r1", 1_000), "req-1", 1_000)
             .expect("first submit");
         assert!(matches!(first, SubmitOutcome::Stored(_)));
         let retry = store
-            .submit(report("alice", "r1", 2_000), "req-1", 2_000)
+            .submit(report(ISSUER, "alice", "r1", 2_000), "req-1", 2_000)
             .expect("retry answers");
         assert_eq!(
             retry,
@@ -201,7 +229,7 @@ mod tests {
         assert_eq!(store.list(10).len(), 1);
         // A different request ID from the same reporter is a new report.
         let second = store
-            .submit(report("alice", "r2", 3_000), "req-2", 3_000)
+            .submit(report(ISSUER, "alice", "r2", 3_000), "req-2", 3_000)
             .expect("second submit");
         assert!(matches!(second, SubmitOutcome::Stored(_)));
         assert_eq!(store.list(10).len(), 2);
@@ -212,7 +240,7 @@ mod tests {
         let store = MemoryReportStore::new();
         for i in 0..MAX_REPORTS_PER_HOUR {
             let outcome = store.submit(
-                report("alice", &format!("r{i}"), 1_000),
+                report(ISSUER, "alice", &format!("r{i}"), 1_000),
                 &format!("req-{i}"),
                 1_000,
             );
@@ -221,15 +249,15 @@ mod tests {
                 "report {i}"
             );
         }
-        let over = store.submit(report("alice", "r-over", 1_001), "req-over", 1_001);
+        let over = store.submit(report(ISSUER, "alice", "r-over", 1_001), "req-over", 1_001);
         assert_eq!(over, Err(ReportStoreError::RateLimited));
         // Another reporter is unaffected.
-        let other = store.submit(report("bob", "r-bob", 1_001), "req-bob", 1_001);
+        let other = store.submit(report(ISSUER, "bob", "r-bob", 1_001), "req-bob", 1_001);
         assert!(matches!(other, Ok(SubmitOutcome::Stored(_))));
         // The window drains: one millisecond past the hour, the oldest
         // attempt falls out and one more report fits.
         let later = store.submit(
-            report("alice", "r-later", 1_000 + REPORT_WINDOW_MS + 1),
+            report(ISSUER, "alice", "r-later", 1_000 + REPORT_WINDOW_MS + 1),
             "req-later",
             1_000 + REPORT_WINDOW_MS + 1,
         );
@@ -242,7 +270,7 @@ mod tests {
         for i in 0..3 {
             store
                 .submit(
-                    report("alice", &format!("r{i}"), 1_000 + i as u64),
+                    report(ISSUER, "alice", &format!("r{i}"), 1_000 + i as u64),
                     &format!("q{i}"),
                     1_000,
                 )
@@ -252,5 +280,56 @@ mod tests {
         assert_eq!(listed.len(), 2);
         assert_eq!(listed[0].report_id, "r2");
         assert_eq!(listed[1].report_id, "r1");
+    }
+
+    #[test]
+    fn idempotency_and_rate_limit_are_per_canonical_identity() {
+        let store = MemoryReportStore::new();
+        // The same subject under two issuers is two reporters: the same
+        // request ID files twice, and each issuer has its own quota.
+        let first = store
+            .submit(report(ISSUER, "alice", "r1", 1_000), "req-1", 1_000)
+            .expect("first submit");
+        assert!(matches!(first, SubmitOutcome::Stored(_)));
+        let same_request_other_issuer = store
+            .submit(
+                report(OTHER_ISSUER, "alice", "r1-other", 1_000),
+                "req-1",
+                1_000,
+            )
+            .expect("same request under another issuer is a new report");
+        assert!(matches!(
+            same_request_other_issuer,
+            SubmitOutcome::Stored(_)
+        ));
+        // But the same identity retrying is still idempotent.
+        let retry = store
+            .submit(report(ISSUER, "alice", "r1", 2_000), "req-1", 2_000)
+            .expect("retry answers");
+        assert_eq!(
+            retry,
+            SubmitOutcome::Duplicate {
+                report_id: "r1".to_owned()
+            }
+        );
+        // Exhaust the first issuer's quota; the second issuer is
+        // unaffected.
+        for i in 1..MAX_REPORTS_PER_HOUR {
+            store
+                .submit(
+                    report(ISSUER, "alice", &format!("rx{i}"), 1_000),
+                    &format!("req-x{i}"),
+                    1_000,
+                )
+                .expect("within quota");
+        }
+        let over = store.submit(report(ISSUER, "alice", "r-over", 1_001), "req-over", 1_001);
+        assert_eq!(over, Err(ReportStoreError::RateLimited));
+        let other_issuer = store.submit(
+            report(OTHER_ISSUER, "alice", "r-other", 1_001),
+            "req-other",
+            1_001,
+        );
+        assert!(matches!(other_issuer, Ok(SubmitOutcome::Stored(_))));
     }
 }

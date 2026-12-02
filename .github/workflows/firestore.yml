@@ -78,13 +78,14 @@ jobs:
           cat "$RUNNER_TEMP/firestore-emulator.log"
           exit 1
 
-      - name: Run the Firestore contract suite against the emulator
+      - name: Run the Firestore suites against the emulator
         shell: bash
         env:
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
         run: |
           set -euo pipefail
           cargo test -p dekki-store-firestore --features emulator
+          cargo test -p dekki-service --features emulator
 
       # Smoke-test the contention binary (#74): two clients, two hands
       # each, against the same emulator. The credentialed staging run

@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../join/invite_resolution.dart';
 import '../join/share_invite_page.dart';
+import '../lobby/report_name_validation.dart';
 
 /// Default table title when the name is left blank.
 const defaultTableTitle = 'Dekki table';
@@ -43,6 +44,8 @@ class _CreateTablePageState extends State<CreateTablePage> {
   bool _busy = false;
   bool _failed = false;
   bool _nearbyUnavailable = false;
+  String? _titleError;
+  String? _hostNameError;
 
   @override
   void dispose() {
@@ -57,6 +60,20 @@ class _CreateTablePageState extends State<CreateTablePage> {
   }
 
   Future<void> _create() async {
+    // Client-side mirror of the server name rules (#71): the same
+    // rejection the server would return, before anything is sent. A
+    // blank title falls back to the default, and a blank host name is
+    // optional, so neither is validated.
+    final title = validateNameOrNull(NameKind.tableTitle, _nameController.text);
+    final hostName = validateNameOrNull(
+      NameKind.displayName,
+      _hostNameController.text,
+    );
+    setState(() {
+      _titleError = title;
+      _hostNameError = hostName;
+    });
+    if (_titleError != null || _hostNameError != null) return;
     if (_mode == TableMode.nearby) {
       // Nearby pairing lands with #31; say so instead of failing.
       setState(() => _nearbyUnavailable = true);
@@ -109,12 +126,18 @@ class _CreateTablePageState extends State<CreateTablePage> {
             children: [
               TextField(
                 controller: _nameController,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Table name',
                   hintText: 'Friday cards',
+                  errorText: _titleError,
                 ),
                 textCapitalization: TextCapitalization.words,
                 enabled: !_busy,
+                onChanged: (_) {
+                  if (_titleError != null) {
+                    setState(() => _titleError = null);
+                  }
+                },
                 onSubmitted: (_) => _create(),
               ),
               const SizedBox(height: 16),
@@ -145,12 +168,18 @@ class _CreateTablePageState extends State<CreateTablePage> {
               const SizedBox(height: 16),
               TextField(
                 controller: _hostNameController,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Your name at this table',
                   hintText: 'Your display name',
+                  errorText: _hostNameError,
                 ),
                 textCapitalization: TextCapitalization.words,
                 enabled: !_busy,
+                onChanged: (_) {
+                  if (_hostNameError != null) {
+                    setState(() => _hostNameError = null);
+                  }
+                },
                 onSubmitted: (_) => _create(),
               ),
               if (_nearbyUnavailable) ...[
@@ -188,6 +217,27 @@ class _CreateTablePageState extends State<CreateTablePage> {
       ),
     );
   }
+}
+
+/// Validate [raw] as a name of [kind], or null when it passes. Blank
+/// input is not validated: a blank title falls back to the default and a
+/// blank host name is optional.
+String? validateNameOrNull(NameKind kind, String raw) {
+  if (raw.trim().isEmpty) return null;
+  final validation = validateName(kind, raw);
+  final rejection = validation.rejection;
+  if (rejection == null) return null;
+  final noun = kind == NameKind.tableTitle ? 'table name' : 'display name';
+  return switch (rejection) {
+    NameRejection.empty => 'Enter a $noun.',
+    NameRejection.tooLong => 'Keep it under ${kind.maxChars} characters.',
+    NameRejection.invalidCharacter => 'Remove invisible or control characters.',
+    NameRejection.confusable =>
+      'Mixing lookalike letters from another alphabet isn\u2019t allowed.',
+    NameRejection.blockedWord => 'That word isn\u2019t allowed in a $noun.',
+    NameRejection.reservedWord =>
+      'That name looks like Dekki or support \u2014 pick another.',
+  };
 }
 
 /// Plain note for create-flow states; the message carries the state.
