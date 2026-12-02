@@ -206,7 +206,7 @@ export type ApplyCommandRequest = Message<"dekki.card.v1.ApplyCommandRequest"> &
   } | {
     /**
      * Restore every funded member's stack to the table's default stack.
-     * Leader only, always available — including mid-hand (#73).
+     * Leader only, between hands only since #288 (mid-hand reset refused).
      * Members with ledger history restore to the default; members with
      * no entries stay at 0; members already at the default are skipped.
      * Refused when no default stack is set.

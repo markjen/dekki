@@ -1787,6 +1787,13 @@ mod tests {
                 .is_complete(),
             "the fold win completes the hand"
         );
+        let module_stacks = state
+            .flow
+            .as_ref()
+            .expect("a flow exists")
+            .run
+            .holdem_stacks()
+            .expect("Hold'em stacks");
         let ended = apply(&machine, &state, &owner, &TableCommand::EndHand)
             .expect("the leader settles the hand");
         let flow = ended.state.flow.as_ref().expect("a flow exists");
@@ -1801,6 +1808,15 @@ mod tests {
             flow.run.scores()[winner_seat - 1],
             1,
             "the fold-win seat is credited"
+        );
+        // The winner's ledger stack is the module's final stack.
+        let winner_member = flow
+            .member_at(Seat(u8::try_from(winner_seat).expect("seat fits")))
+            .expect("the winner's seat");
+        assert_eq!(
+            ended.state.chips.stack(winner_member),
+            module_stacks[winner_seat - 1],
+            "the fold-win winner settles to the module's stack"
         );
         // The next hand starts.
         let begun = apply(
