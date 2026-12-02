@@ -162,7 +162,7 @@ where
     St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
     V: Verifier + Send + Sync + 'static,
 {
-    match service.ready() {
+    match run_service_call(move || service.ready()).await {
         Ok(()) => (StatusCode::OK, Json(json!({"status": "ok"}))).into_response(),
         Err(_) => (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -283,13 +283,13 @@ async fn unary<St, V, Req, Resp>(
     method: &'static str,
     table_id: impl FnOnce(&Req) -> Option<String>,
     request_id: impl FnOnce(&Req) -> Option<String>,
-    call: impl FnOnce(&Service<St, V>, &Principal, &Req) -> Result<Resp, ServiceError>,
+    call: impl FnOnce(&Service<St, V>, &Principal, &Req) -> Result<Resp, ServiceError> + Send + 'static,
 ) -> Response
 where
     St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
     V: Verifier + Send + Sync + 'static,
-    Req: Message + Default + dekki_proto::prost::Name,
-    Resp: Message + dekki_proto::prost::Name,
+    Req: Message + Default + dekki_proto::prost::Name + 'static,
+    Resp: Message + dekki_proto::prost::Name + 'static,
 {
     let started = Instant::now();
     let respond =
@@ -386,8 +386,18 @@ where
             return respond(Err(error), id.as_deref(), request_id.as_deref());
         }
     };
-    let result = call(&service, &principal, &request);
+    let result = run_service_call(move || call(&service, &principal, &request)).await;
     respond(result, id.as_deref(), request_id.as_deref())
+}
+
+// Store adapters can block. Keep service calls off the async executor,
+// including when the server runs on a single worker.
+async fn run_service_call<T: Send + 'static>(
+    call: impl FnOnce() -> Result<T, ServiceError> + Send + 'static,
+) -> Result<T, ServiceError> {
+    tokio::task::spawn_blocking(call)
+        .await
+        .map_err(|_| ServiceError::Unavailable("service worker failed".into()))?
 }
 
 async fn create_session<St, V>(
