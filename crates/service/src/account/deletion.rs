@@ -3,7 +3,7 @@
 //!
 //! The driver retires one membership per table — at once on an idle
 //! table, at settlement on a table with a hand in progress — and only
-//! then deletes the account index entry and the Identity Platform user,
+//! then deletes the account index entries and the Identity Platform user,
 //! in that order. Each table-side retirement commits with the updated
 //! deletion record in the same atomic step (`IndexOp::Put` on the
 //! account index), so a retry or crash resumes from the committed
@@ -11,37 +11,39 @@
 //! the per-table retirement is one command-processor request under the
 //! deletion's request ID, so a lost response replays its receipt.
 //!
-//! Two pieces are still to land, and this module names them instead of
-//! faking them:
+//! One piece is still to land, and this module names it instead of
+//! faking it:
 //!
-//! * **Enumeration.** The `DeleteAccount` RPC cannot list the account's
-//!   tables until the account table index is maintained (#86): the
-//!   store contract has point lookup only. The handler therefore
-//!   answers `UNIMPLEMENTED` naming #86 until then, and the driver
-//!   takes the table list explicitly. The driver is the slice-2 entry
-//!   point: once the index is maintained, the handler loads the list
-//!   from it and drives.
 //! * **Identity Platform deletion.** There is no Identity Platform
 //!   admin client in the repo yet (only the token verifier in
 //!   `dekki-auth`). The driver deletes the user through
 //!   [`IdentityDeleter`]; the real implementation (Identity Toolkit
-//!   admin API, slice 2) plugs in there. The `Complete` phase is
-//!   reported by the drive that performed the deletion; the stored
-//!   record's terminal phase is `Retired`, because the record is
-//!   written with the last retirement, before the identity deletion
-//!   runs — a retry after the `Retired` commit re-runs the idempotent
-//!   Identity Platform delete, so nothing is lost. A drive over no
-//!   tables at all persists that same `Retired` record with the
-//!   store's standalone keyed-entry write before deleting the
-//!   identity, so status afterwards reports the deletion instead of
-//!   "no deletion ever requested".
+//!   admin API) plugs in there, attached to the service with
+//!   [`Service::with_identity_deleter`]. Until one is attached, a
+//!   drive retires tables and reports `Retired`: the identity step
+//!   stays pending, and a later drive with a deleter completes it —
+//!   never a faked `Complete`. The `Complete` phase is reported by
+//!   the drive that performed the deletion; the stored record's
+//!   terminal phase is `Retired`, because the record is written with
+//!   the last retirement, before the identity deletion runs — a retry
+//!   after the `Retired` commit re-runs the idempotent Identity
+//!   Platform delete, so nothing is lost. A drive over no tables at
+//!   all persists that same `Retired` record with the store's
+//!   standalone keyed-entry write before deleting the identity, so
+//!   status afterwards reports the deletion instead of "no deletion
+//!   ever requested".
+//!
+//! Enumeration landed with #279: the handler loads the account's
+//! table list from the account table index (one entry per table,
+//! maintained with the head) and drives; the driver takes the list
+//! explicitly only for direct callers and tests.
 
 use dekki_auth::{Principal, Verifier};
 use dekki_proto::v1::{
     AccountDeletionPhase, AccountDeletionStatus, DeleteAccountRequest, DeleteAccountResponse,
     GetAccountDeletionStatusRequest, GetAccountDeletionStatusResponse,
 };
-use dekki_store::{IndexOp, Outcome, Store, StoreError, TableId, execute_indexed};
+use dekki_store::{IndexOp, MAX_PAGE_LIMIT, Outcome, Store, StoreError, TableId, execute_indexed};
 use dekki_table::{
     account::delete::{DeletionPhase, DeletionRecord, plan_delete},
     command::{CommandError, PayloadDigest, ReceiptKey, Request, RequestId},
@@ -51,26 +53,20 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     Service, ServiceError,
+    accounts::{account_key, account_key_prefix},
     machine::{SessionState, TableCommand, TableEvent},
     service::{new_context, parse_request_id},
 };
 
 /// The keyed index holding per-user account records: the deletion
-/// record, and (once #86 maintains it) the membership references.
+/// record, and one membership entry per table (maintained with the head
+/// since #279).
 pub const ACCOUNT_INDEX: &str = "accounts";
 
 /// The keyed-index key for one principal's deletion record.
 #[must_use]
 pub fn deletion_key(principal: &Principal) -> String {
     format!("deletion:{}:{}", principal.issuer, principal.subject)
-}
-
-/// The keyed-index key for one principal's membership references: the
-/// per-user table list the account index holds once #86 maintains it.
-/// Deleting it is a no-op until then.
-#[must_use]
-pub fn membership_key(principal: &Principal) -> String {
-    format!("memberships:{}:{}", principal.issuer, principal.subject)
 }
 
 /// Deletes an Identity Platform user, after the table-side retirement
@@ -142,22 +138,22 @@ where
 {
     /// Delete the authenticated principal's account.
     ///
-    /// Today this only replays a recorded deletion for the same
-    /// request ID: the cross-table fan-out waits on the account table
-    /// index (#86), so a first request answers `UNIMPLEMENTED` naming
-    /// that blocker instead of deleting the credentials while
-    /// memberships still stand. A different request ID while a
-    /// deletion is recorded is refused, exactly as [`Self::drive_deletion`]
-    /// refuses a second request while one pends. Once the index is
-    /// maintained, this handler loads the table list from it and drives
-    /// [`Self::drive_deletion`].
+    /// A first request loads the account's table list from the account
+    /// table index (#279) and drives [`Self::drive_deletion`]: each
+    /// table retires through the command processor under the deletion's
+    /// request ID, and the Identity Platform user is deleted only after
+    /// every retirement commits — when a deleter is attached to the
+    /// service ([`Service::with_identity_deleter`]). Without one the
+    /// drive still retires tables and reports `Retired`; the identity
+    /// step stays pending for a later drive. An exact retry replays the
+    /// recorded status instead of retiring twice, and a different
+    /// request ID while a deletion is recorded is refused.
     ///
     /// # Errors
     ///
     /// [`ServiceError::InvalidArgument`] for a malformed request ID, a
     /// guest principal (guests clear their data on the device,
     /// privacy-data.md §5), or a corrupt deletion record;
-    /// [`ServiceError::Unimplemented`] while the index is unmaintained;
     /// [`ServiceError::Unavailable`] when the store fails.
     pub fn delete_account(
         &self,
@@ -186,10 +182,82 @@ where
                     status: Some(status_from_record(&record)),
                 })
             }
-            None => Err(ServiceError::Unimplemented(
-                "account deletion waits on the account table index / store enumeration (#86)",
-            )),
+            None => {
+                let tables = self.tables_for_principal(principal)?;
+                let outcome = self.drive_deletion(
+                    principal,
+                    &request.request_id,
+                    &tables,
+                    self.identity_deleter(),
+                )?;
+                // `Complete` is reported by the drive that performed the
+                // identity deletion; the stored record's terminal phase
+                // is `Retired`, so a later exact retry replays `Retired`.
+                let status = if outcome.identity_deleted {
+                    AccountDeletionStatus {
+                        request_id: request.request_id.clone(),
+                        phase: AccountDeletionPhase::Complete as i32,
+                        retired_tables: u32::try_from(outcome.retired.len()).unwrap_or(u32::MAX),
+                        pending_tables: 0,
+                    }
+                } else {
+                    AccountDeletionStatus {
+                        request_id: request.request_id.clone(),
+                        phase: if outcome.pending.is_empty() {
+                            AccountDeletionPhase::Retired as i32
+                        } else {
+                            AccountDeletionPhase::Pending as i32
+                        },
+                        retired_tables: u32::try_from(outcome.retired.len()).unwrap_or(u32::MAX),
+                        pending_tables: u32::try_from(outcome.pending.len()).unwrap_or(u32::MAX),
+                    }
+                };
+                Ok(DeleteAccountResponse {
+                    status: Some(status),
+                })
+            }
         }
+    }
+
+    /// The account's tables, from the account table index (#279): one
+    /// entry per table under the principal's prefix, paged to the end.
+    /// The scan is a point-in-time read; the driver verifies each entry
+    /// against its table's head, so a stale entry cannot retire the
+    /// wrong membership — and a table the scan missed (joined after the
+    /// scan) is not part of this deletion.
+    ///
+    /// # Errors
+    ///
+    /// [`ServiceError::Unavailable`] when the store fails.
+    fn tables_for_principal(&self, principal: &Principal) -> Result<Vec<TableId>, ServiceError> {
+        let prefix = account_key_prefix(principal);
+        let mut tables = Vec::new();
+        let mut after: Option<String> = None;
+        loop {
+            let page = self.store().list_entries(
+                ACCOUNT_INDEX,
+                &prefix,
+                after.as_deref(),
+                MAX_PAGE_LIMIT,
+            )?;
+            for (key, _) in &page.entries {
+                let Some(table) = key.strip_prefix(&prefix) else {
+                    // The scan is prefix-scoped, so every key carries
+                    // it; a key without it would be a store bug, and
+                    // skipping it is safer than failing the deletion.
+                    continue;
+                };
+                if table.is_empty() {
+                    continue;
+                }
+                tables.push(TableId(table.to_owned()));
+            }
+            match page.next_after {
+                Some(next) => after = Some(next),
+                None => break,
+            }
+        }
+        Ok(tables)
     }
 
     /// The recorded deletion status for the authenticated principal, or
@@ -214,15 +282,17 @@ where
         })
     }
 
-    /// Drive one account deletion over an explicit table list: the
-    /// slice-2 entry point, called once the account table index can
-    /// enumerate the account's tables (#86).
+    /// Drive one account deletion over an explicit table list: called by
+    /// the `DeleteAccount` handler with the list from the account table
+    /// index (#279), or directly with an explicit list.
     ///
     /// Each table retires through the command processor under the
     /// deletion's request ID, with the updated deletion record riding
-    /// on the same commit; the account index entry is deleted and the
+    /// on the same commit; the account index entries are deleted and the
     /// record flips to `Retired` on the commit that retires the last
-    /// table; the Identity Platform user is deleted only after that.
+    /// table; the Identity Platform user is deleted only after that,
+    /// when a deleter is attached (`None` leaves the identity step
+    /// pending and reports `Retired`).
     /// A retirement that completes by settlement instead — the hand
     /// settled after the last drive, so `EndHand` retired the member —
     /// is observed on the next drive, which persists the updated record
@@ -242,7 +312,7 @@ where
         principal: &Principal,
         request_id: &str,
         tables: &[TableId],
-        deleter: &dyn IdentityDeleter,
+        deleter: Option<&dyn IdentityDeleter>,
     ) -> Result<DriveOutcome, ServiceError> {
         if principal.is_guest() {
             return Err(ServiceError::InvalidArgument(
@@ -339,16 +409,19 @@ where
     }
 
     /// The final steps once every table is retired or pending: delete
-    /// the Identity Platform user when nothing pends, and report the
-    /// outcome. The index entry is deleted on the last table's commit
-    /// (see [`Self::retire_table`]), never here, so a crash before
-    /// that commit cannot leave tables pointing at a deleted account.
+    /// the Identity Platform user when nothing pends and a deleter is
+    /// attached, and report the outcome. Without a deleter the drive
+    /// reports `Retired` with the identity step pending, never a faked
+    /// `Complete`. The account index entries are deleted on the last
+    /// table's commit (see [`Self::retire_table`]), never here, so a
+    /// crash before that commit cannot leave tables pointing at a
+    /// deleted account.
     fn finish_deletion(
         &self,
         principal: &Principal,
         record: &DeletionRecord,
         pending: Vec<TableId>,
-        deleter: &dyn IdentityDeleter,
+        deleter: Option<&dyn IdentityDeleter>,
     ) -> Result<DriveOutcome, ServiceError> {
         if !pending.is_empty() {
             return Ok(DriveOutcome {
@@ -361,6 +434,20 @@ where
                 identity_deleted: false,
             });
         }
+        let Some(deleter) = deleter else {
+            // No Identity Platform deleter is attached yet: the
+            // retirements stand, the record stays `Retired`, and the
+            // identity step waits for a later drive with a deleter.
+            return Ok(DriveOutcome {
+                retired: record
+                    .retired_tables
+                    .iter()
+                    .map(|id| TableId(id.clone()))
+                    .collect(),
+                pending: Vec::new(),
+                identity_deleted: false,
+            });
+        };
         match deleter.delete_user(&principal.subject) {
             Ok(()) | Err(IdentityDeleteError::NotFound) => Ok(DriveOutcome {
                 retired: record
@@ -380,8 +467,8 @@ where
     /// Retire the principal's membership on one table, or record that
     /// it waits for a hand to settle. The updated deletion record
     /// rides on the same commit; when this is the last unretired
-    /// table, the commit also deletes the account index entry and
-    /// flips the record to `Retired`.
+    /// table, the commit also deletes every per-table account index
+    /// entry for this deletion and flips the record to `Retired`.
     #[allow(clippy::too_many_arguments)]
     fn retire_table(
         &self,
@@ -449,7 +536,6 @@ where
             let record_base = record.clone();
             let prior: Vec<String> = prior_retired.iter().map(|t| t.0.clone()).collect();
             let table_id = table.0.clone();
-            let membership = membership_key(principal);
             let ops = move |commit: &dekki_table::command::Commit<
                 SessionState,
                 TableEvent,
@@ -473,10 +559,19 @@ where
                     value: next.encode(),
                 }];
                 if complete {
-                    ops.push(IndexOp::Delete {
-                        index: ACCOUNT_INDEX.to_owned(),
-                        key: membership.clone(),
-                    });
+                    // The account itself is deleted here: every
+                    // per-table account index entry goes with the last
+                    // retirement, atomically with it (#70, #279). The
+                    // entries are what the handler's scan lists, so a
+                    // crash before this commit leaves them intact for
+                    // a retry to find; a crash after it cannot leave
+                    // tables pointing at a deleted account.
+                    for id in &next.retired_tables {
+                        ops.push(IndexOp::Delete {
+                            index: ACCOUNT_INDEX.to_owned(),
+                            key: account_key(principal, &TableId(id.clone())),
+                        });
+                    }
                 }
                 ops
             };
@@ -591,18 +686,21 @@ fn status_from_record(record: &DeletionRecord) -> AccountDeletionStatus {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
 
     use dekki_auth::PrincipalKind;
     use dekki_proto::v1::{CreateSessionRequest, Game as ProtoGame, GameRules};
-    use dekki_store::{MemoryStore, execute};
+    use dekki_store::{MemoryStore, execute, execute_indexed};
     use dekki_table::{
         command::{Context, PayloadDigest, ReceiptKey, Request, RequestId},
         lifecycle::MemberId,
     };
 
     use super::*;
-    use crate::machine::{TableCommand, TableMachine};
+    use crate::{
+        accounts::{AccountMembership, put_op},
+        machine::{TableCommand, TableMachine},
+    };
 
     const REQUEST_ID: &str = "123e4567-e89b-12d3-a456-426614174000";
 
@@ -629,6 +727,15 @@ mod tests {
 
     fn service() -> TestService {
         Service::new(MemoryStore::default(), dekki_auth::TestVerifier)
+    }
+
+    /// A service with a recording Identity Platform deleter attached,
+    /// plus the recorder so tests can assert on the deletions.
+    fn service_with_deleter() -> (TestService, Arc<RecordingDeleter>) {
+        let deleter = Arc::new(RecordingDeleter::default());
+        let service = Service::new(MemoryStore::default(), dekki_auth::TestVerifier)
+            .with_identity_deleter(Arc::clone(&deleter) as Arc<dyn IdentityDeleter + Send + Sync>);
+        (service, deleter)
     }
 
     fn ctx() -> Context {
@@ -663,6 +770,48 @@ mod tests {
         assert!(
             matches!(outcome, dekki_store::Outcome::Committed(_)),
             "command commits: {outcome:?}"
+        );
+    }
+
+    /// Join `member` to `table` through `execute_indexed` with the same
+    /// account-entry Put the service derives for Join (JoinSession is
+    /// not wired in the service yet, so tests seed it this way): the
+    /// raw `execute_command` path writes no index entry, so a table
+    /// joined that way is invisible to the handler's scan.
+    fn join_table(
+        service: &TestService,
+        table: &TableId,
+        member: &Principal,
+        display_name: &str,
+        request_number: u128,
+    ) {
+        let head = service.store().head(table).expect("the table exists");
+        let request = Request {
+            key: ReceiptKey {
+                principal: member.clone(),
+                request_id: RequestId(request_number),
+            },
+            digest: PayloadDigest([request_number as u8; 32]),
+            expected_version: head.version,
+            expected_turn_token: 0,
+            authority_epoch: 0,
+            command: TableCommand::Join {
+                invite_epoch: 1,
+                display_name: display_name.to_owned(),
+            },
+        };
+        let outcome = execute_indexed(
+            service.store(),
+            &TableMachine,
+            table,
+            &request,
+            &ctx(),
+            |_| vec![put_op(member, table, AccountMembership::Member)],
+        )
+        .expect("the store answers");
+        assert!(
+            matches!(outcome, dekki_store::Outcome::Committed(_)),
+            "join commits: {outcome:?}"
         );
     }
 
@@ -707,16 +856,7 @@ mod tests {
     /// A table where `member` is a guest and a hand is in progress.
     fn table_with_hand(service: &TestService, owner: &Principal, member: &Principal) -> TableId {
         let table = create_table(service, owner, "223e4567-e89b-12d3-a456-426614174000");
-        execute_command(
-            service,
-            &table,
-            member,
-            TableCommand::Join {
-                invite_epoch: 1,
-                display_name: "Guest".to_owned(),
-            },
-            1,
-        );
+        join_table(service, &table, member, "Guest", 1);
         execute_command(
             service,
             &table,
@@ -766,24 +906,243 @@ mod tests {
     }
 
     #[test]
-    fn delete_account_without_a_record_names_the_enumeration_blocker() {
-        let service = service();
-        let refused = service
+    fn delete_account_with_no_tables_completes() {
+        let (service, deleter) = service_with_deleter();
+        let member = principal("member");
+        let status = service
             .delete_account(
-                &principal("owner"),
+                &member,
                 &DeleteAccountRequest {
                     request_id: REQUEST_ID.to_owned(),
                 },
             )
-            .expect_err("no table list exists yet");
-        assert!(
-            matches!(refused, ServiceError::Unimplemented(_)),
-            "got {refused:?}"
+            .expect("the first request drives")
+            .status
+            .expect("status");
+        assert_eq!(status.phase, AccountDeletionPhase::Complete as i32);
+        assert_eq!(status.request_id, REQUEST_ID);
+        assert_eq!(status.retired_tables, 0);
+        assert_eq!(status.pending_tables, 0);
+        assert_eq!(
+            deleter
+                .deleted
+                .lock()
+                .expect("deleter is not poisoned")
+                .as_slice(),
+            ["member"],
+            "the Identity Platform user is deleted once"
         );
-        assert!(
-            format!("{refused}").contains("#86"),
-            "the blocker names the issue: {refused}"
+        // Status afterwards reports the deletion, and the exact retry
+        // replays the stored `Retired` record.
+        let stored = service
+            .get_account_deletion_status(&member, &GetAccountDeletionStatusRequest {})
+            .expect("status reads")
+            .status
+            .expect("status");
+        assert_eq!(stored.phase, AccountDeletionPhase::Retired as i32);
+        assert_eq!(stored.request_id, REQUEST_ID);
+    }
+
+    #[test]
+    fn delete_account_drives_from_the_index() {
+        let (service, deleter) = service_with_deleter();
+        let owner = principal("owner");
+        let member = principal("member");
+        // The member owns one table (archive path) and is a guest on
+        // another (retire path).
+        let owned = create_table(&service, &member, "323e4567-e89b-12d3-a456-426614174000");
+        let hosted = create_table(&service, &owner, "423e4567-e89b-12d3-a456-426614174000");
+        join_table(&service, &hosted, &member, "Member", 1);
+        // Both tables are listed under the member's prefix before the
+        // request; the handler finds them by scan, not by argument.
+        let listed = service
+            .tables_for_principal(&member)
+            .expect("the scan reads");
+        assert_eq!(listed.len(), 2);
+        assert!(listed.contains(&owned) && listed.contains(&hosted));
+        let status = service
+            .delete_account(
+                &member,
+                &DeleteAccountRequest {
+                    request_id: REQUEST_ID.to_owned(),
+                },
+            )
+            .expect("the first request drives")
+            .status
+            .expect("status");
+        assert_eq!(status.phase, AccountDeletionPhase::Complete as i32);
+        assert_eq!(status.request_id, REQUEST_ID);
+        assert_eq!(status.retired_tables, 2);
+        assert_eq!(status.pending_tables, 0);
+        assert_eq!(
+            deleter
+                .deleted
+                .lock()
+                .expect("deleter is not poisoned")
+                .as_slice(),
+            ["member"],
+            "the Identity Platform user is deleted once, after the retirements"
         );
+        // The owned table is archived; the guest table retired the member
+        // and tombstoned the name.
+        let owned_head = service.store().head(&owned).expect("owned table");
+        assert_eq!(owned_head.state.lifecycle().phase(), Phase::Archived);
+        let hosted_head = service.store().head(&hosted).expect("hosted table");
+        assert_eq!(
+            hosted_head.state.membership.state(MemberId(2)),
+            Some(MemberState::Retired)
+        );
+        assert_eq!(
+            hosted_head.state.display_names.get(&MemberId(2)),
+            Some(&"Deleted player".to_owned())
+        );
+        // Every per-table account index entry is gone with the last
+        // retirement, so a later scan lists nothing for the account.
+        for table in [&owned, &hosted] {
+            assert_eq!(
+                service
+                    .store()
+                    .entry(ACCOUNT_INDEX, &account_key(&member, table))
+                    .expect("index reads"),
+                None,
+                "the account index entry for {table:?} is deleted"
+            );
+        }
+        assert!(
+            service
+                .tables_for_principal(&member)
+                .expect("the scan reads")
+                .is_empty(),
+            "no tables remain listed for the deleted account"
+        );
+        // The exact retry replays the stored `Retired` record instead of
+        // retiring twice, and does not delete the identity again.
+        let replay = service
+            .delete_account(
+                &member,
+                &DeleteAccountRequest {
+                    request_id: REQUEST_ID.to_owned(),
+                },
+            )
+            .expect("replay reads the record")
+            .status
+            .expect("status");
+        assert_eq!(replay.phase, AccountDeletionPhase::Retired as i32);
+        assert_eq!(replay.retired_tables, 2);
+        assert_eq!(replay.pending_tables, 0);
+        assert_eq!(
+            deleter
+                .deleted
+                .lock()
+                .expect("deleter is not poisoned")
+                .len(),
+            1,
+            "the replay does not delete the identity again"
+        );
+    }
+
+    #[test]
+    fn delete_account_without_a_deleter_reports_retired_and_resumes() {
+        let service = service();
+        let owner = principal("owner");
+        let member = principal("member");
+        let hosted = create_table(&service, &owner, "523e4567-e89b-12d3-a456-426614174000");
+        join_table(&service, &hosted, &member, "Member", 1);
+        // No deleter is attached: the drive retires the table and
+        // reports `Retired`, never a faked `Complete`.
+        let status = service
+            .delete_account(
+                &member,
+                &DeleteAccountRequest {
+                    request_id: REQUEST_ID.to_owned(),
+                },
+            )
+            .expect("the first request drives")
+            .status
+            .expect("status");
+        assert_eq!(status.phase, AccountDeletionPhase::Retired as i32);
+        assert_eq!(status.retired_tables, 1);
+        assert_eq!(status.pending_tables, 0);
+        let hosted_head = service.store().head(&hosted).expect("hosted table");
+        assert_eq!(
+            hosted_head.state.membership.state(MemberId(2)),
+            Some(MemberState::Retired)
+        );
+        // A later drive with a deleter attached completes the deletion:
+        // the identity delete runs once, and the record stays `Retired`.
+        let deleter = RecordingDeleter::default();
+        let outcome = service
+            .drive_deletion(
+                &member,
+                REQUEST_ID,
+                std::slice::from_ref(&hosted),
+                Some(&deleter),
+            )
+            .expect("the resume completes");
+        assert!(outcome.identity_deleted);
+        assert_eq!(
+            deleter
+                .deleted
+                .lock()
+                .expect("deleter is not poisoned")
+                .as_slice(),
+            ["member"]
+        );
+    }
+
+    #[test]
+    fn delete_account_waits_for_a_hand_to_settle() {
+        let (service, deleter) = service_with_deleter();
+        let owner = principal("owner");
+        let member = principal("member");
+        let playing = table_with_hand(&service, &owner, &member);
+        let status = service
+            .delete_account(
+                &member,
+                &DeleteAccountRequest {
+                    request_id: REQUEST_ID.to_owned(),
+                },
+            )
+            .expect("the first request drives")
+            .status
+            .expect("status");
+        assert_eq!(status.phase, AccountDeletionPhase::Pending as i32);
+        assert_eq!(status.retired_tables, 0);
+        assert_eq!(status.pending_tables, 1);
+        assert!(
+            deleter
+                .deleted
+                .lock()
+                .expect("deleter is not poisoned")
+                .is_empty(),
+            "no identity deletion while a hand is in progress"
+        );
+        // The exact retry replays the pending status.
+        let replay = service
+            .delete_account(
+                &member,
+                &DeleteAccountRequest {
+                    request_id: REQUEST_ID.to_owned(),
+                },
+            )
+            .expect("exact retry replays")
+            .status
+            .expect("status");
+        assert_eq!(replay.phase, AccountDeletionPhase::Pending as i32);
+        // The hand settles, and a re-drive under the same request ID
+        // completes the deletion.
+        execute_command(&service, &playing, &owner, TableCommand::EndHand, 5);
+        let again = service
+            .drive_deletion(
+                &member,
+                REQUEST_ID,
+                std::slice::from_ref(&playing),
+                Some(deleter.as_ref()),
+            )
+            .expect("the resume completes");
+        assert_eq!(again.retired, vec![playing]);
+        assert!(again.pending.is_empty());
+        assert!(again.identity_deleted);
     }
 
     #[test]
@@ -821,16 +1180,7 @@ mod tests {
         // another (retire path).
         let owned = create_table(&service, &member, "323e4567-e89b-12d3-a456-426614174000");
         let hosted = create_table(&service, &owner, "423e4567-e89b-12d3-a456-426614174000");
-        execute_command(
-            &service,
-            &hosted,
-            &member,
-            TableCommand::Join {
-                invite_epoch: 1,
-                display_name: "Member".to_owned(),
-            },
-            1,
-        );
+        join_table(&service, &hosted, &member, "Member", 1);
         // Fund the guest's stack: retirement must freeze it, not move it.
         execute_command(
             &service,
@@ -850,7 +1200,7 @@ mod tests {
                 &member,
                 REQUEST_ID,
                 &[owned.clone(), hosted.clone()],
-                &deleter,
+                Some(&deleter),
             )
             .expect("the drive completes");
         assert_eq!(outcome.retired.len(), 2, "both tables retire");
@@ -879,21 +1229,24 @@ mod tests {
             Some(&"Deleted player".to_owned())
         );
         assert_eq!(hosted_head.state.chips.stack(MemberId(2)), 500);
-        // The record says Retired, and the index entry is gone.
+        // The record says Retired, and every per-table account index
+        // entry is gone with the last retirement.
         let record = service
             .load_deletion_record(&member)
             .expect("record reads")
             .expect("a record was written");
         assert_eq!(record.phase, DeletionPhase::Retired);
         assert_eq!(record.retired_tables.len(), 2);
-        assert_eq!(
-            service
-                .store()
-                .entry(ACCOUNT_INDEX, &membership_key(&member))
-                .expect("index reads"),
-            None,
-            "the account index entry is deleted with the last retirement"
-        );
+        for table in [&owned, &hosted] {
+            assert_eq!(
+                service
+                    .store()
+                    .entry(ACCOUNT_INDEX, &account_key(&member, table))
+                    .expect("index reads"),
+                None,
+                "the account index entry for {table:?} is deleted with the last retirement"
+            );
+        }
         // A retry replays the recorded status instead of retiring twice.
         let replay = service
             .delete_account(
@@ -926,24 +1279,25 @@ mod tests {
         let owner = principal("owner");
         let member = principal("member");
         let hosted = create_table(&service, &owner, "523e4567-e89b-12d3-a456-426614174000");
-        execute_command(
-            &service,
-            &hosted,
-            &member,
-            TableCommand::Join {
-                invite_epoch: 1,
-                display_name: "Member".to_owned(),
-            },
-            1,
-        );
+        join_table(&service, &hosted, &member, "Member", 1);
         let deleter = RecordingDeleter::default();
         let first = service
-            .drive_deletion(&member, REQUEST_ID, std::slice::from_ref(&hosted), &deleter)
+            .drive_deletion(
+                &member,
+                REQUEST_ID,
+                std::slice::from_ref(&hosted),
+                Some(&deleter),
+            )
             .expect("first drive completes");
         assert!(first.identity_deleted);
         let version_after_first = service.store().head(&hosted).expect("head").version;
         let second = service
-            .drive_deletion(&member, REQUEST_ID, std::slice::from_ref(&hosted), &deleter)
+            .drive_deletion(
+                &member,
+                REQUEST_ID,
+                std::slice::from_ref(&hosted),
+                Some(&deleter),
+            )
             .expect("second drive replays");
         assert_eq!(second.retired, first.retired);
         assert!(second.identity_deleted);
@@ -975,7 +1329,7 @@ mod tests {
                 &member,
                 REQUEST_ID,
                 std::slice::from_ref(&playing),
-                &deleter,
+                Some(&deleter),
             )
             .expect("the drive records the wait");
         assert!(outcome.retired.is_empty());
@@ -1017,7 +1371,7 @@ mod tests {
                 &member,
                 REQUEST_ID,
                 std::slice::from_ref(&playing),
-                &deleter,
+                Some(&deleter),
             )
             .expect("the resume is safe");
         assert_eq!(again.pending, vec![playing]);
@@ -1036,7 +1390,7 @@ mod tests {
                 &member,
                 REQUEST_ID,
                 std::slice::from_ref(&playing),
-                &deleter,
+                Some(&deleter),
             )
             .expect("the drive records the wait");
         assert_eq!(outcome.pending, vec![playing.clone()]);
@@ -1060,7 +1414,7 @@ mod tests {
                 &member,
                 REQUEST_ID,
                 std::slice::from_ref(&playing),
-                &deleter,
+                Some(&deleter),
             )
             .expect("the resume completes");
         assert_eq!(again.retired, vec![playing.clone()]);
@@ -1100,7 +1454,7 @@ mod tests {
                 &member,
                 REQUEST_ID,
                 std::slice::from_ref(&playing),
-                &deleter,
+                Some(&deleter),
             )
             .expect("first drive records the wait");
         let refused = service
@@ -1108,7 +1462,7 @@ mod tests {
                 &member,
                 "623e4567-e89b-12d3-a456-426614174000",
                 &[playing],
-                &deleter,
+                Some(&deleter),
             )
             .expect_err("one deletion at a time");
         assert!(matches!(refused, ServiceError::InvalidArgument(_)));
@@ -1126,7 +1480,7 @@ mod tests {
                 &member,
                 REQUEST_ID,
                 std::slice::from_ref(&playing),
-                &deleter,
+                Some(&deleter),
             )
             .expect("first drive records the wait");
         // The exact retry replays the pending status.
@@ -1165,7 +1519,7 @@ mod tests {
         let member = principal("member");
         let deleter = RecordingDeleter::default();
         let outcome = service
-            .drive_deletion(&member, REQUEST_ID, &[], &deleter)
+            .drive_deletion(&member, REQUEST_ID, &[], Some(&deleter))
             .expect("the empty drive completes");
         assert!(outcome.retired.is_empty());
         assert!(outcome.pending.is_empty());
@@ -1205,7 +1559,7 @@ mod tests {
         assert_eq!(replay.phase, AccountDeletionPhase::Retired as i32);
         assert_eq!(replay.request_id, REQUEST_ID);
         let again = service
-            .drive_deletion(&member, REQUEST_ID, &[], &deleter)
+            .drive_deletion(&member, REQUEST_ID, &[], Some(&deleter))
             .expect("the retry is safe");
         assert!(again.identity_deleted);
         assert_eq!(

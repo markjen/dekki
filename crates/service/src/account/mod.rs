@@ -2,11 +2,10 @@
 //!
 //! The account table index (`ACCOUNT_INDEX`) holds one keyed entry per
 //! user: the deletion record for their in-flight or completed deletion,
-//! and (once #86 maintains it) their membership references. The index
-//! is keyed, never enumerated by scan: the deletion driver takes the
-//! account's table list from the caller, and the `DeleteAccount` RPC
-//! stays unimplemented until the index is maintained (#86).
+//! and one membership entry per table (maintained with the head since
+//! #279, enumerated by prefix scan for `DeleteAccount` and, later,
+//! `ListMySessions`).
 
 pub mod deletion;
 
-pub use deletion::{ACCOUNT_INDEX, deletion_key, membership_key};
+pub use deletion::{ACCOUNT_INDEX, deletion_key};

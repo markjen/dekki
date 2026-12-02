@@ -55,6 +55,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::{
+    account::deletion::IdentityDeleter,
     accounts::{AccountMembership, accounts_ops, put_op},
     flow::{TurnAction, card_from_proto, suit_from_proto},
     jwks_refresh::JwksRefresher,
@@ -246,6 +247,12 @@ pub struct Service<St, V> {
     machine: TableMachine,
     reports: Arc<dyn ReportStore>,
     key_refresher: Option<Arc<JwksRefresher>>,
+    /// Deletes Identity Platform users after table-side retirement
+    /// commits (#97). `None` until the admin client lands (human-gated):
+    /// drives then retire tables but report the identity step as not
+    /// yet run (phase `Retired`); the deletion completes on a later
+    /// drive once a deleter is attached.
+    deleter: Option<Arc<dyn IdentityDeleter + Send + Sync>>,
 }
 
 impl<St, V> Clone for Service<St, V> {
@@ -256,6 +263,7 @@ impl<St, V> Clone for Service<St, V> {
             machine: self.machine,
             reports: Arc::clone(&self.reports),
             key_refresher: self.key_refresher.clone(),
+            deleter: self.deleter.clone(),
         }
     }
 }
@@ -282,6 +290,19 @@ where
             machine: TableMachine,
             reports,
             key_refresher: None,
+            deleter: None,
+        }
+    }
+
+    /// Attach the Identity Platform deleter (#97). Without it, drives
+    /// retire tables but the identity step stays pending: the response
+    /// reports `Retired`, never `Complete`, and a later drive with a
+    /// deleter attached completes the deletion.
+    #[must_use]
+    pub fn with_identity_deleter(self, deleter: Arc<dyn IdentityDeleter + Send + Sync>) -> Self {
+        Self {
+            deleter: Some(deleter),
+            ..self
         }
     }
 
@@ -295,6 +316,13 @@ where
             key_refresher: Some(refresher),
             ..self
         }
+    }
+
+    /// The attached Identity Platform deleter, if any (#97).
+    pub(crate) fn identity_deleter(&self) -> Option<&dyn IdentityDeleter> {
+        self.deleter
+            .as_deref()
+            .map(|deleter| deleter as &dyn IdentityDeleter)
     }
 
     /// The append-only report queue (#71).
