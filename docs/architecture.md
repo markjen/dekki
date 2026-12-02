@@ -122,7 +122,7 @@ Use TLA+ and TLC for the system state machines and adversarial interleavings. St
 dealing -> playing -> settled), dealer rotation, run-score
 conservation, and that a hand pins its game, and that every hand
 completes under per-action weak fairness, over a per-run seat count of
-2..4 and 4 hands, with the dealer always a seat in play. The pot model enumerates contribution, fold, rank and dealer-button combinations for three seats. It checks layer and total balance conservation, payout eligibility and tied shares.
+2..4 and 4 hands, with the dealer always a seat in play. The pot model enumerates contribution, fold, rank and dealer-button combinations for three seats. It checks layer and total balance conservation, payout eligibility and tied shares. The key-refresh model ([KeyRefresh](../spec/KeyRefresh.tla), #291) checks the shared in-process JWKS cache: verify is one atomic step on the cached keys and never waits for a fetch, a successful fetch swaps the whole set atomically, a failed fetch keeps the last good keys (the clear-on-failure alternative empties the cache), forced refreshes are spaced (the no-spacing alternative lets a flood of unknown `kid`s turn into a flood of fetches), and readiness is exactly "keys have ever loaded".
 
 | Model to extend | Release properties |
 | --- | --- |

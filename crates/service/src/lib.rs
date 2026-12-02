@@ -4,6 +4,7 @@ pub mod account;
 pub mod flow;
 pub mod history;
 pub mod http;
+pub mod jwks_refresh;
 pub mod logging;
 pub mod machine;
 pub mod safety;

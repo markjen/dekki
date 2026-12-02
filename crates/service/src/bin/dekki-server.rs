@@ -17,25 +17,35 @@
 //!   environment's project); there is no default, so a misconfigured
 //!   deployment refuses to start instead of verifying tokens against
 //!   the wrong project.
-//! * `DEKKI_IDP_JWKS_PATH` or `DEKKI_IDP_JWKS_JSON` — the signing-key set
-//!   for the Identity Platform verifier. Without keys every verification
-//!   fails; the in-process key refresh lands with the deploy pipeline
-//!   (#93). Either value may be given; the file wins when both are set.
+//! * `DEKKI_IDP_JWKS_PATH` or `DEKKI_IDP_JWKS_JSON` — an override signing-key
+//!   set for the Identity Platform verifier, for tests and local runs.
+//!   In production the refresher fetches Google's JWKS itself
+//!   (`#291`); either value may be given, and the file wins when both
+//!   are set. Without keys the server starts unready and every
+//!   credential fails until the first fetch lands.
 //! * `DEKKI_TIMER_PROJECT_ID`, `DEKKI_TIMER_LOCATION`, `DEKKI_TIMER_QUEUE`,
 //!   `DEKKI_TIMER_CALLBACK_URL`, `DEKKI_TIMER_INVOKER_EMAIL` — the Cloud
 //!   Tasks timer config (#94), set by Terraform on Cloud Run. When any
 //!   is unset the timer callback is not served.
-//! * `DEKKI_TASK_JWKS_PATH` or `DEKKI_TASK_JWKS_JSON` — Google's OIDC
-//!   signing-key set for timer deliveries, same file-or-inline shape as
-//!   the IDP keys. Without keys the timer callback is not served: an
+//! * `DEKKI_TASK_JWKS_PATH` or `DEKKI_TASK_JWKS_JSON` — an override OIDC
+//!   signing-key set for timer deliveries, for tests and local runs.
+//!   In production the refresher fetches Google's OIDC certs itself
+//!   (`#291`). Without keys the timer callback is not served: an
 //!   endpoint that cannot verify its callers must not accept deliveries.
-//!   The key refresh loop lands with the deploy pipeline (#93).
+//!
+//! Both key sets refresh in process (`#291`): a background task
+//! fetches each JWKS, respects `Cache-Control: max-age`, and swaps
+//! the keys atomically, and a request whose token carries an unknown
+//! `kid` triggers one forced refresh and a single retry. A failed
+//! refresh keeps the last good keys. Verification itself never does
+//! I/O.
 //!
 //! The server keeps the `#54` interop catalog fixture on
 //! `GetRuleCatalog`, serves the table-service RPCs, and answers liveness
 //! probes on `/health` and `/healthz` and a store-backed readiness probe
-//! on `/readyz`.
+//! on `/readyz` (which also requires the signing keys to have loaded).
 
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::http::HeaderValue;
@@ -43,6 +53,7 @@ use dekki_auth::{AuthError, IdentityPlatformVerifier, Principal, Verifier};
 use dekki_service::{
     Service,
     http::{catalog_router, health_router, service_router},
+    jwks_refresh::{IDP_JWKS_URL, JwksRefresher, TASK_JWKS_URL, http_fetch},
     logging::{emit_warn, scrub_text},
     machine::{SessionState, TableEvent},
     timer_gcp::{TaskOidcVerifier, TimerConfig, timer_router},
@@ -63,6 +74,14 @@ impl Verifier for AnyVerifier {
             #[cfg(feature = "test-principal")]
             Self::Test(verifier) => verifier.verify(credential, now_s),
             Self::IdentityPlatform(verifier) => verifier.verify(credential, now_s),
+        }
+    }
+
+    fn keys_ready(&self) -> bool {
+        match self {
+            #[cfg(feature = "test-principal")]
+            Self::Test(verifier) => verifier.keys_ready(),
+            Self::IdentityPlatform(verifier) => verifier.keys_ready(),
         }
     }
 }
@@ -86,7 +105,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let origin: HeaderValue = origin.parse()?;
 
-    let verifier = match auth_mode.as_str() {
+    // One shared blocking client for the JWKS fetches. The fetches run
+    // on the blocking thread pool, so they never stall this
+    // current-thread runtime.
+    let http_client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()?;
+
+    let (verifier, idp_refresher) = match auth_mode.as_str() {
         "test" => {
             #[cfg(feature = "test-principal")]
             {
@@ -99,7 +125,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         ),
                     )],
                 );
-                AnyVerifier::Test(dekki_auth::TestVerifier)
+                (AnyVerifier::Test(dekki_auth::TestVerifier), None)
             }
             #[cfg(not(feature = "test-principal"))]
             {
@@ -108,20 +134,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         "identity-platform" => {
             let project = required_env("DEKKI_IDENTITY_PLATFORM_PROJECT")?;
-            let mut verifier = IdentityPlatformVerifier::new(&project);
-            load_keys(&mut verifier)?;
-            AnyVerifier::IdentityPlatform(verifier)
+            let verifier = IdentityPlatformVerifier::new(&project);
+            load_env_keys(&verifier)?;
+            let refresher = Arc::new(JwksRefresher::new(
+                IDP_JWKS_URL,
+                Arc::new(verifier.clone()),
+                Arc::new({
+                    let client = http_client.clone();
+                    move |url| http_fetch(&client, url)
+                }),
+            ));
+            tokio::spawn(Arc::clone(&refresher).run());
+            (AnyVerifier::IdentityPlatform(verifier), Some(refresher))
         }
         other => {
             return Err(format!("unknown DEKKI_AUTH_MODE: {other}").into());
         }
     };
     let service = Service::new(MemoryStore::default(), verifier);
+    let service = match idp_refresher {
+        Some(refresher) => service.with_key_refresher(refresher),
+        None => service,
+    };
 
     let mut app = catalog_router(origin.clone())
         .merge(service_router(service.clone(), origin))
         .merge(health_router(service.clone()));
-    if let Some(timer) = timer_app(&service) {
+    if let Some(timer) = timer_app(&service, &http_client).await {
         app = app.merge(timer);
     }
     let listener = tokio::net::TcpListener::bind(address).await?;
@@ -165,10 +204,13 @@ fn required_env(name: &str) -> Result<String, Box<dyn std::error::Error>> {
 /// are both present. Missing config or keys means the callback is not
 /// served: without keys the endpoint could not verify its callers, so
 /// failing closed is the only safe option. The deploy pipeline (#93)
-/// supplies both on Cloud Run; local runs without them simply have no
-/// timers.
-fn timer_app(
+/// supplies the config on Cloud Run; local runs without it simply
+/// have no timers. Keys come from the environment (test/local
+/// override) or from one initial fetch of Google's OIDC certs; the
+/// background refresh keeps them current after that.
+async fn timer_app(
     service: &Service<MemoryStore<SessionState, TableEvent, Principal>, AnyVerifier>,
+    http_client: &reqwest::blocking::Client,
 ) -> Option<axum::Router> {
     let config = match TimerConfig::from_env() {
         Ok(config) => config,
@@ -185,68 +227,90 @@ fn timer_app(
             return None;
         }
     };
-    let jwks = match std::env::var("DEKKI_TASK_JWKS_PATH") {
-        Ok(path) => std::fs::read_to_string(path).ok(),
-        Err(_) => std::env::var("DEKKI_TASK_JWKS_JSON").ok(),
-    };
-    let Some(jwks) = jwks else {
-        emit_warn(
-            "timer_disabled",
-            &[(
-                "reason",
-                serde_json::json!(
-                    "no task OIDC keys: set DEKKI_TASK_JWKS_PATH or DEKKI_TASK_JWKS_JSON"
-                ),
-            )],
-        );
-        return None;
-    };
-    let mut verifier = TaskOidcVerifier::new(
+    let verifier = TaskOidcVerifier::new(
         config.callback_url.clone(),
         config.invoker_service_account.clone(),
     );
-    if let Err(error) = verifier.replace_keys(&jwks) {
-        emit_warn(
-            "timer_disabled",
-            &[(
-                "reason",
-                serde_json::json!(scrub_text(&format!("bad task OIDC keys: {error}"))),
-            )],
-        );
-        return None;
+    let from_env = match env_jwks("DEKKI_TASK_JWKS_PATH", "DEKKI_TASK_JWKS_JSON") {
+        Ok(Some(jwks)) => match verifier.replace_keys(&jwks, None) {
+            Ok(()) => true,
+            Err(error) => {
+                emit_warn(
+                    "timer_disabled",
+                    &[(
+                        "reason",
+                        serde_json::json!(scrub_text(&format!("bad task OIDC keys: {error}"))),
+                    )],
+                );
+                return None;
+            }
+        },
+        Ok(None) => false,
+        Err(error) => {
+            emit_warn(
+                "timer_disabled",
+                &[(
+                    "reason",
+                    serde_json::json!(scrub_text(&format!(
+                        "could not read task OIDC keys: {error}"
+                    ))),
+                )],
+            );
+            return None;
+        }
+    };
+    let refresher = Arc::new(JwksRefresher::new(
+        TASK_JWKS_URL,
+        Arc::new(verifier.clone()),
+        Arc::new({
+            let client = http_client.clone();
+            move |url| http_fetch(&client, url)
+        }),
+    ));
+    if !from_env {
+        // No override keys: one initial fetch now. If it fails the
+        // callback stays unserved rather than accepting deliveries
+        // it cannot verify; the next deploy retries.
+        if let Err(error) = refresher.refresh_once().await {
+            emit_warn(
+                "timer_disabled",
+                &[(
+                    "reason",
+                    serde_json::json!(scrub_text(&format!(
+                        "could not fetch task OIDC keys: {error}"
+                    ))),
+                )],
+            );
+            return None;
+        }
     }
-    Some(timer_router(service.clone(), verifier))
+    tokio::spawn(Arc::clone(&refresher).run());
+    Some(timer_router(service.clone(), verifier, Some(refresher)))
 }
 
-/// Load the Identity Platform signing keys from a JWKS file or inline JSON.
-/// Without keys the verifier starts empty and every credential fails with
-/// `UnknownKey`; the deploy pipeline (#93) will add the refresh loop.
-fn load_keys(verifier: &mut IdentityPlatformVerifier) -> Result<(), Box<dyn std::error::Error>> {
+/// Load the Identity Platform signing keys from a JWKS file or inline
+/// JSON, when the environment overrides them (tests and local runs).
+/// Without an override the refresher fetches Google's JWKS itself;
+/// the server starts unready until that first fetch lands.
+fn load_env_keys(verifier: &IdentityPlatformVerifier) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(json) = env_jwks("DEKKI_IDP_JWKS_PATH", "DEKKI_IDP_JWKS_JSON")? else {
+        return Ok(());
+    };
     let now_s = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let jwks = match std::env::var("DEKKI_IDP_JWKS_PATH") {
-        Ok(path) => Some(std::fs::read_to_string(path)?),
-        Err(_) => std::env::var("DEKKI_IDP_JWKS_JSON").ok(),
-    };
-    match jwks {
-        Some(json) => {
-            verifier.keys_mut().replace(&json, None, now_s)?;
-            Ok(())
-        }
-        None => {
-            emit_warn(
-                "idp_keys_missing",
-                &[(
-                    "reason",
-                    serde_json::json!(
-                        "no Identity Platform signing keys configured \
-                         (DEKKI_IDP_JWKS_PATH or DEKKI_IDP_JWKS_JSON); all credentials will fail verification"
-                    ),
-                )],
-            );
-            Ok(())
-        }
+    verifier.refresh(&json, None, now_s)?;
+    Ok(())
+}
+
+/// A JWKS override from the environment: the file wins when both the
+/// file and the inline form are set. `None` when neither is set; a
+/// file that cannot be read is an error, so a typo fails loudly
+/// instead of silently starting with no keys.
+fn env_jwks(path_var: &str, json_var: &str) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    match std::env::var(path_var) {
+        Ok(path) => Ok(Some(std::fs::read_to_string(path)?)),
+        Err(_) => Ok(std::env::var(json_var).ok()),
     }
 }

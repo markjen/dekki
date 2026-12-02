@@ -96,9 +96,45 @@ fn sign(claims: &serde_json::Value, kid: Option<&str>) -> String {
 }
 
 fn verifier() -> IdentityPlatformVerifier {
-    let mut v = IdentityPlatformVerifier::new(PROJECT);
-    *v.keys_mut() = cache();
+    let v = IdentityPlatformVerifier::new(PROJECT);
+    v.refresh(&rsa_key().jwks, Some("public, max-age=600"), NOW)
+        .unwrap();
     v
+}
+
+/// A second key, standing in for Google's rotated set: same shape as
+/// [`rsa_key`], a different `kid`.
+fn rsa_key_rotated() -> &'static Rsa {
+    static KEY: OnceLock<Rsa> = OnceLock::new();
+    KEY.get_or_init(|| {
+        let private = rsa::RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+        let b64 = |bytes: Vec<u8>| base64_url_nopad::encode(&bytes);
+        let public = private.to_public_key();
+        let jwks = json!({"keys": [{
+            "kty": "RSA", "alg": "RS256", "use": "sig", "kid": "test-kid-2",
+            "n": b64(public.n().to_bytes_be()),
+            "e": b64(public.e().to_bytes_be()),
+        }]})
+        .to_string();
+        Rsa {
+            pem: private
+                .to_pkcs1_pem(rsa::pkcs1::LineEnding::LF)
+                .unwrap()
+                .to_string(),
+            jwks,
+        }
+    })
+}
+
+fn sign_with(key: &Rsa, claims: &serde_json::Value, kid: Option<&str>) -> String {
+    let mut header = Header::new(Algorithm::RS256);
+    header.kid = kid.map(str::to_owned);
+    encode(
+        &header,
+        claims,
+        &EncodingKey::from_rsa_pem(key.pem.as_bytes()).unwrap(),
+    )
+    .unwrap()
 }
 
 #[test]
@@ -116,6 +152,43 @@ fn a_valid_account_token_verifies() {
         }
     );
     assert_eq!(verifier().audience(), PROJECT);
+}
+
+#[test]
+fn a_rotated_key_verifies_after_refresh_with_no_restart() {
+    let v = verifier();
+    let rotated = sign_with(rsa_key_rotated(), &claims(), Some("test-kid-2"));
+    assert_eq!(v.verify(&rotated, NOW), Err(AuthError::UnknownKey));
+    v.refresh(&rsa_key_rotated().jwks, Some("public, max-age=600"), NOW)
+        .unwrap();
+    assert!(v.keys_ready());
+    assert!(v.verify(&rotated, NOW).is_ok());
+}
+
+#[test]
+fn a_failed_refresh_keeps_the_last_good_keys() {
+    let v = verifier();
+    let token = sign(&claims(), Some(KID));
+    assert!(v.verify(&token, NOW).is_ok());
+    assert_eq!(
+        v.refresh(r#"{"keys":[]}"#, None, NOW),
+        Err(AuthError::InvalidKey)
+    );
+    assert_eq!(v.refresh("nope", None, NOW), Err(AuthError::InvalidKey));
+    assert!(v.verify(&token, NOW).is_ok(), "last good keys survive");
+    assert!(v.keys_ready());
+}
+
+#[test]
+fn readiness_is_unready_only_before_the_first_load() {
+    let v = IdentityPlatformVerifier::new(PROJECT);
+    assert!(!v.keys_ready());
+    assert!(!v.ever_loaded());
+    v.refresh(&rsa_key().jwks, None, NOW).unwrap();
+    assert!(v.keys_ready());
+    // Stale keys are still ready: readiness is "ever loaded", not "fresh".
+    assert!(v.is_stale(NOW + 3_600));
+    assert!(v.keys_ready());
 }
 
 #[test]

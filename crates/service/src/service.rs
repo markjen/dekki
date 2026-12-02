@@ -56,6 +56,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     flow::{TurnAction, card_from_proto, suit_from_proto},
+    jwks_refresh::JwksRefresher,
     logging,
     machine::{SessionState, TableCommand, TableError, TableEvent, TableMachine, wire_phase},
     safety::{
@@ -243,6 +244,7 @@ pub struct Service<St, V> {
     verifier: Arc<V>,
     machine: TableMachine,
     reports: Arc<dyn ReportStore>,
+    key_refresher: Option<Arc<JwksRefresher>>,
 }
 
 impl<St, V> Clone for Service<St, V> {
@@ -252,6 +254,7 @@ impl<St, V> Clone for Service<St, V> {
             verifier: Arc::clone(&self.verifier),
             machine: self.machine,
             reports: Arc::clone(&self.reports),
+            key_refresher: self.key_refresher.clone(),
         }
     }
 }
@@ -277,6 +280,19 @@ where
             verifier: Arc::new(verifier),
             machine: TableMachine,
             reports,
+            key_refresher: None,
+        }
+    }
+
+    /// Attach the refresher that keeps the verifier's signing keys
+    /// current (#291). Without it, [`Service::authenticate_with_refresh`]
+    /// behaves exactly like [`Service::authenticate`]: a token with an
+    /// unknown `kid` fails instead of triggering a forced refresh.
+    #[must_use]
+    pub fn with_key_refresher(self, refresher: Arc<JwksRefresher>) -> Self {
+        Self {
+            key_refresher: Some(refresher),
+            ..self
         }
     }
 
@@ -314,16 +330,60 @@ where
             .map_err(ServiceError::Unauthenticated)
     }
 
+    /// Verify a bearer credential, with one forced key refresh and
+    /// retry when the token's `kid` is unknown (#291). The refresh
+    /// runs only when a refresher was attached with
+    /// [`Service::with_key_refresher`] and the spacing window allows
+    /// it; without either, this behaves exactly like
+    /// [`Service::authenticate`]. Verification itself never blocks
+    /// on I/O: the fetch happens in the refresher, outside `verify`.
+    ///
+    /// # Errors
+    ///
+    /// [`ServiceError::Unauthenticated`] when no credential was presented,
+    /// it did not verify, or the retry after a refresh still fails.
+    pub async fn authenticate_with_refresh(
+        &self,
+        credential: Option<&str>,
+    ) -> Result<Principal, ServiceError> {
+        match self.authenticate(credential) {
+            Ok(principal) => Ok(principal),
+            Err(error) => {
+                let retryable = matches!(
+                    &error,
+                    ServiceError::Unauthenticated(inner) if inner.retry_after_key_refresh()
+                );
+                if retryable && let Some(refresher) = &self.key_refresher {
+                    refresher.refresh_now().await;
+                    return self.authenticate(credential);
+                }
+                Err(error)
+            }
+        }
+    }
+
     /// The readiness probe: the store answers a read, so the binary is
     /// ready to serve. The probe read never writes: the counter value is
     /// ignored, and a backend outage surfaces as
     /// [`ServiceError::Unavailable`], which the `/readyz` route answers
     /// with 503.
     ///
+    /// Readiness also requires the verifier's keys: a server whose
+    /// signing keys have never loaded is not ready to serve, so the
+    /// deploy does not send it traffic before its first JWKS fetch.
+    /// Keys that are merely stale, or whose last refresh failed, are
+    /// still ready — the last good keys keep verifying.
+    ///
     /// # Errors
     ///
-    /// [`ServiceError::Unavailable`] when the store does not answer.
+    /// [`ServiceError::Unavailable`] when the store does not answer,
+    /// or when no signing keys have ever loaded.
     pub fn ready(&self) -> Result<(), ServiceError> {
+        if !self.verifier.keys_ready() {
+            return Err(ServiceError::Unavailable(
+                "signing keys have never loaded".to_owned(),
+            ));
+        }
         self.store.count(READINESS_COUNTER, 0)?;
         Ok(())
     }
