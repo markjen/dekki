@@ -8,6 +8,16 @@
 /// whole certificate would break across restarts; pinning the public
 /// key survives them.
 ///
+/// The pin is enforced with `HttpClient.badCertificateCallback`, but
+/// `dart:io` calls that callback only when normal chain validation
+/// fails. A certificate chaining to a root the platform trusts — a
+/// user- or MDM-installed CA, a corporate interception proxy, a
+/// public CA — would skip the pin entirely (#296). The client is
+/// therefore built on a `SecurityContext` with no trusted roots
+/// (`withTrustedRoots: false`), so every certificate fails chain
+/// validation and reaches the pin check: the pin, not the chain,
+/// decides every connection.
+///
 /// The fingerprint is extracted from the presented certificate by
 /// walking its DER: the outer `SEQUENCE` holds the `tbsCertificate`,
 /// whose sixth element (after the optional `[0]` version and the
@@ -106,6 +116,13 @@ final class LocalTls {
   /// [fingerprint]. Any other certificate — wrong key, expired,
   /// unparsable — refuses the connection with [LocalTlsRejected].
   ///
+  /// The client is built on a [SecurityContext] with no trusted roots,
+  /// so `dart:io` invokes the pin check for every certificate —
+  /// including one signed by a CA the platform trusts — instead of
+  /// only when chain validation fails (#296). A certificate that
+  /// chains to a trusted root but carries a different key is refused
+  /// just like a self-signed one with the wrong key.
+  ///
   /// Throws [ArgumentError] when the fingerprint is not 64 lowercase
   /// hex characters. The caller owns the client and closes it after
   /// use.
@@ -117,7 +134,14 @@ final class LocalTls {
         'must be 64 lowercase hex characters',
       );
     }
-    final client = HttpClient();
+    final client = HttpClient(
+      // The explicit `false` is the security decision (#296): the
+      // default is also `false` today, but spelling it out keeps a
+      // future reader (or a default change) from silently re-enabling
+      // platform roots and skipping the pin.
+      // ignore: avoid_redundant_argument_values
+      context: SecurityContext(withTrustedRoots: false),
+    );
     client.badCertificateCallback = (certificate, host, port) =>
         certificateMatches(certificate, fingerprint);
     return _PinnedClient(IOClient(client));

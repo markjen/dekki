@@ -286,9 +286,13 @@ unused-bits byte), hashes it with SHA-256, and compares it to the
 expected fingerprint. A certificate that does not parse, or whose key
 does not match, refuses the connection — even if a CA signed it — and
 the refusal surfaces as `LocalTlsRejected`, distinct from an
-unreachable host. The host name is not checked separately: the caller
-dials the endpoint it was given, and the pinned key is what
-identifies the host.
+unreachable host. That "even if a CA signed it" holds because the
+client builds its `HttpClient` on a `SecurityContext` with no trusted
+roots: `dart:io` calls the pin callback only when chain validation
+fails, so with the platform trust store a certificate chaining to a
+trusted root would skip the pin entirely (#296). The host name is not
+checked separately: the caller dials the endpoint it was given, and
+the pinned key is what identifies the host.
 
 ### Identity key: ECDSA P-256 (decision, Dec 1, 2026)
 

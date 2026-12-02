@@ -29,6 +29,12 @@ void main() {
       '830edd1e4b0d39d6538edc97c63359974ec5273bd8be448ab5ad720ec58a147f';
   const wrongFingerprint =
       '0000000000000000000000000000000000000000000000000000000000000000';
+  // SHA-256 of the raw public key in `localhost-ca-signed-cert.pem`
+  // (the 65-byte uncompressed P-256 point). The leaf is signed by the
+  // `localhost-ca-cert.pem` test CA and carries a different key from
+  // the self-signed fixture above.
+  const caSignedFingerprint =
+      '5378b1c126fb4d470223759c3bb197b46d9df9f681200ba5a47d653fa799275e';
 
   late HttpServer server;
   late Uri base;
@@ -140,6 +146,113 @@ void main() {
     addTearDown(client.close);
     expect((await client.get(base)).statusCode, HttpStatus.ok);
   });
+
+  group('a CA-signed certificate with a different key (#296)', () {
+    // A loopback server presenting a leaf signed by the
+    // `localhost-ca-cert.pem` test CA. The leaf's key differs from the
+    // pinned fixture key, so the pin — not the chain — must decide.
+    late HttpServer caServer;
+    late Uri caBase;
+
+    setUp(() async {
+      final context = SecurityContext()
+        ..useCertificateChainBytes(
+          await File('test/api/fixtures/localhost-ca-signed-cert.pem')
+              .readAsBytes(),
+        )
+        ..usePrivateKeyBytes(
+          await File('test/api/fixtures/localhost-ca-signed-key.pem')
+              .readAsBytes(),
+        );
+      caServer = await HttpServer.bindSecure(
+        InternetAddress.loopbackIPv4,
+        0,
+        context,
+      );
+      caBase = Uri.parse('https://127.0.0.1:${caServer.port}');
+      caServer.listen((request) {
+        request.response
+          ..statusCode = HttpStatus.ok
+          ..write('ok')
+          ..close();
+      });
+    });
+
+    tearDown(() async {
+      await caServer.close(force: true);
+    });
+
+    test('the pinned client refuses it', () async {
+      final client = LocalTls.pinnedClient(fingerprint: fixtureFingerprint);
+      addTearDown(client.close);
+      await expectLater(
+        client.get(caBase),
+        throwsA(
+          isA<LocalTlsRejected>().having(
+            (error) => error.message,
+            'message',
+            contains('certificate was rejected'),
+          ),
+        ),
+      );
+    });
+
+    test(
+      'a client that trusts the CA accepts it (the chain is valid)',
+      () async {
+        final client = await _trustingClient();
+        addTearDown(client.close);
+        final request = await client.getUrl(caBase);
+        final response = await request.close();
+        expect(response.statusCode, HttpStatus.ok);
+        await response.drain<void>();
+      },
+    );
+
+    test('callback-only pinning with a trusting context accepts it '
+        '(the bypass #296 fixes)', () async {
+      // The pre-fix construction: `HttpClient()` with the default
+      // trust store plus `badCertificateCallback` doing the pin.
+      // `dart:io` calls the callback only when chain validation
+      // fails, so with the CA in the trust context the callback
+      // never runs and the pin is skipped — the connection succeeds
+      // even though the presented key is not the pinned one. This
+      // test pins that platform behavior; the test above pins that
+      // the shipped client refuses the same server.
+      final client = await _trustingClient();
+      addTearDown(client.close);
+      client.badCertificateCallback = (certificate, host, port) =>
+          LocalTls.certificateMatches(certificate, fixtureFingerprint);
+      final request = await client.getUrl(caBase);
+      final response = await request.close();
+      expect(response.statusCode, HttpStatus.ok);
+      await response.drain<void>();
+    });
+
+    test(
+      'the pinned client connects when the CA-signed key is the pinned key',
+      () async {
+        // The pin decides, not the chain: a CA-signed certificate
+        // whose key matches still connects.
+        final client = LocalTls.pinnedClient(fingerprint: caSignedFingerprint);
+        addTearDown(client.close);
+        final response = await client.get(caBase);
+        expect(response.statusCode, HttpStatus.ok);
+        expect(response.body, 'ok');
+      },
+    );
+  });
+}
+
+/// An [HttpClient] whose trust context contains the
+/// `localhost-ca-cert.pem` test CA: the CA-signed loopback server's
+/// chain validates against it, so a callback-only pin is skipped.
+Future<HttpClient> _trustingClient() async {
+  final context = SecurityContext()
+    ..setTrustedCertificatesBytes(
+      await File('test/api/fixtures/localhost-ca-cert.pem').readAsBytes(),
+    );
+  return HttpClient(context: context);
 }
 
 /// Connects to [base] with a permissive client and returns the
