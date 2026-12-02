@@ -1754,6 +1754,92 @@ mod tests {
         );
     }
 
+    #[test]
+    fn report_name_is_per_canonical_identity() {
+        let store = MemoryStore::default();
+        let service = Service::new(store, dekki_auth::TestVerifier);
+        let session_id = session_for_reporting(&service);
+        let owner = principal("owner");
+        // The same subject under another issuer is another reporter —
+        // and another member of this table.
+        let owner_other_issuer = Principal {
+            issuer: "https://securetoken.google.com/dekki-staging".to_owned(),
+            subject: owner.subject.clone(),
+            kind: owner.kind.clone(),
+        };
+        let table = TableId(session_id.clone());
+        join_guest(&service, &table, &owner_other_issuer, "Owner (staging)", 2);
+
+        let request_id = "123e4567-e89b-12d3-a456-426614174100";
+        let request = report_request(&session_id, request_id);
+        let filed = service
+            .report_name_at(&owner, &request, 1_000)
+            .expect("report files");
+        // Same subject, same request ID, other issuer: a second report,
+        // not a replay of the first.
+        let filed_other_issuer = service
+            .report_name_at(&owner_other_issuer, &request, 1_000)
+            .expect("other issuer's report files");
+        assert_ne!(filed_other_issuer.report_id, filed.report_id);
+        assert_eq!(service.report_store().list(10).len(), 2);
+        let stored = service.report_store().list(10);
+        assert!(
+            stored
+                .iter()
+                .any(|r| r.reporter_issuer == owner.issuer && r.report_id == filed.report_id)
+        );
+        assert!(
+            stored
+                .iter()
+                .any(|r| r.reporter_issuer == owner_other_issuer.issuer
+                    && r.report_id == filed_other_issuer.report_id)
+        );
+
+        // A sign-in provider change keeps the identity: the same
+        // issuer and subject retrying the same request ID replays the
+        // original report, stores nothing new, and consumes no quota.
+        let owner_apple = Principal {
+            issuer: owner.issuer.clone(),
+            subject: owner.subject.clone(),
+            kind: PrincipalKind::Account {
+                provider: "apple.com".to_owned(),
+            },
+        };
+        let retried = service
+            .report_name_at(&owner_apple, &request, 2_000)
+            .expect("provider-change retry answers");
+        assert_eq!(retried, filed);
+        assert_eq!(service.report_store().list(10).len(), 2);
+
+        // Exhaust the first issuer's quota; the second issuer still
+        // has its own.
+        for i in 1..MAX_REPORTS_PER_HOUR {
+            let request = report_request(
+                &session_id,
+                &format!("123e4567-e89b-12d3-a456-42661417{i:04}"),
+            );
+            service
+                .report_name_at(&owner, &request, 1_000)
+                .unwrap_or_else(|error| panic!("report {i} files: {error}"));
+        }
+        let over = service.report_name_at(
+            &owner,
+            &report_request(&session_id, "123e4567-e89b-12d3-a456-426614175000"),
+            1_001,
+        );
+        assert_eq!(over, Err(ServiceError::RateLimited("reports".to_owned())));
+        let other_issuer = service.report_name_at(
+            &owner_other_issuer,
+            &report_request(&session_id, "123e4567-e89b-12d3-a456-426614175001"),
+            1_001,
+        );
+        assert!(other_issuer.is_ok(), "other issuer has its own quota");
+        assert_eq!(
+            service.report_store().list(100).len(),
+            MAX_REPORTS_PER_HOUR + 2
+        );
+    }
+
     /// Join a guest straight through the store: there is no Join wire
     /// command yet (invites are the open #73 remainder), so the test
     /// drives the machine the way `history`'s tests do.
