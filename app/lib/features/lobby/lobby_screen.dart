@@ -415,7 +415,11 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
   /// The projection carries no current dealer seat, so the picker shows
   /// seats, not who deals now. The picked seat deals the next hand when
   /// the table is between hands; the seat after it deals when a hand is
-  /// in progress or just settled.
+  /// in progress or just settled. The picker and confirm show the table
+  /// seat number (what the member sees), but the wire wants a flow seat
+  /// (1-based, in hand order), so the submitted number is the picked
+  /// member's rank among seated members in table-seat order — the two
+  /// coincide only when seats are contiguous from 1.
   Future<void> _moveDeal(LobbyViewModel model) async {
     final seated = [
       for (final seat in model.seats)
@@ -448,6 +452,11 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     if (picked == null || !mounted) return;
     final seat = seated.firstWhere((entry) => entry.seatNumber == picked);
     final name = seat.member!.displayName;
+    // The wire wants a flow seat, not the table seat the picker shows:
+    // the picked member's rank among seated members in table-seat order.
+    // Seating is frozen mid-hand, so the rank is exact then, and exact
+    // between hands barring a sit/stand race before the next BeginHand.
+    final flowSeat = seated.indexOf(seat) + 1;
     final confirmed = await _confirm(
       'Move deal to seat $picked',
       model.isPlaying
@@ -457,7 +466,9 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
       'Move deal',
     );
     if (!confirmed || !mounted) return;
-    await _submit(ApplyCommandRequest(moveDeal: MoveDeal(seatNumber: picked)));
+    await _submit(
+      ApplyCommandRequest(moveDeal: MoveDeal(seatNumber: flowSeat)),
+    );
   }
 
   /// Ends the current hand (#286, `end_hand`): a finished hand settles

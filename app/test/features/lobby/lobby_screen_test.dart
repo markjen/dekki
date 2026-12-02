@@ -430,6 +430,55 @@ void main() {
     await sync.dispose();
   });
 
+  testWidgets('move deal with gapped seats submits the flow seat', (
+    tester,
+  ) async {
+    // Members in table seats 1 and 3 (seat 2 open after a stand-up):
+    // picking table seat 3 must submit flow seat 2, the picked member's
+    // rank among seated members — not the table seat number.
+    final transport = _Transport()
+      ..members = [
+        MemberView(
+          memberId: 'priya',
+          displayName: 'Priya',
+          seatNumber: 1,
+          stack: Int64(1000),
+          ready: true,
+        ),
+        MemberView(
+          memberId: 'jo',
+          displayName: 'Jo',
+          seatNumber: 3,
+          stack: Int64(1100),
+          ready: false,
+        ),
+      ];
+    final commands = _CommandTransport();
+    final sync = _sync(transport);
+    await _show(tester, sync, commands);
+
+    await tester.tap(find.byTooltip('Table menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move deal'));
+    await tester.pumpAndSettle();
+    // The sheet lists Jo too, so take the last matching tile (the sheet's).
+    await tester.tap(find.widgetWithText(ListTile, 'Jo').last);
+    await tester.pumpAndSettle();
+    // The picker and confirm keep showing the table seat number.
+    expect(find.text('Move deal to seat 3'), findsOneWidget);
+    expect(find.text('Seat 3 (Jo) deals the next hand.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Move deal'));
+    await tester.pumpAndSettle();
+
+    expect(commands.submitted, hasLength(1));
+    final deal = commands.submitted.single;
+    expect(deal.whichCommand(), ApplyCommandRequest_Command.moveDeal);
+    expect(deal.moveDeal.seatNumber, 2);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('during a hand the leader menu offers end hand', (tester) async {
     final transport = _Transport()..phase = wire.Phase.PHASE_PLAYING;
     final commands = _CommandTransport();
