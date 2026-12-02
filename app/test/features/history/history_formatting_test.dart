@@ -149,7 +149,7 @@ void main() {
       );
       expect(
         replayEventDescription(own, viewerMemberId: 'rowan'),
-        'rowan dealt 2 cards · your cards: A♠ K♠',
+        'rowan dealt 2 cards · your cards: Ace of spades, King of spades',
       );
 
       final other = EventView(
@@ -208,7 +208,7 @@ void main() {
             ),
           ),
         ),
-        'Board: A♣ K♦ 5♥',
+        'Board: Ace of clubs, King of diamonds, 5 of hearts',
       );
       expect(
         replayEventDescription(
@@ -222,7 +222,7 @@ void main() {
             ),
           ),
         ),
-        'sam showed Q♥ Q♦',
+        'sam showed Queen of hearts, Queen of diamonds',
       );
       expect(
         replayEventDescription(
