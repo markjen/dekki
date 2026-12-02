@@ -223,6 +223,10 @@ where
     /// on the same commit; the account index entry is deleted and the
     /// record flips to `Retired` on the commit that retires the last
     /// table; the Identity Platform user is deleted only after that.
+    /// A retirement that completes by settlement instead — the hand
+    /// settled after the last drive, so `EndHand` retired the member —
+    /// is observed on the next drive, which persists the updated record
+    /// before the identity deletion runs (#293).
     /// A retry with the same request ID resumes from the committed
     /// retirements and never retires twice.
     ///
@@ -260,6 +264,12 @@ where
             }
             None => DeletionRecord::pending(request_id.to_owned(), total),
         };
+        // The record as loaded, before this drive updates it: a
+        // retirement the drive only observes — one that completed
+        // outside the driver, because the hand settled (EndHand) after
+        // the last drive — has no table commit for the updated record
+        // to ride on, so the drive persists it directly below.
+        let stored = record.clone();
         if record.phase == DeletionPhase::Complete {
             return Ok(DriveOutcome {
                 retired: tables.to_vec(),
@@ -305,6 +315,25 @@ where
                 TableRetire::Pending => pending.push(table.clone()),
             }
             record.retired_tables = retired.iter().map(|t| t.0.clone()).collect();
+        }
+        // A retirement this drive only observed — the hand settled
+        // after the last drive, so EndHand retired the member instead of
+        // this driver — has no table commit for the updated record to
+        // ride on. The retirement is already durable, so persist the
+        // record before the identity deletion runs; otherwise the stored
+        // record would keep reporting the table pending after its
+        // retirement committed (#293). The standalone write mirrors the
+        // no-tables drive, which likewise has no table commit to ride
+        // on. When every retirement went through this drive's own
+        // commits the same bytes were already persisted by those
+        // commits, so this write is a redundant but idempotent rewrite.
+        record.phase = if retired.len() == tables.len() {
+            DeletionPhase::Retired
+        } else {
+            DeletionPhase::Pending
+        };
+        if record != stored {
+            self.save_deletion_record(principal, &record)?;
         }
         self.finish_deletion(principal, &record, pending, deleter)
     }
@@ -976,6 +1005,70 @@ mod tests {
             .expect("the resume is safe");
         assert_eq!(again.pending, vec![playing]);
         assert!(!again.identity_deleted);
+    }
+
+    #[test]
+    fn drive_deletion_completes_after_the_hand_settles() {
+        let service = service();
+        let owner = principal("owner");
+        let member = principal("member");
+        let playing = table_with_hand(&service, &owner, &member);
+        let deleter = RecordingDeleter::default();
+        let outcome = service
+            .drive_deletion(
+                &member,
+                REQUEST_ID,
+                std::slice::from_ref(&playing),
+                &deleter,
+            )
+            .expect("the drive records the wait");
+        assert_eq!(outcome.pending, vec![playing.clone()]);
+        // The leader settles the hand: the pending deletion completes
+        // in that commit — the name is tombstoned and the seat frees.
+        execute_command(&service, &playing, &owner, TableCommand::EndHand, 5);
+        let head = service.store().head(&playing).expect("head");
+        assert_eq!(
+            head.state.display_names.get(&MemberId(2)),
+            Some(&"Deleted player".to_owned()),
+            "settlement tombstones the pending deletion"
+        );
+        assert!(
+            head.state.pending_deletion.is_empty(),
+            "settlement drains the pending deletion"
+        );
+        // A re-drive under the same request ID observes the committed
+        // retirement, records the table, and deletes the identity.
+        let again = service
+            .drive_deletion(
+                &member,
+                REQUEST_ID,
+                std::slice::from_ref(&playing),
+                &deleter,
+            )
+            .expect("the resume completes");
+        assert_eq!(again.retired, vec![playing.clone()]);
+        assert!(again.pending.is_empty());
+        assert!(again.identity_deleted);
+        assert_eq!(
+            deleter
+                .deleted
+                .lock()
+                .expect("deleter is not poisoned")
+                .as_slice(),
+            ["member"],
+            "the identity is deleted once every retirement commits"
+        );
+        let record = service
+            .load_deletion_record(&member)
+            .expect("record reads")
+            .expect("a record was written");
+        assert_eq!(
+            record.phase,
+            DeletionPhase::Retired,
+            "the record flips once the last retirement commits"
+        );
+        assert_eq!(record.retired_tables, vec![playing.0.clone()]);
+        assert_eq!(record.total_tables, 1);
     }
 
     #[test]

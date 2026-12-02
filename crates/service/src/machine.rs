@@ -27,8 +27,8 @@ use dekki_table::{
     chips::{Adjustment, ChipCommand, ChipError, ChipEvent, Chips},
     command::{Applied, Context, Machine},
     lifecycle::{
-        Capability, DeleteOutcome, Game, LifecycleAction, LifecycleError, MemberId, Membership,
-        Mode, Phase, TableLifecycle, authorize,
+        Capability, DeleteOutcome, Game, LifecycleAction, LifecycleError, MemberId, MemberState,
+        Membership, Mode, Phase, TableLifecycle, authorize,
     },
     seating::{Seating, SeatingError},
 };
@@ -66,10 +66,13 @@ pub struct SessionState {
     /// table ID, which the ledger stamps on every entry.
     pub chips: Chips<String>,
     /// Members whose account deletion is pending until the hand in
-    /// progress settles (#97). Once game flow lands the `EndHand` arm,
-    /// it drains the membership's completed deletions and tombstones
-    /// their display names; until then a later deletion drive retries
-    /// these tables under the same request ID.
+    /// progress settles (#97). The `EndHand` arm drains this set at
+    /// settlement: each completed deletion is tombstoned (its display
+    /// name becomes [`TOMBSTONE_NAME`]) in the same commit that retires
+    /// the member and frees the seat. Until then a later deletion drive
+    /// retries these tables under the same request ID; the drive
+    /// observes the committed retirement and updates the deletion
+    /// record (`crates/service/src/account/deletion.rs`).
     pub pending_deletion: BTreeSet<MemberId>,
     /// The game flow for the current run, if a hand has begun: the run's
     /// flow for the selected game, the hand's seat map and the hand ID.
@@ -662,6 +665,20 @@ impl Machine for TableMachine {
                 let retired = next
                     .membership
                     .apply(LifecycleAction::EndHand { actor }, entropy(ctx))?;
+                // A pending deletion completes in the same commit that
+                // retires the member: the name becomes the tombstone
+                // (privacy-data.md §3 step 2, `Membership.tla` `End`),
+                // the member leaves `pending_deletion`, and the next
+                // deletion drive observes the committed retirement and
+                // updates the deletion record. A plain leaver's name is
+                // removed instead: it was kept only so the in-progress
+                // hand still named its participants.
+                let completed = next.membership.take_completed_deletions();
+                for member in &completed {
+                    next.display_names
+                        .insert(*member, TOMBSTONE_NAME.to_owned());
+                    next.pending_deletion.remove(member);
+                }
                 // Drive the flow: a finished hand settles (its winner is
                 // credited one run point), an unfinished hand aborts
                 // (void, no winner) so the next hand can start. The
@@ -679,6 +696,9 @@ impl Machine for TableMachine {
                         let _ = seating.stand_up(&lifecycle, member);
                     }
                     next.ready.remove(&member);
+                    if !completed.contains(&member) {
+                        next.display_names.remove(&member);
+                    }
                 }
                 Ok(Applied {
                     state: next,
@@ -750,8 +770,15 @@ impl Machine for TableMachine {
                     .active_member(principal)
                     .ok_or(TableError::NotMember)?;
                 let mut next = state.clone();
-                next.membership.leave(member, entropy(ctx))?;
-                next.display_names.remove(&member);
+                // A mid-hand leave goes Away: the name stays until
+                // EndHand retires the member at settlement, matching
+                // RequestDelete's deliberate design (privacy-data.md §4)
+                // so live views keep naming the hand's participants. A
+                // leave between hands retires at once and drops the name
+                // with it.
+                if next.membership.leave(member, entropy(ctx))? == MemberState::Retired {
+                    next.display_names.remove(&member);
+                }
                 // Between hands the leaver's seat frees at once; during a
                 // hand the seat stays pinned until EndHand retires them at
                 // settlement (which frees the seat in the same commit).
@@ -1944,6 +1971,35 @@ mod tests {
             "the leaver's seat stays pinned mid-hand"
         );
         assert!(!left.state.ready.contains_key(&MemberId(2)));
+        assert_eq!(
+            left.state.display_names.get(&MemberId(2)),
+            Some(&"Guest".to_owned()),
+            "a mid-hand leave keeps the name until settlement, matching RequestDelete"
+        );
+        // Settlement retires the leaver and drops the name with them —
+        // a plain leaver is not tombstoned, only a deleting member is.
+        let ended = apply(&machine, &left.state, &owner, &TableCommand::EndHand)
+            .expect("the leader settles the hand");
+        assert_eq!(
+            ended.state.membership.state(MemberId(2)),
+            Some(MemberState::Retired),
+            "settlement retires the Away leaver"
+        );
+        assert!(
+            !ended.state.display_names.contains_key(&MemberId(2)),
+            "the retired leaver's name drops at settlement"
+        );
+        assert!(
+            ended
+                .state
+                .seating
+                .as_ref()
+                .unwrap()
+                .seats()
+                .iter()
+                .all(|seat| *seat != Some(MemberId(2))),
+            "the retired leaver's seat is free"
+        );
     }
 
     #[test]
@@ -2253,6 +2309,36 @@ mod tests {
         )
         .expect_err("an Away member cannot act");
         assert_eq!(refused, TableError::NotMember);
+        // Settlement completes the deletion in the same commit: the
+        // name becomes the tombstone, the member retires, the seat
+        // frees, and nothing pends any more (#293).
+        let ended = apply(&machine, &state, &owner, &TableCommand::EndHand)
+            .expect("the leader settles the hand");
+        state = ended.state;
+        assert_eq!(
+            state.display_names.get(&MemberId(2)),
+            Some(&TOMBSTONE_NAME.to_owned()),
+            "settlement tombstones the pending deletion"
+        );
+        assert_eq!(
+            state.membership.state(MemberId(2)),
+            Some(MemberState::Retired),
+            "settlement retires the deleting member"
+        );
+        assert!(
+            state.pending_deletion.is_empty(),
+            "the pending deletion drains at settlement"
+        );
+        assert!(
+            state
+                .seating
+                .as_ref()
+                .unwrap()
+                .seats()
+                .iter()
+                .all(|seat| *seat != Some(MemberId(2))),
+            "the retired member's seat is free"
+        );
     }
 
     #[test]
@@ -2391,6 +2477,13 @@ mod tests {
         )
         .expect_err("removal is refused during a hand");
         assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+        // Removal never drops a name mid-hand: the command is refused,
+        // so the in-progress hand still names its participants.
+        assert_eq!(
+            state.display_names.get(&MemberId(3)),
+            Some(&"Guest".to_owned()),
+            "a refused mid-hand removal keeps the name"
+        );
     }
 
     #[test]
