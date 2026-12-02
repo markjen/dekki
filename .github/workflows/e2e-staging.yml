@@ -172,8 +172,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
       issues: write
+    env:
+      GH_REPO: ${{ github.repository }}
     steps:
       - name: Download the report
         # The report artifact is absent when the run failed before the
@@ -196,8 +199,9 @@ jobs:
           set -euo pipefail
           report="$RUNNER_TEMP/e2e-report/e2e-report.json"
           if [[ -f "$report" ]]; then
-            failed=$(node -e "const r = require(process.env.REPORT); console.log(r.steps.filter((s) => s.status === 'fail').map((s) => '- ' + s.name + ': ' + s.detail).join('\n') || '(no failed step recorded)')" REPORT="$report")
-            skipped=$(node -e "const r = require(process.env.REPORT); console.log(r.steps.filter((s) => s.status === 'skip').map((s) => '- ' + s.name + ' (blocked: ' + (s.blockedBy ?? '?') + ')').join('\n') || '(none)')" REPORT="$report")
+            export REPORT="$report"
+            failed=$(node -e "const r = require(process.env.REPORT); console.log(r.steps.filter((s) => s.status === 'fail').map((s) => '- ' + s.name + ': ' + s.detail).join('\n') || '(no failed step recorded)')")
+            skipped=$(node -e "const r = require(process.env.REPORT); console.log(r.steps.filter((s) => s.status === 'skip').map((s) => '- ' + s.name + ' (blocked: ' + (s.blockedBy ?? '?') + ')').join('\n') || '(none)')")
           else
             # No report artifact: the run failed before the suite wrote
             # one (e.g. the resolve step failed). File the issue anyway
