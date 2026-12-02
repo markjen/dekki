@@ -17,7 +17,7 @@ head=$(jq -r .head.sha <<<"$pr")
 reviews=$(gh api --paginate "repos/$repo/pulls/$1/reviews" --jq \
   '.[] |
    (if .state == "COMMENTED" then
-      (.body // "" | split("\n")[0] | sub("\r$"; "")) |
+      (.body // "" | split("\n") | .[0] // "" | sub("\r$"; "")) |
       select(. == "LAND" or . == "LAND WITH NITS" or . == "CHANGES REQUESTED")
     else .state end) as $verdict |
    [.user.login, $verdict, (.commit_id // "")] | @tsv' \
