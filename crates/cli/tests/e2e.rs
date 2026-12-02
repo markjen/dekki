@@ -21,7 +21,9 @@ use dekki_service::{
     http::service_router,
     machine::{SessionState, TableCommand, TableEvent, TableMachine},
 };
-use dekki_store::{IndexOp, IndexPage, MemoryStore, Outcome, Page, Store, StoreError, TableId, execute};
+use dekki_store::{
+    IndexOp, IndexPage, MemoryStore, Outcome, Page, Store, StoreError, TableId, execute,
+};
 use dekki_table::command::{
     Commit, Context, Head, PayloadDigest, Receipt, ReceiptKey, Request, RequestId,
 };
