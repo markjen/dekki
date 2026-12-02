@@ -51,7 +51,7 @@ use dekki_proto::{
 };
 use dekki_rules_core::{Card, Seat};
 use dekki_store::{
-    IndexOp, MAX_CONFLICT_RETRIES, Outcome, Page, Store, StoreError, TableId, clamp_limit, execute,
+    IndexOp, MAX_CONFLICT_RETRIES, Outcome, Page, Store, StoreError, TableId, clamp_limit,
     execute_indexed,
 };
 use dekki_table::{
@@ -844,7 +844,15 @@ where
         let Some(table) = self.resolve_tags(&tags)? else {
             // An unknown code has no session head to commit its charge
             // against: persist the bucket windows directly (see
-            // `persist_bucket_puts`), then answer inactive.
+            // `persist_bucket_puts`), then answer inactive. A rotated
+            // code lands here too — its tags were released, so the
+            // receipt of a join that committed under it is unreachable
+            // and a retry after rotation is refused. The joiner is
+            // already a member (their accounts entry landed with the
+            // join), so they still see the table in `ListMySessions`;
+            // replaying across a rotation would need the old tags kept
+            // as tombstones, a StoreIndexes model change, so it stays
+            // a documented limitation of this slice.
             return match self.charge_unknown_guess(&code, &tags, client_ip, now_ms)? {
                 UnknownCharge::Counted => Err(ServiceError::InviteInactive),
                 UnknownCharge::RateLimited => Err(ServiceError::RateLimited("invite".to_owned())),
@@ -853,6 +861,33 @@ where
         for _ in 0..=MAX_CONFLICT_RETRIES {
             let head = self.store.head(&table)?;
             let generation = head.state.invite_generation();
+            // A retry whose first response was lost: the join already
+            // committed under this request ID, so replay it before any
+            // decision — a lockout in force, or a code that has since
+            // expired, must not refuse a join that already landed. The
+            // digest pins the payload (epoch + display name): a
+            // different digest is a different join, not a replay, and
+            // falls through to the decision below.
+            let replay_digest = join_digest(
+                u32::try_from(generation.epoch).unwrap_or(u32::MAX),
+                &display_name,
+            );
+            if self
+                .store
+                .receipt(
+                    &table,
+                    &ReceiptKey {
+                        principal: principal.clone(),
+                        request_id,
+                    },
+                )?
+                .is_some_and(|receipt| receipt.digest == replay_digest)
+            {
+                let head = self.store.head(&table)?;
+                return Ok(JoinSessionResponse {
+                    session: Some(self.view(&table, &head, principal)?),
+                });
+            }
             let (mut code_window, mut ip_window) = self.load_buckets(&tags, client_ip)?;
             let decision = decide_guess(
                 Some(PresentedCode {
@@ -931,9 +966,15 @@ where
                             return Err(ServiceError::Refused(error));
                         }
                         Decision::Commit(commit) => {
+                            // The accounts index is maintained with the
+                            // head (#257): the joiner's entry lands in
+                            // the same commit, so `ListMySessions` (#86)
+                            // lists the table for them.
+                            let ops =
+                                accounts_ops(&table, &store_request.command, principal, &commit);
                             match self
                                 .store
-                                .commit_indexed(&table, head.version, &commit, &[])
+                                .commit_indexed(&table, head.version, &commit, &ops)
                             {
                                 Ok(()) => {
                                     let head = self.store.head(&table)?;
@@ -3058,6 +3099,122 @@ mod tests {
                 "203.0.113.7",
             )
             .expect("a join retry replays");
+        let view = replayed.session.expect("a retry returns a view");
+        assert_eq!(view.session_id, session_id);
+        assert_eq!(view.members.len(), 2, "no duplicate member");
+    }
+
+    #[test]
+    fn join_records_the_joiner_in_the_accounts_index() {
+        use crate::accounts::{ACCOUNTS_INDEX, account_key, account_key_prefix};
+
+        let service = test_service();
+        let guest = principal("guest");
+        let (session_id, code) = create_owned_session(&service);
+        service
+            .join_session(
+                &guest,
+                &join_request("123e4567-e89b-12d3-a456-426614174001", &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("guest joins");
+        // The joiner's entry lands with the head, as a member (#257):
+        // without it `ListMySessions` (#86) would never list the table
+        // for them.
+        let table = TableId(session_id);
+        let key = account_key(&guest, &table);
+        assert_eq!(
+            service.store().entry(ACCOUNTS_INDEX, &key).unwrap(),
+            Some(AccountMembership::Member.as_bytes().to_vec())
+        );
+        let page = service
+            .store()
+            .list_entries(ACCOUNTS_INDEX, &account_key_prefix(&guest), None, 0)
+            .unwrap();
+        assert_eq!(page.entries.len(), 1);
+        assert_eq!(page.entries[0].0, key);
+    }
+
+    #[test]
+    fn a_join_retry_replays_while_the_ip_is_locked() {
+        let service = test_service();
+        let guest = principal("guest");
+        let (session_id, code) = create_owned_session(&service);
+        let request_id = "123e4567-e89b-12d3-a456-426614174001";
+        service
+            .join_session(
+                &guest,
+                &join_request(request_id, &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("guest joins");
+        // Lock the IP with bad guesses, as in
+        // `a_valid_code_is_refused_while_the_ip_is_locked`.
+        let table = TableId(session_id.clone());
+        let head = service.store().head(&table).expect("the table exists");
+        let now = head.state.invite_created_at_ms + 1_000;
+        for n in 0..50 {
+            let bad = format!("AAAA-{n:04}");
+            service
+                .join_session_at(
+                    &guest,
+                    &join_request(&guess_request_id(n), &bad, "Guest"),
+                    "203.0.113.7",
+                    now,
+                )
+                .expect_err("bad guesses answer inactive");
+        }
+        service
+            .join_session_at(
+                &guest,
+                &join_request(&guess_request_id(50), "AAAA-0050", "Guest"),
+                "203.0.113.7",
+                now,
+            )
+            .expect_err("the fifty-first guess starts the lockout");
+        // The retry carries the same request ID as the committed join:
+        // the stored receipt replays it instead of the lockout
+        // refusing it.
+        let replayed = service
+            .join_session_at(
+                &guest,
+                &join_request(request_id, &code, "Guest"),
+                "203.0.113.7",
+                now,
+            )
+            .expect("a join retry replays through the lockout");
+        let view = replayed.session.expect("a retry returns a view");
+        assert_eq!(view.session_id, session_id);
+        assert_eq!(view.members.len(), 2, "no duplicate member");
+    }
+
+    #[test]
+    fn a_join_retry_replays_after_the_code_expires() {
+        let service = test_service();
+        let guest = principal("guest");
+        let (session_id, code) = create_owned_session(&service);
+        let request_id = "123e4567-e89b-12d3-a456-426614174001";
+        service
+            .join_session(
+                &guest,
+                &join_request(request_id, &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("guest joins");
+        // Ninety-one days later the code is past its 90-day lifetime,
+        // so a fresh guess would be inactive — but the stored receipt
+        // replays the committed join.
+        let table = TableId(session_id.clone());
+        let head = service.store().head(&table).expect("the table exists");
+        let now = head.state.invite_created_at_ms + 91 * 24 * 60 * 60 * 1_000;
+        let replayed = service
+            .join_session_at(
+                &guest,
+                &join_request(request_id, &code, "Guest"),
+                "203.0.113.7",
+                now,
+            )
+            .expect("a join retry replays after expiry");
         let view = replayed.session.expect("a retry returns a view");
         assert_eq!(view.session_id, session_id);
         assert_eq!(view.members.len(), 2, "no duplicate member");

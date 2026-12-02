@@ -474,7 +474,7 @@ reach instead: the owner's `LeaveSession` is refused with 403.
 | GetHand | 200 / 404 unknown hand | 403 | 401 | 200 / 404 unknown hand |
 | ListChipEntries | 200 | 403 | 401 | 200 |
 | ListMySessions | 200 (own tables) | 200 (empty: none of theirs) | 401 | 200 (history-only) |
-| ResolveInvite / JoinSession | 200 resolve / 400 join (already a member) | 200 (live code) | 401 | 200 resolve / 200 join (fresh invite, new member ID) |
+| ResolveInvite / JoinSession | 200 resolve / 409 join (already a member) | 200 (live code) | 401 | 200 resolve / 200 join (fresh invite, new member ID) |
 | GetRuleCatalog | 200 (public, no auth by design) | 200 | 200 | 200 |
 
 \* Retired column: service-layer unit test, not the HTTP matrix (see
