@@ -1286,6 +1286,14 @@ where
 
     /// Apply one command to a session, with receipt replay on retry.
     ///
+    /// A committed command always returns its receipt, even when the
+    /// command retires the caller: `LeaveSession` between hands retires
+    /// the member at once, so the response carries the receipt with no
+    /// session payload instead of failing at the view step. A retired
+    /// caller receives no session view; ordinary reads still refuse
+    /// non-members, and a refused command still returns its refusal.
+    /// The same holds for a retry of the committed leave (#354).
+    ///
     /// # Errors
     ///
     /// [`ServiceError::NotFound`], a [`ServiceError::Refused`] refusal, or
@@ -1379,10 +1387,21 @@ where
             );
         }
         let head = self.store.head(&table)?;
+        // The receipt is the response for a committed command, whether
+        // fresh or replayed. The session view is present only while the
+        // caller is still an active member: a leave that retires the
+        // caller (or a concurrent removal) must not turn a committed
+        // membership change into a NotMember failure. A retired caller
+        // receives no session payload (#354).
+        let session = if head.state.active_member(principal).is_some() {
+            Some(self.view(&table, &head, principal)?)
+        } else {
+            None
+        };
         Ok(ApplyCommandResponse {
             committed_state_version: receipt.committed_version,
             committed_event_cursor: receipt.end_cursor.saturating_sub(1),
-            session: Some(self.view(&table, &head, principal)?),
+            session,
         })
     }
 
@@ -2252,17 +2271,15 @@ mod tests {
                 dekki_proto::v1::Empty {},
             )),
         };
-        // The leave commits, but the response view refuses the leaver:
-        // `view` needs a live member and the leaver is retired now. That
-        // is a pre-existing #73 response-path quirk, not this issue's
-        // scope: the entry below proves the commit landed with its ops.
-        let left = service.apply_command(&guest, &leave);
-        assert!(matches!(
-            left,
-            Err(ServiceError::Refused(CommandError::Domain(
-                TableError::NotMember
-            )))
-        ));
+        // The leave commits and answers with its receipt: the retired
+        // caller receives no session view, instead of the old NotMember
+        // failure at the view step (#354). The entry below proves the
+        // commit landed with its ops.
+        let left = service
+            .apply_command(&guest, &leave)
+            .expect("the committed leave answers");
+        assert_eq!(left.committed_state_version, 3);
+        assert!(left.session.is_none(), "a retired caller gets no view");
         assert_eq!(
             service.store().entry(ACCOUNTS_INDEX, &key).unwrap(),
             Some(AccountMembership::Retired.as_bytes().to_vec())
@@ -2295,6 +2312,77 @@ mod tests {
         let session_id = created.session.expect("view").session_id;
         let refused =
             service.get_session(&principal("stranger"), &GetSessionRequest { session_id });
+        assert!(matches!(
+            refused,
+            Err(ServiceError::Refused(CommandError::Domain(
+                TableError::NotMember
+            )))
+        ));
+    }
+
+    #[test]
+    fn idle_leave_returns_the_receipt_without_a_session_view() {
+        let store = MemoryStore::default();
+        let service = Service::new(store, dekki_auth::TestVerifier);
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let created = service
+            .create_session(
+                &owner,
+                &CreateSessionRequest {
+                    request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+                    title: "Friday".to_owned(),
+                    display_name: "Owner".to_owned(),
+                },
+            )
+            .expect("create succeeds");
+        let session_id = created.session.expect("view").session_id;
+        let table = TableId(session_id.clone());
+        join_guest(&service, &table, &guest, "Guest", 1);
+        let version = service
+            .store()
+            .head(&table)
+            .expect("the table exists")
+            .version;
+        let leave = ApplyCommandRequest {
+            session_id: session_id.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174001".to_owned(),
+            expected_state_version: version,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::LeaveSession(
+                dekki_proto::v1::Empty {},
+            )),
+        };
+        // The idle leave retires the guest at once, so the committed
+        // response carries the receipt with no session payload — never
+        // a NotMember failure for a membership change that landed.
+        let left = service
+            .apply_command(&guest, &leave)
+            .expect("the committed leave answers");
+        assert_eq!(left.committed_state_version, version + 1);
+        assert!(left.session.is_none(), "a retired caller gets no view");
+        // A retry with the same request ID replays the same receipt.
+        let replayed = service
+            .apply_command(&guest, &leave)
+            .expect("a leave retry answers");
+        assert_eq!(replayed.committed_state_version, version + 1);
+        assert_eq!(replayed.committed_event_cursor, left.committed_event_cursor);
+        assert!(replayed.session.is_none(), "a replay gets no view");
+        // Membership state: the guest is gone from the owner's view,
+        // and the guest's own reads stay refused.
+        let after = service
+            .get_session(
+                &owner,
+                &GetSessionRequest {
+                    session_id: session_id.clone(),
+                },
+            )
+            .expect("the owner reads the session");
+        let members = after.session.expect("view").members;
+        assert_eq!(members.len(), 1);
+        assert_eq!(members[0].member_id, "1");
+        let refused = service.get_session(&guest, &GetSessionRequest { session_id });
         assert!(matches!(
             refused,
             Err(ServiceError::Refused(CommandError::Domain(

@@ -89,7 +89,9 @@ unauthenticated.
   [permissions](permissions.md) for who may send each.
 - **`ApplyCommandResponse`** — `committed_state_version`,
   `committed_event_cursor`, and a fresh `session` view. The receipt is
-  stable on replay.
+  stable on replay. The `session` view is absent when the command retired
+  the caller (a `LeaveSession` between hands): the receipt still proves
+  the committed membership change (#354).
 - **`SeatChange`** — `member_id`, optional `seat_number` (omission
   moves the member to the rail). Leader only.
 - **`SetReady`** — `ready`.

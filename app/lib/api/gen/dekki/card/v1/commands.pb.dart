@@ -1183,7 +1183,8 @@ class TurnCommand extends $pb.GeneratedMessage {
   $5.EuchreCommand ensureEuchre() => $_ensure(4);
 }
 
-/// The receipt for a committed command, plus a fresh authorized view.
+/// The receipt for a committed command, plus a fresh authorized view when
+/// the caller is still an active member.
 class ApplyCommandResponse extends $pb.GeneratedMessage {
   factory ApplyCommandResponse({
     $fixnum.Int64? committedStateVersion,
@@ -1274,7 +1275,9 @@ class ApplyCommandResponse extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearCommittedEventCursor() => clearField(2);
 
-  /// A fresh authorized view of the session after the command.
+  /// A fresh authorized view of the session after the command. Absent when
+  /// the command retired the caller (LeaveSession between hands): the
+  /// receipt still proves the committed membership change (#354).
   @$pb.TagNumber(3)
   $6.SessionView get session => $_getN(2);
   @$pb.TagNumber(3)
