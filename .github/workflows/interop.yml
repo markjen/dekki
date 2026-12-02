@@ -186,6 +186,17 @@ jobs:
             (ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || true) > "$dir/listening-ports.txt" 2>&1 || true
             ps aux | grep -i '[d]art' > "$dir/dart-processes.txt" 2>&1 || true
           }
+          # True when flutter never ran a test: DDS failed to start and the
+          # test file failed to load with zero tests passed (see #326).
+          # The DDS failure string only appears for that pre-test startup
+          # failure, and an assertion failure always runs at least one
+          # test, so a real test failure never matches.
+          is_dds_startup_failure() {
+            local log=$1
+            grep -qF 'Failed to start Dart Development Service' "$log" \
+              && grep -qF 'Failed to load' "$log" \
+              && grep -qF '0 tests passed' "$log"
+          }
           device=$1
           if [[ ${2:-} != ios ]]; then
             diag_dir=${2:-"$RUNNER_TEMP/dekki-android-interop"}
@@ -195,17 +206,53 @@ jobs:
             # "Failed to start Dart Development Service" line (see #202).
             # Verbose output goes to the artifact file only; on failure the
             # tail is printed so the step log stays readable.
-            set +e
-            flutter test --verbose --no-pub --flavor dev -d "$device" \
-              --dart-define=DEKKI_INTEROP_URL=http://127.0.0.1:8080 \
-              integration_test/connect_catalog_test.dart > "$diag_dir/flutter-test.log" 2>&1
-            status=$?
-            set -e
-            if [[ "$status" != 0 ]]; then
-              echo "Flutter test failed (exit $status); last 200 lines of verbose output:"
-              tail -n 200 "$diag_dir/flutter-test.log"
-              capture_android_diagnostics "$diag_dir" "$device" || true
-            fi
+            #
+            # DDS can fail to start before any test runs even though the
+            # emulator, APK, and Dart VM service are all up (see #326): the
+            # VM service connection drops during the DDS handshake, flutter
+            # reports "Failed to start Dart Development Service", and the
+            # run ends with zero tests run. That is a pre-test harness
+            # failure, not a protocol assertion failure, so retry the
+            # identical invocation a bounded number of times. Any other
+            # failure — including a test assertion failure, where at least
+            # one test ran — fails immediately with no retry, so assertion
+            # failures stay visible and fail fast. Each attempt keeps its
+            # own log in the diagnostics directory; flutter-test.log is
+            # always the latest attempt.
+            max_attempts=3
+            retry_delay_seconds=15
+            attempt=1
+            status=1
+            while [[ "$attempt" -le "$max_attempts" ]]; do
+              attempt_log="$diag_dir/flutter-test.attempt-$attempt.log"
+              echo "Android Connect test attempt $attempt of $max_attempts"
+              set +e
+              flutter test --verbose --no-pub --flavor dev -d "$device" \
+                --dart-define=DEKKI_INTEROP_URL=http://127.0.0.1:8080 \
+                integration_test/connect_catalog_test.dart > "$attempt_log" 2>&1
+              status=$?
+              set -e
+              cp "$attempt_log" "$diag_dir/flutter-test.log"
+              if [[ "$status" == 0 ]]; then
+                echo "Android Connect test passed on attempt $attempt"
+                exit 0
+              fi
+              if ! is_dds_startup_failure "$attempt_log"; then
+                echo "Flutter test failed (exit $status) on attempt $attempt; not a DDS startup failure, so no retry. Last 200 lines of verbose output:"
+                tail -n 200 "$attempt_log"
+                capture_android_diagnostics "$diag_dir" "$device" || true
+                exit "$status"
+              fi
+              if [[ "$attempt" -ge "$max_attempts" ]]; then
+                echo "Flutter test failed with a DDS startup failure on all $max_attempts attempts (last exit $status); last 200 lines of verbose output:"
+                tail -n 200 "$attempt_log"
+                capture_android_diagnostics "$diag_dir" "$device" || true
+                exit "$status"
+              fi
+              echo "DDS failed to start on attempt $attempt (exit $status); retrying in ${retry_delay_seconds}s..."
+              sleep "$retry_delay_seconds"
+              attempt=$((attempt + 1))
+            done
             exit "$status"
           fi
 
@@ -249,13 +296,30 @@ jobs:
           script: |
             adb reverse tcp:8080 tcp:8080
             bash "$RUNNER_TEMP/dekki-mobile-interop.sh" "$ANDROID_SERIAL" "$RUNNER_TEMP/dekki-android-interop"
+      - name: Check whether the Android Connect test retried
+        id: android-retried
+        if: always() && matrix.platform == 'Android'
+        shell: bash
+        run: |
+          # A second attempt log exists only when a DDS startup failure
+          # triggered a retry (see #326): the recovered attempt's log
+          # must be uploaded even though the job then passed.
+          if [[ -f "${{ runner.temp }}/dekki-android-interop/flutter-test.attempt-2.log" ]]; then
+            echo 'retried=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'retried=false' >> "$GITHUB_OUTPUT"
+          fi
       - name: Exercise Connect from the iOS simulator
         if: matrix.platform == 'iOS'
         run: |
           python3 scripts/ios-connect-interop.py \
             "$RUNNER_TEMP/dekki-mobile-interop.sh" "$RUNNER_TEMP/dekki-ios-interop"
       - name: Upload Android emulator diagnostics
-        if: failure() && matrix.platform == 'Android'
+        # Upload on terminal failure (the old behavior) and when a DDS
+        # startup failure was recovered by retry: without the second
+        # condition a recovered run drops both attempt logs with the
+        # runner (see #326 review).
+        if: (failure() || steps.android-retried.outputs.retried == 'true') && matrix.platform == 'Android'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: android-connect-interop-diagnostics
