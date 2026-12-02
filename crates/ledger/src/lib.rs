@@ -449,7 +449,13 @@ impl<S: Clone, M: Ord + Copy> Ledger<S, M> {
     /// A member's stack (0 for members with no entries).
     #[must_use]
     pub fn stack(&self, member: M) -> u64 {
-        self.stacks.get(&member).copied().unwrap_or(0)
+        self.stack_entry(member).unwrap_or(0)
+    }
+
+    /// The stored balance, including zero, for a member with a stack entry.
+    #[must_use]
+    pub fn stack_entry(&self, member: M) -> Option<u64> {
+        self.stacks.get(&member).copied()
     }
 
     /// A member's chips committed to the current hand.
