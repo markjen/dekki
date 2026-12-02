@@ -45,6 +45,7 @@ import type { SessionView } from '../../../clients/ts/src/gen/dekki/card/v1/tabl
 import { signInAnonymous, testPrincipalToken, type TestPrincipal } from './auth';
 import { loadConfig, type E2EConfig } from './config';
 import { StepLedger, withOneRetry } from './report';
+import { fetchForRevision } from './revision';
 
 const GAME_HEARTS = 'hearts';
 const MAX_HAND_ACTIONS = 60;
@@ -88,6 +89,7 @@ async function apply(
 
 async function main(): Promise<number> {
   const config: E2EConfig = loadConfig();
+  const stagingFetch = fetchForRevision(process.env.DEKKI_E2E_REVISION);
   const ledger = new StepLedger(config.runId, config.url, config.imageDigest);
   const prefix = `e2e-${config.runId}`;
   let sessionId = '';
@@ -103,7 +105,7 @@ async function main(): Promise<number> {
     try {
       const { retried } = await withOneRetry(async () => {
         for (const path of ['/health', '/healthz']) {
-          const response = await fetch(`${config.url}${path}`);
+          const response = await stagingFetch(`${config.url}${path}`);
           if (!response.ok) {
             throw new Error(`GET ${path} answered HTTP ${response.status}`);
           }
@@ -122,7 +124,7 @@ async function main(): Promise<number> {
     let binaryCatalog: Uint8Array | undefined;
     ledger.start('catalog-binary');
     try {
-      const probe = new DekkiClient(config.url);
+      const probe = new DekkiClient(config.url, { fetch: stagingFetch });
       const { value: catalog, retried } = await withOneRetry(
         () => probe.getRuleCatalog(),
         true,
@@ -146,7 +148,7 @@ async function main(): Promise<number> {
         ledger.skip('binary catalog step failed, nothing to compare against', 'catalog-binary');
       } else {
         const { value: body, retried } = await withOneRetry(async () => {
-          const response = await fetch(
+          const response = await stagingFetch(
             `${config.url}/dekki.card.v1.CardTableService/GetRuleCatalog`,
             {
               method: 'POST',
@@ -192,8 +194,8 @@ async function main(): Promise<number> {
           `anonymous Identity Platform sign-in for ${owner.subject} and ${joiner.subject}`,
         );
       }
-      ownerClient = new DekkiClient(config.url, { token: owner.token });
-      joinerClient = new DekkiClient(config.url, { token: joiner.token });
+      ownerClient = new DekkiClient(config.url, { token: owner.token, fetch: stagingFetch });
+      joinerClient = new DekkiClient(config.url, { token: joiner.token, fetch: stagingFetch });
     } catch (error) {
       ledger.fail(`sign-in failed: ${describe(error)}`);
     }
@@ -437,7 +439,7 @@ async function main(): Promise<number> {
         if (seeded) {
           const head = first.nextCursor;
           // A fresh client instance, as after a restart, resumes from the head.
-          const resumed = new DekkiClient(config.url, { token: owner!.token });
+          const resumed = new DekkiClient(config.url, { token: owner!.token, fetch: stagingFetch });
           const tail = await resumed.readEvents(sessionId, { afterCursor: head });
           if (tail.events.length !== 0 || tail.nextCursor !== head) {
             throw new Error(

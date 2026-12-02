@@ -48,7 +48,7 @@
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::http::HeaderValue;
+use axum::http::{HeaderName, HeaderValue};
 use dekki_auth::{AuthError, IdentityPlatformVerifier, Principal, Verifier};
 use dekki_service::{
     Service,
@@ -59,6 +59,7 @@ use dekki_service::{
     timer_gcp::{TaskOidcVerifier, TimerConfig, timer_router},
 };
 use dekki_store::MemoryStore;
+use tower_http::set_header::SetResponseHeaderLayer;
 
 /// The verifier the binary runs with: Identity Platform in the cloud, the
 /// test verifier for local development (feature-gated, never in production).
@@ -171,6 +172,12 @@ async fn run(http_client: reqwest::blocking::Client) -> Result<(), Box<dyn std::
         .merge(health_router(service.clone()));
     if let Some(timer) = timer_app(&service, &http_client).await {
         app = app.merge(timer);
+    }
+    if let Ok(revision) = std::env::var("K_REVISION") {
+        app = app.layer(SetResponseHeaderLayer::overriding(
+            HeaderName::from_static("x-dekki-revision"),
+            HeaderValue::from_str(&revision)?,
+        ));
     }
     let listener = tokio::net::TcpListener::bind(address).await?;
     axum::serve(listener, app).await?;

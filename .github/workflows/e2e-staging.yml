@@ -149,7 +149,7 @@ jobs:
               failNoUrl();
             }
           }
-          const { service_url: serviceUrl, image_digest: digest } = endpoint;
+          const { service_url: serviceUrl, image_digest: digest, revision = '' } = endpoint;
           const imageDigest = digest ?? '';
           if (serviceUrl == null || serviceUrl === '') {
             console.error('::error::No staging service URL: pass service_url to workflow_dispatch, or have the Deploy workflow (#93) upload a staging-deploy artifact.');
@@ -160,7 +160,12 @@ jobs:
             console.error('::error::The staging service URL and image digest must be single-line strings.');
             process.exit(1);
           }
-          fs.appendFileSync(env.GITHUB_OUTPUT, `service_url=${serviceUrl}\nimage_digest=${imageDigest}\n`);
+          if (env.GITHUB_EVENT_NAME === 'workflow_run' &&
+              (typeof revision !== 'string' || revision === '' || /[^a-z0-9-]/.test(revision))) {
+            console.error('::error::The staging deploy artifact must identify a Cloud Run revision.');
+            process.exit(1);
+          }
+          fs.appendFileSync(env.GITHUB_OUTPUT, `service_url=${serviceUrl}\nimage_digest=${imageDigest}\nrevision=${revision}\n`);
           console.log(`Gating staging endpoint ${serviceUrl}${imageDigest ? ` (digest ${imageDigest})` : ''}`);
           NODE
       - name: Run the suite against staging
@@ -170,6 +175,7 @@ jobs:
           DEKKI_E2E_AUTH: identity-platform
           DEKKI_E2E_IDENTITY_API_KEY: ${{ secrets.DEKKI_STAGING_IDENTITY_API_KEY }}
           DEKKI_E2E_IMAGE_DIGEST: ${{ steps.resolve.outputs.image_digest }}
+          DEKKI_E2E_REVISION: ${{ steps.resolve.outputs.revision }}
           DEKKI_E2E_REPORT: ${{ runner.temp }}/e2e-report.json
         run: npm --prefix tests/e2e run run
       - name: Upload the report (restricted artifact)

@@ -3,7 +3,7 @@
 # Push to main builds the dekki-server image, pushes it to Artifact
 # Registry, fetches fresh JWKS into Secret Manager, and applies the
 # staging root with the exact image digest. A successful deploy
-# uploads the staging-deploy artifact {"service_url", "image_digest"}
+# uploads the staging-deploy artifact with the service URL, digest and revision
 # that e2e-staging.yml reads — the workflow name MUST stay "Deploy"
 # and the artifact name MUST stay "staging-deploy" (that contract is
 # owned by #191).
@@ -216,17 +216,31 @@ jobs:
           DIGEST: ${{ needs.build-push.outputs.image_digest }}
         run: |
           set -euo pipefail
-          serving=$(gcloud run services describe "${{ env.STAGING_SERVICE }}" \
-            --project "${{ env.STAGING_PROJECT }}" --region "${{ env.STAGING_REGION }}" \
-            --format='value(spec.template.spec.containers[0].image)')
+          service=$(gcloud run services describe "$STAGING_SERVICE" \
+            --project "$STAGING_PROJECT" --region "$STAGING_REGION" --format=json)
+          serving=$(jq -er '.spec.template.spec.containers[0].image | strings' <<< "$service")
           if [[ "$serving" != "$DIGEST" ]]; then
             echo "::error::Staging serves $serving, not the deployed digest $DIGEST."
             exit 1
           fi
-          service_url=$(gcloud run services describe "${{ env.STAGING_SERVICE }}" \
-            --project "${{ env.STAGING_PROJECT }}" --region "${{ env.STAGING_REGION }}" \
-            --format='value(status.url)')
+          service_url=$(jq -er '.status.url | strings | select(length > 0)' <<< "$service")
+          if ! revision=$(jq -er '
+            .status.traffic | map(select((.percent // 0) > 0)) |
+            select(length == 1 and .[0].percent == 100) |
+            .[0].revisionName | strings | select(length > 0 and (test("[^a-z0-9-]") | not))
+          ' <<< "$service"); then
+            echo '::error::Staging does not route all traffic to one ready revision.'
+            exit 1
+          fi
+          revision_image=$(gcloud run revisions describe "$revision" \
+            --project "$STAGING_PROJECT" --region "$STAGING_REGION" \
+            --format='value(spec.containers[0].image)')
+          if [[ "$revision_image" != "$DIGEST" ]]; then
+            echo "::error::Staging revision $revision uses $revision_image, expected $DIGEST."
+            exit 1
+          fi
           echo "SERVICE_URL=$service_url" >> "$GITHUB_ENV"
+          echo "STAGING_REVISION=$revision" >> "$GITHUB_ENV"
           # Health + readiness: /readyz is store-backed, so this also
           # proves the binary booted with its store. Authenticated
           # RPCs are the e2e suite's job, not this step's.
@@ -247,7 +261,8 @@ jobs:
         run: |
           set -euo pipefail
           jq -n --arg service_url "$SERVICE_URL" --arg image_digest "$DIGEST" \
-            '{service_url: $service_url, image_digest: $image_digest}' \
+            --arg revision "$STAGING_REVISION" \
+            '{service_url: $service_url, image_digest: $image_digest, revision: $revision}' \
             > staging-deploy.json
           cat staging-deploy.json
 
