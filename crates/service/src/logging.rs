@@ -505,43 +505,51 @@ mod tests {
     #[tokio::test]
     async fn captured_lines_round_trip_through_the_sink() {
         let capture = capture_logs();
-        log_rpc("ApplyCommand", Some("table-1"), "ok", 3);
-        emit("hand_started", &[("hand_no", json!(1))]);
+        log_rpc("CaptureSinkTest", Some("table-1"), "ok", 3);
+        emit("unrelated_event", &[]);
+        emit("capture_sink_test", &[("hand_no", json!(1))]);
         let panic = tokio::task::spawn_blocking(|| panic!("private worker data"))
             .await
             .unwrap_err();
         let cancelled = tokio::spawn(std::future::pending::<()>());
         cancelled.abort();
         let cancelled = cancelled.await.unwrap_err();
-        log_blocking_worker_failure("http_service", &panic);
-        log_blocking_worker_failure("http_service", &cancelled);
+        log_blocking_worker_failure("capture_sink_test", &panic);
+        log_blocking_worker_failure("capture_sink_test", &cancelled);
 
-        let lines = capture.lines();
+        // Other service tests can emit lines while the process-wide sink is installed.
+        let lines: Vec<Value> = capture
+            .lines()
+            .iter()
+            .map(|line| serde_json::from_str::<Value>(line).expect("captured line is JSON"))
+            .filter(|line| {
+                line["method"] == "CaptureSinkTest"
+                    || line["event"] == "capture_sink_test"
+                    || line["worker"] == "capture_sink_test"
+            })
+            .collect();
         assert_eq!(lines.len(), 4);
-        let rpc: Value = serde_json::from_str(&lines[0]).expect("rpc line is JSON");
+        let rpc = &lines[0];
         assert_eq!(rpc["severity"], "INFO");
         assert_eq!(rpc["event"], "rpc");
-        assert_eq!(rpc["method"], "ApplyCommand");
+        assert_eq!(rpc["method"], "CaptureSinkTest");
         assert_eq!(rpc["table"].as_str().expect("hash").len(), 12);
         assert_ne!(rpc["table"], "table-1");
-        let hand: Value = serde_json::from_str(&lines[1]).expect("hand line is JSON");
-        assert_eq!(hand["event"], "hand_started");
-        assert_eq!(hand["hand_no"], 1);
-        for (line, reason) in lines[2..].iter().zip(["panic", "cancelled"]) {
-            let worker: Value = serde_json::from_str(line).expect("worker line is JSON");
+        let fixture = &lines[1];
+        assert_eq!(fixture["event"], "capture_sink_test");
+        assert_eq!(fixture["hand_no"], 1);
+        for (worker, reason) in lines[2..].iter().zip(["panic", "cancelled"]) {
             assert_eq!(
-                worker,
+                *worker,
                 json!({
                     "severity": "WARNING",
                     "event": "blocking_worker_failed",
-                    "worker": "http_service",
+                    "worker": "capture_sink_test",
                     "reason": reason,
                 })
             );
         }
         drop(capture);
-        // Dropping the capture restores stdout: the next line is not captured.
-        let after = capture_logs();
-        assert!(after.lines().is_empty());
+        assert!(SINK.lock().expect("capture sink lock").is_none());
     }
 }
