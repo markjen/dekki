@@ -429,22 +429,16 @@ impl<S: Clone> Chips<S> {
                 if default == 0 {
                     return Err(ChipError::NoDefaultStack);
                 }
-                // Members with ledger history restore to the default;
-                // members with no entries stay at 0 (never funded).
+                // Members with a stack entry restore to the default,
+                // including members whose stack has fallen to zero.
                 // Zero deltas are skipped: they would append a
                 // zero-amount entry, which the ledger refuses.
                 let mut next = self.clone();
                 let mut events = Vec::new();
                 for member in table.members() {
-                    if !next
-                        .ledger
-                        .entries()
-                        .iter()
-                        .any(|entry| entry.member == *member)
-                    {
+                    let Some(current) = next.ledger.stack_entry(*member) else {
                         continue;
-                    }
-                    let current = next.ledger.stack(*member);
+                    };
                     let delta = i64::try_from(default)
                         .map_err(|_| ChipError::Ledger(LedgerError::Overflow))?
                         .checked_sub(
@@ -917,6 +911,19 @@ mod tests {
         let (chips, _) = chips
             .apply(&table, MemberId(1), &grant(MemberId(2), 100))
             .unwrap();
+        let (chips, _) = chips
+            .apply(
+                &table,
+                MemberId(1),
+                &ChipCommand::Adjust {
+                    member: MemberId(2),
+                    kind: AdjustKind::Removal,
+                    amount: -100,
+                    note: "cash out".to_owned(),
+                },
+            )
+            .unwrap();
+        assert_eq!(chips.stack(MemberId(2)), 0);
         let (next, events) = chips
             .apply(&table, MemberId(1), &ChipCommand::Reset)
             .unwrap();
