@@ -82,6 +82,12 @@ pub struct SessionState {
     /// `None` until the first hand of a run begins; cleared on game
     /// selection, so a new run starts from a fresh flow.
     pub flow: Option<FlowState>,
+    /// When the table last changed, as Unix milliseconds (#359): the
+    /// larger of the stored time and the committing instance's clock,
+    /// written in the same commit as every command (`spec/TableActivity.tla`).
+    /// Instance clocks can disagree, so a plain overwrite could move it
+    /// backwards; 0 means a table created before this field existed.
+    pub last_activity_ms: u64,
 }
 
 impl SessionState {
@@ -110,6 +116,7 @@ impl SessionState {
                 .expect("default chip limits are valid"),
             pending_deletion: BTreeSet::new(),
             flow: None,
+            last_activity_ms: 0,
         }
     }
 
@@ -480,6 +487,24 @@ impl Machine for TableMachine {
         command: &Self::Command,
         ctx: &Context,
     ) -> Result<Applied<Self::State, Self::Event>, Self::Error> {
+        // `Commit` in spec/TableActivity.tla: every committed command
+        // stamps the activity time in the same head write, keeping the
+        // larger of the stored time and this instance's clock.
+        let mut applied = self.apply_command(state, principal, command, ctx)?;
+        applied.state.last_activity_ms = state.last_activity_ms.max(ctx.now_ms);
+        Ok(applied)
+    }
+}
+
+impl TableMachine {
+    /// The command's own transition, before the activity stamp.
+    fn apply_command(
+        &self,
+        state: &SessionState,
+        principal: &Principal,
+        command: &TableCommand,
+        ctx: &Context,
+    ) -> Result<Applied<SessionState, TableEvent>, TableError> {
         match command {
             TableCommand::Join {
                 invite_epoch,
@@ -1057,6 +1082,56 @@ mod tests {
         command: &TableCommand,
     ) -> Result<Applied<SessionState, TableEvent>, TableError> {
         machine.apply(state, who, command, &ctx())
+    }
+
+    /// `spec/TableActivity.tla`: the alternative
+    /// `spec/alternatives/TableActivityOverwrite.cfg` violates
+    /// `CoversEveryCommit` when a commit from an instance whose clock is
+    /// behind lands after a later one. Replay that order: instance A
+    /// commits at 3, then instance B, whose clock reads 1, commits.
+    #[test]
+    fn activity_time_keeps_the_latest_commit_across_skewed_clocks() {
+        let machine = TableMachine;
+        let state = SessionState::create(
+            "Friday".to_owned(),
+            principal("owner"),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        assert_eq!(state.last_activity_ms, 0, "set by the service at create");
+        let join = |who: &str| TableCommand::Join {
+            invite_epoch: 1,
+            display_name: who.to_owned(),
+        };
+        let at = |now_ms| Context {
+            now_ms,
+            seed: [7; 32],
+        };
+        let ahead = machine
+            .apply(&state, &principal("a"), &join("A"), &at(3_000))
+            .expect("join succeeds")
+            .state;
+        assert_eq!(ahead.last_activity_ms, 3_000);
+        let behind = machine
+            .apply(&ahead, &principal("b"), &join("B"), &at(1_000))
+            .expect("join succeeds")
+            .state;
+        assert_eq!(
+            behind.last_activity_ms, 3_000,
+            "a lagging clock never moves the activity time back"
+        );
+        let later = machine
+            .apply(&behind, &principal("c"), &join("C"), &at(5_000))
+            .expect("join succeeds")
+            .state;
+        assert_eq!(later.last_activity_ms, 5_000);
+
+        // A refused command commits nothing, so it stamps nothing.
+        assert!(
+            machine
+                .apply(&later, &principal("a"), &join("A again"), &at(9_000))
+                .is_err()
+        );
     }
 
     #[test]

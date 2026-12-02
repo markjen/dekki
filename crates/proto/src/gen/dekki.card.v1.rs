@@ -2878,6 +2878,7 @@ pub struct SessionSummary {
     #[prost(enumeration="Phase", tag="3")]
     pub phase: i32,
     /// When the session was last updated, as Unix milliseconds.
+    /// 0 for a table created before activity times were recorded.
     #[prost(uint64, tag="4")]
     pub updated_at_unix_ms: u64,
 }

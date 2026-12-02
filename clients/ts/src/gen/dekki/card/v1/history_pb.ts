@@ -714,6 +714,7 @@ export type SessionSummary = Message<"dekki.card.v1.SessionSummary"> & {
 
   /**
    * When the session was last updated, as Unix milliseconds.
+   * 0 for a table created before activity times were recorded.
    *
    * @generated from field: uint64 updated_at_unix_ms = 4;
    */

@@ -1978,6 +1978,7 @@ class SessionSummary extends $pb.GeneratedMessage {
   void clearPhase() => clearField(3);
 
   /// When the session was last updated, as Unix milliseconds.
+  /// 0 for a table created before activity times were recorded.
   @$pb.TagNumber(4)
   $fixnum.Int64 get updatedAtUnixMs => $_getI64(3);
   @$pb.TagNumber(4)
