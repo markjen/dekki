@@ -1,0 +1,106 @@
+# Firebase Hosting + custom domains for the Dekki web app (#61).
+#
+# One instantiation per environment: a Firebase Hosting site for
+# play.<subdomain>.<domain>, a Cloud Run domain mapping for
+# api.<subdomain>.<domain> pointing at the table service, and the DNS
+# record sets for both hostnames in the environment's zone. The
+# per-environment root (infra/envs/<env>/web.tf) instantiates this
+# module; the apex info site (#62) gets its own named Firebase site,
+# not a second instantiation of this module.
+
+locals {
+  # Trailing dot: Cloud DNS wants fully qualified record names.
+  play_hostname = var.subdomain == "" ? "play.${var.domain}" : "play.${var.subdomain}.${var.domain}"
+  api_hostname  = var.subdomain == "" ? "api.${var.domain}" : "api.${var.subdomain}.${var.domain}"
+  play_dns_name = "${local.play_hostname}."
+  api_dns_name  = "${local.api_hostname}."
+}
+
+# ------------------------------------------------------- Firebase Hosting
+# The site itself. Staging: the default site dekki-staging already
+# exists (the project is a Firebase project) — import it into state
+# before the first apply (see README.md); do not let Terraform try
+# to create it. Production: the site is created once dekki-prod is a
+# Firebase project (release issue); until then this resource is
+# code-only.
+
+resource "google_firebase_hosting_site" "site" {
+  provider = google-beta
+
+  project = var.project_id
+  site_id = var.hosting_site_id
+}
+
+# Custom domain for the play. host. Managed TLS is automatic
+# (Let's Encrypt; the zone's CAA already allows letsencrypt.org —
+# see infra/modules/dns). Firebase verifies ownership from the DNS
+# records below; any further records it requires (e.g. an ownership
+# TXT) appear in the custom_domain_required_dns_updates output after apply.
+resource "google_firebase_hosting_custom_domain" "play" {
+  provider = google-beta
+
+  project       = var.project_id
+  site_id       = google_firebase_hosting_site.site.site_id
+  custom_domain = local.play_hostname
+}
+
+# ------------------------------------------------- Cloud Run domain mapping
+# api.<subdomain>.<domain> -> the table service. Google-managed
+# certificate is automatic (pki.goog is in the zone's CAA). The
+# mapping is created only after the CNAME exists: the mapping API
+# requires the domain's DNS to point at Google first, and the base
+# domain must be verified for the project (Search Console, once per
+# project — see README.md). Domain mappings are a preview feature
+# and Google states they are not production-ready; the production
+# instantiation is code-only until the team confirms the mapping
+# approach for prod.
+
+resource "google_cloud_run_domain_mapping" "api" {
+  location = var.region
+  name     = local.api_hostname
+
+  metadata {
+    namespace = var.project_id
+  }
+
+  spec {
+    route_name = var.service_name
+  }
+
+  depends_on = [google_dns_record_set.api_cname]
+}
+
+# ------------------------------------------------------------ DNS records
+# play. A/AAAA records point at Firebase Hosting's anycast
+# addresses (variables, with the documented defaults — confirm
+# against the custom-domain verification response at first apply).
+resource "google_dns_record_set" "play_a" {
+  project      = var.project_id
+  managed_zone = var.zone_name
+  name         = local.play_dns_name
+  type         = "A"
+  ttl          = var.dns_ttl
+  rrdatas      = var.firebase_hosting_ipv4_addresses
+}
+
+resource "google_dns_record_set" "play_aaaa" {
+  count = length(var.firebase_hosting_ipv6_addresses) > 0 ? 1 : 0
+
+  project      = var.project_id
+  managed_zone = var.zone_name
+  name         = local.play_dns_name
+  type         = "AAAA"
+  ttl          = var.dns_ttl
+  rrdatas      = var.firebase_hosting_ipv6_addresses
+}
+
+# api. CNAME to Google's Cloud Run host, per the domain-mapping
+# convention (the mapping's certificate provisioning reads it).
+resource "google_dns_record_set" "api_cname" {
+  project      = var.project_id
+  managed_zone = var.zone_name
+  name         = local.api_dns_name
+  type         = "CNAME"
+  ttl          = var.dns_ttl
+  rrdatas      = ["ghs.googlehosted.com."]
+}

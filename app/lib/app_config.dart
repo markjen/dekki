@@ -1,8 +1,9 @@
 /// Environment flavor and runtime configuration for the Dekki client.
 ///
-/// Bundle IDs (`app.dekki*`) and staging/prod API origins are reserved
-/// placeholders until domain registration (#53) and store listing (#117)
-/// confirm the final values.
+/// Bundle IDs (`app.dekki*`) are reserved placeholders until store
+/// listing (#117) confirms the final values. The staging/prod API
+/// origins are the real dekki.games hosts (#61): the web app is
+/// served from `play.<env>.dekki.games` and calls `api.<env>.dekki.games`.
 enum AppFlavor {
   dev,
   staging,
@@ -55,16 +56,14 @@ class AppConfig {
           flavor: AppFlavor.staging,
           appName: 'Dekki Staging',
           apiBaseUrl:
-              validatedOverride ??
-              Uri.parse('https://api.staging.dekki.example'),
+              validatedOverride ?? Uri.parse('https://api.staging.dekki.games'),
           bundleId: 'app.dekki.staging',
         );
       case AppFlavor.prod:
         return AppConfig(
           flavor: AppFlavor.prod,
           appName: 'Dekki',
-          apiBaseUrl:
-              validatedOverride ?? Uri.parse('https://api.dekki.example'),
+          apiBaseUrl: validatedOverride ?? Uri.parse('https://api.dekki.games'),
           bundleId: 'app.dekki',
         );
     }
@@ -84,6 +83,18 @@ class AppConfig {
         ? null
         : parseApiBaseUrl(rawApiBaseUrl);
     return AppConfig.forFlavor(flavor, apiBaseUrlOverride: override);
+  }
+
+  /// Reads an optional `DEKKI_API_BASE_URL` compile-time override, or
+  /// null when the define is absent. Entrypoints with a pinned flavor
+  /// use this so CI can point a flavored build at a different API host
+  /// without a code change; the flavor itself stays pinned, unlike
+  /// [fromEnvironment], which also reads `DEKKI_FLAVOR` and would
+  /// silently downgrade a staging/prod entrypoint to dev when that
+  /// define is unset.
+  static Uri? environmentApiBaseUrlOverride() {
+    const raw = String.fromEnvironment('DEKKI_API_BASE_URL');
+    return raw.isEmpty ? null : parseApiBaseUrl(raw);
   }
 
   /// Parses and validates an explicit `DEKKI_API_BASE_URL` override string.

@@ -627,6 +627,106 @@ a code change.
   dashboard during the nameserver visit (see the registrar record
   above).
 
+## Web hosting (#61)
+
+Module `infra/modules/web` + per-environment wiring
+(`infra/envs/<env>/web.tf`): one Firebase Hosting site for the
+`play.` host, a Cloud Run domain mapping for the `api.` host, and
+the DNS record sets for both hostnames in the environment's zone
+(the zone itself lives in `infra/modules/dns`, #53). The Flutter
+web app deploys from `firebase.json` at the repo root
+(`flutter build web` output in `build/web`, SPA rewrite so direct
+loads of `/j/<code>` serve `index.html`, CSP + HSTS headers, and
+`Content-Type: application/json` for the app-link association
+files once they exist).
+
+Provider note: the Firebase Hosting resources (`google_firebase_hosting_site`,
+`google_firebase_hosting_custom_domain`) exist only in the
+`hashicorp/google-beta` provider in 8.x — the GA `google` provider
+has no `firebase_hosting_*` resources (verified against the 8.12.0
+schemas). The DNS record sets and the Cloud Run domain mapping stay
+on the GA provider; each environment root configures a `google-beta`
+provider block with the same project/quota settings as its `google`
+block.
+
+### Host layout
+
+| Host | Staging | Production |
+| --- | --- | --- |
+| Web app | `play.staging.dekki.games` → Firebase Hosting site `dekki-staging` | `play.dekki.games` → Firebase Hosting site `dekki-prod` |
+| API | `api.staging.dekki.games` → Cloud Run domain mapping to `dekki-table-service` | `api.dekki.games` → same, once the prod service exists |
+
+The staging web app calls the staging API origin
+(`https://api.staging.dekki.games` — the default in
+`app/lib/app_config.dart`); the entrypoints also honor a
+`DEKKI_API_BASE_URL` dart-define override
+(`AppConfig.environmentApiBaseUrlOverride()`). The staging table
+service allows exactly that origin for CORS (`allowed_origin` on
+the app module, `infra/envs/staging/main.tf`, #290).
+
+### Apply record
+
+Not applied yet — this PR only adds the module and both env roots.
+The staging instantiation is gated off by default
+(`var.enable_web = false` in `infra/envs/staging/web.tf`): the
+automatic staging apply runs a full-root apply on every server
+push, and would fail creating the already-existing site and the
+unverified `api.` mapping. Once it merges, do the site import and
+the domain verification (steps 1–2 below), flip `enable_web` to
+true in a follow-up, then apply the staging root through the
+reviewed apply path (`terraform-apply.yml`, #93) and record the
+run here: the `custom_domain_required_dns_updates` output (any
+records Firebase still requires), and the `dig` / `curl`
+verification.
+
+First-apply steps for staging (see also
+`infra/modules/web/README.md`):
+
+1. Import the existing default Firebase Hosting site — the staging
+   project is already a Firebase project, so `dekki-staging`
+   already exists as a site:
+   `terraform -chdir=infra/envs/staging import
+   'module.web[0].google_firebase_hosting_site.site'
+   'projects/dekki-staging/sites/dekki-staging'`.
+2. Verify ownership of the base domain `dekki.games` for the
+   staging project (Search Console, once per project) — the
+   `api.` domain-mapping create fails until that is in place.
+3. Confirm the `play.` A/AAAA values against Firebase's
+   custom-domain verification response (module output
+   `custom_domain_required_dns_updates`); update the variables if Firebase
+   shows different addresses.
+4. Verify: `curl -sI https://play.staging.dekki.games/` serves the
+   Flutter app with HSTS + CSP headers; `/j/TEST-CODE` returns
+   200 serving `index.html`; a CORS preflight from the staging
+   origin to `https://api.staging.dekki.games` returns
+   `access-control-allow-origin: https://play.staging.dekki.games`.
+
+Do NOT apply the production root: the apex zone is not delegated
+(#53, registrar step pending), dekki-prod is not a Firebase project
+yet, and Cloud Run domain mappings are a preview feature Google
+states is not production-ready — the prod apply waits for the
+release issue, which also decides whether `api.dekki.games` stays
+on a domain mapping or moves to a load balancer.
+
+### What is deferred (see #61 scope comment)
+
+- The CI deploy workflow (`.github/workflows/web-deploy.yml`) —
+  blocked on the deploy-identity decision; no `firebase deploy`
+  runs from CI until that lands.
+- `app/web/.well-known/assetlinks.json` — blocked: no pinned
+  staging signing key, so no SHA-256 fingerprint exists to put in
+  it. Do not invent one.
+- `app/web/.well-known/apple-app-site-association` (+ the copy at
+  `app/web/apple-app-site-association`) — blocked: the Apple Team
+  ID is unknown (#69/#107).
+- Native app-link wiring (Android `autoVerify` intent-filter, iOS
+  associated-domains entitlement, Dart initial-link handler) — a
+  mobile follow-up; until it lands, a `play.` link opens the web
+  join screen, not the installed app.
+- The staging apply itself and the device verification. (The
+  production root already gets a credentialed plan:
+  `terraform-plan.yml` has a "Plan production root" job.)
+
 ## Operator root (`infra/operator/`)
 
 Holds the one grant the CI apply identity can never create: the

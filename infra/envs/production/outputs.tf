@@ -62,3 +62,18 @@ output "dnssec_ds_records" {
   description = "DS records for the apex zone's key-signing key. These go to the registrar as the DS record (Squarespace DNS > DNSSEC) after the nameserver switch."
   value       = module.dns.dnssec_ds_records
 }
+
+output "play_url" {
+  description = "HTTPS URL of the production web app (Firebase Hosting, #61). Code-only until the release issue applies this root."
+  value       = module.web.play_url
+}
+
+output "api_url" {
+  description = "HTTPS URL of the table service's production custom domain (Cloud Run domain mapping, #61). Code-only until the release issue applies this root."
+  value       = module.web.api_url
+}
+
+output "hosting_site_id" {
+  description = "Firebase Hosting site ID serving the production web app."
+  value       = module.web.hosting_site_id
+}

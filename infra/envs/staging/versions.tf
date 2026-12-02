@@ -13,6 +13,11 @@ terraform {
       source  = "hashicorp/google"
       version = "~> 8.0"
     }
+    # Firebase Hosting resources only (see infra/modules/web/versions.tf).
+    google-beta = {
+      source  = "hashicorp/google-beta"
+      version = "~> 8.0"
+    }
   }
 
   backend "gcs" {
