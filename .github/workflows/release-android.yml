@@ -1,0 +1,160 @@
+name: Release Android
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/release-android.yml"
+      - "app/.fvmrc"
+      - "app/android/**"
+  push:
+    tags:
+      - "android/v*"
+
+permissions:
+  contents: read
+
+jobs:
+  signing-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version-file: app/.fvmrc
+          cache: true
+      - name: Build a production bundle with a disposable upload key
+        env:
+          DEKKI_ANDROID_UPLOAD_KEYSTORE: ${{ runner.temp }}/test-upload.p12
+          DEKKI_ANDROID_UPLOAD_KEY_ALIAS: test-upload
+          DEKKI_ANDROID_UPLOAD_STORE_PASSWORD: test-upload-password
+          DEKKI_ANDROID_UPLOAD_KEY_PASSWORD: test-upload-password
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -storetype PKCS12 -keystore "$DEKKI_ANDROID_UPLOAD_KEYSTORE" \
+            -storepass:env DEKKI_ANDROID_UPLOAD_STORE_PASSWORD \
+            -alias "$DEKKI_ANDROID_UPLOAD_KEY_ALIAS" -dname "CN=Dekki CI" \
+            -keyalg RSA -keysize 2048 -validity 1
+          flutter build appbundle --flavor prod --target lib/main_prod.dart
+          bundle=build/app/outputs/bundle/prodRelease/app-prod-release.aab
+          jarsigner -verify "$bundle"
+          expected=$(LC_ALL=C keytool -list -v -keystore "$DEKKI_ANDROID_UPLOAD_KEYSTORE" \
+            -storepass:env DEKKI_ANDROID_UPLOAD_STORE_PASSWORD \
+            -alias "$DEKKI_ANDROID_UPLOAD_KEY_ALIAS" | awk '/SHA256:/ {print $2}')
+          actual=$(LC_ALL=C keytool -printcert -jarfile "$bundle" | awk '/SHA256:/ {print $2}')
+          test -n "$expected" && test "$expected" = "$actual"
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/android/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: android-internal
+    concurrency:
+      group: android-internal-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - name: Resolve release version
+        id: version
+        working-directory: .
+        run: |
+          set -euo pipefail
+          if [[ ! "$GITHUB_REF_NAME" =~ ^android/v(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
+            echo "Expected a tag android/vMAJOR.MINOR.PATCH without leading zeros" >&2
+            exit 1
+          fi
+          code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
+          if (( code < 1 || code > 2100000000 )); then
+            echo "Version code must be within the Google Play range" >&2
+            exit 1
+          fi
+          printf 'name=%s\ncode=%s\n' "${GITHUB_REF_NAME#android/v}" "$code" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version-file: app/.fvmrc
+          cache: true
+      - name: Build and verify the signed app bundle
+        env:
+          DEKKI_ANDROID_UPLOAD_KEYSTORE: ${{ runner.temp }}/play-upload.keystore
+          DEKKI_ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          DEKKI_ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          DEKKI_ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$DEKKI_ANDROID_UPLOAD_KEYSTORE"' EXIT
+          : "${DEKKI_ANDROID_UPLOAD_KEY_ALIAS:?}" "${DEKKI_ANDROID_UPLOAD_STORE_PASSWORD:?}"
+          : "${DEKKI_ANDROID_UPLOAD_KEY_PASSWORD:?}" "${UPLOAD_KEYSTORE_BASE64:?}"
+          printf '%s' "$UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$DEKKI_ANDROID_UPLOAD_KEYSTORE"
+          unset UPLOAD_KEYSTORE_BASE64
+          flutter build appbundle --flavor prod --target lib/main_prod.dart \
+            --build-name "$VERSION_NAME" --build-number "$VERSION_CODE"
+          bundle=build/app/outputs/bundle/prodRelease/app-prod-release.aab
+          jarsigner -verify "$bundle"
+          expected=$(LC_ALL=C keytool -list -v -keystore "$DEKKI_ANDROID_UPLOAD_KEYSTORE" \
+            -storepass:env DEKKI_ANDROID_UPLOAD_STORE_PASSWORD \
+            -alias "$DEKKI_ANDROID_UPLOAD_KEY_ALIAS" | awk '/SHA256:/ {print $2}')
+          actual=$(LC_ALL=C keytool -printcert -jarfile "$bundle" | awk '/SHA256:/ {print $2}')
+          test -n "$expected" && test "$expected" = "$actual"
+      - name: Authenticate to the Play Developer API
+        id: play-auth
+        uses: google-github-actions/auth@71fee32a0bb7e97b4d33d548e7d957010649d8fa # v2.1.3
+        with:
+          workload_identity_provider: ${{ vars.ANDROID_PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.ANDROID_PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+      - name: Publish to the internal track
+        env:
+          PLAY_TOKEN: ${{ steps.play-auth.outputs.access_token }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          set -euo pipefail
+          : "${PLAY_TOKEN:?}"
+          api=https://androidpublisher.googleapis.com/androidpublisher/v3/applications/app.dekki
+          upload=https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/app.dekki
+          play() {
+            curl --silent --show-error --fail-with-body --connect-timeout 15 --max-time 300 \
+              --header "Authorization: Bearer $PLAY_TOKEN" "$@"
+          }
+
+          edit=$(play -X POST -H 'Content-Type: application/json' \
+            --data '{}' "$api/edits" | jq -er '.id')
+          uploaded=$(play -X POST -H 'Content-Type: application/octet-stream' \
+            --data-binary @build/app/outputs/bundle/prodRelease/app-prod-release.aab \
+            "$upload/edits/$edit/bundles?uploadType=media" | jq -er '.versionCode')
+          test "$uploaded" = "$VERSION_CODE"
+          release=$(jq -cn --arg name "$VERSION_NAME" --arg code "$VERSION_CODE" \
+            '{track:"internal", releases:[{name:$name, versionCodes:[$code], status:"completed"}]}')
+          play -X PUT -H 'Content-Type: application/json' --data "$release" \
+            "$api/edits/$edit/tracks/internal" > /dev/null
+          play -X POST "$api/edits/$edit:commit" > /dev/null
+          printf 'Published Dekki Android %s (version code %s) to the internal track.\n' \
+            "$VERSION_NAME" "$VERSION_CODE"
