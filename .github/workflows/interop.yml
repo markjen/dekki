@@ -224,7 +224,7 @@ jobs:
                 status=1
               fi
               echo '--- adb reverse --list ---'
-              timeout 30 adb reverse --list || true
+              timeout 30 adb -s "$device" reverse --list || true
               echo '--- adb devices -l ---'
               timeout 30 adb devices -l || true
             } > "$boundary" 2>&1
@@ -268,7 +268,7 @@ jobs:
             # artifact even though the server was alive and listening.
             # (dart-processes.txt greps 'dart' only; dekki-server is
             # Rust, so it needs its own record.)
-            timeout 30 adb reverse --list > "$dir/adb-reverse.txt" 2>&1 || true
+            timeout 30 adb -s "$device" reverse --list > "$dir/adb-reverse.txt" 2>&1 || true
             ps aux | grep '[d]ekki-server' > "$dir/dekki-server-process.txt" 2>&1 || true
           }
           # True when flutter never ran a test: DDS failed to start and the
