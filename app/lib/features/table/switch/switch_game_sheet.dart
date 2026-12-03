@@ -44,6 +44,7 @@ class SwitchGameSheet extends StatefulWidget {
 
   /// Called with the preview when the leader confirms the switch. The
   /// caller submits the command and returns everyone to the lobby.
+  /// Without a callback, the sheet is browse-only for every viewer.
   final ValueChanged<SwitchPreview>? onConfirm;
 
   /// Called from the Close button. Defaults to popping the route.
@@ -227,9 +228,18 @@ class _SwitchGameSheetState extends State<SwitchGameSheet> {
         ),
       ];
     }
+    final onConfirm = widget.onConfirm;
+    if (onConfirm == null) {
+      return [
+        Text(
+          'Switching is unavailable here. You can still browse games.',
+          style: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+      ];
+    }
     return [
       FilledButton(
-        onPressed: () => widget.onConfirm?.call(preview),
+        onPressed: () => onConfirm(preview),
         child: Text('Switch to $targetLabel'),
       ),
       const SizedBox(height: 8),

@@ -153,6 +153,24 @@ void main() {
     expect(confirmed!.stacksUnchanged, isTrue);
   });
 
+  testWidgets('leader can browse without a confirmation handler', (
+    tester,
+  ) async {
+    await _show(tester, _model());
+
+    expect(
+      find.text('Switching is unavailable here. You can still browse games.'),
+      findsOneWidget,
+    );
+    expect(find.text('Switch to Hearts'), findsNothing);
+    expect(find.text('Everyone returns to the lobby.'), findsNothing);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Big Two'));
+    await tester.pumpAndSettle();
+    expect(find.text('Playing Big Two · 4 of 4'), findsOneWidget);
+    expect(find.text('Switch to Big Two'), findsNothing);
+  });
+
   testWidgets('acting leader sees the confirm control', (tester) async {
     var confirmed = false;
     await _show(
