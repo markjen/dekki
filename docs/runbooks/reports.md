@@ -13,11 +13,12 @@ intake for them.
   `ErrorReason` `INVALID_NAME` and `name_kind` / `name_reason` metadata.
   The same rules run client-side for instant feedback (the create-table
   page validates the title and host name before sending).
-- **Reporting is live:** `ReportName` files a report from the player
-  details sheet (a "Report name" entry in the table screen) and from
-  the lobby table menu for the table title. The table page wires both
-  entries to the transport with `ReportNameSubmitter` (see
-  `app/lib/features/table/report_name_submitter.dart`). The report
+- **Reporting is wired, pending the lobby shell (#87):** `ReportName`
+  files a report from the player details sheet (a "Report name" entry
+  in the table screen) and from the lobby table menu for the table
+  title. `ReportNameSubmitter` (see
+  `app/lib/features/table/report_name_submitter.dart`) is the handler
+  the lobby shell passes to both screens once it hosts them. The report
   dialog collects a reason and optional detail.
 - **Removal is live:** the owner can remove a member between hands
   (`RemoveMember`, #58, PR #225). The upheld action for a name report
