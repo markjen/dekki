@@ -124,23 +124,47 @@ fn runtime_handle() -> tokio::runtime::Handle {
 /// Drive `future` on `handle`, from any calling context, without
 /// spawning a thread per call (#297).
 ///
-/// The future is polled on the calling thread with a parking executor,
-/// inside `handle`'s runtime context: its I/O, timers and spawned tasks
-/// belong to the store runtime, whose own workers drive them, so the
-/// caller only parks until woken. Unlike `Handle::block_on` or
-/// `block_in_place`, this needs nothing from the caller's runtime, so it
-/// works the same on a `spawn_blocking` thread (where the server runs
-/// every service call), a runtime worker, a `LocalSet` task or a
-/// current-thread runtime. A call from an async task still blocks that
-/// task's worker for the round trip, as before; async callers should use
-/// `spawn_blocking`.
+/// The future is polled on the calling thread by a minimal park/unpark
+/// loop, inside `handle`'s runtime context: its I/O, timers and spawned
+/// tasks belong to the store runtime, whose own workers drive them, so
+/// the caller only parks until woken. Unlike `Handle::block_on`,
+/// `block_in_place` or `futures::executor::block_on`, the loop needs
+/// nothing from the caller's executor, so it works the same on a
+/// `spawn_blocking` thread (where the server runs every service call),
+/// a runtime worker, a `LocalSet` task, a current-thread runtime or
+/// inside a `futures` executor. A call from an async task still blocks
+/// that task's thread for the round trip, as before; async callers
+/// should use `spawn_blocking`.
 fn block_on<F>(handle: &tokio::runtime::Handle, future: F) -> F::Output
 where
     F: std::future::Future + Send,
     F::Output: Send,
 {
+    /// Wakes the calling thread out of `park`.
+    struct Unpark(std::thread::Thread);
+
+    impl std::task::Wake for Unpark {
+        fn wake(self: std::sync::Arc<Self>) {
+            self.0.unpark();
+        }
+
+        fn wake_by_ref(self: &std::sync::Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+
     let _store_runtime = handle.enter();
-    futures::executor::block_on(future)
+    let waker = std::task::Waker::from(std::sync::Arc::new(Unpark(std::thread::current())));
+    let mut context = std::task::Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    loop {
+        if let std::task::Poll::Ready(output) = future.as_mut().poll(&mut context) {
+            return output;
+        }
+        // A wake between the poll and here leaves the unpark token set,
+        // so `park` returns at once; spurious returns just poll again.
+        std::thread::park();
+    }
 }
 
 #[cfg(test)]
@@ -202,6 +226,13 @@ mod block_on_tests {
                 .await
                 .unwrap()
         });
+        assert_eq!(caller, ran, "no thread is spawned per store call");
+    }
+
+    #[test]
+    fn a_futures_executor_caller_works() {
+        let (caller, ran) =
+            futures::executor::block_on(async { (thread::current().id(), ran_on()) });
         assert_eq!(caller, ran, "no thread is spawned per store call");
     }
 
