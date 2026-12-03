@@ -1,6 +1,6 @@
-/// Report a player's display name from the player details sheet (#71).
+/// Report a player display name or table title (#71).
 ///
-/// The sheet hands the dialog the reported player; the dialog collects a
+/// The caller hands the dialog the reported name; the dialog collects a
 /// reason and optional detail, then hands a [ReportNameSubmission] to the
 /// screen's report handler. The handler files the report (see
 /// `app/lib/api/transport/report_name_client.dart`) and throws when
@@ -17,7 +17,7 @@ import '../../api/gen/dekki/card/v1/table.pb.dart';
 /// (`MAX_REPORT_DETAIL_CHARS`).
 const maxReportDetailChars = 500;
 
-/// What the player-details sheet hands to its report handler.
+/// What the report dialog hands to its report handler.
 final class ReportNameSubmission {
   const ReportNameSubmission({
     required this.sessionId,
@@ -30,7 +30,7 @@ final class ReportNameSubmission {
   /// The reported table.
   final String sessionId;
 
-  /// The reported member.
+  /// The reported member, or an empty string for a table-title report.
   final String reportedMemberId;
 
   /// The reported name as it read when the sheet opened.
