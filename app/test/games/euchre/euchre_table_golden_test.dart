@@ -5,7 +5,7 @@ import '../../core/test_helpers.dart';
 import 'euchre_test_fakes.dart';
 
 void main() {
-  setUpAll(loadBundledRobotoFonts);
+  setUpAll(loadBundledFonts);
 
   final cases = <({String name, Brightness brightness})>[
     for (final name in [

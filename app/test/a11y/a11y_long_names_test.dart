@@ -24,7 +24,7 @@ const _longTableName =
 const _longPlayerName = 'Alexander Bartholomew Constantine Worthington III';
 
 void main() {
-  setUpAll(loadBundledRobotoFonts);
+  setUpAll(loadBundledFonts);
 
   group('long names', () {
     testWidgets('home rows keep a long table name without overflow', (

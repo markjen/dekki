@@ -38,7 +38,7 @@ import '../games/holdem/holdem_test_fakes.dart';
 import 'a11y_test_helpers.dart';
 
 void main() {
-  setUpAll(loadBundledRobotoFonts);
+  setUpAll(loadBundledFonts);
 
   group('history details', () {
     for (final brightness in Brightness.values) {

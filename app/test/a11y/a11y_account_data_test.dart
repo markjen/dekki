@@ -9,7 +9,7 @@ import '../core/test_helpers.dart';
 import 'a11y_test_helpers.dart';
 
 void main() {
-  setUpAll(loadBundledRobotoFonts);
+  setUpAll(loadBundledFonts);
 
   for (final brightness in Brightness.values) {
     for (final textScale in [1.0, 2.0]) {

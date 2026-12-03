@@ -32,6 +32,51 @@ void main() {
     expect(style.fontFeatures, contains(const FontFeature.tabularFigures()));
   });
 
+  test('DekkiTheme falls back to the symbol font for glyphs Roboto lacks', () {
+    // Regression guard for #443: every text style the theme defines
+    // must carry the Noto Sans Symbols 2 subset as a fallback, or
+    // suit glyphs in table labels, seat tags, and snackbars render
+    // as tofu boxes in the goldens.
+    for (final theme in [DekkiTheme.light(), DekkiTheme.dark()]) {
+      final styles = [
+        theme.textTheme.displayLarge,
+        theme.textTheme.displayMedium,
+        theme.textTheme.displaySmall,
+        theme.textTheme.headlineLarge,
+        theme.textTheme.headlineMedium,
+        theme.textTheme.headlineSmall,
+        theme.textTheme.titleLarge,
+        theme.textTheme.titleMedium,
+        theme.textTheme.titleSmall,
+        theme.textTheme.bodyLarge,
+        theme.textTheme.bodyMedium,
+        theme.textTheme.bodySmall,
+        theme.textTheme.labelLarge,
+        theme.textTheme.labelMedium,
+        theme.textTheme.labelSmall,
+      ];
+      for (final style in styles) {
+        expect(style?.fontFamily, 'Roboto');
+        expect(
+          style?.fontFamilyFallback,
+          contains(DekkiTheme.symbolFontFamily),
+        );
+      }
+      expect(
+        theme.filledButtonTheme.style?.textStyle
+            ?.resolve(const <WidgetState>{})
+            ?.fontFamilyFallback,
+        contains(DekkiTheme.symbolFontFamily),
+      );
+      expect(
+        theme.outlinedButtonTheme.style?.textStyle
+            ?.resolve(const <WidgetState>{})
+            ?.fontFamilyFallback,
+        contains(DekkiTheme.symbolFontFamily),
+      );
+    }
+  });
+
   testWidgets('DekkiFeltSurface renders normal and stale felt states', (
     tester,
   ) async {
