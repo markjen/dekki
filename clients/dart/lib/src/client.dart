@@ -286,6 +286,39 @@ class DekkiClient {
     ),
   );
 
+  /// Seat a member at a numbered seat. Only the table owner seats members;
+  /// the owner's own seat is set the same way.
+  Future<ApplyCommandResponse> setSeat(
+    String sessionId,
+    String memberId,
+    int seatNumber, {
+    ApplyOptions options = const ApplyOptions(),
+  }) => applyCommand(
+    ApplyCommandRequest(
+      sessionId: sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
+      authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
+      expectedTurnToken: Int64.ZERO,
+      setSeat: SeatChange(memberId: memberId, seatNumber: seatNumber),
+    ),
+  );
+
+  /// Settle a finished hand: the hand's points move into the run scores.
+  Future<ApplyCommandResponse> endHand(
+    String sessionId, {
+    ApplyOptions options = const ApplyOptions(),
+  }) => applyCommand(
+    ApplyCommandRequest(
+      sessionId: sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
+      authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
+      expectedTurnToken: Int64.ZERO,
+      endHand: Empty(),
+    ),
+  );
+
   /// Page events after a cursor. `nextCursor` is the cursor to pass next;
   /// `hasMore` says another page follows. When the cursor has fallen out of
   /// the retained log the server answers with a `resetSnapshot` instead of
