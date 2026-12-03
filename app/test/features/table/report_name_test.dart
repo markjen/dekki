@@ -54,8 +54,6 @@ void main() {
   testWidgets('a failed report stays in the dialog with the error', (
     tester,
   ) async {
-    final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     final transport = _Transport();
     final sync = _sync(transport);
     await _show(
@@ -69,18 +67,24 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Report name'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Report'));
-    await tester.pumpAndSettle();
 
-    expect(find.text('Report Taylor'), findsOneWidget);
-    const message = 'Couldn’t send the report. Bad state: offline';
-    expect(
-      tester.getSemantics(find.bySemanticsLabel(message)),
-      isSemantics(label: message, isLiveRegion: true),
-    );
-    final report = find.widgetWithText(FilledButton, 'Report');
-    expect(tester.widget<FilledButton>(report).onPressed, isNotNull);
-    expect(find.text('Report sent. Thanks for flagging it.'), findsNothing);
+    final semantics = tester.ensureSemantics();
+    try {
+      final report = find.widgetWithText(FilledButton, 'Report');
+      await tester.tap(report);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Report Taylor'), findsOneWidget);
+      const message = 'Couldn’t send the report. Bad state: offline';
+      expect(
+        tester.getSemantics(find.bySemanticsLabel(message)),
+        isSemantics(label: message, isLiveRegion: true),
+      );
+      expect(tester.widget<FilledButton>(report).onPressed, isNotNull);
+      expect(find.text('Report sent. Thanks for flagging it.'), findsNothing);
+    } finally {
+      semantics.dispose();
+    }
 
     await tester.pumpWidget(const SizedBox.shrink());
     await sync.dispose();
