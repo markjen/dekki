@@ -3,7 +3,7 @@ import { getEventListeners } from 'node:events';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 
-import { create } from '@bufbuild/protobuf';
+import { create, toBinary } from '@bufbuild/protobuf';
 import { DekkiClient } from '../src/client';
 import { ReadEventsResponseSchema } from '../src/gen/dekki/card/v1/history_pb';
 
@@ -95,4 +95,72 @@ test('pollEvents skips the delay when the callback has already aborted', { timeo
   });
   assert.equal(cursor, 23n);
   assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+});
+
+test('pollEvents cancels an in-flight read on abort and keeps the last cursor', { timeout: 1000 }, async () => {
+  const controller = new AbortController();
+  let reads = 0;
+  let readSignal: AbortSignal | undefined;
+  let resolveSecondReadStarted: () => void = () => {};
+  const secondReadStarted = new Promise<void>((resolve) => {
+    resolveSecondReadStarted = resolve;
+  });
+  const client = new DekkiClient('http://localhost', {
+    fetch: async (_url, init) => {
+      reads += 1;
+      if (reads === 1) {
+        return new Response(
+          Buffer.from(
+            toBinary(
+              ReadEventsResponseSchema,
+              create(ReadEventsResponseSchema, {
+                events: [{ cursor: 5n }],
+                nextCursor: 5n,
+              }),
+            ),
+          ),
+          { status: 200 },
+        );
+      }
+      readSignal = init?.signal ?? undefined;
+      resolveSecondReadStarted();
+      return new Promise<never>((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          'abort',
+          () => reject(new DOMException('The operation was aborted', 'AbortError')),
+          { once: true },
+        );
+      });
+    },
+  });
+  const delivered: bigint[] = [];
+  const polling = client.pollEvents('session', {
+    signal: controller.signal,
+    intervalMs: 0,
+    onEvent: (event) => {
+      delivered.push(event.cursor);
+    },
+  });
+  await secondReadStarted;
+  controller.abort();
+
+  assert.equal(await polling, 5n);
+  assert.deepEqual(delivered, [5n]);
+  assert.equal(reads, 2);
+  assert.equal(readSignal, controller.signal);
+  assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+});
+
+test('pollEvents still rejects ordinary request failures', async () => {
+  const client = new DekkiClient('http://localhost', {
+    fetch: async () => {
+      throw new Error('connection reset');
+    },
+  });
+  await assert.rejects(
+    client.pollEvents('session', {
+      onEvent: () => assert.fail('Unexpected event'),
+    }),
+    /connection reset/,
+  );
 });
