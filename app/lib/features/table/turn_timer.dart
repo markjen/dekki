@@ -9,10 +9,11 @@ import 'package:material_ui/material_ui.dart';
 /// reads `Time's up`: the timeout delivery may still be in flight, so the
 /// caller keeps showing the label rather than clearing the timer.
 String formatTurnRemaining(Duration remaining) {
-  final seconds = (remaining.inMilliseconds + 999) ~/ 1000;
-  if (seconds <= 0) {
+  if (remaining <= Duration.zero) {
     return "Time's up";
   }
+  final seconds =
+      (remaining.inMicroseconds - 1) ~/ Duration.microsecondsPerSecond + 1;
   final minutes = seconds ~/ 60;
   final rest = seconds % 60;
   if (minutes < 60) {
@@ -37,7 +38,7 @@ String formatTurnRemaining(Duration remaining) {
 class TurnTimer extends StatefulWidget {
   const TurnTimer({required this.deadline, this.clock, super.key});
 
-  /// The turn deadline, in the local time zone.
+  /// The turn deadline.
   final DateTime deadline;
 
   /// Current-time source; defaults to [DateTime.now].
@@ -53,10 +54,30 @@ class _TurnTimerState extends State<TurnTimer> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) {
-        setState(() {});
+    _restartTicker();
+  }
+
+  @override
+  void didUpdateWidget(TurnTimer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.deadline != oldWidget.deadline ||
+        widget.clock != oldWidget.clock) {
+      _restartTicker();
+    }
+  }
+
+  DateTime _now() => widget.clock?.call() ?? DateTime.now();
+
+  void _restartTicker() {
+    _timer?.cancel();
+    if (!widget.deadline.isAfter(_now())) {
+      return;
+    }
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!widget.deadline.isAfter(_now())) {
+        timer.cancel();
       }
+      setState(() {});
     });
   }
 
@@ -68,9 +89,8 @@ class _TurnTimerState extends State<TurnTimer> {
 
   @override
   Widget build(BuildContext context) {
-    final now = widget.clock?.call() ?? DateTime.now();
     return Text(
-      formatTurnRemaining(widget.deadline.difference(now)),
+      formatTurnRemaining(widget.deadline.difference(_now())),
       style: Theme.of(context).textTheme.bodyMedium,
     );
   }
