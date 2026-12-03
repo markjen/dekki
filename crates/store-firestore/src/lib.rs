@@ -156,7 +156,11 @@ where
     let _store_runtime = handle.enter();
     let waker = std::task::Waker::from(std::sync::Arc::new(Unpark(std::thread::current())));
     let mut context = std::task::Context::from_waker(&waker);
-    let mut future = std::pin::pin!(future);
+    // A Tokio caller's cooperative budget is thread-local and cannot be
+    // replenished while this loop blocks, so a store future that ran
+    // under it would see its timers and I/O stay Pending forever once
+    // the caller had spent the budget. Run the store future unbudgeted.
+    let mut future = std::pin::pin!(tokio::task::unconstrained(future));
     loop {
         if let std::task::Poll::Ready(output) = future.as_mut().poll(&mut context) {
             return output;
@@ -226,6 +230,30 @@ mod block_on_tests {
                 .await
                 .unwrap()
         });
+        assert_eq!(caller, ran, "no thread is spawned per store call");
+    }
+
+    #[test]
+    fn a_worker_that_spent_its_coop_budget_still_completes() {
+        // Without the fix this case hangs, so bound it rather than let a
+        // regression stall the test run.
+        let (sender, receiver) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let pair = multi_thread().block_on(async {
+                tokio::spawn(async {
+                    while tokio::task::coop::has_budget_remaining() {
+                        tokio::task::coop::consume_budget().await;
+                    }
+                    (thread::current().id(), ran_on())
+                })
+                .await
+                .unwrap()
+            });
+            let _ = sender.send(pair);
+        });
+        let (caller, ran) = receiver
+            .recv_timeout(Duration::from_secs(10))
+            .expect("a store call after the caller spent its coop budget completes");
         assert_eq!(caller, ran, "no thread is spawned per store call");
     }
 
