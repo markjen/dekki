@@ -68,10 +68,19 @@ void main() {
         expect(find.text('Step 0 of 16'), findsOneWidget);
         await checkA11yGuidelines(tester);
 
-        await tester.tap(find.widgetWithText(FilledButton, 'Next'));
-        await tester.pumpAndSettle();
-        expect(find.text('Step 1 of 16'), findsOneWidget);
-        await checkA11yGuidelines(tester);
+        final semantics = tester.ensureSemantics();
+        try {
+          await tester.tap(find.widgetWithText(FilledButton, 'Next'));
+          await tester.pumpAndSettle();
+          const step = 'Step 1 of 16';
+          expect(
+            tester.getSemantics(find.text(step)),
+            isSemantics(label: step, isLiveRegion: true),
+          );
+          await checkA11yGuidelines(tester);
+        } finally {
+          semantics.dispose();
+        }
         expect(tester.takeException(), isNull);
       });
     }

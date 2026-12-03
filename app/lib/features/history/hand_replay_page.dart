@@ -379,10 +379,14 @@ class _StepControls extends StatelessWidget {
                 // scales (the 2x golden wrapped "Step 8 of 16").
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text(
-                    'Step $step of $total',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleMedium,
+                  child: Semantics(
+                    container: true,
+                    liveRegion: true,
+                    child: Text(
+                      'Step $step of $total',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
                   ),
                 ),
               ),
