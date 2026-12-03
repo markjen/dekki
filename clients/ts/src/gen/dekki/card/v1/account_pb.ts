@@ -13,6 +13,8 @@ export const file_dekki_card_v1_account: GenFile = /*@__PURE__*/
   fileDesc("ChtkZWtraS9jYXJkL3YxL2FjY291bnQucHJvdG8SDWRla2tpLmNhcmQudjEiKgoURGVsZXRlQWNjb3VudFJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCSJNChVEZWxldGVBY2NvdW50UmVzcG9uc2USNAoGc3RhdHVzGAEgASgLMiQuZGVra2kuY2FyZC52MS5BY2NvdW50RGVsZXRpb25TdGF0dXMiIQofR2V0QWNjb3VudERlbGV0aW9uU3RhdHVzUmVxdWVzdCJYCiBHZXRBY2NvdW50RGVsZXRpb25TdGF0dXNSZXNwb25zZRI0CgZzdGF0dXMYASABKAsyJC5kZWtraS5jYXJkLnYxLkFjY291bnREZWxldGlvblN0YXR1cyKPAQoVQWNjb3VudERlbGV0aW9uU3RhdHVzEhIKCnJlcXVlc3RfaWQYASABKAkSMgoFcGhhc2UYAiABKA4yIy5kZWtraS5jYXJkLnYxLkFjY291bnREZWxldGlvblBoYXNlEhYKDnJldGlyZWRfdGFibGVzGAMgASgNEhYKDnBlbmRpbmdfdGFibGVzGAQgASgNIkwKF0JlZ2luQWNjb3VudExpbmtSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSHQoVdGFyZ2V0X2lkZW50aXR5X3Rva2VuGAIgASgJIkwKGEJlZ2luQWNjb3VudExpbmtSZXNwb25zZRIwCgZzdGF0dXMYASABKAsyIC5kZWtraS5jYXJkLnYxLkFjY291bnRMaW5rU3RhdHVzItoBCiFSZXNvbHZlQWNjb3VudExpbmtDb25mbGljdFJlcXVlc3QSDwoHbGlua19pZBgBIAEoCRISCgpyZXF1ZXN0X2lkGAIgASgJEhIKCnNlc3Npb25faWQYAyABKAkSIAoYZXhwZWN0ZWRfZ3Vlc3RfbWVtYmVyX2lkGAQgASgJEiIKGmV4cGVjdGVkX2FjY291bnRfbWVtYmVyX2lkGAUgASgJEjYKBGtlZXAYBiABKA4yKC5kZWtraS5jYXJkLnYxLktlZXBBY2NvdW50TGlua01lbWJlcnNoaXAiVgoiUmVzb2x2ZUFjY291bnRMaW5rQ29uZmxpY3RSZXNwb25zZRIwCgZzdGF0dXMYASABKAsyIC5kZWtraS5jYXJkLnYxLkFjY291bnRMaW5rU3RhdHVzIi4KG0dldEFjY291bnRMaW5rU3RhdHVzUmVxdWVzdBIPCgdsaW5rX2lkGAEgASgJIlAKHEdldEFjY291bnRMaW5rU3RhdHVzUmVzcG9uc2USMAoGc3RhdHVzGAEgASgLMiAuZGVra2kuY2FyZC52MS5BY2NvdW50TGlua1N0YXR1cyKLAQoRQWNjb3VudExpbmtTdGF0dXMSDwoHbGlua19pZBgBIAEoCRIuCgVwaGFzZRgCIAEoDjIfLmRla2tpLmNhcmQudjEuQWNjb3VudExpbmtQaGFzZRI1Cgljb25mbGljdHMYAyADKAsyIi5kZWtraS5jYXJkLnYxLkFjY291bnRMaW5rQ29uZmxpY3QizgEKE0FjY291bnRMaW5rQ29uZmxpY3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIXCg9ndWVzdF9tZW1iZXJfaWQYAiABKAkSGQoRYWNjb3VudF9tZW1iZXJfaWQYAyABKAkSEwoLY2FuX3Jlc29sdmUYBCABKAgSRgoPcmVxdWlyZWRfY2hvaWNlGAUgASgOMiguZGVra2kuY2FyZC52MS5LZWVwQWNjb3VudExpbmtNZW1iZXJzaGlwSACIAQFCEgoQX3JlcXVpcmVkX2Nob2ljZSqrAQoUQWNjb3VudERlbGV0aW9uUGhhc2USJgoiQUNDT1VOVF9ERUxFVElPTl9QSEFTRV9VTlNQRUNJRklFRBAAEiIKHkFDQ09VTlRfREVMRVRJT05fUEhBU0VfUEVORElORxABEiIKHkFDQ09VTlRfREVMRVRJT05fUEhBU0VfUkVUSVJFRBACEiMKH0FDQ09VTlRfREVMRVRJT05fUEhBU0VfQ09NUExFVEUQAyqgAQoQQWNjb3VudExpbmtQaGFzZRIiCh5BQ0NPVU5UX0xJTktfUEhBU0VfVU5TUEVDSUZJRUQQABIeChpBQ0NPVU5UX0xJTktfUEhBU0VfUEVORElORxABEicKI0FDQ09VTlRfTElOS19QSEFTRV9ORUVEU19SRVNPTFVUSU9OEAISHwobQUNDT1VOVF9MSU5LX1BIQVNFX0NPTVBMRVRFEAMqmwEKGUtlZXBBY2NvdW50TGlua01lbWJlcnNoaXASLAooS0VFUF9BQ0NPVU5UX0xJTktfTUVNQkVSU0hJUF9VTlNQRUNJRklFRBAAEiYKIktFRVBfQUNDT1VOVF9MSU5LX01FTUJFUlNISVBfR1VFU1QQARIoCiRLRUVQX0FDQ09VTlRfTElOS19NRU1CRVJTSElQX0FDQ09VTlQQAjLuAgoSQWNjb3VudExpbmtTZXJ2aWNlEmMKEEJlZ2luQWNjb3VudExpbmsSJi5kZWtraS5jYXJkLnYxLkJlZ2luQWNjb3VudExpbmtSZXF1ZXN0GicuZGVra2kuY2FyZC52MS5CZWdpbkFjY291bnRMaW5rUmVzcG9uc2USgQEKGlJlc29sdmVBY2NvdW50TGlua0NvbmZsaWN0EjAuZGVra2kuY2FyZC52MS5SZXNvbHZlQWNjb3VudExpbmtDb25mbGljdFJlcXVlc3QaMS5kZWtraS5jYXJkLnYxLlJlc29sdmVBY2NvdW50TGlua0NvbmZsaWN0UmVzcG9uc2USbwoUR2V0QWNjb3VudExpbmtTdGF0dXMSKi5kZWtraS5jYXJkLnYxLkdldEFjY291bnRMaW5rU3RhdHVzUmVxdWVzdBorLmRla2tpLmNhcmQudjEuR2V0QWNjb3VudExpbmtTdGF0dXNSZXNwb25zZTLxAQoWQWNjb3VudERlbGV0aW9uU2VydmljZRJaCg1EZWxldGVBY2NvdW50EiMuZGVra2kuY2FyZC52MS5EZWxldGVBY2NvdW50UmVxdWVzdBokLmRla2tpLmNhcmQudjEuRGVsZXRlQWNjb3VudFJlc3BvbnNlEnsKGEdldEFjY291bnREZWxldGlvblN0YXR1cxIuLmRla2tpLmNhcmQudjEuR2V0QWNjb3VudERlbGV0aW9uU3RhdHVzUmVxdWVzdBovLmRla2tpLmNhcmQudjEuR2V0QWNjb3VudERlbGV0aW9uU3RhdHVzUmVzcG9uc2ViBnByb3RvMw");
 
 /**
+ * Request to delete the authenticated caller's account.
+ *
  * @generated from message dekki.card.v1.DeleteAccountRequest
  */
 export type DeleteAccountRequest = Message<"dekki.card.v1.DeleteAccountRequest"> & {
@@ -33,10 +35,14 @@ export const DeleteAccountRequestSchema: GenMessage<DeleteAccountRequest> = /*@_
   messageDesc(file_dekki_card_v1_account, 0);
 
 /**
+ * Result of starting or replaying a deletion request.
+ *
  * @generated from message dekki.card.v1.DeleteAccountResponse
  */
 export type DeleteAccountResponse = Message<"dekki.card.v1.DeleteAccountResponse"> & {
   /**
+   * Current deletion status for this principal.
+   *
    * @generated from field: dekki.card.v1.AccountDeletionStatus status = 1;
    */
   status?: AccountDeletionStatus;
@@ -50,6 +56,8 @@ export const DeleteAccountResponseSchema: GenMessage<DeleteAccountResponse> = /*
   messageDesc(file_dekki_card_v1_account, 1);
 
 /**
+ * Read deletion status using the caller's authenticated identity.
+ *
  * @generated from message dekki.card.v1.GetAccountDeletionStatusRequest
  */
 export type GetAccountDeletionStatusRequest = Message<"dekki.card.v1.GetAccountDeletionStatusRequest"> & {
@@ -63,10 +71,14 @@ export const GetAccountDeletionStatusRequestSchema: GenMessage<GetAccountDeletio
   messageDesc(file_dekki_card_v1_account, 2);
 
 /**
+ * The deletion state visible to the authenticated caller.
+ *
  * @generated from message dekki.card.v1.GetAccountDeletionStatusResponse
  */
 export type GetAccountDeletionStatusResponse = Message<"dekki.card.v1.GetAccountDeletionStatusResponse"> & {
   /**
+   * Current deletion status, including when no request exists.
+   *
    * @generated from field: dekki.card.v1.AccountDeletionStatus status = 1;
    */
   status?: AccountDeletionStatus;
@@ -80,6 +92,8 @@ export const GetAccountDeletionStatusResponseSchema: GenMessage<GetAccountDeleti
   messageDesc(file_dekki_card_v1_account, 3);
 
 /**
+ * Progress of an account deletion across the caller's tables.
+ *
  * @generated from message dekki.card.v1.AccountDeletionStatus
  */
 export type AccountDeletionStatus = Message<"dekki.card.v1.AccountDeletionStatus"> & {
@@ -92,19 +106,22 @@ export type AccountDeletionStatus = Message<"dekki.card.v1.AccountDeletionStatus
   requestId: string;
 
   /**
+   * The stage the deletion has reached.
+   *
    * @generated from field: dekki.card.v1.AccountDeletionPhase phase = 2;
    */
   phase: AccountDeletionPhase;
 
   /**
-   * Tables whose retirement has committed / still pending, as counts.
-   * The counts are the caller's own tables; no table IDs are exposed.
+   * Number of the caller's tables whose retirement has committed.
    *
    * @generated from field: uint32 retired_tables = 3;
    */
   retiredTables: number;
 
   /**
+   * Number of the caller's tables still waiting for retirement.
+   *
    * @generated from field: uint32 pending_tables = 4;
    */
   pendingTables: number;
@@ -118,6 +135,8 @@ export const AccountDeletionStatusSchema: GenMessage<AccountDeletionStatus> = /*
   messageDesc(file_dekki_card_v1_account, 4);
 
 /**
+ * Request to link the authenticated guest to a verified identity.
+ *
  * @generated from message dekki.card.v1.BeginAccountLinkRequest
  */
 export type BeginAccountLinkRequest = Message<"dekki.card.v1.BeginAccountLinkRequest"> & {
@@ -146,10 +165,14 @@ export const BeginAccountLinkRequestSchema: GenMessage<BeginAccountLinkRequest> 
   messageDesc(file_dekki_card_v1_account, 5);
 
 /**
+ * Current state of a newly started or replayed account link.
+ *
  * @generated from message dekki.card.v1.BeginAccountLinkResponse
  */
 export type BeginAccountLinkResponse = Message<"dekki.card.v1.BeginAccountLinkResponse"> & {
   /**
+   * The link and any unresolved table conflicts.
+   *
    * @generated from field: dekki.card.v1.AccountLinkStatus status = 1;
    */
   status?: AccountLinkStatus;
@@ -163,10 +186,14 @@ export const BeginAccountLinkResponseSchema: GenMessage<BeginAccountLinkResponse
   messageDesc(file_dekki_card_v1_account, 6);
 
 /**
+ * Choice of membership to keep for one conflicting table.
+ *
  * @generated from message dekki.card.v1.ResolveAccountLinkConflictRequest
  */
 export type ResolveAccountLinkConflictRequest = Message<"dekki.card.v1.ResolveAccountLinkConflictRequest"> & {
   /**
+   * The account link that owns the conflict.
+   *
    * @generated from field: string link_id = 1;
    */
   linkId: string;
@@ -179,6 +206,8 @@ export type ResolveAccountLinkConflictRequest = Message<"dekki.card.v1.ResolveAc
   requestId: string;
 
   /**
+   * The table whose two memberships are in conflict.
+   *
    * @generated from field: string session_id = 3;
    */
   sessionId: string;
@@ -192,11 +221,15 @@ export type ResolveAccountLinkConflictRequest = Message<"dekki.card.v1.ResolveAc
   expectedGuestMemberId: string;
 
   /**
+   * The existing account member ID shown when the caller made the choice.
+   *
    * @generated from field: string expected_account_member_id = 5;
    */
   expectedAccountMemberId: string;
 
   /**
+   * The membership the caller explicitly chose to keep.
+   *
    * @generated from field: dekki.card.v1.KeepAccountLinkMembership keep = 6;
    */
   keep: KeepAccountLinkMembership;
@@ -210,10 +243,14 @@ export const ResolveAccountLinkConflictRequestSchema: GenMessage<ResolveAccountL
   messageDesc(file_dekki_card_v1_account, 7);
 
 /**
+ * Link status after attempting to resolve one membership conflict.
+ *
  * @generated from message dekki.card.v1.ResolveAccountLinkConflictResponse
  */
 export type ResolveAccountLinkConflictResponse = Message<"dekki.card.v1.ResolveAccountLinkConflictResponse"> & {
   /**
+   * The updated state and any remaining conflicts.
+   *
    * @generated from field: dekki.card.v1.AccountLinkStatus status = 1;
    */
   status?: AccountLinkStatus;
@@ -227,6 +264,8 @@ export const ResolveAccountLinkConflictResponseSchema: GenMessage<ResolveAccount
   messageDesc(file_dekki_card_v1_account, 8);
 
 /**
+ * Request to read a link visible to the caller.
+ *
  * @generated from message dekki.card.v1.GetAccountLinkStatusRequest
  */
 export type GetAccountLinkStatusRequest = Message<"dekki.card.v1.GetAccountLinkStatusRequest"> & {
@@ -246,10 +285,14 @@ export const GetAccountLinkStatusRequestSchema: GenMessage<GetAccountLinkStatusR
   messageDesc(file_dekki_card_v1_account, 9);
 
 /**
+ * Current state of the requested link.
+ *
  * @generated from message dekki.card.v1.GetAccountLinkStatusResponse
  */
 export type GetAccountLinkStatusResponse = Message<"dekki.card.v1.GetAccountLinkStatusResponse"> & {
   /**
+   * Progress and any unresolved table conflicts.
+   *
    * @generated from field: dekki.card.v1.AccountLinkStatus status = 1;
    */
   status?: AccountLinkStatus;
@@ -263,20 +306,28 @@ export const GetAccountLinkStatusResponseSchema: GenMessage<GetAccountLinkStatus
   messageDesc(file_dekki_card_v1_account, 10);
 
 /**
+ * Link progress and the membership conflicts that require a choice.
+ *
  * @generated from message dekki.card.v1.AccountLinkStatus
  */
 export type AccountLinkStatus = Message<"dekki.card.v1.AccountLinkStatus"> & {
   /**
+   * Stable identifier for this account link.
+   *
    * @generated from field: string link_id = 1;
    */
   linkId: string;
 
   /**
+   * The stage the link has reached.
+   *
    * @generated from field: dekki.card.v1.AccountLinkPhase phase = 2;
    */
   phase: AccountLinkPhase;
 
   /**
+   * Tables where both identities are members and a choice is required.
+   *
    * @generated from field: repeated dekki.card.v1.AccountLinkConflict conflicts = 3;
    */
   conflicts: AccountLinkConflict[];
@@ -290,20 +341,28 @@ export const AccountLinkStatusSchema: GenMessage<AccountLinkStatus> = /*@__PURE_
   messageDesc(file_dekki_card_v1_account, 11);
 
 /**
+ * The conflicting guest and existing-account memberships for one table.
+ *
  * @generated from message dekki.card.v1.AccountLinkConflict
  */
 export type AccountLinkConflict = Message<"dekki.card.v1.AccountLinkConflict"> & {
   /**
+   * The table holding both memberships.
+   *
    * @generated from field: string session_id = 1;
    */
   sessionId: string;
 
   /**
+   * The member ID associated with the guest identity.
+   *
    * @generated from field: string guest_member_id = 2;
    */
   guestMemberId: string;
 
   /**
+   * The member ID associated with the existing account.
+   *
    * @generated from field: string account_member_id = 3;
    */
   accountMemberId: string;
@@ -331,10 +390,14 @@ export const AccountLinkConflictSchema: GenMessage<AccountLinkConflict> = /*@__P
   messageDesc(file_dekki_card_v1_account, 12);
 
 /**
+ * Stages of deleting an account and its table memberships.
+ *
  * @generated from enum dekki.card.v1.AccountDeletionPhase
  */
 export enum AccountDeletionPhase {
   /**
+   * No deletion has been requested for this principal.
+   *
    * @generated from enum value: ACCOUNT_DELETION_PHASE_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
@@ -371,10 +434,14 @@ export const AccountDeletionPhaseSchema: GenEnum<AccountDeletionPhase> = /*@__PU
   enumDesc(file_dekki_card_v1_account, 0);
 
 /**
+ * Stages of linking a guest to an existing identity.
+ *
  * @generated from enum dekki.card.v1.AccountLinkPhase
  */
 export enum AccountLinkPhase {
   /**
+   * No link phase was supplied.
+   *
    * @generated from enum value: ACCOUNT_LINK_PHASE_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
@@ -387,11 +454,15 @@ export enum AccountLinkPhase {
   PENDING = 1,
 
   /**
+   * At least one table requires an explicit membership choice.
+   *
    * @generated from enum value: ACCOUNT_LINK_PHASE_NEEDS_RESOLUTION = 2;
    */
   NEEDS_RESOLUTION = 2,
 
   /**
+   * The link has finished and all table conflicts have been resolved.
+   *
    * @generated from enum value: ACCOUNT_LINK_PHASE_COMPLETE = 3;
    */
   COMPLETE = 3,
@@ -404,20 +475,28 @@ export const AccountLinkPhaseSchema: GenEnum<AccountLinkPhase> = /*@__PURE__*/
   enumDesc(file_dekki_card_v1_account, 1);
 
 /**
+ * Which of the conflicting table memberships to keep.
+ *
  * @generated from enum dekki.card.v1.KeepAccountLinkMembership
  */
 export enum KeepAccountLinkMembership {
   /**
+   * No membership was selected.
+   *
    * @generated from enum value: KEEP_ACCOUNT_LINK_MEMBERSHIP_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
+   * Keep the guest's table membership.
+   *
    * @generated from enum value: KEEP_ACCOUNT_LINK_MEMBERSHIP_GUEST = 1;
    */
   GUEST = 1,
 
   /**
+   * Keep the existing account's table membership.
+   *
    * @generated from enum value: KEEP_ACCOUNT_LINK_MEMBERSHIP_ACCOUNT = 2;
    */
   ACCOUNT = 2,
@@ -438,6 +517,8 @@ export const KeepAccountLinkMembershipSchema: GenEnum<KeepAccountLinkMembership>
  */
 export const AccountLinkService: GenService<{
   /**
+   * Start linking the authenticated guest to the verified target identity.
+   *
    * @generated from rpc dekki.card.v1.AccountLinkService.BeginAccountLink
    */
   beginAccountLink: {
@@ -446,6 +527,8 @@ export const AccountLinkService: GenService<{
     output: typeof BeginAccountLinkResponseSchema;
   },
   /**
+   * Submit the caller's choice for a table where both identities are members.
+   *
    * @generated from rpc dekki.card.v1.AccountLinkService.ResolveAccountLinkConflict
    */
   resolveAccountLinkConflict: {
@@ -454,6 +537,8 @@ export const AccountLinkService: GenService<{
     output: typeof ResolveAccountLinkConflictResponseSchema;
   },
   /**
+   * Read the current state of an existing link.
+   *
    * @generated from rpc dekki.card.v1.AccountLinkService.GetAccountLinkStatus
    */
   getAccountLinkStatus: {
@@ -478,6 +563,8 @@ export const AccountLinkService: GenService<{
  */
 export const AccountDeletionService: GenService<{
   /**
+   * Start the authenticated caller's account deletion or replay its status.
+   *
    * @generated from rpc dekki.card.v1.AccountDeletionService.DeleteAccount
    */
   deleteAccount: {
@@ -486,6 +573,8 @@ export const AccountDeletionService: GenService<{
     output: typeof DeleteAccountResponseSchema;
   },
   /**
+   * Read the authenticated caller's deletion status.
+   *
    * @generated from rpc dekki.card.v1.AccountDeletionService.GetAccountDeletionStatus
    */
   getAccountDeletionStatus: {
