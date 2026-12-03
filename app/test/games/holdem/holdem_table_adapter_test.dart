@@ -1,7 +1,12 @@
 import 'dart:async';
 
+import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart'
+    show MemberAmount, Phase;
 import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart'
+    show HandView, MemberView;
 import 'package:dekki/api/table_command_sync.dart';
+import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:protobuf/protobuf.dart';
@@ -116,7 +121,32 @@ void main() {
     });
   });
 
-  group('folded-seat inference', () {
+  group('folded seats', () {
+    testWidgets('a first view uses the recorded fold and hand contribution', (
+      tester,
+    ) async {
+      final scenario = holdemTableScenario();
+      final session = scenario.session.deepCopy();
+      session.activeHand
+        ..foldedMemberIds.add('jo')
+        ..handContributions.add(
+          MemberAmount(memberId: 'jo', amount: Int64(75)),
+        );
+      final view = scenario.view.deepCopy()
+        ..streetCommitments.removeWhere((amount) => amount.memberId == 'jo');
+      await showHoldemTable(
+        tester,
+        HoldemFakeServer(session: session, holdem: view),
+      );
+
+      expect(find.text('Jo folded'), findsOneWidget);
+      await tapPanelButton(tester, find.byKey(const ValueKey('table-seat-3')));
+      await tester.pumpAndSettle();
+      expect(find.text('Bet this street'), findsOneWidget);
+      expect(find.text('In this hand'), findsOneWidget);
+      expect(find.text('75'), findsOneWidget);
+    });
+
     testWidgets('a fold with no street commitment shows once the seat '
         'was seen eligible', (tester) async {
       final first = holdemTableScenario();
@@ -537,15 +567,12 @@ void main() {
       expect(find.textContaining('Mia shows'), findsNothing);
       expect(find.textContaining('Leo shows'), findsNothing);
 
-      // The Ready button renders, but the table screen gates every action
-      // on activeHand.actingMemberId == viewer, so with the hand over it
-      // is disabled and the SetReady submit cannot fire yet. That is a
-      // #80 framework gap; the adapter itself returns the Ready action
-      // without an active hand.
       final ready = find.widgetWithText(FilledButton, 'Ready');
       expect(ready, findsOneWidget);
-      expect(tester.widget<FilledButton>(ready).onPressed, isNull);
-      expect(server.requests, isEmpty);
+      expect(tester.widget<FilledButton>(ready).onPressed, isNotNull);
+      await tapPanelButton(tester, ready);
+      await tester.pumpAndSettle();
+      expect(server.requests.single.setReady.ready, isTrue);
     });
 
     testWidgets('amounts force a multi-pot showdown attribution', (
@@ -565,6 +592,64 @@ void main() {
       );
     });
 
+    testWidgets('settled pots use recorded winners in odd-chip order', (
+      tester,
+    ) async {
+      final scenario = holdemShowdownScenario();
+      final session = scenario.session.deepCopy()
+        ..activeHand = HandView(
+          handId: 'settled',
+          stage: 'complete',
+          pots: [
+            Pot(
+              amount: Int64(201),
+              eligibleMemberIds: ['priya', 'mia'],
+              winnerMemberIds: ['mia', 'priya'],
+            ),
+            Pot(amount: Int64(50), winnerMemberIds: ['jo']),
+          ],
+        );
+      final view = scenario.view.deepCopy()..awards.clear();
+      await showHoldemTable(
+        tester,
+        HoldemFakeServer(session: session, holdem: view),
+      );
+
+      expect(
+        find.text('Main pot 201 · Priya, Mia — Mia wins 101, Priya wins 100'),
+        findsOneWidget,
+      );
+      expect(find.text('Side pot 50 · returned to Jo'), findsOneWidget);
+    });
+
+    testWidgets('Ready is disabled on an archived table', (tester) async {
+      final server = serverFor(holdemShowdownScenario());
+      server.session = server.session.deepCopy()..phase = Phase.PHASE_ARCHIVED;
+      await showHoldemTable(tester, server);
+
+      final ready = find.widgetWithText(FilledButton, 'Ready');
+      expect(tester.widget<FilledButton>(ready).onPressed, isNull);
+      expect(server.requests, isEmpty);
+    });
+
+    testWidgets('Ready is disabled for a spectator at a completed hand', (
+      tester,
+    ) async {
+      final server = serverFor(holdemShowdownScenario());
+      // The viewer joins the session but takes no seat, so they are a
+      // spectator, not a seated player.
+      server.session = server.session.deepCopy()
+        ..viewerMemberId = 'spectator'
+        ..members.add(
+          MemberView(memberId: 'spectator', displayName: 'Spectator'),
+        );
+      await showHoldemTable(tester, server);
+
+      final ready = find.widgetWithText(FilledButton, 'Ready');
+      expect(tester.widget<FilledButton>(ready).onPressed, isNull);
+      expect(server.requests, isEmpty);
+    });
+
     testWidgets('a fold win names the winner without revealing cards', (
       tester,
     ) async {
@@ -576,18 +661,14 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('shows'), findsNothing);
-      // Ready renders disabled at hand-complete: the table screen gates
-      // every action on the acting seat (see the showdown test above).
       final ready = find.widgetWithText(FilledButton, 'Ready');
       expect(ready, findsOneWidget);
-      expect(tester.widget<FilledButton>(ready).onPressed, isNull);
+      expect(tester.widget<FilledButton>(ready).onPressed, isNotNull);
     });
   });
 
   group('player details', () {
-    testWidgets('details show the street bet, never a hand total', (
-      tester,
-    ) async {
+    testWidgets('details omit a hand total from an older view', (tester) async {
       final server = serverFor(holdemTableScenario());
       await showHoldemTable(tester, server);
 
@@ -598,8 +679,7 @@ void main() {
       expect(find.text('Jo'), findsOneWidget);
       expect(find.text('Bet this street'), findsOneWidget);
       expect(find.text('30'), findsWidgets);
-      // The view carries current-street commitments only: no hand
-      // total ("In this hand") and no refund line are ever shown.
+      // An older view omits the hand total and refund information.
       expect(find.text('In this hand'), findsNothing);
       expect(find.textContaining('refund'), findsNothing);
     });

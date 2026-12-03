@@ -514,7 +514,7 @@ void main() {
       expect(find.text('Sam'), findsWidgets);
       final ready = find.widgetWithText(FilledButton, 'Ready');
       expect(ready, findsOneWidget);
-      expect(tester.widget<FilledButton>(ready).onPressed, isNull);
+      expect(tester.widget<FilledButton>(ready).onPressed, isNotNull);
     });
   });
 

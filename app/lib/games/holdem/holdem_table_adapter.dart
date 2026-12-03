@@ -50,12 +50,8 @@ import 'holdem_view_model.dart';
 /// refused by [TableCommandSync] itself, so a double tap cannot send
 /// twice.
 ///
-/// Folded seats are inferred, including a fold with no current-street
-/// commitment: the adapter remembers which seats were eligible for a
-/// pot earlier in the hand, and a seat that loses eligibility mid-hand
-/// has folded (see [holdemIsFolded]). A fold before the client's first
-/// view of the hand stays invisible — that needs a `folded_seats`
-/// field from #79.
+/// The shared hand view supplies folds, total contributions and settled
+/// pot winners. Older snapshots still use eligibility and award inference.
 ///
 /// No model is needed: this is presentation only. No game rule or
 /// shared state changes; the adapter only renders the server's view
@@ -480,8 +476,17 @@ class HoldemTableAdapter implements GameTableAdapter {
       ),
       _boardRow(view),
     ];
-    for (var i = 0; i < view.pots.length; i++) {
-      children.add(_showdownPotRow(session, view, i));
+    final settledPots = session.activeHand.pots;
+    if (settledPots.any((pot) => pot.winnerMemberIds.isNotEmpty)) {
+      for (var i = 0; i < settledPots.length; i++) {
+        children.add(
+          _settledPotRow(session, settledPots[i], i, settledPots.length),
+        );
+      }
+    } else {
+      for (var i = 0; i < view.pots.length; i++) {
+        children.add(_showdownPotRow(session, view, i));
+      }
     }
     for (final reveal in view.reveals) {
       children.add(_revealRow(session, view, reveal));
@@ -520,6 +525,34 @@ class HoldemTableAdapter implements GameTableAdapter {
       return '${_seatName(session, best.seat)} wins ${best.amount}$hand';
     }
     return 'Hand complete';
+  }
+
+  Widget _settledPotRow(SessionView session, Pot pot, int index, int count) {
+    final label = '${_potLabel(index, count)} pot ${pot.amount}';
+    final winners = pot.winnerMemberIds;
+    if (winners.length == 1 && pot.eligibleMemberIds.isEmpty) {
+      return Text(
+        '$label · returned to ${_name(session, winners.single, viewerName: 'you')}',
+        textAlign: TextAlign.center,
+      );
+    }
+    final amounts = <String>[];
+    if (winners.isNotEmpty) {
+      final amount = pot.amount.toInt();
+      final evenShare = amount ~/ winners.length;
+      final oddChips = amount % winners.length;
+      for (var i = 0; i < winners.length; i++) {
+        final memberId = winners[i];
+        final verb = memberId == session.viewerMemberId ? 'win' : 'wins';
+        final share = evenShare + (i < oddChips ? 1 : 0);
+        amounts.add('${_name(session, memberId)} $verb $share');
+      }
+    }
+    final winnerText = amounts.isEmpty ? '' : ' — ${amounts.join(', ')}';
+    return Text(
+      '$label · ${_potEligibleNames(session, pot)}$winnerText',
+      textAlign: TextAlign.center,
+    );
   }
 
   Widget _showdownPotRow(SessionView session, HoldEmView view, int index) {
@@ -582,6 +615,7 @@ class HoldemTableAdapter implements GameTableAdapter {
       return [
         DekkiActionSpec(
           label: 'Ready',
+          requiresTurn: false,
           onPressed: commands.hasPending
               ? null
               : () => unawaited(_submitReady()),
@@ -753,6 +787,17 @@ class HoldemTableAdapter implements GameTableAdapter {
       DekkiDetailRow(label: 'Stack', value: '$stack'),
       DekkiDetailRow(label: 'Bet this street', value: '$commitment'),
     ];
+    for (final contribution in session.activeHand.handContributions) {
+      if (contribution.memberId == memberId) {
+        rows.add(
+          DekkiDetailRow(
+            label: 'In this hand',
+            value: '${contribution.amount}',
+          ),
+        );
+        break;
+      }
+    }
     final canWin = holdemPotsWonBy(view, memberId);
     if (canWin.isNotEmpty && view.pots.length > 1) {
       rows.add(DekkiDetailRow(label: 'Can win', value: canWin.join(' + ')));

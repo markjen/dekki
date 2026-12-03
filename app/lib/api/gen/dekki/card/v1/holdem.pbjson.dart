@@ -84,13 +84,15 @@ const Pot$json = {
       '5': 9,
       '10': 'eligibleMemberIds'
     },
+    {'1': 'winner_member_ids', '3': 3, '4': 3, '5': 9, '10': 'winnerMemberIds'},
   ],
 };
 
 /// Descriptor for `Pot`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List potDescriptor = $convert.base64Decode(
     'CgNQb3QSFgoGYW1vdW50GAEgASgEUgZhbW91bnQSLgoTZWxpZ2libGVfbWVtYmVyX2lkcxgCIA'
-    'MoCVIRZWxpZ2libGVNZW1iZXJJZHM=');
+    'MoCVIRZWxpZ2libGVNZW1iZXJJZHMSKgoRd2lubmVyX21lbWJlcl9pZHMYAyADKAlSD3dpbm5l'
+    'ck1lbWJlcklkcw==');
 
 @$core.Deprecated('Use callOptionDescriptor instead')
 const CallOption$json = {

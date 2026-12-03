@@ -140,11 +140,18 @@ pub struct Receipt<P> {
     pub committed_at_ms: u64,
 }
 
-/// An event with its cursor.
+/// An event with its cursor and the version it committed at.
+///
+/// The version is the head version after the commit that produced this
+/// event (#387): every event from one commit shares that commit's
+/// version, so a read reports the documented `state_version` for each
+/// event instead of the head version at read time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sequenced<E> {
     /// Monotonic per-table cursor.
     pub cursor: u64,
+    /// The head version after the commit that produced this event.
+    pub version: u64,
     /// The event.
     pub event: E,
 }
@@ -307,7 +314,11 @@ where
     let mut cursor = first_cursor;
     let mut sequenced = Vec::with_capacity(events.len());
     for event in events {
-        sequenced.push(Sequenced { cursor, event });
+        sequenced.push(Sequenced {
+            cursor,
+            version,
+            event,
+        });
         let Some(next) = cursor.checked_add(1) else {
             return Decision::Refused(CommandError::Overflow);
         };

@@ -12,7 +12,7 @@ use rusqlite::{Connection, OptionalExtension, ToSql, TransactionBehavior, params
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-const SCHEMA_VERSION: u32 = 1;
+const SCHEMA_VERSION: u32 = 2;
 
 /// Stores serializable state, event and principal values. The principal
 /// encoding must be canonical so its bytes remain a stable receipt key.
@@ -54,6 +54,12 @@ impl<S, E, P> SqliteStore<S, E, P> {
                 migration
                     .execute_batch(include_str!("schema.sql"))
                     .map_err(unavailable)?;
+                migration
+                    .pragma_update(None, "user_version", SCHEMA_VERSION)
+                    .map_err(unavailable)?;
+            }
+            1 => {
+                migrate_events_to_v2(&migration)?;
                 migration
                     .pragma_update(None, "user_version", SCHEMA_VERSION)
                     .map_err(unavailable)?;
@@ -181,6 +187,58 @@ impl StoredReceipt {
 
 fn unavailable(_: rusqlite::Error) -> StoreError {
     StoreError::Unavailable("SQLite operation failed".into())
+}
+
+/// Backfill the per-event commit version (#387) for a v1 database: add
+/// the `version` column, then stamp every event from the receipt whose
+/// cursor range covers it. Receipts are never deleted, so every committed
+/// event has one; an event with no covering receipt means the log is
+/// inconsistent, and opening refuses loudly rather than serve a wrong
+/// version.
+fn migrate_events_to_v2(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+    tx.execute_batch(
+        "ALTER TABLE events ADD COLUMN version BLOB NOT NULL \
+         DEFAULT x'0000000000000000' CHECK(length(version) = 8)",
+    )
+    .map_err(unavailable)?;
+    let mut receipts = tx
+        .prepare("SELECT table_id, body FROM receipts")
+        .map_err(unavailable)?;
+    let bodies: Vec<(String, Vec<u8>)> = receipts
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(unavailable)?
+        .collect::<Result<_, _>>()
+        .map_err(unavailable)?;
+    for (table_id, body) in &bodies {
+        let receipt: StoredReceipt = decode(body)?;
+        tx.execute(
+            "UPDATE events SET version = ?1 \
+             WHERE table_id = ?2 AND cursor >= ?3 AND cursor < ?4",
+            params![
+                SqlU64(receipt.committed_version),
+                table_id,
+                SqlU64(receipt.first_cursor),
+                SqlU64(receipt.end_cursor),
+            ],
+        )
+        .map_err(unavailable)?;
+    }
+    // Version 0 is the migration default, never a real commit version:
+    // a leftover 0 has no covering receipt.
+    let uncovered: i64 = tx
+        .query_row(
+            "SELECT COUNT(*) FROM events WHERE version = ?1",
+            [SqlU64(0)],
+            |row| row.get(0),
+        )
+        .map_err(unavailable)?;
+    if uncovered > 0 {
+        return Err(StoreError::Unavailable(
+            "SQLite event log predates per-event versions and its receipts are gone; delete the database to recreate it"
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 fn encode(value: &impl Serialize) -> Result<Vec<u8>, StoreError> {
@@ -400,8 +458,13 @@ where
         ).map_err(unavailable)?;
         for event in &commit.events {
             tx.execute(
-                "INSERT INTO events (table_id, cursor, body) VALUES (?1, ?2, ?3)",
-                params![table.0, SqlU64(event.cursor), encode(&event.event)?],
+                "INSERT INTO events (table_id, cursor, version, body) VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    table.0,
+                    SqlU64(event.cursor),
+                    SqlU64(event.version),
+                    encode(&event.event)?
+                ],
             )
             .map_err(unavailable)?;
         }
@@ -545,7 +608,7 @@ where
         }
         let limit = clamp_limit(Some(limit));
         let mut query = tx.prepare_cached(
-            "SELECT cursor, body FROM events WHERE table_id = ?1 AND cursor > ?2 ORDER BY cursor LIMIT ?3"
+            "SELECT cursor, version, body FROM events WHERE table_id = ?1 AND cursor > ?2 ORDER BY cursor LIMIT ?3"
         ).map_err(unavailable)?;
         let mut rows = query
             .query(params![table.0, SqlU64(after), limit + 1])
@@ -556,9 +619,11 @@ where
                 break;
             };
             let cursor: SqlU64 = row.get(0).map_err(unavailable)?;
-            let bytes: Vec<u8> = row.get(1).map_err(unavailable)?;
+            let version: SqlU64 = row.get(1).map_err(unavailable)?;
+            let bytes: Vec<u8> = row.get(2).map_err(unavailable)?;
             events.push(Sequenced {
                 cursor: cursor.0,
+                version: version.0,
                 event: decode(&bytes)?,
             });
         }

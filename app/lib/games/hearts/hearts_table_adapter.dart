@@ -419,6 +419,7 @@ class HeartsTableAdapter implements GameTableAdapter {
       return [
         DekkiActionSpec(
           label: 'Ready',
+          requiresTurn: false,
           onPressed: () => unawaited(_submitReady()),
         ),
       ];

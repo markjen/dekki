@@ -32,9 +32,5 @@ counts on the seat itself stay with the table framework: `DekkiSeat`
 supports them, but `TableScreen` does not pass them through
 `TablePlayerDetails` yet (a #80 follow-up).
 
-The same follow-up covers the score screen's Ready button: `TableScreen`
-gates every action on `activeHand.actingMemberId == viewerMemberId`, so
-with the hand over the Ready action renders disabled and the `SetReady`
-submit cannot fire. The adapter returns the action without an active
-hand; the framework needs a path for session-level actions between
-hands before the submit can be tested end to end.
+On the score screen, seated players can select Ready when the table is
+connected and there is no acting player.

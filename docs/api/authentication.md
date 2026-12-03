@@ -103,15 +103,25 @@ with the `test-principal` cargo feature and run with
 - `test:<subject>` — a signed-in test principal.
 - `test-guest:<subject>` — a guest test principal.
 
+Start the server in one terminal:
+
 ```sh
 cargo build --locked -p dekki-service --features test-principal
-DEKKI_AUTH_MODE=test target/debug/dekki-server
-curl -s -X POST http://127.0.0.1:8080/dekki.card.v1.CardTableService/GetRuleCatalog \
+DEKKI_AUTH_MODE=test DEKKI_INTEROP_ADDR=127.0.0.1:8080 target/debug/dekki-server
+```
+
+In a second terminal, list the signed-in test principal's tables:
+
+```sh
+curl --silent --show-error --include -X POST http://127.0.0.1:8080/dekki.card.v1.CardTableService/ListMySessions \
   -H 'Content-Type: application/json' \
   -H 'Connect-Protocol-Version: 1' \
   -H 'Authorization: Bearer test:alice' \
   --data '{}'
 ```
+
+Expect HTTP 200 with an empty JSON object on a fresh local server. An
+absent or invalid token returns HTTP 401.
 
 Test tokens must never be enabled in a production build: they accept any
 well-formed token, and the server prints a warning when it starts in this

@@ -622,6 +622,10 @@ fn a_commit_writes_head_events_and_receipt_together<St: ContractStore>(store: &S
     };
     assert_eq!(events.len(), 1);
     assert_eq!((events[0].cursor, events[0].event), (1, (1, 5)));
+    assert_eq!(
+        events[0].version, 1,
+        "the event carries its commit version (#387)"
+    );
 }
 
 fn a_failure_before_commit_writes_nothing<St: ContractStore>(store: &St) {

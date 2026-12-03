@@ -493,6 +493,10 @@ section above, steps 3–4) and the `dig` verification (step 5).
 
 ### Apply record (production app root)
 
+The [Firestore disaster-recovery runbook](../docs/runbooks/dr.md) covers
+staging restore verification, PITR, and key availability. Backup and
+recovery readiness are tracked in [#102](https://github.com/markjen/dekki/issues/102).
+
 Not applied yet — this PR only adds the instantiation. The first
 apply is operator-run (the apply workflow, #93, does not exist
 yet); record the run here once it happens, with a no-drift
@@ -773,8 +777,7 @@ hosts. What it creates:
 - **Log-based metrics** over the service's structured JSON logs:
   `dekki_rpc_total`, `dekki_rpc_errors`, `dekki_rpc_latency_ms`
   (distribution), `dekki_hands_started` (committed hand starts only),
-  `dekki_invite_lockouts` (no events until the invite admission
-  slice, #60, emits `event="invite_lockout"`).
+  `dekki_invite_lockouts` (code and IP lockouts that start).
 - **Operations dashboard** per environment: RPC rate/errors, latency
   p95, Firestore reads/writes, hands started and invite lockouts,
   plus the cost-metric formulas (dollars per 1,000 hands, cost per

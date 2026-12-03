@@ -72,6 +72,13 @@ unauthenticated.
   `complete`; Hold'em `preflop` / `flop` / `turn` / `river` /
   `complete`. `turn_deadline_unix_ms` is absent until the host timer
   lands (#75) — absent means "no timer", never an invented deadline.
+  Hold'em also fills `folded_member_ids` (members who folded this hand,
+  in seat order) and, while the hand is in play, `hand_contributions`
+  (each dealt-in member's total chips put in this hand, blinds
+  included; mid-street these can exceed the pot total by the current
+  street's uncalled excess, which the pots leave out). Once the hand is
+  complete `hand_contributions` is empty and each pot names its
+  `winner_member_ids` (#367). Other games leave all three empty.
 - **`LegalAction`** — exactly one of `play_cards`, `pass_cards`,
   `pass_turn`, `choose_trump`, `discard`, `check`, `call`, `wager`,
   `fold`, `all_in`. The generic per-game view of a legal action; the
@@ -190,7 +197,11 @@ unauthenticated.
 - **`HoldEmRules`** — `small_blind`, `big_blind`, `starting_stack`
   (default per-seat stack; not yet wired to the module config, #64).
   All `uint64`; ProtoJSON encodes them as strings.
-- **`Pot`** — `amount`, `eligible_member_ids`.
+- **`Pot`** — `amount`, `eligible_member_ids`, `winner_member_ids`.
+  Winners are empty while the hand is in play. Once it is complete they
+  are the tied best eligible hands at showdown (in odd-chip order), the
+  sole remaining member on a fold win (one pot, the whole amount), or
+  the sole contributor a refund pot returns to (#367).
 - **`CallOption`** — `additional_chips`.
 - **`WagerOption`** — `min_street_total`, `max_street_total`
   (cumulative street totals).

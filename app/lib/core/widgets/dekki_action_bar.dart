@@ -14,12 +14,16 @@ class DekkiActionSpec {
     required this.onPressed,
     this.variant = DekkiActionVariant.filled,
     this.flex = 1,
+    this.requiresTurn = true,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final DekkiActionVariant variant;
   final int flex;
+
+  /// Whether a table must give the viewer the turn to allow this action.
+  final bool requiresTurn;
 }
 
 /// Specification for the tappable small help text beside an action button.

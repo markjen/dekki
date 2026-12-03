@@ -93,7 +93,7 @@ fn unknown_schema_is_refused_without_downgrade() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("future.sqlite");
     let connection = Connection::open(&path).unwrap();
-    connection.pragma_update(None, "user_version", 2).unwrap();
+    connection.pragma_update(None, "user_version", 3).unwrap();
     assert!(matches!(
         Adapter::open(&path),
         Err(StoreError::Unavailable(_))
@@ -101,7 +101,148 @@ fn unknown_schema_is_refused_without_downgrade() {
     let version: u32 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
+    assert_eq!(version, 3);
+}
+
+/// The v1 schema (#387): the events table without its `version` column.
+const V1_SCHEMA: &str = "
+CREATE TABLE heads (
+    table_id TEXT PRIMARY KEY NOT NULL,
+    version BLOB NOT NULL CHECK(length(version) = 8),
+    next_cursor BLOB NOT NULL CHECK(length(next_cursor) = 8),
+    oldest_retained BLOB NOT NULL CHECK(length(oldest_retained) = 8),
+    authority_epoch BLOB NOT NULL CHECK(length(authority_epoch) = 8),
+    state BLOB NOT NULL
+) STRICT;
+CREATE TABLE events (
+    table_id TEXT NOT NULL REFERENCES heads(table_id),
+    cursor BLOB NOT NULL CHECK(length(cursor) = 8),
+    body BLOB NOT NULL,
+    PRIMARY KEY (table_id, cursor)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE receipts (
+    table_id TEXT NOT NULL REFERENCES heads(table_id),
+    principal BLOB NOT NULL,
+    request_id BLOB NOT NULL CHECK(length(request_id) = 16),
+    body BLOB NOT NULL,
+    PRIMARY KEY (table_id, principal, request_id)
+) STRICT, WITHOUT ROWID;
+";
+
+fn v1_receipt(first_cursor: u64, end_cursor: u64, committed_version: u64) -> StoredReceipt {
+    StoredReceipt {
+        digest: [0; 32],
+        expected_version: committed_version - 1,
+        expected_turn_token: 0,
+        authority_epoch: 1,
+        committed_version,
+        first_cursor,
+        end_cursor,
+        committed_at_ms: 1,
+    }
+}
+
+/// A v1 database migrates on open: events are stamped from their covering
+/// receipts, and the schema version advances to 2.
+#[test]
+fn v1_database_migrates_event_versions_from_receipts() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("v1.sqlite");
+    {
+        let connection = Connection::open(&path).unwrap();
+        connection.execute_batch(V1_SCHEMA).unwrap();
+        connection
+            .execute(
+                "INSERT INTO heads (table_id, version, next_cursor, oldest_retained, authority_epoch, state) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    "table",
+                    SqlU64(2),
+                    SqlU64(3),
+                    SqlU64(1),
+                    SqlU64(1),
+                    encode(&2_u64).unwrap(),
+                ],
+            )
+            .unwrap();
+        for (cursor, event) in [(1_u64, (1_u8, 5_u64)), (2, (1, 6))] {
+            connection
+                .execute(
+                    "INSERT INTO events (table_id, cursor, body) VALUES (?1, ?2, ?3)",
+                    params!["table", SqlU64(cursor), encode(&event).unwrap()],
+                )
+                .unwrap();
+        }
+        for (request_id, receipt) in [(1_u128, v1_receipt(1, 2, 1)), (2_u128, v1_receipt(2, 3, 2))]
+        {
+            connection
+                .execute(
+                    "INSERT INTO receipts (table_id, principal, request_id, body) VALUES (?1, ?2, ?3, ?4)",
+                    params![
+                        "table",
+                        encode(&1_u8).unwrap(),
+                        request_id.to_be_bytes().as_slice(),
+                        encode(&receipt).unwrap(),
+                    ],
+                )
+                .unwrap();
+        }
+        connection.pragma_update(None, "user_version", 1).unwrap();
+    }
+    let store = Adapter::open(&path).unwrap();
+    let version: u32 = Connection::open(&path)
+        .unwrap()
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
     assert_eq!(version, 2);
+    let Page::Events { events, .. } = store.events_after(&TableId("table".into()), 0, 10).unwrap()
+    else {
+        panic!("events");
+    };
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (event.cursor, event.version))
+            .collect::<Vec<_>>(),
+        [(1, 1), (2, 2)],
+    );
+}
+
+/// A v1 event with no covering receipt is corrupt: open refuses loudly
+/// rather than serve a wrong version.
+#[test]
+fn v1_database_with_an_uncovered_event_is_refused() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("v1-orphan.sqlite");
+    {
+        let connection = Connection::open(&path).unwrap();
+        connection.execute_batch(V1_SCHEMA).unwrap();
+        connection
+            .execute(
+                "INSERT INTO heads (table_id, version, next_cursor, oldest_retained, authority_epoch, state) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    "table",
+                    SqlU64(1),
+                    SqlU64(2),
+                    SqlU64(1),
+                    SqlU64(1),
+                    encode(&5_u64).unwrap(),
+                ],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO events (table_id, cursor, body) VALUES (?1, ?2, ?3)",
+                params!["table", SqlU64(1), encode(&(1_u8, 5_u64)).unwrap()],
+            )
+            .unwrap();
+        connection.pragma_update(None, "user_version", 1).unwrap();
+    }
+    assert!(matches!(
+        Adapter::open(&path),
+        Err(StoreError::Unavailable(_))
+    ));
 }
 
 #[test]

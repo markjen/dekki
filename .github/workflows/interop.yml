@@ -15,6 +15,8 @@ on:
       - 'app/android/**'
       - 'app/ios/**'
       - 'scripts/ios-connect-interop.py'
+      - 'scripts/check-api-quickstart.py'
+      - 'docs/api/README.md'
       - 'clients/ts/**'
       - 'clients/dart/**'
       - 'crates/proto/**'
@@ -50,12 +52,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          DEKKI_AUTH_MODE=test target/debug/dekki-server &
+          DEKKI_AUTH_MODE=test DEKKI_INTEROP_ADDR=127.0.0.1:8080 target/debug/dekki-server &
           server=$!
           trap 'kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 8 --retry-connrefused \
             -H 'Content-Type: application/json' --data '{}' --output /dev/null \
             http://127.0.0.1:8080/dekki.card.v1.CardTableService/GetRuleCatalog
+          python3 scripts/check-api-quickstart.py
           npm --prefix clients/ts run interop
           npm --prefix clients/ts run check
           npm --prefix clients/ts test

@@ -308,30 +308,48 @@ class DekkiClient {
   /// elapses), invoking [onEvent] for each new event in cursor order.
   /// Returns the last cursor seen, so a caller can resume with
   /// `afterCursor` after a restart instead of replaying from zero.
+  /// The timeout controls whether another read starts. A read already
+  /// in progress and its callbacks can finish.
+  /// Polling waits for [onReset] to replace local state with a reset snapshot
+  /// and throws a [StateError] if a reset arrives without this callback.
   Future<Int64> pollEvents(
     String sessionId, {
     Int64? afterCursor,
     Duration pollInterval = const Duration(milliseconds: 500),
     Duration? timeout,
     required bool Function(EventView event) onEvent,
+    FutureOr<void> Function(SessionView snapshot)? onReset,
   }) async {
     var cursor = afterCursor ?? Int64.ZERO;
-    final deadline = timeout == null ? null : DateTime.now().add(timeout);
+    final stopwatch = Stopwatch()..start();
     for (;;) {
+      if (timeout != null && stopwatch.elapsed >= timeout) {
+        return cursor;
+      }
       final page = await readEvents(sessionId, afterCursor: cursor);
+      if (page.hasResetSnapshot()) {
+        if (onReset == null) {
+          throw StateError(
+            'pollEvents received a reset snapshot without an onReset callback',
+          );
+        }
+        await onReset(page.resetSnapshot);
+      }
       for (final event in page.events) {
         if (!onEvent(event)) {
-          return page.nextCursor;
+          return event.cursor;
         }
       }
       cursor = page.nextCursor;
       if (page.hasMore) {
         continue;
       }
-      if (deadline != null && DateTime.now().isAfter(deadline)) {
+      final remaining = timeout == null
+          ? pollInterval
+          : timeout - stopwatch.elapsed;
+      if (timeout != null && remaining <= Duration.zero) {
         return cursor;
       }
-      final remaining = deadline?.difference(DateTime.now()) ?? pollInterval;
       await Future<void>.delayed(
         remaining < pollInterval ? remaining : pollInterval,
       );
