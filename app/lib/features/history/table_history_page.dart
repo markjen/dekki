@@ -310,7 +310,11 @@ class _HandsView extends StatelessWidget {
       return const Center(child: CircularProgressIndicator());
     }
     if (error != null && hands.isEmpty) {
-      return HistoryErrorView(message: _message(error!), onRetry: onRetry);
+      return HistoryErrorView(
+        error: error!,
+        fallbackMessage: _loadError,
+        onRetry: onRetry,
+      );
     }
     if (hands.isEmpty) {
       return const HistoryEmptyView(message: 'No hands yet.');
@@ -341,7 +345,11 @@ class _HandsView extends StatelessWidget {
             ),
         ],
         if (error != null)
-          HistoryErrorView(message: _message(error!), onRetry: onLoadMore)
+          HistoryErrorView(
+            error: error!,
+            fallbackMessage: _loadError,
+            onRetry: onLoadMore,
+          )
         else if (hasMore)
           HistoryLoadMoreButton(onPressed: onLoadMore, loading: loadingMore),
       ],
@@ -378,7 +386,11 @@ class _ChipsView extends StatelessWidget {
       return const Center(child: CircularProgressIndicator());
     }
     if (error != null && entries.isEmpty) {
-      return HistoryErrorView(message: _message(error!), onRetry: onRetry);
+      return HistoryErrorView(
+        error: error!,
+        fallbackMessage: _loadError,
+        onRetry: onRetry,
+      );
     }
     if (entries.isEmpty) {
       return const HistoryEmptyView(
@@ -413,7 +425,11 @@ class _ChipsView extends StatelessWidget {
             onOpenHand: onOpenHand,
           ),
         if (error != null)
-          HistoryErrorView(message: _message(error!), onRetry: onLoadMore)
+          HistoryErrorView(
+            error: error!,
+            fallbackMessage: _loadError,
+            onRetry: onLoadMore,
+          )
         else if (hasMore)
           HistoryLoadMoreButton(onPressed: onLoadMore, loading: loadingMore),
       ],
@@ -460,9 +476,4 @@ class _ChipRow extends StatelessWidget {
   }
 }
 
-String _message(Object error) {
-  if (error is HistoryUnavailable) {
-    return error.message;
-  }
-  return "Couldn't load this table's history.";
-}
+const _loadError = "Couldn't load this table's history.";

@@ -20,6 +20,8 @@ class HistoryPage extends StatefulWidget {
 }
 
 class _HistoryPageState extends State<HistoryPage> {
+  static const _loadError = "Couldn't load your tables.";
+
   final _sessions = <SessionSummary>[];
   String _nextPageToken = '';
   bool _hasMore = true;
@@ -111,7 +113,8 @@ class _HistoryPageState extends State<HistoryPage> {
     }
     if (_error != null && _sessions.isEmpty) {
       return HistoryErrorView(
-        message: _errorMessage(_error!),
+        error: _error!,
+        fallbackMessage: _loadError,
         onRetry: _loadFirstPage,
       );
     }
@@ -141,7 +144,8 @@ class _HistoryPageState extends State<HistoryPage> {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: HistoryErrorView(
-              message: _errorMessage(_error!),
+              error: _error!,
+              fallbackMessage: _loadError,
               onRetry: _loadMore,
             ),
           )
@@ -149,13 +153,6 @@ class _HistoryPageState extends State<HistoryPage> {
           HistoryLoadMoreButton(onPressed: _loadMore, loading: _loadingMore),
       ],
     );
-  }
-
-  String _errorMessage(Object error) {
-    if (error is HistoryUnavailable) {
-      return error.message;
-    }
-    return "Couldn't load your tables.";
   }
 }
 
