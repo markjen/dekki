@@ -1,169 +1,101 @@
-// Starter example: create a Hearts table and play with a trivial bot (#96).
-//
-// Run against the in-process server (the interop CI job does exactly this):
-//
-//   DEKKI_AUTH_MODE=test cargo run --locked -p dekki-service --features test-principal
-//   npm --prefix clients/ts run example:hearts
-//
-// The example uses only the public API: CreateSession, GetRuleCatalog,
-// ApplyCommand (select game, start hand) and ReadEvents polling, with the
-// trivial bot from src/hearts-bot.ts.
-//
-// Bob joins with the live code (#73), so the table has two members. One
-// step is still blocked: starting a hand needs at least two seated members,
-// and this starter never seats anyone (seating landed with #218), so the
-// hand start is refused and no cards are dealt. The play below is rejected
-// with `invalid_argument` (no hand, so no hand_id). When the hand view
-// deals cards, the bot submits its own pick; until then it demonstrates
-// the call shape with the canonical opening lead (2 of clubs), which the
-// server refuses before validating the play.
+// Run a four-player Hearts hand through the public Connect API.
+// Start the test-principal server as described in the client README, then
+// run npm --prefix clients/ts run example:hearts.
 
 import assert from 'node:assert/strict';
-import { create } from '@bufbuild/protobuf';
-import { HeartsCommandSchema } from '../src/gen/dekki/card/v1/hearts_pb';
-import { TurnCommandSchema } from '../src/gen/dekki/card/v1/commands_pb';
-import {
-  DekkiClient,
-  DekkiError,
-  Rank,
-  Suit,
-  card,
-  chooseHeartsCard,
-  formatCard,
-  heartsRules,
-} from '../src/index';
+import type { MessageInitShape } from '@bufbuild/protobuf';
+
+import type { ApplyCommandRequestSchema } from '../src/gen/dekki/card/v1/commands_pb';
+import { DekkiClient, chooseHeartsCard, heartsRules, type SessionView } from '../src/index';
+
+type Command = NonNullable<MessageInitShape<typeof ApplyCommandRequestSchema>['command']>;
 
 const url = process.env.DEKKI_URL ?? 'http://127.0.0.1:8080';
 const alice = new DekkiClient(url, { token: process.env.DEKKI_TOKEN ?? 'test:alice' });
-const bob = new DekkiClient(url, { token: process.env.DEKKI_BOB_TOKEN ?? 'test:bob' });
+const guests = [
+  { name: 'Bob', token: process.env.DEKKI_BOB_TOKEN ?? 'test:bob' },
+  { name: 'Carol', token: process.env.DEKKI_CAROL_TOKEN ?? 'test:carol' },
+  { name: 'Dave', token: process.env.DEKKI_DAVE_TOKEN ?? 'test:dave' },
+];
 
-function expectInvalidArgument(error: unknown, message: string): asserts error is DekkiError {
-  assert.ok(error instanceof DekkiError, `expected a DekkiError, got ${String(error)}`);
-  assert.equal(error.httpStatus, 400);
-  assert.equal(error.code, 'invalid_argument');
-  assert.ok(error.message.includes(message), `expected ${message} in ${error.message}`);
-  assert.equal(error.errorInfo?.domain, 'dekki.card.v1');
+const created = await alice.createSession({ title: 'Starter Hearts', displayName: 'Alice' });
+assert.ok(created.session && created.joinCode, 'CreateSession must return a session and join code');
+const { sessionId, viewerMemberId } = created.session;
+const clients = new Map([[viewerMemberId, alice]]);
+
+async function readSession(client: DekkiClient): Promise<SessionView> {
+  const { session } = await client.getSession(sessionId);
+  assert.ok(session, 'GetSession must return a session');
+  return session;
 }
 
-const catalog = await alice.getRuleCatalog();
-assert.ok(catalog.options.length > 0, 'catalog is empty');
-console.log(`Catalog: ${catalog.options.length} game option(s).`);
-
-const created = await alice.createSession({
-  title: 'Starter Hearts',
-  displayName: 'Alice',
-});
-const session = created.session;
-assert.ok(session, 'CreateSession returned no session');
-const sessionId = session.sessionId;
-assert.notEqual(sessionId, '');
-assert.notEqual(created.joinCode, '', 'CreateSession returned no join code');
-console.log(`Created session ${sessionId}.`);
-console.log(`Join code: ${created.joinCode}`);
-
-const selected = await alice.selectGame(sessionId, heartsRules(), {
-  expectedStateVersion: session.stateVersion,
-  authorityEpoch: session.authorityEpoch,
-});
-assert.ok(selected.committedStateVersion > session.stateVersion);
-console.log(`Selected Hearts (rules v1, target 100) at state ${selected.committedStateVersion}.`);
-
-let handStarted = false;
-let handStateVersion = selected.committedStateVersion;
-let handAuthorityEpoch = selected.session?.authorityEpoch ?? 0n;
-try {
-  const started = await alice.startHand(sessionId, {
-    expectedStateVersion: selected.committedStateVersion,
-    authorityEpoch: selected.session?.authorityEpoch ?? 0n,
-  });
-  handStarted = true;
-  handStateVersion = started.committedStateVersion;
-  handAuthorityEpoch = started.session?.authorityEpoch ?? 0n;
-  console.log(`Started a hand at state ${started.committedStateVersion}.`);
-} catch (error) {
-  // A hand needs at least two seated members. Nobody is seated yet
-  // (seating landed with #218, but this starter does not seat members),
-  // so assert that blocker and continue with the steps that do work.
-  assert.ok(error instanceof DekkiError, `expected a DekkiError, got ${String(error)}`);
-  assert.equal(error.code, 'failed_precondition');
-  assert.match(error.message, /not enough seated members/);
-  console.log(`Hand start blocked as expected: ${error.message}`);
-}
-
-const firstPage = await alice.readEvents(sessionId, { afterCursor: 0n });
-const kinds = firstPage.events.map((event) => event.event.case);
-assert.ok(kinds.includes('gameSelected'), `missing game_selected, saw ${kinds.join(', ')}`);
-if (handStarted) {
-  assert.ok(kinds.includes('handStarted'), `missing hand_started, saw ${kinds.join(', ')}`);
-}
-console.log(`Read ${firstPage.events.length} event(s): ${kinds.join(', ')}.`);
-
-// Poll until the abort fires, collecting what the poll delivers.
-const seen: string[] = [];
-const lastCursor = await alice.pollEvents(sessionId, {
-  afterCursor: firstPage.nextCursor,
-  intervalMs: 200,
-  signal: AbortSignal.timeout(1200),
-  onEvent: (event) => {
-    seen.push(`${event.cursor}:${event.event.case ?? 'none'}`);
-  },
-});
-console.log(`Polled to cursor ${lastCursor} (${seen.length} new event(s)).`);
-
-// Bob joins with the live code (#73): the second member is in.
-const joined = await bob.joinSession({ joinCode: created.joinCode, displayName: 'Bob' });
-const joinedSession = joined.session;
-assert.ok(joinedSession, 'JoinSession returned no session');
-assert.equal(
-  joinedSession.members.length,
-  2,
-  `expected 2 members, saw ${joinedSession.members.length}`,
-);
-console.log(`Bob joined; ${joinedSession.members.length} member(s).`);
-
-// Play a card. With no cards dealt yet the bot demonstrates the call with
-// the canonical opening lead; once hands are dealt it plays its own pick.
-// No hand is dealt in this run (the hand start needs a second seated
-// member, and this starter never seats anyone), so the server rejects the
-// play: hand_id is required.
-const view = await alice.getSession(sessionId);
-const ownCards = view.session?.activeHand?.ownCards ?? [];
-const handId = view.session?.activeHand?.handId ?? '';
-const playCard = ownCards.length > 0 ? chooseHeartsCard(ownCards) : card(Rank.TWO, Suit.CLUBS);
-console.log(
-  ownCards.length > 0
-    ? `Bot holds ${ownCards.map(formatCard).join(' ')} and plays ${formatCard(playCard)}.`
-    : 'No cards dealt yet (no one is seated); demonstrating the play call with 2♣.',
-);
-try {
-  await alice.applyCommand({
+async function apply(client: DekkiClient, view: SessionView, command: Command): Promise<SessionView> {
+  const { session } = await client.applyCommand({
     sessionId,
     requestId: globalThis.crypto.randomUUID(),
-    // The join bumped the state version after the hand-start attempt,
-    // so the play carries the fresh view's version. (This play is
-    // rejected for its empty hand_id before the version is checked, so
-    // the fresh version only matters once hands are dealt.)
-    expectedStateVersion: view.session?.stateVersion ?? handStateVersion,
-    authorityEpoch: view.session?.authorityEpoch ?? handAuthorityEpoch,
-    expectedTurnToken: 0n,
-    command: {
-      case: 'act',
-      value: create(TurnCommandSchema, {
-        handId,
-        action: {
-          case: 'hearts',
-          value: create(HeartsCommandSchema, {
-            action: { case: 'playCard', value: playCard },
-          }),
-        },
-      }),
-    },
+    expectedStateVersion: view.stateVersion,
+    authorityEpoch: view.authorityEpoch,
+    command,
   });
-  assert.fail('playing a card unexpectedly succeeded');
-} catch (error) {
-  expectInvalidArgument(error, 'hand_id is required');
-  assert.equal(error.errorInfo?.metadata['method'], 'ApplyCommand');
-  console.log(`Card play rejected as expected: ${error.message}`);
+  assert.ok(session, 'ApplyCommand must return a session');
+  return session;
 }
 
-console.log('Hearts starter example passed (lifecycle live; Bob joined, play rejected without a hand, see above).');
+for (const guest of guests) {
+  const client = new DekkiClient(url, { token: guest.token });
+  const { session } = await client.joinSession({ joinCode: created.joinCode, displayName: guest.name });
+  assert.equal(session?.sessionId, sessionId);
+  clients.set(session.viewerMemberId, client);
+}
+
+let ownerView = await apply(alice, await readSession(alice), {
+  case: 'selectGame',
+  value: heartsRules(),
+});
+for (const [index, memberId] of [...clients.keys()].entries()) {
+  const seatNumber = index + 1;
+  if (ownerView.members.find((member) => member.memberId === memberId)?.seatNumber !== seatNumber) {
+    ownerView = await apply(alice, ownerView, { case: 'setSeat', value: { memberId, seatNumber } });
+  }
+}
+const cursorBeforeHand = ownerView.eventCursor;
+ownerView = await apply(alice, ownerView, { case: 'startHand', value: {} });
+assert.ok(ownerView.activeHand, 'StartHand must deal the hand');
+
+const { handId } = ownerView.activeHand;
+// Four passes and thirteen tricks of four cards.
+for (let turn = 0; turn < 56; turn++) {
+  // Fetch the acting member's projection because legal choices are private.
+  const actor = ownerView.activeHand?.actingMemberId;
+  const client = actor === undefined ? undefined : clients.get(actor);
+  assert.ok(client, 'The acting member must be one of the four players');
+  const view = client === alice ? ownerView : await readSession(client);
+  const legal = view.activeHand?.legalActions[0]?.action;
+  assert.ok(legal?.case === 'passCards' || legal?.case === 'playCards', 'Expected a legal Hearts move');
+  const { eligibleCards, minCards } = legal.value;
+  const action = legal.case === 'passCards'
+    ? { case: 'passCards' as const, value: { cards: eligibleCards.slice(0, minCards) } }
+    : { case: 'playCard' as const, value: chooseHeartsCard(eligibleCards) };
+  const updated = await apply(client, view, {
+    case: 'act',
+    value: { handId, action: { case: 'hearts', value: { action } } },
+  });
+  ownerView = client === alice ? updated : await readSession(alice);
+}
+assert.equal(ownerView.activeHand?.actingMemberId, undefined, 'The hand must finish after 56 moves');
+
+const settled = await apply(alice, ownerView, { case: 'endHand', value: {} });
+assert.ok(settled.gameScores.some((score) => score.points !== 0n), 'Expected settled Hearts points');
+
+let sawCompletion = false;
+const completedCursor = await alice.pollEvents(sessionId, {
+  afterCursor: cursorBeforeHand,
+  signal: AbortSignal.timeout(5000),
+  onEvent: (event) => {
+    sawCompletion = event.event.case === 'handCompleted';
+    return !sawCompletion;
+  },
+});
+assert.ok(sawCompletion, 'Polling must deliver the hand-completed event');
+assert.equal(completedCursor, settled.eventCursor, 'Polling must reach the hand-completed event');
+console.log('Hearts starter example passed: four players joined and settled a full hand.');
