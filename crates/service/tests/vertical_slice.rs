@@ -612,14 +612,20 @@ async fn run(restart: bool) -> Baseline {
     slice.step();
     for token in [OWNER, GUEST] {
         let settled = slice.session(token, &session_id).await;
+        // Every Hearts hand moves points: 26 between the takers, or a
+        // moon, which may settle as -26 to the shooter. Either way some
+        // score is nonzero.
         assert!(
-            settled.game_scores.iter().any(|score| score.points > 0),
+            settled.game_scores.iter().any(|score| score.points != 0),
             "{token} sees the hand's points settled into the run scores: {:?}",
             settled.game_scores
         );
     }
     slice.catch_up(&mut owner, &session_id).await;
     slice.catch_up(&mut guest, &session_id).await;
+    // The live log's end after settlement: the replay must reach it.
+    let settled_cursor = owner.cursor;
+    assert_eq!(guest.cursor, settled_cursor);
 
     // 4. The hand completed: both clients list it and fetch the replay.
     for client in [&owner, &guest] {
@@ -648,9 +654,14 @@ async fn run(restart: bool) -> Baseline {
         let replay = slice.replay(client.token, &session_id, &hand_id).await;
         // Live events carry no hand ID; the replay tags its hand. Past
         // that, the replay is exactly the run of events the client read
-        // live from the hand's start through its settlement.
-        let first = replay.first().expect("the replay is not empty").cursor;
-        let last = replay.last().expect("the replay is not empty").cursor;
+        // live from the hand's start through its settlement. Both ends
+        // come from the live log, so a replay that stops early fails.
+        let started_cursor = client
+            .events
+            .iter()
+            .find(|event| matches!(event.event, Some(event_view::Event::HandStarted(_))))
+            .expect("the client read the hand start live")
+            .cursor;
         assert!(
             replay
                 .iter()
@@ -659,9 +670,10 @@ async fn run(restart: bool) -> Baseline {
         let live: Vec<_> = client
             .events
             .iter()
-            .filter(|event| (first..=last).contains(&event.cursor))
+            .filter(|event| (started_cursor..=settled_cursor).contains(&event.cursor))
             .map(untagged)
             .collect();
+        assert!(live.len() > 56, "the live segment covers every move");
         let replayed: Vec<_> = replay.iter().map(untagged).collect();
         assert_eq!(
             replayed, live,
