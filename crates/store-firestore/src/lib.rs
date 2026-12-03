@@ -121,25 +121,157 @@ fn runtime_handle() -> tokio::runtime::Handle {
         .clone()
 }
 
-/// Drive `future` on `handle`, from any calling context. Blocking a
-/// runtime worker would stall its executor and `Handle::block_on`
-/// refuses it, so a call made from inside a runtime runs on a plain
-/// thread instead.
+/// Drive `future` on `handle`, from any calling context, without
+/// spawning a thread per call (#297).
+///
+/// The future is polled on the calling thread by a minimal park/unpark
+/// loop, inside `handle`'s runtime context: its I/O, timers and spawned
+/// tasks belong to the store runtime, whose own workers drive them, so
+/// the caller only parks until woken. Unlike `Handle::block_on`,
+/// `block_in_place` or `futures::executor::block_on`, the loop needs
+/// nothing from the caller's executor, so it works the same on a
+/// `spawn_blocking` thread (where the server runs every service call),
+/// a runtime worker, a `LocalSet` task, a current-thread runtime or
+/// inside a `futures` executor. A call from an async task still blocks
+/// that task's thread for the round trip, as before; async callers
+/// should use `spawn_blocking`.
 fn block_on<F>(handle: &tokio::runtime::Handle, future: F) -> F::Output
 where
     F: std::future::Future + Send,
     F::Output: Send,
 {
-    if tokio::runtime::Handle::try_current().is_ok() {
-        std::thread::scope(|scope| {
-            let joined = scope.spawn(|| handle.block_on(future)).join();
-            match joined {
-                Ok(output) => output,
-                Err(_) => panic!("Firestore worker thread failed"),
-            }
+    /// Wakes the calling thread out of `park`.
+    struct Unpark(std::thread::Thread);
+
+    impl std::task::Wake for Unpark {
+        fn wake(self: std::sync::Arc<Self>) {
+            self.0.unpark();
+        }
+
+        fn wake_by_ref(self: &std::sync::Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+
+    let _store_runtime = handle.enter();
+    let waker = std::task::Waker::from(std::sync::Arc::new(Unpark(std::thread::current())));
+    let mut context = std::task::Context::from_waker(&waker);
+    // A Tokio caller's cooperative budget is thread-local and cannot be
+    // replenished while this loop blocks, so a store future that ran
+    // under it would see its timers and I/O stay Pending forever once
+    // the caller had spent the budget. Run the store future unbudgeted.
+    let mut future = std::pin::pin!(tokio::task::unconstrained(future));
+    loop {
+        if let std::task::Poll::Ready(output) = future.as_mut().poll(&mut context) {
+            return output;
+        }
+        // A wake between the poll and here leaves the unpark token set,
+        // so `park` returns at once; spurious returns just poll again.
+        std::thread::park();
+    }
+}
+
+#[cfg(test)]
+mod block_on_tests {
+    use std::thread::{self, ThreadId};
+    use std::time::Duration;
+
+    use super::{block_on, runtime_handle};
+
+    /// The thread that ran the future's body. The body needs the store
+    /// runtime's timer and spawns onto it, so a bridge that only polled
+    /// the future without that runtime's drivers would hang or panic.
+    fn ran_on() -> ThreadId {
+        block_on(&runtime_handle(), async {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+            tokio::spawn(async { 7 }).await.unwrap();
+            thread::current().id()
         })
-    } else {
-        handle.block_on(future)
+    }
+
+    fn multi_thread() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap()
+    }
+
+    #[test]
+    fn outside_a_runtime_the_caller_drives_the_future() {
+        assert_eq!(ran_on(), thread::current().id());
+    }
+
+    #[test]
+    fn a_blocking_pool_thread_drives_the_future_itself() {
+        let (caller, ran) = multi_thread().block_on(async {
+            tokio::task::spawn_blocking(|| (thread::current().id(), ran_on()))
+                .await
+                .unwrap()
+        });
+        assert_eq!(caller, ran, "no thread is spawned per store call");
+    }
+
+    #[test]
+    fn a_multi_thread_worker_drives_the_future_in_place() {
+        let (caller, ran) = multi_thread().block_on(async {
+            tokio::spawn(async { (thread::current().id(), ran_on()) })
+                .await
+                .unwrap()
+        });
+        assert_eq!(caller, ran, "no thread is spawned per store call");
+    }
+
+    #[test]
+    fn a_local_set_task_on_a_multi_thread_runtime_works() {
+        let local = tokio::task::LocalSet::new();
+        let (caller, ran) = local.block_on(&multi_thread(), async {
+            tokio::task::spawn_local(async { (thread::current().id(), ran_on()) })
+                .await
+                .unwrap()
+        });
+        assert_eq!(caller, ran, "no thread is spawned per store call");
+    }
+
+    #[test]
+    fn a_worker_that_spent_its_coop_budget_still_completes() {
+        // Without the fix this case hangs, so bound it rather than let a
+        // regression stall the test run.
+        let (sender, receiver) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let pair = multi_thread().block_on(async {
+                tokio::spawn(async {
+                    while tokio::task::coop::has_budget_remaining() {
+                        tokio::task::coop::consume_budget().await;
+                    }
+                    (thread::current().id(), ran_on())
+                })
+                .await
+                .unwrap()
+            });
+            let _ = sender.send(pair);
+        });
+        let (caller, ran) = receiver
+            .recv_timeout(Duration::from_secs(10))
+            .expect("a store call after the caller spent its coop budget completes");
+        assert_eq!(caller, ran, "no thread is spawned per store call");
+    }
+
+    #[test]
+    fn a_futures_executor_caller_works() {
+        let (caller, ran) =
+            futures::executor::block_on(async { (thread::current().id(), ran_on()) });
+        assert_eq!(caller, ran, "no thread is spawned per store call");
+    }
+
+    #[test]
+    fn a_current_thread_runtime_works() {
+        let server = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (caller, ran) = server.block_on(async { (thread::current().id(), ran_on()) });
+        assert_eq!(caller, ran, "no thread is spawned per store call");
     }
 }
 
