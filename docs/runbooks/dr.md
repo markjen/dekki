@@ -5,7 +5,7 @@ The app module declares a regional Native-mode database named
 `(default)` in each environment. The default region is `us-central1`
 for `dekki-staging` and `dekki-prod`. Read the actual database location
 and recovery settings before choosing a recovery point. The production
-backup schedule, extended point-in-time recovery (PITR), and restore
+backup schedule, point-in-time recovery (PITR), and restore
 drill are tracked in [#102](https://github.com/markjen/dekki/issues/102).
 
 A database recovery restores the Firestore collections in that copy.
@@ -59,10 +59,10 @@ cutover time.
 
 Identify the first bad write or the last known good timestamp. Choose an
 earlier whole UTC minute within the retention window shown by the source
-database's `earliestVersionTime`. Extended PITR must be enabled for a
-clone time older than one hour. If the chosen time is unavailable, check
-for a ready backup from before the incident and record the expected data
-loss window. [Firestore PITR](https://docs.cloud.google.com/firestore/native/docs/use-pitr)
+database's `earliestVersionTime`. PITR must be enabled for a clone time
+older than one hour (standard PITR covers up to 7 days). If the chosen
+time is unavailable, check for a ready backup from before the incident
+and record the expected data loss window. [Firestore PITR](https://docs.cloud.google.com/firestore/native/docs/use-pitr)
 
 For an approved recovery, use explicit values for `project`, `snapshot_time`
 and an unused `restore_id` in that project. Keep the current database intact.
