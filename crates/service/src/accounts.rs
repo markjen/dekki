@@ -151,7 +151,7 @@ mod tests {
         lifecycle::MemberId,
     };
 
-    use crate::machine::{TableError, TableMachine};
+    use crate::machine::{MintedInvite, TableError, TableMachine};
 
     fn principal(subject: &str) -> Principal {
         Principal {
@@ -185,6 +185,25 @@ mod tests {
         command: &TableCommand,
     ) -> Result<Applied<SessionState, TableEvent>, TableError> {
         machine.apply(state, who, command, &ctx())
+    }
+
+    /// A minted invite for command tests: the machine never opens the
+    /// envelope, so placeholder bytes stand in for a sealed code.
+    fn minted_invite() -> MintedInvite {
+        MintedInvite {
+            envelope: dekki_invite::InviteEnvelope {
+                wrapped_key: vec![1; 48],
+                ciphertext: vec![2; 28],
+            },
+            tags: dekki_invite::InviteIndexTags {
+                current: dekki_invite::IndexTag {
+                    version: 1,
+                    tag: [3; 32],
+                },
+                previous: None,
+            },
+            created_at_ms: 1_000,
+        }
     }
 
     /// Hold'em hand deals the ledger's stacks, so the members need chips
@@ -381,8 +400,15 @@ mod tests {
         // Retirement recorded the invite epoch (1), and a join must
         // present the table's current epoch, so rejoining needs a
         // rotated invite first.
-        let rotated =
-            apply(&machine, &state, &owner, &TableCommand::RotateInvite).expect("rotate succeeds");
+        let rotated = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::RotateInvite {
+                invite: minted_invite(),
+            },
+        )
+        .expect("rotate succeeds");
         state = rotated.state;
         let command = TableCommand::Join {
             invite_epoch: 2,
@@ -401,7 +427,9 @@ mod tests {
         let owner = principal("owner");
         let state = joined_state();
         for command in [
-            TableCommand::RotateInvite,
+            TableCommand::RotateInvite {
+                invite: minted_invite(),
+            },
             TableCommand::SelectGame {
                 rules: holdem_rules(),
             },
@@ -431,12 +459,21 @@ mod tests {
             Vec::<IndexOp>::new(),
             "archive changes no membership"
         );
-        let restored = apply(&machine, &archived_state, &owner, &TableCommand::Restore)
-            .expect("restore applies");
+        let restored = apply(
+            &machine,
+            &archived_state,
+            &owner,
+            &TableCommand::Restore {
+                invite: minted_invite(),
+            },
+        )
+        .expect("restore applies");
         assert_eq!(
             accounts_ops(
                 &table(),
-                &TableCommand::Restore,
+                &TableCommand::Restore {
+                    invite: minted_invite(),
+                },
                 &owner,
                 &commit_for(restored)
             ),

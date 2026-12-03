@@ -41,8 +41,9 @@ export const CardTableService: GenService<{
     output: typeof CreateSessionResponseSchema;
   },
   /**
-   * Resolve a join code to its table title without joining. Answers
-   * `unimplemented` until invites land (#60/#175).
+   * Resolve a join code to its table title without joining. A code
+   * that is wrong, rotated or expired answers `failed_precondition` /
+   * `INVITE_INACTIVE` (#73).
    *
    * @generated from rpc dekki.card.v1.CardTableService.ResolveInvite
    */
@@ -52,8 +53,9 @@ export const CardTableService: GenService<{
     output: typeof ResolveInviteResponseSchema;
   },
   /**
-   * Join a table with a join code. Answers `unimplemented` until invites
-   * land (#60/#175).
+   * Join a table with a join code. A guess against an unknown code
+   * charges the per-code and per-IP failure buckets; exceeding either
+   * answers `resource_exhausted` / `RATE_LIMITED` (#73).
    *
    * @generated from rpc dekki.card.v1.CardTableService.JoinSession
    */

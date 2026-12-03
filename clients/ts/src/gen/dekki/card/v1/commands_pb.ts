@@ -461,7 +461,8 @@ export const TurnCommandSchema: GenMessage<TurnCommand> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_commands, 7);
 
 /**
- * The receipt for a committed command, plus a fresh authorized view.
+ * The receipt for a committed command, plus a fresh authorized view when
+ * the caller is still an active member.
  *
  * @generated from message dekki.card.v1.ApplyCommandResponse
  */
@@ -481,7 +482,9 @@ export type ApplyCommandResponse = Message<"dekki.card.v1.ApplyCommandResponse">
   committedEventCursor: bigint;
 
   /**
-   * A fresh authorized view of the session after the command.
+   * A fresh authorized view of the session after the command. Absent when
+   * the command retired the caller (LeaveSession between hands): the
+   * receipt still proves the committed membership change (#354).
    *
    * @generated from field: dekki.card.v1.SessionView session = 3;
    */

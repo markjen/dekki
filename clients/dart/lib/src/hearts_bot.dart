@@ -3,9 +3,8 @@
 // It plays the obvious card and nothing more: lead low, follow suit low,
 // shed points when void. It exists to show the shape of a play decision over
 // the wire types, not to win. Card play itself is submitted through
-// ApplyCommand; on current main the server answers `unimplemented` for the
-// `act` command until the #73 game-flow slice lands, so the example only
-// submits a play once the hand view actually deals cards.
+// ApplyCommand; the example only submits a play once the hand view
+// actually deals cards.
 
 import 'gen/dekki/card/v1/common.pb.dart';
 import 'gen/dekki/card/v1/hearts.pb.dart';

@@ -44,15 +44,21 @@ push to main (server paths) ──> Deploy workflow ──> build + push image
    staging apply green (its post-apply plan is clean), staging
    serves the digest, `/health` and `/readyz` answer 200.
 2. The "E2E against staging" run triggered by that deploy is green.
-3. The Deploy promote job dispatches the production apply, which
-   goes green; the production revision's image digest equals the
-   staging digest:
+3. The Deploy promote job records the dispatched production apply's
+   run ID and goes green only when that run succeeds. Verify that the
+   production revision's image digest equals the staging digest:
    `gcloud run services describe dekki-table-service --project dekki-prod --region us-central1 --format='value(spec.template.spec.containers[0].image)'`
 
+The promote job waits up to 25 minutes for the protected apply. If the
+apply fails or the wait times out, open the exact apply run from the
+promotion log. A run awaiting approval or still executing may continue
+after a timeout, so check its status before dispatching again.
+
 Until the production app root lands (separate issue — the prod root
-is DNS-only today), step 3 is replaced by the promote job failing
-with that blocker named. That failure is expected, not an incident:
-staging is still deployed and gated, and production is untouched.
+is DNS-only today), the promote job is expected to fail at the
+"Check the production app root exists" step with that blocker named.
+That failure is expected, not an incident: staging is still deployed
+and gated, and production is untouched.
 
 ## Normal deploy
 
@@ -87,6 +93,28 @@ apply). Therefore:
    app root plans and applies with the apply identity alone) and
    proves the queue `getIamPolicy`/`setIamPolicy` calls succeed
    from GitHub Actions (#194).
+
+## Invite keys before deploying live invites
+
+The staging and production app roots initially set `invite_keys = {}`.
+Their first reviewed apply provisions `dekki-invite-index-keys` and
+`dekki-invite-wrap-key` and gives the Cloud Run runtime identity access.
+Use the currently serving digest when applying to an existing service.
+
+1. Seed both secret versions in the corresponding project through the
+   approved Secret Manager process. The index secret contains the
+   service's versioned index key list. The wrap secret contains its
+   separate wrapping key. Keep both values out of Git, Terraform input,
+   logs and workflow output.
+2. Set `index_version` and `wrap_version` in that root's `invite_keys`
+   object through a reviewed change. These are the two numeric Secret
+   Manager version IDs, independent of the key versions inside the
+   index secret. Cloud Run binds both references together at revision
+   creation.
+3. Attach the references before deploying an image that requires them
+   (#361). In staging, confirm `/readyz` on the replacement revision and
+   record the staging E2E result. Provision and attach production's own
+   versions before allowing promotion of the invite-enabled image.
 
 ## Red e2e: production stays put
 
@@ -197,10 +225,10 @@ change window.
 - **In-memory store.** The first staging deploys serve real RPCs
   but lose tables on rollout/restart (#74 open). `staging-verify`'s
   restart scenario is expected to fail until #74 lands.
-- **Invites, SQLite, catalog.** `ResolveInvite`/`JoinSession` are
-  still `UNIMPLEMENTED`, the SQLite leg of the integration matrix is
-  open, and `GetRuleCatalog` still serves the #54 fixture — all #73
-  remainder work that lands later through this same pipeline.
+- **SQLite, catalog.** The SQLite leg of the integration matrix is open,
+  and `GetRuleCatalog` still serves the #54 fixture — remainder work that
+  lands later through this same pipeline. Invites
+  (`ResolveInvite`/`JoinSession`) are live (#73).
 - **Staging-verify identity.** `dekki-staging-verify@` does not
   exist yet (operator task, noted in `infra/README.md`); until it
   is created, `staging-verify.yml` cannot run against the real

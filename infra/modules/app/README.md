@@ -85,6 +85,16 @@ grants the runtime identity `secretAccessor` on each. Values are
 never in Terraform: deliver them out of band (`gcloud secrets
 versions add`) after apply. No secret values exist yet.
 
+`var.invite_keys` (default `null`, which omits the invite secrets)
+also creates Secret Manager containers — `dekki-invite-index-keys`
+and `dekki-invite-wrap-key` — and grants the runtime identity
+`secretAccessor` on each. An empty object provisions the containers;
+set `index_version` and `wrap_version` only after the operator has
+seeded both values, following the provisioning flow in
+`docs/runbooks/deploy.md` ("Invite keys before deploying live
+invites"). Both invite containers are included in the module's
+`secrets` output.
+
 ## What this module deliberately does not do
 
 - **No timer OIDC key refresh.** The callback verifies delivery tokens

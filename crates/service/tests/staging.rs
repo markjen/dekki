@@ -32,19 +32,19 @@
 //!   ID. Without an expired probe the test records `pending`, never a
 //!   pass it did not earn.
 //! * `invite_expiry_rotation_rate_limit` — the `dekki-invite` admission
-//!   decision staging will run once `ResolveInvite`/`JoinSession` land
-//!   (#60/#175): expired and rotated codes are inactive without charge,
+//!   decision staging runs now that `ResolveInvite`/`JoinSession` landed
+//!   (#73): expired and rotated codes are inactive without charge,
 //!   10 bad guesses lock the code bucket and 50 lock the IP bucket for an
-//!   hour; plus a live probe of `ResolveInvite`, recorded `blocked` while
-//!   the RPC answers `unimplemented`.
+//!   hour; plus a live probe of `ResolveInvite`, asserting HTTP 400
+//!   `failed_precondition` for an unknown code.
 //! * `authorization_members_only` — non-members and wrong principals
 //!   get `permission_denied`; missing credentials get
 //!   `unauthenticated`.
 //! * `authorization_retired_member` — a retired member loses live views.
-//!   Blocked while there is no live way to retire anyone: the owner
-//!   cannot leave their own table and no second member can join until
-//!   `JoinSession` lands (#60/#175); if the owner leave ever succeeds
-//!   the denial is asserted instead of the block.
+//!   Blocked until the scenario drives the join → leave flow: the owner
+//!   cannot leave their own table, but a second member can join now
+//!   (`JoinSession`, #73); if the owner leave ever succeeds the denial
+//!   is asserted instead of the block.
 //! * `restart_recovery_two_clients` — two-phase: `before` records a
 //!   table's version and cursor; the workflow restarts Cloud Run; `after`
 //!   (with `DEKKI_STAGING_RESTARTED=1`) requires both clients to read the

@@ -377,8 +377,8 @@ needs `-k` (clients pin the fingerprint instead).
   camera scanner that feeds them belongs with the local play UI
   (#111).
 * **Joining a table after pairing.** A paired client is not a member
-  of any table: invites (`JoinSession`/`ResolveInvite`, #60/#175) do
-  not exist over HTTP yet, so a second client pairs but cannot read
-  the table (#95 remainder).
+  of any table: invites (`JoinSession`/`ResolveInvite`) landed on the
+  cloud service (#73) but are not wired into the local daemon yet, so
+  a second client pairs but cannot read the table (#95 remainder).
 * **Embedded mobile host.** A phone hosting a table is #104, not this
   daemon.

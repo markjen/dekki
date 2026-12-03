@@ -37,6 +37,16 @@
 //!   In production the refresher fetches Google's OIDC certs itself
 //!   (`#291`). Without keys the timer callback is not served: an
 //!   endpoint that cannot verify its callers must not accept deliveries.
+//! * `DEKKI_INVITE_INDEX_KEYS` — the invite index keys (#73): a
+//!   comma-separated list of `version:hex32` pairs, e.g.
+//!   `1:aa…aa,2:bb…bb`. The highest version is current; the
+//!   next-highest is the previous version, kept for the rotation grace
+//!   window. Required in `identity-platform` mode (Terraform sets it
+//!   per environment); in `test` mode the server falls back to
+//!   ephemeral per-process keys with a warning.
+//! * `DEKKI_INVITE_WRAP_KEY` — the invite envelope wrapping key (#73):
+//!   one hex32 key. Required alongside `DEKKI_INVITE_INDEX_KEYS` in
+//!   `identity-platform` mode; the two must be set together.
 //!
 //! Both key sets refresh in process (`#291`): a background task
 //! fetches each JWKS, respects `Cache-Control: max-age`, and swaps
@@ -55,6 +65,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::http::{HeaderName, HeaderValue};
 use dekki_auth::{AuthError, IdentityPlatformVerifier, Principal, Verifier};
+use dekki_invite::{Kms, LocalKms};
 use dekki_service::{
     Service,
     http::{catalog_router, health_router, service_router},
@@ -66,6 +77,7 @@ use dekki_service::{
 };
 use dekki_store::MemoryStore;
 use tower_http::set_header::SetResponseHeaderLayer;
+use zeroize::Zeroizing;
 
 /// The verifier the binary runs with: Identity Platform in the cloud, the
 /// test verifier for local development (feature-gated, never in production).
@@ -172,6 +184,12 @@ async fn run(http_client: reqwest::blocking::Client) -> Result<(), Box<dyn std::
         Some(refresher) => service.with_key_refresher(refresher),
         None => service,
     };
+    // The invite KMS: configured keys in identity-platform mode,
+    // ephemeral per-process keys (with a warning) in test mode.
+    let service = match invite_kms_from_env(&auth_mode)? {
+        Some((kms, current, previous)) => service.with_invite_kms(kms, current, previous),
+        None => service,
+    };
 
     let mut app = catalog_router(origin.clone())
         .merge(service_router(service.clone(), origin))
@@ -243,6 +261,120 @@ fn reports_service(verifier: AnyVerifier) -> Result<DekkiService, Box<dyn std::e
             ))
         }
         _ => Ok(Service::new(MemoryStore::default(), verifier)),
+    }
+}
+
+/// The configured invite KMS plus its current and previous index versions.
+type InviteKmsConfig = (Arc<dyn Kms + Send + Sync>, u32, Option<u32>);
+
+/// The parsed `DEKKI_INVITE_INDEX_KEYS` value: index-key versions with
+/// their keys.
+type InviteIndexKeys = Vec<(u32, Zeroizing<[u8; 32]>)>;
+
+/// The invite KMS from the environment (#73): `DEKKI_INVITE_INDEX_KEYS`
+/// and `DEKKI_INVITE_WRAP_KEY` together, or neither. In
+/// identity-platform mode both are required — without the keys the
+/// server cannot open invite envelopes, so a misconfigured deployment
+/// refuses to start instead of minting codes it can never resolve. In
+/// test mode an unset pair falls back to the ephemeral per-process keys
+/// in `Service::new`, with a warning; a set-but-malformed pair still
+/// fails loudly. Returns the KMS plus the current and previous index
+/// versions, or `None` for the ephemeral fallback.
+fn invite_kms_from_env(
+    auth_mode: &str,
+) -> Result<Option<InviteKmsConfig>, Box<dyn std::error::Error>> {
+    let index_keys = std::env::var("DEKKI_INVITE_INDEX_KEYS")
+        .ok()
+        .filter(|value| !value.is_empty());
+    let wrap_key = std::env::var("DEKKI_INVITE_WRAP_KEY")
+        .ok()
+        .filter(|value| !value.is_empty());
+    match (index_keys, wrap_key) {
+        (Some(_), None) | (None, Some(_)) => {
+            Err("DEKKI_INVITE_INDEX_KEYS and DEKKI_INVITE_WRAP_KEY must be set together".into())
+        }
+        (None, None) if auth_mode == "identity-platform" => Err(
+            "DEKKI_INVITE_INDEX_KEYS and DEKKI_INVITE_WRAP_KEY are required in identity-platform mode; set them (Terraform sets them per environment)".into(),
+        ),
+        (None, None) => {
+            emit_warn(
+                "ephemeral_invite_kms",
+                &[(
+                    "detail",
+                    serde_json::json!(
+                        "no invite keys configured; envelopes cannot be opened after a restart"
+                    ),
+                )],
+            );
+            Ok(None)
+        }
+        (Some(index_keys), Some(wrap_key)) => {
+            let keys = parse_invite_index_keys(&index_keys)?;
+            let wrapping = hex32(&wrap_key, "DEKKI_INVITE_WRAP_KEY")?;
+            let (current, previous) = invite_versions(&keys);
+            let kms = LocalKms::new(keys, wrapping)?;
+            Ok(Some((Arc::new(kms), current, previous)))
+        }
+    }
+}
+
+/// The current and previous index versions from parsed keys: the
+/// highest version is current, the next-highest is previous (kept for
+/// the rotation grace window), or `None` with a single version.
+fn invite_versions(keys: &[(u32, Zeroizing<[u8; 32]>)]) -> (u32, Option<u32>) {
+    let mut versions: Vec<u32> = keys.iter().map(|(version, _)| *version).collect();
+    versions.sort_unstable();
+    let current = *versions.last().expect("at least one index key");
+    let previous = versions.iter().rev().nth(1).copied();
+    (current, previous)
+}
+
+/// Parse `DEKKI_INVITE_INDEX_KEYS`: a comma-separated list of
+/// `version:hex32` pairs. Blank entries are skipped; an empty value
+/// lists no keys.
+fn parse_invite_index_keys(value: &str) -> Result<InviteIndexKeys, Box<dyn std::error::Error>> {
+    let mut keys = Vec::new();
+    for (index, pair) in value.split(',').enumerate() {
+        let pair = pair.trim();
+        if pair.is_empty() {
+            continue;
+        }
+        let entry = format!("DEKKI_INVITE_INDEX_KEYS entry {}", index + 1);
+        let (version, hex) = pair
+            .split_once(':')
+            .ok_or_else(|| format!("invalid {entry}: expected version:hex32"))?;
+        let version: u32 = version
+            .trim()
+            .parse()
+            .map_err(|_| format!("invalid {entry}: expected a numeric version"))?;
+        keys.push((version, hex32(hex, &entry)?));
+    }
+    if keys.is_empty() {
+        return Err("DEKKI_INVITE_INDEX_KEYS must list at least one version:hex32 pair".into());
+    }
+    Ok(keys)
+}
+
+/// One 32-byte key as 64 hex characters (no `hex` dependency for a
+/// single decode site).
+fn hex32(value: &str, var: &str) -> Result<Zeroizing<[u8; 32]>, Box<dyn std::error::Error>> {
+    let bytes = value.trim().as_bytes();
+    if bytes.len() != 64 {
+        return Err(format!("invalid {var}: expected 64 hex characters").into());
+    }
+    let mut key = [0u8; 32];
+    for (index, chunk) in bytes.as_chunks::<2>().0.iter().enumerate() {
+        key[index] = (hex_nibble(chunk[0], var)? << 4) | hex_nibble(chunk[1], var)?;
+    }
+    Ok(Zeroizing::new(key))
+}
+
+fn hex_nibble(byte: u8, var: &str) -> Result<u8, Box<dyn std::error::Error>> {
+    match byte {
+        b'0'..=b'9' => Ok(byte - b'0'),
+        b'a'..=b'f' => Ok(byte - b'a' + 10),
+        b'A'..=b'F' => Ok(byte - b'A' + 10),
+        _ => Err(format!("invalid {var}: expected 64 hex characters").into()),
     }
 }
 
@@ -358,5 +490,82 @@ fn env_jwks(path_var: &str, json_var: &str) -> Result<Option<String>, Box<dyn st
     match std::env::var(path_var) {
         Ok(path) => Ok(Some(std::fs::read_to_string(path)?)),
         Err(_) => Ok(std::env::var(json_var).ok()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(byte: u8) -> Zeroizing<[u8; 32]> {
+        Zeroizing::new([byte; 32])
+    }
+
+    #[test]
+    fn invite_index_keys_parse_versions_and_keys() {
+        let keys = parse_invite_index_keys(&format!("1:{},2:{}", "aa".repeat(32), "bb".repeat(32)))
+            .expect("two valid pairs parse");
+        assert_eq!(keys.len(), 2);
+        assert_eq!(keys[0].0, 1);
+        assert_eq!(keys[0].1.as_ref(), &[0xaa; 32]);
+        assert_eq!(keys[1].0, 2);
+        assert_eq!(keys[1].1.as_ref(), &[0xbb; 32]);
+    }
+
+    #[test]
+    fn invite_index_keys_reject_malformed_values() {
+        assert!(parse_invite_index_keys("").is_err());
+        assert!(parse_invite_index_keys("1").is_err());
+        assert!(parse_invite_index_keys("x:aa").is_err());
+        assert!(parse_invite_index_keys("1:aa").is_err());
+        assert!(parse_invite_index_keys("1:zz").is_err());
+    }
+
+    #[test]
+    fn invite_index_key_errors_include_the_position_without_the_value() {
+        let valid = format!("1:{}", "aa".repeat(32));
+        let sentinel = "test-only-key-material";
+        for invalid in [
+            sentinel.to_owned(),
+            format!("{sentinel}:{}", "bb".repeat(32)),
+            format!("2:{sentinel}"),
+        ] {
+            let error = parse_invite_index_keys(&format!("{valid},,{invalid}"))
+                .expect_err("malformed key entry is refused")
+                .to_string();
+            assert!(error.contains("DEKKI_INVITE_INDEX_KEYS entry 3"));
+            assert!(!error.contains(sentinel));
+        }
+    }
+
+    #[test]
+    fn invite_versions_pick_highest_and_next_highest() {
+        assert_eq!(invite_versions(&[(1, key(0x11))]), (1, None));
+        assert_eq!(
+            invite_versions(&[(1, key(0x11)), (2, key(0x22))]),
+            (2, Some(1))
+        );
+        assert_eq!(
+            invite_versions(&[(3, key(0x33)), (1, key(0x11)), (2, key(0x22))]),
+            (3, Some(2))
+        );
+    }
+
+    #[test]
+    fn hex32_decodes_both_cases() {
+        assert_eq!(
+            hex32(&"ab".repeat(32), "TEST")
+                .expect("lowercase parses")
+                .as_ref(),
+            &[0xab; 32]
+        );
+        assert_eq!(
+            hex32(&"AB".repeat(32), "TEST")
+                .expect("uppercase parses")
+                .as_ref(),
+            &[0xab; 32]
+        );
+        assert!(hex32("ab", "TEST").is_err());
+        assert!(hex32(&"zz".repeat(32), "TEST").is_err());
     }
 }

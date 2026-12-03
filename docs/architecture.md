@@ -88,7 +88,7 @@ The operations dashboard (`infra/modules/observability`, one per environment) sh
 | Commit p95 | p95 Firestore transaction commit latency | Same latency series, filtered to the commit path once the store reports it separately; until then the RPC p95 is the proxy |
 | Error rate | Non-`ok` RPCs / all RPCs | `dekki_rpc_errors` / `dekki_rpc_total` log-based metrics |
 | Firestore reads/writes | Billed document reads and writes | `firestore.googleapis.com/document/read_count`, `.../write_count` |
-| Invite lockouts | Lockouts started per period | `dekki_invite_lockouts` log-based metric (no events until the invite admission slice, #60, emits `event="invite_lockout"`) |
+| Invite lockouts | Lockouts started per period | `dekki_invite_lockouts` log-based metric (emitted as `event="invite_lockout"` since the #73 invites slice) |
 
 Alerts fire on RPC errors above threshold in 5 minutes, RPC p95 latency above threshold, invite-lockout spikes, and uptime-check failures (see `infra/modules/observability/alerts.tf`); thresholds are placeholders tuned from staging traffic. Uptime checks cover play., api. and the info site but stay disabled until those hosts answer (#53/#61). Billing budgets are one per project at 50/90/100% of current spend.
 

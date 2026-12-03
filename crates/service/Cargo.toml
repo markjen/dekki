@@ -30,6 +30,7 @@ dekki-game-euchre = { workspace = true }
 dekki-game-hearts = { workspace = true }
 dekki-game-holdem = { workspace = true }
 dekki-ledger = { workspace = true }
+dekki-invite = { workspace = true }
 dekki-proto = { workspace = true }
 dekki-rules-core = { workspace = true }
 dekki-store = { workspace = true }
@@ -50,11 +51,11 @@ thiserror = { workspace = true }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 tower-http = { version = "0.6", features = ["cors", "set-header"] }
 unicode-normalization = "0.1"
+zeroize = "1"
 
 [dev-dependencies]
 base64 = "0.22"
 dekki-auth = { workspace = true, features = ["test-principal"] }
-dekki-invite = { workspace = true }
 # The redaction test (#101) plays a real hand through the scripted
 # mini-game, so it needs the `testgame` feature. The module never
 # appears in the production rule catalog.

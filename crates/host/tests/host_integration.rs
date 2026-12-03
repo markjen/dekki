@@ -247,11 +247,13 @@ fn two_clients_play_the_lobby_script_through_the_daemon() {
     assert_eq!(session.title, "Friday");
     assert_eq!(session.members.len(), 1);
     assert_eq!(session.members[0].display_name, "Alice");
-    assert_eq!(session.state_version, 0);
-    assert_eq!(session.event_cursor, 0);
+    // The fresh session is version 1 at cursor 1: the mint commit
+    // lands with the create.
+    assert_eq!(session.state_version, 1);
+    assert_eq!(session.event_cursor, 1);
 
-    // Client B pairs, but it is not a member: invites (#60) do not
-    // exist yet, so the table stays closed to it.
+    // Client B pairs, but it is not a member: it has not joined with
+    // the invite code, so the table stays closed to it.
     let bob = pair(&client, &daemon);
     let refused = rpc::<GetSessionRequest, GetSessionResponse>(
         &client,
@@ -344,10 +346,14 @@ fn two_clients_play_the_lobby_script_through_the_daemon() {
         },
     )
     .expect("read events succeeds");
-    assert_eq!(events.events.len(), 4, "one event per committed command");
+    assert_eq!(
+        events.events.len(),
+        5,
+        "the mint plus one event per committed command"
+    );
     let cursors: Vec<u64> = events.events.iter().map(|event| event.cursor).collect();
-    assert_eq!(cursors, vec![1, 2, 3, 4]);
-    assert_eq!(events.next_cursor, 4);
+    assert_eq!(cursors, vec![1, 2, 3, 4, 5]);
+    assert_eq!(events.next_cursor, 5);
     assert!(!events.has_more);
 
     let replayed: ApplyCommandResponse = rpc(
@@ -358,7 +364,7 @@ fn two_clients_play_the_lobby_script_through_the_daemon() {
         &ApplyCommandRequest {
             session_id: session_id.clone(),
             request_id: request_id(5),
-            expected_state_version: 3,
+            expected_state_version: 4,
             authority_epoch: 0,
             expected_turn_token: 0,
             command: Some(apply_command_request::Command::SetReady(
@@ -367,8 +373,8 @@ fn two_clients_play_the_lobby_script_through_the_daemon() {
         },
     )
     .expect("retry replays the receipt");
-    assert_eq!(replayed.committed_state_version, 4);
-    assert_eq!(replayed.committed_event_cursor, 4);
+    assert_eq!(replayed.committed_state_version, 5);
+    assert_eq!(replayed.committed_event_cursor, 5);
 
     // A stale write is a conflict, not a silent overwrite.
     let stale = rpc::<ApplyCommandRequest, ApplyCommandResponse>(
@@ -499,6 +505,8 @@ fn restart_resumes_from_committed_state() {
     let view = resumed.session.expect("view");
     assert_eq!(view.session_id, session_id);
     assert_eq!(view.title, "Friday");
-    assert_eq!(view.state_version, 0);
+    // The mint commit landed with the create, so the fresh session is
+    // version 1 — and it stays version 1 across the restart.
+    assert_eq!(view.state_version, 1);
     restarted.stop();
 }

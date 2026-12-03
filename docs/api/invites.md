@@ -4,12 +4,10 @@ A table is joined by presenting its invite code. The code is an
 admission credential: joining creates membership and never confers host
 privileges or access to an existing member's seat.
 
-> **Not live yet.** `ResolveInvite` and `JoinSession` answer
-> `unimplemented` until invites land (#60/#175), and `CreateSession`
-> returns an empty `join_code` until then. This page documents the
-> behaviour the service implements and the architecture pins, so clients
-> can build against it — but do not ship a join flow against the current
-> server expecting it to work.
+> **Live.** `ResolveInvite` and `JoinSession` are implemented (#73):
+> `CreateSession` mints a real code, `ResolveInvite` answers the
+> table title for a live code, and `JoinSession` admits a second
+> member. This page documents the behaviour the service implements.
 
 ## The code
 
@@ -43,6 +41,15 @@ lockout deadline, committed atomically with the session head:
 Exceeding either limit locks the affected code (or IP) for one hour and
 raises an alert. The alert is raised only after the lockout write
 commits.
+
+The client IP is the last entry of the `X-Forwarded-For` header:
+Cloud Run appends the connecting IP to the end of the header, so the
+last entry is the IP as seen by Cloud Run. A client can only prepend
+entries, never forge or remove the trailing one — taking the first
+entry would let an attacker pick a fresh bucket per guess
+(security.md F-02). A header-less caller shares the `unknown`
+bucket. The IP is never logged; the lockout alert names the bucket
+by a truncated hash.
 
 One decision settles each attempt: a lockout is checked before the code;
 only the session's current unexpired code admits; a guess against a

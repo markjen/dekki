@@ -5,6 +5,7 @@ plugins {
 }
 
 android {
+    val uploadKeystore = providers.environmentVariable("DEKKI_ANDROID_UPLOAD_KEYSTORE").orNull
     namespace = "app.dekki.dekki"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -47,11 +48,22 @@ android {
         }
     }
 
+    signingConfigs {
+        if (uploadKeystore != null) {
+            create("upload") {
+                storeFile = file(uploadKeystore)
+                storePassword = providers.environmentVariable("DEKKI_ANDROID_UPLOAD_STORE_PASSWORD").get()
+                keyAlias = providers.environmentVariable("DEKKI_ANDROID_UPLOAD_KEY_ALIAS").get()
+                keyPassword = providers.environmentVariable("DEKKI_ANDROID_UPLOAD_KEY_PASSWORD").get()
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Local release-mode runs can use debug signing. The store workflow
+            // supplies an upload keystore and checks the resulting signature.
+            signingConfig = signingConfigs.getByName(if (uploadKeystore != null) "upload" else "debug")
         }
     }
 }

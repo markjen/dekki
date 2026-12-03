@@ -41,6 +41,9 @@ module "app" {
   # its built-in default, http://localhost:8081).
   allowed_origin = "https://play.dekki.games"
 
+  # Provision first, then attach both versions per docs/runbooks/deploy.md.
+  invite_keys = {}
+
   # service_url is intentionally unset here (module default ""): no
   # production service exists yet, so its run.app hash is unknown.
   # The first apply runs with timers disabled (the service logs

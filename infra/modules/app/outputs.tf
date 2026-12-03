@@ -49,5 +49,5 @@ output "tasks_queue" {
 
 output "secrets" {
   description = "Secret Manager container names created (values are out of band)."
-  value       = sort(var.secrets)
+  value       = sort(local.managed_secrets)
 }

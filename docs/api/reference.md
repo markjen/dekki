@@ -17,8 +17,8 @@ unauthenticated.
 | RPC | Request | Response | Notes |
 | --- | --- | --- | --- |
 | `CreateSession` | `CreateSessionRequest` | `CreateSessionResponse` | Create a table as its owner. Idempotent on `request_id`. |
-| `ResolveInvite` | `ResolveInviteRequest` | `ResolveInviteResponse` | Resolve a join code to its title without joining. `unimplemented` until invites land (#60/#175). |
-| `JoinSession` | `JoinSessionRequest` | `JoinSessionResponse` | Join with a join code. `unimplemented` until invites land (#60/#175). |
+| `ResolveInvite` | `ResolveInviteRequest` | `ResolveInviteResponse` | Resolve a join code to its title without joining. |
+| `JoinSession` | `JoinSessionRequest` | `JoinSessionResponse` | Join with a join code. |
 | `GetRuleCatalog` | `GetRuleCatalogRequest` | `GetRuleCatalogResponse` | The rule catalog. No authentication or membership required. Currently the interop fixture. |
 | `GetSession` | `GetSessionRequest` | `GetSessionResponse` | The authorized view of one session. Members only. |
 | `ApplyCommand` | `ApplyCommandRequest` | `ApplyCommandResponse` | Apply one command, atomically and idempotently. |
@@ -37,7 +37,7 @@ unauthenticated.
 - **`CreateSessionRequest`** — `request_id` (idempotency key), `title`,
   `display_name` (the creator's name at the table).
 - **`CreateSessionResponse`** — `session` (the view) and `join_code`
-  (empty until invites land).
+  (the minted code, owner only).
 - **`ResolveInviteRequest`** — `join_code`.
 - **`ResolveInviteResponse`** — `title` and `authority` (cloud or
   local) of the table the code opens.
@@ -58,7 +58,7 @@ unauthenticated.
 - **`SessionView`** — `session_id`, `title`, `state_version`,
   `event_cursor`, `authority_epoch`, `authority`, `phase`,
   `owner_member_id`, `viewer_member_id`, `members`, `selected_rules`,
-  `active_hand`, `join_code` (owner only, empty until invites land),
+  `active_hand`, `join_code` (owner only),
   `default_stack`, `game_run_id`, `game_scores`.
 - **`MemberView`** — `member_id`, `display_name`, `seat_number`
   (absent on the rail), `stack`, `ready`.
@@ -96,7 +96,9 @@ unauthenticated.
   [permissions](permissions.md) for who may send each.
 - **`ApplyCommandResponse`** — `committed_state_version`,
   `committed_event_cursor`, and a fresh `session` view. The receipt is
-  stable on replay.
+  stable on replay. The `session` view is absent when the command retired
+  the caller (a `LeaveSession` between hands): the receipt still proves
+  the committed membership change (#354).
 - **`SeatChange`** — `member_id`, optional `seat_number` (omission
   moves the member to the rail). Leader only.
 - **`SetReady`** — `ready`.

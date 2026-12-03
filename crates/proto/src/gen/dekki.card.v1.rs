@@ -2491,7 +2491,8 @@ impl ::prost::Name for TurnCommand {
 const NAME: &'static str = "TurnCommand";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.TurnCommand".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.TurnCommand".into() }}
-/// The receipt for a committed command, plus a fresh authorized view.
+/// The receipt for a committed command, plus a fresh authorized view when
+/// the caller is still an active member.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ApplyCommandResponse {
@@ -2501,7 +2502,9 @@ pub struct ApplyCommandResponse {
     /// The event cursor the command committed at; resume ReadEvents after it.
     #[prost(uint64, tag="2")]
     pub committed_event_cursor: u64,
-    /// A fresh authorized view of the session after the command.
+    /// A fresh authorized view of the session after the command. Absent when
+    /// the command retired the caller (LeaveSession between hands): the
+    /// receipt still proves the committed membership change (#354).
     #[prost(message, optional, tag="3")]
     pub session: ::core::option::Option<SessionView>,
 }
