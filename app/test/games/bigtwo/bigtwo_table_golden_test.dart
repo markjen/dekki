@@ -6,7 +6,7 @@ import '../../core/test_helpers.dart';
 import 'bigtwo_test_fakes.dart';
 
 void main() {
-  setUpAll(loadBundledRobotoFonts);
+  setUpAll(loadBundledFonts);
 
   // Fan tiles expose the card name as their semantics label, so taps
   // and drags go through the semantics tree rather than the private

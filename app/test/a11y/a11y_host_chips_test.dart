@@ -11,7 +11,7 @@ import '../core/test_helpers.dart';
 import 'a11y_test_helpers.dart';
 
 void main() {
-  setUpAll(loadBundledRobotoFonts);
+  setUpAll(loadBundledFonts);
 
   for (final brightness in Brightness.values) {
     testWidgets('host chip adjustment (${brightness.name})', (tester) async {

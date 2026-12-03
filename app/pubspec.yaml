@@ -93,6 +93,15 @@ flutter:
         - asset: assets/fonts/Roboto-BoldItalic.ttf
           weight: 700
           style: italic
+    # Fallback for the glyphs the bundled Roboto lacks (see #443): suit
+    # glyphs ♠♥♦♣ (U+2660–2667), 🂠 (U+1F0A0), ▶ ★ ✓ ✕. Subset of
+    # Noto Sans Symbols 2 (OFL, see NotoSansSymbols2_LICENSE.txt);
+    # regenerate with scripts/subset-symbols-font.sh. Never a primary
+    # family — the theme lists it in fontFamilyFallback only, and the
+    # golden tests load it via loadBundledFonts.
+    - family: Noto Sans Symbols 2
+      fonts:
+        - asset: assets/fonts/NotoSansSymbols2-Regular.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

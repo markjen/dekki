@@ -13,9 +13,10 @@ import '../../core/test_helpers.dart';
 /// in both Light and Dark, at 1x and 2x text scale.
 ///
 /// Material icons render as outline boxes here, as in the design-system
-/// goldens: only the Roboto font is loaded in tests.
+/// goldens: only the bundled Roboto and symbol fonts are loaded in tests
+/// (no MaterialIcons font).
 void main() {
-  setUpAll(loadBundledRobotoFonts);
+  setUpAll(loadBundledFonts);
 
   final cases = <({String name, Brightness brightness, double scale})>[
     (name: 'light_1x', brightness: Brightness.light, scale: 1.0),

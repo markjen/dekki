@@ -178,6 +178,17 @@ abstract final class DekkiTheme {
   /// Bundled Roboto font family declared in `pubspec.yaml`.
   static const String fontFamily = 'Roboto';
 
+  /// Bundled symbol font family declared in `pubspec.yaml`: a subset of
+  /// Noto Sans Symbols 2 (OFL) covering the glyphs the bundled Roboto
+  /// lacks — suit glyphs ♠♥♦♣ (U+2660–2667), 🂠 (U+1F0A0), ▶ ★ ✓ ✕ —
+  /// so table labels, seat tags, and snackbars render them instead of
+  /// tofu boxes (see #443). Never a primary family: it is only listed
+  /// in [fontFamilyFallback], so Roboto renders everything it covers.
+  static const String symbolFontFamily = 'Noto Sans Symbols 2';
+
+  /// Per-glyph fallback families for app text, tried after [fontFamily].
+  static const List<String> fontFamilyFallback = [symbolFontFamily];
+
   /// Font feature enabling tabular (monospaced) numerals for stacks, bets, and scores.
   static const List<FontFeature> tabularFigures = [
     FontFeature.tabularFigures(),
@@ -269,6 +280,34 @@ abstract final class DekkiTheme {
     return _buildTheme(scheme, DekkiColors.dark);
   }
 
+  /// Returns [theme] with [fontFamilyFallback] on every style, so a
+  /// `Text` widget that sets only `fontFamily: fontFamily` still falls
+  /// back to the symbol font for the glyphs Roboto lacks (its style
+  /// merges over the theme's `bodyMedium` default, which keeps the
+  /// fallback). Without this, suit glyphs in table labels, seat tags,
+  /// and snackbars render as tofu in the goldens (see #443).
+  static TextTheme _withSymbolFallback(TextTheme theme) {
+    TextStyle? withFallback(TextStyle? style) =>
+        style?.copyWith(fontFamilyFallback: fontFamilyFallback);
+    return TextTheme(
+      displayLarge: withFallback(theme.displayLarge),
+      displayMedium: withFallback(theme.displayMedium),
+      displaySmall: withFallback(theme.displaySmall),
+      headlineLarge: withFallback(theme.headlineLarge),
+      headlineMedium: withFallback(theme.headlineMedium),
+      headlineSmall: withFallback(theme.headlineSmall),
+      titleLarge: withFallback(theme.titleLarge),
+      titleMedium: withFallback(theme.titleMedium),
+      titleSmall: withFallback(theme.titleSmall),
+      bodyLarge: withFallback(theme.bodyLarge),
+      bodyMedium: withFallback(theme.bodyMedium),
+      bodySmall: withFallback(theme.bodySmall),
+      labelLarge: withFallback(theme.labelLarge),
+      labelMedium: withFallback(theme.labelMedium),
+      labelSmall: withFallback(theme.labelSmall),
+    );
+  }
+
   static ThemeData _buildTheme(ColorScheme scheme, DekkiColors dekkiColors) {
     final base = ThemeData(
       useMaterial3: true,
@@ -277,10 +316,12 @@ abstract final class DekkiTheme {
       scaffoldBackgroundColor: scheme.surface,
     );
 
-    final textTheme = base.textTheme.apply(
-      fontFamily: fontFamily,
-      bodyColor: scheme.onSurface,
-      displayColor: scheme.onSurface,
+    final textTheme = _withSymbolFallback(
+      base.textTheme.apply(
+        fontFamily: fontFamily,
+        bodyColor: scheme.onSurface,
+        displayColor: scheme.onSurface,
+      ),
     );
 
     return base.copyWith(
@@ -297,6 +338,7 @@ abstract final class DekkiTheme {
           minimumSize: const Size(48, 44),
           textStyle: const TextStyle(
             fontFamily: fontFamily,
+            fontFamilyFallback: fontFamilyFallback,
             fontWeight: FontWeight.w500,
           ),
         ),
@@ -308,6 +350,7 @@ abstract final class DekkiTheme {
           side: BorderSide(color: scheme.outline),
           textStyle: const TextStyle(
             fontFamily: fontFamily,
+            fontFamilyFallback: fontFamilyFallback,
             fontWeight: FontWeight.w500,
           ),
         ),

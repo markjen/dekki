@@ -8,9 +8,14 @@ import 'package:material_ui/material_ui.dart';
 bool _fontsLoaded = false;
 bool _materialIconsLoaded = false;
 
-/// Loads the bundled Roboto font assets into the Flutter test engine so
-/// golden tests render authentic typography instead of Ahem fallback glyphs.
-Future<void> loadBundledRobotoFonts() async {
+/// Loads the bundled font assets into the Flutter test engine so golden
+/// tests render authentic typography instead of Ahem fallback glyphs:
+/// the bundled Roboto weights, plus the bundled Noto Sans Symbols 2
+/// subset (`assets/fonts/NotoSansSymbols2-Regular.ttf`) that covers the
+/// glyphs Roboto lacks — suit glyphs ♠♥♦♣, 🂠, ▶ ★ ✓ ✕ (see #443).
+/// Without the subset, table labels, seat tags, and snackbars render
+/// those glyphs as tofu boxes in the goldens.
+Future<void> loadBundledFonts() async {
   if (_fontsLoaded) {
     return;
   }
@@ -28,6 +33,13 @@ Future<void> loadBundledRobotoFonts() async {
     loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
   }
   await loader.load();
+  final symbolBytes = File('assets/fonts/NotoSansSymbols2-Regular.ttf')
+      .readAsBytesSync();
+  final symbolLoader = FontLoader(DekkiTheme.symbolFontFamily);
+  symbolLoader.addFont(
+    Future<ByteData>.value(ByteData.sublistView(symbolBytes)),
+  );
+  await symbolLoader.load();
   _fontsLoaded = true;
 }
 
@@ -80,10 +92,10 @@ File _findMaterialIconsFont() {
   );
 }
 
-/// Loads every font the golden tests need: bundled Roboto plus the
-/// MaterialIcons font from the Flutter SDK.
+/// Loads every font the golden tests need: bundled fonts (Roboto plus the
+/// symbol subset) and the MaterialIcons font from the Flutter SDK.
 Future<void> loadTestFonts() async {
-  await loadBundledRobotoFonts();
+  await loadBundledFonts();
   await loadMaterialIconsFont();
 }
 

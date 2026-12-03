@@ -163,7 +163,7 @@ Future<List<String>> walkFocus(WidgetTester tester, {int maxSteps = 40}) async {
 }
 
 void main() {
-  setUpAll(loadBundledRobotoFonts);
+  setUpAll(loadBundledFonts);
 
   group('keyboard navigation', () {
     testWidgets('home: focus Create table, Enter opens it', (tester) async {

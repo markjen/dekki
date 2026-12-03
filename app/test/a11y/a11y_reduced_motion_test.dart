@@ -12,7 +12,7 @@ import '../games/hearts/hearts_test_fakes.dart';
 import 'a11y_test_helpers.dart';
 
 void main() {
-  setUpAll(loadBundledRobotoFonts);
+  setUpAll(loadBundledFonts);
 
   group('reduced motion', () {
     testWidgets('sending banner shows a static icon, not a spinner', (

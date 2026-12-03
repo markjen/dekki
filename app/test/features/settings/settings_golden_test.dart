@@ -15,9 +15,10 @@ import '../../core/test_helpers.dart';
 /// both Light and Dark, at 1× and 2× text.
 ///
 /// Material icons render as outline boxes here, as in the design-system
-/// goldens: only the Roboto font is loaded in tests.
+/// goldens: only the bundled Roboto and symbol fonts are loaded in tests
+/// (no MaterialIcons font).
 void main() {
-  setUpAll(loadBundledRobotoFonts);
+  setUpAll(loadBundledFonts);
 
   final cases =
       <
