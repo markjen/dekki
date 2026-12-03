@@ -26,7 +26,8 @@ the `test-principal` cargo feature) and use a test token such as
 token for the signed-in account.
 
 ```sh
-DEKKI_AUTH_MODE=test cargo run --locked -p dekki-service --features test-principal
+DEKKI_AUTH_MODE=test DEKKI_INTEROP_ADDR=127.0.0.1:8080 \
+  cargo run --locked -p dekki-service --features test-principal
 ```
 
 ## Quick start
@@ -58,28 +59,18 @@ for (final event in page.events) {
 
 ## Examples
 
-`example/hearts_bot.dart` creates a Hearts table, selects Hearts, starts a
-hand, polls events and plays with a trivial bot (`lib/src/hearts_bot.dart`):
+`example/hearts_bot.dart` creates a table, seats four players, plays a
+complete Hearts hand using the server's legal actions, and polls through
+the settled table's event cursor:
 
 ```sh
 dart run example/hearts_bot.dart
 ```
 
 It runs against the in-process server above (`DEKKI_URL` overrides the
-default `http://127.0.0.1:8080`).
-
-## What works today, and what is blocked
-
-Live on `main`: `CreateSession`, `GetSession`, `ApplyCommand` (select game,
-start hand, rotate invite, archive, restore, leave), `ReadEvents`,
-`GetRuleCatalog`, `ReportName`, `ResolveInvite`, `JoinSession`.
-
-Blocked, and asserted as such by the example:
-
-- Playing a card answers `unimplemented` until the #73 game-flow slice
-  lands, and no cards are dealt until then. The bot logic is implemented
-  and unit-tested (`dart test`); the example submits its pick once the hand
-  view deals cards.
+default `http://127.0.0.1:8080`). Set `DEKKI_TOKEN`, `DEKKI_BOB_TOKEN`,
+`DEKKI_CAROL_TOKEN`, and `DEKKI_DAVE_TOKEN` to use four distinct
+principals with another server.
 
 ## Request IDs and versions
 

@@ -1,41 +1,26 @@
-// Starter example: create a Hearts table and play with a trivial bot (#96).
+// Run a four-player Hearts hand through the public Connect API (#412).
 //
 // Run against the in-process server (the interop CI job does exactly this):
 //
-//   DEKKI_AUTH_MODE=test cargo run --locked -p dekki-service --features test-principal
+//   DEKKI_AUTH_MODE=test DEKKI_INTEROP_ADDR=127.0.0.1:8080 cargo run --locked -p dekki-service --features test-principal
 //   dart run example/hearts_bot.dart
 //
 // The example uses only the public API: CreateSession, GetRuleCatalog,
-// ApplyCommand (select game, start hand) and ReadEvents polling, with the
-// trivial bot from lib/src/hearts_bot.dart.
-//
-// Bob joins with the live code (#73), so the table has two members. One
-// step is still blocked: starting a hand needs at least two seated members,
-// and this starter never seats anyone (seating landed with #218), so the
-// hand start is refused and no cards are dealt. The play below is rejected
-// with `invalid_argument` (no hand, so no hand_id). When the hand view
-// deals cards, the bot submits its own pick; until then it demonstrates
-// the call shape with the canonical opening lead (2 of clubs), which the
-// server refuses before validating the play.
+// JoinSession, ApplyCommand (select game, seat members, start hand, play,
+// settle) and ReadEvents polling. Four distinct principals (Alice, Bob,
+// Carol, Dave) join, take seats 1-4, and play a complete hand from the
+// server's legal actions: four passes of three cards, then thirteen
+// tricks of four cards. Ending the hand settles the points into the run
+// scores, and a poll from before the hand start reads the hand's events
+// through settlement.
 
 import 'dart:io';
 
 import 'package:dekki/dekki.dart';
 import 'package:dekki/src/gen/dekki/card/v1/commands.pb.dart';
+import 'package:dekki/src/gen/dekki/card/v1/common.pb.dart';
 import 'package:dekki/src/gen/dekki/card/v1/hearts.pb.dart';
 import 'package:fixnum/fixnum.dart';
-
-void expectInvalidArgument(Object error, String message) {
-  assert(error is DekkiException, 'expected a DekkiException, got $error');
-  final e = error as DekkiException;
-  assert(e.httpStatus == 400, 'expected HTTP 400, got ${e.httpStatus}');
-  assert(
-    e.code == 'invalid_argument',
-    'expected code invalid_argument, got ${e.code}',
-  );
-  assert(e.message.contains(message), 'expected $message in ${e.message}');
-  assert(e.errorInfo?.domain == 'dekki.card.v1');
-}
 
 Future<void> main() async {
   final env = Platform.environment;
@@ -44,10 +29,12 @@ Future<void> main() async {
     baseUrl: url,
     token: env['DEKKI_TOKEN'] ?? 'test:alice',
   );
-  final bob = DekkiClient(
-    baseUrl: url,
-    token: env['DEKKI_BOB_TOKEN'] ?? 'test:bob',
-  );
+  final guests = [
+    ('Bob', env['DEKKI_BOB_TOKEN'] ?? 'test:bob'),
+    ('Carol', env['DEKKI_CAROL_TOKEN'] ?? 'test:carol'),
+    ('Dave', env['DEKKI_DAVE_TOKEN'] ?? 'test:dave'),
+  ];
+  final clients = <String, DekkiClient>{};
   try {
     final catalog = await alice.getRuleCatalog();
     assert(catalog.options.isNotEmpty, 'catalog is empty');
@@ -62,157 +49,184 @@ Future<void> main() async {
     assert(session.sessionId.isNotEmpty);
     assert(created.joinCode.isNotEmpty, 'CreateSession returned no join code');
     final sessionId = session.sessionId;
+    clients[session.viewerMemberId] = alice;
     print('Created session $sessionId.');
     print('Join code: ${created.joinCode}');
 
+    Future<SessionView> readSession(DekkiClient client) async {
+      final view = await client.getSession(sessionId);
+      assert(view.hasSession(), 'GetSession returned no session');
+      return view.session;
+    }
+
+    // The other three principals join with the live code (#73).
+    for (final (name, token) in guests) {
+      final client = DekkiClient(baseUrl: url, token: token);
+      final joined = await client.joinSession(
+        joinCode: created.joinCode,
+        displayName: name,
+      );
+      assert(joined.hasSession(), 'JoinSession returned no session');
+      assert(
+        joined.session.sessionId == sessionId,
+        'join landed on another session',
+      );
+      clients[joined.session.viewerMemberId] = client;
+      print('$name joined; ${joined.session.members.length} member(s).');
+    }
+    assert(clients.length == 4, 'expected 4 players, saw ${clients.length}');
+
+    var ownerView = await readSession(alice);
     final selected = await alice.selectGame(
       sessionId,
       heartsRules(),
       options: ApplyOptions(
-        expectedStateVersion: session.stateVersion,
-        authorityEpoch: session.authorityEpoch,
+        expectedStateVersion: ownerView.stateVersion,
+        authorityEpoch: ownerView.authorityEpoch,
       ),
     );
-    assert(selected.committedStateVersion > session.stateVersion);
+    assert(selected.hasSession(), 'SelectGame returned no session');
+    ownerView = selected.session;
+    assert(
+      ownerView.stateVersion > session.stateVersion,
+      'select did not advance the state version',
+    );
     print(
       'Selected Hearts (rules v1, target 100) '
-      'at state ${selected.committedStateVersion}.',
+      'at state ${ownerView.stateVersion}.',
     );
 
-    var handStarted = false;
-    var handStateVersion = selected.committedStateVersion;
-    var handAuthorityEpoch = selected.hasSession()
-        ? selected.session.authorityEpoch
-        : Int64.ZERO;
-    try {
-      final started = await alice.startHand(
-        sessionId,
-        options: ApplyOptions(
-          expectedStateVersion: selected.committedStateVersion,
-          authorityEpoch: selected.hasSession()
-              ? selected.session.authorityEpoch
-              : Int64.ZERO,
-        ),
-      );
-      handStarted = true;
-      handStateVersion = started.committedStateVersion;
-      handAuthorityEpoch = started.hasSession()
-          ? started.session.authorityEpoch
-          : Int64.ZERO;
-      print('Started a hand at state ${started.committedStateVersion}.');
-    } on DekkiException catch (e) {
-      // A hand needs at least two seated members. Nobody is seated yet
-      // (seating landed with #218, but this starter does not seat
-      // members), so assert that blocker and continue with the steps
-      // that work.
-      assert(e.code == 'failed_precondition', 'unexpected code ${e.code}');
-      assert(e.message.contains('not enough seated members'), e.message);
-      print('Hand start blocked as expected: ${e.message}.');
+    // Seat every member in join order: Alice 1, Bob 2, Carol 3, Dave 4.
+    // A member already in its seat is left alone.
+    var seatNumber = 0;
+    for (final memberId in clients.keys) {
+      seatNumber++;
+      final seated = ownerView.members
+          .where((member) => member.memberId == memberId)
+          .firstOrNull
+          ?.seatNumber;
+      if (seated != seatNumber) {
+        final response = await alice.setSeat(
+          sessionId,
+          memberId,
+          seatNumber,
+          options: ApplyOptions(
+            expectedStateVersion: ownerView.stateVersion,
+            authorityEpoch: ownerView.authorityEpoch,
+          ),
+        );
+        assert(response.hasSession(), 'SetSeat returned no session');
+        ownerView = response.session;
+      }
     }
+    print('Seated ${clients.length} players.');
 
-    final firstPage = await alice.readEvents(sessionId);
-    final kinds = firstPage.events.map((event) => event.whichEvent()).toList();
-    assert(
-      kinds.contains(EventView_Event.gameSelected),
-      'missing game_selected, saw $kinds',
-    );
-    if (handStarted) {
-      assert(
-        kinds.contains(EventView_Event.handStarted),
-        'missing hand_started, saw $kinds',
-      );
-    }
-    print('Read ${firstPage.events.length} event(s): $kinds.');
-
-    // Poll until the timeout fires, collecting what the poll delivers.
-    final seen = <String>[];
-    final lastCursor = await alice.pollEvents(
+    final cursorBeforeHand = ownerView.eventCursor;
+    final started = await alice.startHand(
       sessionId,
-      afterCursor: firstPage.nextCursor,
-      pollInterval: const Duration(milliseconds: 200),
-      timeout: const Duration(milliseconds: 1200),
-      onEvent: (event) {
-        seen.add('${event.cursor}:${event.whichEvent().name}');
-        return true;
-      },
+      options: ApplyOptions(
+        expectedStateVersion: ownerView.stateVersion,
+        authorityEpoch: ownerView.authorityEpoch,
+      ),
     );
-    print('Polled to cursor $lastCursor (${seen.length} new event(s)).');
+    assert(started.hasSession(), 'StartHand returned no session');
+    ownerView = started.session;
+    assert(ownerView.hasActiveHand(), 'StartHand dealt no hand');
+    final handId = ownerView.activeHand.handId;
+    print('Started hand $handId at state ${ownerView.stateVersion}.');
 
-    // Bob joins with the live code (#73): the second member is in.
-    final joined = await bob.joinSession(
-      joinCode: created.joinCode,
-      displayName: 'Bob',
-    );
-    assert(joined.hasSession(), 'JoinSession returned no session');
-    assert(
-      joined.session.members.length == 2,
-      'expected 2 members, saw ${joined.session.members.length}',
-    );
-    print('Bob joined; ${joined.session.members.length} member(s).');
-
-    // Play a card. With no cards dealt yet the bot demonstrates the call
-    // with the canonical opening lead; once hands are dealt it plays its
-    // own pick. No hand is dealt in this run (the hand start needs a
-    // second seated member, and this starter never seats anyone), so the
-    // server rejects the play: hand_id is required.
-    final view = await alice.getSession(sessionId);
-    final ownCards = view.hasSession() && view.session.hasActiveHand()
-        ? view.session.activeHand.ownCards
-        : <Card>[];
-    final handId = view.hasSession() && view.session.hasActiveHand()
-        ? view.session.activeHand.handId
-        : '';
-    final playCard = ownCards.isNotEmpty
-        ? chooseHeartsCard(ownCards)
-        : card(Rank.RANK_TWO, Suit.SUIT_CLUBS);
-    print(
-      ownCards.isNotEmpty
-          ? 'Bot holds ${ownCards.map(formatCard).join(' ')} '
-                'and plays ${formatCard(playCard)}.'
-          : 'No cards dealt yet (no one is seated); '
-                'demonstrating the play call with 2♣.',
-    );
-    try {
-      await alice.applyCommand(
+    // Four passes of three cards, then thirteen tricks of four cards.
+    for (var turn = 0; turn < 56; turn++) {
+      // Fetch the acting member's projection: legal choices are private.
+      final actorId = ownerView.activeHand.actingMemberId;
+      final actor = clients[actorId];
+      assert(actor != null, 'acting member $actorId is not a player');
+      final view = actor == alice ? ownerView : await readSession(actor!);
+      assert(view.hasActiveHand(), 'no hand in play on turn $turn');
+      final hand = view.activeHand;
+      assert(
+        hand.legalActions.isNotEmpty,
+        'acting member has no legal action on turn $turn',
+      );
+      final legal = hand.legalActions.first;
+      final HeartsCommand hearts;
+      if (legal.hasPassCards()) {
+        final selection = legal.passCards;
+        final passed = selection.eligibleCards
+            .take(selection.minCards)
+            .toList();
+        hearts = HeartsCommand(passCards: CardList(cards: passed));
+        print('Turn $turn: passes ${passed.map(formatCard).join(' ')}.');
+      } else if (legal.hasPlayCards()) {
+        final playCard = chooseHeartsCard(legal.playCards.eligibleCards);
+        hearts = HeartsCommand(playCard: playCard);
+        print('Turn $turn: plays ${formatCard(playCard)}.');
+      } else {
+        throw StateError('unexpected legal action ${legal.whichAction()}');
+      }
+      final played = await actor!.applyCommand(
         ApplyCommandRequest(
           sessionId: sessionId,
           requestId: newRequestId(),
-          // The join bumped the state version after the hand-start
-          // attempt, so the play carries the fresh view's version.
-          // (This play is rejected for its empty hand_id before the
-          // version is checked, so the fresh version only matters once
-          // hands are dealt.)
-          expectedStateVersion: view.hasSession()
-              ? view.session.stateVersion
-              : handStateVersion,
-          authorityEpoch: view.hasSession()
-              ? view.session.authorityEpoch
-              : handAuthorityEpoch,
+          expectedStateVersion: view.stateVersion,
+          authorityEpoch: view.authorityEpoch,
           expectedTurnToken: Int64.ZERO,
-          act: TurnCommand(
-            handId: handId,
-            hearts: HeartsCommand(playCard: playCard),
-          ),
+          act: TurnCommand(handId: handId, hearts: hearts),
         ),
       );
-      assert(false, 'playing a card unexpectedly succeeded');
-    } catch (error) {
-      expectInvalidArgument(error, 'hand_id is required');
-      assert(
-        (error as DekkiException).errorInfo?.metadata['method'] ==
-            'ApplyCommand',
-      );
-      print(
-        'Card play rejected as expected: ${(error as DekkiException).message}',
-      );
+      assert(played.hasSession(), 'ApplyCommand returned no session');
+      ownerView = actor == alice ? played.session : await readSession(alice);
     }
+    assert(
+      !ownerView.activeHand.hasActingMemberId(),
+      'the hand must finish after 56 moves',
+    );
+    print('Played 56 moves; the hand is finished.');
+
+    final endResponse = await alice.endHand(
+      sessionId,
+      options: ApplyOptions(
+        expectedStateVersion: ownerView.stateVersion,
+        authorityEpoch: ownerView.authorityEpoch,
+      ),
+    );
+    assert(endResponse.hasSession(), 'EndHand returned no session');
+    final settled = endResponse.session;
+    assert(
+      settled.gameScores.any((score) => score.points != Int64.ZERO),
+      'expected settled Hearts points, saw ${settled.gameScores}',
+    );
+    print(
+      'Settled: ${settled.gameScores.map((score) => score.points).join(', ')}.',
+    );
+
+    var sawHandStart = false;
+    var reachedSettlement = false;
+    final completedCursor = await alice.pollEvents(
+      sessionId,
+      afterCursor: cursorBeforeHand,
+      pollInterval: const Duration(milliseconds: 200),
+      timeout: const Duration(seconds: 5),
+      onEvent: (event) {
+        sawHandStart |= event.whichEvent() == EventView_Event.handStarted;
+        reachedSettlement = event.cursor == settled.eventCursor;
+        return !reachedSettlement;
+      },
+    );
+    assert(
+      sawHandStart && reachedSettlement,
+      'polling must read from the hand start to settlement',
+    );
+    assert(completedCursor == settled.eventCursor);
+    print('Polled to cursor $completedCursor (settlement reached).');
 
     print(
-      'Hearts starter example passed '
-      '(lifecycle live; Bob joined, play rejected without a hand, see above).',
+      'Hearts starter example passed: '
+      'four players joined and settled a full hand.',
     );
   } finally {
-    alice.close();
-    bob.close();
+    for (final client in clients.values) {
+      client.close();
+    }
   }
 }
