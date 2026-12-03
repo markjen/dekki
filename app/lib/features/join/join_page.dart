@@ -16,6 +16,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../lobby/report_name_validation.dart';
 import 'invite_code.dart';
 import 'invite_resolution.dart';
 
@@ -57,7 +58,7 @@ class _JoinPageState extends State<JoinPage> {
   String? _joinedAs;
   bool _busy = false;
   bool _formatError = false;
-  bool _nameError = false;
+  String? _nameError;
   InviteFailure? _failure;
 
   @override
@@ -123,15 +124,23 @@ class _JoinPageState extends State<JoinPage> {
 
   Future<void> _join() async {
     final preview = _preview;
-    final name = _nameController.text.trim();
     if (preview == null) return;
-    if (name.isEmpty) {
-      setState(() => _nameError = true);
+    // Client-side mirror of the server name rules (#71, #431): show the
+    // rejection inline before anything is sent. The preview and the
+    // entered name stay put so the player can correct the name.
+    final validation = validateName(NameKind.displayName, _nameController.text);
+    final rejection = validation.rejection;
+    if (rejection != null) {
+      setState(
+        () =>
+            _nameError = nameRejectionMessage(NameKind.displayName, rejection),
+      );
       return;
     }
+    final name = validation.name!;
     setState(() {
       _busy = true;
-      _nameError = false;
+      _nameError = null;
       _failure = null;
     });
     try {
@@ -289,12 +298,12 @@ class _JoinPageState extends State<JoinPage> {
           decoration: InputDecoration(
             labelText: 'Your name at this table',
             hintText: 'Your display name',
-            errorText: _nameError ? 'Enter a name to join with.' : null,
+            errorText: _nameError,
           ),
           textCapitalization: TextCapitalization.words,
           enabled: !_busy,
           onChanged: (_) {
-            if (_nameError) setState(() => _nameError = false);
+            if (_nameError != null) setState(() => _nameError = null);
           },
           onSubmitted: (_) => _join(),
         ),

@@ -116,6 +116,23 @@ NameValidation validateName(NameKind kind, String raw) {
   return NameValidation.valid(trimmed);
 }
 
+/// The inline message for a [NameRejection] on a name of [kind] — the
+/// same wording Create table shows, so join shows the same rejection
+/// the server would return.
+String nameRejectionMessage(NameKind kind, NameRejection rejection) {
+  final noun = kind == NameKind.tableTitle ? 'table name' : 'display name';
+  return switch (rejection) {
+    NameRejection.empty => 'Enter a $noun.',
+    NameRejection.tooLong => 'Keep it under ${kind.maxChars} characters.',
+    NameRejection.invalidCharacter => 'Remove invisible or control characters.',
+    NameRejection.confusable =>
+      'Mixing lookalike letters from another alphabet isn\u2019t allowed.',
+    NameRejection.blockedWord => 'That word isn\u2019t allowed in a $noun.',
+    NameRejection.reservedWord =>
+      'That name looks like Dekki or support \u2014 pick another.',
+  };
+}
+
 /// Control, format, line/paragraph-separator and zero-width characters.
 bool _isDisallowedRune(int rune) {
   return rune < 0x20 ||

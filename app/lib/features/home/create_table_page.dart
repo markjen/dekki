@@ -227,17 +227,7 @@ String? validateNameOrNull(NameKind kind, String raw) {
   final validation = validateName(kind, raw);
   final rejection = validation.rejection;
   if (rejection == null) return null;
-  final noun = kind == NameKind.tableTitle ? 'table name' : 'display name';
-  return switch (rejection) {
-    NameRejection.empty => 'Enter a $noun.',
-    NameRejection.tooLong => 'Keep it under ${kind.maxChars} characters.',
-    NameRejection.invalidCharacter => 'Remove invisible or control characters.',
-    NameRejection.confusable =>
-      'Mixing lookalike letters from another alphabet isn\u2019t allowed.',
-    NameRejection.blockedWord => 'That word isn\u2019t allowed in a $noun.',
-    NameRejection.reservedWord =>
-      'That name looks like Dekki or support \u2014 pick another.',
-  };
+  return nameRejectionMessage(kind, rejection);
 }
 
 /// Plain note for create-flow states; the message carries the state.
