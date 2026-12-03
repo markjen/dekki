@@ -566,6 +566,17 @@ HoldemScenario holdemFoldWinScenario() {
   );
 }
 
+/// The same scenario with the live table stream's settled pots on the
+/// session's active hand and the Hold'em view's awards cleared, so a
+/// test proves the adapter reads the winners from the live stream
+/// rather than the view's awards.
+HoldemScenario holdemLiveSettled(HoldemScenario scenario, List<Pot> pots) {
+  final session = scenario.session.deepCopy()
+    ..activeHand = HandView(handId: 'settled', stage: 'complete', pots: pots);
+  final view = scenario.view.deepCopy()..awards.clear();
+  return (session: session, view: view);
+}
+
 /// Mockup `he-stale`: the table after Mia raised to 60 — the view a
 /// refused wager refreshes to. Call 60, raise to 90–760, draft 120
 /// still legal. Pot 270.

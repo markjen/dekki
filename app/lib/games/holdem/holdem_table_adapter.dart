@@ -52,6 +52,10 @@ import 'holdem_view_model.dart';
 ///
 /// The shared hand view supplies folds, total contributions and settled
 /// pot winners. Older snapshots still use eligibility and award inference.
+/// The showdown headline, reveal awards and player-detail winnings read
+/// the live settled pots first and fall back to the view's awards, so a
+/// current table stream drives the result even when the Hold'em view's
+/// awards are absent.
 ///
 /// No model is needed: this is presentation only. No game rule or
 /// shared state changes; the adapter only renders the server's view
@@ -479,9 +483,10 @@ class HoldemTableAdapter implements GameTableAdapter {
   }
 
   Widget _showdownCenter(SessionView session, HoldEmView view) {
+    final winnings = _winnings(session, view);
     final children = <Widget>[
       Text(
-        _showdownHeadline(session, view),
+        _showdownHeadline(session, view, winnings),
         style: const TextStyle(fontWeight: FontWeight.w700),
         textAlign: TextAlign.center,
       ),
@@ -500,12 +505,40 @@ class HoldemTableAdapter implements GameTableAdapter {
       }
     }
     for (final reveal in view.reveals) {
-      children.add(_revealRow(session, view, reveal));
+      children.add(_revealRow(session, view, reveal, winnings));
     }
     return _centerColumn(children);
   }
 
-  String _showdownHeadline(SessionView session, HoldEmView view) {
+  /// Winnings by member id for the showdown: the live settled pots
+  /// when they name winners, otherwise the Hold'em view's awards
+  /// mapped through seats (older snapshots). Refunds are included,
+  /// as they are in the awards.
+  Map<String, int> _winnings(SessionView session, HoldEmView view) {
+    final live = holdemSettledWinnings(session);
+    if (live.isNotEmpty) {
+      return live;
+    }
+    final winnings = <String, int>{};
+    for (final award in view.awards) {
+      final amount = award.amount.toInt();
+      if (amount <= 0) {
+        continue;
+      }
+      final memberId = holdemMemberIdOnSeat(session, award.seat);
+      if (memberId == null) {
+        continue;
+      }
+      winnings[memberId] = (winnings[memberId] ?? 0) + amount;
+    }
+    return winnings;
+  }
+
+  String _showdownHeadline(
+    SessionView session,
+    HoldEmView view,
+    Map<String, int> winnings,
+  ) {
     if (view.foldWinSeat != 0) {
       if (view.foldWinSeat == holdemViewerSeat(session)) {
         return 'You take the pot — everyone else folded';
@@ -514,26 +547,29 @@ class HoldemTableAdapter implements GameTableAdapter {
       return '$winner takes the pot — everyone else folded';
     }
     final viewerSeat = holdemViewerSeat(session);
-    final viewerAward = holdemAwardForSeat(view, viewerSeat);
-    if (viewerAward != null) {
+    final viewerWin = winnings[session.viewerMemberId];
+    if (viewerWin != null) {
       final reveal = holdemRevealForSeat(view, viewerSeat);
       final hand = reveal != null && reveal.handName.isNotEmpty
           ? ' with ${reveal.handName}'
           : '';
-      return 'You win ${viewerAward.amount}$hand';
+      return 'You win $viewerWin$hand';
     }
-    HoldEmAward? best;
-    for (final award in view.awards) {
-      if (best == null || award.amount > best.amount) {
-        best = award;
+    String? bestId;
+    var bestAmount = 0;
+    for (final entry in winnings.entries) {
+      if (entry.value > bestAmount) {
+        bestId = entry.key;
+        bestAmount = entry.value;
       }
     }
-    if (best != null) {
-      final reveal = holdemRevealForSeat(view, best.seat);
+    if (bestId != null) {
+      final seat = holdemSeatOfMember(session, bestId);
+      final reveal = seat == 0 ? null : holdemRevealForSeat(view, seat);
       final hand = reveal != null && reveal.handName.isNotEmpty
           ? ' with ${reveal.handName}'
           : '';
-      return '${_seatName(session, best.seat)} wins ${best.amount}$hand';
+      return '${_seatName(session, seat)} wins $bestAmount$hand';
     }
     return 'Hand complete';
   }
@@ -548,16 +584,9 @@ class HoldemTableAdapter implements GameTableAdapter {
       );
     }
     final amounts = <String>[];
-    if (winners.isNotEmpty) {
-      final amount = pot.amount.toInt();
-      final evenShare = amount ~/ winners.length;
-      final oddChips = amount % winners.length;
-      for (var i = 0; i < winners.length; i++) {
-        final memberId = winners[i];
-        final verb = memberId == session.viewerMemberId ? 'win' : 'wins';
-        final share = evenShare + (i < oddChips ? 1 : 0);
-        amounts.add('${_name(session, memberId)} $verb $share');
-      }
+    for (final share in holdemSettledPotShares(pot)) {
+      final verb = share.memberId == session.viewerMemberId ? 'win' : 'wins';
+      amounts.add('${_name(session, share.memberId)} $verb ${share.amount}');
     }
     final winnerText = amounts.isEmpty ? '' : ' — ${amounts.join(', ')}';
     return Text(
@@ -585,13 +614,18 @@ class HoldemTableAdapter implements GameTableAdapter {
     );
   }
 
-  Widget _revealRow(SessionView session, HoldEmView view, HoldEmReveal reveal) {
+  Widget _revealRow(
+    SessionView session,
+    HoldEmView view,
+    HoldEmReveal reveal,
+    Map<String, int> winnings,
+  ) {
     final name = _seatName(session, reveal.seat);
     final verb = reveal.seat == holdemViewerSeat(session) ? 'show' : 'shows';
-    final award = holdemAwardForSeat(view, reveal.seat);
-    final won = award == null ? '' : ' · +${award.amount}';
+    final won = winnings[holdemMemberIdOnSeat(session, reveal.seat)];
+    final wonText = won == null ? '' : ' · +$won';
     if (!reveal.shown) {
-      return Text('$name mucked$won');
+      return Text('$name mucked$wonText');
     }
     final cards = reveal.holeCards
         .map(holdemWireCard)
@@ -606,7 +640,7 @@ class HoldemTableAdapter implements GameTableAdapter {
         Text('$name $verb '),
         for (final card in cards)
           DekkiPlayingCard(size: PlayingCardSize.small, card: card),
-        Text('$hand$won'),
+        Text('$hand$wonText'),
       ],
     );
   }
@@ -829,9 +863,9 @@ class HoldemTableAdapter implements GameTableAdapter {
         rows.add(const DekkiDetailRow(label: 'Showed', value: 'Mucked'));
       }
     }
-    final award = holdemAwardForSeat(view, seat);
-    if (award != null) {
-      rows.add(DekkiDetailRow(label: 'Won', value: '${award.amount}'));
+    final won = _winnings(session, view)[memberId];
+    if (won != null) {
+      rows.add(DekkiDetailRow(label: 'Won', value: '$won'));
     }
     return TablePlayerDetails(status: status, tag: tag, rows: rows);
   }
