@@ -101,6 +101,25 @@ void main() {
       }
     });
 
+    testWidgets('two Retry taps before a rebuild issue one read', (
+      tester,
+    ) async {
+      final source = _PendingRecentTablesRetry();
+      await tester.pumpWidget(
+        buildDekkiTestApp(child: HistoryPage(source: source)),
+      );
+      await tester.pumpAndSettle();
+      final retry = find.widgetWithText(FilledButton, 'Retry');
+
+      await tester.tap(retry);
+      await tester.tap(retry);
+      expect(source.reads, 2); // The initial failure and one retry.
+
+      source.retry.complete(await FakeHistorySource().listMySessions());
+      await tester.pumpAndSettle();
+      expect(find.text('Friday cards'), findsOneWidget);
+    });
+
     testWidgets('explains the unavailable build without offering Retry', (
       tester,
     ) async {
@@ -438,6 +457,26 @@ final class _CyclicReplaySource implements HistorySource {
       response.nextPageToken = pageTokens[1];
     }
     return response;
+  }
+
+  @override
+  Never noSuchMethod(Invocation invocation) => throw UnsupportedError(
+    'Unexpected history request: ${invocation.memberName}',
+  );
+}
+
+final class _PendingRecentTablesRetry implements HistorySource {
+  final retry = Completer<ListMySessionsResponse>();
+  var reads = 0;
+
+  @override
+  Future<ListMySessionsResponse> listMySessions({
+    String pageToken = '',
+    int pageSize = 50,
+  }) {
+    reads++;
+    if (reads == 1) return Future.error(StateError('Initial load failed'));
+    return retry.future;
   }
 
   @override
