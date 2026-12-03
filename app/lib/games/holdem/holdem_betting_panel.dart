@@ -321,16 +321,23 @@ class _HoldemBettingPanelState extends State<HoldemBettingPanel> {
                 const SizedBox(width: 8),
                 SizedBox(
                   width: 96,
-                  child: TextField(
-                    controller: _fieldController,
-                    enabled: !sending,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      border: OutlineInputBorder(),
+                  child: MergeSemantics(
+                    child: Semantics(
+                      label: '$_verb amount in chips',
+                      child: TextField(
+                        controller: _fieldController,
+                        enabled: !sending,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: _onFieldChanged,
+                      ),
                     ),
-                    onChanged: _onFieldChanged,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -360,15 +367,24 @@ class _HoldemBettingPanelState extends State<HoldemBettingPanel> {
             ),
             if (range.min < range.max) ...[
               const SizedBox(height: 4),
-              Slider(
-                value: _draft.clamp(range.min, range.max).toDouble(),
-                min: range.min.toDouble(),
-                max: range.max.toDouble(),
-                divisions: range.max - range.min <= 200
-                    ? range.max - range.min
-                    : null,
-                label: '$_draft',
-                onChanged: sending ? null : (value) => _setDraft(value.round()),
+              MergeSemantics(
+                child: Semantics(
+                  label: 'Adjust ${_verb.toLowerCase()} amount',
+                  child: Slider(
+                    value: _draft.clamp(range.min, range.max).toDouble(),
+                    min: range.min.toDouble(),
+                    max: range.max.toDouble(),
+                    divisions: range.max - range.min <= 200
+                        ? range.max - range.min
+                        : null,
+                    label: '$_draft',
+                    semanticFormatterCallback: (value) =>
+                        '${value.round()} chips',
+                    onChanged: sending
+                        ? null
+                        : (value) => _setDraft(value.round()),
+                  ),
+                ),
               ),
             ],
             Wrap(
