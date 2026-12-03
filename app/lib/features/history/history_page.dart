@@ -118,10 +118,10 @@ class _HistoryPageState extends State<HistoryPage> {
       return HistoryErrorView(
         error: _error!,
         fallbackMessage: _loadError,
-        onRetry: _loadFirstPage,
+        onRetry: _nextPageToken.isEmpty ? _loadFirstPage : _loadMore,
       );
     }
-    if (_sessions.isEmpty) {
+    if (_sessions.isEmpty && !_hasMore) {
       return const HistoryEmptyView(
         message: 'No tables yet.\nTables you join will appear here.',
       );

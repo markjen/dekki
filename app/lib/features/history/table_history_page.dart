@@ -266,7 +266,9 @@ class _TableHistoryPageState extends State<TableHistoryPage> {
                 loadingMore: _handsLoadingMore,
                 hasMore: _handsHasMore,
                 error: _handsError,
-                onRetry: _loadHandsFirstPage,
+                onRetry: _handsToken.isEmpty
+                    ? _loadHandsFirstPage
+                    : _loadHandsMore,
                 onLoadMore: _loadHandsMore,
                 onOpenHand: _openReplay,
               ),
@@ -277,7 +279,9 @@ class _TableHistoryPageState extends State<TableHistoryPage> {
                 loadingMore: _entriesLoadingMore,
                 hasMore: _entriesHasMore,
                 error: _entriesError,
-                onRetry: _loadEntriesFirstPage,
+                onRetry: _entriesToken.isEmpty
+                    ? _loadEntriesFirstPage
+                    : _loadEntriesMore,
                 onLoadMore: _loadEntriesMore,
                 onOpenHand: _openReplayById,
               ),
@@ -322,7 +326,7 @@ class _HandsView extends StatelessWidget {
         onRetry: onRetry,
       );
     }
-    if (hands.isEmpty) {
+    if (hands.isEmpty && !hasMore) {
       return const HistoryEmptyView(message: 'No hands yet.');
     }
     final groups = groupHandsByGameAndDate(hands);
@@ -398,7 +402,7 @@ class _ChipsView extends StatelessWidget {
         onRetry: onRetry,
       );
     }
-    if (entries.isEmpty) {
+    if (entries.isEmpty && !hasMore) {
       return const HistoryEmptyView(
         message:
             'No chip activity yet.\nGrants, contributions and awards '
@@ -407,23 +411,24 @@ class _ChipsView extends StatelessWidget {
     }
     // Entries arrive newest first, so the first row's balanceAfter is the
     // current running balance.
-    final balance = entries.first.balanceAfter;
     final handNumbers = {
       for (final hand in hands) hand.handId: hand.handNumber.toInt(),
     };
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Card(
-          child: ListTile(
-            title: const Text('Balance'),
-            trailing: Text(
-              balance.toString(),
-              style: Theme.of(context).textTheme.titleLarge,
+        if (entries.isNotEmpty) ...[
+          Card(
+            child: ListTile(
+              title: const Text('Balance'),
+              trailing: Text(
+                entries.first.balanceAfter.toString(),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 8),
+          const SizedBox(height: 8),
+        ],
         for (final entry in entries)
           _ChipRow(
             entry: entry,
