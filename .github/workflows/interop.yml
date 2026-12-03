@@ -167,16 +167,79 @@ jobs:
           # here — no credentials are verified, the catalog fixture is
           # served without auth. The invite keys are test-only, never
           # production.
-          DEKKI_IDENTITY_PLATFORM_PROJECT=dekki-test \
-            DEKKI_INTEROP_ORIGIN=http://localhost:8081 \
-            DEKKI_INVITE_INDEX_KEYS=1:0101010101010101010101010101010101010101010101010101010101010101 \
-            DEKKI_INVITE_WRAP_KEY=0202020202020202020202020202020202020202020202020202020202020202 \
-            "$GITHUB_WORKSPACE/target/debug/dekki-server" &
-          server=$!
+          # The Connect server backing the device test. Factored into a
+          # function so a retry boundary can restart it if it died (see
+          # #373); the EXIT trap kills whatever pid $server holds when it
+          # runs, so a restart is picked up automatically.
+          start_connect_server() {
+            DEKKI_IDENTITY_PLATFORM_PROJECT=dekki-test \
+              DEKKI_INTEROP_ORIGIN=http://localhost:8081 \
+              DEKKI_INVITE_INDEX_KEYS=1:0101010101010101010101010101010101010101010101010101010101010101 \
+              DEKKI_INVITE_WRAP_KEY=0202020202020202020202020202020202020202020202020202020202020202 \
+              "$GITHUB_WORKSPACE/target/debug/dekki-server" &
+            server=$!
+          }
+          start_connect_server
           trap 'kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true' EXIT
-          curl --fail --silent --show-error --retry 8 --retry-connrefused \
-            -H 'Content-Type: application/json' --data '{}' --output /dev/null \
-            http://127.0.0.1:8080/dekki.card.v1.CardTableService/GetRuleCatalog
+          probe_connect_catalog() {
+            curl --fail --silent --show-error --retry 8 --retry-connrefused \
+              -H 'Content-Type: application/json' --data '{}' --output /dev/null \
+              http://127.0.0.1:8080/dekki.card.v1.CardTableService/GetRuleCatalog
+          }
+          probe_connect_catalog
+          # Re-establish the device endpoint before each attempt (see
+          # #373). The emulator's adb transport can drop and reconnect
+          # between attempts (transport_id 1 -> 2 in run 46961209407):
+          # the adb server discards the device's reverse mappings with
+          # the old transport, while forwards created fresh after the
+          # reconnect still work — so a DDS retry can leave the test
+          # with Connection refused on the emulator loopback URL even
+          # though the server is alive and listening. The host-side
+          # probe alone cannot see that: it only proves the server
+          # listens. So before every attempt: restart the server if it
+          # died, re-install the reverse mapping (idempotent), probe
+          # host readiness, and record the server, the probe result,
+          # the reverse list before and after the repair, and the
+          # transport id at the retry boundary so the artifact shows
+          # which part was unavailable. A dropped mapping is visible
+          # only in the before-repair listing: the repair installs
+          # tcp:8080 first, so a single post-repair listing cannot
+          # tell a dropped mapping from an intact one (see #382
+          # review). A failure here aborts loudly instead of running
+          # a test against an endpoint that is already known to be down.
+          prepare_android_endpoint() {
+            local attempt=$1 boundary="$diag_dir/retry-boundary.attempt-$attempt.txt" status=0
+            {
+              echo "Android Connect test attempt $attempt endpoint check"
+              if kill -0 "$server" 2>/dev/null; then
+                echo "dekki-server pid $server: alive"
+              else
+                echo "dekki-server pid $server: dead; restarting"
+                start_connect_server
+                echo "dekki-server restarted as pid $server"
+              fi
+              echo '--- adb reverse --list (before repair) ---'
+              timeout 30 adb -s "$device" reverse --list || true
+              if timeout 30 adb -s "$device" reverse tcp:8080 tcp:8080; then
+                echo 'adb reverse tcp:8080 tcp:8080: re-established'
+              else
+                echo 'ERROR: adb reverse tcp:8080 tcp:8080 failed'
+                status=1
+              fi
+              if probe_connect_catalog; then
+                echo 'host GetRuleCatalog probe: ok'
+              else
+                echo 'ERROR: host GetRuleCatalog probe failed'
+                status=1
+              fi
+              echo '--- adb reverse --list (after repair) ---'
+              timeout 30 adb -s "$device" reverse --list || true
+              echo '--- adb devices -l ---'
+              timeout 30 adb devices -l || true
+            } > "$boundary" 2>&1
+            cat "$boundary"
+            return "$status"
+          }
           cd "$GITHUB_WORKSPACE/app"
           # On an Android test failure, capture host and emulator state so a
           # Dart Development Service startup failure is diagnosable (see #202):
@@ -207,6 +270,15 @@ jobs:
             # capture going and the empty file is itself the signal.)
             timeout 30 adb -s "$device" shell pidof app.dekki.dev > "$dir/adb-app-pid.txt" 2>&1 || true
             timeout 30 adb forward --list > "$dir/adb-forwards.txt" 2>&1 || true
+            # The reverse mapping is the device's path to the Connect
+            # server (see #373): record it, and the server process,
+            # alongside the forwards. The pre-#373 capture recorded
+            # neither, so a dropped reverse was invisible in the
+            # artifact even though the server was alive and listening.
+            # (dart-processes.txt greps 'dart' only; dekki-server is
+            # Rust, so it needs its own record.)
+            timeout 30 adb -s "$device" reverse --list > "$dir/adb-reverse.txt" 2>&1 || true
+            ps aux | grep '[d]ekki-server' > "$dir/dekki-server-process.txt" 2>&1 || true
           }
           # True when flutter never ran a test: DDS failed to start and the
           # test file failed to load with zero tests passed (see #326).
@@ -286,8 +358,14 @@ jobs:
             # rate-limit dependency resolution before Flutter installs the
             # test APK (#372). Retry the identical invocation for these
             # three pre-test signatures only. Other build errors and test
-            # assertions fail immediately. Each attempt keeps its own log;
-            # flutter-test.log is always the latest attempt.
+            # assertions fail immediately — including a Connection refused
+            # on the catalog endpoint, which means the test loaded and ran
+            # (see #373). Each attempt keeps its own log;
+            # flutter-test.log is always the latest attempt. Before each
+            # attempt, prepare_android_endpoint re-establishes the
+            # device endpoint and records its state at the boundary, so
+            # a retry never runs against a reverse mapping that a
+            # dropped adb transport already discarded (see #373).
             max_attempts=3
             retry_delay_seconds=15
             attempt=1
@@ -295,6 +373,7 @@ jobs:
             while [[ "$attempt" -le "$max_attempts" ]]; do
               attempt_log="$diag_dir/flutter-test.attempt-$attempt.log"
               echo "Android Connect test attempt $attempt of $max_attempts"
+              prepare_android_endpoint "$attempt"
               set +e
               flutter test --verbose --no-pub --flavor dev -d "$device" \
                 --dart-define=DEKKI_INTEROP_URL=http://127.0.0.1:8080 \
