@@ -247,6 +247,7 @@ mod tests {
                 .enumerate()
                 .map(|(index, event)| Sequenced {
                     cursor: index as u64 + 1,
+                    version: 1,
                     event,
                 })
                 .collect(),
