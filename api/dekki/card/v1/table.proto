@@ -239,6 +239,16 @@ message HandView {
   // until a deadline source exists, so clients must treat absence as "no
   // timer", never as an expired turn.
   optional uint64 turn_deadline_unix_ms = 14;
+  // Members who folded this hand, in seat order. Public: a fold is seen
+  // by the whole table. Empty for games without folding (#367).
+  repeated string folded_member_ids = 15;
+  // Each dealt-in member's total chips put in this hand so far, blinds
+  // included, while the hand is in play. Pots leave out any uncalled
+  // excess on the current street, so mid-street these can exceed the pot
+  // total by that excess until the street closes. Empty once the hand is
+  // complete (settled chips show in `pots`) and for games without chips
+  // (#367).
+  repeated MemberAmount hand_contributions = 16;
 }
 
 // One action the acting member may take. Exactly one field is set.

@@ -24,6 +24,11 @@ message Pot {
   uint64 amount = 1;
   // The members eligible to win this pot.
   repeated string eligible_member_ids = 2;
+  // The members this pot went to, set once the hand is complete and
+  // empty while it is in play: the tied best eligible hands at showdown
+  // (in odd-chip order), the sole remaining member on a fold win, or the
+  // sole contributor a refund pot returns to (#367).
+  repeated string winner_member_ids = 3;
 }
 
 // A call: the extra chips needed to match the current bet.

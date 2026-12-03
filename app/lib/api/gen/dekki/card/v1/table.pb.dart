@@ -1754,6 +1754,8 @@ class HandView extends $pb.GeneratedMessage {
     $core.Iterable<$1.GameScore>? scores,
     $core.String? gameRunId,
     $fixnum.Int64? turnDeadlineUnixMs,
+    $core.Iterable<$core.String>? foldedMemberIds,
+    $core.Iterable<$1.MemberAmount>? handContributions,
   }) {
     final $result = create();
     if (handId != null) {
@@ -1798,6 +1800,12 @@ class HandView extends $pb.GeneratedMessage {
     if (turnDeadlineUnixMs != null) {
       $result.turnDeadlineUnixMs = turnDeadlineUnixMs;
     }
+    if (foldedMemberIds != null) {
+      $result.foldedMemberIds.addAll(foldedMemberIds);
+    }
+    if (handContributions != null) {
+      $result.handContributions.addAll(handContributions);
+    }
     return $result;
   }
   HandView._() : super();
@@ -1840,6 +1848,10 @@ class HandView extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(
         14, _omitFieldNames ? '' : 'turnDeadlineUnixMs', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
+    ..pPS(15, _omitFieldNames ? '' : 'foldedMemberIds')
+    ..pc<$1.MemberAmount>(
+        16, _omitFieldNames ? '' : 'handContributions', $pb.PbFieldType.PM,
+        subBuilder: $1.MemberAmount.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -1988,6 +2000,20 @@ class HandView extends $pb.GeneratedMessage {
   $core.bool hasTurnDeadlineUnixMs() => $_has(13);
   @$pb.TagNumber(14)
   void clearTurnDeadlineUnixMs() => clearField(14);
+
+  /// Members who folded this hand, in seat order. Public: a fold is seen
+  /// by the whole table. Empty for games without folding (#367).
+  @$pb.TagNumber(15)
+  $core.List<$core.String> get foldedMemberIds => $_getList(14);
+
+  /// Each dealt-in member's total chips put in this hand so far, blinds
+  /// included, while the hand is in play. Pots leave out any uncalled
+  /// excess on the current street, so mid-street these can exceed the pot
+  /// total by that excess until the street closes. Empty once the hand is
+  /// complete (settled chips show in `pots`) and for games without chips
+  /// (#367).
+  @$pb.TagNumber(16)
+  $core.List<$1.MemberAmount> get handContributions => $_getList(15);
 }
 
 enum LegalAction_Action {
