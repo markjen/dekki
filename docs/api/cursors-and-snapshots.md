@@ -92,5 +92,8 @@ const lastCursor = await dekki.pollEvents(session.sessionId, {
   onEvent: (event) => {
     // Apply each event once, in cursor order.
   },
+  onReset: (snapshot) => {
+    // Replace local state with the snapshot before receiving later events.
+  },
 });
 ```
