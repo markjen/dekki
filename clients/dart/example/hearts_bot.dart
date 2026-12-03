@@ -51,7 +51,6 @@ Future<void> main() async {
     final sessionId = session.sessionId;
     clients[session.viewerMemberId] = alice;
     print('Created session $sessionId.');
-    print('Join code: ${created.joinCode}');
 
     Future<SessionView> readSession(DekkiClient client) async {
       final view = await client.getSession(sessionId);
@@ -156,11 +155,11 @@ Future<void> main() async {
             .take(selection.minCards)
             .toList();
         hearts = HeartsCommand(passCards: CardList(cards: passed));
-        print('Turn $turn: passes ${passed.map(formatCard).join(' ')}.');
+        print('Turn $turn: passes ${passed.length} card(s).');
       } else if (legal.hasPlayCards()) {
         final playCard = chooseHeartsCard(legal.playCards.eligibleCards);
         hearts = HeartsCommand(playCard: playCard);
-        print('Turn $turn: plays ${formatCard(playCard)}.');
+        print('Turn $turn: plays a card.');
       } else {
         throw StateError('unexpected legal action ${legal.whichAction()}');
       }
@@ -192,10 +191,13 @@ Future<void> main() async {
     );
     assert(endResponse.hasSession(), 'EndHand returned no session');
     final settled = endResponse.session;
-    assert(
-      settled.gameScores.any((score) => score.points != Int64.ZERO),
-      'expected settled Hearts points, saw ${settled.gameScores}',
-    );
+    // Throw (not assert): the documented `dart run` invocation does not
+    // enable assertions, so a silent pass here would hide an unsettled hand.
+    if (!settled.gameScores.any((score) => score.points != Int64.ZERO)) {
+      throw StateError(
+        'expected settled Hearts points, saw ${settled.gameScores}',
+      );
+    }
     print(
       'Settled: ${settled.gameScores.map((score) => score.points).join(', ')}.',
     );
@@ -213,11 +215,20 @@ Future<void> main() async {
         return !reachedSettlement;
       },
     );
-    assert(
-      sawHandStart && reachedSettlement,
-      'polling must read from the hand start to settlement',
-    );
-    assert(completedCursor == settled.eventCursor);
+    // Throw (not assert): the documented `dart run` invocation does not
+    // enable assertions, so a poll that times out before settlement must
+    // fail loudly instead of printing success.
+    if (!sawHandStart || !reachedSettlement) {
+      throw StateError(
+        'polling must read from the hand start to settlement',
+      );
+    }
+    if (completedCursor != settled.eventCursor) {
+      throw StateError(
+        'poll completed at $completedCursor, '
+        'expected ${settled.eventCursor}',
+      );
+    }
     print('Polled to cursor $completedCursor (settlement reached).');
 
     print(
