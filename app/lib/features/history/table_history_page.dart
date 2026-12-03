@@ -58,6 +58,9 @@ class _TableHistoryPageState extends State<TableHistoryPage> {
   String get _sessionId => widget.session.sessionId;
 
   Future<void> _loadHandsFirstPage() async {
+    if (_handsLoading) {
+      return;
+    }
     setState(() {
       _handsLoading = true;
       _handsError = null;
@@ -124,6 +127,9 @@ class _TableHistoryPageState extends State<TableHistoryPage> {
   }
 
   Future<void> _loadEntriesFirstPage() async {
+    if (_entriesLoading) {
+      return;
+    }
     setState(() {
       _entriesLoading = true;
       _entriesError = null;

@@ -36,6 +36,9 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   Future<void> _loadFirstPage() async {
+    if (_loading) {
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;

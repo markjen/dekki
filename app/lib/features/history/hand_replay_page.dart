@@ -58,6 +58,9 @@ class _HandReplayPageState extends State<HandReplayPage> {
   }
 
   Future<void> _loadEvents() async {
+    if (_loading) {
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
