@@ -426,10 +426,10 @@ export class DekkiClient {
    * false), invoking `onEvent` for each new event in cursor order.
    * Resolves with the last cursor seen, so a caller can resume with
    * `afterCursor` after a restart instead of replaying from zero.
-   * Aborting cancels the in-flight read as well as the polling delay, and
-   * still resolves with the last delivered cursor. A reset snapshot
-   * requires `onReset`. Polling rejects if a reset arrives without this
-   * callback, and rejects on any non-abort request failure.
+   * Aborting cancels the in-flight read or polling delay and stops
+   * delivering events, resolving with the last delivered cursor.
+   * A reset snapshot requires `onReset`. Polling rejects if a reset
+   * arrives without this callback, or if a request fails for another reason.
    */
   async pollEvents(sessionId: string, options: PollOptions): Promise<bigint> {
     let cursor = options.afterCursor ?? 0n;
@@ -448,6 +448,9 @@ export class DekkiClient {
         }
         throw error;
       }
+      if (signal?.aborted) {
+        return cursor;
+      }
       if (page.resetSnapshot !== undefined) {
         if (options.onReset === undefined) {
           throw new Error('pollEvents received a reset snapshot without an onReset callback');
@@ -455,7 +458,7 @@ export class DekkiClient {
         await options.onReset(page.resetSnapshot);
       }
       for (const event of page.events) {
-        if (options.onEvent(event) === false) {
+        if (options.onEvent(event) === false || signal?.aborted) {
           return event.cursor;
         }
       }
