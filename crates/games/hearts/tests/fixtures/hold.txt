@@ -1,0 +1,81 @@
+# Hearts hand 4, seed 19
+> Playing Hold trick 1 leader 2 turn 2 hearts_broken false
+> trick
+> sizes [13, 13, 13, 13] passed [false, false, false, false] taken [0, 0, 0, 0] points [0, 0, 0, 0] scores None
+> seat 1 hand [2♠ 4♥ 5♠ 6♥ 6♠ 8♦ 9♣ 9♦ 9♥ Q♥ Q♠ A♣ A♦] legal []
+> seat 2 hand [2♣ 2♥ 3♣ 3♦ 3♥ 5♣ 5♥ 6♣ 7♠ J♦ J♥ K♥ K♠] legal [2♣]
+> seat 3 hand [2♦ 3♠ 4♠ 5♦ 6♦ 7♦ 8♣ 9♠ 10♦ 10♥ 10♠ J♣ K♦] legal []
+> seat 4 hand [4♣ 4♦ 7♣ 7♥ 8♥ 8♠ 10♣ J♠ Q♣ Q♦ K♣ A♥ A♠] legal []
+play 2 2♣
+> Playing Hold trick 1 leader 2 turn 3 hearts_broken false
+> trick 2:2♣
+> sizes [13, 12, 13, 13] passed [false, false, false, false] taken [0, 0, 0, 0] points [0, 0, 0, 0] scores None
+> seat 1 hand [2♠ 4♥ 5♠ 6♥ 6♠ 8♦ 9♣ 9♦ 9♥ Q♥ Q♠ A♣ A♦] legal []
+> seat 2 hand [2♥ 3♣ 3♦ 3♥ 5♣ 5♥ 6♣ 7♠ J♦ J♥ K♥ K♠] legal []
+> seat 3 hand [2♦ 3♠ 4♠ 5♦ 6♦ 7♦ 8♣ 9♠ 10♦ 10♥ 10♠ J♣ K♦] legal [8♣ J♣]
+> seat 4 hand [4♣ 4♦ 7♣ 7♥ 8♥ 8♠ 10♣ J♠ Q♣ Q♦ K♣ A♥ A♠] legal []
+play 3 8♣
+> Playing Hold trick 1 leader 2 turn 4 hearts_broken false
+> trick 2:2♣ 3:8♣
+> sizes [13, 12, 12, 13] passed [false, false, false, false] taken [0, 0, 0, 0] points [0, 0, 0, 0] scores None
+> seat 1 hand [2♠ 4♥ 5♠ 6♥ 6♠ 8♦ 9♣ 9♦ 9♥ Q♥ Q♠ A♣ A♦] legal []
+> seat 2 hand [2♥ 3♣ 3♦ 3♥ 5♣ 5♥ 6♣ 7♠ J♦ J♥ K♥ K♠] legal []
+> seat 3 hand [2♦ 3♠ 4♠ 5♦ 6♦ 7♦ 9♠ 10♦ 10♥ 10♠ J♣ K♦] legal []
+> seat 4 hand [4♣ 4♦ 7♣ 7♥ 8♥ 8♠ 10♣ J♠ Q♣ Q♦ K♣ A♥ A♠] legal [4♣ 7♣ 10♣ Q♣ K♣]
+play 4 4♣
+play 1 9♣
+play 1 2♠
+play 2 7♠
+play 3 3♠
+play 4 8♠
+play 4 4♦
+play 1 8♦
+play 2 3♦
+play 3 2♦
+play 1 5♠
+play 2 K♠
+play 3 4♠
+play 4 J♠
+play 2 3♣
+play 3 J♣
+play 4 7♣
+play 1 A♣
+play 1 6♠
+play 2 2♥
+play 3 9♠
+play 4 A♠
+play 4 7♥
+play 1 4♥
+play 2 3♥
+play 3 10♥
+play 3 5♦
+play 4 Q♦
+play 1 9♦
+play 2 J♦
+play 4 8♥
+play 1 6♥
+play 2 5♥
+play 3 6♦
+play 4 10♣
+play 1 9♥
+play 2 5♣
+play 3 7♦
+play 4 Q♣
+play 1 Q♥
+play 2 6♣
+play 3 10♦
+play 4 K♣
+play 1 Q♠
+play 2 J♥
+play 3 10♠
+play 4 A♥
+play 1 A♦
+play 2 K♥
+play 3 K♦
+> Complete Hold trick 13 leader 4 turn 4 hearts_broken true
+> trick
+> sizes [0, 0, 0, 0] passed [false, false, false, false] taken [12, 4, 4, 32] points [0, 0, 4, 22] scores Some([0, 0, 4, 22])
+> seat 1 hand [] legal []
+> seat 2 hand [] legal []
+> seat 3 hand [] legal []
+> seat 4 hand [] legal []
