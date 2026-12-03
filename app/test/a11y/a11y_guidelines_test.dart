@@ -204,6 +204,93 @@ void main() {
         expect(tester.takeException(), isNull);
       });
 
+      for (final (name, resolver, message) in [
+        (
+          'inactive code',
+          const FakeInviteServices(),
+          'This code isn’t active. It may be mistyped, rotated '
+              'or expired. Ask the host for a new link.',
+        ),
+        (
+          'network failure',
+          const UnavailableInviteServices(),
+          'Couldn’t reach Dekki. Your code is saved — try again.',
+        ),
+      ]) {
+        testWidgets('$name has a live region (${brightness.name})', (
+          tester,
+        ) async {
+          setPhoneSize(tester);
+          final semantics = tester.ensureSemantics();
+          try {
+            await tester.pumpWidget(
+              buildDekkiTestApp(
+                brightness: brightness,
+                textScaleFactor: 2,
+                child: JoinPage(inviteResolver: resolver),
+              ),
+            );
+            await tester.pumpAndSettle();
+            await tester.enterText(find.byType(TextField), 'K7QX-4MNB');
+            await tester.tap(find.text('Preview invite'));
+            await tester.pumpAndSettle();
+
+            final banner = find.bySemanticsLabel(message);
+            expect(banner, findsOneWidget);
+            expect(
+              tester.getSemantics(banner),
+              matchesSemantics(label: message, isLiveRegion: true),
+            );
+            expect(find.text('Try again'), findsOneWidget);
+            await checkA11yGuidelines(tester);
+            expect(tester.takeException(), isNull);
+          } finally {
+            semantics.dispose();
+          }
+        });
+      }
+
+      testWidgets('join failure has a live region (${brightness.name})', (
+        tester,
+      ) async {
+        setPhoneSize(tester);
+        final semantics = tester.ensureSemantics();
+        try {
+          await tester.pumpWidget(
+            buildDekkiTestApp(
+              brightness: brightness,
+              textScaleFactor: 2,
+              child: const JoinPage(
+                initialCode: FakeInviteServices.mockupCode,
+                inviteResolver: FakeInviteServices(),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Friday cards'), findsOneWidget);
+          await tester.enterText(find.byType(TextField), 'Jordan');
+          await tester.tap(find.text('Join table'));
+          await tester.pumpAndSettle();
+
+          const message =
+              'Couldn’t reach Dekki. Your code and name are saved — '
+              'try again.';
+          final banner = find.bySemanticsLabel(message);
+          expect(banner, findsOneWidget);
+          expect(
+            tester.getSemantics(banner),
+            matchesSemantics(label: message, isLiveRegion: true),
+          );
+          // The failed join keeps the entered name for retry.
+          final field = tester.widget<TextField>(find.byType(TextField));
+          expect(field.controller?.text, 'Jordan');
+          await checkA11yGuidelines(tester);
+          expect(tester.takeException(), isNull);
+        } finally {
+          semantics.dispose();
+        }
+      });
+
       testWidgets('preview step (${brightness.name})', (tester) async {
         setPhoneSize(tester);
         await tester.pumpWidget(
