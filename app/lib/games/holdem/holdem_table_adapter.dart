@@ -53,7 +53,7 @@ import 'holdem_view_model.dart';
 /// The shared hand view supplies folds, total contributions and settled
 /// pot winners. Older snapshots still use eligibility and award inference.
 ///
-////// No model is needed: this is presentation only. No game rule or
+/// No model is needed: this is presentation only. No game rule or
 /// shared state changes; the adapter only renders the server's view
 /// and submits the commands the view authorises.
 class HoldemTableAdapter implements GameTableAdapter {
