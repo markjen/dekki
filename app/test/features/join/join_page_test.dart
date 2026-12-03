@@ -42,6 +42,7 @@ class _TestJoiner implements TableJoiner {
   _TestJoiner({this.failure});
 
   final InviteFailure? failure;
+  int calls = 0;
   String? lastCode;
   String? lastName;
 
@@ -50,6 +51,7 @@ class _TestJoiner implements TableJoiner {
     required String canonicalCode,
     required String displayName,
   }) async {
+    calls++;
     lastCode = canonicalCode;
     lastName = displayName;
     if (failure != null) throw InviteException(failure!);
@@ -216,7 +218,7 @@ void main() {
 
     await tester.tap(find.text('Join table'));
     await tester.pumpAndSettle();
-    expect(find.text('Enter a name to join with.'), findsOneWidget);
+    expect(find.text('Enter a display name.'), findsOneWidget);
     expect(joined, isNull);
 
     await tester.enterText(find.byType(TextField), 'Rowan');
@@ -233,6 +235,52 @@ void main() {
     );
     expect(find.text('Done'), findsOneWidget);
   });
+
+  testWidgets(
+    'invalid display name shows the reason, then a corrected name joins',
+    (tester) async {
+      final joiner = _TestJoiner();
+      JoinedTable? joined;
+      await _pumpJoinPage(
+        tester,
+        resolver: _TestResolver({'K7QX-4MND': const InviteResolved(_preview)}),
+        joiner: joiner,
+        onJoined: (table) => joined = table,
+      );
+
+      await _enterCode(tester, 'K7QX-4MND');
+      await tester.tap(find.text('Preview invite'));
+      await tester.pumpAndSettle();
+
+      // Too long: rejected inline, never sent to the join handler.
+      await tester.enterText(find.byType(TextField), 'a' * 33);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Join table'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Keep it under 32 characters.'), findsOneWidget);
+      expect(joiner.calls, 0);
+      expect(joined, isNull);
+      // The preview and the entered name stay put for correction.
+      expect(find.text('Friday cards'), findsOneWidget);
+      final field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.controller?.text, 'a' * 33);
+
+      await tester.enterText(find.byType(TextField), 'Rowan');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Join table'));
+      await tester.pumpAndSettle();
+
+      expect(joiner.lastCode, 'K7QX-4MND');
+      expect(joiner.lastName, 'Rowan');
+      expect(joined?.title, 'Friday cards');
+      expect(
+        find.textContaining('You joined Friday cards as Rowan'),
+        findsOneWidget,
+      );
+      expect(find.text('Done'), findsOneWidget);
+    },
+  );
 
   testWidgets('join failure online keeps the name for retry', (tester) async {
     await _pumpJoinPage(
