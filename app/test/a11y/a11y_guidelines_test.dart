@@ -153,26 +153,40 @@ void main() {
         expect(tester.takeException(), isNull);
       });
 
-      testWidgets('online failure keeps values (${brightness.name})', (
+      testWidgets('online failure has a live region (${brightness.name})', (
         tester,
       ) async {
         setPhoneSize(tester);
-        await tester.pumpWidget(
-          buildDekkiTestApp(
-            brightness: brightness,
-            // CreateTablePage defaults to UnavailableInviteServices, so
-            // creating fails and the entered values are kept for retry.
-            child: const CreateTablePage(),
-          ),
-        );
-        await tester.pumpAndSettle();
-        // The AppBar title is also 'Create table'; tap the button.
-        await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
-        await tester.pumpAndSettle();
-        expect(find.text('Try again'), findsOneWidget);
-        expect(find.textContaining('try again'), findsWidgets);
-        await checkA11yGuidelines(tester);
-        expect(tester.takeException(), isNull);
+        final semantics = tester.ensureSemantics();
+        try {
+          await tester.pumpWidget(
+            buildDekkiTestApp(
+              brightness: brightness,
+              child: const CreateTablePage(),
+            ),
+          );
+          await tester.pumpAndSettle();
+          // The AppBar title is also 'Create table'; tap the button.
+          await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
+          await tester.pumpAndSettle();
+
+          const message =
+              'Couldn’t reach Dekki. Your table name and choices are saved — '
+              'try again.';
+          expect(
+            tester.getSemantics(find.bySemanticsLabel(message)),
+            isSemantics(label: message, isLiveRegion: true),
+          );
+          final retry = find.widgetWithText(FilledButton, 'Try again');
+          expect(
+            tester.getSemantics(retry),
+            isSemantics(label: 'Try again', isButton: true, hasTapAction: true),
+          );
+          await checkA11yGuidelines(tester);
+          expect(tester.takeException(), isNull);
+        } finally {
+          semantics.dispose();
+        }
       });
     }
   });
