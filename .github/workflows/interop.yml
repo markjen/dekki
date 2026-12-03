@@ -196,10 +196,14 @@ jobs:
           # listens. So before every attempt: restart the server if it
           # died, re-install the reverse mapping (idempotent), probe
           # host readiness, and record the server, the probe result,
-          # the reverse list and the transport id at the retry boundary
-          # so the artifact shows which part was unavailable. A
-          # failure here aborts loudly instead of running a test
-          # against an endpoint that is already known to be down.
+          # the reverse list before and after the repair, and the
+          # transport id at the retry boundary so the artifact shows
+          # which part was unavailable. A dropped mapping is visible
+          # only in the before-repair listing: the repair installs
+          # tcp:8080 first, so a single post-repair listing cannot
+          # tell a dropped mapping from an intact one (see #382
+          # review). A failure here aborts loudly instead of running
+          # a test against an endpoint that is already known to be down.
           prepare_android_endpoint() {
             local attempt=$1 boundary="$diag_dir/retry-boundary.attempt-$attempt.txt" status=0
             {
@@ -211,6 +215,8 @@ jobs:
                 start_connect_server
                 echo "dekki-server restarted as pid $server"
               fi
+              echo '--- adb reverse --list (before repair) ---'
+              timeout 30 adb -s "$device" reverse --list || true
               if timeout 30 adb -s "$device" reverse tcp:8080 tcp:8080; then
                 echo 'adb reverse tcp:8080 tcp:8080: re-established'
               else
@@ -223,7 +229,7 @@ jobs:
                 echo 'ERROR: host GetRuleCatalog probe failed'
                 status=1
               fi
-              echo '--- adb reverse --list ---'
+              echo '--- adb reverse --list (after repair) ---'
               timeout 30 adb -s "$device" reverse --list || true
               echo '--- adb devices -l ---'
               timeout 30 adb devices -l || true
