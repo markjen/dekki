@@ -69,17 +69,36 @@ void main() {
       expect(find.textContaining('No tables yet'), findsOneWidget);
     });
 
-    testWidgets('shows an error state and retries', (tester) async {
-      final source = _FlakyHistorySource();
-      await tester.pumpWidget(
-        buildDekkiTestApp(child: HistoryPage(source: source)),
-      );
-      await tester.pumpAndSettle();
+    testWidgets('exposes the load error as a live region and retries', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        final source = _FlakyHistorySource();
+        await tester.pumpWidget(
+          buildDekkiTestApp(child: HistoryPage(source: source)),
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.text("Couldn't load your tables."), findsOneWidget);
-      await tester.tap(find.text('Retry'));
-      await tester.pumpAndSettle();
-      expect(find.text('Friday cards'), findsOneWidget);
+        const message = "Couldn't load your tables.";
+        final error = find.bySemanticsLabel(message);
+        expect(error, findsOneWidget);
+        expect(
+          tester.getSemantics(error),
+          isSemantics(label: message, isLiveRegion: true),
+        );
+        final retry = find.widgetWithText(FilledButton, 'Retry');
+        expect(
+          tester.getSemantics(retry),
+          isSemantics(label: 'Retry', isButton: true, hasTapAction: true),
+        );
+        await tester.tap(retry);
+        await tester.pumpAndSettle();
+        expect(error, findsNothing);
+        expect(find.text('Friday cards'), findsOneWidget);
+      } finally {
+        semantics.dispose();
+      }
     });
 
     testWidgets('explains the unavailable build without offering Retry', (

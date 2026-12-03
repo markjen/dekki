@@ -49,10 +49,16 @@ class HistoryErrorView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              failure is HistoryUnavailable ? failure.message : fallbackMessage,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyLarge,
+            Semantics(
+              container: true,
+              liveRegion: true,
+              child: Text(
+                failure is HistoryUnavailable
+                    ? failure.message
+                    : fallbackMessage,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyLarge,
+              ),
             ),
             if (failure is! HistoryUnavailable) ...[
               const SizedBox(height: 12),
