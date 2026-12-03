@@ -126,9 +126,8 @@ class _HandReplayPageState extends State<HandReplayPage> {
           ? const Center(child: CircularProgressIndicator())
           : _error != null && _events.isEmpty
           ? HistoryErrorView(
-              message: _error is HistoryUnavailable
-                  ? (_error! as HistoryUnavailable).message
-                  : "Couldn't load this hand's replay.",
+              error: _error!,
+              fallbackMessage: "Couldn't load this hand's replay.",
               onRetry: _loadEvents,
             )
           : _events.isEmpty

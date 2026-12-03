@@ -80,6 +80,23 @@ void main() {
       expect(find.text('Friday cards'), findsOneWidget);
     });
 
+    testWidgets('explains the unavailable build without offering Retry', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        buildDekkiTestApp(
+          child: const HistoryPage(source: UnavailableHistorySource()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Table history is unavailable in this version of Dekki.'),
+        findsOneWidget,
+      );
+      expect(find.text('Retry'), findsNothing);
+    });
+
     testWidgets('opening a table shows its hands', (tester) async {
       await tester.pumpWidget(
         buildDekkiTestApp(child: HistoryPage(source: FakeHistorySource())),

@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'history_source.dart';
+
 /// Shared empty/error/load-more views for the History screens.
 ///
 /// Every paginated list in this feature renders one of these three
 /// states alongside its rows: an empty state when the API returns no
-/// rows, an error state with a retry button when a page fails, and a
+/// rows, an error state with a retry button for load errors, and a
 /// "Load more" button while the server reports another page.
 class HistoryEmptyView extends StatelessWidget {
   const HistoryEmptyView({required this.message, super.key});
@@ -28,16 +30,19 @@ class HistoryEmptyView extends StatelessWidget {
 
 class HistoryErrorView extends StatelessWidget {
   const HistoryErrorView({
-    required this.message,
+    required this.error,
+    required this.fallbackMessage,
     required this.onRetry,
     super.key,
   });
 
-  final String message;
+  final Object error;
+  final String fallbackMessage;
   final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
+    final failure = error;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -45,12 +50,14 @@ class HistoryErrorView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              message,
+              failure is HistoryUnavailable ? failure.message : fallbackMessage,
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyLarge,
             ),
-            const SizedBox(height: 12),
-            FilledButton(onPressed: onRetry, child: const Text('Retry')),
+            if (failure is! HistoryUnavailable) ...[
+              const SizedBox(height: 12),
+              FilledButton(onPressed: onRetry, child: const Text('Retry')),
+            ],
           ],
         ),
       ),
