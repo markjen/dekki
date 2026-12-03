@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart' show MemberAmount;
+import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart'
+    show MemberAmount, Phase;
 import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart' show HandView;
 import 'package:dekki/api/table_command_sync.dart';
@@ -565,15 +566,12 @@ void main() {
       expect(find.textContaining('Mia shows'), findsNothing);
       expect(find.textContaining('Leo shows'), findsNothing);
 
-      // The Ready button renders, but the table screen gates every action
-      // on activeHand.actingMemberId == viewer, so with the hand over it
-      // is disabled and the SetReady submit cannot fire yet. That is a
-      // #80 framework gap; the adapter itself returns the Ready action
-      // without an active hand.
       final ready = find.widgetWithText(FilledButton, 'Ready');
       expect(ready, findsOneWidget);
-      expect(tester.widget<FilledButton>(ready).onPressed, isNull);
-      expect(server.requests, isEmpty);
+      expect(tester.widget<FilledButton>(ready).onPressed, isNotNull);
+      await tapPanelButton(tester, ready);
+      await tester.pumpAndSettle();
+      expect(server.requests.single.setReady.ready, isTrue);
     });
 
     testWidgets('amounts force a multi-pot showdown attribution', (
@@ -623,6 +621,16 @@ void main() {
       expect(find.text('Side pot 50 · returned to Jo'), findsOneWidget);
     });
 
+    testWidgets('Ready is disabled on an archived table', (tester) async {
+      final server = serverFor(holdemShowdownScenario());
+      server.session = server.session.deepCopy()..phase = Phase.PHASE_ARCHIVED;
+      await showHoldemTable(tester, server);
+
+      final ready = find.widgetWithText(FilledButton, 'Ready');
+      expect(tester.widget<FilledButton>(ready).onPressed, isNull);
+      expect(server.requests, isEmpty);
+    });
+
     testWidgets('a fold win names the winner without revealing cards', (
       tester,
     ) async {
@@ -634,11 +642,9 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('shows'), findsNothing);
-      // Ready renders disabled at hand-complete: the table screen gates
-      // every action on the acting seat (see the showdown test above).
       final ready = find.widgetWithText(FilledButton, 'Ready');
       expect(ready, findsOneWidget);
-      expect(tester.widget<FilledButton>(ready).onPressed, isNull);
+      expect(tester.widget<FilledButton>(ready).onPressed, isNotNull);
     });
   });
 

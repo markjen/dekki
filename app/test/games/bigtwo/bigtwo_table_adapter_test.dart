@@ -32,10 +32,9 @@ void main() {
       request.act.bigTwo;
 
   List<PlayingCard> submittedCards(ApplyCommandRequest request) {
-    return submittedBigTwo(request).playCards.cards
-        .map(bigtwoWireCard)
-        .whereType<PlayingCard>()
-        .toList();
+    return submittedBigTwo(
+      request,
+    ).playCards.cards.map(bigtwoWireCard).whereType<PlayingCard>().toList();
   }
 
   BigTwoTableAdapter adapterFor(
@@ -514,7 +513,7 @@ void main() {
       expect(find.text('Sam'), findsWidgets);
       final ready = find.widgetWithText(FilledButton, 'Ready');
       expect(ready, findsOneWidget);
-      expect(tester.widget<FilledButton>(ready).onPressed, isNull);
+      expect(tester.widget<FilledButton>(ready).onPressed, isNotNull);
     });
   });
 

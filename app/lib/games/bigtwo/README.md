@@ -37,8 +37,5 @@ Known follow-ups (not in this issue's Writes):
 - Grouped cards are not lifted in the fan: the fan's selection is
   owned by the table screen, so lifting grouped cards needs a #80
   follow-up for adapter-driven selection.
-- The finish screen's Ready button renders disabled until the
-  framework has a path for session-level actions between hands (same
-  #80 follow-up as the Euchre score screen).
 - The mockup's "Run standings after hand 1" line needs run data the
   `BigTwoView` does not carry yet (#73 follow-up).
