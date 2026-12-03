@@ -71,6 +71,7 @@ use dekki_game_hearts::{
 use dekki_game_holdem::{
     Action as HoldemAction, Config as HoldemConfig, Error as HoldemError, Event as HoldemEvent,
     Holdem, Outcome, Phase as HoldemPhase, State as HoldemState, Street as HoldemStreet,
+    pots::Pot as HoldemPot,
 };
 use dekki_proto::v1::{
     AllInOption, CallOption, Card as ProtoCard, CardSelection, Empty, ErrorReason, GameRules,
@@ -1721,6 +1722,28 @@ fn big_two_view(
     }
 }
 
+/// The member IDs of `seats` in this hand, skipping empty seats.
+fn member_ids(state: &FlowState, seats: &[Seat]) -> Vec<String> {
+    seats
+        .iter()
+        .filter_map(|seat| state.member_at(*seat))
+        .map(|member| member.0.to_string())
+        .collect()
+}
+
+/// A settled showdown pot on the wire: who it went to is the tied best
+/// eligible hands, or the sole contributor a refund pot returns to (#367).
+fn settled_pot(state: &FlowState, pot: &HoldemPot) -> ProtoPot {
+    ProtoPot {
+        amount: pot.amount,
+        eligible_member_ids: member_ids(state, &pot.eligible),
+        winner_member_ids: match pot.refund_to {
+            Some(seat) => member_ids(state, &[seat]),
+            None => member_ids(state, &pot.winners),
+        },
+    }
+}
+
 /// The Hold'em hand view: the street as the stage, the board, the pots
 /// and the street commitments from the module state, and the betting
 /// options (with their ranges) as the legal actions.
@@ -1743,13 +1766,7 @@ fn holdem_view(
         }
     };
     let common = common_view(state, cards, viewer_seat, state.run.acting_seat());
-    let member_ids = |seats: &[Seat]| -> Vec<String> {
-        seats
-            .iter()
-            .filter_map(|seat| state.member_at(*seat))
-            .map(|member| member.0.to_string())
-            .collect()
-    };
+    let member_ids = |seats: &[Seat]| member_ids(state, seats);
     // In play: the pots as they stand, no winners yet. Complete: the
     // showdown's settled pots with who each went to (tied winners, or the
     // sole contributor of a refund pot), or for a fold win the one pot
@@ -1759,14 +1776,7 @@ fn holdem_view(
         Some(Outcome::Showdown(showdown)) => showdown
             .pots
             .iter()
-            .map(|pot| ProtoPot {
-                amount: pot.amount,
-                eligible_member_ids: member_ids(&pot.eligible),
-                winner_member_ids: match pot.refund_to {
-                    Some(seat) => member_ids(&[seat]),
-                    None => member_ids(&pot.winners),
-                },
-            })
+            .map(|pot| settled_pot(state, pot))
             .collect(),
         Some(Outcome::FoldWin { winner, amount }) => vec![ProtoPot {
             amount: *amount,
@@ -1931,6 +1941,10 @@ mod tests {
         let first = flow.run.acting_seat().expect("a seat is to act");
         let flow = act(flow, HoldemAction::Fold);
         let flow = act(flow, HoldemAction::Call);
+        // The big blind checks its option, so preflop closes: the flop's
+        // street commitments are zero while the hand totals keep the
+        // blinds and the call.
+        let flow = act(flow, HoldemAction::Check);
         let folded = id(flow.member_at(first).expect("a member"));
         for viewer in MEMBERS {
             let hand = view(&flow, viewer);
@@ -1948,7 +1962,35 @@ mod tests {
                 .find(|m| m.member_id == folded)
                 .expect("the folder is listed");
             assert_eq!(folder_total.amount, 0);
+            assert_eq!(hand.stage, "flop");
+            assert!(
+                hand.street_commitments.iter().all(|m| m.amount == 0),
+                "a new street starts with nothing committed: {:?}",
+                hand.street_commitments
+            );
+            let mut amounts: Vec<u64> = hand.hand_contributions.iter().map(|m| m.amount).collect();
+            amounts.sort_unstable();
+            assert_eq!(amounts, vec![0, 2, 2], "the folder, then two big blinds");
         }
+    }
+
+    #[test]
+    fn a_refund_pot_names_its_sole_contributor() {
+        // The engine returns uncalled excess at street close, so a refund
+        // layer does not arise in play; project a settled one directly.
+        let flow = dealt(1, [100, 100, 100]);
+        let pot = settled_pot(
+            &flow,
+            &HoldemPot {
+                amount: 40,
+                eligible: vec![],
+                winners: vec![],
+                refund_to: Some(Seat(2)),
+            },
+        );
+        assert_eq!(pot.amount, 40);
+        assert!(pot.eligible_member_ids.is_empty());
+        assert_eq!(pot.winner_member_ids, vec![id(MEMBERS[1])]);
     }
 
     #[test]
