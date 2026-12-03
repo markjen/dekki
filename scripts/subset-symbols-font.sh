@@ -31,9 +31,10 @@ python3 -m fontTools.subset "$tmp/NotoSansSymbols2-Regular.ttf" \
   --desubroutinize \
   --name-IDs='*'
 echo "Wrote app/assets/fonts/NotoSansSymbols2-Regular.ttf"
-python3 - <<'EOF'
+REPO_ROOT="$REPO_ROOT" python3 - <<'EOF'
+import os
 from fontTools.ttLib import TTFont
-f = TTFont('app/assets/fonts/NotoSansSymbols2-Regular.ttf')
+f = TTFont(os.environ['REPO_ROOT'] + '/app/assets/fonts/NotoSansSymbols2-Regular.ttf')
 print('family:', f['name'].getDebugName(1))
 print('cmap:', sorted(hex(c) for c in f.getBestCmap()))
 EOF
