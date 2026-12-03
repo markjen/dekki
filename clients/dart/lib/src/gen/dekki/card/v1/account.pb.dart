@@ -18,6 +18,7 @@ import 'account.pbenum.dart';
 
 export 'account.pbenum.dart';
 
+/// Request to delete the authenticated caller's account.
 class DeleteAccountRequest extends $pb.GeneratedMessage {
   factory DeleteAccountRequest({
     $core.String? requestId,
@@ -82,6 +83,7 @@ class DeleteAccountRequest extends $pb.GeneratedMessage {
   void clearRequestId() => clearField(1);
 }
 
+/// Result of starting or replaying a deletion request.
 class DeleteAccountResponse extends $pb.GeneratedMessage {
   factory DeleteAccountResponse({
     AccountDeletionStatus? status,
@@ -133,6 +135,7 @@ class DeleteAccountResponse extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<DeleteAccountResponse>(create);
   static DeleteAccountResponse? _defaultInstance;
 
+  /// Current deletion status for this principal.
   @$pb.TagNumber(1)
   AccountDeletionStatus get status => $_getN(0);
   @$pb.TagNumber(1)
@@ -148,6 +151,7 @@ class DeleteAccountResponse extends $pb.GeneratedMessage {
   AccountDeletionStatus ensureStatus() => $_ensure(0);
 }
 
+/// Read deletion status using the caller's authenticated identity.
 class GetAccountDeletionStatusRequest extends $pb.GeneratedMessage {
   factory GetAccountDeletionStatusRequest() => create();
   GetAccountDeletionStatusRequest._() : super();
@@ -193,6 +197,7 @@ class GetAccountDeletionStatusRequest extends $pb.GeneratedMessage {
   static GetAccountDeletionStatusRequest? _defaultInstance;
 }
 
+/// The deletion state visible to the authenticated caller.
 class GetAccountDeletionStatusResponse extends $pb.GeneratedMessage {
   factory GetAccountDeletionStatusResponse({
     AccountDeletionStatus? status,
@@ -247,6 +252,7 @@ class GetAccountDeletionStatusResponse extends $pb.GeneratedMessage {
           create);
   static GetAccountDeletionStatusResponse? _defaultInstance;
 
+  /// Current deletion status, including when no request exists.
   @$pb.TagNumber(1)
   AccountDeletionStatus get status => $_getN(0);
   @$pb.TagNumber(1)
@@ -262,6 +268,7 @@ class GetAccountDeletionStatusResponse extends $pb.GeneratedMessage {
   AccountDeletionStatus ensureStatus() => $_ensure(0);
 }
 
+/// Progress of an account deletion across the caller's tables.
 class AccountDeletionStatus extends $pb.GeneratedMessage {
   factory AccountDeletionStatus({
     $core.String? requestId,
@@ -347,6 +354,7 @@ class AccountDeletionStatus extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearRequestId() => clearField(1);
 
+  /// The stage the deletion has reached.
   @$pb.TagNumber(2)
   AccountDeletionPhase get phase => $_getN(1);
   @$pb.TagNumber(2)
@@ -359,8 +367,7 @@ class AccountDeletionStatus extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearPhase() => clearField(2);
 
-  /// Tables whose retirement has committed / still pending, as counts.
-  /// The counts are the caller's own tables; no table IDs are exposed.
+  /// Number of the caller's tables whose retirement has committed.
   @$pb.TagNumber(3)
   $core.int get retiredTables => $_getIZ(2);
   @$pb.TagNumber(3)
@@ -373,6 +380,7 @@ class AccountDeletionStatus extends $pb.GeneratedMessage {
   @$pb.TagNumber(3)
   void clearRetiredTables() => clearField(3);
 
+  /// Number of the caller's tables still waiting for retirement.
   @$pb.TagNumber(4)
   $core.int get pendingTables => $_getIZ(3);
   @$pb.TagNumber(4)
@@ -386,6 +394,7 @@ class AccountDeletionStatus extends $pb.GeneratedMessage {
   void clearPendingTables() => clearField(4);
 }
 
+/// Request to link the authenticated guest to a verified identity.
 class BeginAccountLinkRequest extends $pb.GeneratedMessage {
   factory BeginAccountLinkRequest({
     $core.String? requestId,
@@ -470,6 +479,7 @@ class BeginAccountLinkRequest extends $pb.GeneratedMessage {
   void clearTargetIdentityToken() => clearField(2);
 }
 
+/// Current state of a newly started or replayed account link.
 class BeginAccountLinkResponse extends $pb.GeneratedMessage {
   factory BeginAccountLinkResponse({
     AccountLinkStatus? status,
@@ -521,6 +531,7 @@ class BeginAccountLinkResponse extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<BeginAccountLinkResponse>(create);
   static BeginAccountLinkResponse? _defaultInstance;
 
+  /// The link and any unresolved table conflicts.
   @$pb.TagNumber(1)
   AccountLinkStatus get status => $_getN(0);
   @$pb.TagNumber(1)
@@ -536,6 +547,7 @@ class BeginAccountLinkResponse extends $pb.GeneratedMessage {
   AccountLinkStatus ensureStatus() => $_ensure(0);
 }
 
+/// Choice of membership to keep for one conflicting table.
 class ResolveAccountLinkConflictRequest extends $pb.GeneratedMessage {
   factory ResolveAccountLinkConflictRequest({
     $core.String? linkId,
@@ -619,6 +631,7 @@ class ResolveAccountLinkConflictRequest extends $pb.GeneratedMessage {
           create);
   static ResolveAccountLinkConflictRequest? _defaultInstance;
 
+  /// The account link that owns the conflict.
   @$pb.TagNumber(1)
   $core.String get linkId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -644,6 +657,7 @@ class ResolveAccountLinkConflictRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearRequestId() => clearField(2);
 
+  /// The table whose two memberships are in conflict.
   @$pb.TagNumber(3)
   $core.String get sessionId => $_getSZ(2);
   @$pb.TagNumber(3)
@@ -670,6 +684,7 @@ class ResolveAccountLinkConflictRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(4)
   void clearExpectedGuestMemberId() => clearField(4);
 
+  /// The existing account member ID shown when the caller made the choice.
   @$pb.TagNumber(5)
   $core.String get expectedAccountMemberId => $_getSZ(4);
   @$pb.TagNumber(5)
@@ -682,6 +697,7 @@ class ResolveAccountLinkConflictRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   void clearExpectedAccountMemberId() => clearField(5);
 
+  /// The membership the caller explicitly chose to keep.
   @$pb.TagNumber(6)
   KeepAccountLinkMembership get keep => $_getN(5);
   @$pb.TagNumber(6)
@@ -695,6 +711,7 @@ class ResolveAccountLinkConflictRequest extends $pb.GeneratedMessage {
   void clearKeep() => clearField(6);
 }
 
+/// Link status after attempting to resolve one membership conflict.
 class ResolveAccountLinkConflictResponse extends $pb.GeneratedMessage {
   factory ResolveAccountLinkConflictResponse({
     AccountLinkStatus? status,
@@ -749,6 +766,7 @@ class ResolveAccountLinkConflictResponse extends $pb.GeneratedMessage {
           create);
   static ResolveAccountLinkConflictResponse? _defaultInstance;
 
+  /// The updated state and any remaining conflicts.
   @$pb.TagNumber(1)
   AccountLinkStatus get status => $_getN(0);
   @$pb.TagNumber(1)
@@ -764,6 +782,7 @@ class ResolveAccountLinkConflictResponse extends $pb.GeneratedMessage {
   AccountLinkStatus ensureStatus() => $_ensure(0);
 }
 
+/// Request to read a link visible to the caller.
 class GetAccountLinkStatusRequest extends $pb.GeneratedMessage {
   factory GetAccountLinkStatusRequest({
     $core.String? linkId,
@@ -830,6 +849,7 @@ class GetAccountLinkStatusRequest extends $pb.GeneratedMessage {
   void clearLinkId() => clearField(1);
 }
 
+/// Current state of the requested link.
 class GetAccountLinkStatusResponse extends $pb.GeneratedMessage {
   factory GetAccountLinkStatusResponse({
     AccountLinkStatus? status,
@@ -883,6 +903,7 @@ class GetAccountLinkStatusResponse extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<GetAccountLinkStatusResponse>(create);
   static GetAccountLinkStatusResponse? _defaultInstance;
 
+  /// Progress and any unresolved table conflicts.
   @$pb.TagNumber(1)
   AccountLinkStatus get status => $_getN(0);
   @$pb.TagNumber(1)
@@ -898,6 +919,7 @@ class GetAccountLinkStatusResponse extends $pb.GeneratedMessage {
   AccountLinkStatus ensureStatus() => $_ensure(0);
 }
 
+/// Link progress and the membership conflicts that require a choice.
 class AccountLinkStatus extends $pb.GeneratedMessage {
   factory AccountLinkStatus({
     $core.String? linkId,
@@ -961,6 +983,7 @@ class AccountLinkStatus extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<AccountLinkStatus>(create);
   static AccountLinkStatus? _defaultInstance;
 
+  /// Stable identifier for this account link.
   @$pb.TagNumber(1)
   $core.String get linkId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -973,6 +996,7 @@ class AccountLinkStatus extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearLinkId() => clearField(1);
 
+  /// The stage the link has reached.
   @$pb.TagNumber(2)
   AccountLinkPhase get phase => $_getN(1);
   @$pb.TagNumber(2)
@@ -985,10 +1009,12 @@ class AccountLinkStatus extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearPhase() => clearField(2);
 
+  /// Tables where both identities are members and a choice is required.
   @$pb.TagNumber(3)
   $core.List<AccountLinkConflict> get conflicts => $_getList(2);
 }
 
+/// The conflicting guest and existing-account memberships for one table.
 class AccountLinkConflict extends $pb.GeneratedMessage {
   factory AccountLinkConflict({
     $core.String? sessionId,
@@ -1062,6 +1088,7 @@ class AccountLinkConflict extends $pb.GeneratedMessage {
       $pb.GeneratedMessage.$_defaultFor<AccountLinkConflict>(create);
   static AccountLinkConflict? _defaultInstance;
 
+  /// The table holding both memberships.
   @$pb.TagNumber(1)
   $core.String get sessionId => $_getSZ(0);
   @$pb.TagNumber(1)
@@ -1074,6 +1101,7 @@ class AccountLinkConflict extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   void clearSessionId() => clearField(1);
 
+  /// The member ID associated with the guest identity.
   @$pb.TagNumber(2)
   $core.String get guestMemberId => $_getSZ(1);
   @$pb.TagNumber(2)
@@ -1086,6 +1114,7 @@ class AccountLinkConflict extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearGuestMemberId() => clearField(2);
 
+  /// The member ID associated with the existing account.
   @$pb.TagNumber(3)
   $core.String get accountMemberId => $_getSZ(2);
   @$pb.TagNumber(3)

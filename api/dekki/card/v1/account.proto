@@ -6,8 +6,11 @@ package dekki.card.v1;
 // authenticated transport. The link stores the verified identity bindings,
 // not the credentials used to prove them.
 service AccountLinkService {
+  // Start linking the authenticated guest to the verified target identity.
   rpc BeginAccountLink(BeginAccountLinkRequest) returns (BeginAccountLinkResponse);
+  // Submit the caller's choice for a table where both identities are members.
   rpc ResolveAccountLinkConflict(ResolveAccountLinkConflictRequest) returns (ResolveAccountLinkConflictResponse);
+  // Read the current state of an existing link.
   rpc GetAccountLinkStatus(GetAccountLinkStatusRequest) returns (GetAccountLinkStatusResponse);
 }
 
@@ -20,38 +23,50 @@ service AccountLinkService {
 // idempotent: an exact retry replays the recorded status instead of
 // retiring twice.
 service AccountDeletionService {
+  // Start the authenticated caller's account deletion or replay its status.
   rpc DeleteAccount(DeleteAccountRequest) returns (DeleteAccountResponse);
+  // Read the authenticated caller's deletion status.
   rpc GetAccountDeletionStatus(GetAccountDeletionStatusRequest) returns (GetAccountDeletionStatusResponse);
 }
 
+// Request to delete the authenticated caller's account.
 message DeleteAccountRequest {
   // Scoped to the authenticated principal. An exact retry returns the
   // recorded status instead of starting a second deletion.
   string request_id = 1;
 }
 
+// Result of starting or replaying a deletion request.
 message DeleteAccountResponse {
+  // Current deletion status for this principal.
   AccountDeletionStatus status = 1;
 }
 
+// Read deletion status using the caller's authenticated identity.
 message GetAccountDeletionStatusRequest {}
 
+// The deletion state visible to the authenticated caller.
 message GetAccountDeletionStatusResponse {
+  // Current deletion status, including when no request exists.
   AccountDeletionStatus status = 1;
 }
 
+// Progress of an account deletion across the caller's tables.
 message AccountDeletionStatus {
   // The request that started this deletion, empty when no deletion was
   // ever requested for this principal.
   string request_id = 1;
+  // The stage the deletion has reached.
   AccountDeletionPhase phase = 2;
-  // Tables whose retirement has committed / still pending, as counts.
-  // The counts are the caller's own tables; no table IDs are exposed.
+  // Number of the caller's tables whose retirement has committed.
   uint32 retired_tables = 3;
+  // Number of the caller's tables still waiting for retirement.
   uint32 pending_tables = 4;
 }
 
+// Stages of deleting an account and its table memberships.
 enum AccountDeletionPhase {
+  // No deletion has been requested for this principal.
   ACCOUNT_DELETION_PHASE_UNSPECIFIED = 0;
   // Retirements are still in progress; some tables may be waiting for a
   // hand to settle.
@@ -64,6 +79,7 @@ enum AccountDeletionPhase {
   ACCOUNT_DELETION_PHASE_COMPLETE = 3;
 }
 
+// Request to link the authenticated guest to a verified identity.
 message BeginAccountLinkRequest {
   // Scoped to the authenticated guest. An exact retry returns the same link.
   string request_id = 1;
@@ -73,52 +89,76 @@ message BeginAccountLinkRequest {
   string target_identity_token = 2;
 }
 
+// Current state of a newly started or replayed account link.
 message BeginAccountLinkResponse {
+  // The link and any unresolved table conflicts.
   AccountLinkStatus status = 1;
 }
 
+// Choice of membership to keep for one conflicting table.
 message ResolveAccountLinkConflictRequest {
+  // The account link that owns the conflict.
   string link_id = 1;
   // Scoped to the authenticated principal and the link.
   string request_id = 2;
+  // The table whose two memberships are in conflict.
   string session_id = 3;
   // Both IDs must still match the conflict at commit time. If the pair has
   // changed, return the new conflict and require a new explicit choice.
   string expected_guest_member_id = 4;
+  // The existing account member ID shown when the caller made the choice.
   string expected_account_member_id = 5;
+  // The membership the caller explicitly chose to keep.
   KeepAccountLinkMembership keep = 6;
 }
 
+// Link status after attempting to resolve one membership conflict.
 message ResolveAccountLinkConflictResponse {
+  // The updated state and any remaining conflicts.
   AccountLinkStatus status = 1;
 }
 
+// Request to read a link visible to the caller.
 message GetAccountLinkStatusRequest {
   // Accessible only to one of the two verified identities bound to the link.
   string link_id = 1;
 }
 
+// Current state of the requested link.
 message GetAccountLinkStatusResponse {
+  // Progress and any unresolved table conflicts.
   AccountLinkStatus status = 1;
 }
 
+// Link progress and the membership conflicts that require a choice.
 message AccountLinkStatus {
+  // Stable identifier for this account link.
   string link_id = 1;
+  // The stage the link has reached.
   AccountLinkPhase phase = 2;
+  // Tables where both identities are members and a choice is required.
   repeated AccountLinkConflict conflicts = 3;
 }
 
+// Stages of linking a guest to an existing identity.
 enum AccountLinkPhase {
+  // No link phase was supplied.
   ACCOUNT_LINK_PHASE_UNSPECIFIED = 0;
   // Transfers without conflicts may still be in progress.
   ACCOUNT_LINK_PHASE_PENDING = 1;
+  // At least one table requires an explicit membership choice.
   ACCOUNT_LINK_PHASE_NEEDS_RESOLUTION = 2;
+  // The link has finished and all table conflicts have been resolved.
   ACCOUNT_LINK_PHASE_COMPLETE = 3;
 }
 
+// The conflicting guest and existing-account memberships for one table.
 message AccountLinkConflict {
+  // The table holding both memberships.
   string session_id = 1;
+  // The member ID associated with the guest identity.
   string guest_member_id = 2;
+  // The member ID associated with the existing account.
   string account_member_id = 3;
   // False during an active hand. This is advisory; the server rechecks phase.
   bool can_resolve = 4;
@@ -126,8 +166,12 @@ message AccountLinkConflict {
   optional KeepAccountLinkMembership required_choice = 5;
 }
 
+// Which of the conflicting table memberships to keep.
 enum KeepAccountLinkMembership {
+  // No membership was selected.
   KEEP_ACCOUNT_LINK_MEMBERSHIP_UNSPECIFIED = 0;
+  // Keep the guest's table membership.
   KEEP_ACCOUNT_LINK_MEMBERSHIP_GUEST = 1;
+  // Keep the existing account's table membership.
   KEEP_ACCOUNT_LINK_MEMBERSHIP_ACCOUNT = 2;
 }

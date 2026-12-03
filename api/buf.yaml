@@ -3,12 +3,7 @@ lint:
   use:
     - STANDARD
     # Doc-comment rules (#105): every RPC, service, message, field, oneof,
-    # enum and enum value must carry a doc comment. account.proto is
-    # temporarily exempt from the comment rules only (STANDARD still
-    # applies) because another worker owns it right now (PR #277, #97).
-    # Its comments are the last follow-up to #105; remove its path from
-    # ignore_only when it is fully commented, and delete ignore_only
-    # entirely once it is empty.
+    # enum and enum value must carry a doc comment.
     - COMMENT_ENUM
     - COMMENT_ENUM_VALUE
     - COMMENT_FIELD
@@ -16,21 +11,6 @@ lint:
     - COMMENT_ONEOF
     - COMMENT_RPC
     - COMMENT_SERVICE
-  ignore_only:
-    COMMENT_ENUM:
-      - dekki/card/v1/account.proto
-    COMMENT_ENUM_VALUE:
-      - dekki/card/v1/account.proto
-    COMMENT_FIELD:
-      - dekki/card/v1/account.proto
-    COMMENT_MESSAGE:
-      - dekki/card/v1/account.proto
-    COMMENT_ONEOF:
-      - dekki/card/v1/account.proto
-    COMMENT_RPC:
-      - dekki/card/v1/account.proto
-    COMMENT_SERVICE:
-      - dekki/card/v1/account.proto
 breaking:
   use:
     - FILE

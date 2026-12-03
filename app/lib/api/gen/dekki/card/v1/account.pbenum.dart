@@ -13,6 +13,7 @@ import 'dart:core' as $core;
 
 import 'package:protobuf/protobuf.dart' as $pb;
 
+/// Stages of deleting an account and its table memberships.
 class AccountDeletionPhase extends $pb.ProtobufEnum {
   static const AccountDeletionPhase ACCOUNT_DELETION_PHASE_UNSPECIFIED =
       AccountDeletionPhase._(
@@ -41,6 +42,7 @@ class AccountDeletionPhase extends $pb.ProtobufEnum {
   const AccountDeletionPhase._($core.int v, $core.String n) : super(v, n);
 }
 
+/// Stages of linking a guest to an existing identity.
 class AccountLinkPhase extends $pb.ProtobufEnum {
   static const AccountLinkPhase ACCOUNT_LINK_PHASE_UNSPECIFIED =
       AccountLinkPhase._(
@@ -68,6 +70,7 @@ class AccountLinkPhase extends $pb.ProtobufEnum {
   const AccountLinkPhase._($core.int v, $core.String n) : super(v, n);
 }
 
+/// Which of the conflicting table memberships to keep.
 class KeepAccountLinkMembership extends $pb.ProtobufEnum {
   static const KeepAccountLinkMembership
       KEEP_ACCOUNT_LINK_MEMBERSHIP_UNSPECIFIED = KeepAccountLinkMembership._(
