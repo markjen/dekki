@@ -64,6 +64,7 @@ class _HandReplayPageState extends State<HandReplayPage> {
     });
     try {
       var pageToken = '';
+      final seenPageTokens = <String>{};
       HandSummary? hand;
       final events = <EventView>[];
       do {
@@ -78,6 +79,9 @@ class _HandReplayPageState extends State<HandReplayPage> {
         hand = response.hand;
         events.addAll(response.events);
         pageToken = response.nextPageToken;
+        if (pageToken.isNotEmpty && !seenPageTokens.add(pageToken)) {
+          throw StateError('Repeated replay page token');
+        }
       } while (pageToken.isNotEmpty);
       setState(() {
         _hand = hand;
