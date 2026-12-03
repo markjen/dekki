@@ -155,7 +155,10 @@ function decodeErrorDetail(detail: unknown): ErrorInfo | undefined {
   return fromBinary(ErrorInfoSchema, decodeBase64(value));
 }
 
-async function dekkiErrorFromResponse(response: Response): Promise<DekkiError> {
+async function dekkiErrorFromResponse(
+  response: Response,
+  signal?: AbortSignal,
+): Promise<DekkiError> {
   let code = 'unknown';
   let message = '';
   let details: ErrorInfo[] = [];
@@ -179,10 +182,35 @@ async function dekkiErrorFromResponse(response: Response): Promise<DekkiError> {
           .filter((d): d is ErrorInfo => d !== undefined);
       }
     }
-  } catch {
+  } catch (error) {
+    // Cancellation during the error-body read is not a malformed body:
+    // let it propagate so the caller can resolve with the last cursor.
+    if (isCancellation(error, signal)) {
+      throw error;
+    }
     // A malformed error body still exposes its HTTP status and code.
   }
   return new DekkiError(response.status, code, message, details);
+}
+
+/// True when `error` is how native fetch reports the poll signal's
+/// cancellation: the signal's own reason (a custom error passed to
+/// `abort(reason)`, or the TimeoutError from `AbortSignal.timeout`), or a
+/// plain AbortError while the signal is aborted.
+function isCancellation(error: unknown, signal: AbortSignal | undefined): boolean {
+  if (signal === undefined || !signal.aborted) {
+    return false;
+  }
+  if (error === signal.reason) {
+    return true;
+  }
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    ((error as { name?: unknown }).name === 'AbortError' ||
+      (error as { name?: unknown }).name === 'TimeoutError')
+  );
 }
 
 function newRequestId(): string {
@@ -224,6 +252,7 @@ export class DekkiClient {
     requestSchema: Req,
     request: MessageInitShape<Req>,
     responseSchema: Res,
+    signal?: AbortSignal,
   ): Promise<MessageShape<Res>> {
     const url = `${this.baseUrl}/dekki.card.v1.CardTableService/${method}`;
     const headers: Record<string, string> = {
@@ -237,9 +266,10 @@ export class DekkiClient {
       method: 'POST',
       headers,
       body: new Uint8Array(toBinary(requestSchema, create(requestSchema, request))),
+      ...(signal === undefined ? {} : { signal }),
     });
     if (response.status !== 200) {
-      throw await dekkiErrorFromResponse(response);
+      throw await dekkiErrorFromResponse(response, signal);
     }
     return fromBinary(responseSchema, new Uint8Array(await response.arrayBuffer()));
   }
@@ -371,10 +401,12 @@ export class DekkiClient {
    * `hasMore` says another page follows. When the cursor has fallen out of
    * the retained log the server answers with a `resetSnapshot` instead of
    * events: replace local state with it and resume from its cursor.
+   * Pass `signal` to cancel the in-flight read; the fetch rejects with an
+   * abort error.
    */
   readEvents(
     sessionId: string,
-    options: { afterCursor?: bigint; limit?: number } = {},
+    options: { afterCursor?: bigint; limit?: number; signal?: AbortSignal | undefined } = {},
   ): Promise<ReadEventsResponse> {
     return this.call(
       'ReadEvents',
@@ -385,6 +417,7 @@ export class DekkiClient {
         limit: options.limit ?? 100,
       },
       ReadEventsResponseSchema,
+      options.signal,
     );
   }
 
@@ -393,8 +426,10 @@ export class DekkiClient {
    * false), invoking `onEvent` for each new event in cursor order.
    * Resolves with the last cursor seen, so a caller can resume with
    * `afterCursor` after a restart instead of replaying from zero.
-   * A reset snapshot requires `onReset`. Polling rejects if a reset
-   * arrives without this callback.
+   * Aborting cancels the in-flight read as well as the polling delay, and
+   * still resolves with the last delivered cursor. A reset snapshot
+   * requires `onReset`. Polling rejects if a reset arrives without this
+   * callback, and rejects on any non-abort request failure.
    */
   async pollEvents(sessionId: string, options: PollOptions): Promise<bigint> {
     let cursor = options.afterCursor ?? 0n;
@@ -404,7 +439,15 @@ export class DekkiClient {
       if (signal?.aborted) {
         return cursor;
       }
-      const page = await this.readEvents(sessionId, { afterCursor: cursor });
+      let page: ReadEventsResponse;
+      try {
+        page = await this.readEvents(sessionId, { afterCursor: cursor, signal });
+      } catch (error) {
+        if (isCancellation(error, signal)) {
+          return cursor;
+        }
+        throw error;
+      }
       if (page.resetSnapshot !== undefined) {
         if (options.onReset === undefined) {
           throw new Error('pollEvents received a reset snapshot without an onReset callback');
