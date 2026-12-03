@@ -38,6 +38,7 @@ import '../../api/gen/dekki/card/v1/table.pb.dart';
 import '../../api/table_command_sync.dart';
 import '../../api/table_read_sync.dart';
 import '../../core/core.dart';
+import '../table/report_name_dialog.dart';
 import 'chips/chip_ledger_sheet.dart';
 import 'chips/host_chips_sheet.dart';
 import 'game_settings.dart';
@@ -53,6 +54,7 @@ class LobbyScreen extends StatefulWidget {
     this.leaderMemberId,
     this.inviteCode,
     this.onShareInvite,
+    this.onReportTableName,
     this.chipLedgerSource,
     this.railHandOf,
     this.onLeftTable,
@@ -74,6 +76,10 @@ class LobbyScreen extends StatefulWidget {
 
   /// Opens the Share invite flow (#81). The button is hidden without it.
   final VoidCallback? onShareInvite;
+
+  /// Files a table-title report. The menu entry is hidden without it.
+  final Future<void> Function(ReportNameSubmission submission)?
+  onReportTableName;
 
   /// Loads the authenticated viewer's chip entries when available.
   final ChipLedgerSource? chipLedgerSource;
@@ -419,6 +425,25 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     return confirmed ?? false;
   }
 
+  Future<void> _reportTableName(LobbyViewModel model) async {
+    final onReportTableName = widget.onReportTableName;
+    if (onReportTableName == null || model.session.viewerMemberId.isEmpty) {
+      return;
+    }
+    final submitted = await showReportNameDialog(
+      context: context,
+      sessionId: model.session.sessionId,
+      reportedMemberId: '',
+      reportedName: model.title,
+      onSubmit: onReportTableName,
+    );
+    if (submitted && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Report sent. Thanks for flagging it.')),
+      );
+    }
+  }
+
   /// Opens the host chips sheet (#286). The sheet stays reachable
   /// during a hand: adjustments disable then, but Reset chips does not.
   Future<void> _openChipsSheet(LobbyViewModel model) {
@@ -612,6 +637,8 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
                   unawaited(_rotateInvite(model));
                 case 'archive':
                   unawaited(_archiveTable(model));
+                case 'reportName':
+                  unawaited(_reportTableName(model));
                 case 'leave':
                   unawaited(_leaveTable(model));
               }
@@ -637,6 +664,12 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
                 const PopupMenuItem(
                   value: 'archive',
                   child: Text('Archive table'),
+                ),
+              if (widget.onReportTableName != null &&
+                  session.viewerMemberId.isNotEmpty)
+                const PopupMenuItem(
+                  value: 'reportName',
+                  child: Text('Report name'),
                 ),
               const PopupMenuItem(value: 'leave', child: Text('Leave table')),
             ],

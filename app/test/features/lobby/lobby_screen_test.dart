@@ -11,6 +11,7 @@ import 'package:dekki/features/lobby/chips/chip_ledger_sheet.dart';
 import 'package:dekki/features/lobby/game_settings.dart';
 import 'package:dekki/features/lobby/lobby_screen.dart';
 import 'package:dekki/features/lobby/lobby_view_model.dart';
+import 'package:dekki/features/table/report_name_dialog.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -85,6 +86,42 @@ void main() {
     expect(find.text('Rotate invite'), findsOneWidget);
     expect(find.text('Archive table'), findsOneWidget);
     expect(find.text('Leave table'), findsOneWidget);
+    expect(find.text('Report name'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('a member reports the table title from the table menu', (
+    tester,
+  ) async {
+    final sync = _sync(_Transport()..viewerId = 'sam');
+    final reports = <ReportNameSubmission>[];
+    await _show(
+      tester,
+      sync,
+      _CommandTransport(),
+      onReportTableName: (report) async => reports.add(report),
+    );
+
+    await tester.tap(find.byTooltip('Table menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Report name'));
+    await tester.pumpAndSettle();
+    expect(find.text('Report Friday cards'), findsOneWidget);
+
+    await tester.tap(find.text('Spam'));
+    await tester.enterText(find.byType(TextField), 'Promotional title');
+    await tester.tap(find.widgetWithText(FilledButton, 'Report'));
+    await tester.pumpAndSettle();
+
+    final report = reports.single;
+    expect(report.sessionId, 'table');
+    expect(report.reportedMemberId, isEmpty);
+    expect(report.reportedName, 'Friday cards');
+    expect(report.reason, ReportReason.REPORT_REASON_SPAM);
+    expect(report.detail, 'Promotional title');
+    expect(find.text('Report sent. Thanks for flagging it.'), findsOneWidget);
+
     await tester.pumpWidget(const SizedBox.shrink());
     await sync.dispose();
   });
@@ -668,6 +705,7 @@ Future<void> _show(
   String? leaderMemberId,
   String? inviteCode,
   VoidCallback? onShareInvite,
+  Future<void> Function(ReportNameSubmission submission)? onReportTableName,
   ChipLedgerSource? chipLedgerSource,
   LobbyRailHand? Function(SessionView session)? railHandOf,
   VoidCallback? onLeftTable,
@@ -692,6 +730,7 @@ Future<void> _show(
         leaderMemberId: leaderMemberId,
         inviteCode: inviteCode,
         onShareInvite: onShareInvite,
+        onReportTableName: onReportTableName,
         chipLedgerSource: chipLedgerSource,
         railHandOf: railHandOf,
         onLeftTable: onLeftTable,
