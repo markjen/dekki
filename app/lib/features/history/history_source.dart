@@ -11,26 +11,10 @@ import 'package:fixnum/fixnum.dart';
 /// service, mirroring the `RecentTablesSource` seam Home uses for
 /// `ListMySessions`.
 ///
-/// API surface, verified against the landed #86 service
-/// (`crates/service/src/history/mod.rs`, PR #233):
-///
-/// * `ListHands`, `GetHand`, `ListChipEntries` are implemented server-side
-///   as read-time projections over the committed event log, membership
-///   checked, newest first, with opaque page tokens. They are callable
-///   today through the generated client — see [GrpcHistorySource].
-/// * `ListMySessions` exists in the proto and the generated client, but the
-///   service always returns `UNIMPLEMENTED`: the store contract has point
-///   lookup only and the accounts index is never populated. It needs a #257
-///   follow-up before the RPC can return anything (see #86).
-/// * The app has no live transport for `CardTableServiceApi` yet (no
-///   `$pb.RpcClient` is wired; the table read sync has its own
-///   `TableReadTransport`). [GrpcHistorySource] takes an already-constructed
-///   client, so wiring it to a real transport is a one-line change in the
-///   app root once #67/#73 lands one.
-///
-/// Until then the app wires [FakeHistorySource] in the dev flavor and
-/// [UnavailableHistorySource] elsewhere: production builds show the
-/// screens' honest error state instead of fake tables.
+/// The service implements all four history RPCs. [GrpcHistorySource]
+/// wraps the generated client and relies on its caller for transport and
+/// authentication. The app currently uses [FakeHistorySource] in the dev
+/// flavor and [UnavailableHistorySource] in other builds.
 abstract interface class HistorySource {
   Future<ListMySessionsResponse> listMySessions({
     String pageToken = '',
@@ -69,11 +53,8 @@ final class HistoryUnavailable implements Exception {
 
 /// A [HistorySource] backed by the real generated `CardTableServiceApi`.
 ///
-/// The caller supplies the client (and therefore the transport and auth);
-/// this class only shapes the requests. All four RPCs are called exactly
-/// as the service defines them; `ListMySessions` will fail server-side
-/// with `UNIMPLEMENTED` until #257 lands — that failure surfaces to the
-/// screens as an error state, never as empty data.
+/// The caller supplies the client with its transport and authentication.
+/// This class shapes the requests and propagates RPC errors to the screens.
 final class GrpcHistorySource implements HistorySource {
   GrpcHistorySource(this._api);
 
@@ -141,28 +122,19 @@ final class GrpcHistorySource implements HistorySource {
   }
 }
 
-/// A [HistorySource] that always fails, explaining why.
-///
-/// Used outside the dev flavor until a live transport exists and
-/// `ListMySessions` is implemented. The screens render this as their
-/// error state with a retry button; nothing here invents data.
+/// The fallback [HistorySource] for builds without a live history client.
 final class UnavailableHistorySource implements HistorySource {
   const UnavailableHistorySource();
 
-  static const _transportMessage =
-      'History is not available yet: no live table-service transport is '
-      'wired in the app (#67/#73).';
-
-  static const _sessionsMessage =
-      'The tables list is not available yet: the service ListMySessions '
-      'RPC is unimplemented until store enumeration lands (#257, see #86).';
+  static const _message =
+      'Table history is unavailable in this version of Dekki.';
 
   @override
   Future<ListMySessionsResponse> listMySessions({
     String pageToken = '',
     int pageSize = 50,
   }) {
-    return Future.error(const HistoryUnavailable(_sessionsMessage));
+    return Future.error(const HistoryUnavailable(_message));
   }
 
   @override
@@ -171,7 +143,7 @@ final class UnavailableHistorySource implements HistorySource {
     String pageToken = '',
     int pageSize = 50,
   }) {
-    return Future.error(const HistoryUnavailable(_transportMessage));
+    return Future.error(const HistoryUnavailable(_message));
   }
 
   @override
@@ -181,7 +153,7 @@ final class UnavailableHistorySource implements HistorySource {
     String pageToken = '',
     int pageSize = 50,
   }) {
-    return Future.error(const HistoryUnavailable(_transportMessage));
+    return Future.error(const HistoryUnavailable(_message));
   }
 
   @override
@@ -190,7 +162,7 @@ final class UnavailableHistorySource implements HistorySource {
     String pageToken = '',
     int pageSize = 50,
   }) {
-    return Future.error(const HistoryUnavailable(_transportMessage));
+    return Future.error(const HistoryUnavailable(_message));
   }
 }
 

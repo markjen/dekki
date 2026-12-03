@@ -8,10 +8,8 @@ import 'table_history_page.dart';
 
 /// The History tab: the viewer's tables, resumable and archived.
 ///
-/// Loads `ListMySessions` page by page (see [HistorySource] for the
-/// seam: the RPC is unimplemented server-side until #257, so outside the
-/// dev flavor this screen shows its error state). Tapping a table opens
-/// its hands and chip ledger in [TableHistoryPage].
+/// Loads `ListMySessions` page by page through [HistorySource]. Tapping a
+/// table opens its hands and chip ledger in [TableHistoryPage].
 class HistoryPage extends StatefulWidget {
   const HistoryPage({required this.source, super.key});
 

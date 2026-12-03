@@ -96,7 +96,7 @@ void main() {
           isA<HistoryUnavailable>().having(
             (e) => e.message,
             'message',
-            contains('ListMySessions'),
+            'Table history is unavailable in this version of Dekki.',
           ),
         ),
       );
