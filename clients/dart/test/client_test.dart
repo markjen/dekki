@@ -19,6 +19,27 @@ class _PagedClient extends DekkiClient {
   }
 }
 
+class _SlowPageClient extends DekkiClient {
+  _SlowPageClient() : super(baseUrl: Uri.parse('http://localhost'));
+
+  int reads = 0;
+
+  @override
+  Future<ReadEventsResponse> readEvents(
+    String sessionId, {
+    Int64? afterCursor,
+    int limit = 100,
+  }) async {
+    expect(++reads, 1, reason: 'The timeout should prevent another read');
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    return ReadEventsResponse(
+      events: [EventView(cursor: Int64(21))],
+      nextCursor: Int64(21),
+      hasMore: true,
+    );
+  }
+}
+
 void main() {
   test('pollEvents resumes with the next undelivered event', () async {
     final client = _PagedClient();
@@ -45,4 +66,38 @@ void main() {
     expect(seen, [Int64(21), Int64(22), Int64(23)]);
     expect(finishedAt, Int64(23));
   });
+
+  test('an expired poll timeout returns the starting cursor', () async {
+    final client = _SlowPageClient();
+    addTearDown(client.close);
+    final cursor = await client.pollEvents(
+      'session',
+      afterCursor: Int64(20),
+      timeout: Duration.zero,
+      onEvent: (_) => fail('Unexpected event after the timeout'),
+    );
+    expect(client.reads, 0);
+    expect(cursor, Int64(20));
+  });
+
+  test(
+    'pollEvents delivers an in-flight page and stops before reading more',
+    () async {
+      final client = _SlowPageClient();
+      addTearDown(client.close);
+      final seen = <Int64>[];
+      final cursor = await client.pollEvents(
+        'session',
+        afterCursor: Int64(20),
+        timeout: const Duration(milliseconds: 100),
+        onEvent: (event) {
+          seen.add(event.cursor);
+          return true;
+        },
+      );
+      expect(client.reads, 1);
+      expect(seen, [Int64(21)]);
+      expect(cursor, Int64(21));
+    },
+  );
 }
