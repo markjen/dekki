@@ -32,9 +32,10 @@ void main() {
       request.act.bigTwo;
 
   List<PlayingCard> submittedCards(ApplyCommandRequest request) {
-    return submittedBigTwo(
-      request,
-    ).playCards.cards.map(bigtwoWireCard).whereType<PlayingCard>().toList();
+    return submittedBigTwo(request).playCards.cards
+        .map(bigtwoWireCard)
+        .whereType<PlayingCard>()
+        .toList();
   }
 
   BigTwoTableAdapter adapterFor(
