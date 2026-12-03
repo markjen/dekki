@@ -30,8 +30,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          # Cache Gradle dependencies so Maven Central rate-limiting (429)
-          # cannot fail unrelated PRs; see issue #163.
+          # Cache Gradle dependencies to reduce Maven Central requests (#163).
           cache: gradle
           cache-dependency-path: app/android/**/*.gradle*
 
@@ -85,24 +84,42 @@ jobs:
             fi
           }
 
-          # Re-run a command once when it fails fetching Gradle
-          # dependencies from Maven Central (HTTP 429 / "Could not GET").
-          # Any other failure fails immediately with no retry (issue #163).
+          # Retry Gradle dependency downloads once. Give Maven Central a
+          # cooldown after a 429, even when the Gradle cache was restored (#379).
           run_with_network_retry() {
-            local log_file
+            local log_file status failure_kind
             log_file="$(mktemp)"
             if "$@" 2>&1 | tee "$log_file"; then
               rm -f "$log_file"
               return 0
-            fi
-            if grep -Eq 'Could not GET|Received status code 429|429 Too Many Requests' "$log_file"; then
-              echo "Network failure fetching Gradle dependencies; retrying once."
-              rm -f "$log_file"
-              "$@"
             else
-              rm -f "$log_file"
-              return 1
+              status=$?
             fi
+
+            # Flutter can retry Gradle internally. Only the final attempt
+            # determines whether another build makes sense.
+            failure_kind="$(awk '
+              /Retrying Gradle Build:/ { maven_limited = fetch_failed = 0 }
+              /Could not (GET|HEAD).*https:\/\/repo\.maven\.apache\.org\/maven2\/.*Received status code 429/ { maven_limited = 1 }
+              /Could not GET/ { fetch_failed = 1 }
+              END {
+                if (maven_limited) print "maven_rate_limit"
+                else if (fetch_failed) print "download"
+              }
+            ' "$log_file")"
+            rm -f "$log_file"
+
+            case "$failure_kind" in
+              maven_rate_limit)
+                echo "Maven Central returned HTTP 429. Retrying once in 30 seconds."
+                sleep 30
+                ;;
+              download)
+                echo "Network failure fetching Gradle dependencies; retrying once."
+                ;;
+              *) return "$status" ;;
+            esac
+            "$@"
           }
 
           run_timed "flutter pub get" flutter pub get
