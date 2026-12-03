@@ -252,6 +252,32 @@ void main() {
       expect(source.pageTokens, ['']);
     });
 
+    testWidgets(
+      'rejects a replay page token cycle and retries from the start',
+      (tester) async {
+        final source = _CyclicReplaySource();
+        await tester.pumpWidget(
+          buildDekkiTestApp(
+            child: HandReplayPage(
+              source: source,
+              sessionId: 'friday-cards',
+              handId: 'hand-12',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(source.pageTokens, ['', '6', '12']);
+        expect(find.text("Couldn't load this hand's replay."), findsOneWidget);
+        expect(find.text('Step 0 of 16'), findsNothing);
+
+        await tester.tap(find.text('Retry'));
+        await tester.pumpAndSettle();
+        expect(source.pageTokens, ['', '6', '12', '', '6', '12']);
+        expect(find.text('Step 0 of 16'), findsOneWidget);
+      },
+    );
+
     testWidgets('steps through events with prev/next', (tester) async {
       await pumpReplay(tester);
 
@@ -369,6 +395,36 @@ void main() {
       expect(find.text('Step 0 of 16'), findsOneWidget);
     });
   });
+}
+
+final class _CyclicReplaySource implements HistorySource {
+  final _fake = FakeHistorySource();
+  final pageTokens = <String>[];
+
+  @override
+  Future<GetHandResponse> getHand({
+    required String sessionId,
+    required String handId,
+    String pageToken = '',
+    int pageSize = 50,
+  }) async {
+    pageTokens.add(pageToken);
+    final response = await _fake.getHand(
+      sessionId: sessionId,
+      handId: handId,
+      pageToken: pageToken,
+      pageSize: 6,
+    );
+    if (pageTokens.length == 3) {
+      response.nextPageToken = pageTokens[1];
+    }
+    return response;
+  }
+
+  @override
+  Never noSuchMethod(Invocation invocation) => throw UnsupportedError(
+    'Unexpected history request: ${invocation.memberName}',
+  );
 }
 
 final class _PendingReplaySource implements HistorySource {
