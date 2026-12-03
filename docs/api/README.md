@@ -53,7 +53,7 @@ accepts any well-formed test token):
 
 ```sh
 cargo build --locked -p dekki-service --features test-principal
-DEKKI_AUTH_MODE=test target/debug/dekki-server
+DEKKI_AUTH_MODE=test DEKKI_INTEROP_ADDR=127.0.0.1:8080 target/debug/dekki-server
 # listening on 127.0.0.1:8080
 ```
 
@@ -98,9 +98,16 @@ ProtoJSON omits fields at their default value, so `stateVersion`,
 they appear once non-default. The `joinCode` is present: the creator
 is the owner, so the response carries the minted code.
 
-Pass the returned `sessionId` to `GetSession` with the same bearer
-token to fetch the authorized view again — a non-owner's view omits
-the `joinCode`.
+Set `session_id` to the returned `sessionId`, then fetch the table again
+with the same bearer token. A non-owner's view omits the `joinCode`.
+
+```sh
+curl -s -X POST http://127.0.0.1:8080/dekki.card.v1.CardTableService/GetSession \
+  -H 'Content-Type: application/json' \
+  -H 'Connect-Protocol-Version: 1' \
+  -H 'Authorization: Bearer test:alice' \
+  --data "{\"sessionId\":\"$session_id\"}"
+```
 
 The same flow in the TypeScript starter client
 ([`clients/ts/src/client.ts`](../../clients/ts/src/client.ts)):
@@ -135,10 +142,11 @@ The runnable examples were checked against a real server:
   [`clients/ts/src/interop.ts`](../../clients/ts/src/interop.ts), run in CI
   by [`.github/workflows/interop.yml`](../../.github/workflows/interop.yml)
   against `dekki-server` with `DEKKI_AUTH_MODE=test`.
-- The `CreateSession` / `GetSession` curl examples above were run against
-  that same local server build (test token `test:alice`) while writing
-  these docs; the responses shown are the server's real responses, with
-  only the opaque IDs shortened to `…`.
+- The Connect interoperability workflow also runs the three curl commands
+  above directly from this page with
+  [`scripts/check-api-quickstart.py`](../../scripts/check-api-quickstart.py).
+  It checks the catalog and verifies that the owner can read back the
+  table created by the example.
 - The TypeScript client snippets are quoted from
   [`clients/ts/src/client.ts`](../../clients/ts/src/client.ts)
   (`createSession`, `getSession`, `selectGame`, `startHand`, `readEvents`,
