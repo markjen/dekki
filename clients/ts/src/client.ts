@@ -45,6 +45,7 @@ import {
   type GetSessionResponse,
   type JoinSessionResponse,
   type ResolveInviteResponse,
+  type SessionView,
 } from './gen/dekki/card/v1/table_pb';
 import {
   ReadEventsRequestSchema,
@@ -114,6 +115,8 @@ export interface PollOptions {
   signal?: AbortSignal;
   /** Called for each event, in cursor order. Return false to stop polling. */
   onEvent: (event: EventView) => boolean | void;
+  /** Replace local state with this snapshot. Polling waits for this callback. */
+  onReset?: (snapshot: SessionView) => void | Promise<void>;
 }
 
 /// Decode standard (not URL-safe) base64 without padding into bytes.
@@ -390,6 +393,8 @@ export class DekkiClient {
    * false), invoking `onEvent` for each new event in cursor order.
    * Resolves with the last cursor seen, so a caller can resume with
    * `afterCursor` after a restart instead of replaying from zero.
+   * A reset snapshot requires `onReset`. Polling rejects if a reset
+   * arrives without this callback.
    */
   async pollEvents(sessionId: string, options: PollOptions): Promise<bigint> {
     let cursor = options.afterCursor ?? 0n;
@@ -399,6 +404,12 @@ export class DekkiClient {
         return cursor;
       }
       const page = await this.readEvents(sessionId, { afterCursor: cursor });
+      if (page.resetSnapshot !== undefined) {
+        if (options.onReset === undefined) {
+          throw new Error('pollEvents received a reset snapshot without an onReset callback');
+        }
+        await options.onReset(page.resetSnapshot);
+      }
       for (const event of page.events) {
         if (options.onEvent(event) === false) {
           return page.nextCursor;

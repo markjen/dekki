@@ -15,7 +15,7 @@
     "check": "tsc --noEmit",
     "example:hearts": "tsx examples/hearts-bot.ts",
     "interop": "tsx src/interop.ts",
-    "test": "tsx --test test/hearts-bot.test.ts"
+    "test": "tsx --test test/*.test.ts"
   },
   "type": "module",
   "version": "0.1.0"

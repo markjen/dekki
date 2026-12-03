@@ -91,6 +91,9 @@ Blocked, and asserted as such by the example:
   names the current version in the `ErrorInfo` detail.
 - `pollEvents` resumes from a cursor: keep the returned cursor and pass it
   as `afterCursor` after a restart instead of replaying from zero.
+  Supply `onReset(snapshot)` to replace local state if the server has
+  trimmed past that cursor. Polling waits for the callback and rejects
+  if a reset arrives without it.
 
 ## Errors
 
