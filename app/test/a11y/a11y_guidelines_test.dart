@@ -263,7 +263,6 @@ void main() {
               child: const JoinPage(
                 initialCode: FakeInviteServices.mockupCode,
                 inviteResolver: FakeInviteServices(),
-                tableJoiner: UnavailableInviteServices(),
               ),
             ),
           );
