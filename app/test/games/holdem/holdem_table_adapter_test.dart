@@ -1,7 +1,10 @@
 import 'dart:async';
 
+import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart' show MemberAmount;
 import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart' show HandView;
 import 'package:dekki/api/table_command_sync.dart';
+import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:protobuf/protobuf.dart';
@@ -116,7 +119,32 @@ void main() {
     });
   });
 
-  group('folded-seat inference', () {
+  group('folded seats', () {
+    testWidgets('a first view uses the recorded fold and hand contribution', (
+      tester,
+    ) async {
+      final scenario = holdemTableScenario();
+      final session = scenario.session.deepCopy();
+      session.activeHand
+        ..foldedMemberIds.add('jo')
+        ..handContributions.add(
+          MemberAmount(memberId: 'jo', amount: Int64(75)),
+        );
+      final view = scenario.view.deepCopy()
+        ..streetCommitments.removeWhere((amount) => amount.memberId == 'jo');
+      await showHoldemTable(
+        tester,
+        HoldemFakeServer(session: session, holdem: view),
+      );
+
+      expect(find.text('Jo folded'), findsOneWidget);
+      await tapPanelButton(tester, find.byKey(const ValueKey('table-seat-3')));
+      await tester.pumpAndSettle();
+      expect(find.text('Bet this street'), findsOneWidget);
+      expect(find.text('In this hand'), findsOneWidget);
+      expect(find.text('75'), findsOneWidget);
+    });
+
     testWidgets('a fold with no street commitment shows once the seat '
         'was seen eligible', (tester) async {
       final first = holdemTableScenario();
@@ -565,6 +593,36 @@ void main() {
       );
     });
 
+    testWidgets('settled pots use recorded winners in odd-chip order', (
+      tester,
+    ) async {
+      final scenario = holdemShowdownScenario();
+      final session = scenario.session.deepCopy()
+        ..activeHand = HandView(
+          handId: 'settled',
+          stage: 'complete',
+          pots: [
+            Pot(
+              amount: Int64(201),
+              eligibleMemberIds: ['priya', 'mia'],
+              winnerMemberIds: ['mia', 'priya'],
+            ),
+            Pot(amount: Int64(50), winnerMemberIds: ['jo']),
+          ],
+        );
+      final view = scenario.view.deepCopy()..awards.clear();
+      await showHoldemTable(
+        tester,
+        HoldemFakeServer(session: session, holdem: view),
+      );
+
+      expect(
+        find.text('Main pot 201 · Priya, Mia — Mia wins 101, Priya wins 100'),
+        findsOneWidget,
+      );
+      expect(find.text('Side pot 50 · returned to Jo'), findsOneWidget);
+    });
+
     testWidgets('a fold win names the winner without revealing cards', (
       tester,
     ) async {
@@ -585,9 +643,7 @@ void main() {
   });
 
   group('player details', () {
-    testWidgets('details show the street bet, never a hand total', (
-      tester,
-    ) async {
+    testWidgets('details omit a hand total from an older view', (tester) async {
       final server = serverFor(holdemTableScenario());
       await showHoldemTable(tester, server);
 
@@ -598,8 +654,7 @@ void main() {
       expect(find.text('Jo'), findsOneWidget);
       expect(find.text('Bet this street'), findsOneWidget);
       expect(find.text('30'), findsWidgets);
-      // The view carries current-street commitments only: no hand
-      // total ("In this hand") and no refund line are ever shown.
+      // An older view omits the hand total and refund information.
       expect(find.text('In this hand'), findsNothing);
       expect(find.textContaining('refund'), findsNothing);
     });

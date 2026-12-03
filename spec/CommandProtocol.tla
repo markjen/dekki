@@ -28,7 +28,7 @@ Begin(c, id, amount) ==
 
 Commit(req) ==
   /\ head' = head + 1
-  /\ journal' = Append(journal, req)
+  /\ journal' = Append(journal, [req |-> req, version |-> head + 1])
   /\ receipt' = [receipt EXCEPT ![req.key] = head + 1]
 
 Finish(c, outcome) ==
@@ -41,7 +41,7 @@ Handle(c, acknowledged) ==
   /\ LET req == pending[c]
          prev == receipt[req.key]
          outcome == IF prev > 0
-                    THEN IF journal[prev].amount = req.amount THEN "committed" ELSE "reused"
+                    THEN IF journal[prev].req.amount = req.amount THEN "committed" ELSE "reused"
                     ELSE IF req.expected = head THEN "committed" ELSE "stale"
      IN /\ IF prev = 0 /\ outcome = "committed"
            THEN Commit(req)
@@ -75,10 +75,15 @@ Spec == Init /\ [][Next]_Vars
 AtomicHistory ==
   /\ head = Len(journal) /\ head \in Versions
   /\ \A i \in DOMAIN journal :
-       /\ journal[i].expected = i - 1
-       /\ receipt[journal[i].key] = i
+       /\ journal[i].req.expected = i - 1
+       /\ receipt[journal[i].req.key] = i
   /\ \A key \in Keys : receipt[key] = 0 \/
-       (receipt[key] \in DOMAIN journal /\ journal[receipt[key]].key = key)
+       (receipt[key] \in DOMAIN journal /\ journal[receipt[key]].req.key = key)
+
+\* Every journal entry carries the head version after the commit that
+\* produced it (#387): the version a later read reports for that entry,
+\* not the head version at read time.
+JournalVersions == \A i \in DOMAIN journal : journal[i].version = i
 
 ClientCursors ==
   /\ cursor \in [Clients -> 0..head]

@@ -13,31 +13,8 @@ import '../../core/models/playing_card.dart';
 /// server's [HoldEmView.legalActions]. The client never computes legality
 /// beyond that range — an amount outside it cannot submit.
 ///
-/// Known view gaps (need #79 view fields; the UI infers what it can and
-/// says so where it cannot):
-/// - The view carries no folded-seat list. A seat is shown as folded when
-///   it is ineligible for every pot and either committed chips on the
-///   current street, the hand is at showdown (where every contender
-///   still in is eligible, and mucked contenders still carry a reveal),
-///   or it was eligible for a pot earlier in this hand: mid-hand a live
-///   seat never loses eligibility without folding — contributions only
-///   grow, and the virtually returned uncalled excess never empties a
-///   live seat's eligibility — so eligibility lost mid-hand is a fold.
-///   A fold is still invisible when the client's first view of the hand
-///   is already after it (no earlier eligibility seen); that needs a
-///   `folded_seats` field from #79.
-/// - The view carries no per-pot winners, no per-player total hand
-///   contributions and no uncalled-excess refund. A pot's winners are
-///   attributed only when the view determines them exactly: the
-///   [holdemPotShares] solver attributes forced shares from pot amounts,
-///   eligibility and awards, and attributes nothing when the view leaves
-///   the split undetermined. Refund pots (no eligible seats: the refund
-///   went to a folded sole contributor) are never attributed — the view
-///   does not say which pot refunded to whom. Awards and reveals are
-///   always shown in full alongside the pots.
-/// - Street commitments are current-street only, so "bet this street"
-///   is exact but "in this hand" is not shown; total hand contributions
-///   need a #79 view field.
+/// New servers publish fold and pot-winner facts on the shared hand view.
+/// Eligibility and award inference also support older snapshots.
 
 /// The [CardSuit] for a wire [wire.Suit], or null when unspecified.
 CardSuit? holdemWireSuit(wire.Suit suit) {
@@ -138,23 +115,24 @@ bool holdemIsEligible(HoldEmView view, String memberId) {
   return view.pots.any((pot) => holdemPotEligible(pot, memberId));
 }
 
-/// Whether [memberId] has folded, as far as the view can tell (see the
-/// file doc comment). Folded players keep their committed chips in the
-/// pots but lose eligibility for all of them.
-///
-/// [everEligible] is the set of member ids seen eligible for a pot
-/// earlier in this hand (the adapter accumulates it across views of
-/// the same hand). A seat in it that is eligible for no pot now has
-/// folded, even with no current-street commitment: mid-hand a live
-/// seat never loses eligibility without folding. A seat never seen
-/// eligible — a fold before the client's first view of the hand, or a
-/// seat never dealt in — still reads as in.
+/// Whether [memberId] has folded. New views carry the exact list.
+/// Older views can infer it from current and earlier pot eligibility.
 bool holdemIsFolded(
   SessionView session,
   HoldEmView view,
   String memberId, {
   Set<String> everEligible = const {},
 }) {
+  if (session.hasActiveHand()) {
+    final hand = session.activeHand;
+    // Repeated fields cannot distinguish absent from explicitly empty.
+    // A contribution list or settled winners also identify the new view.
+    if (hand.foldedMemberIds.isNotEmpty ||
+        hand.handContributions.isNotEmpty ||
+        hand.pots.any((pot) => pot.winnerMemberIds.isNotEmpty)) {
+      return hand.foldedMemberIds.contains(memberId);
+    }
+  }
   if (view.pots.isEmpty || holdemIsEligible(view, memberId)) {
     return false;
   }

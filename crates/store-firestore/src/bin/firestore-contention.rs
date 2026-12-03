@@ -210,6 +210,7 @@ fn build_commit(
     for i in 0..events {
         sequenced.push(Sequenced {
             cursor,
+            version: head.version + 1,
             event: (client, head.state + (i as u64) + 1),
         });
         cursor += 1;
