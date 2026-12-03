@@ -242,7 +242,7 @@ class HoldemTableAdapter implements GameTableAdapter {
     return switch (view.phase) {
       HoldEmPhase.HOLD_EM_PHASE_SHOWDOWN ||
       HoldEmPhase.HOLD_EM_PHASE_COMPLETE => _showdownCenter(session, view),
-      _ => _playCenter(session, view),
+      _ => _playCenter(context, session, view),
     };
   }
 
@@ -357,7 +357,11 @@ class HoldemTableAdapter implements GameTableAdapter {
     return names.join(', ');
   }
 
-  Widget _playCenter(SessionView session, HoldEmView view) {
+  Widget _playCenter(
+    BuildContext context,
+    SessionView session,
+    HoldEmView view,
+  ) {
     final children = <Widget>[
       if (view.pots.length <= 1)
         Text(
@@ -369,7 +373,7 @@ class HoldemTableAdapter implements GameTableAdapter {
       _betsRow(session, view),
     ];
     if (view.pots.length > 1) {
-      children.add(_sidePots(session, view));
+      children.add(_sidePots(context, session, view));
     }
     final viewerId = session.viewerMemberId;
     if (viewerId.isNotEmpty) {
@@ -409,10 +413,17 @@ class HoldemTableAdapter implements GameTableAdapter {
   }
 
   /// Expandable side pots with eligibility, as in the mockups.
-  Widget _sidePots(SessionView session, HoldEmView view) {
+  Widget _sidePots(BuildContext context, SessionView session, HoldEmView view) {
     return ExpansionTile(
       key: const ValueKey('holdem-pots'),
-      title: Text('POTS ${holdemPotTotal(view)}'),
+      // The tile sits on the felt, so the heading needs the felt's
+      // accessible foreground instead of the default ListTile title
+      // colour (dark text on dark felt, 1.51:1 in light theme).
+      // An explicit style holds in both collapsed and expanded states.
+      title: Text(
+        'POTS ${holdemPotTotal(view)}',
+        style: TextStyle(color: context.dekkiColors.feltInk),
+      ),
       children: [
         for (var i = 0; i < view.pots.length; i++)
           Padding(
