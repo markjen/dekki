@@ -7,7 +7,7 @@
 //! | Firestore document | Contents |
 //! | --- | --- |
 //! | `tables/{table}` | One transactional head per table: version, next cursor, oldest retained cursor, authority epoch and the compact state snapshot. |
-//! | `tables/{table}/events/{cursor}` | Ordered, bounded event batches: the denormalized table ID (for the `events_by_cursor` collection-group index), the cursor and the payload. |
+//! | `tables/{table}/events/{cursor}` | Ordered, bounded event batches: the denormalized table ID (for the `events_by_cursor` collection-group index), the cursor, the version the event committed at (#387) and the payload. |
 //! | `tables/{table}/receipts/{principal}.{request}` | Deduplication receipts, with an `expiresAt` timestamp: TTL applies to receipts only, as Terraform declares. |
 //! | `unique_indexes/{index}.{key}` | The invite HMAC index: which table holds a code (and its rotation aliases, checked under the same key). |
 //! | `counters/{counter}.{window}` | Rate-limit counters: occurrences of one counter in one window. |
@@ -237,11 +237,13 @@ impl HeadDoc {
 
 /// An event document: `tables/{table}/events/{cursor}`. `table_id` is
 /// denormalized so the `events_by_cursor` collection-group index Terraform
-/// declares can order events across tables.
+/// declares can order events across tables. `version` is the head version
+/// after the commit that produced the event (#387).
 #[derive(Clone, Serialize, Deserialize)]
 struct EventDoc {
     table_id: String,
     cursor: String,
+    version: String,
     payload: Bytes,
 }
 
@@ -940,6 +942,7 @@ where
             for doc in docs.iter().take(limit as usize) {
                 events.push(Sequenced {
                     cursor: dec_u64(&doc.cursor).map_err(unavailable)?,
+                    version: dec_u64(&doc.version).map_err(unavailable)?,
                     event: decode(&doc.payload)?,
                 });
             }
@@ -1060,6 +1063,7 @@ where
                 EventDoc {
                     table_id: table.0.clone(),
                     cursor: enc_u64(event.cursor),
+                    version: enc_u64(event.version),
                     payload: encode(&event.event)?,
                 },
             ));

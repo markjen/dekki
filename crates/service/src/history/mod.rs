@@ -123,9 +123,7 @@ where
             .collect();
         let projected: Vec<EventView> = hand_events
             .iter()
-            .filter_map(|sequenced| {
-                project_event(sequenced, head.version, Some(start.hand_id.clone()))
-            })
+            .filter_map(|sequenced| project_event(sequenced, Some(start.hand_id.clone())))
             .collect();
         let page_size = clamp_page_size(request.page_size);
         let after = decode_page_token(&request.page_token)?;
@@ -428,11 +426,7 @@ fn decode_page_token(token: &str) -> Result<Option<u64>, ServiceError> {
 /// occur mid-hand and are surfaced by `ListChipEntries`, not by the
 /// replay, so the deny-by-default rule still drops them if one appears
 /// in a replay range.
-fn project_event(
-    sequenced: &Sequenced<TableEvent>,
-    head_version: u64,
-    hand_id: Option<String>,
-) -> Option<EventView> {
+fn project_event(sequenced: &Sequenced<TableEvent>, hand_id: Option<String>) -> Option<EventView> {
     use event_view::Event as Wire;
     let event = match &sequenced.event {
         TableEvent::SessionChanged => Wire::SessionChanged(dekki_proto::v1::SessionChanged {}),
@@ -448,7 +442,7 @@ fn project_event(
     };
     Some(EventView {
         cursor: sequenced.cursor,
-        state_version: head_version,
+        state_version: sequenced.version,
         hand_id,
         event: Some(event),
     })
@@ -459,7 +453,9 @@ mod tests {
     use super::*;
     use dekki_auth::PrincipalKind;
     use dekki_ledger::AdjustKind;
-    use dekki_proto::v1::{ChipEntryKind, CreateSessionRequest, Game as ProtoGame, GameRules};
+    use dekki_proto::v1::{
+        ChipEntryKind, CreateSessionRequest, Game as ProtoGame, GameRules, ReadEventsRequest,
+    };
     use dekki_store::{MemoryStore, execute};
     use dekki_table::command::{Context, PayloadDigest, ReceiptKey, Request, RequestId};
     use event_view::Event as WireEvent;
@@ -645,10 +641,16 @@ mod tests {
 
         let head = service.store().head(table).expect("the table exists");
         let mut cursor = head.next_cursor;
+        // One seed commit: every seeded event shares its committed version.
+        let version = head.version + 1;
         let sequenced: Vec<Sequenced<TableEvent>> = events
             .into_iter()
             .map(|event| {
-                let sequenced = Sequenced { cursor, event };
+                let sequenced = Sequenced {
+                    cursor,
+                    version,
+                    event,
+                };
                 cursor += 1;
                 sequenced
             })
@@ -915,6 +917,71 @@ mod tests {
         assert_eq!(second.events.len(), 1);
         assert_eq!(second.next_page_token, "");
         assert_ne!(first.events[0].cursor, second.events[0].cursor);
+    }
+
+    #[test]
+    fn read_events_and_get_hand_agree_on_state_version() {
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let table = TableId(session_id.clone());
+        let hand_id = hand_id_of(&service, &session_id);
+        // One more commit after the hand starts, so the head version is
+        // strictly above every version the hand itself committed at: the
+        // #387 symptom was every cursor reporting the head version.
+        append_events(&service, &table, vec![TableEvent::SessionChanged]);
+        let head_version = service.store().head(&table).expect("head").version;
+        let live = service
+            .read_events(
+                &principal("owner"),
+                &ReadEventsRequest {
+                    session_id: session_id.clone(),
+                    after_cursor: 0,
+                    limit: 0,
+                },
+            )
+            .expect("live read succeeds");
+        let replay = service
+            .get_hand(
+                &principal("owner"),
+                &GetHandRequest {
+                    session_id: session_id.clone(),
+                    hand_id,
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("replay succeeds");
+        assert!(!replay.events.is_empty());
+        let live_by_cursor: std::collections::HashMap<u64, u64> = live
+            .events
+            .iter()
+            .map(|view| (view.cursor, view.state_version))
+            .collect();
+        let mut previous = 0;
+        for view in &replay.events {
+            let live_version = live_by_cursor
+                .get(&view.cursor)
+                .expect("a replayed event is in the live log");
+            assert_eq!(
+                view.state_version, *live_version,
+                "cursor {} reports the same version live and replayed",
+                view.cursor
+            );
+            assert!(
+                view.state_version >= previous,
+                "versions are non-decreasing in cursor order"
+            );
+            previous = view.state_version;
+        }
+        assert!(
+            replay.events.first().expect("events").state_version < head_version,
+            "the earliest replayed event predates the head version"
+        );
+        assert_eq!(
+            replay.events.last().expect("events").state_version,
+            head_version,
+            "the latest event carries the head version"
+        );
     }
 
     #[test]
@@ -1586,6 +1653,7 @@ mod tests {
         let events = vec![
             Sequenced {
                 cursor: 1,
+                version: 1,
                 event: TableEvent::GameSelected {
                     rules: holdem_rules(),
                     game_run_id: run_a.clone(),
@@ -1593,6 +1661,7 @@ mod tests {
             },
             Sequenced {
                 cursor: 2,
+                version: 2,
                 event: TableEvent::HandStarted {
                     rules: holdem_rules(),
                     game_run_id: run_a.clone(),
@@ -1600,6 +1669,7 @@ mod tests {
             },
             Sequenced {
                 cursor: 3,
+                version: 3,
                 event: TableEvent::HandStarted {
                     rules: holdem_rules(),
                     game_run_id: run_a.clone(),
@@ -1607,6 +1677,7 @@ mod tests {
             },
             Sequenced {
                 cursor: 4,
+                version: 4,
                 event: TableEvent::GameSelected {
                     rules: holdem_rules(),
                     game_run_id: run_b.clone(),
@@ -1614,6 +1685,7 @@ mod tests {
             },
             Sequenced {
                 cursor: 5,
+                version: 5,
                 event: TableEvent::HandStarted {
                     rules: holdem_rules(),
                     game_run_id: run_b.clone(),

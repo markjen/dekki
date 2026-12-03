@@ -1429,12 +1429,11 @@ where
                 next_cursor,
                 more,
             } => {
-                let head_version = head.version;
                 let reached_head = !more;
                 Ok(ReadEventsResponse {
                     events: events
                         .iter()
-                        .map(|sequenced| event_view(sequenced, head_version, &table.0))
+                        .map(|sequenced| event_view(sequenced, &table.0))
                         .collect(),
                     next_cursor,
                     has_more: more,
@@ -1864,13 +1863,11 @@ fn chip_adjustment(change: &AdjustStack) -> Result<Adjustment, ServiceError> {
 
 /// The wire event for one stored event.
 ///
-/// The per-event state version is the head version at read time: the store
-/// keeps cursors, not the version each event committed at. A follow-up can
-/// record the committed version alongside each event if clients need it
-/// exactly.
+/// The per-event state version is the version the event committed at
+/// (#387): the store records it alongside each event, so a read reports
+/// the documented value instead of the head version at read time.
 fn event_view(
     sequenced: &dekki_table::command::Sequenced<TableEvent>,
-    head_version: u64,
     session_id: &str,
 ) -> EventView {
     use event_view::Event as Wire;
@@ -1896,7 +1893,7 @@ fn event_view(
     };
     EventView {
         cursor: sequenced.cursor,
-        state_version: head_version,
+        state_version: sequenced.version,
         hand_id: None,
         event: Some(event),
     }

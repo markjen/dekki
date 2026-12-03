@@ -10,6 +10,8 @@ CREATE TABLE heads (
 CREATE TABLE events (
     table_id TEXT NOT NULL REFERENCES heads(table_id),
     cursor BLOB NOT NULL CHECK(length(cursor) = 8),
+    -- The head version after the commit that produced this event (#387).
+    version BLOB NOT NULL CHECK(length(version) = 8),
     body BLOB NOT NULL,
     PRIMARY KEY (table_id, cursor)
 ) STRICT, WITHOUT ROWID;
