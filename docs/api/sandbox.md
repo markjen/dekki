@@ -38,18 +38,10 @@ unconfirmed.
 
 ## What to use until then
 
-Run the server locally — it is the same code, with the test verifier
-instead of Identity Platform:
-
-```sh
-cargo build --locked -p dekki-service --features test-principal
-DEKKI_AUTH_MODE=test target/debug/dekki-server
-```
-
-Then follow the [quick start](README.md#quick-start) with a test token
-(`test:alice`). The local server keeps state in memory and forgets it on
-restart, which is the same shape as the sandbox's periodic reset, only
-faster.
+Follow the [local test-token setup](authentication.md#local-development-test-tokens)
+to start the server on loopback. Then try the [quick start](README.md#quick-start)
+with the `test:alice` token. The local server keeps state in memory and
+clears it on restart.
 
 ## When the sandbox lands
 
