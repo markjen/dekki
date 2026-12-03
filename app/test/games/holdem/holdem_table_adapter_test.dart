@@ -211,7 +211,7 @@ void main() {
 
         expect(
           tester.getSemantics(find.bySemanticsLabel('Raise amount in chips')),
-          matchesSemantics(
+          isSemantics(
             label: 'Raise amount in chips',
             value: '120',
             isTextField: true,
@@ -222,7 +222,7 @@ void main() {
         expect(slider.label, contains('Adjust raise amount'));
         expect(
           slider,
-          matchesSemantics(
+          isSemantics(
             value: '120 chips',
             isSlider: true,
             hasIncreaseAction: true,
