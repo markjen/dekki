@@ -213,7 +213,11 @@ class _RecentTablesError extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text("Couldn't load your recent tables."),
+          Semantics(
+            container: true,
+            liveRegion: true,
+            child: const Text("Couldn't load your recent tables."),
+          ),
           const SizedBox(height: 12),
           FilledButton(onPressed: onRetry, child: const Text('Retry')),
         ],

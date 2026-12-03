@@ -103,16 +103,32 @@ void main() {
         expect(tester.takeException(), isNull);
       });
 
-      testWidgets('load failure (${brightness.name})', (tester) async {
+      testWidgets('load failure has a live region (${brightness.name})', (
+        tester,
+      ) async {
         setPhoneSize(tester);
-        await showHome(
-          tester,
-          const FailingRecentTablesSource(),
-          brightness: brightness,
-        );
-        expect(find.text('Retry'), findsOneWidget);
-        await checkA11yGuidelines(tester);
-        expect(tester.takeException(), isNull);
+        final semantics = tester.ensureSemantics();
+        try {
+          await showHome(
+            tester,
+            const FailingRecentTablesSource(),
+            brightness: brightness,
+          );
+          const message = "Couldn't load your recent tables.";
+          expect(
+            tester.getSemantics(find.bySemanticsLabel(message)),
+            isSemantics(label: message, isLiveRegion: true),
+          );
+          final retry = find.widgetWithText(FilledButton, 'Retry');
+          expect(
+            tester.getSemantics(retry),
+            isSemantics(label: 'Retry', isButton: true, hasTapAction: true),
+          );
+          await checkA11yGuidelines(tester);
+          expect(tester.takeException(), isNull);
+        } finally {
+          semantics.dispose();
+        }
       });
     }
 
