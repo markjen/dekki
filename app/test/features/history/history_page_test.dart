@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
 import 'package:dekki/core/widgets/dekki_action_bar.dart';
@@ -228,6 +230,28 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    testWidgets('leaving during a replay read skips the continuation', (
+      tester,
+    ) async {
+      final source = _PendingReplaySource();
+      await tester.pumpWidget(
+        buildDekkiTestApp(
+          child: HandReplayPage(
+            source: source,
+            sessionId: 'friday-cards',
+            handId: 'hand-12',
+          ),
+        ),
+      );
+      expect(source.pageTokens, ['']);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      source.firstPage.complete(GetHandResponse(nextPageToken: 'next'));
+      await tester.pump();
+
+      expect(source.pageTokens, ['']);
+    });
+
     testWidgets('steps through events with prev/next', (tester) async {
       await pumpReplay(tester);
 
@@ -345,6 +369,29 @@ void main() {
       expect(find.text('Step 0 of 16'), findsOneWidget);
     });
   });
+}
+
+final class _PendingReplaySource implements HistorySource {
+  final firstPage = Completer<GetHandResponse>();
+  final pageTokens = <String>[];
+
+  @override
+  Future<GetHandResponse> getHand({
+    required String sessionId,
+    required String handId,
+    String pageToken = '',
+    int pageSize = 50,
+  }) {
+    pageTokens.add(pageToken);
+    return pageToken.isEmpty
+        ? firstPage.future
+        : Future.value(GetHandResponse());
+  }
+
+  @override
+  Never noSuchMethod(Invocation invocation) => throw UnsupportedError(
+    'Unexpected history request: ${invocation.memberName}',
+  );
 }
 
 /// A [HistorySource] that fails its first call of each method, then
