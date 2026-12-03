@@ -204,6 +204,52 @@ void main() {
         expect(tester.takeException(), isNull);
       });
 
+      for (final (name, resolver, message) in [
+        (
+          'inactive code',
+          const FakeInviteServices(),
+          'This code isn’t active. It may be mistyped, rotated '
+              'or expired. Ask the host for a new link.',
+        ),
+        (
+          'network failure',
+          const UnavailableInviteServices(),
+          'Couldn’t reach Dekki. Your code is saved — try again.',
+        ),
+      ]) {
+        testWidgets('$name has a live region (${brightness.name})', (
+          tester,
+        ) async {
+          setPhoneSize(tester);
+          final semantics = tester.ensureSemantics();
+          try {
+            await tester.pumpWidget(
+              buildDekkiTestApp(
+                brightness: brightness,
+                textScaleFactor: 2,
+                child: JoinPage(inviteResolver: resolver),
+              ),
+            );
+            await tester.pumpAndSettle();
+            await tester.enterText(find.byType(TextField), 'K7QX-4MNB');
+            await tester.tap(find.text('Preview invite'));
+            await tester.pumpAndSettle();
+
+            final banner = find.bySemanticsLabel(message);
+            expect(banner, findsOneWidget);
+            expect(
+              tester.getSemantics(banner),
+              matchesSemantics(label: message, isLiveRegion: true),
+            );
+            expect(find.text('Try again'), findsOneWidget);
+            await checkA11yGuidelines(tester);
+            expect(tester.takeException(), isNull);
+          } finally {
+            semantics.dispose();
+          }
+        });
+      }
+
       testWidgets('preview step (${brightness.name})', (tester) async {
         setPhoneSize(tester);
         await tester.pumpWidget(
