@@ -187,6 +187,306 @@ void main() {
     expect(sent, hasLength(2));
     expect(tokens.refreshes, [false, true]);
   });
+
+  test(
+    'a retry after a lost response reuses the request id and payload',
+    () async {
+      const submission = ReportNameSubmission(
+        sessionId: 'table',
+        reportedMemberId: 'sam',
+        reportedName: 'Sam',
+        reason: ReportReason.REPORT_REASON_SPAM,
+        detail: 'Promotional name',
+      );
+      final sent = <http.Request>[];
+      final client = MockClient((request) async {
+        sent.add(request);
+        if (sent.length == 1) {
+          // The first response never arrives: the report may already be
+          // stored, so the retry must replay the same request.
+          throw http.ClientException('connection lost');
+        }
+        return http.Response(jsonEncode({'reportId': 'r-4'}), 200);
+      });
+      addTearDown(client.close);
+      final submitter = ReportNameSubmitter(
+        client: client,
+        base: Uri.parse('http://localhost'),
+        tokens: _Tokens(),
+      );
+
+      await expectLater(
+        submitter(submission),
+        throwsA(isA<http.ClientException>()),
+      );
+      await submitter(submission);
+
+      expect(sent, hasLength(2));
+      final first = jsonDecode(sent.first.body) as Map<String, Object?>;
+      final second = jsonDecode(sent.last.body) as Map<String, Object?>;
+      expect(second, first);
+      expect(first['requestId'], matches(RegExp(r'^[0-9a-f]{32}$')));
+    },
+  );
+
+  test('a retry after a rate-limit failure reuses the request id', () async {
+    const submission = ReportNameSubmission(
+      sessionId: 'table',
+      reportedMemberId: '',
+      reportedName: 'Friday cards',
+      reason: ReportReason.REPORT_REASON_SPAM,
+      detail: '',
+    );
+    final sent = <http.Request>[];
+    final client = MockClient((request) async {
+      sent.add(request);
+      if (sent.length == 1) {
+        return http.Response(
+          jsonEncode({'code': 'resource_exhausted', 'message': 'slow down'}),
+          429,
+        );
+      }
+      return http.Response(jsonEncode({'reportId': 'r-5'}), 200);
+    });
+    addTearDown(client.close);
+    final submitter = ReportNameSubmitter(
+      client: client,
+      base: Uri.parse('http://localhost'),
+      tokens: _Tokens(),
+    );
+
+    await expectLater(
+      submitter(submission),
+      throwsA(isA<ReportNameConnectError>()),
+    );
+    await submitter(submission);
+
+    expect(sent, hasLength(2));
+    final first = jsonDecode(sent.first.body) as Map<String, Object?>;
+    final second = jsonDecode(sent.last.body) as Map<String, Object?>;
+    expect(second['requestId'], first['requestId']);
+  });
+
+  test(
+    'a retry after an unauthenticated failure reuses the request id',
+    () async {
+      const submission = ReportNameSubmission(
+        sessionId: 'table',
+        reportedMemberId: '',
+        reportedName: 'Friday cards',
+        reason: ReportReason.REPORT_REASON_OTHER,
+        detail: 'looks off',
+      );
+      final sent = <http.Request>[];
+      final client = MockClient((request) async {
+        sent.add(request);
+        if (sent.length <= 2) {
+          return http.Response(
+            jsonEncode({'code': 'unauthenticated', 'message': 'stale token'}),
+            401,
+          );
+        }
+        return http.Response(jsonEncode({'reportId': 'r-6'}), 200);
+      });
+      addTearDown(client.close);
+      final tokens = _Tokens();
+      final submitter = ReportNameSubmitter(
+        client: client,
+        base: Uri.parse('http://localhost'),
+        tokens: tokens,
+      );
+
+      // The first call retries once with a refreshed token and still fails.
+      await expectLater(
+        submitter(submission),
+        throwsA(isA<ReportNameConnectError>()),
+      );
+      // The dialog retry reuses the same idempotency key.
+      await submitter(submission);
+
+      expect(sent, hasLength(3));
+      final first = jsonDecode(sent.first.body) as Map<String, Object?>;
+      final last = jsonDecode(sent.last.body) as Map<String, Object?>;
+      expect(last['requestId'], first['requestId']);
+      expect(tokens.refreshes, [false, true, false]);
+    },
+  );
+
+  test('an edited reason mints a fresh request id', () async {
+    const submission = ReportNameSubmission(
+      sessionId: 'table',
+      reportedMemberId: 'sam',
+      reportedName: 'Sam',
+      reason: ReportReason.REPORT_REASON_SPAM,
+      detail: '',
+    );
+    final sent = <http.Request>[];
+    final client = MockClient((request) async {
+      sent.add(request);
+      if (sent.length == 1) {
+        return http.Response(
+          jsonEncode({'code': 'resource_exhausted', 'message': 'slow down'}),
+          429,
+        );
+      }
+      return http.Response(jsonEncode({'reportId': 'r-7'}), 200);
+    });
+    addTearDown(client.close);
+    final submitter = ReportNameSubmitter(
+      client: client,
+      base: Uri.parse('http://localhost'),
+      tokens: _Tokens(),
+    );
+
+    await expectLater(
+      submitter(submission),
+      throwsA(isA<ReportNameConnectError>()),
+    );
+    await submitter(
+      const ReportNameSubmission(
+        sessionId: 'table',
+        reportedMemberId: 'sam',
+        reportedName: 'Sam',
+        reason: ReportReason.REPORT_REASON_OFFENSIVE_NAME,
+        detail: '',
+      ),
+    );
+
+    expect(sent, hasLength(2));
+    final first = jsonDecode(sent.first.body) as Map<String, Object?>;
+    final second = jsonDecode(sent.last.body) as Map<String, Object?>;
+    expect(second['requestId'], isNot(first['requestId']));
+    expect(second['reason'], 'REPORT_REASON_OFFENSIVE_NAME');
+  });
+
+  test('an edited detail mints a fresh request id', () async {
+    const submission = ReportNameSubmission(
+      sessionId: 'table',
+      reportedMemberId: 'sam',
+      reportedName: 'Sam',
+      reason: ReportReason.REPORT_REASON_SPAM,
+      detail: 'first note',
+    );
+    final sent = <http.Request>[];
+    final client = MockClient((request) async {
+      sent.add(request);
+      if (sent.length == 1) {
+        return http.Response(
+          jsonEncode({'code': 'resource_exhausted', 'message': 'slow down'}),
+          429,
+        );
+      }
+      return http.Response(jsonEncode({'reportId': 'r-8'}), 200);
+    });
+    addTearDown(client.close);
+    final submitter = ReportNameSubmitter(
+      client: client,
+      base: Uri.parse('http://localhost'),
+      tokens: _Tokens(),
+    );
+
+    await expectLater(
+      submitter(submission),
+      throwsA(isA<ReportNameConnectError>()),
+    );
+    await submitter(
+      const ReportNameSubmission(
+        sessionId: 'table',
+        reportedMemberId: 'sam',
+        reportedName: 'Sam',
+        reason: ReportReason.REPORT_REASON_SPAM,
+        detail: 'edited note',
+      ),
+    );
+
+    expect(sent, hasLength(2));
+    final first = jsonDecode(sent.first.body) as Map<String, Object?>;
+    final second = jsonDecode(sent.last.body) as Map<String, Object?>;
+    expect(second['requestId'], isNot(first['requestId']));
+    expect(second['detail'], 'edited note');
+  });
+
+  test('a different reported player mints a fresh request id', () async {
+    const submission = ReportNameSubmission(
+      sessionId: 'table',
+      reportedMemberId: 'sam',
+      reportedName: 'Sam',
+      reason: ReportReason.REPORT_REASON_SPAM,
+      detail: '',
+    );
+    final sent = <http.Request>[];
+    final client = MockClient((request) async {
+      sent.add(request);
+      if (sent.length == 1) {
+        return http.Response(
+          jsonEncode({'code': 'resource_exhausted', 'message': 'slow down'}),
+          429,
+        );
+      }
+      return http.Response(jsonEncode({'reportId': 'r-9'}), 200);
+    });
+    addTearDown(client.close);
+    final submitter = ReportNameSubmitter(
+      client: client,
+      base: Uri.parse('http://localhost'),
+      tokens: _Tokens(),
+    );
+
+    await expectLater(
+      submitter(submission),
+      throwsA(isA<ReportNameConnectError>()),
+    );
+    await submitter(
+      const ReportNameSubmission(
+        sessionId: 'table',
+        reportedMemberId: 'alex',
+        reportedName: 'Alex',
+        reason: ReportReason.REPORT_REASON_SPAM,
+        detail: '',
+      ),
+    );
+
+    expect(sent, hasLength(2));
+    final first = jsonDecode(sent.first.body) as Map<String, Object?>;
+    final second = jsonDecode(sent.last.body) as Map<String, Object?>;
+    expect(second['requestId'], isNot(first['requestId']));
+    expect(second['reportedMemberId'], 'alex');
+  });
+
+  test(
+    'a new dialog after a completed report mints a fresh request id',
+    () async {
+      const submission = ReportNameSubmission(
+        sessionId: 'table',
+        reportedMemberId: '',
+        reportedName: 'Friday cards',
+        reason: ReportReason.REPORT_REASON_SPAM,
+        detail: 'Promotional title',
+      );
+      final sent = <http.Request>[];
+      final client = MockClient((request) async {
+        sent.add(request);
+        return http.Response(jsonEncode({'reportId': 'r-10'}), 200);
+      });
+      addTearDown(client.close);
+      final submitter = ReportNameSubmitter(
+        client: client,
+        base: Uri.parse('http://localhost'),
+        tokens: _Tokens(),
+      );
+
+      // The first dialog's report completes, ending that attempt.
+      await submitter(submission);
+      // A new dialog filing the identical report is a new attempt.
+      await submitter(submission);
+
+      expect(sent, hasLength(2));
+      final first = jsonDecode(sent.first.body) as Map<String, Object?>;
+      final second = jsonDecode(sent.last.body) as Map<String, Object?>;
+      expect(second['requestId'], isNot(first['requestId']));
+      expect(second['requestId'], matches(RegExp(r'^[0-9a-f]{32}$')));
+    },
+  );
 }
 
 final class _Tokens implements TableTokenProvider {
