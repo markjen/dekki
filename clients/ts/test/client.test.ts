@@ -86,17 +86,34 @@ test('pollEvents wakes and removes its listener when aborted during a delay', { 
   assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
 });
 
-test('pollEvents skips the delay when the callback has already aborted', { timeout: 1000 }, async () => {
+test('pollEvents stops at the event that aborts its page', { timeout: 1000 }, async () => {
   const client = new PagedClient('http://localhost');
   const controller = new AbortController();
+  const delivered: bigint[] = [];
   const cursor = await client.pollEvents('session', {
-    afterCursor: 22n,
+    afterCursor: 20n,
     signal: controller.signal,
     intervalMs: 2000,
-    onEvent: () => controller.abort(),
+    onEvent: (event) => {
+      delivered.push(event.cursor);
+      controller.abort();
+    },
   });
-  assert.equal(cursor, 23n);
+  assert.deepEqual(delivered, [21n]);
+  assert.equal(cursor, 21n);
   assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+});
+
+test('pollEvents discards a page that resolves after cancellation', async () => {
+  const client = new PagedClient('http://localhost');
+  const controller = new AbortController();
+  const polling = client.pollEvents('session', {
+    afterCursor: 20n,
+    signal: controller.signal,
+    onEvent: () => assert.fail('An event was delivered after cancellation'),
+  });
+  controller.abort();
+  assert.equal(await polling, 20n);
 });
 
 test('pollEvents cancels an in-flight read on abort and keeps the last cursor', { timeout: 1000 }, async () => {
