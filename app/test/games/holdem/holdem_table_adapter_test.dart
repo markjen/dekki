@@ -198,6 +198,42 @@ void main() {
       expect(find.widgetWithText(FilledButton, 'Raise to 60'), findsOneWidget);
     });
 
+    testWidgets('wager controls expose their names and editing actions', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        final server = serverFor(holdemYourTurnScenario());
+        await showHoldemTable(tester, server);
+        await openPanel(tester);
+        await tester.enterText(find.byType(TextField), '120');
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.getSemantics(find.bySemanticsLabel('Raise amount in chips')),
+          isSemantics(
+            label: 'Raise amount in chips',
+            value: '120',
+            isTextField: true,
+            hasSetTextAction: true,
+          ),
+        );
+        final slider = tester.getSemantics(find.byType(Slider));
+        expect(slider.label, contains('Adjust raise amount'));
+        expect(
+          slider,
+          isSemantics(
+            value: '120 chips',
+            isSlider: true,
+            hasIncreaseAction: true,
+            hasDecreaseAction: true,
+          ),
+        );
+      } finally {
+        semantics.dispose();
+      }
+    });
+
     testWidgets('field, slider and quick amounts edit one value', (
       tester,
     ) async {
