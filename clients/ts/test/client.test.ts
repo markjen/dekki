@@ -29,6 +29,7 @@ test('a malformed Connect detail does not discard valid ErrorInfo entries', asyn
       details: [
         { type, value: encode(before) },
         { type, value: 'not base64!' },
+        { type, value: 'A' }, // One base64 character cannot encode a byte.
         { type, value: 'CA' }, // The protobuf field tag has no value.
         { type, value: encode(after) },
       ],

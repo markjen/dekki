@@ -119,31 +119,6 @@ export interface PollOptions {
   onReset?: (snapshot: SessionView) => void | Promise<void>;
 }
 
-/// Decode standard (not URL-safe) base64 without padding into bytes.
-/// The server emits `STANDARD_NO_PAD`; this works in Node and browsers.
-function decodeBase64(value: string): Uint8Array {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  const lookup = new Map([...alphabet].map((char, index) => [char, index]));
-  const clean = value.replace(/=+$/, '');
-  const bytes = new Uint8Array(Math.floor((clean.length * 6) / 8));
-  let buffer = 0;
-  let bits = 0;
-  let out = 0;
-  for (const char of clean) {
-    const index = lookup.get(char);
-    if (index === undefined) {
-      throw new Error(`invalid base64 in error detail: ${JSON.stringify(value)}`);
-    }
-    buffer = (buffer << 6) | index;
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      bytes[out++] = (buffer >> bits) & 0xff;
-    }
-  }
-  return bytes.subarray(0, out);
-}
-
 function decodeErrorDetail(detail: unknown): ErrorInfo | undefined {
   if (typeof detail !== 'object' || detail === null) {
     return undefined;
@@ -153,7 +128,9 @@ function decodeErrorDetail(detail: unknown): ErrorInfo | undefined {
     return undefined;
   }
   try {
-    return fromBinary(ErrorInfoSchema, decodeBase64(value));
+    // Connect sends standard base64, which may omit padding.
+    const bytes = Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
+    return fromBinary(ErrorInfoSchema, bytes);
   } catch {
     // A malformed detail should not hide the rest of the error response.
     return undefined;
