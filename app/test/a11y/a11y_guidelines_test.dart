@@ -250,6 +250,48 @@ void main() {
         });
       }
 
+      testWidgets('join failure has a live region (${brightness.name})', (
+        tester,
+      ) async {
+        setPhoneSize(tester);
+        final semantics = tester.ensureSemantics();
+        try {
+          await tester.pumpWidget(
+            buildDekkiTestApp(
+              brightness: brightness,
+              textScaleFactor: 2,
+              child: const JoinPage(
+                initialCode: FakeInviteServices.mockupCode,
+                inviteResolver: FakeInviteServices(),
+                tableJoiner: UnavailableInviteServices(),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Friday cards'), findsOneWidget);
+          await tester.enterText(find.byType(TextField), 'Jordan');
+          await tester.tap(find.text('Join table'));
+          await tester.pumpAndSettle();
+
+          const message =
+              'Couldn’t reach Dekki. Your code and name are saved — '
+              'try again.';
+          final banner = find.bySemanticsLabel(message);
+          expect(banner, findsOneWidget);
+          expect(
+            tester.getSemantics(banner),
+            matchesSemantics(label: message, isLiveRegion: true),
+          );
+          // The failed join keeps the entered name for retry.
+          final field = tester.widget<TextField>(find.byType(TextField));
+          expect(field.controller?.text, 'Jordan');
+          await checkA11yGuidelines(tester);
+          expect(tester.takeException(), isNull);
+        } finally {
+          semantics.dispose();
+        }
+      });
+
       testWidgets('preview step (${brightness.name})', (tester) async {
         setPhoneSize(tester);
         await tester.pumpWidget(
