@@ -382,6 +382,51 @@ void main() {
       );
     });
 
+    group('settled winnings', () {
+      test('a pot splits evenly in wire order, odd chips first', () {
+        expect(
+          holdemSettledPotShares(
+            Pot(amount: Int64(201), winnerMemberIds: ['mia', 'priya']),
+          ),
+          [(memberId: 'mia', amount: 101), (memberId: 'priya', amount: 100)],
+        );
+      });
+
+      test('a pot with no winners pays nobody', () {
+        expect(holdemSettledPotShares(Pot(amount: Int64(100))), isEmpty);
+      });
+
+      test('winnings sum across pots per member', () {
+        final scenario = holdemLiveSettled(holdemForcedShowdownScenario(), [
+          Pot(
+            amount: Int64(200),
+            eligibleMemberIds: ['priya', 'mia'],
+            winnerMemberIds: ['priya', 'mia'],
+          ),
+          Pot(
+            amount: Int64(100),
+            eligibleMemberIds: ['priya'],
+            winnerMemberIds: ['priya'],
+          ),
+        ]);
+        expect(holdemSettledWinnings(scenario.session), {
+          'priya': 200,
+          'mia': 100,
+        });
+      });
+
+      test('winnings are empty without a live hand or winners', () {
+        expect(
+          holdemSettledWinnings(holdemShowdownScenario().session),
+          isEmpty,
+        );
+        final scenario = holdemLiveSettled(holdemShowdownScenario(), [
+          Pot(amount: Int64(510), eligibleMemberIds: ['rowan']),
+        ]);
+        expect(holdemSettledWinnings(scenario.session), isEmpty);
+      });
+    });
+
     test('reveals and awards by seat', () {
       final view = holdemShowdownScenario().view;
       expect(holdemRevealForSeat(view, 1)?.handName, 'Pair of Kings');

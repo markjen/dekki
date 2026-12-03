@@ -703,6 +703,120 @@ void main() {
     });
   });
 
+  group('live settled showdown', () {
+    testWidgets('headline, rows and reveals come from the live settled pots', (
+      tester,
+    ) async {
+      final scenario = holdemLiveSettled(holdemShowdownScenario(), [
+        Pot(
+          amount: Int64(510),
+          eligibleMemberIds: ['priya', 'sam', 'rowan'],
+          winnerMemberIds: ['rowan'],
+        ),
+      ]);
+      await showHoldemTable(
+        tester,
+        HoldemFakeServer(session: scenario.session, holdem: scenario.view),
+      );
+
+      // The Hold'em view's awards are cleared: the winner comes from
+      // the live settled pots alone.
+      expect(find.text('You win 510 with Three Aces'), findsOneWidget);
+      expect(
+        find.text('Main pot 510 · Priya, Sam, you — You win 510'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('+510'), findsOneWidget);
+    });
+
+    testWidgets('a multi-pot showdown splits from the live settled pots', (
+      tester,
+    ) async {
+      final scenario = holdemLiveSettled(holdemForcedShowdownScenario(), [
+        Pot(
+          amount: Int64(200),
+          eligibleMemberIds: ['priya', 'mia'],
+          winnerMemberIds: ['priya', 'mia'],
+        ),
+        Pot(
+          amount: Int64(100),
+          eligibleMemberIds: ['priya'],
+          winnerMemberIds: ['priya'],
+        ),
+      ]);
+      await showHoldemTable(
+        tester,
+        HoldemFakeServer(session: scenario.session, holdem: scenario.view),
+      );
+
+      expect(find.text('Priya wins 200 with Pair of Kings'), findsOneWidget);
+      expect(
+        find.text('Main pot 200 · Priya, Mia — Priya wins 100, Mia wins 100'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Side pot 100 · Priya — Priya wins 100'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('+200'), findsOneWidget);
+      expect(find.textContaining('+100'), findsOneWidget);
+    });
+
+    testWidgets('a live refund to the viewer reads as a return', (
+      tester,
+    ) async {
+      final scenario = holdemLiveSettled(holdemShowdownScenario(), [
+        Pot(
+          amount: Int64(300),
+          eligibleMemberIds: ['priya', 'sam', 'rowan'],
+          winnerMemberIds: ['rowan'],
+        ),
+        Pot(amount: Int64(50), winnerMemberIds: ['rowan']),
+      ]);
+      await showHoldemTable(
+        tester,
+        HoldemFakeServer(session: scenario.session, holdem: scenario.view),
+      );
+
+      expect(
+        find.text('Main pot 300 · Priya, Sam, you — You win 300'),
+        findsOneWidget,
+      );
+      expect(find.text('Side pot 50 · returned to you'), findsOneWidget);
+      // The refund is included in the settlement total, as it is in
+      // the awards.
+      expect(find.text('You win 350 with Three Aces'), findsOneWidget);
+    });
+
+    testWidgets('player details show winnings from the live settled pots', (
+      tester,
+    ) async {
+      final scenario = holdemLiveSettled(holdemForcedShowdownScenario(), [
+        Pot(
+          amount: Int64(200),
+          eligibleMemberIds: ['priya', 'mia'],
+          winnerMemberIds: ['priya', 'mia'],
+        ),
+        Pot(
+          amount: Int64(100),
+          eligibleMemberIds: ['priya'],
+          winnerMemberIds: ['priya'],
+        ),
+      ]);
+      await showHoldemTable(
+        tester,
+        HoldemFakeServer(session: scenario.session, holdem: scenario.view),
+      );
+
+      await tapPanelButton(tester, find.byKey(const ValueKey('table-seat-1')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Priya'), findsOneWidget);
+      expect(find.text('Won'), findsOneWidget);
+      expect(find.text('200'), findsOneWidget);
+    });
+  });
+
   group('player details', () {
     testWidgets('details omit a hand total from an older view', (tester) async {
       final server = serverFor(holdemTableScenario());

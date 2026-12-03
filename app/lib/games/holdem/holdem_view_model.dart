@@ -281,6 +281,42 @@ HoldEmAward? holdemAwardForSeat(HoldEmView view, int seat) {
   return null;
 }
 
+/// Each winner's share of a settled pot, split evenly in wire order:
+/// the service lists winners in odd-chip order, so the first
+/// `amount % winners.length` winners take one chip more. A pot with
+/// no winners pays nobody. A refund pot names its sole recipient as
+/// the winner, so the recipient's share includes the refund — as the
+/// settlement awards do.
+List<({String memberId, int amount})> holdemSettledPotShares(Pot pot) {
+  final winners = pot.winnerMemberIds;
+  if (winners.isEmpty) {
+    return const [];
+  }
+  final amount = pot.amount.toInt();
+  final share = amount ~/ winners.length;
+  final odd = amount % winners.length;
+  return [
+    for (var i = 0; i < winners.length; i++)
+      (memberId: winners[i], amount: share + (i < odd ? 1 : 0)),
+  ];
+}
+
+/// Chips each member won from the settled pots on the live hand view,
+/// summed across pots. Empty when the live view names no winners:
+/// older snapshots fall back to the Hold'em view's awards.
+Map<String, int> holdemSettledWinnings(SessionView session) {
+  final winnings = <String, int>{};
+  if (!session.hasActiveHand()) {
+    return winnings;
+  }
+  for (final pot in session.activeHand.pots) {
+    for (final share in holdemSettledPotShares(pot)) {
+      winnings[share.memberId] = (winnings[share.memberId] ?? 0) + share.amount;
+    }
+  }
+  return winnings;
+}
+
 /// The forced shares of [potIndex] won by each seat, given
 /// [memberIdOfSeat] mapping award seats to member ids. Attribution is
 /// exact only: a share is listed only when pot amounts, eligibility
