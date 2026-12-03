@@ -455,13 +455,11 @@ fn token_for(member_id: &str) -> &'static str {
 }
 
 /// An event as replay and live can agree on it: without the hand tag
-/// (live events carry none) and without `state_version`, which both paths
-/// stamp with the head version at read time rather than the version after
-/// the event (#387). Cursor and payload must match exactly.
+/// (live events carry none). Cursor, `state_version` (the version after the
+/// commit that produced the event, #387) and payload must match exactly.
 fn untagged(event: &EventView) -> EventView {
     EventView {
         hand_id: None,
-        state_version: 0,
         ..event.clone()
     }
 }
@@ -674,6 +672,20 @@ async fn run(restart: bool) -> Baseline {
             .map(untagged)
             .collect();
         assert!(live.len() > 56, "the live segment covers every move");
+        // Each event carries the version its own commit produced (#387):
+        // never decreasing along the log, and advancing with every move.
+        assert!(
+            live.windows(2)
+                .all(|pair| pair[0].state_version <= pair[1].state_version),
+            "event versions never decrease"
+        );
+        assert!(
+            live.last()
+                .map(|event| event.state_version)
+                .unwrap_or_default()
+                >= live[0].state_version + moves,
+            "event versions advance with every move"
+        );
         let replayed: Vec<_> = replay.iter().map(untagged).collect();
         assert_eq!(
             replayed, live,
