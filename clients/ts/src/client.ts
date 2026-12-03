@@ -401,7 +401,7 @@ export class DekkiClient {
       const page = await this.readEvents(sessionId, { afterCursor: cursor });
       for (const event of page.events) {
         if (options.onEvent(event) === false) {
-          return page.nextCursor;
+          return event.cursor;
         }
       }
       cursor = page.nextCursor;
