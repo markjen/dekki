@@ -31,17 +31,20 @@ measured figures (defaults in
 | --- | --- | --- |
 | RPC errors | More than 10 RPC errors in 5 minutes (default) | Cloud Logging: `jsonPayload.event="rpc"` with `code != ok`; the operations dashboard ("Dekki `<env>` — operations") shows the error breakdown by method. |
 | RPC p95 latency | RPC p95 above 2000 ms over 10 minutes (default) | Compare with the Cloud Run request-latency panel on the same dashboard; a service-side p95 far above the Cloud Run p95 points at Firestore commit latency (see the cost metrics in `docs/architecture.md`). |
-| Invite-lockout spikes | More than 5 lockouts in 10 minutes (default) | Possible credential-stuffing against join codes. Note the metric has no events yet: nothing emits `event="invite_lockout"` until the invite admission slice (#60) lands, so until then this policy stays quiet. |
+| Invite-lockout spikes | More than 5 lockouts in 10 minutes (default) | In Cloud Logging, filter for `jsonPayload.event="invite_lockout"` in the affected environment. Compare the `code` and `ip` scopes and look for repeated bucket hashes. |
 | Uptime-check failures | A public host is down | Check the uptime-check panel and the Cloud Run service before touching DNS (#53). Uptime checks are off by default (`observability_enable_uptime_checks = false`) until play., api. and the info site answer (#53/#61). |
 
 ## Reading the logs
 
 The service emits one JSON line per RPC (`event="rpc"`, `method`,
 `code`, `latency_ms`, hashed `table`), one per filed report
-(`event="report_filed"`) and one per started hand
-(`event="hand_started"`). Filter in Cloud Logging on
-`jsonPayload.event`. Table IDs appear only as truncated hashes and
-free text is scrubbed of cards, invite codes, bearer <redacted> and JWTs
+(`event="report_filed"`), one per started hand
+(`event="hand_started"`), and one per code or IP lockout that starts
+(`event="invite_lockout"`). On lockout events, `scope` is `code` or `ip`,
+and `bucket` is a truncated hash of the rate-limit bucket key. Filter
+in Cloud Logging on `jsonPayload.event`. Table IDs appear only as
+truncated hashes.
+Free text is scrubbed of cards, invite codes, bearer <redacted> and JWTs
 (`crates/service/src/logging.rs`); the redaction test in CI
 (`crates/service/tests/redaction.rs`) runs a hand and greps the
 emitted logs and crash payloads for card and code patterns. Client

@@ -20,8 +20,6 @@ service, Firestore and the public hosts.
   placeholder until staging traffic produces a measured figure.
 - Alert thresholds (`rpc_error_threshold`, `rpc_latency_p95_ms`,
   `invite_lockout_threshold`): tune from staging traffic.
-- `dekki_invite_lockouts` has no events yet: the invite admission
-  slice (#60) emits `event="invite_lockout"` when a lockout starts.
 - Dollars per 1,000 hands and cost per idle table-hour are computed
   from the dashboard series, not stored anywhere: see
   `docs/architecture.md` cost metrics.
