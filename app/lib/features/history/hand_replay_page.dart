@@ -72,13 +72,13 @@ class _HandReplayPageState extends State<HandReplayPage> {
           handId: widget.handId,
           pageToken: pageToken,
         );
+        if (!mounted) {
+          return;
+        }
         hand = response.hand;
         events.addAll(response.events);
         pageToken = response.nextPageToken;
       } while (pageToken.isNotEmpty);
-      if (!mounted) {
-        return;
-      }
       setState(() {
         _hand = hand;
         _events
