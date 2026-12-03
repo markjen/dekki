@@ -85,6 +85,7 @@ const Pot$json = {
       '10': 'eligibleMemberIds'
     },
     {'1': 'winner_member_ids', '3': 3, '4': 3, '5': 9, '10': 'winnerMemberIds'},
+    {'1': 'is_refund', '3': 4, '4': 1, '5': 8, '10': 'isRefund'},
   ],
 };
 
@@ -92,7 +93,7 @@ const Pot$json = {
 final $typed_data.Uint8List potDescriptor = $convert.base64Decode(
     'CgNQb3QSFgoGYW1vdW50GAEgASgEUgZhbW91bnQSLgoTZWxpZ2libGVfbWVtYmVyX2lkcxgCIA'
     'MoCVIRZWxpZ2libGVNZW1iZXJJZHMSKgoRd2lubmVyX21lbWJlcl9pZHMYAyADKAlSD3dpbm5l'
-    'ck1lbWJlcklkcw==');
+    'ck1lbWJlcklkcxIbCglpc19yZWZ1bmQYBCABKAhSCGlzUmVmdW5k');
 
 @$core.Deprecated('Use callOptionDescriptor instead')
 const CallOption$json = {

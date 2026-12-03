@@ -577,7 +577,13 @@ class HoldemTableAdapter implements GameTableAdapter {
   Widget _settledPotRow(SessionView session, Pot pot, int index, int count) {
     final label = '${_potLabel(index, count)} pot ${pot.amount}';
     final winners = pot.winnerMemberIds;
-    if (winners.length == 1 && pot.eligibleMemberIds.isEmpty) {
+    // A refund pot's sole recipient reads as a return, whether or not
+    // they are still listed eligible (#79): without the flag a sole
+    // eligible refund recipient is indistinguishable from a sole
+    // eligible winner. The empty-eligibility rule stays for older
+    // servers that do not send the flag yet.
+    if (winners.length == 1 &&
+        (pot.eligibleMemberIds.isEmpty || pot.isRefund)) {
       return Text(
         '$label · returned to ${_name(session, winners.single, viewerName: 'you')}',
         textAlign: TextAlign.center,
