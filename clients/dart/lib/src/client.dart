@@ -321,7 +321,7 @@ class DekkiClient {
       final page = await readEvents(sessionId, afterCursor: cursor);
       for (final event in page.events) {
         if (!onEvent(event)) {
-          return page.nextCursor;
+          return event.cursor;
         }
       }
       cursor = page.nextCursor;

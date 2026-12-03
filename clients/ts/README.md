@@ -103,7 +103,7 @@ details (`error.errorInfo?.metadata` names the RPC and the blocker).
 ```sh
 npm ci
 npm run check   # tsc --noEmit
-npm test        # bot unit tests
+npm test        # client and bot unit tests
 npm run interop # #54 Connect fixture against a running server
 ```
 
