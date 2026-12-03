@@ -49,10 +49,5 @@ change when unused):
   plainly (no dim/strike there — a pre-existing #80 rendering gap);
   the fan is the path the mockups describe.
 
-The same follow-up covers the score screen's Ready button:
-`TableScreen` gates every action on
-`activeHand.actingMemberId == viewerMemberId`, so with the hand over
-the Ready action renders disabled and the `SetReady` submit cannot
-fire. The adapter returns the action without an active hand; the
-framework needs a path for session-level actions between hands before
-the submit can be tested end to end.
+On the score screen, seated players can select Ready when the table is
+connected and there is no acting player.

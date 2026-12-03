@@ -27,8 +27,9 @@ enum TableSeatCount {
 
 /// Supplies game-specific content for the shared table layout.
 ///
-/// The screen gates the returned actions on connection health and turn
-/// ownership. Adapters set additional per-action eligibility in each spec.
+/// The screen enforces connection health for every action. Actions
+/// require the viewer's turn unless the adapter opts out for a post-hand
+/// action. Adapters set additional eligibility in each action spec.
 abstract interface class GameTableAdapter {
   Widget buildCenter(BuildContext context, SessionView session);
 
@@ -228,13 +229,21 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     final selection = Set<PlayingCard>.unmodifiable(
       _selection.intersection(eligibleCards),
     );
+    final canActAfterHand =
+        state.canAct &&
+        actorId.isEmpty &&
+        session.phase != wire.Phase.PHASE_ARCHIVED &&
+        session.viewerMemberId.isNotEmpty &&
+        seats.values.any((member) => member.memberId == session.viewerMemberId);
     final actions = [
       for (final action in widget.adapter.actions(session, selection))
         DekkiActionSpec(
           label: action.label,
           variant: action.variant,
           flex: action.flex,
-          onPressed: canAct ? action.onPressed : null,
+          onPressed: (action.requiresTurn ? canAct : canActAfterHand)
+              ? action.onPressed
+              : null,
         ),
     ];
     final controls = SingleChildScrollView(
