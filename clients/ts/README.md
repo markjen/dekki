@@ -54,8 +54,8 @@ for (const event of page.events) {
 ## Examples
 
 `examples/hearts-bot.ts` creates a table, seats four players, plays a
-complete Hearts hand using the server's legal actions, and polls for the
-hand-completed event after settlement.
+complete Hearts hand using the server's legal actions, and polls through
+the settled table's event cursor.
 
 ```sh
 npm run example:hearts

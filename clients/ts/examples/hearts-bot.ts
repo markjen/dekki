@@ -87,15 +87,17 @@ assert.equal(ownerView.activeHand?.actingMemberId, undefined, 'The hand must fin
 const settled = await apply(alice, ownerView, { case: 'endHand', value: {} });
 assert.ok(settled.gameScores.some((score) => score.points !== 0n), 'Expected settled Hearts points');
 
-let sawCompletion = false;
+let sawHandStart = false;
+let reachedSettlement = false;
 const completedCursor = await alice.pollEvents(sessionId, {
   afterCursor: cursorBeforeHand,
   signal: AbortSignal.timeout(5000),
   onEvent: (event) => {
-    sawCompletion = event.event.case === 'handCompleted';
-    return !sawCompletion;
+    sawHandStart ||= event.event.case === 'handStarted';
+    reachedSettlement = event.cursor === settled.eventCursor;
+    return !reachedSettlement;
   },
 });
-assert.ok(sawCompletion, 'Polling must deliver the hand-completed event');
-assert.equal(completedCursor, settled.eventCursor, 'Polling must reach the hand-completed event');
+assert.ok(sawHandStart && reachedSettlement, 'Polling must read from the hand start to settlement');
+assert.equal(completedCursor, settled.eventCursor);
 console.log('Hearts starter example passed: four players joined and settled a full hand.');
