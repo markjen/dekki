@@ -581,14 +581,7 @@ void main() {
           HoldemFakeServer(session: scenario.session, holdem: scenario.view),
           brightness: brightness,
         );
-        // Known defect, not fixed here: the side-pots ExpansionTile
-        // title ('POTS 1695') inherits the ListTile title colour
-        // (#1F1F1F in light theme) instead of the felt ink, so it is
-        // dark text on the dark felt (1.51:1, visible in the golden).
-        // Hold'em is out of scope for this work (see the PR body
-        // follow-up); the fix is an explicit felt-ink style on the
-        // title in app/lib/games/holdem/holdem_table_adapter.dart.
-        await checkA11yGuidelines(tester, ignoreContrast: ['POTS 1695']);
+        await checkA11yGuidelines(tester);
         expect(tester.takeException(), isNull);
       });
 
