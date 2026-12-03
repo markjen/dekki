@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 
 import { create } from '@bufbuild/protobuf';
 import { DekkiClient } from '../src/client';
@@ -35,4 +37,62 @@ test('pollEvents resumes with the next undelivered event after stopping mid-page
   });
   assert.deepEqual(seen, [21n, 22n, 23n]);
   assert.equal(finishedAt, 23n);
+});
+
+class EmptyPollClient extends DekkiClient {
+  reads = 0;
+
+  override async readEvents() {
+    this.reads += 1;
+    if (this.reads <= 4) {
+      return create(ReadEventsResponseSchema, {});
+    }
+    return create(ReadEventsResponseSchema, {
+      events: [{ cursor: 1n }],
+      nextCursor: 1n,
+    });
+  }
+}
+
+test('pollEvents removes listeners after elapsed delays and callback stop', async () => {
+  const client = new EmptyPollClient('http://localhost');
+  const { signal } = new AbortController();
+  const cursor = await client.pollEvents('session', {
+    signal,
+    intervalMs: 0,
+    onEvent: () => false,
+  });
+  assert.equal(client.reads, 5);
+  assert.equal(cursor, 1n);
+  assert.equal(getEventListeners(signal, 'abort').length, 0);
+});
+
+test('pollEvents wakes and removes its listener when aborted during a delay', { timeout: 1000 }, async () => {
+  const client = new EmptyPollClient('http://localhost');
+  const controller = new AbortController();
+  const polling = client.pollEvents('session', {
+    signal: controller.signal,
+    intervalMs: 2000,
+    onEvent: () => assert.fail('Unexpected event'),
+  });
+  await setImmediate();
+  assert.equal(getEventListeners(controller.signal, 'abort').length, 1);
+  controller.abort();
+
+  assert.equal(await polling, 0n);
+  assert.equal(client.reads, 1);
+  assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+});
+
+test('pollEvents skips the delay when the callback has already aborted', { timeout: 1000 }, async () => {
+  const client = new PagedClient('http://localhost');
+  const controller = new AbortController();
+  const cursor = await client.pollEvents('session', {
+    afterCursor: 22n,
+    signal: controller.signal,
+    intervalMs: 2000,
+    onEvent: () => controller.abort(),
+  });
+  assert.equal(cursor, 23n);
+  assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
 });

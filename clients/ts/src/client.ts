@@ -399,8 +399,9 @@ export class DekkiClient {
   async pollEvents(sessionId: string, options: PollOptions): Promise<bigint> {
     let cursor = options.afterCursor ?? 0n;
     const intervalMs = options.intervalMs ?? 500;
+    const signal = options.signal;
     for (;;) {
-      if (options.signal?.aborted) {
+      if (signal?.aborted) {
         return cursor;
       }
       const page = await this.readEvents(sessionId, { afterCursor: cursor });
@@ -419,16 +420,17 @@ export class DekkiClient {
       if (page.hasMore) {
         continue;
       }
+      if (signal?.aborted) {
+        return cursor;
+      }
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, intervalMs);
-        options.signal?.addEventListener(
-          'abort',
-          () => {
-            clearTimeout(timer);
-            resolve();
-          },
-          { once: true },
-        );
+        const finish = () => {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', finish);
+          resolve();
+        };
+        const timer = setTimeout(finish, intervalMs);
+        signal?.addEventListener('abort', finish);
       });
     }
   }
