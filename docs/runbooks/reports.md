@@ -14,9 +14,10 @@ intake for them.
   The same rules run client-side for instant feedback (the create-table
   page validates the title and host name before sending).
 - **Reporting is live:** `ReportName` files a report from the player
-  details sheet (a "Report name" entry in the table screen; the table
-  host wires the entry to the transport when the lobby shell lands in
-  #87, and the lobby table-menu entry lands with it). The report
+  details sheet (a "Report name" entry in the table screen) and from
+  the lobby table menu for the table title. The table page wires both
+  entries to the transport with `ReportNameSubmitter` (see
+  `app/lib/features/table/report_name_submitter.dart`). The report
   dialog collects a reason and optional detail.
 - **Removal is live:** the owner can remove a member between hands
   (`RemoveMember`, #58, PR #225). The upheld action for a name report

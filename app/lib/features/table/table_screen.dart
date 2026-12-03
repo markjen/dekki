@@ -79,10 +79,11 @@ class TableScreen extends StatefulWidget {
   final ValueChanged<PlayingCard>? onUnplayableCardTap;
 
   /// Files a report for another player's display name (#71). Null shows
-  /// no report entry: the sheet keeps its current rows only. The host
-  /// supplies this once the table page wires the `ReportName` transport;
-  /// until then the RPC is callable and the email fallback in
-  /// `docs/legal/support.md` stays available.
+  /// no report entry: the sheet keeps its current rows only. The table
+  /// page supplies `ReportNameSubmitter.call` (see
+  /// `report_name_submitter.dart`); without a handler the RPC stays
+  /// callable and the email fallback in `docs/legal/support.md` stays
+  /// available.
   final Future<void> Function(ReportNameSubmission submission)? onReportPlayer;
 
   @override

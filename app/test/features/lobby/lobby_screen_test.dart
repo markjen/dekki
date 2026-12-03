@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dekki/api/gen/dekki/card/v1/commands.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart' as wire;
 import 'package:dekki/api/gen/dekki/card/v1/hearts.pb.dart';
@@ -12,8 +14,11 @@ import 'package:dekki/features/lobby/game_settings.dart';
 import 'package:dekki/features/lobby/lobby_screen.dart';
 import 'package:dekki/features/lobby/lobby_view_model.dart';
 import 'package:dekki/features/table/report_name_dialog.dart';
+import 'package:dekki/features/table/report_name_submitter.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
@@ -121,6 +126,95 @@ void main() {
     expect(report.reason, ReportReason.REPORT_REASON_SPAM);
     expect(report.detail, 'Promotional title');
     expect(find.text('Report sent. Thanks for flagging it.'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('a wired report reaches the ReportName RPC', (tester) async {
+    final sent = <http.Request>[];
+    final client = MockClient((request) async {
+      sent.add(request);
+      return http.Response(jsonEncode({'reportId': 'r-1'}), 200);
+    });
+    addTearDown(client.close);
+    final submitter = ReportNameSubmitter(
+      client: client,
+      base: Uri.parse('http://localhost'),
+      tokens: _Tokens(),
+    );
+    final sync = _sync(_Transport()..viewerId = 'sam');
+    await _show(
+      tester,
+      sync,
+      _CommandTransport(),
+      onReportTableName: submitter.call,
+    );
+
+    await tester.tap(find.byTooltip('Table menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Report name'));
+    await tester.pumpAndSettle();
+    expect(find.text('Report Friday cards'), findsOneWidget);
+
+    await tester.tap(find.text('Spam'));
+    await tester.enterText(find.byType(TextField), 'Promotional title');
+    await tester.tap(find.widgetWithText(FilledButton, 'Report'));
+    await tester.pumpAndSettle();
+
+    expect(sent, hasLength(1));
+    final request = sent.single;
+    expect(request.url.path, '/dekki.card.v1.CardTableService/ReportName');
+    expect(request.headers['Authorization'], 'Bearer token');
+    final body = jsonDecode(request.body) as Map<String, Object?>;
+    expect(body['sessionId'], 'table');
+    expect(body['reportedMemberId'], '');
+    expect(body['reason'], 'REPORT_REASON_SPAM');
+    expect(body['detail'], 'Promotional title');
+    expect(body['requestId'], matches(RegExp(r'^[0-9a-f]{32}$')));
+    expect(find.text('Report sent. Thanks for flagging it.'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('a failed wired report stays in the dialog with its error', (
+    tester,
+  ) async {
+    final client = MockClient(
+      (_) async => http.Response(
+        jsonEncode({'code': 'resource_exhausted', 'message': 'slow down'}),
+        429,
+      ),
+    );
+    addTearDown(client.close);
+    final submitter = ReportNameSubmitter(
+      client: client,
+      base: Uri.parse('http://localhost'),
+      tokens: _Tokens(),
+    );
+    final sync = _sync(_Transport()..viewerId = 'sam');
+    await _show(
+      tester,
+      sync,
+      _CommandTransport(),
+      onReportTableName: submitter.call,
+    );
+
+    await tester.tap(find.byTooltip('Table menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Report name'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Report'));
+    await tester.pumpAndSettle();
+
+    // The dialog stays open with the failure inline; nothing confirms.
+    expect(find.text('Report Friday cards'), findsOneWidget);
+    expect(
+      find.textContaining('Couldn\u2019t send the report'),
+      findsOneWidget,
+    );
+    expect(find.text('Report sent. Thanks for flagging it.'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await sync.dispose();

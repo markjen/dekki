@@ -78,6 +78,8 @@ class LobbyScreen extends StatefulWidget {
   final VoidCallback? onShareInvite;
 
   /// Files a table-title report. The menu entry is hidden without it.
+  /// The table page supplies `ReportNameSubmitter.call` (see
+  /// `features/table/report_name_submitter.dart`).
   final Future<void> Function(ReportNameSubmission submission)?
   onReportTableName;
 
