@@ -25,11 +25,10 @@ Hand history, replay viewer, and ledger history UI (owned by #99).
 
 ## Seams and limits
 
-- `ListMySessions` is unimplemented server-side (store enumeration,
-  #257): the tables list shows its error state outside the dev flavor
-  until that lands. `ListHands`, `GetHand`, `ListChipEntries` are
-  implemented and callable through `GrpcHistorySource` once the app
-  wires a transport for `CardTableServiceApi` (#67/#73).
+- All four history RPCs are implemented server-side. `ListMySessions`
+  uses the account index added in #257. The app shows its unavailable
+  state outside the dev flavor until it supplies an authenticated
+  `CardTableServiceApi` to `GrpcHistorySource` (#99).
 - The history API carries no member display names, so actors are
   labelled by member ID throughout. A member directory (or names in
   the hand response) is a follow-up.
