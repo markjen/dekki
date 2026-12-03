@@ -152,7 +152,12 @@ function decodeErrorDetail(detail: unknown): ErrorInfo | undefined {
   if (type !== 'dekki.card.v1.ErrorInfo' || typeof value !== 'string') {
     return undefined;
   }
-  return fromBinary(ErrorInfoSchema, decodeBase64(value));
+  try {
+    return fromBinary(ErrorInfoSchema, decodeBase64(value));
+  } catch {
+    // A malformed detail should not hide the rest of the error response.
+    return undefined;
+  }
 }
 
 async function dekkiErrorFromResponse(
