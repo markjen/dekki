@@ -68,6 +68,13 @@ class _SwitchGameSheetState extends State<SwitchGameSheet> {
   }
 
   @override
+  void didUpdateWidget(covariant SwitchGameSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final available = widget.model.availableTargets;
+    if (!available.contains(_target)) _target = available.first;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final model = widget.model;
     final preview = model.previewFor(_target);

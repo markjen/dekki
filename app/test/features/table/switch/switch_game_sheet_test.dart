@@ -39,6 +39,7 @@ SessionView _session({
   String viewerId = 'priya',
   wire.Phase phase = wire.Phase.PHASE_BETWEEN_HANDS,
   List<MemberView>? members,
+  wire.Game game = _holdEm,
 }) {
   return SessionView(
     sessionId: 'table',
@@ -48,13 +49,15 @@ SessionView _session({
     viewerMemberId: viewerId,
     members: members ?? _members(),
     selectedRules: GameRules(
-      game: _holdEm,
+      game: game,
       rulesVersion: '1',
-      holdEm: HoldEmRules(
-        smallBlind: Int64(10),
-        bigBlind: Int64(20),
-        startingStack: Int64(1000),
-      ),
+      holdEm: game == _holdEm
+          ? HoldEmRules(
+              smallBlind: Int64(10),
+              bigBlind: Int64(20),
+              startingStack: Int64(1000),
+            )
+          : null,
     ),
     defaultStack: Int64(1000),
     gameScores: [
@@ -69,11 +72,12 @@ SwitchGameModel _model({
   String? leaderMemberId,
   wire.Phase phase = wire.Phase.PHASE_BETWEEN_HANDS,
   List<MemberView>? members,
+  wire.Game game = _holdEm,
 }) {
   return SwitchGameModel.fromSession(
-    _session(viewerId: viewerId, phase: phase, members: members),
+    _session(viewerId: viewerId, phase: phase, members: members, game: game),
     leaderMemberId: leaderMemberId,
-    seatCount: 6,
+    seatCount: game == _holdEm ? 6 : 4,
     savedScores: {
       wire.Game.GAME_HEARTS: {'priya': 3, 'sam': 1},
     },
@@ -169,6 +173,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Playing Big Two · 4 of 4'), findsOneWidget);
     expect(find.text('Switch to Big Two'), findsNothing);
+  });
+
+  testWidgets('refresh replaces the target only if it became current', (
+    tester,
+  ) async {
+    SwitchPreview? confirmed;
+    void onConfirm(SwitchPreview preview) => confirmed = preview;
+
+    await _show(tester, _model(), onConfirm: onConfirm);
+    final bigTwo = find.widgetWithText(ChoiceChip, 'Big Two');
+    await tester.tap(bigTwo);
+    await tester.pumpAndSettle();
+
+    await _show(
+      tester,
+      _model(game: wire.Game.GAME_HEARTS),
+      onConfirm: onConfirm,
+    );
+    expect(tester.widget<ChoiceChip>(bigTwo).selected, isTrue);
+    expect(find.text('Playing Big Two · 4 of 4'), findsOneWidget);
+
+    await _show(
+      tester,
+      _model(game: wire.Game.GAME_BIG_TWO),
+      onConfirm: onConfirm,
+    );
+    expect(bigTwo, findsNothing);
+    expect(find.text('Switch to Big Two'), findsNothing);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Hold’em'))
+          .selected,
+      isTrue,
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Switch to Hold’em'));
+    await tester.pumpAndSettle();
+    expect(confirmed?.game, _holdEm);
   });
 
   testWidgets('acting leader sees the confirm control', (tester) async {
