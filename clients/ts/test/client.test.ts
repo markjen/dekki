@@ -6,8 +6,46 @@ import test from 'node:test';
 import { setImmediate, setTimeout } from 'node:timers/promises';
 
 import { create, toBinary } from '@bufbuild/protobuf';
-import { DekkiClient } from '../src/client';
+import { DekkiClient, DekkiError } from '../src/client';
+import { ErrorInfoSchema } from '../src/gen/dekki/card/v1/common_pb';
 import { ReadEventsResponseSchema } from '../src/gen/dekki/card/v1/history_pb';
+
+test('a malformed Connect detail does not discard valid ErrorInfo entries', async () => {
+  const before = create(ErrorInfoSchema, {
+    domain: 'dekki.card.v1',
+    metadata: { method: 'GetSession' },
+  });
+  const after = create(ErrorInfoSchema, {
+    domain: 'dekki.card.v1',
+    metadata: { current_version: '11' },
+  });
+  const type = 'dekki.card.v1.ErrorInfo';
+  const encode = (detail: typeof before) =>
+    Buffer.from(toBinary(ErrorInfoSchema, detail)).toString('base64').replace(/=+$/, '');
+  const client = new DekkiClient('http://localhost', {
+    fetch: async () => Response.json({
+      code: 'failed_precondition',
+      message: 'The session changed.',
+      details: [
+        { type, value: encode(before) },
+        { type, value: 'not base64!' },
+        { type, value: 'A' }, // One base64 character cannot encode a byte.
+        { type, value: 'CA' }, // The protobuf field tag has no value.
+        { type, value: encode(after) },
+      ],
+    }, { status: 412 }),
+  });
+
+  await assert.rejects(client.getSession('table'), (error: unknown) => {
+    assert.ok(error instanceof DekkiError);
+    assert.equal(error.httpStatus, 412);
+    assert.equal(error.code, 'failed_precondition');
+    assert.equal(error.message, 'The session changed.');
+    assert.deepEqual(error.details, [before, after]);
+    assert.deepEqual(error.errorInfo, before);
+    return true;
+  });
+});
 
 class PagedClient extends DekkiClient {
   override async readEvents(_sessionId: string, { afterCursor = 0n } = {}) {
