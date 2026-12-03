@@ -29,6 +29,12 @@ message Pot {
   // (in odd-chip order), the sole remaining member on a fold win, or the
   // sole contributor a refund pot returns to (#367).
   repeated string winner_member_ids = 3;
+  // True when this pot returns to its sole contributor because their
+  // chips were never called (a refund layer, #79), as opposed to a win:
+  // a sole eligible winner and a sole eligible refund recipient both
+  // name one member in `winner_member_ids`, so this flag is what tells
+  // them apart. False for in-play pots and fold wins.
+  bool is_refund = 4;
 }
 
 // A call: the extra chips needed to match the current bet.

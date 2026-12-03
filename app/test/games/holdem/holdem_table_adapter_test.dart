@@ -788,6 +788,41 @@ void main() {
       expect(find.text('You win 350 with Three Aces'), findsOneWidget);
     });
 
+    testWidgets(
+      'a live refund to a sole eligible recipient reads as a return',
+      (tester) async {
+        final scenario = holdemLiveSettled(holdemShowdownScenario(), [
+          Pot(
+            amount: Int64(300),
+            eligibleMemberIds: ['priya', 'sam', 'rowan'],
+            winnerMemberIds: ['rowan'],
+          ),
+          Pot(
+            amount: Int64(50),
+            eligibleMemberIds: ['rowan'],
+            winnerMemberIds: ['rowan'],
+            isRefund: true,
+          ),
+        ]);
+        await showHoldemTable(
+          tester,
+          HoldemFakeServer(session: scenario.session, holdem: scenario.view),
+        );
+
+        expect(
+          find.text('Main pot 300 · Priya, Sam, you — You win 300'),
+          findsOneWidget,
+        );
+        // Without the flag this pot would read as a win: the recipient
+        // is its sole eligible member, so only `isRefund` tells the
+        // refund apart from a sole eligible winner.
+        expect(find.text('Side pot 50 · returned to you'), findsOneWidget);
+        // The refund is included in the settlement total, as it is in
+        // the awards.
+        expect(find.text('You win 350 with Three Aces'), findsOneWidget);
+      },
+    );
+
     testWidgets('player details show winnings from the live settled pots', (
       tester,
     ) async {

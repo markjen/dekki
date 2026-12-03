@@ -197,11 +197,15 @@ unauthenticated.
 - **`HoldEmRules`** — `small_blind`, `big_blind`, `starting_stack`
   (default per-seat stack; not yet wired to the module config, #64).
   All `uint64`; ProtoJSON encodes them as strings.
-- **`Pot`** — `amount`, `eligible_member_ids`, `winner_member_ids`.
-  Winners are empty while the hand is in play. Once it is complete they
-  are the tied best eligible hands at showdown (in odd-chip order), the
-  sole remaining member on a fold win (one pot, the whole amount), or
-  the sole contributor a refund pot returns to (#367).
+- **`Pot`** — `amount`, `eligible_member_ids`, `winner_member_ids`,
+  `is_refund`. Winners are empty while the hand is in play. Once it is
+  complete they are the tied best eligible hands at showdown (in
+  odd-chip order), the sole remaining member on a fold win (one pot, the
+  whole amount), or the sole contributor a refund pot returns to (#367).
+  `is_refund` marks that last case (#79): a sole eligible refund
+  recipient names the same single member as a sole eligible winner, so
+  the flag is what tells them apart. It is false for in-play pots and
+  fold wins.
 - **`CallOption`** — `additional_chips`.
 - **`WagerOption`** — `min_street_total`, `max_street_total`
   (cumulative street totals).

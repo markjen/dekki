@@ -133,6 +133,7 @@ class Pot extends $pb.GeneratedMessage {
     $fixnum.Int64? amount,
     $core.Iterable<$core.String>? eligibleMemberIds,
     $core.Iterable<$core.String>? winnerMemberIds,
+    $core.bool? isRefund,
   }) {
     final $result = create();
     if (amount != null) {
@@ -143,6 +144,9 @@ class Pot extends $pb.GeneratedMessage {
     }
     if (winnerMemberIds != null) {
       $result.winnerMemberIds.addAll(winnerMemberIds);
+    }
+    if (isRefund != null) {
+      $result.isRefund = isRefund;
     }
     return $result;
   }
@@ -162,6 +166,7 @@ class Pot extends $pb.GeneratedMessage {
         defaultOrMaker: $fixnum.Int64.ZERO)
     ..pPS(2, _omitFieldNames ? '' : 'eligibleMemberIds')
     ..pPS(3, _omitFieldNames ? '' : 'winnerMemberIds')
+    ..aOB(4, _omitFieldNames ? '' : 'isRefund')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -208,6 +213,23 @@ class Pot extends $pb.GeneratedMessage {
   /// sole contributor a refund pot returns to (#367).
   @$pb.TagNumber(3)
   $core.List<$core.String> get winnerMemberIds => $_getList(2);
+
+  /// True when this pot returns to its sole contributor because their
+  /// chips were never called (a refund layer, #79), as opposed to a win:
+  /// a sole eligible winner and a sole eligible refund recipient both
+  /// name one member in `winner_member_ids`, so this flag is what tells
+  /// them apart. False for in-play pots and fold wins.
+  @$pb.TagNumber(4)
+  $core.bool get isRefund => $_getBF(3);
+  @$pb.TagNumber(4)
+  set isRefund($core.bool v) {
+    $_setBool(3, v);
+  }
+
+  @$pb.TagNumber(4)
+  $core.bool hasIsRefund() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearIsRefund() => clearField(4);
 }
 
 /// A call: the extra chips needed to match the current bet.

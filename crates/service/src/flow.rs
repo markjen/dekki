@@ -1733,6 +1733,9 @@ fn member_ids(state: &FlowState, seats: &[Seat]) -> Vec<String> {
 
 /// A settled showdown pot on the wire: who it went to is the tied best
 /// eligible hands, or the sole contributor a refund pot returns to (#367).
+/// A refund pot sets `is_refund` (#79): its sole recipient may still be
+/// listed eligible, so without the flag the wire cannot tell a sole
+/// eligible refund recipient from a sole eligible winner.
 fn settled_pot(state: &FlowState, pot: &HoldemPot) -> ProtoPot {
     ProtoPot {
         amount: pot.amount,
@@ -1741,6 +1744,7 @@ fn settled_pot(state: &FlowState, pot: &HoldemPot) -> ProtoPot {
             Some(seat) => member_ids(state, &[seat]),
             None => member_ids(state, &pot.winners),
         },
+        is_refund: pot.refund_to.is_some(),
     }
 }
 
@@ -1782,6 +1786,8 @@ fn holdem_view(
             amount: *amount,
             eligible_member_ids: member_ids(&[*winner]),
             winner_member_ids: member_ids(&[*winner]),
+            // A fold win is a win, not a refund.
+            is_refund: false,
         }],
         None => Holdem
             .current_pots(hand_state)
@@ -1790,6 +1796,8 @@ fn holdem_view(
                 amount: pot.amount,
                 eligible_member_ids: member_ids(&pot.eligible),
                 winner_member_ids: vec![],
+                // In play: no winners yet, and no refund either.
+                is_refund: false,
             })
             .collect(),
     };
@@ -1991,6 +1999,30 @@ mod tests {
         assert_eq!(pot.amount, 40);
         assert!(pot.eligible_member_ids.is_empty());
         assert_eq!(pot.winner_member_ids, vec![id(MEMBERS[1])]);
+        assert!(pot.is_refund, "a refund layer is flagged as a refund");
+    }
+
+    #[test]
+    fn a_refund_to_a_sole_eligible_recipient_is_flagged() {
+        // #79: a refund layer whose sole contributor did not fold is
+        // still listed eligible, so without the flag the wire cannot
+        // tell them from a sole eligible winner.
+        let flow = dealt(1, [100, 100, 100]);
+        let pot = settled_pot(
+            &flow,
+            &HoldemPot {
+                amount: 40,
+                eligible: vec![Seat(2)],
+                winners: vec![],
+                refund_to: Some(Seat(2)),
+            },
+        );
+        assert_eq!(pot.eligible_member_ids, vec![id(MEMBERS[1])]);
+        assert_eq!(pot.winner_member_ids, vec![id(MEMBERS[1])]);
+        assert!(
+            pot.is_refund,
+            "the flag is what distinguishes this refund from a win"
+        );
     }
 
     #[test]
@@ -2010,6 +2042,7 @@ mod tests {
         assert_eq!(hand.pots.len(), 1);
         assert_eq!(hand.pots[0].winner_member_ids, vec![winner.clone()]);
         assert_eq!(hand.pots[0].eligible_member_ids, vec![winner]);
+        assert!(!hand.pots[0].is_refund, "a fold win is a win, not a refund");
         assert!(hand.pots[0].amount > 0);
     }
 

@@ -1464,6 +1464,13 @@ pub struct Pot {
     /// sole contributor a refund pot returns to (#367).
     #[prost(string, repeated, tag="3")]
     pub winner_member_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// True when this pot returns to its sole contributor because their
+    /// chips were never called (a refund layer, #79), as opposed to a win:
+    /// a sole eligible winner and a sole eligible refund recipient both
+    /// name one member in `winner_member_ids`, so this flag is what tells
+    /// them apart. False for in-play pots and fold wins.
+    #[prost(bool, tag="4")]
+    pub is_refund: bool,
 }
 impl ::prost::Name for Pot {
 const NAME: &'static str = "Pot";
