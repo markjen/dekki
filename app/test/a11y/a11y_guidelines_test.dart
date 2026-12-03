@@ -188,6 +188,38 @@ void main() {
           semantics.dispose();
         }
       });
+
+      testWidgets('nearby guidance has a live region (${brightness.name})', (
+        tester,
+      ) async {
+        setPhoneSize(tester);
+        final semantics = tester.ensureSemantics();
+        try {
+          await tester.pumpWidget(
+            buildDekkiTestApp(
+              brightness: brightness,
+              child: const CreateTablePage(),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Nearby'));
+          await tester.pumpAndSettle();
+          // The AppBar title is also 'Create table'; tap the button.
+          await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
+          await tester.pumpAndSettle();
+
+          const message =
+              'Nearby tables arrive with #31. Choose Online for now.';
+          expect(
+            tester.getSemantics(find.bySemanticsLabel(message)),
+            isSemantics(label: message, isLiveRegion: true),
+          );
+          await checkA11yGuidelines(tester);
+          expect(tester.takeException(), isNull);
+        } finally {
+          semantics.dispose();
+        }
+      });
     }
   });
 
