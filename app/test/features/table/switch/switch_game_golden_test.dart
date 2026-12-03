@@ -127,7 +127,9 @@ Future<void> _show(
         );
       },
       home: Scaffold(
-        body: SingleChildScrollView(child: SwitchGameSheet(model: model)),
+        body: SingleChildScrollView(
+          child: SwitchGameSheet(model: model, onConfirm: (_) {}),
+        ),
       ),
     ),
   );
