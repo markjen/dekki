@@ -492,14 +492,9 @@ void main() {
       expect(find.text('Priya + Jo — +0 · 1 tricks — 5 total'), findsOneWidget);
       expect(find.text('You + Sam need 3 more · first to 10'), findsOneWidget);
 
-      // The Ready button renders, but the table screen gates every action
-      // on activeHand.actingMemberId == viewer, so with the hand over it
-      // is disabled and the SetReady submit cannot fire yet. That is a
-      // #80 framework gap (see the Euchre README); the adapter itself
-      // returns the Ready action without an active hand.
       final ready = find.widgetWithText(FilledButton, 'Ready');
       expect(ready, findsOneWidget);
-      expect(tester.widget<FilledButton>(ready).onPressed, isNull);
+      expect(tester.widget<FilledButton>(ready).onPressed, isNotNull);
       expect(server.requests, isEmpty);
     });
 

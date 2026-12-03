@@ -105,7 +105,7 @@ resource "google_monitoring_alert_policy" "invite_lockouts" {
   depends_on = [google_logging_metric.invite_lockouts]
 
   documentation {
-    content   = "Invite lockout spikes: possible credential-stuffing against join codes. The metric has no events until the invite admission slice (#60) emits event=\"invite_lockout\"; until then this policy stays quiet."
+    content   = "An invite-lockout spike can indicate repeated attempts against join codes. In the affected environment, filter Cloud Logging for `jsonPayload.event=\"invite_lockout\"` and compare the code and IP scopes and hashed buckets."
     mime_type = "text/markdown"
   }
 

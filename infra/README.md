@@ -777,8 +777,7 @@ hosts. What it creates:
 - **Log-based metrics** over the service's structured JSON logs:
   `dekki_rpc_total`, `dekki_rpc_errors`, `dekki_rpc_latency_ms`
   (distribution), `dekki_hands_started` (committed hand starts only),
-  `dekki_invite_lockouts` (no events until the invite admission
-  slice, #60, emits `event="invite_lockout"`).
+  `dekki_invite_lockouts` (code and IP lockouts that start).
 - **Operations dashboard** per environment: RPC rate/errors, latency
   p95, Firestore reads/writes, hands started and invite lockouts,
   plus the cost-metric formulas (dollars per 1,000 hands, cost per

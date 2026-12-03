@@ -615,6 +615,7 @@ class HoldemTableAdapter implements GameTableAdapter {
       return [
         DekkiActionSpec(
           label: 'Ready',
+          requiresTurn: false,
           onPressed: commands.hasPending
               ? null
               : () => unawaited(_submitReady()),
