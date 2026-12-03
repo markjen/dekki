@@ -7,10 +7,8 @@
 # countable series for the dashboard and alerts. They cost nothing
 # extra: they are evaluated over logs already ingested.
 #
-# `dekki_invite_lockouts` has no events yet: the filter matches the
-# `event="invite_lockout"` line the invite admission slice (#60) will
-# emit when a code or IP lockout starts. The metric and its alert are
-# declared now so the wiring is reviewed once, not re-invented later.
+# `dekki_invite_lockouts` counts the `event="invite_lockout"` lines the
+# service emits when code or IP lockouts start.
 
 resource "google_logging_metric" "rpc_total" {
   project     = var.project_id
@@ -69,7 +67,7 @@ resource "google_logging_metric" "hands_started" {
 resource "google_logging_metric" "invite_lockouts" {
   project     = var.project_id
   name        = "dekki_invite_lockouts"
-  description = "Dekki invite lockouts started. No events yet: the invite admission slice (#60) emits event=\"invite_lockout\" when a code or IP lockout starts (#101)."
+  description = "Dekki code and IP invite lockouts started, from structured invite_lockout log lines (#101)."
   filter      = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${var.service_name}\" AND jsonPayload.event=\"invite_lockout\""
   metric_descriptor {
     metric_kind = "DELTA"
