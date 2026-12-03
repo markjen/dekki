@@ -155,7 +155,10 @@ function decodeErrorDetail(detail: unknown): ErrorInfo | undefined {
   return fromBinary(ErrorInfoSchema, decodeBase64(value));
 }
 
-async function dekkiErrorFromResponse(response: Response): Promise<DekkiError> {
+async function dekkiErrorFromResponse(
+  response: Response,
+  signal?: AbortSignal,
+): Promise<DekkiError> {
   let code = 'unknown';
   let message = '';
   let details: ErrorInfo[] = [];
@@ -179,18 +182,34 @@ async function dekkiErrorFromResponse(response: Response): Promise<DekkiError> {
           .filter((d): d is ErrorInfo => d !== undefined);
       }
     }
-  } catch {
+  } catch (error) {
+    // Cancellation during the error-body read is not a malformed body:
+    // let it propagate so the caller can resolve with the last cursor.
+    if (isCancellation(error, signal)) {
+      throw error;
+    }
     // A malformed error body still exposes its HTTP status and code.
   }
   return new DekkiError(response.status, code, message, details);
 }
 
-function isAbortError(error: unknown): boolean {
+/// True when `error` is how native fetch reports the poll signal's
+/// cancellation: the signal's own reason (a custom error passed to
+/// `abort(reason)`, or the TimeoutError from `AbortSignal.timeout`), or a
+/// plain AbortError while the signal is aborted.
+function isCancellation(error: unknown, signal: AbortSignal | undefined): boolean {
+  if (signal === undefined || !signal.aborted) {
+    return false;
+  }
+  if (error === signal.reason) {
+    return true;
+  }
   return (
     typeof error === 'object' &&
     error !== null &&
     'name' in error &&
-    (error as { name?: unknown }).name === 'AbortError'
+    ((error as { name?: unknown }).name === 'AbortError' ||
+      (error as { name?: unknown }).name === 'TimeoutError')
   );
 }
 
@@ -250,7 +269,7 @@ export class DekkiClient {
       ...(signal === undefined ? {} : { signal }),
     });
     if (response.status !== 200) {
-      throw await dekkiErrorFromResponse(response);
+      throw await dekkiErrorFromResponse(response, signal);
     }
     return fromBinary(responseSchema, new Uint8Array(await response.arrayBuffer()));
   }
@@ -424,7 +443,7 @@ export class DekkiClient {
       try {
         page = await this.readEvents(sessionId, { afterCursor: cursor, signal });
       } catch (error) {
-        if (signal?.aborted && isAbortError(error)) {
+        if (isCancellation(error, signal)) {
           return cursor;
         }
         throw error;

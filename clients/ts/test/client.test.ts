@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
-import { setImmediate } from 'node:timers/promises';
+import { setImmediate, setTimeout } from 'node:timers/promises';
 
 import { create, toBinary } from '@bufbuild/protobuf';
 import { DekkiClient } from '../src/client';
@@ -163,4 +165,129 @@ test('pollEvents still rejects ordinary request failures', async () => {
     }),
     /connection reset/,
   );
+});
+
+function readEventsBody(events: { cursor: bigint }[], nextCursor: bigint): Buffer {
+  return Buffer.from(
+    toBinary(
+      ReadEventsResponseSchema,
+      create(ReadEventsResponseSchema, { events, nextCursor }),
+    ),
+  );
+}
+
+test('pollEvents resolves with the last cursor when abort carries a custom reason', { timeout: 5000 }, async () => {
+  const controller = new AbortController();
+  let reads = 0;
+  let resolveSecondReadStarted: () => void = () => {};
+  const secondReadStarted = new Promise<void>((resolve) => {
+    resolveSecondReadStarted = resolve;
+  });
+  const server = createServer((_req, res) => {
+    reads += 1;
+    if (reads === 1) {
+      res.writeHead(200, { 'Content-Type': 'application/proto' });
+      res.end(readEventsBody([{ cursor: 7n }], 7n));
+      return;
+    }
+    // The second read hangs until the client aborts it.
+    resolveSecondReadStarted();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  try {
+    const client = new DekkiClient(`http://127.0.0.1:${port}`);
+    const delivered: bigint[] = [];
+    const polling = client.pollEvents('session', {
+      signal: controller.signal,
+      intervalMs: 0,
+      onEvent: (event) => {
+        delivered.push(event.cursor);
+      },
+    });
+    await secondReadStarted;
+    controller.abort(new Error('navigation away'));
+    assert.equal(await polling, 7n);
+    assert.deepEqual(delivered, [7n]);
+    assert.equal(reads, 2);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('pollEvents resolves with the last cursor when abort lands during error-body decoding', { timeout: 5000 }, async () => {
+  const controller = new AbortController();
+  let reads = 0;
+  let resolveErrorHeadersFlushed: () => void = () => {};
+  const errorHeadersFlushed = new Promise<void>((resolve) => {
+    resolveErrorHeadersFlushed = resolve;
+  });
+  const server = createServer((_req, res) => {
+    reads += 1;
+    if (reads === 1) {
+      res.writeHead(200, { 'Content-Type': 'application/proto' });
+      res.end(readEventsBody([{ cursor: 7n }], 7n));
+      return;
+    }
+    // Flush 503 headers, then leave the JSON error body pending.
+    res.writeHead(503, { 'Content-Type': 'application/json' });
+    res.flushHeaders();
+    resolveErrorHeadersFlushed();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  try {
+    const client = new DekkiClient(`http://127.0.0.1:${port}`);
+    const delivered: bigint[] = [];
+    const polling = client.pollEvents('session', {
+      signal: controller.signal,
+      intervalMs: 0,
+      onEvent: (event) => {
+        delivered.push(event.cursor);
+      },
+    });
+    await errorHeadersFlushed;
+    // Let the client receive the headers and start reading the body.
+    await setTimeout(10);
+    controller.abort();
+    assert.equal(await polling, 7n);
+    assert.deepEqual(delivered, [7n]);
+    assert.equal(reads, 2);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('pollEvents resolves with the last cursor when the signal times out mid-read', { timeout: 5000 }, async () => {
+  let reads = 0;
+  const server = createServer((_req, res) => {
+    reads += 1;
+    if (reads === 1) {
+      res.writeHead(200, { 'Content-Type': 'application/proto' });
+      res.end(readEventsBody([{ cursor: 7n }], 7n));
+      return;
+    }
+    // The second read hangs; AbortSignal.timeout fires while it is in flight.
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  try {
+    const client = new DekkiClient(`http://127.0.0.1:${port}`);
+    const delivered: bigint[] = [];
+    const cursor = await client.pollEvents('session', {
+      signal: AbortSignal.timeout(100),
+      intervalMs: 0,
+      onEvent: (event) => {
+        delivered.push(event.cursor);
+      },
+    });
+    assert.equal(cursor, 7n);
+    assert.deepEqual(delivered, [7n]);
+    assert.equal(reads, 2);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
