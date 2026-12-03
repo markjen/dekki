@@ -124,44 +124,49 @@ fn runtime_handle() -> tokio::runtime::Handle {
 /// Drive `future` on `handle`, from any calling context, without
 /// spawning a thread per call (#297).
 ///
-/// - Outside any runtime, and on a `spawn_blocking` thread (where the
-///   server runs every service call), `block_in_place` just runs the
-///   closure and `Handle::block_on` drives the future on this thread.
-/// - On a multi-thread runtime worker, `block_in_place` hands the
-///   worker's other tasks to a new worker first, so blocking here does
-///   not stall that executor.
-/// - Only a current-thread runtime (`#[tokio::test]`, for instance) has
-///   no worker to hand off, so the call there still runs on a scoped
-///   thread.
+/// The future is polled on the calling thread with a parking executor,
+/// inside `handle`'s runtime context: its I/O, timers and spawned tasks
+/// belong to the store runtime, whose own workers drive them, so the
+/// caller only parks until woken. Unlike `Handle::block_on` or
+/// `block_in_place`, this needs nothing from the caller's runtime, so it
+/// works the same on a `spawn_blocking` thread (where the server runs
+/// every service call), a runtime worker, a `LocalSet` task or a
+/// current-thread runtime. A call from an async task still blocks that
+/// task's worker for the round trip, as before; async callers should use
+/// `spawn_blocking`.
 fn block_on<F>(handle: &tokio::runtime::Handle, future: F) -> F::Output
 where
     F: std::future::Future + Send,
     F::Output: Send,
 {
-    match tokio::runtime::Handle::try_current() {
-        Ok(current) if current.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread => {
-            std::thread::scope(|scope| {
-                let joined = scope.spawn(|| handle.block_on(future)).join();
-                match joined {
-                    Ok(output) => output,
-                    Err(_) => panic!("Firestore worker thread failed"),
-                }
-            })
-        }
-        Ok(_) => tokio::task::block_in_place(|| handle.block_on(future)),
-        Err(_) => handle.block_on(future),
-    }
+    let _store_runtime = handle.enter();
+    futures::executor::block_on(future)
 }
 
 #[cfg(test)]
 mod block_on_tests {
     use std::thread::{self, ThreadId};
+    use std::time::Duration;
 
     use super::{block_on, runtime_handle};
 
-    /// The thread that ran the future's body.
+    /// The thread that ran the future's body. The body needs the store
+    /// runtime's timer and spawns onto it, so a bridge that only polled
+    /// the future without that runtime's drivers would hang or panic.
     fn ran_on() -> ThreadId {
-        block_on(&runtime_handle(), async { thread::current().id() })
+        block_on(&runtime_handle(), async {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+            tokio::spawn(async { 7 }).await.unwrap();
+            thread::current().id()
+        })
+    }
+
+    fn multi_thread() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap()
     }
 
     #[test]
@@ -171,11 +176,7 @@ mod block_on_tests {
 
     #[test]
     fn a_blocking_pool_thread_drives_the_future_itself() {
-        let server = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .build()
-            .unwrap();
-        let (caller, ran) = server.block_on(async {
+        let (caller, ran) = multi_thread().block_on(async {
             tokio::task::spawn_blocking(|| (thread::current().id(), ran_on()))
                 .await
                 .unwrap()
@@ -185,11 +186,7 @@ mod block_on_tests {
 
     #[test]
     fn a_multi_thread_worker_drives_the_future_in_place() {
-        let server = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .build()
-            .unwrap();
-        let (caller, ran) = server.block_on(async {
+        let (caller, ran) = multi_thread().block_on(async {
             tokio::spawn(async { (thread::current().id(), ran_on()) })
                 .await
                 .unwrap()
@@ -198,15 +195,24 @@ mod block_on_tests {
     }
 
     #[test]
-    fn a_current_thread_runtime_still_works() {
+    fn a_local_set_task_on_a_multi_thread_runtime_works() {
+        let local = tokio::task::LocalSet::new();
+        let (caller, ran) = local.block_on(&multi_thread(), async {
+            tokio::task::spawn_local(async { (thread::current().id(), ran_on()) })
+                .await
+                .unwrap()
+        });
+        assert_eq!(caller, ran, "no thread is spawned per store call");
+    }
+
+    #[test]
+    fn a_current_thread_runtime_works() {
         let server = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
             .build()
             .unwrap();
         let (caller, ran) = server.block_on(async { (thread::current().id(), ran_on()) });
-        assert_ne!(
-            caller, ran,
-            "current-thread runtimes fall back to a scoped thread"
-        );
+        assert_eq!(caller, ran, "no thread is spawned per store call");
     }
 }
 
