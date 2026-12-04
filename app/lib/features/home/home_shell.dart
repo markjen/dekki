@@ -84,8 +84,14 @@ class _HomeShellState extends State<HomeShell> {
     return response.sessions.map(recentTableFromSummary).toList();
   }
 
-  void _retryRecentTables() =>
-      setState(() => _recentTables = _loadRecentTables());
+  void _retryRecentTables() {
+    // Load outside setState: the async call returns a Future, and a
+    // setState closure must not return one.
+    final reloaded = _loadRecentTables();
+    setState(() {
+      _recentTables = reloaded;
+    });
+  }
 
   void _select(int index) =>
       setState(() => _selected = _Destination.values[index]);
@@ -122,21 +128,27 @@ class _HomeShellState extends State<HomeShell> {
 
   Widget _buildBody(AsyncSnapshot<List<RecentTable>> recentTables) {
     return switch (_selected) {
-      _Destination.home => switch (recentTables.connectionState) {
-        ConnectionState.waiting || ConnectionState.active => const Center(
-          child: CircularProgressIndicator(),
-        ),
-        _ when recentTables.hasError => _RecentTablesError(
-          onRetry: _retryRecentTables,
-        ),
-        _ => _HomePage(
-          recentTables: recentTables.data ?? const [],
-          onOpenTable: _openTable,
-          inviteResolver: widget.inviteResolver,
-          tableCreator: widget.tableCreator,
-          tableJoiner: widget.tableJoiner,
-        ),
-      },
+      // The primary actions live outside the Recent tables request: Create
+      // table and Join table stay visible and usable while the section is
+      // loading or awaiting a retry (#469). Only the section itself swaps
+      // between its loading, error, and list states.
+      _Destination.home => _HomePage(
+        recentTablesSection: switch (recentTables.connectionState) {
+          ConnectionState.waiting || ConnectionState.active => const Center(
+            child: CircularProgressIndicator(),
+          ),
+          _ when recentTables.hasError => _RecentTablesError(
+            onRetry: _retryRecentTables,
+          ),
+          _ => _RecentTablesList(
+            recentTables: recentTables.data ?? const [],
+            onOpenTable: _openTable,
+          ),
+        },
+        inviteResolver: widget.inviteResolver,
+        tableCreator: widget.tableCreator,
+        tableJoiner: widget.tableJoiner,
+      ),
       _Destination.table => Center(
         child: Text(_currentTable?.name ?? 'No active table'),
       ),
@@ -225,29 +237,22 @@ class _RecentTablesError extends StatelessWidget {
 
 class _HomePage extends StatelessWidget {
   const _HomePage({
-    required this.recentTables,
-    required this.onOpenTable,
+    required this.recentTablesSection,
     required this.inviteResolver,
     required this.tableCreator,
     required this.tableJoiner,
   });
 
-  final List<RecentTable> recentTables;
-  final ValueChanged<RecentTable> onOpenTable;
+  /// The Recent tables section: loading spinner, retryable error, or the
+  /// table list. The section swaps independently of the Create/Join
+  /// actions below it (#469).
+  final Widget recentTablesSection;
   final InviteResolver inviteResolver;
   final TableCreator tableCreator;
   final TableJoiner tableJoiner;
 
   @override
   Widget build(BuildContext context) {
-    final tables = [
-      ...recentTables.where(
-        (table) => table.status == RecentTableStatus.inHand,
-      ),
-      ...recentTables.where(
-        (table) => table.status != RecentTableStatus.inHand,
-      ),
-    ];
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -255,48 +260,7 @@ class _HomePage extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  Text(
-                    'Recent tables',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 8),
-                  if (tables.isEmpty)
-                    const ListTile(title: Text('No recent tables')),
-                  for (final table in tables)
-                    Card(
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          child: Text(
-                            table.name.isEmpty
-                                ? '?'
-                                : table.name.characters.first,
-                          ),
-                        ),
-                        title: Text(table.name),
-                        subtitle: Text(table.summary),
-                        trailing: switch (table.status) {
-                          RecentTableStatus.inHand => FilledButton(
-                            onPressed: () => onOpenTable(table),
-                            child: const Text('Rejoin'),
-                          ),
-                          RecentTableStatus.waiting => OutlinedButton(
-                            onPressed: () => onOpenTable(table),
-                            child: const Text('Resume'),
-                          ),
-                          RecentTableStatus.finished => TextButton(
-                            onPressed: () => onOpenTable(table),
-                            child: const Text('View'),
-                          ),
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            ),
+            Expanded(child: recentTablesSection),
             SafeArea(
               top: false,
               minimum: const EdgeInsets.all(16),
@@ -332,6 +296,64 @@ class _HomePage extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The Recent tables list: heading, empty state, and one row per table
+/// with its Rejoin/Resume/View action.
+class _RecentTablesList extends StatelessWidget {
+  const _RecentTablesList({
+    required this.recentTables,
+    required this.onOpenTable,
+  });
+
+  final List<RecentTable> recentTables;
+  final ValueChanged<RecentTable> onOpenTable;
+
+  @override
+  Widget build(BuildContext context) {
+    final tables = [
+      ...recentTables.where(
+        (table) => table.status == RecentTableStatus.inHand,
+      ),
+      ...recentTables.where(
+        (table) => table.status != RecentTableStatus.inHand,
+      ),
+    ];
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text('Recent tables', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 8),
+        if (tables.isEmpty) const ListTile(title: Text('No recent tables')),
+        for (final table in tables)
+          Card(
+            child: ListTile(
+              leading: CircleAvatar(
+                child: Text(
+                  table.name.isEmpty ? '?' : table.name.characters.first,
+                ),
+              ),
+              title: Text(table.name),
+              subtitle: Text(table.summary),
+              trailing: switch (table.status) {
+                RecentTableStatus.inHand => FilledButton(
+                  onPressed: () => onOpenTable(table),
+                  child: const Text('Rejoin'),
+                ),
+                RecentTableStatus.waiting => OutlinedButton(
+                  onPressed: () => onOpenTable(table),
+                  child: const Text('Resume'),
+                ),
+                RecentTableStatus.finished => TextButton(
+                  onPressed: () => onOpenTable(table),
+                  child: const Text('View'),
+                ),
+              },
+            ),
+          ),
+      ],
     );
   }
 }
