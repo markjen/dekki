@@ -7,6 +7,9 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/test_helpers.dart';
 
 class _RecordingSharer implements InviteSharer {
+  _RecordingSharer({this.firstFailure});
+
+  final Exception? firstFailure;
   String? lastTitle;
   String? lastCode;
   int calls = 0;
@@ -20,6 +23,8 @@ class _RecordingSharer implements InviteSharer {
     calls++;
     lastTitle = tableTitle;
     lastCode = canonicalCode;
+    final firstFailure = this.firstFailure;
+    if (calls == 1 && firstFailure != null) throw firstFailure;
   }
 }
 
@@ -65,6 +70,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(sharer.calls, 1);
     expect(sharer.lastTitle, 'Friday cards');
+    expect(sharer.lastCode, 'K7QX-4MND');
+  });
+
+  testWidgets('Share link failure leaves the code available and can retry', (
+    tester,
+  ) async {
+    final sharer = _RecordingSharer(
+      firstFailure: PlatformException(code: 'share-unavailable'),
+    );
+    await tester.pumpWidget(
+      buildDekkiTestApp(
+        child: ShareInvitePage(
+          tableTitle: 'Friday cards',
+          canonicalCode: 'K7QX-4MND',
+          sharer: sharer,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Share link'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Couldn’t open sharing. Copy the code or try again.'),
+      findsOneWidget,
+    );
+    expect(find.text('Copy code'), findsOneWidget);
+    expect(find.text('K7QX-4MND'), findsOneWidget);
+    expect(find.byType(QrImageView), findsOneWidget);
+
+    await tester.tap(find.text('Share link'));
+    await tester.pumpAndSettle();
+    expect(sharer.calls, 2);
     expect(sharer.lastCode, 'K7QX-4MND');
   });
 

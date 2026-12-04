@@ -34,6 +34,23 @@ class ShareInvitePage extends StatelessWidget {
   final InviteSharer sharer;
   final Uri? linkBase;
 
+  Future<void> _shareLink(BuildContext context) async {
+    try {
+      await sharer.shareInvite(
+        tableTitle: tableTitle,
+        canonicalCode: canonicalCode,
+        linkBase: linkBase,
+      );
+    } on Exception {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Couldn’t open sharing. Copy the code or try again.'),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final link = joinLinkForCode(canonicalCode, base: linkBase);
@@ -60,11 +77,7 @@ class ShareInvitePage extends StatelessWidget {
                 children: [
                   Expanded(
                     child: FilledButton(
-                      onPressed: () => sharer.shareInvite(
-                        tableTitle: tableTitle,
-                        canonicalCode: canonicalCode,
-                        linkBase: linkBase,
-                      ),
+                      onPressed: () => _shareLink(context),
                       child: const Text('Share link'),
                     ),
                   ),
