@@ -261,6 +261,7 @@ class _TableHistoryPageState extends State<TableHistoryPage> {
           Expanded(
             child: switch (_section) {
               _Section.hands => _HandsView(
+                sessionId: _sessionId,
                 hands: _hands,
                 loading: _handsLoading,
                 loadingMore: _handsLoadingMore,
@@ -273,6 +274,7 @@ class _TableHistoryPageState extends State<TableHistoryPage> {
                 onOpenHand: _openReplay,
               ),
               _Section.chips => _ChipsView(
+                sessionId: _sessionId,
                 entries: _entries,
                 hands: _hands,
                 loading: _entriesLoading,
@@ -295,6 +297,7 @@ class _TableHistoryPageState extends State<TableHistoryPage> {
 
 class _HandsView extends StatelessWidget {
   const _HandsView({
+    required this.sessionId,
     required this.hands,
     required this.loading,
     required this.loadingMore,
@@ -305,6 +308,7 @@ class _HandsView extends StatelessWidget {
     required this.onOpenHand,
   });
 
+  final String sessionId;
   final List<HandSummary> hands;
   final bool loading;
   final bool loadingMore;
@@ -331,6 +335,7 @@ class _HandsView extends StatelessWidget {
     }
     final groups = groupHandsByGameAndDate(hands);
     return ListView(
+      key: PageStorageKey<String>('$sessionId-hands'),
       padding: const EdgeInsets.all(16),
       children: [
         for (final group in groups) ...[
@@ -369,6 +374,7 @@ class _HandsView extends StatelessWidget {
 
 class _ChipsView extends StatelessWidget {
   const _ChipsView({
+    required this.sessionId,
     required this.entries,
     required this.hands,
     required this.loading,
@@ -380,6 +386,7 @@ class _ChipsView extends StatelessWidget {
     required this.onOpenHand,
   });
 
+  final String sessionId;
   final List<ChipEntry> entries;
   final List<HandSummary> hands;
   final bool loading;
@@ -415,6 +422,7 @@ class _ChipsView extends StatelessWidget {
       for (final hand in hands) hand.handId: hand.handNumber.toInt(),
     };
     return ListView(
+      key: PageStorageKey<String>('$sessionId-chips'),
       padding: const EdgeInsets.all(16),
       children: [
         if (entries.isNotEmpty) ...[
