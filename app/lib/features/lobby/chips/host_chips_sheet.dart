@@ -228,44 +228,37 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
 
   @override
   Widget build(BuildContext context) {
-    // The sheet shell lays the body out with unbounded height, so bound
-    // the scroll view explicitly: the handle, header and padding take
-    // about 160px, and the rest scrolls.
-    final maxHeight = MediaQuery.sizeOf(context).height - 160;
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: maxHeight > 320 ? maxHeight : 320),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (widget.handInProgress)
-              const DekkiStatusBanner(
-                message:
-                    'Chip adjustments change between hands — available '
-                    'when this hand ends.',
-              ),
-            if (!_viewerIsLeader)
-              const DekkiStatusBanner(message: 'Only the host adjusts chips.'),
-            if (_reviewingBulk)
-              ..._bulkReview(context)
-            else ...[
-              _defaultStackSection(context),
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.handInProgress)
+            const DekkiStatusBanner(
+              message:
+                  'Chip adjustments change between hands — available '
+                  'when this hand ends.',
+            ),
+          if (!_viewerIsLeader)
+            const DekkiStatusBanner(message: 'Only the host adjusts chips.'),
+          if (_reviewingBulk)
+            ..._bulkReview(context)
+          else ...[
+            _defaultStackSection(context),
+            const SizedBox(height: 16),
+            _stacksSection(context),
+            if (_selectedMember != null) ...[
               const SizedBox(height: 16),
-              _stacksSection(context),
-              if (_selectedMember != null) ...[
-                const SizedBox(height: 16),
-                _editSection(context),
-              ],
+              _editSection(context),
+            ],
+            const SizedBox(height: 16),
+            _bulkSection(context),
+            if (_viewerIsLeader) ...[
               const SizedBox(height: 16),
-              _bulkSection(context),
-              if (_viewerIsLeader) ...[
-                const SizedBox(height: 16),
-                _resetSection(context),
-              ],
+              _resetSection(context),
             ],
           ],
-        ),
+        ],
       ),
     );
   }
@@ -650,17 +643,22 @@ Future<void> showHostChipsSheet({
     subtitle: handInProgress
         ? '$tableTitle · hand in progress'
         : '$tableTitle · between hands',
-    bodyBuilder: (sheetContext) => HostChipsSheet(
-      tableTitle: tableTitle,
-      members: members,
-      defaultStack: defaultStack,
-      viewerMemberId: viewerMemberId,
-      leaderMemberId: leaderMemberId,
-      handInProgress: handInProgress,
-      onSubmit: (request) {
-        onSubmit(request);
-        Navigator.of(sheetContext).pop();
-      },
+    bodyBuilder: (sheetContext) => Flexible(
+      // The shell's Column gives the scroll view the space left after
+      // laying out the header and insets, so the form never floors
+      // below the modal's height (#489).
+      child: HostChipsSheet(
+        tableTitle: tableTitle,
+        members: members,
+        defaultStack: defaultStack,
+        viewerMemberId: viewerMemberId,
+        leaderMemberId: leaderMemberId,
+        handInProgress: handInProgress,
+        onSubmit: (request) {
+          onSubmit(request);
+          Navigator.of(sheetContext).pop();
+        },
+      ),
     ),
   );
 }

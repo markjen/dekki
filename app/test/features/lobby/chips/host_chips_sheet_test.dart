@@ -60,6 +60,132 @@ Future<void> _selectLeo(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'keeps adjustment and bulk-review controls reachable in a short modal '
+    'after resize',
+    (tester) async {
+      final captured = <ApplyCommandRequest>[];
+      tester.view.physicalSize = const Size(640, 360);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: DekkiTheme.light(),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => showHostChipsSheet(
+                  context: context,
+                  tableTitle: 'Friday cards',
+                  members: _members,
+                  defaultStack: 1000,
+                  viewerMemberId: 'priya',
+                  leaderMemberId: 'priya',
+                  handInProgress: false,
+                  onSubmit: captured.add,
+                ),
+                child: const Text('Open chips'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open chips'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byTooltip('Close').hitTestable(), findsOneWidget);
+
+      // The adjustment controls stay reachable in the 360px modal: the
+      // form scrolls instead of clipping below the header.
+      final leoTile = find.byKey(const ValueKey('host-chips-member-leo'));
+      await tester.ensureVisible(leoTile);
+      await tester.pumpAndSettle();
+      await tester.tap(leoTile);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('host-chips-amount')),
+        '1000',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('host-chips-reason')),
+        'rebuy',
+      );
+      await tester.pumpAndSettle();
+      final apply = find.byKey(const ValueKey('host-chips-apply'));
+      await tester.ensureVisible(apply);
+      await tester.pumpAndSettle();
+      expect(apply.hitTestable(), findsOneWidget);
+
+      // The bulk-review controls are reachable too, in the same modal.
+      final threshold = find.byKey(const ValueKey('host-chips-bulk-threshold'));
+      await tester.ensureVisible(threshold);
+      await tester.pumpAndSettle();
+      await tester.enterText(threshold, '1000');
+      await tester.enterText(
+        find.byKey(const ValueKey('host-chips-bulk-reason')),
+        'top-up to 1,000',
+      );
+      await tester.pumpAndSettle();
+      final review = find.byKey(const ValueKey('host-chips-bulk-review'));
+      await tester.ensureVisible(review);
+      await tester.pumpAndSettle();
+      expect(review.hitTestable(), findsOneWidget);
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      expect(find.text('Review 2 changes'), findsOneWidget);
+      final bulkApply = find.byKey(const ValueKey('host-chips-bulk-apply'));
+      await tester.ensureVisible(bulkApply);
+      await tester.pumpAndSettle();
+      expect(bulkApply.hitTestable(), findsOneWidget);
+
+      // Resize shorter: the review apply stays reachable, and the Close
+      // button is not pushed off-screen.
+      tester.view.physicalSize = const Size(640, 260);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(bulkApply);
+      await tester.pumpAndSettle();
+      expect(bulkApply.hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Close').hitTestable(), findsOneWidget);
+      await tester.tap(bulkApply);
+      await tester.pumpAndSettle();
+      expect(captured.length, 1);
+      expect(
+        captured.single.whichCommand(),
+        ApplyCommandRequest_Command.bulkAdjustStack,
+      );
+
+      // Reopen at the shorter height: the single adjustment Apply is
+      // reachable there as well.
+      await tester.tap(find.text('Open chips'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(leoTile);
+      await tester.pumpAndSettle();
+      await tester.tap(leoTile);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('host-chips-amount')),
+        '1000',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('host-chips-reason')),
+        'rebuy',
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(apply);
+      await tester.pumpAndSettle();
+      expect(apply.hitTestable(), findsOneWidget);
+      await tester.tap(apply);
+      await tester.pumpAndSettle();
+      expect(captured.length, 2);
+      expect(
+        captured.last.whichCommand(),
+        ApplyCommandRequest_Command.adjustStack,
+      );
+    },
+  );
+
   testWidgets('per-member edit shows before, change and after', (tester) async {
     final captured = <ApplyCommandRequest>[];
     await _pump(tester, captured);
