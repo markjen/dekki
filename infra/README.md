@@ -505,9 +505,11 @@ post-apply plan. The operator sequence:
 
 1. Apply the operator root first (or in the same session): it now
    carries the `dekki-runtime-production` Firestore binding (#304)
-   alongside the staging one. Order is free — the binding allows a
-   not-yet-created member — but the binding must exist before the
-   production service serves traffic.
+   alongside the staging one. The binding create fails until the
+   app root below creates the runtime service account (GCP rejects
+   a binding for a nonexistent service account, 400 — proven Dec 4
+   2026), so re-apply the operator root after step 2. The binding
+   must exist before the production service serves traffic.
 2. Apply this root with the defaults (`service_url` unset): the
    Cloud Run service is created with timers disabled (it logs
    `timer_disabled`) and the hello placeholder image, since the
@@ -763,12 +765,15 @@ The binding is static (one per environment, for the runtime
 identity), so the cost of a separate root is small.
 
 Two-apply setup: bringing up an environment applies the operator
-root and the app root. Order is free — the operator root references
-the runtime service account by email (IAM allows a binding to a
-not-yet-created member), and the app root no longer contains the
-binding at all. Verify with a fresh `terraform plan` in each root:
-both must show no changes. Drift on the binding is this root's
-plan to catch, not the app root's.
+root and the app root. The staging binding's order is free — the
+operator root references the runtime service account by email. The
+production binding is NOT order-free: GCP rejects an IAM binding
+for a service account that does not exist yet (400, proven Dec 4
+2026 — see the apply record below), so the production binding can
+only be created after the production app root creates
+`dekki-runtime-production` (#304). Apply the operator root again
+after the production app root lands; until then the operator plan
+shows the one pending create, which is expected, not drift.
 
 Budgets moved here from `infra/modules/observability` (Dec 4 2026):
 budgets live on the billing account, and the apply identities hold
@@ -781,7 +786,11 @@ destroy/recreate); the amounts are the $100 placeholders from the
 module. The budget's `budget_filter.projects` uses the project
 NUMBER, not the ID: the API stores the number, so the ID form
 showed a perpetual diff on every plan (seen on the #53 prod
-apply, Dec 1 2026).
+apply, Dec 1 2026). There is no `all_updates_rule` block: the API
+drops an all-defaults block (live describe shows `allUpdatesRule`
+null), so including one shows a perpetual diff; default IAM
+recipients stay enabled and no notification channels are
+configured.
 
 ## Operations (#101)
 
@@ -856,3 +865,25 @@ DELETE→ABANDON change from #178 (client-side only, no live change);
 applied it in the same session. Fresh plans in both roots after
 the move: no changes. Live binding confirmed via `gcloud projects
 get-iam-policy dekki-staging`.
+
+Budget state move + apply, 2026-12-04 ~19:00–19:20 UTC, operator
+(repository owner) (agent `rosie/dekki-deploy`, issue #93, base
+main `ec3c065`, PR #495 already landed). State backups in
+`~/workspace/goals/dekki-repo-maintenance/hidden_files/state-backups-2026-12-04/`:
+`terraform state mv` moved `module.observability.google_billing_budget.dekki`
+from the staging and production env-root states to
+`google_billing_budget.dekki_staging` / `dekki_production` in this
+root (no destroy/recreate; the live budgets were never touched).
+The operator apply then updated both budgets in place (the
+`all_updates_rule` explicit block, matching the module config)
+and failed only on the production Firestore binding: GCP returns
+400 `Service account dekki-runtime-production@dekki-prod.iam.gserviceaccount.com
+does not exist` — a binding for a not-yet-created service account
+is rejected, so the earlier "order is free" note above was wrong
+and is corrected in this PR. The binding waits for the production
+app root (#304) to create the runtime service account; the
+operator plan shows that one pending create until then. The
+`all_updates_rule` block was then removed in this PR (the API
+drops it — live describe shows `allUpdatesRule` null — so it
+showed a perpetual diff); a fresh operator plan after that
+removal shows only the pending binding create.

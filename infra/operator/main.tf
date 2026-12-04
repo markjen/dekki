@@ -109,13 +109,10 @@ resource "google_billing_budget" "dekki_staging" {
     spend_basis       = "CURRENT_SPEND"
   }
 
-  all_updates_rule {
-    # Empty list (no notification channels configured): required by
-    # the provider schema — the block needs monitoring_notification_channels
-    # or pubsub_topic. Default IAM recipients stay enabled.
-    monitoring_notification_channels = []
-    disable_default_iam_recipients   = false
-  }
+  # No all_updates_rule block: the API drops an all-defaults block
+  # (live describe shows allUpdatesRule null), so including one
+  # shows a perpetual diff. Default IAM recipients stay enabled and
+  # no notification channels are configured.
 }
 
 resource "google_billing_budget" "dekki_production" {
@@ -149,11 +146,8 @@ resource "google_billing_budget" "dekki_production" {
     spend_basis       = "CURRENT_SPEND"
   }
 
-  all_updates_rule {
-    # Empty list (no notification channels configured): required by
-    # the provider schema — the block needs monitoring_notification_channels
-    # or pubsub_topic. Default IAM recipients stay enabled.
-    monitoring_notification_channels = []
-    disable_default_iam_recipients   = false
-  }
+  # No all_updates_rule block: the API drops an all-defaults block
+  # (live describe shows allUpdatesRule null), so including one
+  # shows a perpetual diff. Default IAM recipients stay enabled and
+  # no notification channels are configured.
 }
