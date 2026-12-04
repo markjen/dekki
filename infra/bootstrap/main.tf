@@ -50,6 +50,11 @@ locals {
     "dns.googleapis.com",
     "monitoring.googleapis.com",
     "logging.googleapis.com",
+    # #101: the observability module creates one billing budget per
+    # project; without this API the staging apply fails creating
+    # google_billing_budget.dekki with 403 SERVICE_DISABLED (first
+    # deploy, Dec 4 2026, run 47384509400).
+    "billingbudgets.googleapis.com",
     # #61/#62: Firebase project management and Hosting APIs for the web
     # hosting (play.dekki.games) and info site (dekki.games). Identity
     # Platform (#69) already uses identitytoolkit.googleapis.com above;

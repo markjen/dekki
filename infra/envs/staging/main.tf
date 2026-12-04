@@ -46,7 +46,11 @@ module "app" {
   task_jwks_secret = "dekki-task-jwks"
 
   # Provision first, then attach both versions per docs/runbooks/deploy.md.
-  invite_keys = {}
+  # Seeded Dec 4 2026 (operator): version 1 of both invite secrets.
+  invite_keys = {
+    index_version = 1
+    wrap_version  = 1
+  }
 
   # The table service's public URL (#289): the module cannot derive
   # it from the service resource itself (self-referential), and the
