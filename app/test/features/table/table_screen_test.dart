@@ -159,12 +159,17 @@ void main() {
   ) async {
     final oldPlay = EventView(
       cursor: Int64(1),
-      cardsPlayed: wire.PlayedCards(memberId: 'viewer'),
+      cardsPlayed: wire.PlayedCards(
+        memberId: 'viewer',
+        cards: [
+          wire.Card(rank: wire.Rank.RANK_JACK, suit: wire.Suit.SUIT_SPADES),
+        ],
+      ),
     );
     final transport = _Transport()..events = [oldPlay];
     final sync = _sync(transport);
     await _show(tester, sync, _Adapter(), TableSeatCount.four);
-    expect(find.text('Jordan played cards'), findsNothing);
+    expect(find.textContaining('Jordan played'), findsNothing);
 
     transport.events = [
       oldPlay,
@@ -179,13 +184,23 @@ void main() {
       ),
       EventView(
         cursor: Int64(3),
-        cardsPlayed: wire.PlayedCards(memberId: 'other'),
+        cardsPlayed: wire.PlayedCards(
+          memberId: 'other',
+          cards: [
+            wire.Card(rank: wire.Rank.RANK_QUEEN, suit: wire.Suit.SUIT_HEARTS),
+            wire.Card(
+              rank: wire.Rank.RANK_QUEEN,
+              suit: wire.Suit.SUIT_DIAMONDS,
+            ),
+          ],
+        ),
       ),
       EventView(cursor: Int64(4), handCompleted: HandCompleted()),
     ];
     await sync.refresh();
     await tester.pumpAndSettle();
-    const summary = 'Taylor played cards. Hand completed';
+    const summary =
+        'Taylor played Queen of hearts, Queen of diamonds. Hand completed';
     final announcement = find.byWidgetPredicate(
       (widget) =>
           widget is Semantics &&
@@ -194,7 +209,7 @@ void main() {
           (widget.child! as Text).data == summary,
     );
     expect(announcement, findsOneWidget);
-    expect(find.text('Jordan played cards'), findsNothing);
+    expect(find.textContaining('Jordan played'), findsNothing);
 
     transport.waitingForHost = true;
     await sync.refresh();

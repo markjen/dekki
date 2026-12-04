@@ -1,14 +1,21 @@
+import '../../api/gen/dekki/card/v1/common.pb.dart' show Card;
 import '../../api/gen/dekki/card/v1/history.pb.dart';
 import '../../api/gen/dekki/card/v1/holdem.pbenum.dart';
 import '../../api/gen/dekki/card/v1/table.pb.dart';
+import 'table_private_hand.dart' show tablePlayingCard;
 
-/// Summarizes completed public actions without reading any card faces.
+/// Summarizes completed public actions. Only play and reveal events
+/// supply card faces to the announcement.
 String? tableActionSummary(EventView event, SessionView session) {
   switch (event.whichEvent()) {
     case EventView_Event.cardsPlayed:
-      return '${_playerName(session, event.cardsPlayed.memberId)} played cards';
+      final play = event.cardsPlayed;
+      final playedCards = _publicCardNames(play.cards, fallback: 'cards');
+      return '${_playerName(session, play.memberId)} played $playedCards';
     case EventView_Event.cardsRevealed:
-      return '${_playerName(session, event.cardsRevealed.memberId)} revealed a card';
+      final reveal = event.cardsRevealed;
+      final revealedCards = _publicCardNames(reveal.cards, fallback: 'a card');
+      return '${_playerName(session, reveal.memberId)} revealed $revealedCards';
     case EventView_Event.wager:
       final wager = event.wager;
       final action = switch (wager.kind) {
@@ -28,6 +35,15 @@ String? tableActionSummary(EventView event, SessionView session) {
     default:
       return null;
   }
+}
+
+String _publicCardNames(List<Card> cards, {required String fallback}) {
+  final names = cards
+      .map(tablePlayingCard)
+      .nonNulls
+      .map((card) => card.accessibleName)
+      .join(', ');
+  return names.isEmpty ? fallback : names;
 }
 
 String _playerName(SessionView session, String memberId) {
