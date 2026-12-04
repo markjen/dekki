@@ -393,14 +393,31 @@ void main() {
     final sync = _sync(transport);
     await _show(tester, sync, commands);
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Start hand'));
-    await tester.pumpAndSettle();
-    expect(find.text('Retry'), findsOneWidget);
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.tap(find.widgetWithText(FilledButton, 'Start hand'));
+      await tester.pumpAndSettle();
+      const message =
+          'Couldn’t reach the table — your change may not have applied.';
+      final notice = find.bySemanticsLabel(message);
+      expect(
+        tester.getSemantics(notice),
+        isSemantics(label: message, isLiveRegion: true),
+      );
+      final retry = find.widgetWithText(TextButton, 'Retry');
+      expect(
+        tester.getSemantics(retry),
+        isSemantics(label: 'Retry', isButton: true, hasTapAction: true),
+      );
 
-    commands.failure = null;
-    await tester.tap(find.text('Retry'));
-    await tester.pumpAndSettle();
-    expect(find.text('Retry'), findsNothing);
+      commands.failure = null;
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(notice, findsNothing);
+      expect(retry, findsNothing);
+    } finally {
+      semantics.dispose();
+    }
     expect(commands.applies, 2);
     expect(commands.submitted, hasLength(1));
 
