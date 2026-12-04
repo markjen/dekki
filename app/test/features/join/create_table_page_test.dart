@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dekki/features/home/create_table_page.dart';
 import 'package:dekki/features/join/invite_resolution.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,9 +8,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/test_helpers.dart';
 
 class _TestCreator implements TableCreator {
-  _TestCreator({this.failure});
+  _TestCreator({this.failure, this.pending});
 
   final InviteFailure? failure;
+  final Future<void>? pending;
   String? lastTitle;
   TableMode? lastMode;
   String? lastDisplayName;
@@ -24,6 +27,8 @@ class _TestCreator implements TableCreator {
     lastTitle = title;
     lastMode = mode;
     lastDisplayName = displayName;
+    final pending = this.pending;
+    if (pending != null) await pending;
     if (failure != null) throw InviteException(failure!);
     return CreatedTable(
       sessionId: 'friday-cards',
@@ -111,6 +116,38 @@ void main() {
 
     expect(creator.calls, 0);
     expect(find.text('Keep it under 64 characters.'), findsOneWidget);
+  });
+
+  testWidgets('locks the create form until the pending request fails', (
+    tester,
+  ) async {
+    final request = Completer<void>();
+    final creator = _TestCreator(
+      pending: request.future,
+      failure: InviteFailure.unavailable,
+    );
+    await _pumpCreatePage(tester, creator: creator);
+
+    final createButton = find.widgetWithText(FilledButton, 'Create table');
+    await tester.tap(createButton);
+    await tester.tap(createButton);
+    await tester.pump();
+
+    final modeSelector = find.byType(SegmentedButton<TableMode>);
+    final pendingMode = tester.widget<SegmentedButton<TableMode>>(modeSelector);
+    expect(pendingMode.onSelectionChanged, isNull);
+    expect(pendingMode.selected, {TableMode.online});
+    expect(creator.calls, 1);
+    expect(creator.lastMode, TableMode.online);
+
+    request.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Try again'), findsOneWidget);
+    await tester.tap(find.text('Nearby'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SegmentedButton<TableMode>>(modeSelector).selected, {
+      TableMode.nearby,
+    });
   });
 
   testWidgets('reserved host name is rejected before creating', (tester) async {

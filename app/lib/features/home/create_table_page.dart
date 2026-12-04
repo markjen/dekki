@@ -60,6 +60,8 @@ class _CreateTablePageState extends State<CreateTablePage> {
   }
 
   Future<void> _create() async {
+    if (_busy) return;
+
     // Client-side mirror of the server name rules (#71): the same
     // rejection the server would return, before anything is sent. A
     // blank title falls back to the default, and a blank host name is
@@ -91,7 +93,6 @@ class _CreateTablePageState extends State<CreateTablePage> {
         displayName: _hostNameController.text.trim(),
       );
       if (!mounted) return;
-      setState(() => _busy = false);
       final hostName = _hostNameController.text.trim();
       await Navigator.of(context).pushReplacement<void, void>(
         MaterialPageRoute(
@@ -149,13 +150,16 @@ class _CreateTablePageState extends State<CreateTablePage> {
                   ButtonSegment(value: TableMode.nearby, label: Text('Nearby')),
                 ],
                 selected: {_mode},
-                onSelectionChanged: (selection) {
-                  setState(() {
-                    _mode = selection.single;
-                    _nearbyUnavailable = false;
-                    _failed = false;
-                  });
-                },
+                onSelectionChanged: _busy
+                    ? null
+                    : (selection) {
+                        if (_busy) return;
+                        setState(() {
+                          _mode = selection.single;
+                          _nearbyUnavailable = false;
+                          _failed = false;
+                        });
+                      },
               ),
               const SizedBox(height: 8),
               Text(
