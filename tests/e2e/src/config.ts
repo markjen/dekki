@@ -43,12 +43,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): E2EConfig {
       : isLoopback(url)
         ? 'test'
         : 'identity-platform';
-  if (authMode === 'identity-platform' && !env.DEKKI_E2E_IDENTITY_API_KEY) {
-    throw new Error(
-      'DEKKI_E2E_AUTH=identity-platform needs DEKKI_E2E_IDENTITY_API_KEY ' +
-        '(the Identity Platform web API key, provisioned as the DEKKI_STAGING_IDENTITY_API_KEY secret; see tests/e2e/README.md).',
-    );
-  }
   return {
     url: url.replace(/\/+$/, ''),
     authMode,
@@ -59,4 +53,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): E2EConfig {
     runId: env.DEKKI_E2E_RUN_ID ?? randomRunId(),
     reportPath: env.DEKKI_E2E_REPORT ?? 'e2e-report.json',
   };
+}
+
+export function validateConfig(config: E2EConfig): void {
+  if (config.authMode === 'identity-platform' && !config.identityApiKey) {
+    throw new Error(
+      'DEKKI_E2E_AUTH=identity-platform needs DEKKI_E2E_IDENTITY_API_KEY ' +
+        '(the Identity Platform web API key, provisioned as the DEKKI_STAGING_IDENTITY_API_KEY secret; see tests/e2e/README.md).',
+    );
+  }
 }
