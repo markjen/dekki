@@ -503,9 +503,9 @@ class SwitchGameModel {
     required this.viewerRole,
     required this.stacks,
     required this.liveScores,
-    required this.savedScores,
+    required Map<wire.Game, Map<String, int>>? savedScores,
     required this.buttonSeatNumber,
-  });
+  }) : _savedScores = savedScores;
 
   /// Derives the model from a session snapshot.
   ///
@@ -513,13 +513,14 @@ class SwitchGameModel {
   /// owner is treated as the leader (see the library doc comment for
   /// why that is only an approximation while the owner is away). Pass
   /// the table's seat count when the caller knows it; otherwise the
-  /// lobby's game-based fallback is used.
+  /// lobby's game-based fallback is used. Omit [savedScores] when
+  /// history is unavailable. An empty map represents known empty history.
   factory SwitchGameModel.fromSession(
     SessionView session, {
     String? leaderMemberId,
     int? seatCount,
     int buttonSeatNumber = 1,
-    Map<wire.Game, Map<String, int>> savedScores = const {},
+    Map<wire.Game, Map<String, int>>? savedScores,
   }) {
     final leaderId = leaderMemberId ?? session.ownerMemberId;
     final game = session.selectedRules.game;
@@ -614,8 +615,13 @@ class SwitchGameModel {
   /// The live run's per-member scores.
   final Map<String, int> liveScores;
 
+  final Map<wire.Game, Map<String, int>>? _savedScores;
+
+  /// Whether the caller supplied saved score history.
+  bool get hasSavedScores => _savedScores != null;
+
   /// Each game's saved run, when the caller supplies it.
-  final Map<wire.Game, Map<String, int>> savedScores;
+  Map<wire.Game, Map<String, int>> get savedScores => _savedScores ?? const {};
 
   /// The button's seat number (1-based) the prefill walks from.
   final int buttonSeatNumber;

@@ -184,8 +184,11 @@ class _SwitchGameSheetState extends State<SwitchGameSheet> {
   }
 
   String _keptLine(SwitchGameModel model, wire.Game target) {
-    final kept = model.keptScores(target);
     final label = switchGameLabel(target);
+    if (!model.hasSavedScores) {
+      return 'Saved scores for $label are unavailable.';
+    }
+    final kept = model.keptScores(target);
     if (kept.isEmpty) return '$label has no saved scores on this table.';
     return '$label scores kept: ${_scoreSummary(model, kept)}';
   }
