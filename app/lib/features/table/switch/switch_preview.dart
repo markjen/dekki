@@ -410,8 +410,8 @@ class SwitchTableState {
 }
 
 /// Commit a switch: change the game run and reseat the table in one
-/// step, saving the outgoing run's scores under its game and resetting
-/// the button to seat 1.
+/// step, saving the outgoing run's scores under its game, clearing
+/// readiness and resetting the button to seat 1.
 ///
 /// The leader's confirmation is the commit: this re-checks the leader,
 /// the idle phase and the game change, so a draft from a deposed leader,
@@ -467,14 +467,12 @@ SwitchTableState applySwitch(
           displayName: newSeats[i]!.displayName,
           seatNumber: i + 1,
           stack: newSeats[i]!.stack,
-          ready: newSeats[i]!.ready,
         ),
     for (final member in preview.rail)
       MemberView(
         memberId: member.memberId,
         displayName: member.displayName,
         stack: member.stack,
-        ready: member.ready,
       ),
   ];
   return SwitchTableState(
