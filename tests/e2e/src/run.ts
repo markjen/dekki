@@ -44,7 +44,7 @@ import { GetRuleCatalogResponseSchema } from '../../../clients/ts/src/gen/dekki/
 import type { SessionView } from '../../../clients/ts/src/gen/dekki/card/v1/table_pb';
 import { signInAnonymous, testPrincipalToken, type TestPrincipal } from './auth';
 import { loadConfig, type E2EConfig } from './config';
-import { StepLedger, withOneRetry } from './report';
+import { ProbeHttpError, StepLedger, withOneRetry } from './report';
 import { fetchForRevision } from './revision';
 
 const GAME_HEARTS = 'hearts';
@@ -107,7 +107,7 @@ async function main(): Promise<number> {
         for (const path of ['/health', '/healthz']) {
           const response = await stagingFetch(`${config.url}${path}`);
           if (!response.ok) {
-            throw new Error(`GET ${path} answered HTTP ${response.status}`);
+            throw new ProbeHttpError(`GET ${path}`, response.status);
           }
           const body = (await response.json()) as { status?: string };
           if (body.status !== 'ok') {
@@ -160,7 +160,7 @@ async function main(): Promise<number> {
             },
           );
           if (response.status !== 200) {
-            throw new Error(`ProtoJSON catalog call answered HTTP ${response.status}`);
+            throw new ProbeHttpError('ProtoJSON catalog call', response.status);
           }
           return response.text();
         }, true);

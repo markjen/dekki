@@ -162,6 +162,13 @@ export class StepLedger {
   }
 }
 
+/** Preserve the HTTP status of a direct-fetch probe for the retry policy. */
+export class ProbeHttpError extends Error {
+  constructor(probe: string, readonly httpStatus: number) {
+    super(`${probe} answered HTTP ${httpStatus}`);
+  }
+}
+
 /** True when the error looks like a transient network failure worth one retry. */
 export function isRetryable(error: unknown): boolean {
   if (error instanceof TypeError) {

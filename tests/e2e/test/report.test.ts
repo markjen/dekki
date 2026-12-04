@@ -9,11 +9,33 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { StepLedger } from '../src/report';
+import { isRetryable, ProbeHttpError, StepLedger, withOneRetry } from '../src/report';
 
 function ledger(): StepLedger {
   return new StepLedger('run-463', 'http://127.0.0.1:8080', undefined);
 }
+
+test('HTTP probes classify only transient gateway responses as retryable', () => {
+  for (const status of [502, 503, 504]) {
+    assert.equal(isRetryable(new ProbeHttpError('GET /health', status)), true);
+  }
+  for (const status of [401, 404, 429, 500]) {
+    assert.equal(isRetryable(new ProbeHttpError('GET /health', status)), false);
+  }
+});
+
+test('a transient HTTP probe failure can pass on the allowed retry', async () => {
+  let attempts = 0;
+  const result = await withOneRetry(async () => {
+    attempts++;
+    if (attempts === 1) {
+      throw new ProbeHttpError('ProtoJSON catalog call', 503);
+    }
+    return 'ok';
+  }, true);
+  assert.equal(attempts, 2);
+  assert.deepEqual(result, { value: 'ok', retried: true });
+});
 
 test('in-step failure records the failed step and fails the run', () => {
   const l = ledger();
