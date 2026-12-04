@@ -17,6 +17,8 @@
 /// commit.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -54,12 +56,15 @@ class SwitchGameSheet extends StatefulWidget {
 
   /// Bounds the scrollable preview body. The modal sheet shell lays the
   /// body out with unbounded height, so the modal opener passes the
-  /// viewport-derived bound (screen height less the handle, header and
-  /// padding, about 160px, as in the chip sheets) and a taller live
-  /// preview scrolls instead of overflowing (#461: a switch to Hearts
-  /// retargets the sheet to Hold'em's six seats). Null leaves the body
-  /// unbounded, so direct pumps — widget tests and goldens — render the
-  /// whole preview.
+  /// bound derived from the modal's current constraints (its height
+  /// less the handle, header and padding, about 160px, as in the chip
+  /// sheets) and a taller live preview scrolls instead of overflowing
+  /// (#461: a switch to Hearts retargets the sheet to Hold'em's six
+  /// seats). The bound is re-derived on every build, so a resize
+  /// re-bounds the body instead of leaving a stale pre-open cap — a
+  /// fixed floor would overflow a short landscape viewport. Null
+  /// leaves the body unbounded, so direct pumps — widget tests and
+  /// goldens — render the whole preview.
   final double? bodyMaxHeight;
 
   @override
@@ -285,7 +290,7 @@ class _SwitchGameSheetState extends State<SwitchGameSheet> {
 /// refreshes the preview while it is open instead of leaving the old
 /// game, phase, lineup and scores on screen. [model] is the model the
 /// sheet opens with; a listenable's later values replace it. The modal
-/// bounds the scrollable body to the screen height less the sheet
+/// bounds the scrollable body to the height left after the sheet
 /// chrome, so a taller live preview scrolls instead of overflowing.
 Future<void> showSwitchGameSheet(
   BuildContext context, {
@@ -295,26 +300,33 @@ Future<void> showSwitchGameSheet(
   ValueChanged<SwitchPreview>? onConfirm,
 }) {
   final listenable = modelListenable;
-  // The modal gives the sheet the full screen height, so bound the
-  // scrollable body explicitly: the handle, header and padding take
-  // about 160px, and the rest scrolls.
-  final maxHeight = MediaQuery.sizeOf(context).height - 160;
-  Widget sheet(SwitchGameModel liveModel) => SwitchGameSheet(
-    model: liveModel,
-    initialTarget: initialTarget,
-    onConfirm: onConfirm,
-    onClose: () => Navigator.of(context).pop(),
-    bodyMaxHeight: maxHeight > 320 ? maxHeight : 320,
-  );
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (context) => listenable == null
-        ? sheet(model)
-        : ValueListenableBuilder<SwitchGameModel>(
-            valueListenable: listenable,
-            builder: (context, liveModel, _) => sheet(liveModel),
-          ),
+    builder: (context) => LayoutBuilder(
+      builder: (context, constraints) {
+        // Derive the body bound from the modal's current constraints,
+        // not a pre-open viewport read: the handle, header and padding
+        // take about 160px, and the rest scrolls. Re-derived on every
+        // build, so a resize re-bounds the body, and a short landscape
+        // viewport gets a short body instead of a fixed floor that
+        // overflows it.
+        final maxHeight = math.max(0.0, constraints.maxHeight - 160);
+        Widget sheet(SwitchGameModel liveModel) => SwitchGameSheet(
+          model: liveModel,
+          initialTarget: initialTarget,
+          onConfirm: onConfirm,
+          onClose: () => Navigator.of(context).pop(),
+          bodyMaxHeight: maxHeight,
+        );
+        return listenable == null
+            ? sheet(model)
+            : ValueListenableBuilder<SwitchGameModel>(
+                valueListenable: listenable,
+                builder: (context, liveModel, _) => sheet(liveModel),
+              );
+      },
+    ),
   );
 }

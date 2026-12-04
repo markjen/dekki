@@ -315,12 +315,15 @@ void main() {
     addTearDown(tester.view.reset);
     final transport = _Transport()..phase = wire.Phase.PHASE_BETWEEN_HANDS;
     final sync = _sync(transport);
-    await _show(tester, sync, _Adapter(), TableSeatCount.four);
+    // A real six-seat Hold'em layout, not the artificial four-seat
+    // widget: the refresh must derive the four-seat capacity from the
+    // new game instead of carrying the six seats over.
+    await _show(tester, sync, _Adapter(), TableSeatCount.six);
 
     await tester.tap(find.text('Change game'));
     await tester.pumpAndSettle();
     expect(find.text('Switch game'), findsOneWidget);
-    expect(find.text('From Hold’em · 4 seats'), findsOneWidget);
+    expect(find.text('From Hold’em · 6 seats'), findsOneWidget);
     expect(find.text('Playing Hearts · 2 of 4'), findsOneWidget);
 
     // A concurrent switch to Hearts seats a third member: the open
@@ -337,6 +340,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Switch game'), findsOneWidget);
+    // Hearts seats four: the preview must not still claim six seats
+    // from the Hold'em table it switched away from.
     expect(find.text('From Hearts · 4 seats'), findsOneWidget);
     // Hearts is now the game in play, so it leaves the choices and the
     // sheet falls back to the first available target, Hold'em.

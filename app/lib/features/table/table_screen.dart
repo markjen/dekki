@@ -167,7 +167,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
       if (session != null && switchModel != null) {
         switchModel.value = SwitchGameModel.fromSession(
           session,
-          seatCount: widget.seatCount.value,
+          seatCount: _seatCountFor(session),
         );
       }
     });
@@ -494,6 +494,20 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
         ),
       ),
     );
+  }
+
+  /// Seat count for a refreshed snapshot (#461): derive it from the
+  /// new game, not the screen's stale count. A switch to a four-seat
+  /// game seats four even on a six-seat Hold'em table, and a switch
+  /// back to Hold'em keeps the table's known capacity (six when the
+  /// four-seat count does not fit). Passing the stale count would leave
+  /// "From Hearts · 6 seats" in the open preview.
+  int _seatCountFor(SessionView session) {
+    final game = session.selectedRules.game;
+    if (!session.hasSelectedRules() || game == wire.Game.GAME_UNSPECIFIED) {
+      return widget.seatCount.value;
+    }
+    return switchSeatCountForGame(game, widget.seatCount.value);
   }
 
   /// Opens the switch preview for this table (#116).
