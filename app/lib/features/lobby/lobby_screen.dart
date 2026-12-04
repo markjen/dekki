@@ -1174,9 +1174,13 @@ class _RetryBanner extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(
-              'Couldn’t reach the table — your change may not have applied.',
-              style: TextStyle(color: scheme.onErrorContainer),
+            child: Semantics(
+              container: true,
+              liveRegion: true,
+              child: Text(
+                'Couldn’t reach the table — your change may not have applied.',
+                style: TextStyle(color: scheme.onErrorContainer),
+              ),
             ),
           ),
           TextButton(onPressed: onRetry, child: const Text('Retry')),
