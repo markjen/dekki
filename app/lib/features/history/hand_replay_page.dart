@@ -333,8 +333,9 @@ class _DealtCount extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
+        Wrap(
+          alignment: WrapAlignment.center,
+          runSpacing: 4,
           children: [
             for (var i = 0; i < count; i++)
               const Padding(
