@@ -7,7 +7,7 @@ Every Google Cloud resource for Dekki is defined in versioned Terraform before i
 | Bootstrap | Project and billing linkage where supported, API enablement, remote state bucket, state IAM, Workload Identity Federation and GitHub deploy identities. |
 | Application | Artifact Registry, Cloud Run services and identities, Firestore database and indexes, Identity Platform configuration and authorized domains. |
 | Data and security | Audit and archive buckets, KMS where required, Secret Manager containers and access, service IAM, and retention rules. Keep secret values out of Git, plan output and Terraform state wherever the provider supports separate value delivery. |
-| Operations | Alerts, dashboards, budgets, log sinks, timer queues, DNS and network resources when introduced. |
+| Operations | Alerts, dashboards, log sinks, timer queues, DNS and network resources when introduced. Billing budgets live in the operator root (below), not here — the CI apply identities hold no billing roles by design. |
 
 Separate bootstrap and per-environment Terraform roots. Pin Terraform and provider versions and commit provider lockfiles. Bootstrap by applying a checked-in root with an authorized operator and migrate the initial state to the versioned, locked GCS state backend. Document approved actions whose APIs cannot be automated alongside the code. Record their inputs and operator and import any supported resource into state. Use separate state and narrow identities for staging and production.
 
@@ -485,8 +485,9 @@ DNS zone itself shows no diff:
 - the dashboard's `dashboard_json` is server-normalized (the
   `etag` is dropped, empty `style: {}` removed, default
   `targetAxis: "Y1"` and `xPos`/`yPos` 0 added).
-Neither is chased in this PR; fixing the budget one means
-passing the project number in `infra/modules/observability/budgets.tf`.
+Neither is chased in this PR; the budget one is fixed by passing
+the project number — done when the budgets moved to the operator
+root (Dec 4 2026, see the Operator root section).
 
 The owner still does the Squarespace nameserver + DS steps (DNS
 section above, steps 3–4) and the `dig` verification (step 5).
@@ -738,11 +739,13 @@ mapping or moves to a load balancer.
 
 ## Operator root (`infra/operator/`)
 
-Holds the one grant the CI apply identity can never create: the
+Holds the resources the CI apply identity can never create: the
 Firestore runtime binding (`google_project_iam_member.runtime_firestore`,
 `roles/datastore.user` for `dekki-runtime-<env>`, project-level with
-an IAM condition on the `(default)` database). State at
-`gs://dekki-tfstate/operator/default.tfstate`. Applied by an
+an IAM condition on the `(default)` database) and the billing
+budgets (`google_billing_budget.dekki_staging` /
+`dekki_production`, one per project, 50/90/100% of current spend).
+State at `gs://dekki-tfstate/operator/default.tfstate`. Applied by an
 authorized operator with a user token only — never by CI, and never
 by the `terraform-plan.yml` workflow (it has no plan job for this
 root). The staging binding follows the root's variables; the
@@ -767,6 +770,19 @@ binding at all. Verify with a fresh `terraform plan` in each root:
 both must show no changes. Drift on the binding is this root's
 plan to catch, not the app root's.
 
+Budgets moved here from `infra/modules/observability` (Dec 4 2026):
+budgets live on the billing account, and the apply identities hold
+no billing roles by design, so a CI staging apply failed at plan
+time refreshing the budget resource with 403 (deploy run
+47397082615) — the same reason the Firestore binding lives here
+(#196). The budget resources were moved with `terraform state mv`
+from the staging and production env-root states (no
+destroy/recreate); the amounts are the $100 placeholders from the
+module. The budget's `budget_filter.projects` uses the project
+NUMBER, not the ID: the API stores the number, so the ID form
+showed a perpetual diff on every plan (seen on the #53 prod
+apply, Dec 1 2026).
+
 ## Operations (#101)
 
 Observability lives in `infra/modules/observability`, instantiated
@@ -787,7 +803,9 @@ hosts. What it creates:
 - **Alerts**: RPC errors above threshold in 5 minutes, RPC p95
   latency above threshold, invite-lockout spikes, uptime-check
   failures. Thresholds are placeholders tuned from staging traffic.
-- **Billing budget**: one per project, 50/90/100% of current spend.
+- **Billing budget**: one per project, 50/90/100% of current spend,
+  managed by the operator-only root (see above) — not by this
+  module, because the CI apply identity holds no billing roles.
   The amount is a placeholder until staging measures it.
 - **Uptime checks** for play., api. and the info site — disabled by
   default (`enable_uptime_checks = false`) until those hosts answer
@@ -800,9 +818,7 @@ them with `-var` or a tfvars file (never commit a real value):
 
 | Variable | Meaning |
 | --- | --- |
-| `observability_billing_account_id` | Required, no default — the budget cannot apply without it. |
 | `observability_alert_email` | Email for alert notifications; empty means alerts have no recipient. |
-| `observability_monthly_budget_usd` | Placeholder budget amount (default 100). |
 | `observability_enable_uptime_checks` | `true` only once play., api. and the info site answer. |
 
 ### Reading the logs

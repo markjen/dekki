@@ -24,21 +24,10 @@ variable "firestore_database" {
   default     = "(default)"
 }
 
-variable "billing_account_id" {
-  description = "Billing account ID for the billing budget. No default on purpose: the operator supplies it, like the bootstrap root does."
-  type        = string
-}
-
 variable "alert_email" {
   description = "Email for alert notifications. Empty means no notification channel is created and alerts have no recipient: set it before relying on paging."
   type        = string
   default     = ""
-}
-
-variable "monthly_budget_usd" {
-  description = "Monthly budget in USD. PLACEHOLDER — replace with a staging-measured figure before treating the budget as a real guardrail (see docs/architecture.md cost metrics)."
-  type        = number
-  default     = 100
 }
 
 variable "enable_uptime_checks" {
