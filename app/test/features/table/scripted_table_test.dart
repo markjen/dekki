@@ -60,7 +60,7 @@ void main() {
     expect(submitted.act.handId, 'hand-1');
     expect(submitted.act.hearts.playCard.rank, wire.Rank.RANK_THREE);
     expect(find.text('Taylor is to act'), findsOneWidget);
-    expect(find.text('Jordan revealed a card'), findsOneWidget);
+    expect(find.text('Jordan revealed 3 of spades'), findsOneWidget);
     expect(find.byType(DekkiHandFan), findsNothing);
     expect(tester.widget<FilledButton>(reveal).onPressed, isNull);
     expect(
@@ -72,7 +72,10 @@ void main() {
     await reads.refresh();
     await tester.pumpAndSettle();
     expect(find.text('Taylor wins'), findsOneWidget);
-    expect(find.text('Taylor revealed a card. Hand completed'), findsOneWidget);
+    expect(
+      find.text('Taylor revealed 7 of spades. Hand completed'),
+      findsOneWidget,
+    );
     expect(reveal, findsNothing);
     expect(server.requests, hasLength(1));
 
