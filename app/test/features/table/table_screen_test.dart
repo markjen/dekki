@@ -293,6 +293,10 @@ void main() {
     // Only two members are seated, so the four-seat preview is short.
     expect(find.text('Playing Hearts · 2 of 4'), findsOneWidget);
     expect(
+      find.text('Saved scores for Hearts are unavailable.'),
+      findsOneWidget,
+    );
+    expect(
       find.text('Hearts needs 4 seated players — 2 seats open.'),
       findsOneWidget,
     );
