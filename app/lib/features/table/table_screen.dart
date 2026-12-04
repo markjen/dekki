@@ -8,6 +8,8 @@ import '../../api/gen/dekki/card/v1/table.pb.dart';
 import '../../api/table_read_sync.dart';
 import '../../core/core.dart';
 import 'report_name_dialog.dart';
+import 'switch/switch_game_sheet.dart';
+import 'switch/switch_preview.dart';
 import 'table_action_summary.dart';
 import 'table_private_hand.dart';
 import 'turn_timer.dart';
@@ -327,7 +329,19 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     );
 
     return Scaffold(
-      appBar: AppBar(title: Text(session.title)),
+      appBar: AppBar(
+        title: Text(session.title),
+        actions: [
+          // "Change game" opens the switch preview (#116,
+          // `docs/user-flows.md`, "Lobby, game selection and switching",
+          // step 5). The sheet itself gates confirming on the leader and
+          // the phase; everyone can browse it.
+          TextButton(
+            onPressed: () => unawaited(_openSwitchSheet(session)),
+            child: const Text('Change game'),
+          ),
+        ],
+      ),
       body: SafeArea(
         top: false,
         child: Column(
@@ -462,6 +476,21 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
         ),
       ),
     );
+  }
+
+  /// Opens the switch preview for this table (#116).
+  ///
+  /// Browse-only until #73 wires `selectGame` through `switch_game`:
+  /// no confirm callback is passed, so the sheet shows its browse-only
+  /// state for the leader too. The model is built from the latest
+  /// session snapshot, with the table's seat count and the default
+  /// button (the projection carries no button seat yet).
+  Future<void> _openSwitchSheet(SessionView session) {
+    final model = SwitchGameModel.fromSession(
+      session,
+      seatCount: widget.seatCount.value,
+    );
+    return showSwitchGameSheet(context, model: model);
   }
 
   /// The "Report name" entry for another player's details sheet (#71).
