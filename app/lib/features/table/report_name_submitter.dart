@@ -25,17 +25,16 @@ import 'report_name_dialog.dart';
 /// it after use; the submitter never closes it.
 ///
 /// A [ReportNameConnectError] propagates to the caller, so the dialog
-/// shows the failure inline and keeps the report for retry. A retry of
-/// the same submission reuses its `request_id` — including after a lost
-/// response and across a token refresh — so the server returns the
-/// original report instead of filing a second one and spending another
-/// quota slot. The ID stays bound to the reported player/table, reason
-/// and (dialog-normalized) detail for the lifetime of that attempt: an
-/// edited reason or detail mints a fresh ID, and a completed attempt
-/// drops its ID, so the next submission — including from a new dialog —
-/// mints a fresh one. A reopened dialog retrying an attempt that is
-/// still outstanding reuses that attempt's ID, which is what lets the
-/// server return the same confirmation instead of a duplicate.
+/// shows the failure inline and keeps the report for retry. The dialog
+/// mints the submission's `request_id` for its own attempt and reuses
+/// it for unchanged retries, so the submitter holds no retry state of
+/// its own: the same ID reaches the server on a lost-response retry
+/// and across a token refresh, and the server returns the original
+/// report instead of filing a second one and spending another quota
+/// slot. A new dialog or an edited reason/detail carries a fresh ID,
+/// because the dialog mints one for each new attempt. Nothing is
+/// retained here once the call returns, so an abandoned dialog's ID
+/// dies with that dialog.
 final class ReportNameSubmitter {
   ReportNameSubmitter({
     required this.client,
@@ -47,25 +46,16 @@ final class ReportNameSubmitter {
   final Uri base;
   final TableTokenProvider tokens;
 
-  /// `request_id`s minted for submission attempts that have not
-  /// completed yet, keyed by the submission they belong to. An entry is
-  /// dropped once its attempt succeeds; while it is outstanding, every
-  /// retry of the same submission reuses the same ID.
-  final Map<_SubmissionKey, String> _pendingRequestIds = {};
-
   /// File [submission] over `ReportName`.
   ///
   /// An `unauthenticated` failure retries once with a refreshed token,
   /// mirroring the table syncs' auth handling; any other failure, or a
-  /// second `unauthenticated`, propagates to the dialog. A failed call
-  /// keeps its `request_id`, so retrying the same submission — in the
-  /// same dialog or a reopened one — replays it under that ID. A
-  /// successful call drops the ID, so the next submission mints a
-  /// fresh one.
+  /// second `unauthenticated`, propagates to the dialog. Both attempts
+  /// carry `submission.requestId`, so a token refresh replays the same
+  /// request instead of filing a second report.
   Future<void> call(ReportNameSubmission submission) async {
-    final key = _submissionKeyOf(submission);
     final request = ReportNameRequest(
-      requestId: _pendingRequestIds.putIfAbsent(key, newReportRequestId),
+      requestId: submission.requestId,
       sessionId: submission.sessionId,
       reportedMemberId: submission.reportedMemberId,
       reason: submission.reason,
@@ -87,24 +77,5 @@ final class ReportNameSubmitter {
         token: await tokens.token(refresh: true),
       );
     }
-    _pendingRequestIds.remove(key);
   }
 }
-
-/// What identifies one submission attempt: the reported player/table,
-/// the reason and the normalized detail. The reported name is display
-/// only and is not part of the filed request, so it is not part of the
-/// key either.
-typedef _SubmissionKey = ({
-  String sessionId,
-  String reportedMemberId,
-  ReportReason reason,
-  String detail,
-});
-
-_SubmissionKey _submissionKeyOf(ReportNameSubmission submission) => (
-  sessionId: submission.sessionId,
-  reportedMemberId: submission.reportedMemberId,
-  reason: submission.reason,
-  detail: submission.detail,
-);
