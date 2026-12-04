@@ -82,10 +82,8 @@ void main() {
       buttonSeatNumber: state.buttonSeatNumber,
       target: _hearts,
     );
-    expect(
-      preview.playing.map((member) => member.ready),
-      [true, true, true, true],
-    );
+    final seatedReadiness = preview.playing.map((member) => member.ready);
+    expect(seatedReadiness, [true, true, true, true]);
     expect(preview.rail.map((member) => member.ready), [true, true]);
 
     state = switchTo(_hearts);
