@@ -16,6 +16,7 @@ import 'package:dekki/features/lobby/lobby_view_model.dart';
 import 'package:dekki/features/table/report_name_dialog.dart';
 import 'package:dekki/features/table/report_name_submitter.dart';
 import 'package:fixnum/fixnum.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -466,6 +467,40 @@ void main() {
     expect(find.text('Copy code'), findsOneWidget);
     await tester.tap(find.text('Share invite'));
     expect(shared, isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('lobby reports a denied invite clipboard write', (tester) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        throw PlatformException(code: 'clipboard-denied');
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    final transport = _Transport()
+      ..rules = _holdEmRules()
+      ..members = _members(seated: 2, rail: ['ana']);
+    final sync = _sync(transport);
+    await _show(
+      tester,
+      sync,
+      _CommandTransport(),
+      inviteCode: 'K7QX-4MND',
+      onShareInvite: () {},
+    );
+
+    await tester.tap(find.text('Copy code'));
+    await tester.pumpAndSettle();
+    expect(find.text('Couldn’t copy the code. Try again.'), findsOneWidget);
+    expect(find.text('Code copied'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await sync.dispose();

@@ -98,4 +98,33 @@ void main() {
     expect(copiedText, 'K7QX-4MND');
     expect(find.text('Code copied'), findsOneWidget);
   });
+
+  testWidgets('Copy code reports a denied clipboard write', (tester) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        throw PlatformException(code: 'clipboard-denied');
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.pumpWidget(
+      buildDekkiTestApp(
+        child: const ShareInvitePage(
+          tableTitle: 'Friday cards',
+          canonicalCode: 'K7QX-4MND',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Copy code'));
+    await tester.pumpAndSettle();
+    expect(find.text('Couldn’t copy the code. Try again.'), findsOneWidget);
+    expect(find.text('Code copied'), findsNothing);
+    expect(find.text('K7QX-4MND'), findsOneWidget);
+  });
 }

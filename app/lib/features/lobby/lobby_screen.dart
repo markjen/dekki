@@ -29,7 +29,6 @@ library;
 import 'dart:async';
 
 import 'package:fixnum/fixnum.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../api/gen/dekki/card/v1/commands.pb.dart';
@@ -38,6 +37,7 @@ import '../../api/gen/dekki/card/v1/table.pb.dart';
 import '../../api/table_command_sync.dart';
 import '../../api/table_read_sync.dart';
 import '../../core/core.dart';
+import '../join/invite_clipboard.dart';
 import '../table/report_name_dialog.dart';
 import 'chips/chip_ledger_sheet.dart';
 import 'chips/host_chips_sheet.dart';
@@ -819,15 +819,7 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
         if (code != null) ...[
           const SizedBox(height: 8),
           OutlinedButton(
-            onPressed: _sending
-                ? null
-                : () async {
-                    await Clipboard.setData(ClipboardData(text: code));
-                    if (!mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Code copied')),
-                    );
-                  },
+            onPressed: _sending ? null : () => copyInviteCode(context, code),
             child: const Text('Copy code'),
           ),
         ],
