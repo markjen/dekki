@@ -765,15 +765,16 @@ The binding is static (one per environment, for the runtime
 identity), so the cost of a separate root is small.
 
 Two-apply setup: bringing up an environment applies the operator
-root and the app root. The staging binding's order is free — the
-operator root references the runtime service account by email. The
-production binding is NOT order-free: GCP rejects an IAM binding
-for a service account that does not exist yet (400, proven Dec 4
-2026 — see the apply record below), so the production binding can
-only be created after the production app root creates
-`dekki-runtime-production` (#304). Apply the operator root again
-after the production app root lands; until then the operator plan
-shows the one pending create, which is expected, not drift.
+root and the app root. The staging binding is order-free because
+the staging runtime service account already exists (its binding
+applied successfully). The production binding is NOT order-free:
+GCP rejects an IAM binding for a service account that does not
+exist yet (400, proven Dec 4 2026 — see the apply record below),
+so the production binding can only be created after the
+production app root creates `dekki-runtime-production` (#304).
+Apply the operator root again after the production app root
+lands; until then the operator plan shows the one pending create,
+which is expected, not drift.
 
 Budgets moved here from `infra/modules/observability` (Dec 4 2026):
 budgets live on the billing account, and the apply identities hold

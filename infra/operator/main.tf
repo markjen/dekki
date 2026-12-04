@@ -2,8 +2,11 @@
 # user token only — never by CI (see versions.tf and
 # infra/README.md). The runtime service account itself is created
 # by the app root (infra/modules/app); this root references it by
-# email, so it can be applied before or after the app root — IAM
-# allows a binding to a not-yet-created member.
+# email. The staging binding is order-free in practice because the
+# staging runtime service account already exists; the production
+# binding is not — GCP rejects a binding for a service account
+# that does not exist yet (400, Dec 4 2026), so it waits for the
+# production app root to create dekki-runtime-production (#304).
 
 provider "google" {
   project = var.project_id
@@ -49,8 +52,10 @@ resource "google_project_iam_member" "runtime_firestore" {
 # this root with -var overrides): this root holds one state file,
 # so re-applying it with production variables would replace the
 # staging binding above instead of adding one. The operator applies
-# this root once with the defaults and gets both bindings; the
-# production app root creates the runtime identity itself.
+# this root once with the defaults and gets the staging binding;
+# the production binding is created by a re-apply after the
+# production app root creates the runtime identity itself (a
+# binding for a nonexistent service account is rejected, 400).
 resource "google_project_iam_member" "runtime_firestore_production" {
   project = "dekki-prod"
   role    = "roles/datastore.user"
