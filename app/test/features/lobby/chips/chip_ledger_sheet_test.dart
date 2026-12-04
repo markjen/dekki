@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
 import 'package:dekki/core/core.dart';
 import 'package:dekki/features/lobby/chips/chip_ledger_sheet.dart';
@@ -93,6 +95,31 @@ void main() {
     // The host's reason and the acting leader travel with the row.
     expect(find.text('top-up to 1,000 · by Priya'), findsOneWidget);
     expect(find.text('settlement award · Hand hand-13'), findsOneWidget);
+  });
+
+  testWidgets('two Retry taps before a frame issue one ledger read', (
+    tester,
+  ) async {
+    final pending = Completer<List<ChipEntry>>();
+    var attempts = 0;
+    await _pump(
+      tester,
+      balance: 500,
+      source: (_) async {
+        attempts++;
+        if (attempts == 1) throw StateError('offline');
+        return pending.future;
+      },
+    );
+
+    final retry = find.byKey(const ValueKey('chip-ledger-retry'));
+    await tester.tap(retry);
+    await tester.tap(retry);
+    expect(attempts, 2);
+
+    pending.complete(_entries());
+    await tester.pumpAndSettle();
+    expect(find.text('Award'), findsOneWidget);
   });
 
   testWidgets('a zero stack says to ask the host', (tester) async {
