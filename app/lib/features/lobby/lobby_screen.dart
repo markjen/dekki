@@ -389,10 +389,13 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
       context: context,
       title: 'Choose game',
       subtitle: '${model.title} · game settings',
-      bodyBuilder: (sheetContext) => _ChooseGameSheet(
-        currentRules: model.hasGame ? model.session.selectedRules : null,
-        currentDefaultStack: model.session.defaultStack.toInt(),
-        onUse: (chosen) => Navigator.of(sheetContext).pop(chosen),
+      // The sheet's Column allocates the remaining height to the form.
+      bodyBuilder: (sheetContext) => Flexible(
+        child: _ChooseGameSheet(
+          currentRules: model.hasGame ? model.session.selectedRules : null,
+          currentDefaultStack: model.session.defaultStack.toInt(),
+          onUse: (chosen) => Navigator.of(sheetContext).pop(chosen),
+        ),
       ),
     );
     if (settings == null || !mounted) return;
@@ -1269,159 +1272,141 @@ class _ChooseGameSheetState extends State<_ChooseGameSheet> {
   Widget build(BuildContext context) {
     final settings = _settings();
     final error = settings.validate();
-    // The sheet shell lays the body out with unbounded height, so bound
-    // the scroll view explicitly: the handle, header and padding take
-    // about 160px, and the rest scrolls.
-    final maxHeight = MediaQuery.sizeOf(context).height - 160;
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: maxHeight > 320 ? maxHeight : 320),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            RadioGroup<LobbyGame>(
-              groupValue: _game,
-              onChanged: (next) {
-                if (next == null) return;
-                setState(() {
-                  _game = next;
-                  _resetControllers();
-                });
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          RadioGroup<LobbyGame>(
+            groupValue: _game,
+            onChanged: (next) {
+              if (next == null) return;
+              setState(() {
+                _game = next;
+                _resetControllers();
+              });
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final game in LobbyGame.values)
+                  RadioListTile<LobbyGame>(
+                    value: game,
+                    title: Text(game.label),
+                    subtitle: Text(game.requirement),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (_game == LobbyGame.texasHoldEm) ...[
+            Text('Seats', style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 8),
+            SegmentedButton<int>(
+              segments: const [
+                ButtonSegment(value: 6, label: Text('6 seats'), enabled: false),
+                ButtonSegment(value: 9, label: Text('9 seats'), enabled: false),
+                ButtonSegment(value: 10, label: Text('10 seats')),
+              ],
+              selected: {_seats},
+              onSelectionChanged: (next) {
+                if (next.isNotEmpty) setState(() => _seats = next.first);
               },
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final game in LobbyGame.values)
-                    RadioListTile<LobbyGame>(
-                      value: game,
-                      title: Text(game.label),
-                      subtitle: Text(game.requirement),
-                    ),
-                ],
-              ),
             ),
-            const SizedBox(height: 8),
-            if (_game == LobbyGame.texasHoldEm) ...[
-              Text('Seats', style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 8),
-              SegmentedButton<int>(
-                segments: const [
-                  ButtonSegment(
-                    value: 6,
-                    label: Text('6 seats'),
-                    enabled: false,
-                  ),
-                  ButtonSegment(
-                    value: 9,
-                    label: Text('9 seats'),
-                    enabled: false,
-                  ),
-                  ButtonSegment(value: 10, label: Text('10 seats')),
-                ],
-                selected: {_seats},
-                onSelectionChanged: (next) {
-                  if (next.isNotEmpty) setState(() => _seats = next.first);
-                },
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Tables seat 10 for now — the 6- and 9-seat choice needs a '
-                'server setting.',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 16),
-              Text('Blinds', style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _smallBlind,
-                      decoration: const InputDecoration(
-                        labelText: 'Small blind',
-                      ),
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _bigBlind,
-                      decoration: const InputDecoration(labelText: 'Big blind'),
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _stack,
-                decoration: const InputDecoration(
-                  labelText: 'Starting stack for new players',
-                ),
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                onChanged: (_) => setState(() {}),
-              ),
-            ],
-            if (_game == LobbyGame.hearts) ...[
-              TextField(
-                controller: _target,
-                decoration: const InputDecoration(
-                  labelText: 'Target score',
-                  helperText:
-                      'The match ends when a player reaches this score.',
-                ),
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                onChanged: (_) => setState(() {}),
-              ),
-            ],
-            if (_game == LobbyGame.bigTwo) ...[
-              const Text(
-                'Pinned variant · always 4 seats. The 3 of diamonds opens '
-                'the first hand.',
-              ),
-            ],
-            if (_game == LobbyGame.euchre) ...[
-              TextField(
-                controller: _target,
-                decoration: const InputDecoration(
-                  labelText: 'Target score',
-                  helperText: 'The match ends when a team reaches this score.',
-                ),
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                onChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Opposite seats play together: seats 1 & 3 vs seats 2 & 4. '
-                'If trump passes out twice, the hand is redealt.',
-              ),
-            ],
-            if (error != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                error,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ],
+            const SizedBox(height: 4),
+            Text(
+              'Tables seat 10 for now — the 6- and 9-seat choice needs a '
+              'server setting.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
             const SizedBox(height: 16),
-            FilledButton(
-              onPressed: error == null ? () => widget.onUse(settings) : null,
-              child: Text('Use ${_game.label}'),
+            Text('Blinds', style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _smallBlind,
+                    decoration: const InputDecoration(labelText: 'Small blind'),
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _bigBlind,
+                    decoration: const InputDecoration(labelText: 'Big blind'),
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _stack,
+              decoration: const InputDecoration(
+                labelText: 'Starting stack for new players',
+              ),
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              onChanged: (_) => setState(() {}),
+            ),
+          ],
+          if (_game == LobbyGame.hearts) ...[
+            TextField(
+              controller: _target,
+              decoration: const InputDecoration(
+                labelText: 'Target score',
+                helperText: 'The match ends when a player reaches this score.',
+              ),
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              onChanged: (_) => setState(() {}),
+            ),
+          ],
+          if (_game == LobbyGame.bigTwo) ...[
+            const Text(
+              'Pinned variant · always 4 seats. The 3 of diamonds opens '
+              'the first hand.',
+            ),
+          ],
+          if (_game == LobbyGame.euchre) ...[
+            TextField(
+              controller: _target,
+              decoration: const InputDecoration(
+                labelText: 'Target score',
+                helperText: 'The match ends when a team reaches this score.',
+              ),
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 8),
-            const Text('Applies from the next hand.'),
+            const Text(
+              'Opposite seats play together: seats 1 & 3 vs seats 2 & 4. '
+              'If trump passes out twice, the hand is redealt.',
+            ),
           ],
-        ),
+          if (error != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              error,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ],
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: error == null ? () => widget.onUse(settings) : null,
+            child: Text('Use ${_game.label}'),
+          ),
+          const SizedBox(height: 8),
+          const Text('Applies from the next hand.'),
+        ],
       ),
     );
   }
