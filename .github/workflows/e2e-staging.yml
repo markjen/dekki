@@ -68,13 +68,17 @@ jobs:
           DEKKI_E2E_REPORT: ${{ runner.temp }}/e2e-report.json
         run: |
           set -euo pipefail
-          DEKKI_AUTH_MODE=test target/debug/dekki-server &
+          DEKKI_AUTH_MODE=test \
+            DEKKI_INVITE_INDEX_KEYS="1:$(printf '%064d' 1)" \
+            DEKKI_INVITE_WRAP_KEY="$(printf '%064d' 2)" \
+            target/debug/dekki-server &
           server=$!
           trap 'kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 8 --retry-connrefused \
             -H 'Content-Type: application/json' --data '{}' --output /dev/null \
             http://127.0.0.1:8080/dekki.card.v1.CardTableService/GetRuleCatalog
           npm --prefix tests/e2e run run
+          jq -e '.steps | all(.[]; .status == "pass")' "$DEKKI_E2E_REPORT" >/dev/null
       - name: Upload the report on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -20,7 +20,7 @@ export interface TestPrincipal {
   subject: string;
 }
 
-export function testPrincipalToken(runId: string, role: 'owner' | 'joiner'): TestPrincipal {
+export function testPrincipalToken(runId: string, role: string): TestPrincipal {
   const subject = `e2e-${runId}-${role}`;
   return { token: `test:${subject}`, subject };
 }

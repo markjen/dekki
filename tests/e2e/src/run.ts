@@ -5,13 +5,13 @@
 // 1. health — GET /health and /healthz.
 // 2. catalog-binary — GetRuleCatalog over binary protobuf via the #181 Node client.
 // 3. catalog-protojson — the same call over ProtoJSON; the two must decode identically.
-// 4. auth-anonymous — two test principals sign in through the normal flow
+// 4. auth-anonymous — four test principals sign in through the normal flow
 //    (test tokens locally, anonymous Identity Platform sign-in on staging, #173).
 // 5. create-table — the owner creates an `e2e-` table.
-// 6. join-by-invite — the second principal resolves the invite and joins (#60).
-// 7. seat-and-ready — both members take seats and ready up (#218).
-// 8. select-game-start-hand — Hearts is selected and a hand starts.
-// 9. play-hand-hearts — both bots play one scripted Hearts hand to completion.
+// 6. join-by-invite — three guests resolve the invite and join (#60).
+// 7. seat-and-ready — select Hearts and seat all four members (#218).
+// 8. select-game-start-hand — start the Hearts hand.
+// 9. play-hand-hearts — four bots play and settle one Hearts hand.
 // 10. cursor-resume — a fresh client resumes from the head cursor without replay.
 //
 // Steps 6–9 grow with their features (#191: "add each step as its feature
@@ -94,9 +94,9 @@ async function main(): Promise<number> {
   const prefix = `e2e-${config.runId}`;
   let sessionId = '';
   let owner: TestPrincipal | undefined;
-  let joiner: TestPrincipal | undefined;
   let ownerClient: DekkiClient | undefined;
-  let joinerClient: DekkiClient | undefined;
+  const guests: { role: string; client: DekkiClient }[] = [];
+  const joinedClients = new Map<string, DekkiClient>();
   let handStarted = false;
 
   try {
@@ -181,21 +181,21 @@ async function main(): Promise<number> {
     // 4. Anonymous sign-in ------------------------------------------------------
     ledger.start('auth-anonymous');
     try {
-      if (config.authMode === 'test') {
-        owner = testPrincipalToken(config.runId, 'owner');
-        joiner = testPrincipalToken(config.runId, 'joiner');
-        ledger.pass(
-          `test-verifier principals ${owner.subject} and ${joiner.subject}`,
-        );
-      } else {
-        owner = await signInAnonymous(config.identityApiKey!, config.identityBaseUrl);
-        joiner = await signInAnonymous(config.identityApiKey!, config.identityBaseUrl);
-        ledger.pass(
-          `anonymous Identity Platform sign-in for ${owner.subject} and ${joiner.subject}`,
-        );
+      const signIn = async (role: string): Promise<TestPrincipal> =>
+        config.authMode === 'test'
+          ? testPrincipalToken(config.runId, role)
+          : signInAnonymous(config.identityApiKey!, config.identityBaseUrl);
+      const signedInOwner = await signIn('owner');
+      for (const role of ['guest-1', 'guest-2', 'guest-3']) {
+        const principal = await signIn(role);
+        guests.push({
+          role,
+          client: new DekkiClient(config.url, { token: principal.token, fetch: stagingFetch }),
+        });
       }
+      owner = signedInOwner;
       ownerClient = new DekkiClient(config.url, { token: owner.token, fetch: stagingFetch });
-      joinerClient = new DekkiClient(config.url, { token: joiner.token, fetch: stagingFetch });
+      ledger.pass(`four principals signed in via ${config.authMode}`);
     } catch (error) {
       ledger.fail(`sign-in failed: ${describe(error)}`);
     }
@@ -215,6 +215,7 @@ async function main(): Promise<number> {
           throw new Error('CreateSession returned no session');
         }
         sessionId = created.session.sessionId;
+        joinedClients.set(created.session.viewerMemberId, ownerClient);
         joinCode = created.joinCode;
         ledger.pass(
           `created table ${sessionId}${joinCode ? ` with join code` : ' (no join code issued yet)'}`,
@@ -228,24 +229,25 @@ async function main(): Promise<number> {
     let joined = false;
     ledger.start('join-by-invite');
     try {
-      if (!sessionId || !joinerClient) {
+      if (!sessionId) {
         ledger.skip('no table to join', 'create-table');
       } else if (joinCode === '') {
         ledger.skip('CreateSession issued no join code', '#60 invites');
       } else {
-        const resolved = await joinerClient.resolveInvite(joinCode);
-        if (resolved.title !== prefix) {
-          throw new Error(`ResolveInvite answered title ${JSON.stringify(resolved.title)}`);
-        }
-        const joinedResponse = await joinerClient.joinSession({
-          joinCode,
-          displayName: `${prefix}-joiner`,
-        });
-        if (!joinedResponse.session) {
-          throw new Error('JoinSession returned no session');
+        for (const { role, client } of guests) {
+          const resolved = await client.resolveInvite(joinCode);
+          if (resolved.title !== prefix) {
+            throw new Error(`ResolveInvite answered title ${JSON.stringify(resolved.title)}`);
+          }
+          const response = await client.joinSession({ joinCode, displayName: `${prefix}-${role}` });
+          const memberId = response.session?.viewerMemberId;
+          if (!memberId || response.session?.sessionId !== sessionId || joinedClients.has(memberId)) {
+            throw new Error(`JoinSession did not return a new member for ${role}`);
+          }
+          joinedClients.set(memberId, client);
         }
         joined = true;
-        ledger.pass(`second principal joined by invite code (${joinCode})`);
+        ledger.pass('three guests joined by invite');
       }
     } catch (error) {
       if (isUnimplemented(error)) {
@@ -255,35 +257,28 @@ async function main(): Promise<number> {
       }
     }
 
-    // 7. Seat both members and ready up ------------------------------------------
+    // 7. Select Hearts before seating: selecting a game resets seats and readiness.
+    let seated = false;
     ledger.start('seat-and-ready');
     try {
-      if (!joined || !ownerClient || !joinerClient) {
-        ledger.skip('needs a joined second member', 'join-by-invite');
+      if (!joined || !ownerClient) {
+        ledger.skip('needs three joined guests', 'join-by-invite');
       } else {
+        await apply(ownerClient, sessionId, { case: 'selectGame', value: heartsRules() });
         const view = await freshView(ownerClient, sessionId);
-        const ownerMember = view.members.find((m) => m.memberId === view.ownerMemberId);
-        const joinerMember = view.members.find((m) => m.memberId !== view.ownerMemberId);
-        if (!ownerMember || !joinerMember) {
-          throw new Error(`expected two members, saw ${view.members.length}`);
+        let seatNumber = 0;
+        for (const [memberId, client] of joinedClients) {
+          seatNumber++;
+          if (view.members.find((member) => member.memberId === memberId)?.seatNumber !== seatNumber) {
+            await apply(ownerClient, sessionId, {
+              case: 'setSeat',
+              value: { memberId, seatNumber },
+            });
+          }
+          await apply(client, sessionId, { case: 'setReady', value: { ready: true } });
         }
-        await apply(ownerClient, sessionId, {
-          case: 'setSeat',
-          value: { memberId: ownerMember.memberId, seatNumber: 1 },
-        });
-        await apply(ownerClient, sessionId, {
-          case: 'setSeat',
-          value: { memberId: joinerMember.memberId, seatNumber: 2 },
-        });
-        await apply(ownerClient, sessionId, {
-          case: 'setReady',
-          value: { ready: true },
-        });
-        await apply(joinerClient, sessionId, {
-          case: 'setReady',
-          value: { ready: true },
-        });
-        ledger.pass('owner seated 1, joiner seated 2, both ready');
+        seated = true;
+        ledger.pass('selected Hearts and seated and readied all four players');
       }
     } catch (error) {
       if (isUnimplemented(error)) {
@@ -293,43 +288,36 @@ async function main(): Promise<number> {
       }
     }
 
-    // 8. Select Hearts and start a hand -------------------------------------------
+    // 8. Start the Hearts hand ---------------------------------------------------
     ledger.start('select-game-start-hand');
     try {
       if (!sessionId || !ownerClient) {
         ledger.skip('no table', 'create-table');
-      } else if (!joined) {
-        ledger.skip('a hand needs two seated members', 'join-by-invite');
+      } else if (!seated) {
+        ledger.skip('a Hearts hand needs four seated members', 'seat-and-ready');
       } else {
         await apply(ownerClient, sessionId, {
-          case: 'selectGame',
-          value: heartsRules(),
+          case: 'startHand',
+          value: create(EmptySchema, {}),
         });
-        try {
-          await apply(ownerClient, sessionId, {
-            case: 'startHand',
-            value: create(EmptySchema, {}),
-          });
-          handStarted = true;
-          ledger.pass('Hearts selected, hand started');
-        } catch (error) {
-          if (error instanceof DekkiError && error.code === 'failed_precondition') {
-            ledger.skip(`hand start refused: ${describe(error)}`, 'seat-and-ready');
-          } else if (isUnimplemented(error)) {
-            ledger.skip(`hand start is not served yet: ${describe(error)}`, '#73 game-flow slice');
-          } else {
-            throw error;
-          }
+        if (!(await freshView(ownerClient, sessionId)).activeHand?.handId) {
+          throw new Error('StartHand returned without a dealt hand');
         }
+        handStarted = true;
+        ledger.pass('Hearts hand started');
       }
     } catch (error) {
-      ledger.fail(`select game / start hand failed: ${describe(error)}`);
+      if (isUnimplemented(error)) {
+        ledger.skip(`hand start is not served yet: ${describe(error)}`, '#73 game-flow slice');
+      } else {
+        ledger.fail(`start hand failed: ${describe(error)}`);
+      }
     }
 
     // 9. Play one scripted Hearts hand ---------------------------------------------
     ledger.start('play-hand-hearts');
     try {
-      if (!handStarted || !ownerClient || !joinerClient) {
+      if (!handStarted || !ownerClient) {
         ledger.skip('no hand in progress', 'select-game-start-hand');
       } else {
         let actions = 0;
@@ -337,16 +325,19 @@ async function main(): Promise<number> {
         for (let step = 0; step < MAX_HAND_ACTIONS; step++) {
           const ownerView = await freshView(ownerClient, sessionId);
           const hand = ownerView.activeHand;
-          if (!hand || !hand.handId) {
+          if (!hand?.handId) {
+            throw new Error('the active hand disappeared before settlement');
+          }
+          if (!hand.actingMemberId) {
             complete = true;
             break;
           }
-          const actorId = hand.actingMemberId;
-          const actorClient = actorId === ownerView.viewerMemberId ? ownerClient : joinerClient;
+          const actorClient = joinedClients.get(hand.actingMemberId);
+          if (!actorClient) throw new Error('the acting member is not one of the four players');
           const actorView =
             actorClient === ownerClient
               ? ownerView
-              : await freshView(joinerClient, sessionId);
+              : await freshView(actorClient, sessionId);
           const actorHand = actorView.activeHand;
           if (!actorHand || actorHand.actingMemberId !== actorView.viewerMemberId) {
             throw new Error('no bot is the acting member, but a hand is active');
@@ -391,7 +382,15 @@ async function main(): Promise<number> {
         if (!complete) {
           throw new Error(`hand did not complete within ${MAX_HAND_ACTIONS} actions`);
         }
-        ledger.pass(`played one scripted ${GAME_HEARTS} hand (${actions} actions)`);
+        if (actions !== 56) {
+          throw new Error(`expected 4 passes and 52 plays, got ${actions} actions`);
+        }
+        await apply(ownerClient, sessionId, { case: 'endHand', value: create(EmptySchema, {}) });
+        const settled = await freshView(ownerClient, sessionId);
+        if (!settled.gameScores.some((score) => score.points !== 0n)) {
+          throw new Error('settled Hearts hand returned no points');
+        }
+        ledger.pass(`played and settled one scripted ${GAME_HEARTS} hand (${actions} actions)`);
       }
     } catch (error) {
       if (isUnimplemented(error)) {
@@ -470,19 +469,20 @@ async function main(): Promise<number> {
     // An unexpected throw outside a step: fail the run rather than crashing silently.
     ledger.fail(`suite error: ${describe(error)}`);
   } finally {
-    // Cleanup (best effort, never gates the run): the joiner leaves, the
+    // Cleanup (best effort, never gates the run): guests leave, the
     // owner archives the `e2e-` table so staging keeps no test residue.
     if (sessionId && ownerClient) {
-      try {
-        if (joinerClient) {
-          await apply(joinerClient, sessionId, {
+      for (const client of joinedClients.values()) {
+        if (client === ownerClient) continue;
+        try {
+          await apply(client, sessionId, {
             case: 'leaveSession',
             value: create(EmptySchema, {}),
           });
-          ledger.cleanupNote('joiner left the table');
+          ledger.cleanupNote('guest left the table');
+        } catch (error) {
+          ledger.cleanupNote(`guest leave failed (ignored): ${describe(error)}`);
         }
-      } catch (error) {
-        ledger.cleanupNote(`joiner leave failed (ignored): ${describe(error)}`);
       }
       try {
         await apply(ownerClient, sessionId, {
