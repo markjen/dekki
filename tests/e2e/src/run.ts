@@ -43,7 +43,7 @@ import { HeartsCommandSchema } from '../../../clients/ts/src/gen/dekki/card/v1/h
 import { GetRuleCatalogResponseSchema } from '../../../clients/ts/src/gen/dekki/card/v1/table_pb';
 import type { SessionView } from '../../../clients/ts/src/gen/dekki/card/v1/table_pb';
 import { signInAnonymous, testPrincipalToken, type TestPrincipal } from './auth';
-import { loadConfig, type E2EConfig } from './config';
+import { loadConfig, validateConfig } from './config';
 import { ProbeHttpError, StepLedger, withOneRetry } from './report';
 import { fetchForRevision } from './revision';
 
@@ -88,8 +88,7 @@ async function apply(
 }
 
 async function main(): Promise<number> {
-  const config: E2EConfig = loadConfig();
-  const stagingFetch = fetchForRevision(process.env.DEKKI_E2E_REVISION);
+  const config = loadConfig();
   const ledger = new StepLedger(config.runId, config.url, config.imageDigest);
   const prefix = `e2e-${config.runId}`;
   let sessionId = '';
@@ -100,6 +99,9 @@ async function main(): Promise<number> {
   let handStarted = false;
 
   try {
+    validateConfig(config);
+    const stagingFetch = fetchForRevision(process.env.DEKKI_E2E_REVISION);
+
     // 1. Health -----------------------------------------------------------------
     ledger.start('health');
     try {
