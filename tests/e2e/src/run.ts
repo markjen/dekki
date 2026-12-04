@@ -466,8 +466,11 @@ async function main(): Promise<number> {
       ledger.fail(`cursor resume failed: ${describe(error)}`);
     }
   } catch (error) {
-    // An unexpected throw outside a step: fail the run rather than crashing silently.
-    ledger.fail(`suite error: ${describe(error)}`);
+    // An unexpected throw outside a step: record it as a suite-level
+    // failure (#463) rather than failing the step in progress — fail
+    // would throw with no step started, masking this error and skipping
+    // the report write below.
+    ledger.failSuite(`suite error: ${describe(error)}`);
   } finally {
     // Cleanup (best effort, never gates the run): guests leave, the
     // owner archives the `e2e-` table so staging keeps no test residue.
