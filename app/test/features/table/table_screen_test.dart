@@ -305,6 +305,49 @@ void main() {
     await sync.dispose();
   });
 
+  testWidgets('open switch preview refreshes when the table changes', (
+    tester,
+  ) async {
+    // Phone-sized viewport: the switch sheet is tall, and the default
+    // 800x600 test surface leaves it 12px short.
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final transport = _Transport()..phase = wire.Phase.PHASE_BETWEEN_HANDS;
+    final sync = _sync(transport);
+    await _show(tester, sync, _Adapter(), TableSeatCount.four);
+
+    await tester.tap(find.text('Change game'));
+    await tester.pumpAndSettle();
+    expect(find.text('Switch game'), findsOneWidget);
+    expect(find.text('From Hold’em · 4 seats'), findsOneWidget);
+    expect(find.text('Playing Hearts · 2 of 4'), findsOneWidget);
+
+    // A concurrent switch to Hearts seats a third member: the open
+    // preview follows the new snapshot instead of the stale one. The
+    // version bump is what makes the sync re-fetch the session.
+    transport.game = wire.Game.GAME_HEARTS;
+    transport.version = Int64(1);
+    transport.members = [
+      MemberView(memberId: 'viewer', displayName: 'Jordan', seatNumber: 1),
+      MemberView(memberId: 'other', displayName: 'Taylor', seatNumber: 2),
+      MemberView(memberId: 'casey', displayName: 'Casey', seatNumber: 3),
+    ];
+    await sync.refresh();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Switch game'), findsOneWidget);
+    expect(find.text('From Hearts · 4 seats'), findsOneWidget);
+    // Hearts is now the game in play, so it leaves the choices and the
+    // sheet falls back to the first available target, Hold'em.
+    expect(find.widgetWithText(ChoiceChip, 'Hearts'), findsNothing);
+    expect(find.text('Playing Hold’em · 3 of 6'), findsOneWidget);
+    expect(find.text('Seat 3 · Casey · 0 chips'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('Change game opens the browse-only sheet during a hand', (
     tester,
   ) async {
@@ -423,6 +466,14 @@ class _Transport implements TableReadTransport {
   var events = <EventView>[];
   var waitingForHost = false;
   var phase = wire.Phase.PHASE_UNSPECIFIED;
+  var game = wire.Game.GAME_TEXAS_HOLD_EM;
+  var members = <MemberView>[
+    MemberView(memberId: 'viewer', displayName: 'Jordan', seatNumber: 1),
+    MemberView(memberId: 'other', displayName: 'Taylor', seatNumber: 2),
+  ];
+  // The version `readHead` reports: bump it to simulate the server
+  // publishing a new snapshot, which makes the sync re-fetch it.
+  var version = Int64.ZERO;
   Int64? deadline;
 
   @override
@@ -434,16 +485,13 @@ class _Transport implements TableReadTransport {
       viewerMemberId: 'viewer',
       authority: authority,
       phase: phase,
-      selectedRules: GameRules(game: wire.Game.GAME_TEXAS_HOLD_EM),
+      selectedRules: GameRules(game: game),
       activeHand: HandView(
         actingMemberId: actor,
         ownCards: ownCards,
         turnDeadlineUnixMs: deadline,
       ),
-      members: [
-        MemberView(memberId: 'viewer', displayName: 'Jordan', seatNumber: 1),
-        MemberView(memberId: 'other', displayName: 'Taylor', seatNumber: 2),
-      ],
+      members: members,
     );
   }
 
@@ -460,5 +508,5 @@ class _Transport implements TableReadTransport {
   Future<({Int64 cursor, Int64 version})> readHead(
     String sessionId,
     String? token,
-  ) async => (cursor: Int64.ZERO, version: Int64.ZERO);
+  ) async => (cursor: Int64.ZERO, version: version);
 }

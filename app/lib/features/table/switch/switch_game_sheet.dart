@@ -17,6 +17,7 @@
 /// commit.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../api/gen/dekki/card/v1/common.pb.dart' as wire;
@@ -34,6 +35,7 @@ class SwitchGameSheet extends StatefulWidget {
     this.initialTarget,
     this.onConfirm,
     this.onClose,
+    this.bodyMaxHeight,
     super.key,
   });
 
@@ -49,6 +51,16 @@ class SwitchGameSheet extends StatefulWidget {
 
   /// Called from the Close button. Defaults to popping the route.
   final VoidCallback? onClose;
+
+  /// Bounds the scrollable preview body. The modal sheet shell lays the
+  /// body out with unbounded height, so the modal opener passes the
+  /// viewport-derived bound (screen height less the handle, header and
+  /// padding, about 160px, as in the chip sheets) and a taller live
+  /// preview scrolls instead of overflowing (#461: a switch to Hearts
+  /// retargets the sheet to Hold'em's six seats). Null leaves the body
+  /// unbounded, so direct pumps — widget tests and goldens — render the
+  /// whole preview.
+  final double? bodyMaxHeight;
 
   @override
   State<SwitchGameSheet> createState() => _SwitchGameSheetState();
@@ -86,63 +98,68 @@ class _SwitchGameSheetState extends State<SwitchGameSheet> {
       subtitle:
           'From ${model.currentGameName} · ${model.currentSeatCount} seats',
       onClose: widget.onClose ?? () => Navigator.of(context).maybePop(),
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final target in model.availableTargets)
-                  ChoiceChip(
-                    key: ValueKey('switch-target-${target.name}'),
-                    label: Text(switchGameLabel(target)),
-                    selected: target == _target,
-                    onSelected: (selected) {
-                      if (selected) setState(() => _target = target);
-                    },
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Playing $targetLabel · ${preview.playing.length} of '
-              '${preview.targetSeatCount}',
-              style: textTheme.titleSmall,
-            ),
-            const SizedBox(height: 8),
-            for (var i = 0; i < preview.seats.length; i++)
-              _seatRow(model, preview.seats[i], i + 1),
-            const SizedBox(height: 16),
-            Text('On the rail', style: textTheme.titleSmall),
-            const SizedBox(height: 8),
-            if (preview.rail.isEmpty)
-              const Text('Nobody on the rail')
-            else
-              for (final member in preview.rail)
-                Text(_memberLine(model, member)),
-            const SizedBox(height: 16),
-            Text('Scores', style: textTheme.titleSmall),
-            const SizedBox(height: 8),
-            Text(
-              '${model.currentGameName} scores are kept: '
-              '${_scoreSummary(model, model.liveScores)}',
-            ),
-            const SizedBox(height: 4),
-            Text(_keptLine(model, _target)),
-            const SizedBox(height: 4),
-            Text('The new $targetLabel run starts at zero.'),
-            const SizedBox(height: 16),
-            Text('Chips', style: textTheme.titleSmall),
-            const SizedBox(height: 8),
-            const Text(
-              'Stacks are unchanged by the switch — no buy-in, no cash-out.',
-            ),
-            const SizedBox(height: 16),
-            ..._status(context, model, preview, targetLabel, scheme),
-          ],
+      body: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: widget.bodyMaxHeight ?? double.infinity,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final target in model.availableTargets)
+                    ChoiceChip(
+                      key: ValueKey('switch-target-${target.name}'),
+                      label: Text(switchGameLabel(target)),
+                      selected: target == _target,
+                      onSelected: (selected) {
+                        if (selected) setState(() => _target = target);
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Playing $targetLabel · ${preview.playing.length} of '
+                '${preview.targetSeatCount}',
+                style: textTheme.titleSmall,
+              ),
+              const SizedBox(height: 8),
+              for (var i = 0; i < preview.seats.length; i++)
+                _seatRow(model, preview.seats[i], i + 1),
+              const SizedBox(height: 16),
+              Text('On the rail', style: textTheme.titleSmall),
+              const SizedBox(height: 8),
+              if (preview.rail.isEmpty)
+                const Text('Nobody on the rail')
+              else
+                for (final member in preview.rail)
+                  Text(_memberLine(model, member)),
+              const SizedBox(height: 16),
+              Text('Scores', style: textTheme.titleSmall),
+              const SizedBox(height: 8),
+              Text(
+                '${model.currentGameName} scores are kept: '
+                '${_scoreSummary(model, model.liveScores)}',
+              ),
+              const SizedBox(height: 4),
+              Text(_keptLine(model, _target)),
+              const SizedBox(height: 4),
+              Text('The new $targetLabel run starts at zero.'),
+              const SizedBox(height: 16),
+              Text('Chips', style: textTheme.titleSmall),
+              const SizedBox(height: 8),
+              const Text(
+                'Stacks are unchanged by the switch — no buy-in, no cash-out.',
+              ),
+              const SizedBox(height: 16),
+              ..._status(context, model, preview, targetLabel, scheme),
+            ],
+          ),
         ),
       ),
     );
@@ -262,21 +279,42 @@ class _SwitchGameSheetState extends State<SwitchGameSheet> {
 }
 
 /// Opens the switch preview as a modal bottom sheet.
+///
+/// Pass [modelListenable] to keep the sheet live: every replacement
+/// model rebuilds the sheet (#461), so a concurrent start or switch
+/// refreshes the preview while it is open instead of leaving the old
+/// game, phase, lineup and scores on screen. [model] is the model the
+/// sheet opens with; a listenable's later values replace it. The modal
+/// bounds the scrollable body to the screen height less the sheet
+/// chrome, so a taller live preview scrolls instead of overflowing.
 Future<void> showSwitchGameSheet(
   BuildContext context, {
   required SwitchGameModel model,
+  ValueListenable<SwitchGameModel>? modelListenable,
   wire.Game? initialTarget,
   ValueChanged<SwitchPreview>? onConfirm,
 }) {
+  final listenable = modelListenable;
+  // The modal gives the sheet the full screen height, so bound the
+  // scrollable body explicitly: the handle, header and padding take
+  // about 160px, and the rest scrolls.
+  final maxHeight = MediaQuery.sizeOf(context).height - 160;
+  Widget sheet(SwitchGameModel liveModel) => SwitchGameSheet(
+    model: liveModel,
+    initialTarget: initialTarget,
+    onConfirm: onConfirm,
+    onClose: () => Navigator.of(context).pop(),
+    bodyMaxHeight: maxHeight > 320 ? maxHeight : 320,
+  );
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (context) => SwitchGameSheet(
-      model: model,
-      initialTarget: initialTarget,
-      onConfirm: onConfirm,
-      onClose: () => Navigator.of(context).pop(),
-    ),
+    builder: (context) => listenable == null
+        ? sheet(model)
+        : ValueListenableBuilder<SwitchGameModel>(
+            valueListenable: listenable,
+            builder: (context, liveModel, _) => sheet(liveModel),
+          ),
   );
 }
