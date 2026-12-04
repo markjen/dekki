@@ -25,10 +25,16 @@ import 'report_name_dialog.dart';
 /// it after use; the submitter never closes it.
 ///
 /// A [ReportNameConnectError] propagates to the caller, so the dialog
-/// shows the failure inline and keeps the report for retry. Each call
-/// mints a fresh `request_id`: retrying the same submission files a
-/// second report, while the transport's idempotency only dedupes an
-/// identical `request_id`.
+/// shows the failure inline and keeps the report for retry. The dialog
+/// mints the submission's `request_id` for its own attempt and reuses
+/// it for unchanged retries, so the submitter holds no retry state of
+/// its own: the same ID reaches the server on a lost-response retry
+/// and across a token refresh, and the server returns the original
+/// report instead of filing a second one and spending another quota
+/// slot. A new dialog or an edited reason/detail carries a fresh ID,
+/// because the dialog mints one for each new attempt. Nothing is
+/// retained here once the call returns, so an abandoned dialog's ID
+/// dies with that dialog.
 final class ReportNameSubmitter {
   ReportNameSubmitter({
     required this.client,
@@ -44,10 +50,12 @@ final class ReportNameSubmitter {
   ///
   /// An `unauthenticated` failure retries once with a refreshed token,
   /// mirroring the table syncs' auth handling; any other failure, or a
-  /// second `unauthenticated`, propagates to the dialog.
+  /// second `unauthenticated`, propagates to the dialog. Both attempts
+  /// carry `submission.requestId`, so a token refresh replays the same
+  /// request instead of filing a second report.
   Future<void> call(ReportNameSubmission submission) async {
     final request = ReportNameRequest(
-      requestId: newReportRequestId(),
+      requestId: submission.requestId,
       sessionId: submission.sessionId,
       reportedMemberId: submission.reportedMemberId,
       reason: submission.reason,

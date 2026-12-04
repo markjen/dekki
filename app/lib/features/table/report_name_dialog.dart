@@ -12,12 +12,20 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../api/gen/dekki/card/v1/table.pb.dart';
+import '../../api/transport/report_name_client.dart';
 
 /// Longest report detail, in characters. Matches the server
 /// (`MAX_REPORT_DETAIL_CHARS`).
 const maxReportDetailChars = 500;
 
 /// What the report dialog hands to its report handler.
+///
+/// The dialog mints [requestId] for this dialog's attempt: retrying an
+/// unchanged submission in the same dialog reuses it, so the server
+/// returns the original report instead of filing a second one. An
+/// edited reason or detail mints a fresh ID, and a new dialog mints a
+/// fresh ID even for identical content — so a report abandoned by
+/// dismissing its dialog is never replayed as a retry of the new one.
 final class ReportNameSubmission {
   const ReportNameSubmission({
     required this.sessionId,
@@ -25,6 +33,7 @@ final class ReportNameSubmission {
     required this.reportedName,
     required this.reason,
     required this.detail,
+    required this.requestId,
   });
 
   /// The reported table.
@@ -41,6 +50,11 @@ final class ReportNameSubmission {
 
   /// The reporter's free text, at most [maxReportDetailChars] characters.
   final String detail;
+
+  /// The idempotency key for this dialog's attempt, minted with
+  /// [newReportRequestId]. Retries of the same submission reuse it; a
+  /// new dialog or an edited submission carries a fresh one.
+  final String requestId;
 }
 
 /// The report reasons, in the order the dialog offers them, with the
@@ -98,6 +112,15 @@ class _ReportNameDialogState extends State<_ReportNameDialog> {
   bool _busy = false;
   String? _error;
 
+  /// The idempotency key for this dialog's attempt, plus the reason and
+  /// detail it was minted for. The ID lives here — not in the submitter
+  /// — so dismissing this dialog drops it with the dialog: a new dialog
+  /// never replays an abandoned attempt. An unchanged retry reuses it;
+  /// an edited reason or detail mints a fresh one.
+  String? _requestId;
+  ReportReason? _submittedReason;
+  String? _submittedDetail;
+
   @override
   void dispose() {
     _detailController.dispose();
@@ -106,6 +129,17 @@ class _ReportNameDialogState extends State<_ReportNameDialog> {
 
   Future<void> _submit() async {
     if (_busy) return;
+    final reason = _reason;
+    final detail = _detailController.text.trim();
+    final requestId =
+        _requestId != null &&
+            _submittedReason == reason &&
+            _submittedDetail == detail
+        ? _requestId!
+        : newReportRequestId();
+    _requestId = requestId;
+    _submittedReason = reason;
+    _submittedDetail = detail;
     setState(() {
       _busy = true;
       _error = null;
@@ -116,8 +150,9 @@ class _ReportNameDialogState extends State<_ReportNameDialog> {
           sessionId: widget.sessionId,
           reportedMemberId: widget.reportedMemberId,
           reportedName: widget.reportedName,
-          reason: _reason,
-          detail: _detailController.text.trim(),
+          reason: reason,
+          detail: detail,
+          requestId: requestId,
         ),
       );
     } catch (error) {

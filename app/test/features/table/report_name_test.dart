@@ -90,6 +90,196 @@ void main() {
     await sync.dispose();
   });
 
+  testWidgets(
+    'retrying a failed report in the same dialog reuses its request id',
+    (tester) async {
+      final transport = _Transport();
+      final sync = _sync(transport);
+      final submissions = <ReportNameSubmission>[];
+      var attempts = 0;
+      await _show(
+        tester,
+        sync,
+        TableSeatCount.four,
+        onReportPlayer: (submission) async {
+          submissions.add(submission);
+          if (attempts++ == 0) throw StateError('offline');
+        },
+      );
+
+      await _openReportDialog(tester);
+      await _submitReport(tester, detail: 'keeps shouting ads');
+      expect(
+        find.textContaining('Couldn\u2019t send the report'),
+        findsOneWidget,
+      );
+
+      // Retry unchanged in the same dialog: the same attempt replays
+      // under the same idempotency key.
+      await tester.tap(find.widgetWithText(FilledButton, 'Report'));
+      await tester.pumpAndSettle();
+
+      expect(submissions, hasLength(2));
+      expect(submissions[1].requestId, submissions[0].requestId);
+      expect(submissions[1].requestId, matches(RegExp(r'^[0-9a-f]{32}$')));
+      expect(submissions[1].reason, submissions[0].reason);
+      expect(submissions[1].detail, submissions[0].detail);
+      expect(find.text('Report sent. Thanks for flagging it.'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await sync.dispose();
+    },
+  );
+
+  testWidgets('editing the reason after a failure mints a fresh request id', (
+    tester,
+  ) async {
+    final transport = _Transport();
+    final sync = _sync(transport);
+    final submissions = <ReportNameSubmission>[];
+    var attempts = 0;
+    await _show(
+      tester,
+      sync,
+      TableSeatCount.four,
+      onReportPlayer: (submission) async {
+        submissions.add(submission);
+        if (attempts++ == 0) throw StateError('offline');
+      },
+    );
+
+    await _openReportDialog(tester);
+    await _submitReport(tester, detail: 'keeps shouting ads');
+    expect(
+      find.textContaining('Couldn\u2019t send the report'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Offensive name'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Report'));
+    await tester.pumpAndSettle();
+
+    expect(submissions, hasLength(2));
+    expect(submissions[1].requestId, isNot(submissions[0].requestId));
+    expect(submissions[1].reason, ReportReason.REPORT_REASON_OFFENSIVE_NAME);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('editing the detail after a failure mints a fresh request id', (
+    tester,
+  ) async {
+    final transport = _Transport();
+    final sync = _sync(transport);
+    final submissions = <ReportNameSubmission>[];
+    var attempts = 0;
+    await _show(
+      tester,
+      sync,
+      TableSeatCount.four,
+      onReportPlayer: (submission) async {
+        submissions.add(submission);
+        if (attempts++ == 0) throw StateError('offline');
+      },
+    );
+
+    await _openReportDialog(tester);
+    await _submitReport(tester, detail: 'first note');
+    expect(
+      find.textContaining('Couldn\u2019t send the report'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(find.byType(TextField), 'edited note');
+    await tester.tap(find.widgetWithText(FilledButton, 'Report'));
+    await tester.pumpAndSettle();
+
+    expect(submissions, hasLength(2));
+    expect(submissions[1].requestId, isNot(submissions[0].requestId));
+    expect(submissions[1].detail, 'edited note');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets(
+    'dismissing a failed report and reopening with identical content mints a fresh request id',
+    (tester) async {
+      final transport = _Transport();
+      final sync = _sync(transport);
+      final submissions = <ReportNameSubmission>[];
+      var attempts = 0;
+      await _show(
+        tester,
+        sync,
+        TableSeatCount.four,
+        onReportPlayer: (submission) async {
+          submissions.add(submission);
+          if (attempts++ == 0) throw StateError('offline');
+        },
+      );
+
+      await _openReportDialog(tester);
+      await _submitReport(tester, detail: 'keeps shouting ads');
+      expect(
+        find.textContaining('Couldn\u2019t send the report'),
+        findsOneWidget,
+      );
+
+      // Dismiss the failed dialog: its attempt — and its request ID —
+      // is abandoned with it.
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await tester.pumpAndSettle();
+
+      // A new dialog filing the identical report is a new attempt,
+      // even though the old report may have reached the server.
+      await _openReportDialog(tester);
+      await _submitReport(tester, detail: 'keeps shouting ads');
+
+      expect(submissions, hasLength(2));
+      expect(submissions[1].requestId, isNot(submissions[0].requestId));
+      expect(submissions[1].reason, submissions[0].reason);
+      expect(submissions[1].detail, submissions[0].detail);
+      expect(find.text('Report sent. Thanks for flagging it.'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await sync.dispose();
+    },
+  );
+
+  testWidgets(
+    'a new dialog after a completed report mints a fresh request id',
+    (tester) async {
+      final transport = _Transport();
+      final sync = _sync(transport);
+      final submissions = <ReportNameSubmission>[];
+      await _show(
+        tester,
+        sync,
+        TableSeatCount.four,
+        onReportPlayer: (submission) async {
+          submissions.add(submission);
+        },
+      );
+
+      await _openReportDialog(tester);
+      await _submitReport(tester, detail: 'keeps shouting ads');
+      expect(find.text('Report sent. Thanks for flagging it.'), findsOneWidget);
+
+      await _openReportDialog(tester);
+      await _submitReport(tester, detail: 'keeps shouting ads');
+
+      expect(submissions, hasLength(2));
+      expect(submissions[1].requestId, isNot(submissions[0].requestId));
+      expect(submissions[1].reason, submissions[0].reason);
+      expect(submissions[1].detail, submissions[0].detail);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await sync.dispose();
+    },
+  );
+
   testWidgets('own seat and unwired screens show no report entry', (
     tester,
   ) async {
@@ -154,6 +344,24 @@ Future<void> _show(
       ),
     ),
   );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openReportDialog(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('table-seat-2')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Report name'));
+  await tester.pumpAndSettle();
+  expect(find.text('Report Taylor'), findsOneWidget);
+}
+
+Future<void> _submitReport(
+  WidgetTester tester, {
+  required String detail,
+}) async {
+  await tester.tap(find.text('Spam'));
+  await tester.enterText(find.byType(TextField), detail);
+  await tester.tap(find.widgetWithText(FilledButton, 'Report'));
   await tester.pumpAndSettle();
 }
 
