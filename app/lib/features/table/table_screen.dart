@@ -98,6 +98,10 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
   String? _recentAction;
   Set<PlayingCard> _selection = const {};
 
+  /// Feeds replacement switch models into the open preview sheet
+  /// (#461). Null while the sheet is closed.
+  ValueNotifier<SwitchGameModel>? _switchModel;
+
   @override
   void initState() {
     super.initState();
@@ -154,6 +158,18 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
           _recentAction = actions.join('. ');
         }
       });
+      // An open switch preview follows the live table (#461): rebuild
+      // its model from the new snapshot so a concurrent start or switch
+      // refreshes the game, phase, lineup and scores in place. The
+      // sheet drops a target that became the game in play
+      // (`didUpdateWidget` in `switch_game_sheet.dart`).
+      final switchModel = _switchModel;
+      if (session != null && switchModel != null) {
+        switchModel.value = SwitchGameModel.fromSession(
+          session,
+          seatCount: _seatCountFor(session),
+        );
+      }
     });
   }
 
@@ -161,6 +177,8 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_subscription.cancel());
+    _switchModel?.dispose();
+    _switchModel = null;
     widget.sync.hide();
     super.dispose();
   }
@@ -478,19 +496,50 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Seat count for a refreshed snapshot (#461): derive it from the
+  /// new game, not the screen's stale count. A switch to a four-seat
+  /// game seats four even on a six-seat Hold'em table, and a switch
+  /// back to Hold'em keeps the table's known capacity (six when the
+  /// four-seat count does not fit). Passing the stale count would leave
+  /// "From Hearts · 6 seats" in the open preview.
+  int _seatCountFor(SessionView session) {
+    final game = session.selectedRules.game;
+    if (!session.hasSelectedRules() || game == wire.Game.GAME_UNSPECIFIED) {
+      return widget.seatCount.value;
+    }
+    return switchSeatCountForGame(game, widget.seatCount.value);
+  }
+
   /// Opens the switch preview for this table (#116).
   ///
   /// Browse-only until #73 wires `selectGame` through `switch_game`:
   /// no confirm callback is passed, so the sheet shows its browse-only
   /// state for the leader too. The model is built from the latest
   /// session snapshot, with the table's seat count and the default
-  /// button (the projection carries no button seat yet).
+  /// button (the projection carries no button seat yet). While the
+  /// sheet is open, table updates rebuild the model through
+  /// [_switchModel] (#461), so a concurrent start or switch refreshes
+  /// the preview in place instead of leaving the old game, phase,
+  /// lineup and scores on screen.
   Future<void> _openSwitchSheet(SessionView session) {
     final model = SwitchGameModel.fromSession(
       session,
       seatCount: widget.seatCount.value,
     );
-    return showSwitchGameSheet(context, model: model);
+    final notifier = _switchModel = ValueNotifier<SwitchGameModel>(model);
+    return showSwitchGameSheet(
+      context,
+      model: model,
+      modelListenable: notifier,
+    ).whenComplete(() {
+      // The screen's dispose also disposes the notifier; only dispose
+      // here when this sheet still owns it, so neither path disposes
+      // twice.
+      if (identical(_switchModel, notifier)) {
+        _switchModel = null;
+        notifier.dispose();
+      }
+    });
   }
 
   /// The "Report name" entry for another player's details sheet (#71).

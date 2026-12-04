@@ -3,6 +3,8 @@
 /// short lineup, and the confirm callback.
 library;
 
+import 'dart:async';
+
 import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart' as wire;
 import 'package:dekki/api/gen/dekki/card/v1/hearts.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
@@ -329,6 +331,62 @@ void main() {
 
     await tester.tap(find.byTooltip('Close'));
     expect(closed, isTrue);
+  });
+
+  testWidgets('short landscape viewport bounds the body and scrolls', (
+    tester,
+  ) async {
+    // A 360px landscape viewport: the old 320px body floor plus the
+    // sheet chrome overflowed and clipped the lower controls. The body
+    // bound now follows the modal's current constraints, so the sheet
+    // fits and the confirm control is reachable by scrolling.
+    tester.view.physicalSize = const Size(640, 360);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => unawaited(
+                  showSwitchGameSheet(
+                    context,
+                    model: _model(),
+                    onConfirm: (_) {},
+                  ),
+                ),
+                child: const Text('Preview game switch'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Preview game switch'));
+    await tester.pumpAndSettle();
+    expect(find.text('Switch game'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    final confirm = find.widgetWithText(FilledButton, 'Switch to Hearts');
+    await tester.ensureVisible(confirm);
+    await tester.pumpAndSettle();
+    expect(confirm.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // A resize re-bounds the body instead of leaving the pre-open cap:
+    // taller, then short again, with no overflow either way.
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    tester.view.physicalSize = const Size(640, 360);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(confirm);
+    await tester.pumpAndSettle();
+    expect(confirm.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Hearts table previews the return to Hold’em', (tester) async {
