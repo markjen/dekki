@@ -15,10 +15,13 @@ npm --prefix clients/ts ci   # the suite imports the #181 Node client
 npm --prefix tests/e2e ci
 ```
 
-Local server (test verifier, in-memory store):
+Local server (test verifier, in-memory store, and throwaway invite keys):
 
 ```sh
-DEKKI_AUTH_MODE=test cargo run --locked -p dekki-service --features test-principal
+DEKKI_AUTH_MODE=test \
+DEKKI_INVITE_INDEX_KEYS="1:$(printf '%064d' 1)" \
+DEKKI_INVITE_WRAP_KEY="$(printf '%064d' 2)" \
+cargo run --locked -p dekki-service --features test-principal
 DEKKI_E2E_URL=http://127.0.0.1:8080 npm --prefix tests/e2e run run
 ```
 
@@ -74,12 +77,10 @@ npm --prefix tests/e2e test        # auth request-shape unit tests
   staging project, API key, or JWKS refresh exists yet (the JWKS refresh
   lands with #93). Until the staging run happens, the live verification of
   the ID token by the service is unproven.
-- **Join / play.** `JoinSession`/`ResolveInvite` and the `act` game-flow
-  commands still answer `unimplemented` on current `main` (the #73 slices
-  have not landed, even though #60 and #175 are closed). Those steps are
-  written and record `skip` with the blocker; they turn green automatically
-  when the slices land. The Hearts bot itself is reused from the #181
-  client.
+- **Join / play.** With invites configured, three guests join the owner,
+  take their seats after Hearts is selected, and play and settle a full
+  hand. An unimplemented RPC still records a skip for older revisions.
+  A refusal to start with all four players seated fails the check.
 - **Promotion.** This suite only reports the verdict. Promoting the exact
   digest to production stays with #93 (manual, protected promotion); this
   workflow never deploys anything.
