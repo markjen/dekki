@@ -187,6 +187,12 @@ jobs:
       - name: Wait for the staging apply to finish
         env:
           GH_TOKEN: ${{ github.token }}
+          # No actions/checkout in this job, so gh cannot infer the
+          # repository from .git — without GH_REPO every `gh run view`
+          # fails with "failed to determine base repo" and the step
+          # dies on its first poll (deploy run 47406659904), even
+          # though the apply it waits on succeeds.
+          GH_REPO: ${{ github.repository }}
           APPLY_RUN_ID: ${{ needs.build-push.outputs.apply_run_id }}
         run: |
           set -euo pipefail
