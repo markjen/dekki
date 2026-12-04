@@ -29,6 +29,7 @@ library;
 import 'dart:async';
 
 import 'package:fixnum/fixnum.dart';
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import '../../api/gen/dekki/card/v1/commands.pb.dart';
