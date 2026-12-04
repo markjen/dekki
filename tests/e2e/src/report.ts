@@ -8,6 +8,10 @@
 //   shows exactly what it did not cover. A skipped step never fails the run.
 // - `fail`: the behavior is shipped (or the endpoint is unreachable) and
 //   did not hold. Any failure fails the run and blocks promotion.
+// - `failSuite`: an exception outside any step (between steps, or after
+//   the last step finished). It records a failed `suite` entry so the run
+//   still writes a failed report carrying the original message (#463);
+//   unlike `fail` it never throws, so it cannot mask the original error.
 //
 // Network-bound steps retry once (#191 flakiness budget); a retried pass is
 // reported as such (`retried: true`).
@@ -79,6 +83,24 @@ export class StepLedger {
 
   fail(detail: string): void {
     this.finish('fail', detail);
+  }
+
+  /**
+   * Record a failure that happened outside any step — an exception
+   * between steps, or after the last step finished (#463). Unlike `fail`,
+   * this never throws when no step is active: the runner's outer handler
+   * calls it after catching an unexpected error, and throwing there would
+   * mask the original error and skip writing the report. The entry is a
+   * failed `suite` step, so the verdict flips to `fail` through the
+   * existing `failed` check and the report still carries the message.
+   */
+  failSuite(detail: string): void {
+    this.steps.push({
+      name: 'suite',
+      status: 'fail',
+      detail,
+      durationMs: 0,
+    });
   }
 
   cleanupNote(note: string): void {

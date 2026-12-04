@@ -34,6 +34,8 @@ npm --prefix tests/e2e run run
 The report is written to `e2e-report.json` (`DEKKI_E2E_REPORT` overrides the
 path) and a summary table is printed to stdout. Exit 0 means every served
 step passed; exit 1 means a step failed. Skipped steps never fail the run.
+An exception outside any step is recorded as a failed `suite` entry, so the
+report is still written with the original message (#463).
 
 ## Environment
 
@@ -52,7 +54,7 @@ step passed; exit 1 means a step failed. Skipped steps never fail the run.
 
 ```sh
 npm --prefix tests/e2e run check   # tsc --noEmit
-npm --prefix tests/e2e test        # auth request-shape unit tests
+npm --prefix tests/e2e test        # auth request-shape and step-ledger unit tests
 ```
 
 ## What the suite does not cover yet
