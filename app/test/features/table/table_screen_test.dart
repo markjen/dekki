@@ -272,6 +272,59 @@ void main() {
     await sync.dispose();
   });
 
+  testWidgets('Change game opens the switch sheet between hands', (
+    tester,
+  ) async {
+    // Phone-sized viewport: the switch sheet is tall, and the default
+    // 800x600 test surface leaves it 12px short.
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final transport = _Transport()..phase = wire.Phase.PHASE_BETWEEN_HANDS;
+    final sync = _sync(transport);
+    await _show(tester, sync, _Adapter(), TableSeatCount.four);
+
+    final entry = find.text('Change game');
+    expect(entry, findsOneWidget);
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+    expect(find.text('Switch game'), findsOneWidget);
+    expect(find.text('From Hold’em · 4 seats'), findsOneWidget);
+    // Only two members are seated, so the four-seat preview is short.
+    expect(find.text('Playing Hearts · 2 of 4'), findsOneWidget);
+    expect(
+      find.text('Hearts needs 4 seated players — 2 seats open.'),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('Change game opens the browse-only sheet during a hand', (
+    tester,
+  ) async {
+    // Phone-sized viewport: the switch sheet is tall, and the default
+    // 800x600 test surface leaves it 12px short.
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final transport = _Transport()..phase = wire.Phase.PHASE_PLAYING;
+    final sync = _sync(transport);
+    await _show(tester, sync, _Adapter(), TableSeatCount.four);
+
+    await tester.tap(find.text('Change game'));
+    await tester.pumpAndSettle();
+    expect(find.text('Switch game'), findsOneWidget);
+    expect(
+      find.text('Available when the hand ends — browse the games for now.'),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('gates actions on actor and connection state', (tester) async {
     final transport = _Transport();
     final sync = _sync(transport);
@@ -365,6 +418,7 @@ class _Transport implements TableReadTransport {
   var snapshots = 0;
   var events = <EventView>[];
   var waitingForHost = false;
+  var phase = wire.Phase.PHASE_UNSPECIFIED;
   Int64? deadline;
 
   @override
@@ -375,6 +429,8 @@ class _Transport implements TableReadTransport {
       title: 'Scripted table',
       viewerMemberId: 'viewer',
       authority: authority,
+      phase: phase,
+      selectedRules: GameRules(game: wire.Game.GAME_TEXAS_HOLD_EM),
       activeHand: HandView(
         actingMemberId: actor,
         ownCards: ownCards,
