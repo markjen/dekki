@@ -130,10 +130,10 @@ class _ChipLedgerSheetState extends State<ChipLedgerSheet> {
             if (_loading)
               const Center(child: CircularProgressIndicator())
             else if (_failed) ...[
-              const Semantics(
+              Semantics(
                 container: true,
                 liveRegion: true,
-                child: Text('Couldn’t load the ledger.'),
+                child: const Text('Couldn’t load the ledger.'),
               ),
               const SizedBox(height: 8),
               FilledButton.tonal(
