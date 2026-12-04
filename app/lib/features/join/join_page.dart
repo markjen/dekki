@@ -109,6 +109,8 @@ class _JoinPageState extends State<JoinPage> {
   }
 
   void _previewInvite() {
+    if (_busy || _step != _Step.code) return;
+
     final code = normalizeInviteCode(_codeController.text);
     if (code == null) {
       setState(() {
@@ -123,6 +125,8 @@ class _JoinPageState extends State<JoinPage> {
   }
 
   Future<void> _join() async {
+    if (_busy || _step != _Step.preview) return;
+
     final preview = _preview;
     if (preview == null) return;
     // Client-side mirror of the server name rules (#71, #431): show the
@@ -174,6 +178,8 @@ class _JoinPageState extends State<JoinPage> {
   }
 
   void _editCode() {
+    if (_busy || _step != _Step.preview) return;
+
     setState(() {
       _preview = null;
       _failure = null;

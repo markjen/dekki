@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dekki/features/join/invite_resolution.dart';
 import 'package:dekki/features/join/join_page.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,14 +8,17 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/test_helpers.dart';
 
 class _TestResolver implements InviteResolver {
-  _TestResolver(this.outcomes);
+  _TestResolver(this.outcomes, {this.pending});
 
   final Map<String, InviteResolution> outcomes;
+  final Future<void>? pending;
   int calls = 0;
 
   @override
   Future<InviteResolution> resolveInvite(String canonicalCode) async {
     calls++;
+    final pending = this.pending;
+    if (pending != null) await pending;
     return outcomes[canonicalCode] ??
         const InviteNotResolved(InviteFailure.inactive);
   }
@@ -39,9 +44,10 @@ class _FlakyResolver implements InviteResolver {
 }
 
 class _TestJoiner implements TableJoiner {
-  _TestJoiner({this.failure});
+  _TestJoiner({this.failure, this.pending});
 
   final InviteFailure? failure;
+  final Future<void>? pending;
   int calls = 0;
   String? lastCode;
   String? lastName;
@@ -54,6 +60,8 @@ class _TestJoiner implements TableJoiner {
     calls++;
     lastCode = canonicalCode;
     lastName = displayName;
+    final pending = this.pending;
+    if (pending != null) await pending;
     if (failure != null) throw InviteException(failure!);
     return const JoinedTable(sessionId: 'friday-cards', title: 'Friday cards');
   }
@@ -147,6 +155,39 @@ void main() {
     // The code stays in the field for editing.
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.controller?.text, 'K7QX-4MNB');
+  });
+
+  testWidgets('ignores repeated invite actions before controls rebuild', (
+    tester,
+  ) async {
+    final resolveRequest = Completer<void>();
+    final joinRequest = Completer<void>();
+    final resolver = _TestResolver({
+      'K7QX-4MND': const InviteResolved(_preview),
+    }, pending: resolveRequest.future);
+    final joiner = _TestJoiner(pending: joinRequest.future);
+    await _pumpJoinPage(tester, resolver: resolver, joiner: joiner);
+
+    await _enterCode(tester, 'K7QX-4MND');
+    await tester.tap(find.text('Preview invite'));
+    await tester.tap(find.text('Preview invite'));
+    await tester.pump();
+    expect(resolver.calls, 1);
+
+    resolveRequest.complete();
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Rowan');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Join table'));
+    await tester.tap(find.text('Join table'));
+    await tester.tap(find.text('Edit code'));
+    await tester.pump();
+    expect(joiner.calls, 1);
+    expect(find.text('Your name at this table'), findsOneWidget);
+
+    joinRequest.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('You joined Friday cards as Rowan.'), findsOneWidget);
   });
 
   testWidgets('rate-limited code shows the same message as inactive', (
