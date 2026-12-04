@@ -533,6 +533,39 @@ void main() {
     await sync.dispose();
   });
 
+  testWidgets('choose game stays usable after resizing to short viewports', (
+    tester,
+  ) async {
+    final transport = _Transport()..rules = _holdEmRules();
+    final commands = _CommandTransport();
+    final sync = _sync(transport);
+    await _show(tester, sync, commands);
+
+    await tester.tap(find.text('Choose game'));
+    await tester.pumpAndSettle();
+    final useHoldEm = find.widgetWithText(FilledButton, 'Use Hold’em');
+    for (final size in [const Size(640, 360), const Size(640, 260)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byTooltip('Close').hitTestable(), findsOneWidget);
+      await tester.ensureVisible(useHoldEm);
+      await tester.pumpAndSettle();
+      expect(useHoldEm.hitTestable(), findsOneWidget);
+    }
+
+    await tester.tap(useHoldEm);
+    await tester.pumpAndSettle();
+    expect(useHoldEm, findsNothing);
+    expect(
+      commands.submitted.first.selectGame.game,
+      wire.Game.GAME_TEXAS_HOLD_EM,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('choose Hold’em sends the stack default when it changes', (
     tester,
   ) async {
