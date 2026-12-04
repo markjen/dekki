@@ -130,7 +130,9 @@ class _HandReplayPageState extends State<HandReplayPage> {
         ),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(
+              child: HistoryLoadingIndicator(label: 'Loading hand replay'),
+            )
           : _error != null && _events.isEmpty
           ? HistoryErrorView(
               error: _error!,
