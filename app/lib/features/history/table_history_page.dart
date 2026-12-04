@@ -331,6 +331,7 @@ class _HandsView extends StatelessWidget {
     }
     final groups = groupHandsByGameAndDate(hands);
     return ListView(
+      key: const PageStorageKey<_Section>(_Section.hands),
       padding: const EdgeInsets.all(16),
       children: [
         for (final group in groups) ...[
@@ -415,6 +416,7 @@ class _ChipsView extends StatelessWidget {
       for (final hand in hands) hand.handId: hand.handNumber.toInt(),
     };
     return ListView(
+      key: const PageStorageKey<_Section>(_Section.chips),
       padding: const EdgeInsets.all(16),
       children: [
         if (entries.isNotEmpty) ...[
