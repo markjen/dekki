@@ -69,6 +69,38 @@ void main() {
       expect(find.textContaining('No tables yet'), findsOneWidget);
     });
 
+    testWidgets('continues through empty table, hand and chip pages', (
+      tester,
+    ) async {
+      final source = _EmptyFirstHistoryPages();
+      await tester.pumpWidget(
+        buildDekkiTestApp(child: HistoryPage(source: source)),
+      );
+      await tester.pumpAndSettle();
+      final loadMore = find.text('Load more');
+      expect(find.textContaining('No tables yet'), findsNothing);
+      await tester.tap(loadMore);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(source.tableTokens, ['', 'tables-next', 'tables-next']);
+
+      await tester.tap(find.text('Friday cards'));
+      await tester.pumpAndSettle();
+      expect(find.text('No hands yet.'), findsNothing);
+      await tester.tap(loadMore);
+      await tester.pumpAndSettle();
+      expect(find.text('Hand 12'), findsOneWidget);
+
+      await tester.tap(find.text('Chips'));
+      await tester.pumpAndSettle();
+      expect(find.text('Balance'), findsNothing);
+      await tester.tap(loadMore);
+      await tester.pumpAndSettle();
+      expect(find.text('1150'), findsOneWidget);
+      expect(loadMore, findsNothing);
+    });
+
     testWidgets('exposes the load error as a live region and retries', (
       tester,
     ) async {
@@ -433,6 +465,47 @@ void main() {
       expect(find.text('Step 0 of 16'), findsOneWidget);
     });
   });
+}
+
+final class _EmptyFirstHistoryPages implements HistorySource {
+  final _fake = FakeHistorySource();
+  final tableTokens = <String>[];
+
+  @override
+  Future<ListMySessionsResponse> listMySessions({
+    String pageToken = '',
+    int pageSize = 50,
+  }) async {
+    tableTokens.add(pageToken);
+    if (pageToken.isEmpty) {
+      return ListMySessionsResponse(nextPageToken: 'tables-next');
+    }
+    if (tableTokens.length == 2) throw StateError('Continuation failed');
+    return _fake.listMySessions();
+  }
+
+  @override
+  Future<ListHandsResponse> listHands({
+    required String sessionId,
+    String pageToken = '',
+    int pageSize = 50,
+  }) async => pageToken.isEmpty
+      ? ListHandsResponse(nextPageToken: 'hands-next')
+      : _fake.listHands(sessionId: sessionId);
+
+  @override
+  Future<ListChipEntriesResponse> listChipEntries({
+    required String sessionId,
+    String pageToken = '',
+    int pageSize = 50,
+  }) async => pageToken.isEmpty
+      ? ListChipEntriesResponse(nextPageToken: 'chips-next')
+      : _fake.listChipEntries(sessionId: sessionId);
+
+  @override
+  Never noSuchMethod(Invocation invocation) => throw UnsupportedError(
+    'Unexpected history request: ${invocation.memberName}',
+  );
 }
 
 final class _CyclicReplaySource implements HistorySource {
