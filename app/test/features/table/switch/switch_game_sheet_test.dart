@@ -301,6 +301,28 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Switch to Hearts'), findsNothing);
   });
 
+  testWidgets('the leader can switch to Hold’em with everyone on the rail', (
+    tester,
+  ) async {
+    SwitchPreview? confirmed;
+    await _show(
+      tester,
+      _model(
+        game: wire.Game.GAME_HEARTS,
+        members: _members(seated: 0, rail: ['priya', 'sam']),
+      ),
+      onConfirm: (preview) => confirmed = preview,
+    );
+
+    expect(find.text('Playing Hold’em · 0 of 6'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Switch to Hold’em'));
+    await tester.pumpAndSettle();
+
+    expect(confirmed?.game, _holdEm);
+    expect(confirmed?.openSeatNumbers, [1, 2, 3, 4, 5, 6]);
+    expect(confirmed?.rail.map((member) => member.memberId), ['priya', 'sam']);
+  });
+
   testWidgets('Close calls back', (tester) async {
     var closed = false;
     await _show(tester, _model(), onClose: () => closed = true);
