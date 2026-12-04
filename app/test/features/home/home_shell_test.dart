@@ -1,4 +1,5 @@
 import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
+import 'package:dekki/features/history/history_source.dart';
 import 'package:dekki/features/home/home_shell.dart';
 import 'package:dekki/features/home/recent_tables.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,12 +20,17 @@ final class FailingRecentTablesSource implements RecentTablesSource {
 }
 
 void main() {
-  Future<void> openShell(WidgetTester tester, RecentTablesSource source) async {
+  Future<void> openShell(
+    WidgetTester tester,
+    RecentTablesSource source, {
+    HistorySource historySource = const UnavailableHistorySource(),
+  }) async {
     await tester.pumpWidget(
       buildDekkiTestApp(
         child: HomeShell(
           appName: 'Dekki',
           recentTablesSource: source,
+          historySource: historySource,
           settingsBuilder: (context) =>
               const Scaffold(body: Center(child: Text('Settings'))),
         ),
@@ -61,5 +67,32 @@ void main() {
       find.widgetWithText(FilledButton, 'Rejoin'),
     );
     expect(rejoin.onPressed, isNotNull);
+  });
+
+  testWidgets('Recent tables failure stays on Home when navigating', (
+    tester,
+  ) async {
+    await openShell(
+      tester,
+      const FailingRecentTablesSource(),
+      historySource: FakeHistorySource(),
+    );
+    const message = "Couldn't load your recent tables.";
+    expect(find.text(message), findsOneWidget);
+
+    await tester.tap(find.text('History'));
+    await tester.pumpAndSettle();
+    expect(find.text('Family Big Two'), findsOneWidget);
+    expect(find.text(message), findsNothing);
+
+    await tester.tap(find.text('Table'));
+    await tester.pumpAndSettle();
+    expect(find.text('No active table'), findsOneWidget);
+    expect(find.text(message), findsNothing);
+
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    expect(find.text(message), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
   });
 }

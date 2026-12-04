@@ -115,31 +115,28 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     return FutureBuilder<List<RecentTable>>(
       future: _recentTables,
-      builder: (context, snapshot) {
-        final tables = snapshot.data;
-        final body = switch (snapshot.connectionState) {
-          ConnectionState.waiting || ConnectionState.active => const Center(
-            child: CircularProgressIndicator(),
-          ),
-          _ when snapshot.hasError => _RecentTablesError(
-            onRetry: _retryRecentTables,
-          ),
-          _ => _buildBody(tables ?? const []),
-        };
-        return _buildShell(context, body);
-      },
+      builder: (context, snapshot) =>
+          _buildShell(context, _buildBody(snapshot)),
     );
   }
 
-  Widget _buildBody(List<RecentTable> recentTables) {
+  Widget _buildBody(AsyncSnapshot<List<RecentTable>> recentTables) {
     return switch (_selected) {
-      _Destination.home => _HomePage(
-        recentTables: recentTables,
-        onOpenTable: _openTable,
-        inviteResolver: widget.inviteResolver,
-        tableCreator: widget.tableCreator,
-        tableJoiner: widget.tableJoiner,
-      ),
+      _Destination.home => switch (recentTables.connectionState) {
+        ConnectionState.waiting || ConnectionState.active => const Center(
+          child: CircularProgressIndicator(),
+        ),
+        _ when recentTables.hasError => _RecentTablesError(
+          onRetry: _retryRecentTables,
+        ),
+        _ => _HomePage(
+          recentTables: recentTables.data ?? const [],
+          onOpenTable: _openTable,
+          inviteResolver: widget.inviteResolver,
+          tableCreator: widget.tableCreator,
+          tableJoiner: widget.tableJoiner,
+        ),
+      },
       _Destination.table => Center(
         child: Text(_currentTable?.name ?? 'No active table'),
       ),
