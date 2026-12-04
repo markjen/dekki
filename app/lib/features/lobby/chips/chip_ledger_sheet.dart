@@ -73,7 +73,7 @@ class ChipLedgerSheet extends StatefulWidget {
 }
 
 class _ChipLedgerSheetState extends State<ChipLedgerSheet> {
-  var _loading = true;
+  var _loading = false;
   var _failed = false;
   var _entries = const <ChipEntry>[];
 
@@ -84,6 +84,7 @@ class _ChipLedgerSheetState extends State<ChipLedgerSheet> {
   }
 
   Future<void> _load() async {
+    if (_loading) return;
     setState(() {
       _loading = true;
       _failed = false;
