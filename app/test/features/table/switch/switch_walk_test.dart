@@ -46,6 +46,7 @@ void main() {
           displayName: const ['Priya', 'Sam', 'Jo', 'Mia', 'Ana', 'Ben'][i],
           seatNumber: i + 1,
           stack: Int64(stacks.values.elementAt(i)),
+          ready: true,
         ),
     ];
     var state = SwitchTableState(
@@ -75,11 +76,22 @@ void main() {
 
     // Hold'em → Hearts: the prefill takes seats 1–4 from the button,
     // Ana and Ben go to the rail.
+    final preview = buildSwitchPreview(
+      members: state.members,
+      currentSeatCount: state.seatCount,
+      buttonSeatNumber: state.buttonSeatNumber,
+      target: _hearts,
+    );
+    final seatedReadiness = preview.playing.map((member) => member.ready);
+    expect(seatedReadiness, [true, true, true, true]);
+    expect(preview.rail.map((member) => member.ready), [true, true]);
+
     state = switchTo(_hearts);
     expect(state.game, _hearts);
     expect(state.seatCount, 4);
     expect(_seatedIds(state), ['priya', 'sam', 'jo', 'mia']);
     expect(_railIds(state), ['ana', 'ben']);
+    expect(state.members.map((member) => member.ready), everyElement(isFalse));
     expect(state.history.scoresFor(_holdEm), {'priya': 2, 'jo': 1});
     expect(state.liveScores.values.every((score) => score == 0), isTrue);
     checkStacks('Hold’em → Hearts');
