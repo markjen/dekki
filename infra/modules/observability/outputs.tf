@@ -24,11 +24,6 @@ output "log_based_metrics" {
   }
 }
 
-output "billing_budget" {
-  description = "Billing budget resource name."
-  value       = google_billing_budget.dekki.name
-}
-
 output "uptime_checks" {
   description = "Uptime check IDs by host (empty when disabled)."
   value = {

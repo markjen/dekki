@@ -23,3 +23,14 @@ variable "firestore_database" {
   type        = string
   default     = "(default)"
 }
+
+variable "billing_account_id" {
+  description = "Billing account ID for the billing budgets. No default on purpose: the operator supplies it, like the bootstrap root does."
+  type        = string
+}
+
+variable "monthly_budget_usd" {
+  description = "Monthly budget in USD, same amount for staging and production. PLACEHOLDER — replace with staging-measured figures before treating the budgets as real guardrails (see docs/architecture.md cost metrics)."
+  type        = number
+  default     = 100
+}
