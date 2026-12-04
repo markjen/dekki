@@ -56,8 +56,6 @@ void main() {
   testWidgets('the tables request has a named live loading status', (
     tester,
   ) async {
-    final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     await tester.pumpWidget(
       buildDekkiTestApp(child: HistoryPage(source: _PendingHistorySource())),
     );
@@ -67,8 +65,6 @@ void main() {
   testWidgets('Hands and Chips announce their own loading status', (
     tester,
   ) async {
-    final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     await tester.pumpWidget(
       buildDekkiTestApp(
         child: TableHistoryPage(
@@ -88,8 +84,6 @@ void main() {
   testWidgets('the replay request has a named live loading status', (
     tester,
   ) async {
-    final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     await tester.pumpWidget(
       buildDekkiTestApp(
         child: HandReplayPage(
@@ -105,8 +99,6 @@ void main() {
   testWidgets('pagination replaces Load more with a named live status', (
     tester,
   ) async {
-    final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     await tester.pumpWidget(
       buildDekkiTestApp(
         child: Scaffold(
