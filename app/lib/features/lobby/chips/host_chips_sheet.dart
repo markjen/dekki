@@ -228,44 +228,37 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
 
   @override
   Widget build(BuildContext context) {
-    // The sheet shell lays the body out with unbounded height, so bound
-    // the scroll view explicitly: the handle, header and padding take
-    // about 160px, and the rest scrolls.
-    final maxHeight = MediaQuery.sizeOf(context).height - 160;
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: maxHeight > 320 ? maxHeight : 320),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (widget.handInProgress)
-              const DekkiStatusBanner(
-                message:
-                    'Chip adjustments change between hands — available '
-                    'when this hand ends.',
-              ),
-            if (!_viewerIsLeader)
-              const DekkiStatusBanner(message: 'Only the host adjusts chips.'),
-            if (_reviewingBulk)
-              ..._bulkReview(context)
-            else ...[
-              _defaultStackSection(context),
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.handInProgress)
+            const DekkiStatusBanner(
+              message:
+                  'Chip adjustments change between hands — available '
+                  'when this hand ends.',
+            ),
+          if (!_viewerIsLeader)
+            const DekkiStatusBanner(message: 'Only the host adjusts chips.'),
+          if (_reviewingBulk)
+            ..._bulkReview(context)
+          else ...[
+            _defaultStackSection(context),
+            const SizedBox(height: 16),
+            _stacksSection(context),
+            if (_selectedMember != null) ...[
               const SizedBox(height: 16),
-              _stacksSection(context),
-              if (_selectedMember != null) ...[
-                const SizedBox(height: 16),
-                _editSection(context),
-              ],
+              _editSection(context),
+            ],
+            const SizedBox(height: 16),
+            _bulkSection(context),
+            if (_viewerIsLeader) ...[
               const SizedBox(height: 16),
-              _bulkSection(context),
-              if (_viewerIsLeader) ...[
-                const SizedBox(height: 16),
-                _resetSection(context),
-              ],
+              _resetSection(context),
             ],
           ],
-        ),
+        ],
       ),
     );
   }
@@ -418,6 +411,27 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
             Text('Adjust ${member.displayName}', style: textTheme.titleSmall),
             const SizedBox(height: 12),
             SegmentedButton<AdjustKind>(
+              // Segments render 44px tall by default, below the 48px
+              // tap-target minimum. 16px of vertical padding brings
+              // them to 52px (#489). (minimumSize does not reach the
+              // segments: SegmentedButton drops it when building the
+              // per-segment style, and the padded tap-target size only
+              // insets the painted border.)
+              //
+              // Padding alone is not enough: the tap-target guideline
+              // measures the VISIBLE rect, and in the scrolled state
+              // after typing an amount/reason the sheet's viewport
+              // clips the top of the segments. The visible height is
+              // capped by the distance from the segments to the reason
+              // field (the scroll target), so the gaps below are kept
+              // to 8px — with 12px gaps the visible height is 44px
+              // even at a 54px layout height.
+              style: SegmentedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 16,
+                ),
+              ),
               segments: const [
                 ButtonSegment(
                   value: AdjustKind.ADJUST_KIND_GRANT,
@@ -444,6 +458,14 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
             if (_kind == AdjustKind.ADJUST_KIND_CORRECTION) ...[
               const SizedBox(height: 8),
               SegmentedButton<bool>(
+                // Same 48px tap-target minimum as the kind segments
+                // above (#489).
+                style: SegmentedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 16,
+                  ),
+                ),
                 segments: const [
                   ButtonSegment(value: false, label: Text('Add')),
                   ButtonSegment(value: true, label: Text('Take away')),
@@ -458,7 +480,7 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
                       },
               ),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             TextField(
               key: const ValueKey('host-chips-amount'),
               controller: _amount,
@@ -468,7 +490,10 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
               onChanged: (_) => setState(() {}),
               enabled: !_editingDisabled,
             ),
-            const SizedBox(height: 12),
+            // 8px, not 12px: see the SegmentedButton note above — the
+            // visible tap-target height is capped by the distance from
+            // the segments to the reason field (#489).
+            const SizedBox(height: 8),
             _balanceRow(context, 'Before', formatChips(member.stack.toInt())),
             const SizedBox(height: 4),
             _balanceRow(
@@ -650,17 +675,22 @@ Future<void> showHostChipsSheet({
     subtitle: handInProgress
         ? '$tableTitle · hand in progress'
         : '$tableTitle · between hands',
-    bodyBuilder: (sheetContext) => HostChipsSheet(
-      tableTitle: tableTitle,
-      members: members,
-      defaultStack: defaultStack,
-      viewerMemberId: viewerMemberId,
-      leaderMemberId: leaderMemberId,
-      handInProgress: handInProgress,
-      onSubmit: (request) {
-        onSubmit(request);
-        Navigator.of(sheetContext).pop();
-      },
+    bodyBuilder: (sheetContext) => Flexible(
+      // The shell's Column gives the scroll view the space left after
+      // laying out the header and insets, so the form never floors
+      // below the modal's height (#489).
+      child: HostChipsSheet(
+        tableTitle: tableTitle,
+        members: members,
+        defaultStack: defaultStack,
+        viewerMemberId: viewerMemberId,
+        leaderMemberId: leaderMemberId,
+        handInProgress: handInProgress,
+        onSubmit: (request) {
+          onSubmit(request);
+          Navigator.of(sheetContext).pop();
+        },
+      ),
     ),
   );
 }
