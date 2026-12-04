@@ -415,6 +415,49 @@ void main() {
       expect(find.text('Shown at showdown'), findsOneWidget);
     });
 
+    testWidgets('wraps a 13-card hidden deal on a narrow screen', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 720);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final source = FakeHistorySource(
+        eventsByHand: {
+          'hearts-hand-3': [
+            EventView(cardsDealt: CardsDealt(memberId: 'priya', count: 13)),
+          ],
+        },
+      );
+      await tester.pumpWidget(
+        buildDekkiTestApp(
+          child: HandReplayPage(
+            source: source,
+            sessionId: 'sunday-hearts',
+            handId: 'hearts-hand-3',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Next'));
+      await tester.pumpAndSettle();
+
+      final cards = find.byType(DekkiPlayingCard);
+      expect(cards, findsNWidgets(13));
+      expect(
+        tester
+            .widgetList<DekkiPlayingCard>(cards)
+            .every((card) => card.faceDown),
+        isTrue,
+      );
+      expect(
+        tester.getTopLeft(cards.last).dy,
+        greaterThan(tester.getTopLeft(cards.first).dy),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('is read-only: no table actions', (tester) async {
       await pumpReplay(tester);
 
