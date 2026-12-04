@@ -184,12 +184,12 @@ class SwitchPreview {
   /// switch; for Hold'em they stay open for the rail to fill.
   int get shortfall => targetSeatCount - playing.length;
 
-  /// Whether the new game has a lineup the switch can take: a full
-  /// four for the four-seat games, and at least one seated member for
-  /// Hold'em — a return to Hold'em keeps whoever is seated, with the
-  /// rest of the larger seat map open for the rail to fill.
+  /// Whether the lineup meets the target game's switch requirements.
+  /// Four-seat games need a full lineup. Hold'em keeps whoever is seated
+  /// and allows any open seats, including when everyone is on the rail.
   bool get isComplete =>
-      isFourSeatGame(game) ? shortfall == 0 : playing.isNotEmpty;
+      game == wire.Game.GAME_TEXAS_HOLD_EM ||
+      (isFourSeatGame(game) && shortfall == 0);
 
   @override
   bool operator ==(Object other) =>
@@ -659,9 +659,8 @@ class SwitchGameModel {
   }
 
   /// Whether the viewer may confirm [preview]: the leader, between
-  /// hands, with a lineup the new game can take — a full four for a
-  /// four-seat game, at least one seated member for Hold'em. The
-  /// server re-checks all three at commit.
+  /// hands, with a lineup that meets the target game's requirements.
+  /// The server re-checks all three at commit.
   bool canConfirm(SwitchPreview preview) {
     return viewerIsLeader && isBetweenHands && preview.isComplete;
   }
