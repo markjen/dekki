@@ -489,7 +489,8 @@ SwitchTableState applySwitch(
 /// Everything the switch sheet renders, derived from one session
 /// snapshot.
 class SwitchGameModel {
-  const SwitchGameModel._({
+  const SwitchGameModel._(
+    this._savedScores, {
     required this.session,
     required this.currentGame,
     required this.hasGame,
@@ -503,9 +504,8 @@ class SwitchGameModel {
     required this.viewerRole,
     required this.stacks,
     required this.liveScores,
-    required Map<wire.Game, Map<String, int>>? savedScores,
     required this.buttonSeatNumber,
-  }) : _savedScores = savedScores;
+  });
 
   /// Derives the model from a session snapshot.
   ///
@@ -562,6 +562,7 @@ class SwitchGameModel {
       }
     }
     return SwitchGameModel._(
+      savedScores,
       session: session,
       currentGame: game,
       hasGame: hasGame,
@@ -575,7 +576,6 @@ class SwitchGameModel {
       viewerRole: role,
       stacks: Map.unmodifiable(stacks),
       liveScores: Map.unmodifiable(liveScores),
-      savedScores: savedScores,
       buttonSeatNumber: buttonSeatNumber,
     );
   }
