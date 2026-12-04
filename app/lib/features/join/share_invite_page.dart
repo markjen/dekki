@@ -7,10 +7,10 @@
 /// (that is the lobby's job, #87); this page shows one invite.
 library;
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'invite_clipboard.dart';
 import 'invite_code.dart';
 import 'invite_sharing.dart';
 
@@ -71,15 +71,7 @@ class ShareInvitePage extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: FilledButton.tonal(
-                      onPressed: () async {
-                        await Clipboard.setData(
-                          ClipboardData(text: canonicalCode),
-                        );
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Code copied')),
-                        );
-                      },
+                      onPressed: () => copyInviteCode(context, canonicalCode),
                       child: const Text('Copy code'),
                     ),
                   ),
