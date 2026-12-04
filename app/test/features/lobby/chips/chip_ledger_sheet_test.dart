@@ -111,22 +111,38 @@ void main() {
     expect(find.text('No chip entries yet.'), findsOneWidget);
   });
 
-  testWidgets('a failed load offers a retry', (tester) async {
-    var attempts = 0;
-    await _pump(
-      tester,
-      balance: 500,
-      source: (_) async {
-        attempts++;
-        if (attempts == 1) throw StateError('offline');
-        return _entries();
-      },
-    );
+  testWidgets('announces a failed load and offers a retry', (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      var attempts = 0;
+      await _pump(
+        tester,
+        balance: 500,
+        source: (_) async {
+          attempts++;
+          if (attempts == 1) throw StateError('offline');
+          return _entries();
+        },
+      );
 
-    expect(find.text('Couldn’t load the ledger.'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('chip-ledger-retry')));
-    await tester.pumpAndSettle();
-    expect(find.text('Award'), findsOneWidget);
-    expect(attempts, 2);
+      const message = 'Couldn’t load the ledger.';
+      final error = find.bySemanticsLabel(message);
+      expect(
+        tester.getSemantics(error),
+        isSemantics(label: message, isLiveRegion: true),
+      );
+      final retry = find.byKey(const ValueKey('chip-ledger-retry'));
+      expect(
+        tester.getSemantics(retry),
+        isSemantics(label: 'Retry', isButton: true, hasTapAction: true),
+      );
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(error, findsNothing);
+      expect(find.text('Award'), findsOneWidget);
+      expect(attempts, 2);
+    } finally {
+      semantics.dispose();
+    }
   });
 }
