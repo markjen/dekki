@@ -107,47 +107,40 @@ class _ChipLedgerSheetState extends State<ChipLedgerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    // The sheet shell lays the body out with unbounded height, so bound
-    // the scroll view explicitly: the handle, header and padding take
-    // about 160px, and the rest scrolls.
-    final maxHeight = MediaQuery.sizeOf(context).height - 160;
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: maxHeight > 320 ? maxHeight : 320),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _balanceHeader(context),
-            if (widget.balance == 0) ...[
-              const SizedBox(height: 12),
-              const DekkiStatusBanner(
-                message:
-                    'You’re out of chips. Only the host can add chips, '
-                    'between hands.',
-              ),
-            ],
-            const SizedBox(height: 16),
-            if (_loading)
-              const Center(child: CircularProgressIndicator())
-            else if (_failed) ...[
-              Semantics(
-                container: true,
-                liveRegion: true,
-                child: const Text('Couldn’t load the ledger.'),
-              ),
-              const SizedBox(height: 8),
-              FilledButton.tonal(
-                key: const ValueKey('chip-ledger-retry'),
-                onPressed: () => unawaited(_load()),
-                child: const Text('Retry'),
-              ),
-            ] else if (_entries.isEmpty)
-              const Text('No chip entries yet.')
-            else
-              for (final entry in _entries) _entryRow(context, entry),
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _balanceHeader(context),
+          if (widget.balance == 0) ...[
+            const SizedBox(height: 12),
+            const DekkiStatusBanner(
+              message:
+                  'You’re out of chips. Only the host can add chips, '
+                  'between hands.',
+            ),
           ],
-        ),
+          const SizedBox(height: 16),
+          if (_loading)
+            const Center(child: CircularProgressIndicator())
+          else if (_failed) ...[
+            Semantics(
+              container: true,
+              liveRegion: true,
+              child: const Text('Couldn’t load the ledger.'),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.tonal(
+              key: const ValueKey('chip-ledger-retry'),
+              onPressed: () => unawaited(_load()),
+              child: const Text('Retry'),
+            ),
+          ] else if (_entries.isEmpty)
+            const Text('No chip entries yet.')
+          else
+            for (final entry in _entries) _entryRow(context, entry),
+        ],
       ),
     );
   }
@@ -235,12 +228,16 @@ Future<void> showChipLedgerSheet({
     context: context,
     title: '$memberName’s chips',
     subtitle: 'Ledger · newest first',
-    bodyBuilder: (_) => ChipLedgerSheet(
-      sessionId: sessionId,
-      memberName: memberName,
-      balance: balance,
-      source: source,
-      memberNames: memberNames,
+    // The shell's Column gives the scroll view the space left after
+    // laying out the header and insets.
+    bodyBuilder: (_) => Flexible(
+      child: ChipLedgerSheet(
+        sessionId: sessionId,
+        memberName: memberName,
+        balance: balance,
+        source: source,
+        memberNames: memberNames,
+      ),
     ),
   );
 }

@@ -76,6 +76,50 @@ Future<void> _pump(
 }
 
 void main() {
+  testWidgets('keeps ledger rows reachable in a short modal after resize', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(640, 360);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DekkiTheme.light(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showChipLedgerSheet(
+                context: context,
+                sessionId: 'friday',
+                memberName: 'Leo',
+                balance: 1150,
+                source: (_) async => _entries(),
+              ),
+              child: const Text('Open ledger'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open ledger'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byTooltip('Close').hitTestable(), findsOneWidget);
+
+    final lastEntry = find.text('Contribution');
+    await tester.ensureVisible(lastEntry);
+    await tester.pumpAndSettle();
+    expect(lastEntry.hitTestable(), findsOneWidget);
+
+    tester.view.physicalSize = const Size(640, 260);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(lastEntry);
+    await tester.pumpAndSettle();
+    expect(lastEntry.hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Close').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('shows awards, refunds and host adjustments', (tester) async {
     await _pump(tester, balance: 1150, source: (_) async => _entries());
 
