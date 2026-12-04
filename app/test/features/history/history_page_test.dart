@@ -445,12 +445,8 @@ void main() {
 
       final cards = find.byType(DekkiPlayingCard);
       expect(cards, findsNWidgets(13));
-      expect(
-        tester
-            .widgetList<DekkiPlayingCard>(cards)
-            .every((card) => card.faceDown),
-        isTrue,
-      );
+      final dealtCards = tester.widgetList<DekkiPlayingCard>(cards);
+      expect(dealtCards.every((card) => card.faceDown), isTrue);
       expect(
         tester.getTopLeft(cards.last).dy,
         greaterThan(tester.getTopLeft(cards.first).dy),
