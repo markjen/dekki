@@ -14,7 +14,10 @@
 # a summary (change counts + resource addresses only — never the
 # full plan output, which can carry sensitive values), and the plan
 # file is uploaded as a restricted 1-day artifact.
-# Exit 1 = error: an issue is filed pointing at the run logs.
+# Exit 1 = error: an issue is filed with the tail of the plan
+# output (diagnostics only) and the full plan output is uploaded
+# as a restricted 1-day artifact, so the error is diagnosable
+# without re-running terraform.
 #
 # Fix drift in code and reconcile through the pipeline; never fix
 # live by hand without a matching IaC update (see
@@ -71,8 +74,11 @@ jobs:
           service_account: ${{ matrix.service_account }}
 
       # The plan's stdout is redirected to a file, never printed: a
-      # full plan can carry sensitive values. Only the exit code and
-      # the address-only summary below ever reach the log or an issue.
+      # full plan can carry sensitive values. Only the exit code, the
+      # address-only summary below, and — on exit 1 — the last 50
+      # lines of the plan output (the error diagnostics) ever reach
+      # the log or an issue. The full plan output is only ever an
+      # artifact, never pasted into an issue.
       - name: Plan
         id: plan
         working-directory: ${{ matrix.root }}
@@ -127,6 +133,18 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+      # On exit 1 the plan file does not exist, but plan-output.txt
+      # holds the error — upload it so the full error is available
+      # from the run even though only its tail goes into the issue.
+      - name: Upload plan output on error
+        if: steps.plan.outputs.exit_code == '1'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: drift-plan-output-${{ matrix.name }}
+          path: ${{ matrix.root }}/plan-output.txt
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Report drift or error
         if: steps.plan.outputs.exit_code != '0'
         env:
@@ -142,7 +160,14 @@ jobs:
             body=$(cat "$RUNNER_TEMP/drift-summary.md"; printf '\n- Run: %s\n' "$RUN_URL")
             label_arg="--label drift"
           else
-            body="The drift run for \`$ROOT\` errored (terraform plan exit 1) — no drift verdict. See the run logs: $RUN_URL"
+            # The error tail only: plan output can carry sensitive
+            # values, so the full file stays in the run artifact and
+            # only the last 50 lines (the diagnostics) go in the
+            # issue. Previously this body pointed at the run logs,
+            # which never showed the error because plan output is
+            # redirected to a file (#505).
+            error_tail=$(tail -n 50 "$ROOT/plan-output.txt" 2>/dev/null || true)
+            body=$(printf 'The drift run for `%s` errored (terraform plan exit 1) — no drift verdict.\n\n### Plan error (last 50 lines of plan output)\n\n```\n%s\n```\n\nFull plan output: the `drift-plan-output-%s` artifact on the run below (1-day retention).\n\n- Run: %s\n' "$ROOT" "$error_tail" "${{ matrix.name }}" "$RUN_URL")
             label_arg="--label drift"
           fi
           if [[ -n "$existing" ]]; then
