@@ -63,7 +63,7 @@ test('fail with no step started still throws (in-step use only)', () => {
 test('suite failure after a passing step keeps the pass and fails the run (#463)', () => {
   const l = ledger();
   l.start('health');
-  l.pass('GET /health and /healthz both answer {"status":"ok"}');
+  l.pass('GET /health and /readyz both answer {"status":"ok"}');
   // Repro from #463: a step finished, then a suite-level error arrives.
   // The old `fail` call threw here, masking the original error.
   assert.doesNotThrow(() =>

@@ -2,7 +2,13 @@
 //
 // Steps, in gate order:
 //
-// 1. health — GET /health and /healthz.
+// 1. health — GET /health and /readyz. (Not /healthz: Cloud Run's
+//    frontend reserves that path and answers its own 404 before the
+//    request reaches the container — verified Dec 5 2026 against the
+//    staging service, where /healthz 404s with no x-dekki-revision
+//    header while /health, /readyz and even /healthz/ reach the
+//    service. /readyz is the stronger check anyway: it proves the
+//    store answers and the verifier keys loaded.)
 // 2. catalog-binary — GetRuleCatalog over binary protobuf via the #181 Node client.
 // 3. catalog-protojson — the same call over ProtoJSON; the two must decode identically.
 // 4. auth-anonymous — four test principals sign in through the normal flow
@@ -106,7 +112,10 @@ async function main(): Promise<number> {
     ledger.start('health');
     try {
       const { retried } = await withOneRetry(async () => {
-        for (const path of ['/health', '/healthz']) {
+        // /healthz is NOT checked here: Cloud Run's frontend
+        // reserves it and answers its own 404 before the request
+        // reaches the container (see the step-1 comment above).
+        for (const path of ['/health', '/readyz']) {
           const response = await stagingFetch(`${config.url}${path}`);
           if (!response.ok) {
             throw new ProbeHttpError(`GET ${path}`, response.status);
@@ -117,7 +126,7 @@ async function main(): Promise<number> {
           }
         }
       }, true);
-      ledger.pass('GET /health and /healthz both answer {"status":"ok"}', { retried });
+      ledger.pass('GET /health and /readyz both answer {"status":"ok"}', { retried });
     } catch (error) {
       ledger.fail(`health check failed: ${describe(error)}`);
     }
