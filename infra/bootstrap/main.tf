@@ -522,6 +522,26 @@ resource "google_project_iam_member" "plan_production_cross_project_service_usag
   member  = "serviceAccount:${google_service_account.plan["production"].email}"
 }
 
+# #93/#304: promotion deploys the staging-built image digest into
+# production, so the production Cloud Run service agent must be able
+# to pull from the staging `dekki` repository. The first production
+# apply (Dec 5 2026, run 47543834328) failed creating the service
+# with 403 artifactregistry.repositories.downloadArtifacts denied on
+# the staging repo — no prod principal had any Artifact Registry
+# grant there. Repo-level reader is the narrowest grant that unblocks
+# the pull; the runtime identity never pulls images (see
+# modules/app), so it gets no grant here. Lives in bootstrap (not the
+# production root) because the production apply identity holds
+# artifactregistry.admin only on dekki-prod and cannot grant on the
+# staging repo.
+resource "google_artifact_registry_repository_iam_member" "prod_service_agent_staging_repo_reader" {
+  project    = local.envs["staging"].project_id
+  location   = var.region
+  repository = "dekki"
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:service-${local.envs["production"].project_number}@serverless-robot-prod.iam.gserviceaccount.com"
+}
+
 resource "google_project_iam_member" "apply_roles" {
   for_each = {
     for pair in setproduct(keys(local.envs), local.apply_roles) :
