@@ -112,7 +112,9 @@ class _HistoryPageState extends State<HistoryPage> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(
+        child: HistoryLoadingIndicator(label: 'Loading tables'),
+      );
     }
     if (_error != null && _sessions.isEmpty) {
       return HistoryErrorView(
