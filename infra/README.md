@@ -698,10 +698,10 @@ the app module, `infra/envs/staging/main.tf`, #290).
 
 ### Apply record
 
-Applied to staging Dec 4 2026 by the #61 hosting driver (PR
-landing the `enable_web` flip + `web-deploy.yml`, site import by
-the operator right after merge, staging apply through
-`terraform-apply.yml`). The `api.` domain mapping stays gated
+Landing Dec 4 2026 as the #61 hosting driver (PR landing the
+`enable_web` flip + `web-deploy.yml`); apply pending the operator
+steps below — site import by the operator right after merge,
+staging apply through `terraform-apply.yml`. The `api.` domain mapping stays gated
 off (`enable_api_mapping = false` in
 `infra/envs/staging/web.tf`) until dekki.games is verified for
 dekki-staging (Search Console, browser step — see step 2 below);

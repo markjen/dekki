@@ -37,8 +37,8 @@ second instantiation of this module — coordinate with #62's
 
 ## First-apply steps (staging)
 
-Done Dec 4 2026 by the #61 hosting driver (see `infra/README.md`
-for the apply record):
+To run right after merge (Dec 4 2026; #61 hosting driver — see
+`infra/README.md` for the apply record):
 
 1. **Import the existing default site.** The staging project is
    already a Firebase project and its default site `dekki-staging`
