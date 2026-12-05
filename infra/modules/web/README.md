@@ -30,7 +30,7 @@ block.
 | Instantiation | Hosts | Root | Status |
 | --- | --- | --- | --- |
 | Staging | `play.staging.dekki.games`, `api.staging.dekki.games` | `infra/envs/staging/web.tf` | Live: `enable_web` flipped on Dec 4 2026 (#61 hosting driver); the `api.` mapping stays gated off (`enable_api_mapping = false`) until dekki.games is verified for dekki-staging — see below. |
-| Production | `play.dekki.games`, `dekki.games` (apex, same site), `api.dekki.games` | `infra/envs/production/web.tf` | Flipped on Dec 5 2026 (this PR — apex zone delegated Dec 4, dekki-prod a Firebase project since Dec 5). Apply pending the operator steps below: the site import + first prod apply wait for the prod table service to exist (#304 prod-first-apply driver); the `api.` mapping stays gated off (`enable_api_mapping = false`) until dekki.games is verified for dekki-prod — see below. |
+| Production | `play.dekki.games`, `dekki.games` (apex, same site), `api.dekki.games` | `infra/envs/production/web.tf` | Flipped on Dec 5 2026 (draft PR #507 — apex zone delegated Dec 4, dekki-prod a Firebase project since Dec 5). Apply pending the operator steps below: the site import + first prod apply wait for the prod table service to exist (#304 prod-first-apply driver); the `api.` mapping stays gated off (`enable_api_mapping = false`) until dekki.games is verified for dekki-prod — see below. |
 | Sandbox | — | — | With the sandbox env root, when it exists. |
 
 The apex info site (#62) gets its own named Firebase site, not a

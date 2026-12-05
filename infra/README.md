@@ -752,7 +752,7 @@ domain mapping or moves to a load balancer.
 
 ### Production flip (Dec 5 2026, #61 — DO NOT APPLY yet)
 
-The `enable_web` flip landed as a draft PR (Dec 5 2026): the apex
+The `enable_web` flip landed as draft PR #507 (Dec 5 2026): the apex
 zone is delegated (#53, Dec 4) and dekki-prod is a Firebase
 project since Dec 5, so the flip is in — but the apply waits for
 the prod table service to exist (#304 prod-first-apply driver)
