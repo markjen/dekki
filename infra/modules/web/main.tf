@@ -73,27 +73,23 @@ resource "google_cloud_run_domain_mapping" "api" {
 }
 
 # ------------------------------------------------------------ DNS records
-# play. A/AAAA records point at Firebase Hosting's anycast
-# addresses (variables, with the documented defaults — confirm
-# against the custom-domain verification response at first apply).
-resource "google_dns_record_set" "play_a" {
+# play. CNAME to the site's default Hosting URL. Firebase verifies
+# ownership of a subdomain from this CNAME — the A/AAAA anycast
+# addresses (199.36.158.100 / 2620:0:890::100) did NOT satisfy it:
+# after the first apply the custom-domain verification response
+# (required_dns_updates, checked Dec 5 2026) showed ownership
+# OWNERSHIP_MISSING, desired CNAME play.staging.dekki.games ->
+# dekki-staging.web.app (ADD) and the AAAA record flagged REMOVE,
+# and play.staging.dekki.games answered 404 until the CNAME lands.
+# A CNAME cannot coexist with A/AAAA at the same label, so the
+# anycast records are gone entirely — do not re-add them.
+resource "google_dns_record_set" "play_cname" {
   project      = var.project_id
   managed_zone = var.zone_name
   name         = local.play_dns_name
-  type         = "A"
+  type         = "CNAME"
   ttl          = var.dns_ttl
-  rrdatas      = var.firebase_hosting_ipv4_addresses
-}
-
-resource "google_dns_record_set" "play_aaaa" {
-  count = length(var.firebase_hosting_ipv6_addresses) > 0 ? 1 : 0
-
-  project      = var.project_id
-  managed_zone = var.zone_name
-  name         = local.play_dns_name
-  type         = "AAAA"
-  ttl          = var.dns_ttl
-  rrdatas      = var.firebase_hosting_ipv6_addresses
+  rrdatas      = ["${var.hosting_site_id}.web.app."]
 }
 
 # api. CNAME to Google's Cloud Run host, per the domain-mapping
