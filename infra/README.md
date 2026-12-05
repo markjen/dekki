@@ -750,13 +750,14 @@ apply. The flip is the section below; the release issue's
 remaining open question is whether `api.dekki.games` stays on a
 domain mapping or moves to a load balancer.
 
-### Production flip (Dec 5 2026, #61 — DO NOT APPLY yet)
+### Production flip (Dec 5 2026, #61 — gates met, apply next)
 
 The `enable_web` flip landed as draft PR #507 (Dec 5 2026): the apex
 zone is delegated (#53, Dec 4) and dekki-prod is a Firebase
-project since Dec 5, so the flip is in — but the apply waits for
-the prod table service to exist (#304 prod-first-apply driver)
-and for the operator site import below. The `api.` mapping stays
+project since Dec 5, so the flip is in — the prod table service
+exists and is healthy, and the operator site import is done
+(Dec 5 2026); the production apply for the hosting resources is
+next. The `api.` mapping stays
 gated off (`enable_api_mapping = false` in
 `infra/envs/production/web.tf`) until dekki.games is verified for
 dekki-prod (Search Console, browser step — see step 2 below);
@@ -786,7 +787,7 @@ First-apply steps for production (see also
    `custom_domain_required_dns_updates` for play.; the Firebase
    console for the apex domain). The apex uses A/AAAA to
    Firebase Hosting's anycast addresses — a CNAME cannot live at
-   the apex, and an apex domain is verified from its A records
+   the apex, and apex ownership is verified via a TXT record
    (the staging CNAME lesson applies to subdomains only).
 4. Verify: `curl -sI https://dekki.games/` and
    `curl -sI https://play.dekki.games/` serve the Flutter app

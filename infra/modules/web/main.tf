@@ -120,9 +120,9 @@ resource "google_dns_record_set" "play_cname" {
 # A CNAME cannot live at the apex, so the anycast records are the
 # correct record type here — the staging CNAME lesson applies to
 # subdomains only: Firebase verifies a subdomain from its CNAME
-# (the anycast records did NOT satisfy it, Dec 5 2026), but an
-# apex domain is verified from its A records, which is what
-# Firebase documents for apex setup. Created only for the apex
+# (the anycast records did NOT satisfy it, Dec 5 2026). Apex
+# ownership is verified via a TXT record, kept permanently; the
+# A/AAAA records route traffic. Created only for the apex
 # instantiation (var.subdomain == ""). If the post-apply
 # verification response (the apex custom domain's
 # required_dns_updates, via the Firebase console) asks for

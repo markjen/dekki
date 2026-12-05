@@ -12,9 +12,9 @@
 #
 # Firebase Hosting DNS: a subdomain is verified from its CNAME to
 # <site-id>.web.app — the anycast A/AAAA records did NOT satisfy
-# ownership for play.staging.dekki.games (Dec 5 2026); an apex
-# domain is verified from its A records, which is what Firebase
-# documents for apex setup. Confirm both against the custom-domain
+# ownership for play.staging.dekki.games (Dec 5 2026); apex
+# ownership is verified via a TXT record, kept permanently, while
+# the A/AAAA records route traffic. Confirm both against the custom-domain
 # verification response at first apply and update the records if
 # Firebase shows different values. The play. custom domain's
 # required_dns_updates output (module output
