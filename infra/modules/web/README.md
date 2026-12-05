@@ -12,7 +12,7 @@ record and the remaining manual steps.
 | `google_firebase_hosting_site` | Firebase Hosting site for the `play.` host. Staging uses the project's existing default site (`dekki-staging`); see the import step below. |
 | `google_firebase_hosting_custom_domain` | `play.<subdomain>.dekki.games` on that site. Managed TLS is automatic (Let's Encrypt; the zone's CAA already allows it). |
 | `google_cloud_run_domain_mapping` | `api.<subdomain>.dekki.games` → the table service. Google-managed certificate is automatic (`pki.goog` is in the zone's CAA). |
-| `google_dns_record_set` (A + AAAA) | `play.` → Firebase Hosting's anycast addresses (variables `firebase_hosting_ipv4_addresses` / `firebase_hosting_ipv6_addresses`, documented defaults). |
+| `google_dns_record_set` (CNAME) | `play.` → `<site-id>.web.app` (Firebase verifies subdomain ownership from this CNAME — see below). |
 | `google_dns_record_set` (CNAME) | `api.` → `ghs.googlehosted.com.` (Cloud Run domain-mapping convention). |
 
 Provider note: the Firebase Hosting resources exist only in the
@@ -65,16 +65,20 @@ To run right after merge (Dec 4 2026; #61 hosting driver — see
    instantiation sets `enable_api_mapping = false` so applies stay
    green; flip it to true in a follow-up once verification is
    done, then re-apply.
-3. **Confirm the Firebase DNS values.** The `play.` A/AAAA records
-   use Firebase Hosting's documented anycast addresses
-   (`199.36.158.100`, `2620:0:890::100`). After the first apply,
-   read the module output `custom_domain_required_dns_updates` and the
-   Firebase console's verification response: if Firebase shows
-   different addresses or an additional record (e.g. an ownership
-   TXT), update the variables / add the record and re-apply. Do not
+3. **Confirm the Firebase DNS values.** The `play.` record is a
+   CNAME to `<site-id>.web.app` — Firebase verifies subdomain
+   ownership from that CNAME. (The first apply used Firebase
+   Hosting's documented anycast A/AAAA addresses instead; the
+   verification response showed ownership `OWNERSHIP_MISSING`,
+   desired CNAME `ADD` and the AAAA flagged `REMOVE`, and
+   `play.staging.dekki.games` answered 404 until the CNAME fix
+   landed — Dec 5 2026.) After any apply, read the module output
+   `custom_domain_required_dns_updates` and the Firebase console's
+   verification response: if Firebase shows an additional record
+   (e.g. an ownership TXT), add it and re-apply. Do not
    hand-create DNS records — everything is Terraform-managed.
 4. **Wait for the certificates.** Firebase provisions the
-   `play.` managed certificate once the A records resolve (usually
+   `play.` managed certificate once the CNAME resolves (usually
    within a few hours, up to 24); the Cloud Run managed certificate
    for `api.` takes a similar time after the CNAME propagates.
    Verify with `curl -sI https://play.staging.dekki.games/` and a

@@ -706,9 +706,16 @@ off (`enable_api_mapping = false` in
 `infra/envs/staging/web.tf`) until dekki.games is verified for
 dekki-staging (Search Console, browser step — see step 2 below);
 `play.staging.dekki.games` does not need that verification.
-Apply record: [to be filled with the run ID, the
-`custom_domain_required_dns_updates` output (any records Firebase
-still requires), and the `dig` / `curl` verification].
+Apply record: site imported by the operator Dec 5 2026 (right after
+PR #500 landed as 843711f); staging apply run 47496198995
+completed/success with the serving digest; web-deploy run
+47497341087 completed/success (after PR #501, 274dd13, fixed the
+build output path). `https://dekki-staging.web.app/` serves the
+Flutter app with HSTS + CSP. `play.staging.dekki.games` answered
+404 with ownership `OWNERSHIP_MISSING`: Firebase's verification
+response required a CNAME to `dekki-staging.web.app` (the anycast
+A/AAAA records did not satisfy it) — fixed by the CNAME follow-up
+PR; re-verify `play.` after that apply (see step 3).
 
 First-apply steps for staging (see also
 `infra/modules/web/README.md`):
@@ -722,10 +729,11 @@ First-apply steps for staging (see also
 2. Verify ownership of the base domain `dekki.games` for the
    staging project (Search Console, once per project) — the
    `api.` domain-mapping create fails until that is in place.
-3. Confirm the `play.` A/AAAA values against Firebase's
+3. Confirm the `play.` CNAME against Firebase's
    custom-domain verification response (module output
-   `custom_domain_required_dns_updates`); update the variables if Firebase
-   shows different addresses.
+   `custom_domain_required_dns_updates`); the first apply's A/AAAA
+   anycast records did not satisfy ownership — Firebase required
+   the CNAME (see `infra/modules/web/README.md`).
 4. Verify: `curl -sI https://play.staging.dekki.games/` serves the
    Flutter app with HSTS + CSP headers; `/j/TEST-CODE` returns
    200 serving `index.html`; a CORS preflight from the staging

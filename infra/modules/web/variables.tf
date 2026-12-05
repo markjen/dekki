@@ -67,18 +67,6 @@ variable "enable_api_mapping" {
   default     = true
 }
 
-variable "firebase_hosting_ipv4_addresses" {
-  description = "IPv4 addresses the play. A records point at. Default is Firebase Hosting's documented anycast address (199.36.158.100). Confirm against the custom-domain verification response at first apply and update if Firebase shows different values."
-  type        = list(string)
-  default     = ["199.36.158.100"]
-}
-
-variable "firebase_hosting_ipv6_addresses" {
-  description = "IPv6 addresses the play. AAAA records point at. Default is Firebase Hosting's documented anycast address (2620:0:890::100). Confirm against the custom-domain verification response at first apply and update if Firebase shows different values. Empty disables the AAAA record."
-  type        = list(string)
-  default     = ["2620:0:890::100"]
-}
-
 variable "dns_ttl" {
   description = "TTL (seconds) for the play. and api. record sets."
   type        = number
