@@ -489,8 +489,29 @@ Neither is chased in this PR; the budget one is fixed by passing
 the project number — done when the budgets moved to the operator
 root (Dec 4 2026, see the Operator root section).
 
-The owner still does the Squarespace nameserver + DS steps (DNS
-section above, steps 3–4) and the `dig` verification (step 5).
+Registrar steps done (owner, Squarespace) and verified propagated,
+2026-12-04 ~17:01 PST via Google DNS-over-HTTPS, re-checked
+2026-12-04 ~21:30 PST with the same results:
+
+- `NS dekki.games` returns `ns-cloud-e1..e4.googledomains.com`
+  (TTL 21600) — the Squarespace → Google nameserver switch has
+  propagated.
+- `DS dekki.games` returns
+  `56515 8 2 9ADD17E03BBE9A0C9D2DB1C000E45842F0BA71BA73C54610A64CAE9DA0554D4F`
+  — matches the apex zone's DS record above; the old DS 46676 is
+  no longer returned.
+- `NS staging.dekki.games` returns
+  `ns-cloud-b1..b4.googledomains.com` — the apex delegation of
+  staging resolves from the public resolver.
+- All three responses carry the AD (authenticated data) flag, i.e.
+  DNSSEC validation succeeds at Google's resolver.
+
+That completes the #53 acceptance criteria for the Terraform +
+delegation half: `infra/modules/dns` + env wiring applied through
+the reviewed path (#206, #215, #305), `dig NS` shows Cloud DNS,
+DNSSEC on. Still open on #53: the mail provider choice and the
+Squarespace Domain Lock / auto-renew dashboard confirmation — see
+Open items below.
 
 ### Apply record (production app root)
 
@@ -544,7 +565,7 @@ from the apex zone. Host records (A/AAAA for the apex info site,
 | --- | --- | --- |
 | Registered | 2026-11-28, Squarespace, 1 year | Squarespace order confirmation (order ID kept with the account owner) |
 | Auto-renew | ON (recorded at purchase; verify in the dashboard) | Renews 2027-11-13 at $40 + tax; virtual card left on the Squarespace account for renewal |
-| Transfer lock | 60-day registration lock expected until ~2027-01-27 (Squarespace places a 60-day lock on newly registered gTLDs; the Domain Lock toggle state itself is dashboard-only — confirm it in the same visit as the nameserver step) | Squarespace Help Center, "Domain locks" (updated 2026-04-23) |
+| Transfer lock | 60-day registration lock expected until ~2027-01-27 (Squarespace places a 60-day lock on newly registered gTLDs; the Domain Lock toggle state itself is dashboard-only — it was to be confirmed in the nameserver visit, which happened Dec 4, 2026, but whether it was confirmed in that visit is not recorded; see Open items) | Squarespace Help Center, "Domain locks" (updated 2026-04-23) |
 | DNSSEC at the registrar | Supported via DS records: Squarespace auto-enables DNSSEC on its own nameservers, but switching to custom nameservers disables it; third-party DNSSEC is then added as DS records in DNS > DNSSEC > Add record | Squarespace Help Center, "DNSSEC for Squarespace domains" (updated 2026-09-11) |
 | Live state before delegation | Squarespace "Coming Soon" page; nothing deployed | 2026-11-29 |
 
@@ -555,8 +576,8 @@ registrar settings from this repo.
 
 | Zone | Project | Root | Status |
 | --- | --- | --- | --- |
-| `dekki.games` (apex) | `dekki-prod` | `infra/envs/production/dns.tf` | This PR. |
-| `staging.dekki.games` | `dekki-staging` | `infra/envs/staging/dns.tf` | This PR. |
+| `dekki.games` (apex) | `dekki-prod` | `infra/envs/production/dns.tf` | Live — applied Dec 1, 2026 (#305); registrar delegation verified Dec 4, 2026 (see the production apply record). |
+| `staging.dekki.games` | `dekki-staging` | `infra/envs/staging/dns.tf` | Live — applied Nov 29, 2026 (#206); delegated from the apex zone (#215). |
 | `sandbox.dekki.games` | `dekki-sandbox` | `infra/envs/sandbox/dns.tf` | With the sandbox env root, when it exists. |
 
 The apex instantiation also carries the child delegations: NS
@@ -564,8 +585,9 @@ records for `staging.` / `sandbox.` from the child roots'
 `dns_name_servers` outputs, plus the child zones' DS records (child
 roots' `dnssec_ds_records` outputs) as `delegation_ds_records`, so
 the DNSSEC chain reaches the child zones. The staging zone has
-DNSSEC on from this PR; that is safe before the parent publishes
-its DS — validators treat the zone as unsigned, not bogus.
+DNSSEC on; that was safe before the parent published its DS —
+validators treated the zone as unsigned, not bogus — and the
+parent DS is now in place (see the production apply record).
 
 The DNS API (`dns.googleapis.com`) is enabled in all three projects
 by the bootstrap root, and each apply identity holds
@@ -586,14 +608,16 @@ provider means setting `mx_records`, `spf_record`, `dkim_records`
 and `dmarc_rua` on the apex instantiation — a variable change, not
 a code change.
 
-### Remaining manual steps (owner / device browser — not Terraform)
+### Manual steps — done (owner / device browser, not Terraform)
+
+All five steps are done; kept here as the record of what was done.
 
 1. **Apex zone first.** The production env root's DNS
    instantiation is applied (see the production apply record
    above). Its `dns_name_servers` output is
    the four nameservers the registrar must point at; its
    `dnssec_ds_records` output is the DS record for step 3.
-2. **Apex delegation of staging.** In this PR, the apex
+2. **Apex delegation of staging.** The apex
    instantiation passes the
    staging root's `dns_name_servers` and `dnssec_ds_records`
    outputs (recorded from the staging apply, #206, and verified
@@ -607,32 +631,33 @@ a code change.
    is delegated inside the apex zone (step 2). Squarespace will
    prompt to disable its own DNSSEC when custom nameservers are
    set; that is expected — Cloud DNS signs the zone instead.
+   Done by the owner; propagated by 2026-12-04 ~17:01 PST.
 4. **Registrar DS record (Squarespace).** After step 3, DNS > DNSSEC
    > Add record: add the apex zone's DS record from step 1 (key tag,
    algorithm, digest type, digest). Until the DS is in place the
    apex zone resolves unsigned; adding it completes the chain.
+   Done by the owner; the DS returned by the public resolver
+   matches the apex zone's record (see the production apply record).
 5. **Verify.** `dig NS dekki.games` shows the four Cloud DNS
    nameservers; `dig NS staging.dekki.games` shows the staging
    zone's nameservers; `dig DS dekki.games` returns the DS record.
-   Note: `dig` against public resolvers does not work from the
-   agent VM (8.8.8.8 answers REFUSED; the default resolver returns
-   proxy addresses), so this verification runs post-apply from a
-   normal network, not from the VM.
+   Verified 2026-12-04 ~17:01 PST via Google DNS-over-HTTPS
+   (the agent VM cannot run `dig` against public resolvers:
+   8.8.8.8 answers REFUSED and the default resolver returns proxy
+   addresses, so the check ran over HTTPS instead of UDP/53) and
+   re-checked with the same results 2026-12-04 ~21:30 PST. All
+   three answers carry the AD flag.
 
 ### Open items
 
-- Registrar steps 3–4 (nameservers + DS at Squarespace): the
-  production root is applied (see the production apply record
-  above for the four nameservers and the DS record). Until the
-  registrar step is done, `dig NS dekki.games` still shows
-  Squarespace and nothing under `dekki.games` resolves from
-  Cloud DNS.
 - Mail provider choice (support mailbox + auth-email sender): sets
   the apex `mx_records` / `spf_record` / `dkim_records` /
   `dmarc_rua`. Until then the restrictive defaults stand.
 - Confirm the Domain Lock toggle + auto-renew in the Squarespace
-  dashboard during the nameserver visit (see the registrar record
-  above).
+  dashboard (see the registrar record above). The nameserver visit
+  happened (steps 3–4 above, Dec 4, 2026), but whether the lock
+  toggle and auto-renew were confirmed in that visit is not
+  recorded — still open for the owner to confirm.
 
 ## Web hosting (#61)
 
