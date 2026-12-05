@@ -42,7 +42,11 @@ module "app" {
   allowed_origin = "https://play.dekki.games"
 
   # Provision first, then attach both versions per docs/runbooks/deploy.md.
-  invite_keys = {}
+  # Seeded Dec 5 2026 (operator): version 1 of both invite secrets.
+  invite_keys = {
+    index_version = 1
+    wrap_version  = 1
+  }
 
   # service_url is intentionally unset here (module default ""): no
   # production service exists yet, so its run.app hash is unknown.
