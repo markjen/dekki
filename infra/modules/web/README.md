@@ -27,7 +27,7 @@ block.
 
 | Instantiation | Hosts | Root | Status |
 | --- | --- | --- | --- |
-| Staging | `play.staging.dekki.games`, `api.staging.dekki.games` | `infra/envs/staging/web.tf` | Code in this PR, gated off by default (`var.enable_web = false`); flip it once the site import and the domain verification below are done, then apply through the reviewed apply path. |
+| Staging | `play.staging.dekki.games`, `api.staging.dekki.games` | `infra/envs/staging/web.tf` | Live: `enable_web` flipped on Dec 4 2026 (#61 hosting driver); the `api.` mapping stays gated off (`enable_api_mapping = false`) until dekki.games is verified for dekki-staging — see below. |
 | Production | `play.dekki.games`, `api.dekki.games` | `infra/envs/production/web.tf` | Gated off by default (`var.enable_web = false`, #320): the production root applies with web hosting disabled. Do not flip `enable_web` to true until #53's apex zone + registrar delegation are live and dekki-prod is a Firebase project (release issue). |
 | Sandbox | — | — | With the sandbox env root, when it exists. |
 
@@ -37,6 +37,9 @@ second instantiation of this module — coordinate with #62's
 
 ## First-apply steps (staging)
 
+Done Dec 4 2026 by the #61 hosting driver (see `infra/README.md`
+for the apply record):
+
 1. **Import the existing default site.** The staging project is
    already a Firebase project and its default site `dekki-staging`
    already exists, so the site resource must be imported, not
@@ -44,18 +47,24 @@ second instantiation of this module — coordinate with #62's
    ```sh
    terraform -chdir=infra/envs/staging import 'module.web[0].google_firebase_hosting_site.site' 'projects/dekki-staging/sites/dekki-staging'
    ```
-   If the import is skipped, the first apply fails trying to create
-   a site that already exists. The import needs the module
-   instantiated, so flip `var.enable_web` to `true` in the same
-   follow-up that does the import — do not flip it before the
-   import and verification are ready, or the automatic staging
-   apply fails (see `infra/envs/staging/web.tf`).
+   The import needs the module instantiated, so it runs right
+   after the `enable_web` flip lands on main — before any other
+   apply (the automatic staging apply on the next server push
+   would otherwise fail creating the already-existing site).
 2. **Verify the base domain for the project.** Cloud Run domain
    mappings require ownership of the base domain (`dekki.games`) to
    be verified for the project the first time it is used (Search
    Console verification, once per project — unless the domain was
    purchased from Google). The `api.` mapping create fails until
-   that verification is in place.
+   that verification is in place. Status Dec 4 2026: NOT verified
+   for dekki-staging (`gcloud domains list-user-verified` has no
+   dekki.games entry; the Search Console and Site Verification
+   APIs reject the operator token for insufficient scopes, and
+   service-account impersonation is denied) — verification is a
+   browser step in Search Console. Until it is done, the staging
+   instantiation sets `enable_api_mapping = false` so applies stay
+   green; flip it to true in a follow-up once verification is
+   done, then re-apply.
 3. **Confirm the Firebase DNS values.** The `play.` A/AAAA records
    use Firebase Hosting's documented anycast addresses
    (`199.36.158.100`, `2620:0:890::100`). After the first apply,
@@ -74,14 +83,19 @@ second instantiation of this module — coordinate with #62's
 
 ## What this module deliberately does not do
 
-- **No CI deploy.** `firebase.json` at the repo root is the deploy
-  config, but the workflow that builds the Flutter web app and runs
-  `firebase deploy --only hosting` (`.github/workflows/web-deploy.yml`)
-  is blocked on the deploy-identity decision (#61 scope comment) —
-  it is not in this PR. Note `firebase.json` pins
-  `"site": "dekki-staging"`: the production deploy needs its own
-  target (`firebase use` / `--site dekki-prod`) once the prod site
-  exists — do not deploy the staging config at the prod site.
+- **CI deploy.** `.github/workflows/web-deploy.yml` builds the
+  Flutter web app (staging flavor) and runs
+  `firebase deploy --only hosting` on push to main touching the
+  web app or the hosting config. It authenticates as the existing
+  dekki-deploy-staging identity via the github-deploy WIF provider
+  (the provider condition accepts both deploy.yml and
+  web-deploy.yml workflow_refs; see `infra/bootstrap/main.tf`) —
+  no new identity, no long-lived token. The deploy identity holds
+  `roles/firebasehosting.admin` for the deploy step (also in
+  bootstrap). `firebase.json` pins `"site": "dekki-staging"`: the
+  production deploy needs its own target (`firebase use` /
+  `--site dekki-prod`) once the prod site exists — do not deploy
+  the staging config at the prod site.
 - **No app-link association files.** `assetlinks.json` /
   `apple-app-site-association` are blocked on a pinned staging
   signing key and the Apple Team ID respectively — no placeholder

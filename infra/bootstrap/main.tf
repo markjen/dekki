@@ -162,6 +162,11 @@ locals {
     "roles/run.viewer",
     # #93: create the JWKS secret containers and add key versions.
     "roles/secretmanager.admin",
+    # #61: deploy the Flutter web build with `firebase deploy --only
+    # hosting` (web-deploy.yml). Project-level: the hosting site is
+    # per-project, and the deploy identity is single-purpose
+    # (deploy.yml / web-deploy.yml on main only).
+    "roles/firebasehosting.admin",
   ]
 }
 
@@ -429,7 +434,7 @@ resource "google_iam_workload_identity_pool_provider" "github_deploy" {
     "attribute.workflow_ref" = "assertion.workflow_ref"
   }
 
-  attribute_condition = "assertion.repository == \"${var.github_repo}\" && assertion.ref == \"refs/heads/main\" && assertion.workflow_ref == \"${var.github_repo}/.github/workflows/deploy.yml@refs/heads/main\""
+  attribute_condition = "assertion.repository == \"${var.github_repo}\" && assertion.ref == \"refs/heads/main\" && (assertion.workflow_ref == \"${var.github_repo}/.github/workflows/deploy.yml@refs/heads/main\" || assertion.workflow_ref == \"${var.github_repo}/.github/workflows/web-deploy.yml@refs/heads/main\")"
 
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"
@@ -639,4 +644,16 @@ resource "google_service_account_iam_member" "deploy_wif" {
   service_account_id = google_service_account.deploy[each.key].name
   role               = "roles/iam.workloadIdentityUser"
   member             = "principalSet://iam.googleapis.com/projects/${each.value.project_number}/locations/global/workloadIdentityPools/github/attribute.workflow_ref/${var.github_repo}/.github/workflows/deploy.yml@refs/heads/main"
+}
+
+# #61: the web-deploy workflow authenticates as the same deploy
+# identity (same SA, same provider) — the provider condition above
+# accepts both workflow_refs, and this binding admits the
+# web-deploy.yml principal set. No new identity, no long-lived token.
+resource "google_service_account_iam_member" "deploy_web_wif" {
+  for_each = local.envs
+
+  service_account_id = google_service_account.deploy[each.key].name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principalSet://iam.googleapis.com/projects/${each.value.project_number}/locations/global/workloadIdentityPools/github/attribute.workflow_ref/${var.github_repo}/.github/workflows/web-deploy.yml@refs/heads/main"
 }

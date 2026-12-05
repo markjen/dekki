@@ -698,18 +698,17 @@ the app module, `infra/envs/staging/main.tf`, #290).
 
 ### Apply record
 
-Not applied yet — this PR only adds the module and both env roots.
-The staging instantiation is gated off by default
-(`var.enable_web = false` in `infra/envs/staging/web.tf`): the
-automatic staging apply runs a full-root apply on every server
-push, and would fail creating the already-existing site and the
-unverified `api.` mapping. Once it merges, do the site import and
-the domain verification (steps 1–2 below), flip `enable_web` to
-true in a follow-up, then apply the staging root through the
-reviewed apply path (`terraform-apply.yml`, #93) and record the
-run here: the `custom_domain_required_dns_updates` output (any
-records Firebase still requires), and the `dig` / `curl`
-verification.
+Applied to staging Dec 4 2026 by the #61 hosting driver (PR
+landing the `enable_web` flip + `web-deploy.yml`, site import by
+the operator right after merge, staging apply through
+`terraform-apply.yml`). The `api.` domain mapping stays gated
+off (`enable_api_mapping = false` in
+`infra/envs/staging/web.tf`) until dekki.games is verified for
+dekki-staging (Search Console, browser step — see step 2 below);
+`play.staging.dekki.games` does not need that verification.
+Apply record: [to be filled with the run ID, the
+`custom_domain_required_dns_updates` output (any records Firebase
+still requires), and the `dig` / `curl` verification].
 
 First-apply steps for staging (see also
 `infra/modules/web/README.md`):
@@ -747,9 +746,11 @@ mapping or moves to a load balancer.
 
 ### What is deferred (see #61 scope comment)
 
-- The CI deploy workflow (`.github/workflows/web-deploy.yml`) —
-  blocked on the deploy-identity decision; no `firebase deploy`
-  runs from CI until that lands.
+- The `api.staging.dekki.games` domain mapping — gated off
+  (`enable_api_mapping = false`) until dekki.games is verified
+  for dekki-staging in Search Console (browser step; the operator
+  token lacks the verification scopes and impersonation is denied).
+  Flip it in a follow-up once verification is done, then re-apply.
 - `app/web/.well-known/assetlinks.json` — blocked: no pinned
   staging signing key, so no SHA-256 fingerprint exists to put in
   it. Do not invent one.

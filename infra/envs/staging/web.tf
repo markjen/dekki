@@ -16,9 +16,9 @@
 # is code-only until #53's apex zone and the release issue land.
 
 variable "enable_web" {
-  description = "Whether to instantiate the web-hosting module (Firebase Hosting + api. domain mapping, #61). Default off: the site import and the dekki.games domain verification for dekki-staging must be done first — see infra/modules/web/README.md. Flip to true in a follow-up once both are done."
+  description = "Whether to instantiate the web-hosting module (Firebase Hosting + api. domain mapping, #61). Default on: the Firebase Hosting site import is done by the operator right after this lands (see infra/modules/web/README.md) — do not merge this while a server push is in flight, or the automatic staging apply fails creating the already-existing site."
   type        = bool
-  default     = false
+  default     = true
 }
 
 module "web" {
@@ -34,4 +34,11 @@ module "web" {
   zone_name       = module.dns.zone_name
   hosting_site_id = "dekki-staging"
   service_name    = module.app.service_name
+
+  # The api. domain mapping stays off until dekki.games is verified
+  # for dekki-staging (Search Console, once per project) — the
+  # mapping create fails without it. play.staging.dekki.games does
+  # not need that verification. Flip to true in a follow-up once
+  # verification is done; see infra/modules/web/README.md.
+  enable_api_mapping = false
 }

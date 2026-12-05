@@ -56,6 +56,8 @@ resource "google_firebase_hosting_custom_domain" "play" {
 # approach for prod.
 
 resource "google_cloud_run_domain_mapping" "api" {
+  count = var.enable_api_mapping ? 1 : 0
+
   location = var.region
   name     = local.api_hostname
 
@@ -96,7 +98,11 @@ resource "google_dns_record_set" "play_aaaa" {
 
 # api. CNAME to Google's Cloud Run host, per the domain-mapping
 # convention (the mapping's certificate provisioning reads it).
+# Gated with the mapping: without a mapping the hostname would
+# resolve to Google's frontend with no service behind it.
 resource "google_dns_record_set" "api_cname" {
+  count = var.enable_api_mapping ? 1 : 0
+
   project      = var.project_id
   managed_zone = var.zone_name
   name         = local.api_dns_name
