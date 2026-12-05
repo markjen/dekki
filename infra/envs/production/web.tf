@@ -1,26 +1,33 @@
 # Web hosting for production (#61): Firebase Hosting for
-# play.dekki.games + a Cloud Run domain mapping for api.dekki.games
-# -> the table service, with the DNS record sets for both hostnames
-# in the apex zone.
+# play.dekki.games + the apex dekki.games on the same site, plus a
+# Cloud Run domain mapping for api.dekki.games -> the table
+# service, with the DNS record sets for those hostnames in the
+# apex zone.
 #
-# GATED OFF by default (var.enable_web): the apex zone is not
-# delegated (#53, registrar step pending), dekki-prod is not a
-# Firebase project yet (no hosting site can exist), and Cloud Run
-# domain mappings are a preview feature Google states is not
-# production-ready (see infra/modules/web/README.md). A first
-# production app apply under #304, or a later service promotion,
-# runs a full-root plan, so an unconditional module would try to
-# create hosting and domain resources ahead of the web release.
-# Flip enable_web to true in a follow-up once the prerequisites
-# are ready, then apply.
+# Enabled by default (var.enable_web): the apex zone IS delegated
+# (#53, registrar step done Dec 4) and dekki-prod IS a Firebase
+# project since Dec 5 (its default Hosting site dekki-prod already
+# exists — import it into state before the first apply, see
+# infra/modules/web/README.md). The remaining gates are the site
+# import + the prod table service existing: do not apply this
+# instantiation until the #304 prod-first-apply driver has created
+# the service, and the operator import must land between this PR's
+# merge and the next production apply (otherwise that apply fails
+# creating the already-existing site). The api. domain mapping
+# stays gated off (enable_api_mapping = false): dekki.games is not
+# verified for dekki-prod yet (Search Console, once per project)
+# and the mapping create fails without it — flip it in a follow-up
+# once verification is done.
 #
-# CODE ONLY while the gate is off — do not apply this instantiation
-# yet: the apply waits for the release issue.
+# CODE ONLY until the prod service exists — do not apply this
+# instantiation yet: the apply waits for the prod service + the
+# site import (see the operator sequence in
+# infra/modules/web/README.md).
 
 variable "enable_web" {
-  description = "Whether to instantiate the web-hosting module (Firebase Hosting + api. domain mapping, #61). Default off: the apex zone is not delegated (#53), dekki-prod is not a Firebase project yet, and Cloud Run domain mappings are a preview feature not production-ready — see infra/modules/web/README.md. Flip to true in a follow-up once the prerequisites are ready."
+  description = "Whether to instantiate the web-hosting module (Firebase Hosting + api. domain mapping, #61). Default on: the apex zone is delegated (#53) and dekki-prod is a Firebase project since Dec 5 — the remaining gates are the site import (operator, right after this lands, before the next production apply) and the prod table service existing (#304). The api. mapping stays gated off separately (enable_api_mapping = false) until dekki.games is verified for dekki-prod — see infra/modules/web/README.md."
   type        = bool
-  default     = false
+  default     = true
 }
 
 module "web" {
@@ -36,4 +43,12 @@ module "web" {
   zone_name       = module.dns.zone_name
   hosting_site_id = "dekki-prod"
   service_name    = module.app.service_name
+
+  # The api. domain mapping stays off until dekki.games is verified
+  # for dekki-prod (Search Console, once per project) — the
+  # mapping create fails without it. play.dekki.games and the apex
+  # dekki.games do not need that verification. Flip to true in a
+  # follow-up once verification is done; see
+  # infra/modules/web/README.md.
+  enable_api_mapping = false
 }

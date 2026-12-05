@@ -686,6 +686,7 @@ block.
 | Host | Staging | Production |
 | --- | --- | --- |
 | Web app | `play.staging.dekki.games` → Firebase Hosting site `dekki-staging` | `play.dekki.games` → Firebase Hosting site `dekki-prod` |
+| Landing (apex) | — | `dekki.games` → the same Firebase Hosting site `dekki-prod` (until #62's info site lands) |
 | API | `api.staging.dekki.games` → Cloud Run domain mapping to `dekki-table-service` | `api.dekki.games` → same, once the prod service exists |
 
 The staging web app calls the staging API origin
@@ -740,19 +741,69 @@ First-apply steps for staging (see also
    origin to `https://api.staging.dekki.games` returns
    `access-control-allow-origin: https://play.staging.dekki.games`.
 
-Apply the production root with web hosting disabled: the
-production web module is gated off by default
+The production web module was gated off by default
 (`var.enable_web = false` in `infra/envs/production/web.tf`,
-#320), so an ordinary production app apply (#304) runs with no
-web resources created. The release prerequisites apply to
-*enabling* web hosting, not to the root apply — do not flip
-`enable_web` to true until the apex zone is delegated (#53,
-registrar step pending), dekki-prod is a Firebase project, and
-the Cloud Run domain-mapping question is settled. The release
-issue also decides whether `api.dekki.games` stays on a domain
-mapping or moves to a load balancer.
+#320) until Dec 5 2026, so an ordinary production app apply
+(#304) ran with no web resources created — the release
+prerequisites applied to *enabling* web hosting, not to the root
+apply. The flip is the section below; the release issue's
+remaining open question is whether `api.dekki.games` stays on a
+domain mapping or moves to a load balancer.
+
+### Production flip (Dec 5 2026, #61 — DO NOT APPLY yet)
+
+The `enable_web` flip landed as a draft PR (Dec 5 2026): the apex
+zone is delegated (#53, Dec 4) and dekki-prod is a Firebase
+project since Dec 5, so the flip is in — but the apply waits for
+the prod table service to exist (#304 prod-first-apply driver)
+and for the operator site import below. The `api.` mapping stays
+gated off (`enable_api_mapping = false` in
+`infra/envs/production/web.tf`) until dekki.games is verified for
+dekki-prod (Search Console, browser step — see step 2 below);
+`play.dekki.games` and the apex `dekki.games` do not need that
+verification. The apex serves the same Firebase Hosting site as
+`play.` until #62's info site lands.
+
+First-apply steps for production (see also
+`infra/modules/web/README.md`):
+
+1. Import the existing default Firebase Hosting site — dekki-prod
+   is a Firebase project since Dec 5 2026, so `dekki-prod`
+   already exists as a site (verified Dec 5 via the Firebase
+   Management API: project state ACTIVE, site type
+   DEFAULT_SITE, `https://dekki-prod.web.app`):
+   `terraform -chdir=infra/envs/production import
+   'module.web[0].google_firebase_hosting_site.site'
+   'projects/dekki-prod/sites/dekki-prod'`. Run this right after
+   the flip PR merges and before the next production apply.
+2. Verify ownership of the base domain `dekki.games` for the
+   production project (Search Console, once per project) — the
+   `api.` domain-mapping create fails until that is in place.
+   Status Dec 5 2026: NOT verified for dekki-prod (`gcloud
+   domains list-user-verified` has no dekki.games entry).
+3. Confirm the `play.` CNAME and the apex A/AAAA against
+   Firebase's custom-domain verification responses (module output
+   `custom_domain_required_dns_updates` for play.; the Firebase
+   console for the apex domain). The apex uses A/AAAA to
+   Firebase Hosting's anycast addresses — a CNAME cannot live at
+   the apex, and an apex domain is verified from its A records
+   (the staging CNAME lesson applies to subdomains only).
+4. Verify: `curl -sI https://dekki.games/` and
+   `curl -sI https://play.dekki.games/` serve the Flutter app
+   with HSTS + CSP headers; `/j/TEST-CODE` on either host returns
+   200 serving `index.html`.
 
 ### What is deferred (see #61 scope comment)
+
+- The `api.dekki.games` domain mapping — gated off
+  (`enable_api_mapping = false`) until dekki.games is verified
+  for dekki-prod in Search Console (browser step). Flip it in a
+  follow-up once verification is done, then re-apply. (The
+  load-balancer alternative is still an open question for prod.)
+- The production web-deploy job (`.github/workflows/` +
+  `firebase.json` prod target / CSP) — depends on the prod
+  service URL, which is not known yet; a follow-up once the prod
+  service exists.
 
 - The `api.staging.dekki.games` domain mapping — gated off
   (`enable_api_mapping = false`) until dekki.games is verified
