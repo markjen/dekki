@@ -51,7 +51,7 @@ variable "zone_name" {
 }
 
 variable "hosting_site_id" {
-  description = "Firebase Hosting site ID for the play. host. Staging uses the project's existing default site (dekki-staging) — import it into state before the first apply, see the module README. Production uses dekki-prod (its Firebase project does not exist yet, so the production instantiation is code-only until the release issue creates it)."
+  description = "Firebase Hosting site ID for the play. host. Staging uses the project's existing default site (dekki-staging) — import it into state before the first apply, see the module README. Production uses dekki-prod — dekki-prod is a Firebase project since Dec 5 2026 and its default site already exists, so import it into state before the first apply too."
   type        = string
 }
 

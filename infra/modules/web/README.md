@@ -9,10 +9,12 @@ record and the remaining manual steps.
 
 | Resource | Purpose |
 | --- | --- |
-| `google_firebase_hosting_site` | Firebase Hosting site for the `play.` host. Staging uses the project's existing default site (`dekki-staging`); see the import step below. |
+| `google_firebase_hosting_site` | Firebase Hosting site for the `play.` host. Staging uses the project's existing default site (`dekki-staging`); production uses its default site (`dekki-prod`); see the import step below. |
 | `google_firebase_hosting_custom_domain` | `play.<subdomain>.dekki.games` on that site. Managed TLS is automatic (Let's Encrypt; the zone's CAA already allows it). |
+| `google_firebase_hosting_custom_domain` | Apex `dekki.games` on the same site — apex instantiation only (`subdomain == ""`). Serves the same web app as `play.` until #62's info site lands. |
 | `google_cloud_run_domain_mapping` | `api.<subdomain>.dekki.games` → the table service. Google-managed certificate is automatic (`pki.goog` is in the zone's CAA). |
 | `google_dns_record_set` (CNAME) | `play.` → `<site-id>.web.app` (Firebase verifies subdomain ownership from this CNAME — see below). |
+| `google_dns_record_set` (A / AAAA) | Apex `dekki.games` → Firebase Hosting's anycast addresses (`199.36.158.100` / `2620:0:890::100`) — apex instantiation only; a CNAME cannot live at the apex. |
 | `google_dns_record_set` (CNAME) | `api.` → `ghs.googlehosted.com.` (Cloud Run domain-mapping convention). |
 
 Provider note: the Firebase Hosting resources exist only in the
@@ -28,7 +30,7 @@ block.
 | Instantiation | Hosts | Root | Status |
 | --- | --- | --- | --- |
 | Staging | `play.staging.dekki.games`, `api.staging.dekki.games` | `infra/envs/staging/web.tf` | Live: `enable_web` flipped on Dec 4 2026 (#61 hosting driver); the `api.` mapping stays gated off (`enable_api_mapping = false`) until dekki.games is verified for dekki-staging — see below. |
-| Production | `play.dekki.games`, `api.dekki.games` | `infra/envs/production/web.tf` | Gated off by default (`var.enable_web = false`, #320): the production root applies with web hosting disabled. Do not flip `enable_web` to true until #53's apex zone + registrar delegation are live and dekki-prod is a Firebase project (release issue). |
+| Production | `play.dekki.games`, `dekki.games` (apex, same site), `api.dekki.games` | `infra/envs/production/web.tf` | Flipped on Dec 5 2026 (draft PR #507 — apex zone delegated Dec 4, dekki-prod a Firebase project since Dec 5). Apply pending the operator steps below: the site import + first prod apply wait for the prod table service to exist (#304 prod-first-apply driver); the `api.` mapping stays gated off (`enable_api_mapping = false`) until dekki.games is verified for dekki-prod — see below. |
 | Sandbox | — | — | With the sandbox env root, when it exists. |
 
 The apex info site (#62) gets its own named Firebase site, not a
@@ -85,6 +87,51 @@ To run right after merge (Dec 4 2026; #61 hosting driver — see
    CORS preflight from that origin to
    `https://api.staging.dekki.games` (see `infra/README.md`).
 
+## First-apply steps (production)
+
+To run right after merge (Dec 5 2026; #61 hosting driver — see
+`infra/README.md` for the apply record). **Do not run these until
+the prod table service exists** (#304 prod-first-apply driver):
+the import must land between this PR's merge and the next
+production apply, and the service must exist before that apply.
+
+1. **Import the existing default site.** dekki-prod is a Firebase
+   project since Dec 5 2026 and its default site `dekki-prod`
+   already exists, so the site resource must be imported, not
+   created — same as staging:
+   ```sh
+   terraform -chdir=infra/envs/production import 'module.web[0].google_firebase_hosting_site.site' 'projects/dekki-prod/sites/dekki-prod'
+   ```
+   The import needs the module instantiated, so it runs right
+   after the `enable_web` flip lands on main — before any other
+   production apply (the #304 deploy chain's next apply would
+   otherwise fail creating the already-existing site).
+2. **Verify the base domain for the project.** Same as staging:
+   Cloud Run domain mappings require ownership of the base domain
+   (`dekki.games`) to be verified for the project the first time
+   it is used (Search Console verification, once per project).
+   Status Dec 5 2026: NOT verified for dekki-prod (`gcloud
+   domains list-user-verified` has no dekki.games entry) —
+   verification is a browser step in Search Console. Until it is
+   done, the production instantiation sets
+   `enable_api_mapping = false` so applies stay green; flip it to
+   true in a follow-up once verification is done, then re-apply.
+3. **Confirm the Firebase DNS values.** The `play.` record is a
+   CNAME to `<site-id>.web.app`; the apex records are A/AAAA to
+   Firebase Hosting's anycast addresses (`199.36.158.100` /
+   `2620:0:890::100`) — a CNAME cannot live at the apex, and an
+   apex domain is verified from its A records. After any apply,
+   read the module output `custom_domain_required_dns_updates`
+   (play.) and the Firebase console's verification response for
+   the apex domain: if Firebase shows an additional record (e.g.
+   an ownership TXT), add it and re-apply. Do not hand-create DNS
+   records — everything is Terraform-managed.
+4. **Wait for the certificates.** Firebase provisions the
+   `play.` and apex managed certificates once the DNS records
+   resolve (usually within a few hours, up to 24). Verify with
+   `curl -sI https://dekki.games/` and
+   `curl -sI https://play.dekki.games/` (see `infra/README.md`).
+
 ## What this module deliberately does not do
 
 - **CI deploy.** `.github/workflows/web-deploy.yml` builds the
@@ -109,4 +156,9 @@ To run right after merge (Dec 4 2026; #61 hosting driver — see
 - **No native app-link wiring.** Android `autoVerify` intent-filter,
   iOS associated-domains entitlement and the Dart initial-link handler
   are a mobile follow-up, not this module.
-- **No production apply.** See the instantiations table above.
+- **No production apply yet.** See the production first-apply
+  steps above: the apply waits for the prod table service (#304)
+  plus the site import. No prod web-deploy job either — the
+  production `firebase deploy --only hosting` job and any CSP
+  changes for prod depend on the prod service URL, which is not
+  known yet; they are follow-ups, not this PR.
