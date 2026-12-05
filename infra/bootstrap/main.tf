@@ -542,6 +542,22 @@ resource "google_artifact_registry_repository_iam_member" "prod_service_agent_st
   member     = "serviceAccount:service-${local.envs["production"].project_number}@serverless-robot-prod.iam.gserviceaccount.com"
 }
 
+# The production apply identity creates the Cloud Run service, and the
+# Cloud Run API checks image access as the caller: the second
+# production apply (Dec 5 2026, run 47546856135) failed with the same
+# 403 after the service-agent grant above landed, and the
+# dekki-staging audit log names dekki-apply-production as the denied
+# principal. Same repo-level reader, same narrow scope. The
+# service-agent grant stays: the service agent pulls the image when
+# the revision is created, so both grants are needed.
+resource "google_artifact_registry_repository_iam_member" "prod_apply_staging_repo_reader" {
+  project    = local.envs["staging"].project_id
+  location   = var.region
+  repository = "dekki"
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:${google_service_account.apply["production"].email}"
+}
+
 resource "google_project_iam_member" "apply_roles" {
   for_each = {
     for pair in setproduct(keys(local.envs), local.apply_roles) :
