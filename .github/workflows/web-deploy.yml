@@ -92,7 +92,12 @@ jobs:
           # main_staging.dart hardcodes AppFlavor.staging, whose
           # default API base is https://api.staging.dekki.games
           # (app/lib/app_config.dart) — no --dart-define needed.
-          flutter build web -t lib/main_staging.dart
+          # firebase.json at the repo root declares public: build/web,
+          # so the build must land at the repo-root build/web — the
+          # default app/build/web is invisible to firebase deploy
+          # (run 47496282184 failed on "Directory 'build/web' for
+          # Hosting does not exist").
+          flutter build web -t lib/main_staging.dart --output "$GITHUB_WORKSPACE/build/web"
 
       - name: Deploy to Firebase Hosting
         shell: bash
