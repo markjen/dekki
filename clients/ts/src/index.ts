@@ -11,6 +11,13 @@ export {
   heartsPoints,
   heartsRules,
 } from './hearts-bot';
+export {
+  chooseEuchreCard,
+  chooseEuchreDiscard,
+  chooseTrumpSuit,
+  euchreRules,
+  shouldOrderUp,
+} from './euchre-bot';
 export { Game, Rank, Suit } from './gen/dekki/card/v1/common_pb';
 export type { Card } from './gen/dekki/card/v1/common_pb';
 export type {
