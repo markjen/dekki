@@ -799,6 +799,7 @@ dependencies = [
  "dekki-proto",
  "dekki-service",
  "dekki-store",
+ "dekki-store-sqlite",
  "dekki-table",
  "mdns-sd",
  "proptest",

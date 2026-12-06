@@ -41,7 +41,7 @@ use std::time::{Duration, Instant};
 
 use dekki_host::host::DEFAULT_ORIGIN;
 use dekki_host::timer::DEFAULT_TIMER_INTERVAL;
-use dekki_host::{HostConfig, ensure_data_dir, memory_host};
+use dekki_host::{HostConfig, ensure_data_dir, sqlite_host};
 use tokio::sync::Notify;
 
 /// The host is bound and serving.
@@ -241,7 +241,7 @@ pub unsafe extern "C" fn dekki_host_start(
         origin: http::HeaderValue::from_static(DEFAULT_ORIGIN),
         timer_interval: DEFAULT_TIMER_INTERVAL,
     };
-    let host = match memory_host(config) {
+    let host = match sqlite_host(config) {
         Ok(host) => host,
         Err(error) => {
             // SAFETY: the caller guarantees the error buffer (see above).
