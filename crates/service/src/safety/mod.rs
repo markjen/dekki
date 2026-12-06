@@ -8,10 +8,12 @@
 //! carry identifiers and the reported name only.
 
 pub mod blocklist;
+#[cfg(feature = "firestore")]
 pub mod firestore;
 pub mod names;
 pub mod reports;
 
+#[cfg(feature = "firestore")]
 pub use firestore::FirestoreReportStore;
 pub use names::{NameKind, NameRejection, validate_name};
 pub use reports::{MemoryReportStore, Report, ReportStore, SubmitOutcome};

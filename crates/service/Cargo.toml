@@ -19,7 +19,15 @@ test-principal = ["dekki-auth/test-principal"]
 # FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 (see
 # .github/workflows/firestore.yml). Off by default so the ordinary
 # `cargo test --workspace` run stays hermetic.
-emulator = []
+emulator = ["firestore"]
+
+# The Firestore table and report stores (#290, #71). On by default so
+# `dekki-server` and `cargo test -p dekki-service` keep them. The embedded
+# host (`dekki-host`, `dekki-ffi`) builds without it: firestore pulls
+# reqwest's native-tls (openssl-sys) and aws-lc-sys into the Android and
+# iOS builds, and a phone never talks to Firestore (#545).
+firestore = ["dep:firestore", "dep:dekki-store-firestore"]
+default = ["firestore"]
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
@@ -34,10 +42,10 @@ dekki-invite = { workspace = true }
 dekki-proto = { workspace = true }
 dekki-rules-core = { workspace = true }
 dekki-store = { workspace = true }
-dekki-store-firestore = { workspace = true }
+dekki-store-firestore = { workspace = true, optional = true }
 dekki-store-sqlite = { workspace = true }
 dekki-table = { workspace = true }
-firestore = "=0.67.0"
+firestore = { version = "=0.67.0", optional = true }
 jsonwebtoken = "9"
 prost = "0.13"
 rand = "0.8"
@@ -70,3 +78,4 @@ tower = { version = "0.5", features = ["util"] }
 [[bin]]
 name = "dekki-server"
 path = "src/bin/dekki-server.rs"
+required-features = ["firestore"]

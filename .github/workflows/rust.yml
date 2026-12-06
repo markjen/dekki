@@ -105,6 +105,11 @@ jobs:
           # feature for the same reason: the default run never compiles it.
           run_timed "cargo clippy (invite-gcp)" cargo clippy -p dekki-invite --all-targets --features gcp -- -D warnings
           run_timed "cargo test (invite-gcp)" cargo test -p dekki-invite --all-targets --features gcp
+          # The embedded host builds dekki-service without its default
+          # `firestore` feature (#545); keep that configuration compiling
+          # and free of crates that can't cross-compile for Android or iOS.
+          run_timed "cargo clippy (service, no Firestore)" cargo clippy -p dekki-service --lib --tests --no-default-features -- -D warnings
+          run_timed "embedded host dependencies" bash scripts/check-embedded-deps.sh
           run_timed "cargo deny check" cargo deny check
 
   verus:
