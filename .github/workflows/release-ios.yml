@@ -1,0 +1,225 @@
+name: Release iOS
+
+# Tagged releases build a signed iOS archive on a macOS runner and upload
+# it to TestFlight. Signing uses a distribution certificate and profile
+# from the ios-testflight environment secrets, and upload uses an App
+# Store Connect API key — plain xcodebuild, no fastlane (the "or
+# equivalent" in #107). The release build includes the embedded-host
+# xcframework, so the FFI build runs before any app build here.
+#
+# Human-gated setup (see docs/runbooks/release-mobile.md): Apple
+# Developer Program membership, App Store Connect app record for
+# app.dekki, distribution certificate + profile, ASC API key. Until
+# those exist the publish job fails fast with a clear missing-secret
+# error; the signing-check job on PRs still validates the unsigned
+# release build path.
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/release-ios.yml"
+      - "app/.fvmrc"
+      - "app/ios/**"
+      - "app/packages/dekki_host/ios/**"
+      - "scripts/build-ios-ffi.sh"
+      - "crates/ffi/**"
+  push:
+    tags:
+      - "ios/v*"
+
+permissions:
+  contents: read
+
+jobs:
+  signing-check:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version-file: app/.fvmrc
+          cache: true
+      - name: Build the embedded-host xcframework
+        run: |
+          set -euo pipefail
+          bash ../scripts/build-ios-ffi.sh
+      - name: Build an unsigned production IPA
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter build ipa --no-codesign --flavor prod --target lib/main_prod.dart
+          ipa=$(echo build/ios/ipa/*.ipa)
+          test -f "$ipa"
+          # The embedded host ships inside the IPA; the plugin builds
+          # without the framework, so verify it is actually there.
+          unzip -l "$ipa" | grep -q 'libdekki_ffi'
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ios/v')
+    runs-on: macos-15
+    timeout-minutes: 60
+    environment: ios-testflight
+    concurrency:
+      group: ios-testflight-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - name: Resolve release version
+        id: version
+        working-directory: .
+        run: |
+          set -euo pipefail
+          if [[ ! "$GITHUB_REF_NAME" =~ ^ios/v(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
+            echo "Expected a tag ios/vMAJOR.MINOR.PATCH without leading zeros" >&2
+            exit 1
+          fi
+          code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
+          if (( code < 1 || code > 2100000000 )); then
+            echo "Build number must be within the App Store range" >&2
+            exit 1
+          fi
+          printf 'name=%s\ncode=%s\n' "${GITHUB_REF_NAME#ios/v}" "$code" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version-file: app/.fvmrc
+          cache: true
+      - name: Build the embedded-host xcframework
+        run: |
+          set -euo pipefail
+          bash ../scripts/build-ios-ffi.sh
+      - name: Build the production app without signing
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter build ios --release --flavor prod --target lib/main_prod.dart \
+            --build-name "$VERSION_NAME" --build-number "$VERSION_CODE" --no-codesign
+      - name: Install the distribution certificate and profile
+        id: signing
+        env:
+          IOS_DISTRIBUTION_CERT_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERT_P12_BASE64 }}
+          IOS_DISTRIBUTION_CERT_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERT_PASSWORD }}
+          IOS_DISTRIBUTION_PROFILE_BASE64: ${{ secrets.IOS_DISTRIBUTION_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${IOS_DISTRIBUTION_CERT_P12_BASE64:?}" "${IOS_DISTRIBUTION_CERT_PASSWORD:?}"
+          : "${IOS_DISTRIBUTION_PROFILE_BASE64:?}"
+          keychain="$RUNNER_TEMP/dekki-release.keychain-db"
+          keychain_password=$(openssl rand -hex 16)
+          # The keychain must survive until the archive step, so this
+          # step only removes the credential files; the archive step
+          # deletes the keychain when it exits.
+          trap 'rm -f "$RUNNER_TEMP/dist.p12" "$RUNNER_TEMP/profile.mobileprovision" "$RUNNER_TEMP/profile.plist"' EXIT
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          existing_keychains=$(security list-keychains -d user | tr -d '"' | tr '\n' ' ')
+          # shellcheck disable=SC2086
+          security list-keychains -d user -s "$keychain" $existing_keychains
+          security default-keychain -s "$keychain"
+          printf '%s' "$IOS_DISTRIBUTION_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          unset IOS_DISTRIBUTION_CERT_P12_BASE64
+          security import "$RUNNER_TEMP/dist.p12" -k "$keychain" \
+            -P "$IOS_DISTRIBUTION_CERT_PASSWORD" -A -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$keychain_password" "$keychain"
+          security find-identity -v -p codesigning "$keychain" | grep -q 'Apple Distribution'
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          printf '%s' "$IOS_DISTRIBUTION_PROFILE_BASE64" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
+          unset IOS_DISTRIBUTION_PROFILE_BASE64
+          security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          profile_uuid=$(plutil -extract UUID raw "$RUNNER_TEMP/profile.plist")
+          profile_name=$(plutil -extract Name raw "$RUNNER_TEMP/profile.plist")
+          team_id=$(plutil -extract TeamIdentifier.0 raw "$RUNNER_TEMP/profile.plist")
+          profile_app_id=$(plutil -extract Entitlements.application-identifier raw "$RUNNER_TEMP/profile.plist")
+          bundle_id=$(xcodebuild -workspace ios/Runner.xcworkspace -scheme prod \
+            -configuration Release-prod -showBuildSettings 2>/dev/null \
+            | awk -F' = ' '/PRODUCT_BUNDLE_IDENTIFIER/ {print $2; exit}')
+          test -n "$bundle_id" && test "$profile_app_id" = "$team_id.$bundle_id"
+          cp "$RUNNER_TEMP/profile.mobileprovision" \
+            "$HOME/Library/MobileDevice/Provisioning Profiles/$profile_uuid.mobileprovision"
+          printf 'profile_uuid=%s\nprofile_name=%s\nteam_id=%s\nbundle_id=%s\n' \
+            "$profile_uuid" "$profile_name" "$team_id" "$bundle_id" >> "$GITHUB_OUTPUT"
+      - name: Archive with manual signing
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/dekki-release.keychain-db"
+          trap 'security delete-keychain "$keychain" || true' EXIT
+          xcodebuild -workspace ios/Runner.xcworkspace -scheme prod \
+            -configuration Release-prod -destination 'generic/platform=iOS' \
+            -archivePath build/Runner.xcarchive archive \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="${{ steps.signing.outputs.team_id }}" \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="${{ steps.signing.outputs.profile_uuid }}"
+          codesign -dv --verbose=4 build/Runner.xcarchive/Products/Applications/Runner.app 2>&1 \
+            | grep -q 'Authority=Apple Distribution'
+      - name: Export and upload to TestFlight
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          ASC_API_KEY_ID: ${{ secrets.IOS_ASC_API_KEY_ID }}
+          ASC_API_KEY_ISSUER_ID: ${{ secrets.IOS_ASC_API_KEY_ISSUER_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.IOS_ASC_API_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${ASC_API_KEY_ID:?}" "${ASC_API_KEY_ISSUER_ID:?}" "${ASC_API_KEY_P8_BASE64:?}"
+          key_file="$RUNNER_TEMP/AuthKey_$ASC_API_KEY_ID.p8"
+          trap 'rm -f "$key_file" "$RUNNER_TEMP/ExportOptions.plist"' EXIT
+          printf '%s' "$ASC_API_KEY_P8_BASE64" | base64 --decode > "$key_file"
+          unset ASC_API_KEY_P8_BASE64
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>teamID</key>
+            <string>${{ steps.signing.outputs.team_id }}</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>${{ steps.signing.outputs.bundle_id }}</key>
+              <string>${{ steps.signing.outputs.profile_name }}</string>
+            </dict>
+            <key>destination</key>
+            <string>upload</string>
+            <key>manageAppVersionAndBuildNumber</key>
+            <false/>
+            <key>stripSwiftSymbols</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath build/Runner.xcarchive \
+            -exportPath build/ipa \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -authenticationKeyPath "$key_file" \
+            -authenticationKeyID "$ASC_API_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_API_KEY_ISSUER_ID"
+          ipa=$(echo build/ipa/*.ipa)
+          test -f "$ipa"
+          unzip -l "$ipa" | grep -q 'libdekki_ffi'
+          printf 'Uploaded Dekki iOS %s (build %s) to TestFlight.\n' \
+            "$VERSION_NAME" "$VERSION_CODE"
