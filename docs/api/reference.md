@@ -92,7 +92,7 @@ unauthenticated.
   `set_seat`, `set_ready`, `start_hand`, `adjust_stack`, `act`,
   `rotate_invite`, `archive`, `set_default_stack`, `restore`,
   `leave_session`, `bulk_adjust_stack`, `remove_member`, `end_hand`,
-  `reset_chips`, `move_deal`. See
+  `reset_chips`, `move_deal`, `set_euchre_config`. See
   [permissions](permissions.md) for who may send each.
 - **`ApplyCommandResponse`** — `committed_state_version`,
   `committed_event_cursor`, and a fresh `session` view. The receipt is

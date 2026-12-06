@@ -913,14 +913,15 @@ pub struct EuchreRules {
     #[prost(uint32, tag="1")]
     pub target_score: u32,
     /// When the second trump round passes out, the dealer must name trump.
-    /// When false, the hand is thrown in and redealt instead. Provisional
-    /// default pending the owner decision in #42; the module implements
+    /// When false, the hand is thrown in and redealt instead. Official
+    /// default (confirmed Dec 6, 2026, #42): true; the module implements
     /// both behaviours.
     #[prost(bool, tag="2")]
     pub stick_the_dealer: bool,
-    /// Whether a defending player may also go alone. Pinned default in
-    /// #42: false — only the maker may go alone. The v1 module refuses
-    /// runs that set this: no defend-alone flow is pinned yet.
+    /// Whether a defending player may also go alone. Official default
+    /// (confirmed Dec 6, 2026, #42): false — only the maker may go alone.
+    /// The v1 module refuses runs that set this: no defend-alone flow is
+    /// pinned yet.
     #[prost(bool, tag="3")]
     pub allow_defend_alone: bool,
 }
@@ -2329,7 +2330,7 @@ pub struct ApplyCommandRequest {
     pub expected_turn_token: u64,
     /// The one command to apply. Leader-only and owner-only variants are
     /// refused for other callers; see docs/api/permissions.md.
-    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21")]
+    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22")]
     pub command: ::core::option::Option<apply_command_request::Command>,
 }
 /// Nested message and enum types in `ApplyCommandRequest`.
@@ -2403,12 +2404,39 @@ pub mod apply_command_request {
         /// seat after it deals when a hand is in progress or just settled.
         #[prost(message, tag="21")]
         MoveDeal(super::MoveDeal),
+        /// Set the Euchre variant options for the next hand (#42). Owner or
+        /// leader, between hands only: the hand in progress keeps the config
+        /// it was dealt under. `allow_defend_alone` is refused by the v1
+        /// module (no defend-alone flow is pinned yet).
+        #[prost(message, tag="22")]
+        SetEuchreConfig(super::SetEuchreConfig),
     }
 }
 impl ::prost::Name for ApplyCommandRequest {
 const NAME: &'static str = "ApplyCommandRequest";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ApplyCommandRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ApplyCommandRequest".into() }}
+/// Set the Euchre variant options for the next hand (#42). Owner or
+/// leader, between hands only.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct SetEuchreConfig {
+    /// When the second trump round passes out, the dealer must name trump.
+    /// When false, the hand is thrown in and redealt instead. Official
+    /// default (confirmed Dec 6, 2026): true.
+    #[prost(bool, tag="1")]
+    pub stick_the_dealer: bool,
+    /// Whether a defending player may also go alone. Official default
+    /// (confirmed Dec 6, 2026): false — only the maker may go alone. The
+    /// v1 module refuses runs that set this: no defend-alone flow is
+    /// pinned yet.
+    #[prost(bool, tag="2")]
+    pub allow_defend_alone: bool,
+}
+impl ::prost::Name for SetEuchreConfig {
+const NAME: &'static str = "SetEuchreConfig";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SetEuchreConfig".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SetEuchreConfig".into() }}
 /// Move a member to a seat, or back to the rail. Leader only.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

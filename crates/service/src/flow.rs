@@ -1201,6 +1201,29 @@ impl GameRun {
             )?))),
         }
     }
+
+    /// Replace the Euchre variant options for the next hand (#42).
+    /// Only meaningful on a Euchre run; the caller must refuse the
+    /// change mid-hand — the hand in progress keeps the config it was
+    /// dealt under, and this only retargets the next deal.
+    ///
+    /// # Errors
+    ///
+    /// [`FlowRefusal::invalid_rules`] when this run is not Euchre, or
+    /// the config is invalid (a zero target score, or defending alone,
+    /// which the v1 module refuses).
+    pub fn set_euchre_config(&mut self, config: EuchreConfig) -> Result<(), FlowRefusal> {
+        config
+            .validate()
+            .map_err(|_| FlowRefusal::invalid_rules())?;
+        match self {
+            Self::Euchre(flow) => {
+                flow.set_config(config);
+                Ok(())
+            }
+            _ => Err(FlowRefusal::invalid_rules()),
+        }
+    }
 }
 
 /// Whether the hand `flow` holds reports complete through `module`.

@@ -812,6 +812,14 @@ where
         &self.config
     }
 
+    /// Replace the run's variant options between hands (#42). The hand
+    /// in progress — if any — keeps the config it was dealt under: each
+    /// hand's state carries its own copy, dealt from this config at
+    /// `start_hand`. Callers must refuse the change mid-hand.
+    pub fn set_config(&mut self, config: M::Config) {
+        self.config = config;
+    }
+
     /// The team per seat position (`0` is unteamed).
     #[must_use]
     pub const fn teams(&self) -> [u8; MAX_SEATS] {

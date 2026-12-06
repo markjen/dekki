@@ -1753,6 +1753,10 @@ fn command_for(
                 })?;
             Ok(TableCommand::MoveDeal { seat })
         }
+        Some(Wire::SetEuchreConfig(request)) => Ok(TableCommand::SetEuchreConfig {
+            stick_the_dealer: request.stick_the_dealer,
+            allow_defend_alone: request.allow_defend_alone,
+        }),
         None => Err(ServiceError::InvalidArgument("missing command".to_owned())),
     }
 }

@@ -6,7 +6,9 @@ a reduced deck is formally modeled in
 `crates/games/euchre`, and the wire messages are
 [euchre.proto](../../api/dekki/card/v1/euchre.proto).
 
-> **Owner decisions proposed for confirmation** (#42):
+> **Owner decisions confirmed** (#42, Dec 6, 2026 — Mark: "Use official
+> rules as default. Allow session owner or leader to flip configuration
+> in the admin ui."):
 > 1. **Stick-the-dealer vs. redeal**: this ruleset defaults to
 >    **stick-the-dealer** — when the second trump round passes out, the
 >    dealer must name trump, so no hand is thrown in. The redeal
@@ -14,10 +16,13 @@ a reduced deck is formally modeled in
 >    same `stick_the_dealer` flag and modeled in
 >    [EuchreRedeal.cfg](../../spec/alternatives/EuchreRedeal.cfg), so
 >    flipping the decision is a one-line config change. The
->    stick-the-dealer default is **provisional** until Mark confirms it.
-> 2. **Defending alone**: **not allowed** (the #42 default) — only the
+>    session owner or leader can flip it in the admin UI (see §10);
+>    the flip applies to the next hand, never to the hand in progress.
+> 2. **Defending alone**: **not allowed** — only the
 >    maker may go alone. The v1 module refuses runs that set
->    `allow_defend_alone`: no defend-alone flow is pinned yet.
+>    `allow_defend_alone`: no defend-alone flow is pinned yet, so the
+>    admin UI shows that option as unavailable until a flow is pinned
+>    (#42 follow-up).
 
 ## 1. Table, deck, and teams
 
@@ -147,3 +152,26 @@ A; three cards per seat, three tricks) and a fixed deal, so TLC
 checks it exhaustively (14,003 states). The reduced deck still covers
 every scoring vector: makers take three (march), two (make), or one or
 none (euchred), with and without going alone.
+
+## 10. Changing the configuration (admin UI)
+
+The session owner or acting leader can flip the variant options for
+the next hand, from the lobby's Table menu → **Euchre settings**
+(`ApplyCommand` → `set_euchre_config`, `SetEuchreConfig`):
+
+- **Stick the dealer** (on by default): when the second trump round
+  passes out, the dealer must name trump. Off, the hand is redealt
+  instead. The flip selects which pre-modeled config the next hand
+  deals under (`Euchre.tla` with `STICK = TRUE`, or
+  `EuchreRedeal.cfg` with `STICK = FALSE`); it changes no flow
+  variable, so there is no new model action for it (see the
+  `SetEuchreConfig` note in `spec/GameFlow.tla`).
+- **Defend alone**: shown disabled. Defending alone is not allowed and
+  no defend-alone flow is pinned yet, so the server refuses any
+  request that sets it; flipping it is a #42 follow-up.
+
+The flip is between hands only: the hand in progress keeps the config
+it was dealt under, and the server refuses the command mid-hand, on an
+archived table, and on a table whose selected game is not Euchre.
+Choosing Euchre again in Choose game keeps the current flip — it
+prefills from the table's rules instead of resetting to the default.

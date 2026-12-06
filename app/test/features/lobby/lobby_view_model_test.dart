@@ -1,4 +1,5 @@
 import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart' as wire;
+import 'package:dekki/api/gen/dekki/card/v1/euchre.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/hearts.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
@@ -241,7 +242,51 @@ void main() {
           rules: _euchreRules(),
         ),
       );
-      expect(model.settingsSummary, 'Target 10 points · teams 1 & 3 vs 2 & 4');
+      expect(
+        model.settingsSummary,
+        'Target 10 points · teams 1 & 3 vs 2 & 4 · stick the dealer',
+      );
+    });
+
+    test('Euchre summary names the redeal variant when flipped', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: _euchreTable(),
+          rules: _euchreRules(stickTheDealer: false),
+        ),
+      );
+      expect(
+        model.settingsSummary,
+        'Target 10 points · teams 1 & 3 vs 2 & 4 · '
+        'redeal if everyone passes',
+      );
+    });
+
+    test('Euchre config defaults to stick-the-dealer without settings', () {
+      // No euchre sub-message at all: the official default (#42) applies.
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: _euchreTable(),
+          rules: GameRules(game: wire.Game.GAME_EUCHRE, rulesVersion: '1'),
+        ),
+      );
+      expect(model.isEuchre, isTrue);
+      expect(model.euchreStickTheDealer, isTrue);
+      expect(model.euchreAllowDefendAlone, isFalse);
+    });
+
+    test('Euchre config reads a leader’s redeal flip', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: _euchreTable(),
+          rules: _euchreRules(stickTheDealer: false),
+        ),
+      );
+      expect(model.euchreStickTheDealer, isFalse);
+      expect(model.euchreAllowDefendAlone, isFalse);
     });
 
     test('Big Two shows the pinned variant', () {
@@ -294,8 +339,12 @@ GameRules _holdEmRules() {
   );
 }
 
-GameRules _euchreRules() {
-  return GameRules(game: wire.Game.GAME_EUCHRE, rulesVersion: '1');
+GameRules _euchreRules({bool stickTheDealer = true}) {
+  return GameRules(
+    game: wire.Game.GAME_EUCHRE,
+    rulesVersion: '1',
+    euchre: EuchreRules(targetScore: 10, stickTheDealer: stickTheDealer),
+  );
 }
 
 List<MemberView> _heartsTable({int seated = 4, List<String> rail = const []}) {

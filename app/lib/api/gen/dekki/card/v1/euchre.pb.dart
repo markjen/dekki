@@ -95,8 +95,8 @@ class EuchreRules extends $pb.GeneratedMessage {
   void clearTargetScore() => clearField(1);
 
   /// When the second trump round passes out, the dealer must name trump.
-  /// When false, the hand is thrown in and redealt instead. Provisional
-  /// default pending the owner decision in #42; the module implements
+  /// When false, the hand is thrown in and redealt instead. Official
+  /// default (confirmed Dec 6, 2026, #42): true; the module implements
   /// both behaviours.
   @$pb.TagNumber(2)
   $core.bool get stickTheDealer => $_getBF(1);
@@ -110,9 +110,10 @@ class EuchreRules extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearStickTheDealer() => clearField(2);
 
-  /// Whether a defending player may also go alone. Pinned default in
-  /// #42: false — only the maker may go alone. The v1 module refuses
-  /// runs that set this: no defend-alone flow is pinned yet.
+  /// Whether a defending player may also go alone. Official default
+  /// (confirmed Dec 6, 2026, #42): false — only the maker may go alone.
+  /// The v1 module refuses runs that set this: no defend-alone flow is
+  /// pinned yet.
   @$pb.TagNumber(3)
   $core.bool get allowDefendAlone => $_getBF(2);
   @$pb.TagNumber(3)

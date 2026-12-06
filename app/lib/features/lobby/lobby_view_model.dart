@@ -289,6 +289,26 @@ class LobbyViewModel {
   bool get viewerIsSeated => viewerSeatNumber != null;
   bool get viewerIsOnRail => viewerMember != null && viewerSeatNumber == null;
 
+  bool get isEuchre => game == wire.Game.GAME_EUCHRE;
+
+  /// The Euchre config the next hand deals under. Stick-the-dealer is
+  /// the official default (#42), so absent settings read as stick.
+  bool get euchreStickTheDealer {
+    if (!session.hasSelectedRules() || !session.selectedRules.hasEuchre()) {
+      return true;
+    }
+    return session.selectedRules.euchre.stickTheDealer;
+  }
+
+  /// Defending alone is not allowed (#42); no defend-alone flow is
+  /// pinned yet, so this is false unless a future run carries it.
+  bool get euchreAllowDefendAlone {
+    if (!session.hasSelectedRules() || !session.selectedRules.hasEuchre()) {
+      return false;
+    }
+    return session.selectedRules.euchre.allowDefendAlone;
+  }
+
   String get title => session.title;
 
   String get gameLabelText {
@@ -325,8 +345,11 @@ class LobbyViewModel {
       wire.Game.GAME_BIG_TWO => 'Pinned variant · 4 seats',
       wire.Game.GAME_EUCHRE => () {
         final target = rules.hasEuchre() ? rules.euchre.targetScore : 0;
+        final variant = euchreStickTheDealer
+            ? 'stick the dealer'
+            : 'redeal if everyone passes';
         return 'Target ${target > 0 ? target : 10} points · '
-            'teams 1 & 3 vs 2 & 4';
+            'teams 1 & 3 vs 2 & 4 · $variant';
       }(),
       _ => null,
     };

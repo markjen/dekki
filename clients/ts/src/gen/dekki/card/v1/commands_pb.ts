@@ -22,7 +22,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file dekki/card/v1/commands.proto.
  */
 export const file_dekki_card_v1_commands: GenFile = /*@__PURE__*/
-  fileDesc("ChxkZWtraS9jYXJkL3YxL2NvbW1hbmRzLnByb3RvEg1kZWtraS5jYXJkLnYxIvwGChNBcHBseUNvbW1hbmRSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSEgoKcmVxdWVzdF9pZBgCIAEoCRIeChZleHBlY3RlZF9zdGF0ZV92ZXJzaW9uGAMgASgEEhcKD2F1dGhvcml0eV9lcG9jaBgEIAEoBBIbChNleHBlY3RlZF90dXJuX3Rva2VuGBAgASgEEi8KC3NlbGVjdF9nYW1lGAUgASgLMhguZGVra2kuY2FyZC52MS5HYW1lUnVsZXNIABItCghzZXRfc2VhdBgGIAEoCzIZLmRla2tpLmNhcmQudjEuU2VhdENoYW5nZUgAEiwKCXNldF9yZWFkeRgHIAEoCzIXLmRla2tpLmNhcmQudjEuU2V0UmVhZHlIABIqCgpzdGFydF9oYW5kGAggASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEjIKDGFkanVzdF9zdGFjaxgJIAEoCzIaLmRla2tpLmNhcmQudjEuQWRqdXN0U3RhY2tIABIpCgNhY3QYCiABKAsyGi5kZWtraS5jYXJkLnYxLlR1cm5Db21tYW5kSAASLQoNcm90YXRlX2ludml0ZRgLIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABInCgdhcmNoaXZlGAwgASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEhsKEXNldF9kZWZhdWx0X3N0YWNrGA0gASgESAASJwoHcmVzdG9yZRgOIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABItCg1sZWF2ZV9zZXNzaW9uGA8gASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEjsKEWJ1bGtfYWRqdXN0X3N0YWNrGBEgASgLMh4uZGVra2kuY2FyZC52MS5CdWxrQWRqdXN0U3RhY2tIABI0Cg1yZW1vdmVfbWVtYmVyGBIgASgLMhsuZGVra2kuY2FyZC52MS5SZW1vdmVNZW1iZXJIABIoCghlbmRfaGFuZBgTIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABIrCgtyZXNldF9jaGlwcxgUIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABIsCgltb3ZlX2RlYWwYFSABKAsyFy5kZWtraS5jYXJkLnYxLk1vdmVEZWFsSABCCQoHY29tbWFuZCJJCgpTZWF0Q2hhbmdlEhEKCW1lbWJlcl9pZBgBIAEoCRIYCgtzZWF0X251bWJlchgCIAEoDUgAiAEBQg4KDF9zZWF0X251bWJlciIZCghTZXRSZWFkeRINCgVyZWFkeRgBIAEoCCIhCgxSZW1vdmVNZW1iZXISEQoJbWVtYmVyX2lkGAEgASgJIh8KCE1vdmVEZWFsEhMKC3NlYXRfbnVtYmVyGAEgASgNImgKC0FkanVzdFN0YWNrEhEKCW1lbWJlcl9pZBgBIAEoCRINCgVkZWx0YRgCIAEoEhIOCgZyZWFzb24YAyABKAkSJwoEa2luZBgEIAEoDjIZLmRla2tpLmNhcmQudjEuQWRqdXN0S2luZCJCCg9CdWxrQWRqdXN0U3RhY2sSLwoLYWRqdXN0bWVudHMYASADKAsyGi5kZWtraS5jYXJkLnYxLkFkanVzdFN0YWNrIs8CCgtUdXJuQ29tbWFuZBIPCgdoYW5kX2lkGAEgASgJEi4KBmhlYXJ0cxgMIAEoCzIcLmRla2tpLmNhcmQudjEuSGVhcnRzQ29tbWFuZEgAEi8KB2hvbGRfZW0YDSABKAsyHC5kZWtraS5jYXJkLnYxLkhvbGRFbUNvbW1hbmRIABIvCgdiaWdfdHdvGA4gASgLMhwuZGVra2kuY2FyZC52MS5CaWdUd29Db21tYW5kSAASLgoGZXVjaHJlGA8gASgLMhwuZGVra2kuY2FyZC52MS5FdWNocmVDb21tYW5kSABCCAoGYWN0aW9uSgQIAhAMUgpwbGF5X2NhcmRzUgpwYXNzX2NhcmRzUglwYXNzX3R1cm5SDGNob29zZV90cnVtcFIHZGlzY2FyZFIFY2hlY2tSBGNhbGxSCHdhZ2VyX3RvUgRmb2xkUgZhbGxfaW4ihAEKFEFwcGx5Q29tbWFuZFJlc3BvbnNlEh8KF2NvbW1pdHRlZF9zdGF0ZV92ZXJzaW9uGAEgASgEEh4KFmNvbW1pdHRlZF9ldmVudF9jdXJzb3IYAiABKAQSKwoHc2Vzc2lvbhgDIAEoCzIaLmRla2tpLmNhcmQudjEuU2Vzc2lvblZpZXcqdQoKQWRqdXN0S2luZBIbChdBREpVU1RfS0lORF9VTlNQRUNJRklFRBAAEhUKEUFESlVTVF9LSU5EX0dSQU5UEAESGgoWQURKVVNUX0tJTkRfQ09SUkVDVElPThACEhcKE0FESlVTVF9LSU5EX1JFTU9WQUwQA2IGcHJvdG8z", [file_dekki_card_v1_big_two, file_dekki_card_v1_common, file_dekki_card_v1_euchre, file_dekki_card_v1_hearts, file_dekki_card_v1_holdem, file_dekki_card_v1_table]);
+  fileDesc("ChxkZWtraS9jYXJkL3YxL2NvbW1hbmRzLnByb3RvEg1kZWtraS5jYXJkLnYxIrkHChNBcHBseUNvbW1hbmRSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSEgoKcmVxdWVzdF9pZBgCIAEoCRIeChZleHBlY3RlZF9zdGF0ZV92ZXJzaW9uGAMgASgEEhcKD2F1dGhvcml0eV9lcG9jaBgEIAEoBBIbChNleHBlY3RlZF90dXJuX3Rva2VuGBAgASgEEi8KC3NlbGVjdF9nYW1lGAUgASgLMhguZGVra2kuY2FyZC52MS5HYW1lUnVsZXNIABItCghzZXRfc2VhdBgGIAEoCzIZLmRla2tpLmNhcmQudjEuU2VhdENoYW5nZUgAEiwKCXNldF9yZWFkeRgHIAEoCzIXLmRla2tpLmNhcmQudjEuU2V0UmVhZHlIABIqCgpzdGFydF9oYW5kGAggASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEjIKDGFkanVzdF9zdGFjaxgJIAEoCzIaLmRla2tpLmNhcmQudjEuQWRqdXN0U3RhY2tIABIpCgNhY3QYCiABKAsyGi5kZWtraS5jYXJkLnYxLlR1cm5Db21tYW5kSAASLQoNcm90YXRlX2ludml0ZRgLIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABInCgdhcmNoaXZlGAwgASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEhsKEXNldF9kZWZhdWx0X3N0YWNrGA0gASgESAASJwoHcmVzdG9yZRgOIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABItCg1sZWF2ZV9zZXNzaW9uGA8gASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEjsKEWJ1bGtfYWRqdXN0X3N0YWNrGBEgASgLMh4uZGVra2kuY2FyZC52MS5CdWxrQWRqdXN0U3RhY2tIABI0Cg1yZW1vdmVfbWVtYmVyGBIgASgLMhsuZGVra2kuY2FyZC52MS5SZW1vdmVNZW1iZXJIABIoCghlbmRfaGFuZBgTIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABIrCgtyZXNldF9jaGlwcxgUIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABIsCgltb3ZlX2RlYWwYFSABKAsyFy5kZWtraS5jYXJkLnYxLk1vdmVEZWFsSAASOwoRc2V0X2V1Y2hyZV9jb25maWcYFiABKAsyHi5kZWtraS5jYXJkLnYxLlNldEV1Y2hyZUNvbmZpZ0gAQgkKB2NvbW1hbmQiRwoPU2V0RXVjaHJlQ29uZmlnEhgKEHN0aWNrX3RoZV9kZWFsZXIYASABKAgSGgoSYWxsb3dfZGVmZW5kX2Fsb25lGAIgASgIIkkKClNlYXRDaGFuZ2USEQoJbWVtYmVyX2lkGAEgASgJEhgKC3NlYXRfbnVtYmVyGAIgASgNSACIAQFCDgoMX3NlYXRfbnVtYmVyIhkKCFNldFJlYWR5Eg0KBXJlYWR5GAEgASgIIiEKDFJlbW92ZU1lbWJlchIRCgltZW1iZXJfaWQYASABKAkiHwoITW92ZURlYWwSEwoLc2VhdF9udW1iZXIYASABKA0iaAoLQWRqdXN0U3RhY2sSEQoJbWVtYmVyX2lkGAEgASgJEg0KBWRlbHRhGAIgASgSEg4KBnJlYXNvbhgDIAEoCRInCgRraW5kGAQgASgOMhkuZGVra2kuY2FyZC52MS5BZGp1c3RLaW5kIkIKD0J1bGtBZGp1c3RTdGFjaxIvCgthZGp1c3RtZW50cxgBIAMoCzIaLmRla2tpLmNhcmQudjEuQWRqdXN0U3RhY2sizwIKC1R1cm5Db21tYW5kEg8KB2hhbmRfaWQYASABKAkSLgoGaGVhcnRzGAwgASgLMhwuZGVra2kuY2FyZC52MS5IZWFydHNDb21tYW5kSAASLwoHaG9sZF9lbRgNIAEoCzIcLmRla2tpLmNhcmQudjEuSG9sZEVtQ29tbWFuZEgAEi8KB2JpZ190d28YDiABKAsyHC5kZWtraS5jYXJkLnYxLkJpZ1R3b0NvbW1hbmRIABIuCgZldWNocmUYDyABKAsyHC5kZWtraS5jYXJkLnYxLkV1Y2hyZUNvbW1hbmRIAEIICgZhY3Rpb25KBAgCEAxSCnBsYXlfY2FyZHNSCnBhc3NfY2FyZHNSCXBhc3NfdHVyblIMY2hvb3NlX3RydW1wUgdkaXNjYXJkUgVjaGVja1IEY2FsbFIId2FnZXJfdG9SBGZvbGRSBmFsbF9pbiKEAQoUQXBwbHlDb21tYW5kUmVzcG9uc2USHwoXY29tbWl0dGVkX3N0YXRlX3ZlcnNpb24YASABKAQSHgoWY29tbWl0dGVkX2V2ZW50X2N1cnNvchgCIAEoBBIrCgdzZXNzaW9uGAMgASgLMhouZGVra2kuY2FyZC52MS5TZXNzaW9uVmlldyp1CgpBZGp1c3RLaW5kEhsKF0FESlVTVF9LSU5EX1VOU1BFQ0lGSUVEEAASFQoRQURKVVNUX0tJTkRfR1JBTlQQARIaChZBREpVU1RfS0lORF9DT1JSRUNUSU9OEAISFwoTQURKVVNUX0tJTkRfUkVNT1ZBTBADYgZwcm90bzM", [file_dekki_card_v1_big_two, file_dekki_card_v1_common, file_dekki_card_v1_euchre, file_dekki_card_v1_hearts, file_dekki_card_v1_holdem, file_dekki_card_v1_table]);
 
 /**
  * One command applied to a session. Exactly one `command` variant is set.
@@ -227,6 +227,17 @@ export type ApplyCommandRequest = Message<"dekki.card.v1.ApplyCommandRequest"> &
      */
     value: MoveDeal;
     case: "moveDeal";
+  } | {
+    /**
+     * Set the Euchre variant options for the next hand (#42). Owner or
+     * leader, between hands only: the hand in progress keeps the config
+     * it was dealt under. `allow_defend_alone` is refused by the v1
+     * module (no defend-alone flow is pinned yet).
+     *
+     * @generated from field: dekki.card.v1.SetEuchreConfig set_euchre_config = 22;
+     */
+    value: SetEuchreConfig;
+    case: "setEuchreConfig";
   } | { case: undefined; value?: undefined };
 };
 
@@ -236,6 +247,40 @@ export type ApplyCommandRequest = Message<"dekki.card.v1.ApplyCommandRequest"> &
  */
 export const ApplyCommandRequestSchema: GenMessage<ApplyCommandRequest> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_commands, 0);
+
+/**
+ * Set the Euchre variant options for the next hand (#42). Owner or
+ * leader, between hands only.
+ *
+ * @generated from message dekki.card.v1.SetEuchreConfig
+ */
+export type SetEuchreConfig = Message<"dekki.card.v1.SetEuchreConfig"> & {
+  /**
+   * When the second trump round passes out, the dealer must name trump.
+   * When false, the hand is thrown in and redealt instead. Official
+   * default (confirmed Dec 6, 2026): true.
+   *
+   * @generated from field: bool stick_the_dealer = 1;
+   */
+  stickTheDealer: boolean;
+
+  /**
+   * Whether a defending player may also go alone. Official default
+   * (confirmed Dec 6, 2026): false — only the maker may go alone. The
+   * v1 module refuses runs that set this: no defend-alone flow is
+   * pinned yet.
+   *
+   * @generated from field: bool allow_defend_alone = 2;
+   */
+  allowDefendAlone: boolean;
+};
+
+/**
+ * Describes the message dekki.card.v1.SetEuchreConfig.
+ * Use `create(SetEuchreConfigSchema)` to create a new message.
+ */
+export const SetEuchreConfigSchema: GenMessage<SetEuchreConfig> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_commands, 1);
 
 /**
  * Move a member to a seat, or back to the rail. Leader only.
@@ -263,7 +308,7 @@ export type SeatChange = Message<"dekki.card.v1.SeatChange"> & {
  * Use `create(SeatChangeSchema)` to create a new message.
  */
 export const SeatChangeSchema: GenMessage<SeatChange> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_commands, 1);
+  messageDesc(file_dekki_card_v1_commands, 2);
 
 /**
  * Mark the caller ready (or not) for the next hand.
@@ -284,7 +329,7 @@ export type SetReady = Message<"dekki.card.v1.SetReady"> & {
  * Use `create(SetReadySchema)` to create a new message.
  */
 export const SetReadySchema: GenMessage<SetReady> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_commands, 2);
+  messageDesc(file_dekki_card_v1_commands, 3);
 
 /**
  * Remove another member from the session. Owner only, between hands.
@@ -305,7 +350,7 @@ export type RemoveMember = Message<"dekki.card.v1.RemoveMember"> & {
  * Use `create(RemoveMemberSchema)` to create a new message.
  */
 export const RemoveMemberSchema: GenMessage<RemoveMember> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_commands, 3);
+  messageDesc(file_dekki_card_v1_commands, 4);
 
 /**
  * Move the dealer button to another seat. Leader only.
@@ -326,7 +371,7 @@ export type MoveDeal = Message<"dekki.card.v1.MoveDeal"> & {
  * Use `create(MoveDealSchema)` to create a new message.
  */
 export const MoveDealSchema: GenMessage<MoveDeal> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_commands, 4);
+  messageDesc(file_dekki_card_v1_commands, 5);
 
 /**
  * One host stack adjustment (#63). Leader only, between hands.
@@ -370,7 +415,7 @@ export type AdjustStack = Message<"dekki.card.v1.AdjustStack"> & {
  * Use `create(AdjustStackSchema)` to create a new message.
  */
 export const AdjustStackSchema: GenMessage<AdjustStack> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_commands, 5);
+  messageDesc(file_dekki_card_v1_commands, 6);
 
 /**
  * Several adjustments in one command. The client presents the whole batch
@@ -396,7 +441,7 @@ export type BulkAdjustStack = Message<"dekki.card.v1.BulkAdjustStack"> & {
  * Use `create(BulkAdjustStackSchema)` to create a new message.
  */
 export const BulkAdjustStackSchema: GenMessage<BulkAdjustStack> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_commands, 6);
+  messageDesc(file_dekki_card_v1_commands, 7);
 
 /**
  * A turn action inside the active hand. Exactly one per-game slot is set:
@@ -458,7 +503,7 @@ export type TurnCommand = Message<"dekki.card.v1.TurnCommand"> & {
  * Use `create(TurnCommandSchema)` to create a new message.
  */
 export const TurnCommandSchema: GenMessage<TurnCommand> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_commands, 7);
+  messageDesc(file_dekki_card_v1_commands, 8);
 
 /**
  * The receipt for a committed command, plus a fresh authorized view when
@@ -496,7 +541,7 @@ export type ApplyCommandResponse = Message<"dekki.card.v1.ApplyCommandResponse">
  * Use `create(ApplyCommandResponseSchema)` to create a new message.
  */
 export const ApplyCommandResponseSchema: GenMessage<ApplyCommandResponse> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_commands, 8);
+  messageDesc(file_dekki_card_v1_commands, 9);
 
 /**
  * The kind of a host stack adjustment (#63). Grant adds chips, correction

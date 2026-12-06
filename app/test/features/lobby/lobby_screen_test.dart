@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dekki/api/gen/dekki/card/v1/commands.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart' as wire;
+import 'package:dekki/api/gen/dekki/card/v1/euchre.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/hearts.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
@@ -629,6 +630,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Chips'), findsOneWidget);
     expect(find.text('Move deal'), findsOneWidget);
+    expect(find.text('Euchre settings'), findsNothing);
     expect(find.text('End hand'), findsNothing);
     expect(commands.submitted, isEmpty);
 
@@ -678,6 +680,38 @@ void main() {
     final deal = commands.submitted.single;
     expect(deal.whichCommand(), ApplyCommandRequest_Command.moveDeal);
     expect(deal.moveDeal.seatNumber, 2);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('euchre settings flip submits stick-the-dealer off', (
+    tester,
+  ) async {
+    final transport = _Transport()..rules = _euchreRules();
+    final commands = _CommandTransport();
+    final sync = _sync(transport);
+    await _show(tester, sync, commands);
+
+    await tester.tap(find.byTooltip('Table menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Euchre settings'), findsOneWidget);
+
+    await tester.tap(find.text('Euchre settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Applies to the next hand'), findsOneWidget);
+    final defend = find.widgetWithText(SwitchListTile, 'Defend alone');
+    expect(tester.widget<SwitchListTile>(defend).onChanged, isNull);
+    await tester.tap(find.widgetWithText(SwitchListTile, 'Stick the dealer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Save Euchre settings'));
+    await tester.pumpAndSettle();
+
+    expect(commands.submitted, hasLength(1));
+    final config = commands.submitted.single;
+    expect(config.whichCommand(), ApplyCommandRequest_Command.setEuchreConfig);
+    expect(config.setEuchreConfig.stickTheDealer, isFalse);
+    expect(config.setEuchreConfig.allowDefendAlone, isFalse);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await sync.dispose();
@@ -917,6 +951,14 @@ Future<void> _show(
     ),
   );
   await tester.pumpAndSettle();
+}
+
+GameRules _euchreRules() {
+  return GameRules(
+    game: wire.Game.GAME_EUCHRE,
+    rulesVersion: '1',
+    euchre: EuchreRules(targetScore: 10, stickTheDealer: true),
+  );
 }
 
 GameRules _heartsRules() {
