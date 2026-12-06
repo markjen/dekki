@@ -217,7 +217,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `percent-encoding` | `2.3.2` | MIT OR Apache-2.0 | https://github.com/servo/rust-url/ |
 | `pin-project` | `1.2.0` | Apache-2.0 OR MIT | https://github.com/taiki-e/pin-project |
 | `pin-project-internal` | `1.2.0` | Apache-2.0 OR MIT | https://github.com/taiki-e/pin-project |
-| `pin-project-lite` | `0.2.18` | Apache-2.0 OR MIT | https://github.com/taiki-e/pin-project-lite |
+| `pin-project-lite` | `0.2.19` | Apache-2.0 OR MIT | https://github.com/taiki-e/pin-project-lite |
 | `pkcs1` | `0.7.5` | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats/tree/master/pkcs1 |
 | `pkcs8` | `0.10.2` | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats/tree/master/pkcs8 |
 | `pkg-config` | `0.3.34` | MIT OR Apache-2.0 | https://github.com/rust-lang/pkg-config-rs |

@@ -35,10 +35,9 @@ module "web" {
   hosting_site_id = "dekki-staging"
   service_name    = module.app.service_name
 
-  # The api. domain mapping stays off until dekki.games is verified
-  # for dekki-staging (Search Console, once per project) — the
-  # mapping create fails without it. play.staging.dekki.games does
-  # not need that verification. Flip to true in a follow-up once
-  # verification is done; see infra/modules/web/README.md.
-  enable_api_mapping = false
+  # dekki.games is verified for dekki-staging (Search Console, once
+  # per project) — the api. mapping create requires it.
+  # play.staging.dekki.games does not need that verification. See
+  # infra/modules/web/README.md.
+  enable_api_mapping = true
 }
