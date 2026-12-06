@@ -201,16 +201,13 @@ button with an inert visual preview.
 
 ## Open questions
 
-- **Big Two opening card after hand 1.** The mockup has 3♦ open hand 1 only;
-  [Big Two ruleset](rules/big-two.md) proposes the previous hand's 1st-place
-  winner leading later hands with any legal combination (alternative: 3♦ opens
-  every hand), pending owner confirmation
-  ([#41](https://github.com/markjen/dekki/issues/41)).
-- **Big Two end of hand.** The mockup plays out to a full finishing order;
-  [Big Two ruleset](rules/big-two.md) proposes keeping the full finishing order
-  as the default (alternative: stop when the first player goes out and rank the
-  rest by cards left), pending owner confirmation
-  ([#41](https://github.com/markjen/dekki/issues/41)).
+- **Big Two opening card after hand 1.** Decided
+  ([#158](https://github.com/markjen/dekki/issues/158)): 3♦ opens hand 1 only,
+  as in the mockup; the previous hand's 1st-place finisher leads later hands
+  with any legal combination ([Big Two ruleset](rules/big-two.md)).
+- **Big Two end of hand.** Decided
+  ([#158](https://github.com/markjen/dekki/issues/158)): play continues to a
+  full finishing order, 1st to 4th, as in the Finish mockup.
 - **Which seats play a 4-seat game** after switching from a larger Hold'em
   table. Decided ([#84](https://github.com/markjen/dekki/issues/84)): the
   switch preview is pre-filled with seats 1–4 in clockwise order from the
