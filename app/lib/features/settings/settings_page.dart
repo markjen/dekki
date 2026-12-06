@@ -42,6 +42,7 @@ class SettingsPage extends StatefulWidget {
     required this.config,
     required this.onAccountTap,
     this.accountStatus = 'Guest on this phone',
+    this.onSignOut,
     this.onDeleteAccount,
     this.onClearGuestData,
     this.openLink,
@@ -57,12 +58,15 @@ class SettingsPage extends StatefulWidget {
   final AppConfig config;
 
   /// Account status line, for example `Guest on this phone` or a signed-in
-  /// name. Guest until sign-in lands (#69); the accounts UI owns the real
-  /// status (#88).
+  /// name and provider (e.g. `Priya · Google`, #88).
   final String accountStatus;
 
   /// Called when the user taps the account row or the Sign in button.
   final VoidCallback onAccountTap;
+
+  /// Signs out of the signed-in account (#88). When non-null, the account
+  /// row shows a Sign out button instead of Sign in.
+  final Future<void> Function()? onSignOut;
 
   /// Deletes the signed-in account (#97). The page asks for explicit
   /// confirmation before calling this. Null until sign-in lands (#69)
@@ -216,11 +220,18 @@ class _SettingsPageState extends State<SettingsPage> {
                     leading: const Icon(Icons.account_circle_outlined),
                     title: const Text('Account'),
                     subtitle: Text(widget.accountStatus),
-                    trailing: FilledButton.tonal(
-                      onPressed: widget.onAccountTap,
-                      child: const Text('Sign in'),
-                    ),
-                    onTap: widget.onAccountTap,
+                    trailing: widget.onSignOut != null
+                        ? OutlinedButton(
+                            onPressed: () => widget.onSignOut!(),
+                            child: const Text('Sign out'),
+                          )
+                        : FilledButton.tonal(
+                            onPressed: widget.onAccountTap,
+                            child: const Text('Sign in'),
+                          ),
+                    onTap: widget.onSignOut != null
+                        ? null
+                        : widget.onAccountTap,
                   ),
                   if (widget.onDeleteAccount != null)
                     ListTile(
