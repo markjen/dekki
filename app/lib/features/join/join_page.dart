@@ -378,7 +378,8 @@ class _JoinPageState extends State<JoinPage> {
         ),
         const SizedBox(height: 8),
         Text(
-          'The lobby arrives with #87; for now, head back Home.',
+          // The lobby is #87; players never see issue numbers (#542).
+          'The table lobby isn\u2019t ready yet. For now, head back Home.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 16),

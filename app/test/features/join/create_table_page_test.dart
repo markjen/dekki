@@ -105,7 +105,7 @@ void main() {
 
     expect(creator.calls, 0);
     expect(
-      find.textContaining('Nearby tables arrive with #31'),
+      find.textContaining('Nearby tables aren\u2019t available yet'),
       findsOneWidget,
     );
     // Still on the create page, values intact.
