@@ -152,6 +152,35 @@ void main() {
     expect(find.text('Join table'), findsOneWidget);
   });
 
+  testWidgets('Retry stays reachable in a short viewport', (tester) async {
+    // 640x260: the app bar, bottom navigation and the Create/Join footer
+    // leave less height than the error message and Retry need, so the
+    // error section scrolls instead of overflowing (#469 review).
+    tester.view.physicalSize = const Size(640, 260);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await openShell(tester, FlakyRecentTablesSource());
+    expect(tester.takeException(), isNull);
+    expect(find.text('Create table'), findsOneWidget);
+    expect(find.text('Join table'), findsOneWidget);
+
+    final retry = find.widgetWithText(FilledButton, 'Retry');
+    await tester.scrollUntilVisible(
+      retry,
+      24,
+      scrollable: find.descendant(
+        of: find.byType(SingleChildScrollView),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(retry.hitTestable(), findsOneWidget);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.text("Couldn't load your recent tables."), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('in-hand tables sort first with a Rejoin action', (tester) async {
     await openShell(tester, FakeRecentTablesSource());
     expect(find.text('Friday cards'), findsOneWidget);

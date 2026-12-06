@@ -216,20 +216,31 @@ class _RecentTablesError extends StatelessWidget {
 
   final VoidCallback onRetry;
 
+  /// Centered when the section has room; scrolls when the Create/Join
+  /// footer leaves less height than the message and Retry need, so Retry
+  /// stays reachable on short viewports.
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Semantics(
-            container: true,
-            liveRegion: true,
-            child: const Text("Couldn't load your recent tables."),
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Semantics(
+                  container: true,
+                  liveRegion: true,
+                  child: const Text("Couldn't load your recent tables."),
+                ),
+                const SizedBox(height: 12),
+                FilledButton(onPressed: onRetry, child: const Text('Retry')),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
-          FilledButton(onPressed: onRetry, child: const Text('Retry')),
-        ],
+        ),
       ),
     );
   }
