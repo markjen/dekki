@@ -6,6 +6,9 @@ on:
       - ".github/workflows/release-android.yml"
       - "app/.fvmrc"
       - "app/android/**"
+      - "app/packages/dekki_host/android/**"
+      - "scripts/build-android-ffi.sh"
+      - "crates/ffi/**"
   push:
     tags:
       - "android/v*"
@@ -13,11 +16,17 @@ on:
 permissions:
   contents: read
 
+env:
+  # The NDK version Flutter 3.50 pins (packages/flutter_tools/lib/src/
+  # android/gradle_utils.dart). Update together with app/.fvmrc.
+  ANDROID_NDK_VERSION: '28.2.13676358'
+  CARGO_NDK_VERSION: '4.1.2'
+
 jobs:
   signing-check:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: app
@@ -33,6 +42,27 @@ jobs:
         with:
           flutter-version-file: app/.fvmrc
           cache: true
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: 12266719
+          packages: platform-tools ndk;${{ env.ANDROID_NDK_VERSION }}
+      - name: Verify pinned Rust toolchain
+        shell: bash
+        run: |
+          rustc --version
+          cargo --version
+          rustup target add aarch64-linux-android x86_64-linux-android
+      - name: Install pinned cargo-ndk
+        shell: bash
+        run: cargo install cargo-ndk --version "$CARGO_NDK_VERSION"
+      - name: Build the embedded-host native libraries
+        shell: bash
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.ANDROID_NDK_VERSION }}
+        run: |
+          set -euo pipefail
+          bash ../scripts/build-android-ffi.sh
       - name: Build a production bundle with a disposable upload key
         env:
           DEKKI_ANDROID_UPLOAD_KEYSTORE: ${{ runner.temp }}/test-upload.p12
@@ -48,6 +78,10 @@ jobs:
           flutter build appbundle --flavor prod --target lib/main_prod.dart
           bundle=build/app/outputs/bundle/prodRelease/app-prod-release.aab
           jarsigner -verify "$bundle"
+          # The embedded host ships inside the bundle; the plugin builds
+          # without the libraries, so verify they are actually there.
+          unzip -l "$bundle" | grep -q 'lib/arm64-v8a/libdekki_ffi.so'
+          unzip -l "$bundle" | grep -q 'lib/x86_64/libdekki_ffi.so'
           expected=$(LC_ALL=C keytool -list -v -keystore "$DEKKI_ANDROID_UPLOAD_KEYSTORE" \
             -storepass:env DEKKI_ANDROID_UPLOAD_STORE_PASSWORD \
             -alias "$DEKKI_ANDROID_UPLOAD_KEY_ALIAS" | awk '/SHA256:/ {print $2}')
@@ -57,7 +91,7 @@ jobs:
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/android/v')
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     environment: android-internal
     concurrency:
       group: android-internal-publish
@@ -95,6 +129,27 @@ jobs:
         with:
           flutter-version-file: app/.fvmrc
           cache: true
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          cmdline-tools-version: 12266719
+          packages: platform-tools ndk;${{ env.ANDROID_NDK_VERSION }}
+      - name: Verify pinned Rust toolchain
+        shell: bash
+        run: |
+          rustc --version
+          cargo --version
+          rustup target add aarch64-linux-android x86_64-linux-android
+      - name: Install pinned cargo-ndk
+        shell: bash
+        run: cargo install cargo-ndk --version "$CARGO_NDK_VERSION"
+      - name: Build the embedded-host native libraries
+        shell: bash
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/${{ env.ANDROID_NDK_VERSION }}
+        run: |
+          set -euo pipefail
+          bash ../scripts/build-android-ffi.sh
       - name: Build and verify the signed app bundle
         env:
           DEKKI_ANDROID_UPLOAD_KEYSTORE: ${{ runner.temp }}/play-upload.keystore
@@ -116,6 +171,10 @@ jobs:
             --build-name "$VERSION_NAME" --build-number "$VERSION_CODE"
           bundle=build/app/outputs/bundle/prodRelease/app-prod-release.aab
           jarsigner -verify "$bundle"
+          # The embedded host ships inside the bundle; the plugin builds
+          # without the libraries, so verify they are actually there.
+          unzip -l "$bundle" | grep -q 'lib/arm64-v8a/libdekki_ffi.so'
+          unzip -l "$bundle" | grep -q 'lib/x86_64/libdekki_ffi.so'
           expected=$(LC_ALL=C keytool -list -v -keystore "$DEKKI_ANDROID_UPLOAD_KEYSTORE" \
             -storepass:env DEKKI_ANDROID_UPLOAD_STORE_PASSWORD \
             -alias "$DEKKI_ANDROID_UPLOAD_KEY_ALIAS" | awk '/SHA256:/ {print $2}')
