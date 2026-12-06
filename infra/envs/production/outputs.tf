@@ -79,6 +79,16 @@ output "hosting_site_id" {
 }
 
 output "apex_custom_domain_required_dns_updates" {
-  description = "DNS updates Firebase Hosting requires for the apex custom domain (e.g. the hosting-site ownership TXT). Empty once Firebase is satisfied; null while var.enable_web is false."
-  value       = length(module.web) > 0 ? module.web[0].apex_custom_domain_required_dns_updates : null
+  description = "DNS updates Firebase Hosting requires for the apex custom domain on the landing site (e.g. the hosting-site ownership TXT). Empty once Firebase is satisfied."
+  value       = google_firebase_hosting_custom_domain.landing_apex.required_dns_updates
+}
+
+output "landing_site_id" {
+  description = "Firebase Hosting site ID serving the landing page (apex dekki.games, #62)."
+  value       = google_firebase_hosting_site.landing.site_id
+}
+
+output "landing_url" {
+  description = "Default Hosting URL of the landing site."
+  value       = "https://dekki-landing.web.app"
 }

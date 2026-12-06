@@ -8,7 +8,6 @@
 max_concurrency = 4
 #
 # Exclusions (each is a known pending decision, not a dead link to hide):
-# - play.dekki.games does not resolve until the domain is delegated (#53).
 # - github.com/.../blob/main/... links are NOT checked by lychee:
 #   GitHub answers automated checks of blob pages with 503 even at
 #   low concurrency (bot mitigation on the blob renderer), so lychee
@@ -18,6 +17,5 @@ max_concurrency = 4
 #   Markdown file must match one of its headings).
 
 exclude = [
-  "https://play\\.dekki\\.games.*",
   "https://github\\.com/markjen/dekki/blob/main/.*",
 ]

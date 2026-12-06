@@ -21,19 +21,21 @@ module "dns" {
   domain     = var.domain
   subdomain  = ""
 
-  # Firebase Hosting's apex ownership verification (#61): the apex
-  # custom domain reports OWNERSHIP_MISSING until this TXT exists —
-  # the live verification response (Dec 5 2026) wants
-  # `hosting-site=dekki-prod` ADDED at the apex, alongside the SPF
+  # Firebase Hosting's apex ownership verification (#61, #62): the
+  # apex custom domain reports OWNERSHIP_MISSING until this TXT
+  # exists — the live verification response (Dec 5 2026) wants
+  # `hosting-site=dekki-landing` ADDED at the apex, alongside the SPF
   # record. Kept permanently; without it the apex answers Firebase's
-  # "Site Not Found" instead of the app.
+  # "Site Not Found" instead of the landing page. It named
+  # dekki-prod until the apex moved to the landing site (#62, Dec 5
+  # 2026); the A record is unchanged.
   #
   # Search Console domain-property verification for dekki.games (#61):
   # the google-site-verification TXT at the apex. Kept permanently;
   # removing it unverifies the domain, and the api. mappings (#519)
   # cannot be created for an unverified domain.
   extra_apex_txt_records = [
-    "hosting-site=dekki-prod",
+    "hosting-site=dekki-landing",
     "google-site-verification=W8lHkGi2NPvi-_ne8Om69a8Uxb1wpP5lepLkuiJIFbo",
   ]
 
