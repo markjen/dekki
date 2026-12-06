@@ -36,18 +36,25 @@ Join(p, m, code) ==
                         /\ p \notin s.blocked[s.principal[old]]
   /\ s' = [s EXCEPT !.principal[m] = p, !.present = @ \cup {m}]
 
-\* Block a member (#71). Per-account, not per-table: any principal
-\* may block any other (never themself). The relation lives outside
+\* Block a member (#71). Per-account, not per-table: any non-deleted
+\* principal may block any other (never themself). A deleted account
+\* keeps no block list: deletion clears blocked[p] (see CompleteDelete),
+\* and Block stays disabled for p in s.deleted, so a deleted account
+\* cannot keep blocking people. The relation lives outside
 \* the table head — the service stores it in its block index — so it
 \* changes no game state and does not retire or hide anyone already
 \* seated. Re-blocking is a no-op union.
 Block(p, q) ==
   /\ p # q
+  /\ p \notin s.deleted
   /\ s' = [s EXCEPT !.blocked = [s.blocked EXCEPT ![p] = @ \cup {q}]]
 
 \* Unblock a member (#71). Unblocking someone not blocked is a no-op.
+\* A deleted account cannot unblock either: its block list was cleared
+\* at deletion, so there is nothing left to remove.
 Unblock(p, q) ==
   /\ p # q
+  /\ p \notin s.deleted
   /\ s' = [s EXCEPT !.blocked = [s.blocked EXCEPT ![p] = @ \ {q}]]
 
 Rotate ==
@@ -89,12 +96,23 @@ End ==
                         !.tombstone = [q \in Principals |->
                             IF q \in s.deleting THEN TRUE ELSE s.tombstone[q]],
                         !.acctIndex = @ \ s.deleting,
-                        !.creds = @ \ s.deleting]
+                        !.creds = @ \ s.deleting,
+                        \* Deletion clears each deleted principal's own
+                        \* block list, like its account index entry and
+                        \* credentials (see CompleteDelete). Entries naming
+                        \* a deleted principal in other principals' lists
+                        \* are left alone: they are inert, since a deleted
+                        \* principal can never join a new table.
+                        !.blocked = [q \in Principals |->
+                            IF q \in s.deleting THEN {} ELSE s.blocked[q]]]
 
 \* Deletion completes for p: every membership retires (stacks stay frozen,
 \* so chips are conserved), the display name becomes the tombstone, and the
-\* account index entry and credentials are removed. Ledger and hand records
+\* account index entry, credentials, and the principal's own block list
+\* are removed. Ledger and hand records
 \* keep referring to the retired member IDs (see RetirementStable).
+\* Entries naming p in other principals' block lists are left alone:
+\* they are inert, since a deleted principal can never join a new table.
 CompleteDelete(p) ==
   LET ids == MembershipsOf(p) IN
   [Retire(ids, s.playing) EXCEPT
@@ -102,7 +120,8 @@ CompleteDelete(p) ==
      !.deleted = @ \cup {p},
      !.tombstone = [q \in Principals |-> IF q = p THEN TRUE ELSE s.tombstone[q]],
      !.acctIndex = @ \ {p},
-     !.creds = @ \ {p}]
+     !.creds = @ \ {p},
+     !.blocked = [q \in Principals |-> IF q = p THEN {} ELSE s.blocked[q]]]
 
 \* Account deletion (#70). The table owner cannot delete while owning the
 \* table: user-flows.md pins that an owner keeps their membership until an
@@ -169,6 +188,7 @@ TypeOK ==
   /\ \A p \in s.deleted :
        /\ s.tombstone[p]
        /\ p \notin s.acctIndex /\ p \notin s.creds
+       /\ s.blocked[p] = {}
        /\ \A m \in Active : s.principal[m] # p
   /\ \A p \in s.deleting :
        /\ ~s.tombstone[p]
