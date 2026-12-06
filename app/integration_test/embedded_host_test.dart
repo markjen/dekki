@@ -1,13 +1,13 @@
 /// Embedded host on device: the app starts a host through the
-/// `dekki_host` plugin, and two clients play the lobby script against
-/// it over HTTPS — the same scripted sequence as
-/// `crates/host/tests/host_integration.rs`.
+/// `dekki_host` plugin, and two clients play against it over HTTPS —
+/// the same scripted sequence as `crates/host/tests/host_integration.rs`.
 ///
-/// The full mini-game (a second member joining and the two `Reveal`
-/// actions) needs the `Act` game-flow wiring (#73). `JoinSession`
-/// landed (#73), but this script does not join the second client, so
-/// it proves the negative, exactly as the Rust test does: it pairs,
-/// but it is not a member and cannot read the table.
+/// The lobby script runs first: a paired client that has not joined
+/// cannot read the table. Then the mini-game is played (#104): the
+/// second client resolves the invite and joins, both members are funded
+/// and seated, a heads-up Hold'em hand is dealt, the player to act folds
+/// through `Act`, the owner settles the hand, and the chips are
+/// conserved.
 ///
 /// Run on an emulator or simulator from `app/`:
 ///
@@ -24,6 +24,7 @@ import 'dart:io' show Directory, HttpClient;
 import 'package:dekki/api/gen/dekki/card/v1/commands.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
 import 'package:dekki_host/dekki_host.dart';
 import 'package:fixnum/fixnum.dart';
@@ -322,6 +323,125 @@ void main() {
               .having((error) => error.code, 'code', 'aborted'),
         ),
       );
+
+      // The mini-game: Bob resolves Alice's invite and joins, both are
+      // funded and seated, Alice starts a heads-up hand, the player to
+      // act folds, and Alice settles it. Every step reads the current
+      // version first, so either client can send it.
+      expect(createdSession.hasJoinCode(), isTrue);
+      final code = createdSession.joinCode;
+      final resolved = await client.rpc<ResolveInviteResponse>(
+        base,
+        bob,
+        'ResolveInvite',
+        ResolveInviteRequest()..joinCode = code,
+        ResolveInviteResponse.fromBuffer,
+      );
+      expect(resolved.title, 'Friday');
+      final joined = await client.rpc<JoinSessionResponse>(
+        base,
+        bob,
+        'JoinSession',
+        JoinSessionRequest()
+          ..requestId = _requestId(101)
+          ..joinCode = code
+          ..displayName = 'Bob',
+        JoinSessionResponse.fromBuffer,
+      );
+      expect(joined.session.members, hasLength(2));
+      final bobMemberId = joined.session.members
+          .firstWhere((member) => member.displayName == 'Bob')
+          .memberId;
+
+      Future<SessionView> view(String credential) async {
+        final response = await client.rpc<GetSessionResponse>(
+          base,
+          credential,
+          'GetSession',
+          GetSessionRequest()..sessionId = sessionId,
+          GetSessionResponse.fromBuffer,
+        );
+        return response.session;
+      }
+
+      Future<SessionView> send(
+        String credential,
+        int n,
+        ApplyCommandRequest request,
+      ) async {
+        final current = await view(credential);
+        final response = await client.rpc<ApplyCommandResponse>(
+          base,
+          credential,
+          'ApplyCommand',
+          request
+            ..sessionId = sessionId
+            ..requestId = _requestId(n)
+            ..expectedStateVersion = current.stateVersion
+            ..authorityEpoch = Int64.ZERO
+            ..expectedTurnToken = Int64.ZERO,
+          ApplyCommandResponse.fromBuffer,
+        );
+        return response.session;
+      }
+
+      await send(
+        alice,
+        102,
+        ApplyCommandRequest()
+          ..adjustStack = (AdjustStack()
+            ..memberId = bobMemberId
+            ..kind = AdjustKind.ADJUST_KIND_GRANT
+            ..delta = Int64(1000)
+            ..reason = 'starting stack'),
+      );
+      await send(
+        alice,
+        103,
+        ApplyCommandRequest()
+          ..setSeat = (SeatChange()
+            ..memberId = bobMemberId
+            ..seatNumber = 2),
+      );
+      await send(
+        bob,
+        104,
+        ApplyCommandRequest()..setReady = (SetReady()..ready = true),
+      );
+      final started = await send(
+        alice,
+        105,
+        ApplyCommandRequest()..startHand = Empty(),
+      );
+      expect(started.hasActiveHand(), isTrue);
+      final hand = started.activeHand;
+      expect(hand.hasActingMemberId(), isTrue);
+      final actor = hand.actingMemberId == bobMemberId ? bob : alice;
+      final folded = await send(
+        actor,
+        106,
+        ApplyCommandRequest()
+          ..act = (TurnCommand()
+            ..handId = hand.handId
+            ..holdEm = (HoldEmCommand()..fold = Empty())),
+      );
+      // A fold heads-up ends the hand: nobody is left to act.
+      expect(
+        folded.hasActiveHand() && folded.activeHand.hasActingMemberId(),
+        isFalse,
+      );
+      await send(alice, 107, ApplyCommandRequest()..endHand = Empty());
+      // Chips are conserved across the settled hand: the blinds moved
+      // to the winner, and the table still holds both starting stacks.
+      for (final credential in [alice, bob]) {
+        final settled = await view(credential);
+        expect(settled.phase, Phase.PHASE_BETWEEN_HANDS);
+        final total = settled.members.fold<int>(
+          0,
+          (sum, member) => sum + member.stack.toInt(),
+        );
+        expect(total, 2000);
+      }
 
       await session.stop();
       session = null;

@@ -145,34 +145,56 @@ jobs:
             echo "| app-dev-debug.apk (with plugin) | $(du -h build/app/outputs/flutter-apk/app-dev-debug.apk | cut -f1) |"
           } >> "$GITHUB_STEP_SUMMARY"
           stat -c%s build/app/outputs/flutter-apk/app-dev-debug.apk > /tmp/apk-size-with-plugin.txt
+          echo 'Native libraries in the APK with the plugin:'
+          unzip -l build/app/outputs/flutter-apk/app-dev-debug.apk 'lib/*' | tee /tmp/apk-libs-with-plugin.txt
+          if ! grep -q 'libdekki_ffi.so' /tmp/apk-libs-with-plugin.txt; then
+            echo 'the APK with the plugin does not package libdekki_ffi.so' >&2
+            exit 1
+          fi
           cp build/app/outputs/flutter-apk/app-dev-debug.apk /tmp/app-dev-debug-with-plugin.apk
 
       # The APK delta is the recorded app-size impact (#104): the same
-      # debug APK built from the base revision, which has no plugin.
-      - name: Check out base revision for the size comparison
-        if: github.event_name == 'pull_request'
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          path: base
-          persist-credentials: false
-
-      - name: Build base APK and report the size delta
-        if: github.event_name == 'pull_request'
+      # debug APK from the same revision, built once more without the
+      # `dekki_host` dependency. Nothing under `lib/` imports the plugin
+      # (only the integration test does), so dropping the dependency is
+      # the whole difference. `flutter clean` first, so no merged native
+      # library from the first build survives into the second, and both
+      # APKs are listed so the delta is checked against what they hold.
+      # The base revision is no comparison: it has
+      # carried the plugin since #283. The figures go to the job log as
+      # well as the step summary, because the summary is not readable
+      # through the API.
+      - name: Build the APK without the plugin and report the size delta
         shell: bash
-        working-directory: base/app
+        working-directory: app
         run: |
           set -euo pipefail
+          sed -i '/^  dekki_host:$/,/^    path: packages\/dekki_host$/d' pubspec.yaml
+          if grep -q 'dekki_host' pubspec.yaml; then
+            echo 'pubspec.yaml still names dekki_host after removing it' >&2
+            exit 1
+          fi
+          flutter clean
           flutter pub get
           flutter build apk --debug --flavor dev -t lib/main_dev.dart
+          git checkout -- pubspec.yaml pubspec.lock
+          echo 'Native libraries in the APK without the plugin:'
+          unzip -l build/app/outputs/flutter-apk/app-dev-debug.apk 'lib/*' | tee /tmp/apk-libs-without-plugin.txt
+          if grep -q 'libdekki_ffi.so' /tmp/apk-libs-without-plugin.txt; then
+            echo 'the APK without the plugin still packages libdekki_ffi.so' >&2
+            exit 1
+          fi
           with_plugin=$(cat /tmp/apk-size-with-plugin.txt)
-          base_size=$(stat -c%s build/app/outputs/flutter-apk/app-dev-debug.apk)
-          delta=$((with_plugin - base_size))
+          without_plugin=$(stat -c%s build/app/outputs/flutter-apk/app-dev-debug.apk)
+          delta=$((with_plugin - without_plugin))
+          echo "app-dev-debug.apk with plugin: ${with_plugin} bytes"
+          echo "app-dev-debug.apk without plugin: ${without_plugin} bytes"
+          echo "APK size delta: ${delta} bytes"
           {
             echo ''
-            echo '| app-dev-debug.apk (base, no plugin) | Size |'
+            echo '| app-dev-debug.apk (without plugin) | Size |'
             echo '| --- | ---: |'
-            echo "| app-dev-debug.apk (base) | $(du -h build/app/outputs/flutter-apk/app-dev-debug.apk | cut -f1) |"
+            echo "| app-dev-debug.apk (without plugin) | ${without_plugin} bytes |"
             echo "| APK size delta | ${delta} bytes |"
           } >> "$GITHUB_STEP_SUMMARY"
 
