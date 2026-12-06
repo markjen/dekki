@@ -115,7 +115,7 @@ resource "google_dns_record_set" "play_cname" {
 # for REMOVE and its desired state is A-only — do not re-add it.
 # If the post-apply verification response (the apex custom
 # domain's required_dns_updates, via the Firebase console, or the
-# landing_apex_custom_domain_required_dns_updates output) asks for
+# apex_custom_domain_required_dns_updates output) asks for
 # anything else, add it and re-apply; do not hand-create DNS records.
 resource "google_dns_record_set" "apex_a" {
   count = var.subdomain == "" ? 1 : 0

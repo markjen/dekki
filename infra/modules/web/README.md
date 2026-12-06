@@ -124,7 +124,7 @@ production apply, and the service must exist before that apply.
    in this module: it moved to the landing site on Dec 5 2026 (#62,
    `infra/envs/production/landing.tf`), and its verification
    response now lives in the production root's
-   `landing_apex_custom_domain_required_dns_updates` output. After
+   `apex_custom_domain_required_dns_updates` output. After
    any apply, read the module output
    `custom_domain_required_dns_updates` (play.): if Firebase shows
    an additional record (e.g. an ownership TXT), add it and

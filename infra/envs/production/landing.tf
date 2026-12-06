@@ -37,7 +37,7 @@ resource "google_firebase_hosting_site" "landing" {
 # infra/envs/production/dns.tf — the dns module's
 # extra_apex_txt_records); anything further it requires appears in
 # this resource's required_dns_updates — check the
-# landing_apex_custom_domain_required_dns_updates output after
+# apex_custom_domain_required_dns_updates output after
 # apply. Do not hand-create DNS records — everything is
 # Terraform-managed.
 resource "google_firebase_hosting_custom_domain" "landing_apex" {
