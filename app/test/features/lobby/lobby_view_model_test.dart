@@ -1,3 +1,4 @@
+import 'package:dekki/api/gen/dekki/card/v1/big_two.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart' as wire;
 import 'package:dekki/api/gen/dekki/card/v1/euchre.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/hearts.pb.dart';
@@ -289,7 +290,7 @@ void main() {
       expect(model.euchreAllowDefendAlone, isFalse);
     });
 
-    test('Big Two shows the pinned variant', () {
+    test('Big Two defaults to official rules in summary and getters', () {
       final model = LobbyViewModel.fromSession(
         _session(
           viewerId: 'priya',
@@ -297,8 +298,37 @@ void main() {
           rules: GameRules(game: wire.Game.GAME_BIG_TWO, rulesVersion: '1'),
         ),
       );
+      expect(model.isBigTwo, isTrue);
+      expect(model.bigTwoThreeDiamondsEveryHand, isFalse);
+      expect(model.bigTwoStopOnFirstOut, isFalse);
       expect(model.gameLabelText, 'Big Two · 4 seats');
-      expect(model.settingsSummary, 'Pinned variant · 4 seats');
+      expect(
+        model.settingsSummary,
+        '4 seats · winner leads next hand · full finish',
+      );
+    });
+
+    test('Big Two summary and getters reflect leader flips', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: _heartsTable(),
+          rules: GameRules(
+            game: wire.Game.GAME_BIG_TWO,
+            rulesVersion: '1',
+            bigTwo: BigTwoRules(
+              threeDiamondsEveryHand: true,
+              stopOnFirstOut: true,
+            ),
+          ),
+        ),
+      );
+      expect(model.bigTwoThreeDiamondsEveryHand, isTrue);
+      expect(model.bigTwoStopOnFirstOut, isTrue);
+      expect(
+        model.settingsSummary,
+        '4 seats · 3♦ opens every hand · stop on first out',
+      );
     });
   });
 }

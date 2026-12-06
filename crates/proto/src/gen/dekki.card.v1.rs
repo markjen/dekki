@@ -750,11 +750,24 @@ impl ErrorReason {
         }
     }
 }
-/// Rule settings for a Big Two run. Big Two has no configurable options;
-/// the pinned ruleset is docs/rules/big-two.md.
+/// Rule settings for a Big Two run (docs/rules/big-two.md).
+/// Official defaults (both false): 3♦ opens hand 1, the previous hand's
+/// 1st-place finisher leads hands 2 and later with any legal combination,
+/// and play continues to a full finishing order.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct BigTwoRules {
+    /// When true, the holder of 3♦ leads every hand and must include 3♦ in
+    /// the opening play. Official default: false (previous hand's 1st-place
+    /// finisher leads hands 2 and later with any legal combination).
+    #[prost(bool, tag="1")]
+    pub three_diamonds_every_hand: bool,
+    /// When true, the hand stops as soon as the first player goes out and
+    /// the remaining three players are ranked by cards left (fewest first,
+    /// ties broken by seat order). Official default: false (play continues
+    /// to a full finishing order).
+    #[prost(bool, tag="2")]
+    pub stop_on_first_out: bool,
 }
 impl ::prost::Name for BigTwoRules {
 const NAME: &'static str = "BigTwoRules";
@@ -2330,7 +2343,7 @@ pub struct ApplyCommandRequest {
     pub expected_turn_token: u64,
     /// The one command to apply. Leader-only and owner-only variants are
     /// refused for other callers; see docs/api/permissions.md.
-    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22")]
+    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23")]
     pub command: ::core::option::Option<apply_command_request::Command>,
 }
 /// Nested message and enum types in `ApplyCommandRequest`.
@@ -2410,6 +2423,11 @@ pub mod apply_command_request {
         /// module (no defend-alone flow is pinned yet).
         #[prost(message, tag="22")]
         SetEuchreConfig(super::SetEuchreConfig),
+        /// Set the Big Two variant options for the next hand (#550). Owner or
+        /// leader, between hands only: the hand in progress keeps the config
+        /// it was dealt under.
+        #[prost(message, tag="23")]
+        SetBigTwoConfig(super::SetBigTwoConfig),
     }
 }
 impl ::prost::Name for ApplyCommandRequest {
@@ -2437,6 +2455,26 @@ impl ::prost::Name for SetEuchreConfig {
 const NAME: &'static str = "SetEuchreConfig";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SetEuchreConfig".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SetEuchreConfig".into() }}
+/// Set the Big Two variant options for the next hand (#550). Owner or
+/// leader, between hands only.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct SetBigTwoConfig {
+    /// When true, the holder of 3♦ leads every hand and must include 3♦ in
+    /// the opening play. Official default: false (previous hand's 1st-place
+    /// finisher leads hands 2 and later with any legal combination).
+    #[prost(bool, tag="1")]
+    pub three_diamonds_every_hand: bool,
+    /// When true, the hand stops when the first player goes out and the
+    /// remaining three players are ranked by cards left. Official default:
+    /// false (play continues to a full finishing order).
+    #[prost(bool, tag="2")]
+    pub stop_on_first_out: bool,
+}
+impl ::prost::Name for SetBigTwoConfig {
+const NAME: &'static str = "SetBigTwoConfig";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SetBigTwoConfig".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SetBigTwoConfig".into() }}
 /// Move a member to a seat, or back to the rail. Leader only.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

@@ -4,7 +4,7 @@ Status: pinned variant for Dekki ([#41](https://github.com/markjen/dekki/issues/
 
 Two rules below were proposed defaults in [#41](https://github.com/markjen/dekki/issues/41); the owner confirmed both in [#158](https://github.com/markjen/dekki/issues/158) (2026-11-29), so the variant is fully pinned.
 
-These are the official rules and the defaults. On 2026-12-06 the owner set the policy for every game: official rules by default, and the table owner or leader may change a game's rule configuration in the admin UI. The admin control for Big Two's alternatives (3♦ opens every hand; the hand stops when the first player goes out) is tracked separately.
+These are the official rules and the defaults. On 2026-12-06 the owner set the policy for every game: official rules by default, and the table owner or leader may change a game's rule configuration in the admin UI. For Big Two, the table owner or acting leader can toggle two alternatives between hands (`set_big_two_config`, **Big Two settings** in the lobby table menu): **3♦ opens every hand** and **Stop on first player out** ([#550](https://github.com/markjen/dekki/issues/550)). Changes apply to the next hand; a hand in progress keeps the rules it was dealt under.
 
 ## Table and deal
 
@@ -22,8 +22,10 @@ These are the official rules and the defaults. On 2026-12-06 the owner set the p
 
 ## Opening lead
 
-- **Hand 1:** The player holding `3♦` leads the first round, and the opening play must contain `3♦` (as a single, pair, triple, or five-card combination).
-- **Hand 2 and later:** The 1st-place winner of the previous hand leads and may open with any legal combination (no `3♦` requirement). Implemented in the run layer (`BigTwoRun` in `crates/games/bigtwo/src/run.rs`), which picks the opening rule per hand.
+- **Official default (`three_diamonds_every_hand = false`):**
+  - **Hand 1:** The player holding `3♦` leads the first round, and the opening play must contain `3♦` (as a single, pair, triple, or five-card combination).
+  - **Hand 2 and later:** The 1st-place winner of the previous hand leads and may open with any legal combination (no `3♦` requirement).
+- **Leader-selectable alternative (`three_diamonds_every_hand = true`):** The player holding `3♦` leads **every** hand and must include `3♦` in the opening play.
 
 ## Legal combinations
 
@@ -55,7 +57,7 @@ Any five-card combination in a higher category beats any five-card combination i
 
 ## Playing, beating, passing, and lead reset
 
-1. **Fresh lead:** When the table is clear, the leader must play any legal 1-, 2-, 3-, or 5-card combination (containing `3♦` on the opening play of hand 1). Passing is not allowed on a fresh lead.
+1. **Fresh lead:** When the table is clear, the leader must play any legal 1-, 2-, 3-, or 5-card combination (containing `3♦` on the opening play of hand 1, or every hand when `three_diamonds_every_hand` is enabled). Passing is not allowed on a fresh lead.
 2. **Following:** When a combination is on the table, the player whose turn it is must either:
    - Play a legal combination with the **same card count** that **strictly beats** the current combination, or
    - **Pass.**
@@ -68,8 +70,9 @@ Any five-card combination in a higher category beats any five-card combination i
 
 ## End of hand and finishing order
 
-- **End of hand:** Play continues until **3 players have emptied their hands**, producing a full finishing order (1st, 2nd, 3rd, and the last remaining player as 4th). This matches the `Finish` screen in [ui-design.md](../ui-design.md).
-- The finishing order is always a permutation of the 4 seats.
+- **Official default (`stop_on_first_out = false`):** Play continues until **3 players have emptied their hands**, producing a full finishing order (1st, 2nd, 3rd, and the last remaining player as 4th). This matches the `Finish` screen in [ui-design.md](../ui-design.md).
+- **Leader-selectable alternative (`stop_on_first_out = true`):** The hand stops as soon as the **first player empties their hand** (1st place), and the remaining three players are ranked 2nd–4th by **fewest cards left** (ties broken by lower seat index).
+- Under both rules, the finishing order is always a permutation of the 4 seats.
 
 ## Scoring
 
@@ -77,9 +80,9 @@ Any five-card combination in a higher category beats any five-card combination i
 
 ## Model mapping
 
-The bounded TLA+ specification [BigTwo.tla](../../spec/BigTwo.tla) verifies this ruleset (with a reduced deal that keeps the state space tractable while exercising singles, pairs, five-card plays, pass lockouts, lead resets, and full finishing order):
+The bounded TLA+ specification [BigTwo.tla](../../spec/BigTwo.tla) verifies this ruleset (parameterized by `ThreeDiamondsOpens` and `StopOnFirstOut`, with [BigTwo.cfg](../../spec/BigTwo.cfg), [BigTwoStopFirstOut.cfg](../../spec/BigTwoStopFirstOut.cfg), and [BigTwoFreeLead.cfg](../../spec/BigTwoFreeLead.cfg)):
 
 | TLA+ Action | Command / Handler | Atomic boundary |
 | --- | --- | --- |
-| `Play` | `SubmitPlay(seat, cards)` | Single-writer transaction checking `phase = "play"`, `turn = seat`, `seat \notin passed`, `cards \subseteq hands[seat]`, opening-card rule, and combination legality/beating; removes cards, appends to `finishOrder` if empty, and either finishes the hand, resets the lead if no eligible opponents remain, or advances `turn`. |
+| `Play` | `SubmitPlay(seat, cards)` | Single-writer transaction checking `phase = "play"`, `turn = seat`, `seat \notin passed`, `cards \subseteq hands[seat]`, opening-card rule, and combination legality/beating; removes cards, appends to `finishOrder` if empty, and either finishes the hand (on `StopOnFirstOut`, ranking remaining seats by cards left, or when one active seat remains), resets the lead if no eligible opponents remain, or advances `turn`. |
 | `Pass` | `SubmitPass(seat)` | Single-writer transaction checking `phase = "play"`, `turn = seat`, `currentPlay # {}`, `seat \notin passed`; records `seat` in `passed`, and either resets the lead (clearing `currentPlay`, `currentOwner`, `passed`) when all other active seats have passed, or advances `turn` to the next eligible seat. |

@@ -555,6 +555,33 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Flips the Big Two variant options (#550): 3♦ opening every hand and
+  /// stopping when the first player goes out, between hands only.
+  Future<void> _bigTwoSettings(LobbyViewModel model) async {
+    final chosen =
+        await showDekkiBottomSheet<({bool threeDiamonds, bool stopFirst})>(
+          context: context,
+          title: 'Big Two settings',
+          subtitle: 'Applies to the next hand',
+          bodyBuilder: (sheetContext) => _BigTwoSettingsSheet(
+            threeDiamondsEveryHand: model.bigTwoThreeDiamondsEveryHand,
+            stopOnFirstOut: model.bigTwoStopOnFirstOut,
+            onSave: (threeDiamonds, stopFirst) =>
+                Navigator.of(sheetContext)
+                    .pop((threeDiamonds: threeDiamonds, stopFirst: stopFirst)),
+          ),
+        );
+    if (chosen == null || !mounted) return;
+    await _submit(
+      ApplyCommandRequest(
+        setBigTwoConfig: SetBigTwoConfig(
+          threeDiamondsEveryHand: chosen.threeDiamonds,
+          stopOnFirstOut: chosen.stopFirst,
+        ),
+      ),
+    );
+  }
+
   /// Ends the current hand (#286, `end_hand`): a finished hand settles
   /// and credits the winner one run point; an unfinished hand is voided
   /// with no winner. The UI cannot tell which, so the confirm says both.
@@ -668,6 +695,8 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
                   unawaited(_moveDeal(model));
                 case 'euchreSettings':
                   unawaited(_euchreSettings(model));
+                case 'bigTwoSettings':
+                  unawaited(_bigTwoSettings(model));
                 case 'endHand':
                   unawaited(_endHand(model));
                 case 'rotate':
@@ -696,6 +725,13 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
                 const PopupMenuItem(
                   value: 'euchreSettings',
                   child: Text('Euchre settings'),
+                ),
+              if ((model.viewerIsLeader || model.viewerIsOwner) &&
+                  model.isBigTwo &&
+                  model.isBetweenHands)
+                const PopupMenuItem(
+                  value: 'bigTwoSettings',
+                  child: Text('Big Two settings'),
                 ),
               if (model.viewerIsLeader && !model.isArchived && model.isPlaying)
                 const PopupMenuItem(value: 'endHand', child: Text('End hand')),
@@ -1284,6 +1320,71 @@ class _EuchreSettingsSheetState extends State<_EuchreSettingsSheet> {
   }
 }
 
+/// Big Two settings sheet (#550): toggles for 3♦ opening every hand and
+/// stopping the hand as soon as the first player goes out.
+class _BigTwoSettingsSheet extends StatefulWidget {
+  const _BigTwoSettingsSheet({
+    required this.threeDiamondsEveryHand,
+    required this.stopOnFirstOut,
+    required this.onSave,
+  });
+
+  final bool threeDiamondsEveryHand;
+  final bool stopOnFirstOut;
+  final void Function(bool threeDiamondsEveryHand, bool stopOnFirstOut) onSave;
+
+  @override
+  State<_BigTwoSettingsSheet> createState() => _BigTwoSettingsSheetState();
+}
+
+class _BigTwoSettingsSheetState extends State<_BigTwoSettingsSheet> {
+  late bool _threeDiamondsEveryHand;
+  late bool _stopOnFirstOut;
+
+  @override
+  void initState() {
+    super.initState();
+    _threeDiamondsEveryHand = widget.threeDiamondsEveryHand;
+    _stopOnFirstOut = widget.stopOnFirstOut;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchListTile(
+            title: const Text('3♦ opens every hand'),
+            subtitle: const Text(
+              'Off: the previous hand’s winner leads hands 2 and later with '
+              'any legal combination. On: 3♦ opens every hand.',
+            ),
+            value: _threeDiamondsEveryHand,
+            onChanged: (next) => setState(() => _threeDiamondsEveryHand = next),
+          ),
+          SwitchListTile(
+            title: const Text('Stop on first player out'),
+            subtitle: const Text(
+              'Off: play to a full finishing order. On: the hand ends when '
+              'the first player goes out and the others rank by cards left.',
+            ),
+            value: _stopOnFirstOut,
+            onChanged: (next) => setState(() => _stopOnFirstOut = next),
+          ),
+          const SizedBox(height: 8),
+          FilledButton(
+            onPressed: () =>
+                widget.onSave(_threeDiamondsEveryHand, _stopOnFirstOut),
+            child: const Text('Save Big Two settings'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Choose game sheet: one game at a time with its settings inline.
 class _ChooseGameSheet extends StatefulWidget {
   const _ChooseGameSheet({
@@ -1313,6 +1414,12 @@ class _ChooseGameSheetState extends State<_ChooseGameSheet> {
   /// but the value is carried so re-selecting Euchre does not reset it.
   var _stickTheDealer = true;
 
+  /// Big Two variant flags, prefilled from the current rules (#550).
+  /// Carried through Choose game so re-selecting Big Two does not reset
+  /// a leader's flip.
+  var _threeDiamondsEveryHand = false;
+  var _stopOnFirstOut = false;
+
   @override
   void initState() {
     super.initState();
@@ -1340,6 +1447,8 @@ class _ChooseGameSheetState extends State<_ChooseGameSheet> {
     _target.text = '${defaults.targetScore}';
     _seats = defaults.seats;
     _stickTheDealer = defaults.stickTheDealer;
+    _threeDiamondsEveryHand = defaults.threeDiamondsEveryHand;
+    _stopOnFirstOut = defaults.stopOnFirstOut;
   }
 
   @override
@@ -1365,7 +1474,10 @@ class _ChooseGameSheetState extends State<_ChooseGameSheet> {
       LobbyGame.hearts => LobbyGameSettings.hearts(
         targetScore: _number(_target),
       ),
-      LobbyGame.bigTwo => const LobbyGameSettings.bigTwo(),
+      LobbyGame.bigTwo => LobbyGameSettings.bigTwo(
+        threeDiamondsEveryHand: _threeDiamondsEveryHand,
+        stopOnFirstOut: _stopOnFirstOut,
+      ),
       LobbyGame.euchre => LobbyGameSettings.euchre(
         targetScore: _number(_target),
         stickTheDealer: _stickTheDealer,

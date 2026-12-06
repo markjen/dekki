@@ -12,15 +12,35 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file dekki/card/v1/big_two.proto.
  */
 export const file_dekki_card_v1_big_two: GenFile = /*@__PURE__*/
-  fileDesc("ChtkZWtraS9jYXJkL3YxL2JpZ190d28ucHJvdG8SDWRla2tpLmNhcmQudjEiDQoLQmlnVHdvUnVsZXMicwoNQmlnVHdvQ29tbWFuZBItCgpwbGF5X2NhcmRzGAEgASgLMhcuZGVra2kuY2FyZC52MS5DYXJkTGlzdEgAEikKCXBhc3NfdHVybhgCIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIAEIICgZhY3Rpb24ibgoSQmlnVHdvUGF0dGVybkdyb3VwEi4KBGtpbmQYASABKA4yIC5kZWtraS5jYXJkLnYxLkJpZ1R3b0NvbWJpbmF0aW9uEigKB29wdGlvbnMYAiADKAsyFy5kZWtraS5jYXJkLnYxLkNhcmRMaXN0IrcCCgpCaWdUd29WaWV3Ei0KDGN1cnJlbnRfcGxheRgBIAEoCzIXLmRla2tpLmNhcmQudjEuQ2FyZExpc3QSHwoSY3VycmVudF9vd25lcl9zZWF0GAIgASgNSACIAQESFAoMcGFzc2VkX3NlYXRzGAMgAygNEhEKCXR1cm5fc2VhdBgEIAEoDRIUCgxmaW5pc2hfb3JkZXIYBSADKA0SEgoKY2FyZHNfbGVmdBgGIAMoDRIVCg1oYW5kX2NvbXBsZXRlGAcgASgIEjkKDnBhdHRlcm5fZ3JvdXBzGAggAygLMiEuZGVra2kuY2FyZC52MS5CaWdUd29QYXR0ZXJuR3JvdXASHQoVb3BlbmluZ19jYXJkX3JlcXVpcmVkGAkgASgIQhUKE19jdXJyZW50X293bmVyX3NlYXQqywIKEUJpZ1R3b0NvbWJpbmF0aW9uEiMKH0JJR19UV09fQ09NQklOQVRJT05fVU5TUEVDSUZJRUQQABIeChpCSUdfVFdPX0NPTUJJTkFUSU9OX1NJTkdMRRABEhwKGEJJR19UV09fQ09NQklOQVRJT05fUEFJUhACEh4KGkJJR19UV09fQ09NQklOQVRJT05fVFJJUExFEAMSIAocQklHX1RXT19DT01CSU5BVElPTl9TVFJBSUdIVBAEEh0KGUJJR19UV09fQ09NQklOQVRJT05fRkxVU0gQBRIiCh5CSUdfVFdPX0NPTUJJTkFUSU9OX0ZVTExfSE9VU0UQBhImCiJCSUdfVFdPX0NPTUJJTkFUSU9OX0ZPVVJfT0ZfQV9LSU5EEAcSJgoiQklHX1RXT19DT01CSU5BVElPTl9TVFJBSUdIVF9GTFVTSBAIYgZwcm90bzM", [file_dekki_card_v1_common]);
+  fileDesc("ChtkZWtraS9jYXJkL3YxL2JpZ190d28ucHJvdG8SDWRla2tpLmNhcmQudjEiSwoLQmlnVHdvUnVsZXMSIQoZdGhyZWVfZGlhbW9uZHNfZXZlcnlfaGFuZBgBIAEoCBIZChFzdG9wX29uX2ZpcnN0X291dBgCIAEoCCJzCg1CaWdUd29Db21tYW5kEi0KCnBsYXlfY2FyZHMYASABKAsyFy5kZWtraS5jYXJkLnYxLkNhcmRMaXN0SAASKQoJcGFzc190dXJuGAIgASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAQggKBmFjdGlvbiJuChJCaWdUd29QYXR0ZXJuR3JvdXASLgoEa2luZBgBIAEoDjIgLmRla2tpLmNhcmQudjEuQmlnVHdvQ29tYmluYXRpb24SKAoHb3B0aW9ucxgCIAMoCzIXLmRla2tpLmNhcmQudjEuQ2FyZExpc3QitwIKCkJpZ1R3b1ZpZXcSLQoMY3VycmVudF9wbGF5GAEgASgLMhcuZGVra2kuY2FyZC52MS5DYXJkTGlzdBIfChJjdXJyZW50X293bmVyX3NlYXQYAiABKA1IAIgBARIUCgxwYXNzZWRfc2VhdHMYAyADKA0SEQoJdHVybl9zZWF0GAQgASgNEhQKDGZpbmlzaF9vcmRlchgFIAMoDRISCgpjYXJkc19sZWZ0GAYgAygNEhUKDWhhbmRfY29tcGxldGUYByABKAgSOQoOcGF0dGVybl9ncm91cHMYCCADKAsyIS5kZWtraS5jYXJkLnYxLkJpZ1R3b1BhdHRlcm5Hcm91cBIdChVvcGVuaW5nX2NhcmRfcmVxdWlyZWQYCSABKAhCFQoTX2N1cnJlbnRfb3duZXJfc2VhdCrLAgoRQmlnVHdvQ29tYmluYXRpb24SIwofQklHX1RXT19DT01CSU5BVElPTl9VTlNQRUNJRklFRBAAEh4KGkJJR19UV09fQ09NQklOQVRJT05fU0lOR0xFEAESHAoYQklHX1RXT19DT01CSU5BVElPTl9QQUlSEAISHgoaQklHX1RXT19DT01CSU5BVElPTl9UUklQTEUQAxIgChxCSUdfVFdPX0NPTUJJTkFUSU9OX1NUUkFJR0hUEAQSHQoZQklHX1RXT19DT01CSU5BVElPTl9GTFVTSBAFEiIKHkJJR19UV09fQ09NQklOQVRJT05fRlVMTF9IT1VTRRAGEiYKIkJJR19UV09fQ09NQklOQVRJT05fRk9VUl9PRl9BX0tJTkQQBxImCiJCSUdfVFdPX0NPTUJJTkFUSU9OX1NUUkFJR0hUX0ZMVVNIEAhiBnByb3RvMw", [file_dekki_card_v1_common]);
 
 /**
- * Rule settings for a Big Two run. Big Two has no configurable options;
- * the pinned ruleset is docs/rules/big-two.md.
+ * Rule settings for a Big Two run (docs/rules/big-two.md).
+ * Official defaults (both false): 3♦ opens hand 1, the previous hand's
+ * 1st-place finisher leads hands 2 and later with any legal combination,
+ * and play continues to a full finishing order.
  *
  * @generated from message dekki.card.v1.BigTwoRules
  */
 export type BigTwoRules = Message<"dekki.card.v1.BigTwoRules"> & {
+  /**
+   * When true, the holder of 3♦ leads every hand and must include 3♦ in
+   * the opening play. Official default: false (previous hand's 1st-place
+   * finisher leads hands 2 and later with any legal combination).
+   *
+   * @generated from field: bool three_diamonds_every_hand = 1;
+   */
+  threeDiamondsEveryHand: boolean;
+
+  /**
+   * When true, the hand stops as soon as the first player goes out and
+   * the remaining three players are ranked by cards left (fewest first,
+   * ties broken by seat order). Official default: false (play continues
+   * to a full finishing order).
+   *
+   * @generated from field: bool stop_on_first_out = 2;
+   */
+  stopOnFirstOut: boolean;
 };
 
 /**

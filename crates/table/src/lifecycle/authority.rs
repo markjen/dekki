@@ -43,6 +43,10 @@ pub enum Capability {
     /// session owner or the current leader; an admin action, between
     /// hands only.
     SetEuchreConfig,
+    /// Set the Big Two variant options for the next hand (#550). The
+    /// session owner or the current leader; an admin action, between
+    /// hands only.
+    SetBigTwoConfig,
 }
 
 /// Whether `actor` holds `capability` on `table` right now.
@@ -67,7 +71,9 @@ pub fn authorize(
         | Capability::SetDefaultStack
         | Capability::ResetChips
         | Capability::MoveDeal => table.leader() == Some(actor),
-        Capability::SetEuchreConfig => actor == table.owner() || table.leader() == Some(actor),
+        Capability::SetEuchreConfig | Capability::SetBigTwoConfig => {
+            actor == table.owner() || table.leader() == Some(actor)
+        }
     };
     if allowed {
         Ok(())

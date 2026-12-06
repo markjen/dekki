@@ -89,6 +89,10 @@ message ApplyCommandRequest {
     // it was dealt under. `allow_defend_alone` is refused by the v1
     // module (no defend-alone flow is pinned yet).
     SetEuchreConfig set_euchre_config = 22;
+    // Set the Big Two variant options for the next hand (#550). Owner or
+    // leader, between hands only: the hand in progress keeps the config
+    // it was dealt under.
+    SetBigTwoConfig set_big_two_config = 23;
   }
 }
 
@@ -104,6 +108,19 @@ message SetEuchreConfig {
   // v1 module refuses runs that set this: no defend-alone flow is
   // pinned yet.
   bool allow_defend_alone = 2;
+}
+
+// Set the Big Two variant options for the next hand (#550). Owner or
+// leader, between hands only.
+message SetBigTwoConfig {
+  // When true, the holder of 3♦ leads every hand and must include 3♦ in
+  // the opening play. Official default: false (previous hand's 1st-place
+  // finisher leads hands 2 and later with any legal combination).
+  bool three_diamonds_every_hand = 1;
+  // When true, the hand stops when the first player goes out and the
+  // remaining three players are ranked by cards left. Official default:
+  // false (play continues to a full finishing order).
+  bool stop_on_first_out = 2;
 }
 
 // Move a member to a seat, or back to the rail. Leader only.

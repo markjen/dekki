@@ -42,6 +42,7 @@ enum ApplyCommandRequest_Command {
   resetChips,
   moveDeal,
   setEuchreConfig,
+  setBigTwoConfig,
   notSet
 }
 
@@ -74,6 +75,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     $1.Empty? resetChips,
     MoveDeal? moveDeal,
     SetEuchreConfig? setEuchreConfig,
+    SetBigTwoConfig? setBigTwoConfig,
   }) {
     final $result = create();
     if (sessionId != null) {
@@ -142,6 +144,9 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     if (setEuchreConfig != null) {
       $result.setEuchreConfig = setEuchreConfig;
     }
+    if (setBigTwoConfig != null) {
+      $result.setBigTwoConfig = setBigTwoConfig;
+    }
     return $result;
   }
   ApplyCommandRequest._() : super();
@@ -171,13 +176,14 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     20: ApplyCommandRequest_Command.resetChips,
     21: ApplyCommandRequest_Command.moveDeal,
     22: ApplyCommandRequest_Command.setEuchreConfig,
+    23: ApplyCommandRequest_Command.setBigTwoConfig,
     0: ApplyCommandRequest_Command.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'ApplyCommandRequest',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
-    ..oo(0, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22])
+    ..oo(0, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23])
     ..aOS(1, _omitFieldNames ? '' : 'sessionId')
     ..aOS(2, _omitFieldNames ? '' : 'requestId')
     ..a<$fixnum.Int64>(
@@ -224,6 +230,8 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
         subBuilder: MoveDeal.create)
     ..aOM<SetEuchreConfig>(22, _omitFieldNames ? '' : 'setEuchreConfig',
         subBuilder: SetEuchreConfig.create)
+    ..aOM<SetBigTwoConfig>(23, _omitFieldNames ? '' : 'setBigTwoConfig',
+        subBuilder: SetBigTwoConfig.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -597,6 +605,23 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   void clearSetEuchreConfig() => clearField(22);
   @$pb.TagNumber(22)
   SetEuchreConfig ensureSetEuchreConfig() => $_ensure(21);
+
+  /// Set the Big Two variant options for the next hand (#550). Owner or
+  /// leader, between hands only: the hand in progress keeps the config
+  /// it was dealt under.
+  @$pb.TagNumber(23)
+  SetBigTwoConfig get setBigTwoConfig => $_getN(22);
+  @$pb.TagNumber(23)
+  set setBigTwoConfig(SetBigTwoConfig v) {
+    setField(23, v);
+  }
+
+  @$pb.TagNumber(23)
+  $core.bool hasSetBigTwoConfig() => $_has(22);
+  @$pb.TagNumber(23)
+  void clearSetBigTwoConfig() => clearField(23);
+  @$pb.TagNumber(23)
+  SetBigTwoConfig ensureSetBigTwoConfig() => $_ensure(22);
 }
 
 /// Set the Euchre variant options for the next hand (#42). Owner or
@@ -684,6 +709,92 @@ class SetEuchreConfig extends $pb.GeneratedMessage {
   $core.bool hasAllowDefendAlone() => $_has(1);
   @$pb.TagNumber(2)
   void clearAllowDefendAlone() => clearField(2);
+}
+
+/// Set the Big Two variant options for the next hand (#550). Owner or
+/// leader, between hands only.
+class SetBigTwoConfig extends $pb.GeneratedMessage {
+  factory SetBigTwoConfig({
+    $core.bool? threeDiamondsEveryHand,
+    $core.bool? stopOnFirstOut,
+  }) {
+    final $result = create();
+    if (threeDiamondsEveryHand != null) {
+      $result.threeDiamondsEveryHand = threeDiamondsEveryHand;
+    }
+    if (stopOnFirstOut != null) {
+      $result.stopOnFirstOut = stopOnFirstOut;
+    }
+    return $result;
+  }
+  SetBigTwoConfig._() : super();
+  factory SetBigTwoConfig.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory SetBigTwoConfig.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SetBigTwoConfig',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOB(1, _omitFieldNames ? '' : 'threeDiamondsEveryHand')
+    ..aOB(2, _omitFieldNames ? '' : 'stopOnFirstOut')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  SetBigTwoConfig clone() => SetBigTwoConfig()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  SetBigTwoConfig copyWith(void Function(SetBigTwoConfig) updates) =>
+      super.copyWith((message) => updates(message as SetBigTwoConfig))
+          as SetBigTwoConfig;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static SetBigTwoConfig create() => SetBigTwoConfig._();
+  SetBigTwoConfig createEmptyInstance() => create();
+  static $pb.PbList<SetBigTwoConfig> createRepeated() =>
+      $pb.PbList<SetBigTwoConfig>();
+  @$core.pragma('dart2js:noInline')
+  static SetBigTwoConfig getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SetBigTwoConfig>(create);
+  static SetBigTwoConfig? _defaultInstance;
+
+  /// When true, the holder of 3♦ leads every hand and must include 3♦ in
+  /// the opening play. Official default: false (previous hand's 1st-place
+  /// finisher leads hands 2 and later with any legal combination).
+  @$pb.TagNumber(1)
+  $core.bool get threeDiamondsEveryHand => $_getBF(0);
+  @$pb.TagNumber(1)
+  set threeDiamondsEveryHand($core.bool v) {
+    $_setBool(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasThreeDiamondsEveryHand() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearThreeDiamondsEveryHand() => clearField(1);
+
+  /// When true, the hand stops when the first player goes out and the
+  /// remaining three players are ranked by cards left. Official default:
+  /// false (play continues to a full finishing order).
+  @$pb.TagNumber(2)
+  $core.bool get stopOnFirstOut => $_getBF(1);
+  @$pb.TagNumber(2)
+  set stopOnFirstOut($core.bool v) {
+    $_setBool(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasStopOnFirstOut() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearStopOnFirstOut() => clearField(2);
 }
 
 /// Move a member to a seat, or back to the rail. Leader only.

@@ -35,6 +35,13 @@ pub struct BigTwoRun {
     pub results: Vec<HandResult>,
     /// The next hand to play (1-based).
     pub hand_number: u32,
+    /// When true, 3♦ opens every hand instead of the previous hand's
+    /// 1st-place finisher leading hands 2 and later. Official default: false.
+    pub three_diamonds_every_hand: bool,
+    /// When true, each hand stops as soon as the first player goes out and
+    /// the remaining three players are ranked by cards left. Official
+    /// default: false.
+    pub stop_on_first_out: bool,
 }
 
 impl Default for BigTwoRun {
@@ -44,12 +51,25 @@ impl Default for BigTwoRun {
 }
 
 impl BigTwoRun {
-    /// Start a run: no completed hands, hand 1 next.
+    /// Start a run with the official defaults: no completed hands, hand 1 next.
     #[must_use]
     pub fn new() -> Self {
         Self {
             results: Vec::new(),
             hand_number: 1,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+        }
+    }
+
+    /// Start a run with explicit variant options (#550).
+    #[must_use]
+    pub fn with_options(three_diamonds_every_hand: bool, stop_on_first_out: bool) -> Self {
+        Self {
+            results: Vec::new(),
+            hand_number: 1,
+            three_diamonds_every_hand,
+            stop_on_first_out,
         }
     }
 
@@ -59,18 +79,24 @@ impl BigTwoRun {
         self.results.last().and_then(HandResult::winner)
     }
 
-    /// The config for the next hand: 3♦ opens hand 1; the previous
-    /// hand's 1st-place finisher leads every later hand and may open
-    /// with any legal combination (owner decision #158).
+    /// The config for the next hand: when `three_diamonds_every_hand` is
+    /// false (official default), 3♦ opens hand 1 and the previous hand's
+    /// 1st-place finisher leads every later hand with any legal combination;
+    /// when `three_diamonds_every_hand` is true, 3♦ opens every hand.
     #[must_use]
     pub fn next_config(&self) -> BigTwoConfig {
-        match self.previous_winner() {
-            None => BigTwoConfig {
-                opening: OpeningRule::ThreeOfDiamonds,
-            },
-            Some(winner) => BigTwoConfig {
-                opening: OpeningRule::PreviousWinnerLeads(winner),
-            },
+        let opening = if self.three_diamonds_every_hand {
+            OpeningRule::ThreeOfDiamonds
+        } else {
+            match self.previous_winner() {
+                None => OpeningRule::ThreeOfDiamonds,
+                Some(winner) => OpeningRule::PreviousWinnerLeads(winner),
+            }
+        };
+        BigTwoConfig {
+            opening,
+            three_diamonds_every_hand: self.three_diamonds_every_hand,
+            stop_on_first_out: self.stop_on_first_out,
         }
     }
 
@@ -94,7 +120,8 @@ impl BigTwoRun {
     }
 
     /// Fold a completed hand into the run. The run advances to the next
-    /// hand and the hand's winner leads it.
+    /// hand and the hand's winner leads it (unless `three_diamonds_every_hand`
+    /// is enabled).
     ///
     /// # Errors
     ///
@@ -144,6 +171,8 @@ mod tests {
             run.next_config(),
             BigTwoConfig {
                 opening: OpeningRule::ThreeOfDiamonds,
+                three_diamonds_every_hand: false,
+                stop_on_first_out: false,
             }
         );
 
@@ -181,8 +210,40 @@ mod tests {
             run.next_config(),
             BigTwoConfig {
                 opening: OpeningRule::PreviousWinnerLeads(*winners.last().unwrap()),
+                three_diamonds_every_hand: false,
+                stop_on_first_out: false,
             }
         );
+    }
+
+    #[test]
+    fn run_with_three_diamonds_every_hand_and_stop_on_first_out() {
+        let mut entropy = DeterministicEntropy::new(33);
+        let mut run = BigTwoRun::with_options(true, true);
+        for hand in 1..=4u32 {
+            assert_eq!(run.hand_number, hand);
+            let dealt = run.start_hand(&mut entropy).expect("next hand");
+            let (state, cards) = (dealt.transition.state, dealt.transition.cards);
+            let leader = state.turn();
+            assert!(
+                cards
+                    .cards_in(Zone::Hand(leader))
+                    .contains(&crate::opening_card()),
+                "hand {hand}: 3♦ holder must lead"
+            );
+            assert!(state.opening_card_required());
+            assert!(state.stop_on_first_out());
+            let (state, cards) = play_hand(&state, &cards);
+            let result = run.finish_hand(&state, &cards).expect("fold the hand");
+            assert_eq!(result.finish_order.len(), SEATS as usize);
+            assert_eq!(result.cards_left[result.finish_order[0].0 as usize], 0);
+            // Remaining seats must be non-empty and ranked by cards left.
+            for pair in result.finish_order[1..].windows(2) {
+                let a = (result.cards_left[pair[0].0 as usize], pair[0].0);
+                let b = (result.cards_left[pair[1].0 as usize], pair[1].0);
+                assert!(a.0 > 0 && b.0 > 0 && a < b);
+            }
+        }
     }
 
     #[test]

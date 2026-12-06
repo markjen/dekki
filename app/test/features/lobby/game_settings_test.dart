@@ -1,3 +1,4 @@
+import 'package:dekki/api/gen/dekki/card/v1/big_two.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart' as wire;
 import 'package:dekki/api/gen/dekki/card/v1/euchre.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/hearts.pb.dart';
@@ -156,11 +157,26 @@ void main() {
       expect(settings.toRules().euchre.stickTheDealer, isFalse);
     });
 
-    test('Big Two rules are empty', () {
+    test('Big Two rules default to official rules', () {
       const settings = LobbyGameSettings.bigTwo();
       final rules = settings.toRules();
       expect(rules.game, wire.Game.GAME_BIG_TWO);
       expect(rules.hasBigTwo(), isTrue);
+      expect(rules.bigTwo.threeDiamondsEveryHand, isFalse);
+      expect(rules.bigTwo.stopOnFirstOut, isFalse);
+    });
+
+    test('Choose game carries a leader’s Big Two flips through', () {
+      final current = GameRules(
+        game: wire.Game.GAME_BIG_TWO,
+        rulesVersion: '1',
+        bigTwo: BigTwoRules(threeDiamondsEveryHand: true, stopOnFirstOut: true),
+      );
+      final settings = LobbyGameSettings.defaultsFor(LobbyGame.bigTwo, current);
+      expect(settings.threeDiamondsEveryHand, isTrue);
+      expect(settings.stopOnFirstOut, isTrue);
+      expect(settings.toRules().bigTwo.threeDiamondsEveryHand, isTrue);
+      expect(settings.toRules().bigTwo.stopOnFirstOut, isTrue);
     });
 
     test('LobbyGame maps to and from the wire game', () {
