@@ -9,11 +9,9 @@ semantics hold on every transport.
 
 The schema lives in [`api/dekki/card/v1/`](../../api/dekki/card/v1/) and
 [`api/dekki/nearby/v1/`](../../api/dekki/nearby/v1/). Every RPC, message,
-field, enum and enum value carries a doc comment in the proto, except in
-the four files temporarily exempt from the comment rules (`table.proto`,
-`history.proto`, `account.proto`, `big_two.proto` — 248 findings remain;
-see [compatibility](compatibility.md)). `buf lint` enforces the comment
-rules for the rest.
+field, oneof, enum and enum value carries a doc comment in the proto;
+`buf lint` enforces the comment rules for the whole module, with no
+exemptions (see [compatibility](compatibility.md)).
 
 > **Status: pre-release.** There is no public API release tag yet, and no
 > production endpoint is published. The cloud service is deployed to staging

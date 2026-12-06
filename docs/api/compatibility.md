@@ -60,12 +60,11 @@ lint:
 ```
 
 `buf lint api` runs in CI (`scripts/ci-checks.py`, `protobuf-lint`
-check). `account.proto` is temporarily exempt from the comment rules
-only, via `ignore_only` in `api/buf.yaml`; `STANDARD` still applies to
-it. Its comments are the last follow-up to #105: remove its path from
-`ignore_only` when it is fully commented, and delete `ignore_only`
-entirely once it is empty. At that point every RPC and message in the
-module has both a doc comment and a section in [reference](reference.md).
+check). Every RPC and message in the module has both a doc comment and a
+section in [reference](reference.md). No file is exempt from the comment
+rules: the last exemption (`account.proto`) was removed in #423, after
+`table.proto`, `history.proto` and `big_two.proto` in #280, so
+`api/buf.yaml` carries no `ignore_only` anymore.
 
 Comment-only changes do not alter the wire: comments are source info,
 and the checked-in descriptor
@@ -95,12 +94,13 @@ stale.
   value in `common.proto`, `commands.proto`, `euchre.proto`,
   `hearts.proto`, `holdem.proto`, `service.proto` and
   `nearby/v1/envelope.proto` (249 lint findings fixed).
-- **Follow-up (not in this PR):** doc comments for `account.proto`
-  (32 findings) and removing its `ignore_only` entry. The reference
-  page already documents those messages; only the proto comments are
-  outstanding. Doc comments for `table.proto` (96), `history.proto`
-  (106) and `big_two.proto` (14) — 216 findings — are a separate
-  #105 follow-up PR.
+- **Follow-ups, all landed:** doc comments for `table.proto` (96),
+  `history.proto` (106) and `big_two.proto` (14) — 216 findings — in
+  #280, and for `account.proto` (32 findings) with its `ignore_only`
+  entry removed in #423. The quick-start curl examples are executed in
+  CI by `scripts/check-api-quickstart.py`, run by the interop workflow
+  (#395). With those, both #105 acceptance criteria are met and the
+  issue is closed.
 
 ### Earlier (pre-release, documented for context)
 
