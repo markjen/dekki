@@ -52,12 +52,14 @@ Future<void> _pumpCreatePage(
   WidgetTester tester, {
   TableCreator? creator,
   Uri? linkBase,
+  NearbyCreateFlow? nearby,
 }) async {
   await tester.pumpWidget(
     buildDekkiTestApp(
       child: CreateTablePage(
         tableCreator: creator ?? _TestCreator(),
         linkBase: linkBase,
+        nearby: nearby,
       ),
     ),
   );
@@ -136,6 +138,64 @@ void main() {
     // Still on the create page, values intact.
     expect(find.text('Online'), findsOneWidget);
     expect(find.text('Nearby'), findsOneWidget);
+  });
+
+  testWidgets('Nearby with a host creates there and lands on its share', (
+    tester,
+  ) async {
+    final online = _TestCreator();
+    final nearby = _TestCreator();
+    String? sharedHost;
+    await _pumpCreatePage(
+      tester,
+      creator: online,
+      nearby: NearbyCreateFlow(
+        creator: nearby,
+        shareBuilder: (context, table, hostName) {
+          sharedHost = hostName;
+          return Scaffold(body: Text('Nearby share ${table.joinCode}'));
+        },
+      ),
+    );
+    await tester.enterText(find.byType(TextField).first, 'Friday cards');
+    await tester.enterText(find.byType(TextField).at(1), 'Ada');
+    await tester.tap(find.text('Nearby'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
+    await tester.pumpAndSettle();
+
+    expect(online.calls, 0);
+    expect(nearby.calls, 1);
+    expect(nearby.lastMode, TableMode.nearby);
+    expect(nearby.lastTitle, 'Friday cards');
+    expect(nearby.requestIds.single, isNotNull);
+    expect(find.text('Nearby share K7QX-4MND'), findsOneWidget);
+    expect(sharedHost, 'Ada');
+  });
+
+  testWidgets('a failed Nearby create keeps the values for retry', (
+    tester,
+  ) async {
+    final nearby = _TestCreator(failFirst: true);
+    await _pumpCreatePage(
+      tester,
+      nearby: NearbyCreateFlow(
+        creator: nearby,
+        shareBuilder: (context, table, hostName) =>
+            const Scaffold(body: Text('Nearby share')),
+      ),
+    );
+    await tester.tap(find.text('Nearby'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nearby share'), findsNothing);
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nearby share'), findsOneWidget);
+    // The retry after an unknown outcome replays the same request_id.
+    expect(nearby.requestIds, hasLength(2));
+    expect(nearby.requestIds[0], nearby.requestIds[1]);
   });
 
   testWidgets('over-long table name is rejected before creating', (

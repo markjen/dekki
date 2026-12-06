@@ -48,6 +48,7 @@ class HomeShell extends StatefulWidget {
     this.tableJoiner = const UnavailableInviteServices(),
     this.linkBase,
     this.nearbyJoinBuilder,
+    this.nearbyCreate,
     super.key,
   });
 
@@ -75,6 +76,10 @@ class HomeShell extends StatefulWidget {
   /// where nearby play is not offered (web, desktop): Home then shows
   /// no **Join nearby** action.
   final WidgetBuilder? nearbyJoinBuilder;
+
+  /// Create → Nearby on this device's embedded host, or null where the
+  /// device cannot host (Create then explains Nearby is unavailable).
+  final NearbyCreateFlow? nearbyCreate;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -161,6 +166,7 @@ class _HomeShellState extends State<HomeShell> {
         tableCreator: widget.tableCreator,
         tableJoiner: widget.tableJoiner,
         nearbyJoinBuilder: widget.nearbyJoinBuilder,
+        nearbyCreate: widget.nearbyCreate,
         linkBase: widget.linkBase,
       ),
       _Destination.table => Center(
@@ -268,6 +274,7 @@ class _HomePage extends StatelessWidget {
     required this.tableJoiner,
     this.linkBase,
     this.nearbyJoinBuilder,
+    this.nearbyCreate,
   });
 
   /// The Recent tables section: loading spinner, retryable error, or the
@@ -283,6 +290,9 @@ class _HomePage extends StatelessWidget {
 
   /// Opens the Nearby join screen; null hides **Join nearby**.
   final WidgetBuilder? nearbyJoinBuilder;
+
+  /// Create → Nearby, passed to the create flow.
+  final NearbyCreateFlow? nearbyCreate;
 
   @override
   Widget build(BuildContext context) {
@@ -329,6 +339,7 @@ class _HomePage extends StatelessWidget {
                         builder: (context) => CreateTablePage(
                           tableCreator: tableCreator,
                           linkBase: linkBase,
+                          nearby: nearbyCreate,
                         ),
                       ),
                     ),

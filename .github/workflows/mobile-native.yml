@@ -155,9 +155,12 @@ jobs:
 
       # The APK delta is the recorded app-size impact (#104): the same
       # debug APK from the same revision, built once more without the
-      # `dekki_host` dependency. Nothing under `lib/` imports the plugin
-      # (only the integration test does), so dropping the dependency is
-      # the whole difference. `flutter clean` first, so no merged native
+      # `dekki_host` dependency. Under `lib/`, only the embedded host
+      # runner imports the plugin (Create → Nearby, #111); that build
+      # swaps in the runner's no-host stub, the variant web already
+      # uses, so dropping the dependency is the whole difference. The
+      # step fails if any other `lib/` file imports the plugin.
+      # `flutter clean` first, so no merged native
       # library from the first build survives into the second, and both
       # APKs are listed so the delta is checked against what they hold.
       # The base revision is no comparison: it has
@@ -174,10 +177,18 @@ jobs:
             echo 'pubspec.yaml still names dekki_host after removing it' >&2
             exit 1
           fi
+          runner=lib/features/local/platform/embedded_host_runner_io.dart
+          importers=$(grep -rl 'package:dekki_host/' lib || true)
+          if [ "$importers" != "$runner" ]; then
+            echo "only $runner may import dekki_host under lib/; found:" >&2
+            echo "$importers" >&2
+            exit 1
+          fi
+          cp lib/features/local/platform/embedded_host_runner_stub.dart "$runner"
           flutter clean
           flutter pub get
           flutter build apk --debug --flavor dev -t lib/main_dev.dart
-          git checkout -- pubspec.yaml pubspec.lock
+          git checkout -- pubspec.yaml pubspec.lock "$runner"
           echo 'Native libraries in the APK without the plugin:'
           unzip -l build/app/outputs/flutter-apk/app-dev-debug.apk 'lib/*' | tee /tmp/apk-libs-without-plugin.txt
           if grep -q 'libdekki_ffi.so' /tmp/apk-libs-without-plugin.txt; then
