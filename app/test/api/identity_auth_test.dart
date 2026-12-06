@@ -1,0 +1,181 @@
+import 'dart:convert';
+
+import 'package:dekki/api/identity_auth.dart';
+import 'package:dekki/features/local/pairing/secure_credential_store.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+/// In-memory [SecureValueStore] for tests.
+final class MemoryStore implements SecureValueStore {
+  final values = <String, String>{};
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    values.remove(key);
+  }
+}
+
+void main() {
+  test('no API key answers null without a network call', () async {
+    var calls = 0;
+    final client = MockClient((request) async {
+      calls++;
+      return http.Response('{}', 200);
+    });
+    addTearDown(client.close);
+
+    final auth = IdentityPlatformAuth(
+      apiKey: null,
+      store: MemoryStore(),
+      httpClient: client,
+    );
+    expect(await auth.token(refresh: false), isNull);
+    expect(calls, 0);
+  });
+
+  test('signs up anonymously and caches the token', () async {
+    final requests = <http.Request>[];
+    final client = MockClient((request) async {
+      requests.add(request);
+      return http.Response(
+        jsonEncode({
+          'idToken': 'id-1',
+          'refreshToken': 'rt-1',
+          'localId': 'user-1',
+          'expiresIn': '3600',
+        }),
+        200,
+      );
+    });
+    addTearDown(client.close);
+
+    final store = MemoryStore();
+    final auth = IdentityPlatformAuth(
+      apiKey: 'api-key',
+      store: store,
+      httpClient: client,
+    );
+    expect(await auth.token(refresh: false), 'id-1');
+    // A second call reuses the stored token: no second sign-up.
+    expect(await auth.token(refresh: false), 'id-1');
+    expect(requests, hasLength(1));
+    expect(requests.single.url.host, 'identitytoolkit.googleapis.com');
+    expect(requests.single.url.path, '/v1/accounts:signUp');
+    expect(requests.single.url.queryParameters['key'], 'api-key');
+    final body = jsonDecode(requests.single.body) as Map<String, Object?>;
+    expect(body['returnSecureToken'], isTrue);
+    expect(store.values['dekki.identity.idToken'], 'id-1');
+    expect(store.values['dekki.identity.refreshToken'], 'rt-1');
+    expect(store.values['dekki.identity.expiresAtMs'], isNotNull);
+  });
+
+  test('refreshes an expired token instead of signing up again', () async {
+    final requests = <http.Request>[];
+    final client = MockClient((request) async {
+      requests.add(request);
+      if (request.url.host == 'identitytoolkit.googleapis.com') {
+        return http.Response(
+          jsonEncode({
+            'idToken': 'id-1',
+            'refreshToken': 'rt-1',
+            'localId': 'user-1',
+            'expiresIn': '3600',
+          }),
+          200,
+        );
+      }
+      return http.Response(
+        jsonEncode({
+          'id_token': 'id-2',
+          'refresh_token': 'rt-2',
+          'expires_in': '3600',
+        }),
+        200,
+      );
+    });
+    addTearDown(client.close);
+
+    final store = MemoryStore();
+    final auth = IdentityPlatformAuth(
+      apiKey: 'api-key',
+      store: store,
+      httpClient: client,
+    );
+    expect(await auth.token(refresh: false), 'id-1');
+    // Expire the stored token, then ask again: the refresh endpoint
+    // mints a new ID token for the same guest.
+    store.values['dekki.identity.expiresAtMs'] = '0';
+    expect(await auth.token(refresh: false), 'id-2');
+    expect(store.values['dekki.identity.refreshToken'], 'rt-2');
+    expect(requests.map((request) => request.url.host), [
+      'identitytoolkit.googleapis.com',
+      'securetoken.googleapis.com',
+    ]);
+    final refresh = requests.last;
+    expect(refresh.url.path, '/v1/token');
+    expect(
+      refresh.headers['Content-Type'],
+      'application/x-www-form-urlencoded',
+    );
+    expect(refresh.body, contains('grant_type=refresh_token'));
+    expect(refresh.body, contains('refresh_token=rt-1'));
+  });
+
+  test('a dead refresh token signs up a fresh guest', () async {
+    final client = MockClient((request) async {
+      if (request.url.host == 'securetoken.googleapis.com') {
+        return http.Response(jsonEncode({'error': 'invalid_grant'}), 400);
+      }
+      return http.Response(
+        jsonEncode({
+          'idToken': 'id-new',
+          'refreshToken': 'rt-new',
+          'localId': 'user-2',
+          'expiresIn': '3600',
+        }),
+        200,
+      );
+    });
+    addTearDown(client.close);
+
+    final store = MemoryStore()
+      ..values['dekki.identity.idToken'] = 'id-old'
+      ..values['dekki.identity.refreshToken'] = 'rt-old'
+      ..values['dekki.identity.expiresAtMs'] = '0';
+    final auth = IdentityPlatformAuth(
+      apiKey: 'api-key',
+      store: store,
+      httpClient: client,
+    );
+    expect(await auth.token(refresh: false), 'id-new');
+    expect(store.values['dekki.identity.idToken'], 'id-new');
+  });
+
+  test('sign-up failure answers null', () async {
+    final client = MockClient((request) async {
+      return http.Response(
+        jsonEncode({
+          'error': {'message': 'OPERATION_NOT_ALLOWED'},
+        }),
+        400,
+      );
+    });
+    addTearDown(client.close);
+
+    final auth = IdentityPlatformAuth(
+      apiKey: 'api-key',
+      store: MemoryStore(),
+      httpClient: client,
+    );
+    expect(await auth.token(refresh: false), isNull);
+  });
+}

@@ -16,7 +16,7 @@ Bundle IDs, application IDs, and staging/prod API origins are placeholders until
 | `staging` | Dekki Staging | `app.dekki.staging` | `https://api.staging.dekki.example` | `lib/main_staging.dart` |
 | `prod` | Dekki | `app.dekki` | `https://api.dekki.example` | `lib/main_prod.dart` |
 
-You can also run `lib/main.dart` with `--dart-define=DEKKI_FLAVOR=<dev|staging|prod>` and an optional `--dart-define=DEKKI_API_BASE_URL=<url>`.
+You can also run `lib/main.dart` with `--dart-define=DEKKI_FLAVOR=<dev|staging|prod>` and an optional `--dart-define=DEKKI_API_BASE_URL=<url>`. Anonymous sign-in for the table-service client (#73) needs the flavor's Identity Platform web API key as `--dart-define=DEKKI_IDENTITY_API_KEY=<key>` — the public client key for the Firebase project, supplied in CI from `DEKKI_STAGING_IDENTITY_API_KEY` / `DEKKI_PROD_IDENTITY_API_KEY`. Without it, Create/Join answer unavailable.
 
 ## Folder ownership
 

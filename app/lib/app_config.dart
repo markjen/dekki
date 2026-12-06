@@ -35,11 +35,16 @@ class AppConfig {
     required this.appName,
     required this.apiBaseUrl,
     required this.bundleId,
+    this.identityApiKey,
   });
 
   /// Returns the default configuration for [flavor], optionally overriding
   /// [apiBaseUrlOverride] (for example, pointing dev at a LAN host).
-  factory AppConfig.forFlavor(AppFlavor flavor, {Uri? apiBaseUrlOverride}) {
+  factory AppConfig.forFlavor(
+    AppFlavor flavor, {
+    Uri? apiBaseUrlOverride,
+    String? identityApiKey,
+  }) {
     final validatedOverride = apiBaseUrlOverride == null
         ? null
         : validateApiBaseUrl(apiBaseUrlOverride);
@@ -50,6 +55,7 @@ class AppConfig {
           appName: 'Dekki Dev',
           apiBaseUrl: validatedOverride ?? Uri.parse('http://localhost:8080'),
           bundleId: 'app.dekki.dev',
+          identityApiKey: identityApiKey,
         );
       case AppFlavor.staging:
         return AppConfig(
@@ -58,6 +64,7 @@ class AppConfig {
           apiBaseUrl:
               validatedOverride ?? Uri.parse('https://api.staging.dekki.games'),
           bundleId: 'app.dekki.staging',
+          identityApiKey: identityApiKey,
         );
       case AppFlavor.prod:
         return AppConfig(
@@ -65,6 +72,7 @@ class AppConfig {
           appName: 'Dekki',
           apiBaseUrl: validatedOverride ?? Uri.parse('https://api.dekki.games'),
           bundleId: 'app.dekki',
+          identityApiKey: identityApiKey,
         );
     }
   }
@@ -72,6 +80,8 @@ class AppConfig {
   /// Resolves configuration from compile-time `--dart-define` values:
   /// - `DEKKI_FLAVOR` (`dev`, `staging`, `prod`; defaults to `dev`)
   /// - `DEKKI_API_BASE_URL` (optional absolute `http`/`https` URI override)
+  /// - `DEKKI_IDENTITY_API_KEY` (optional Identity Platform web API key
+  ///   for anonymous sign-in; the public client key, not a credential)
   factory AppConfig.fromEnvironment() {
     const rawFlavor = String.fromEnvironment(
       'DEKKI_FLAVOR',
@@ -82,7 +92,11 @@ class AppConfig {
     final override = rawApiBaseUrl.isEmpty
         ? null
         : parseApiBaseUrl(rawApiBaseUrl);
-    return AppConfig.forFlavor(flavor, apiBaseUrlOverride: override);
+    return AppConfig.forFlavor(
+      flavor,
+      apiBaseUrlOverride: override,
+      identityApiKey: environmentIdentityApiKey(),
+    );
   }
 
   /// Reads an optional `DEKKI_API_BASE_URL` compile-time override, or
@@ -95,6 +109,17 @@ class AppConfig {
   static Uri? environmentApiBaseUrlOverride() {
     const raw = String.fromEnvironment('DEKKI_API_BASE_URL');
     return raw.isEmpty ? null : parseApiBaseUrl(raw);
+  }
+
+  /// Reads an optional `DEKKI_IDENTITY_API_KEY` compile-time override,
+  /// or null when the define is absent. The Identity Platform web API
+  /// key is a public client key — it only identifies the Firebase
+  /// project — so it ships in the built app like the API base URL.
+  /// Without it the table-service client cannot sign in and answers
+  /// `unavailable`; the dev flavor has no key and uses the fake.
+  static String? environmentIdentityApiKey() {
+    const raw = String.fromEnvironment('DEKKI_IDENTITY_API_KEY');
+    return raw.isEmpty ? null : raw;
   }
 
   /// Parses and validates an explicit `DEKKI_API_BASE_URL` override string.
@@ -135,4 +160,8 @@ class AppConfig {
   final String appName;
   final Uri apiBaseUrl;
   final String bundleId;
+
+  /// Identity Platform web API key for anonymous sign-in, or null when
+  /// the build did not define one (dev). See [environmentIdentityApiKey].
+  final String? identityApiKey;
 }
