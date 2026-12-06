@@ -739,5 +739,5 @@ resource "google_service_account_iam_member" "deploy_site_prod_wif" {
 
   service_account_id = google_service_account.deploy[each.key].name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/projects/${local.envs[each.value.env].project_number}/locations/global/workloadIdentityPools/github/attribute.workflow_ref/${var.github_repo}/.github/workflows/site-deploy-prod.yml@refs/heads/main"
+  member             = "principalSet://iam.googleapis.com/projects/${each.value.project_number}/locations/global/workloadIdentityPools/github/attribute.workflow_ref/${var.github_repo}/.github/workflows/site-deploy-prod.yml@refs/heads/main"
 }
