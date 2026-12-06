@@ -4,9 +4,9 @@ This document pins the MVP ruleset for No-Limit Texas Hold’em in Dekki. Bettin
 
 Three rules below were proposed defaults in [#40](https://github.com/markjen/dekki/issues/40); the owner confirmed all three in [#161](https://github.com/markjen/dekki/issues/161) (2026-11-29), so the variant is fully pinned:
 
-1. **Blind structure**: fixed blinds (`small_blind`, `big_blind`) set by the host per game run, with no automatic escalation in the MVP ([§2.1](#21-blind-structure)).
-2. **Dead-button rule**: the standard dead-button rule ([§2.3](#23-button-movement-busts-joins-and-the-dead-button-rule)).
-3. **Raise sizing and reopening**: standard no-limit (TDA) rules ([§4.2](#42-minimum-raise-and-short-all-in-reopening-standard-tda-no-limit-rules)).
+1. **Blind structure**: fixed blinds (`small_blind`, `big_blind`) set by the host per game run, with no automatic escalation in the MVP (§2.1).
+2. **Dead-button rule**: the standard dead-button rule (§2.3).
+3. **Raise sizing and reopening**: standard no-limit (TDA) rules (§4.2).
 
 These are the official rules and the defaults. On 2026-12-06 the owner set the policy for every game: official rules by default, and the table owner or leader may change a game's rule configuration in the admin UI. The blinds already work that way, because the host sets them per game run.
 
