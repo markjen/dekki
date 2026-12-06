@@ -41,12 +41,12 @@
 #
 # Until the deploy pipeline (#93) lands, the staging service still runs
 # the hello skeleton: the smoke scenario reports `blocked` and the run
-# fails with that cause named. The restart recovery scenario is expected
-# to fail while `dekki-server` keeps tables in memory; it needs the
-# Firestore-backed store wired into the binary (follow-up to #74). The
-# restart itself is manual-dispatch only: rolling the revision wipes
-# in-memory tables, so a scheduled restart must never run while alpha
-# players have live tables.
+# fails with that cause named. `dekki-server` keeps tables in Firestore
+# (`DEKKI_STORE=firestore:<project>`, #290), so tables survive a revision
+# restart and the restart recovery scenario is expected to pass. The
+# restart itself stays manual-dispatch only: rolling the revision drops
+# open connections and in-flight requests, so it should not run on a
+# schedule while alpha players are mid-hand.
 #
 # This workflow cannot be proven from a PR branch: a dispatch from any
 # other ref fails the WIF condition. Prove it after merge with
@@ -61,7 +61,7 @@ on:
   workflow_dispatch:
     inputs:
       restart:
-        description: "Restart Cloud Run between the restart scenario's two phases (manual only; wipes in-memory tables — do not run while alpha players have live tables)."
+        description: "Restart Cloud Run between the restart scenario's two phases (manual only; tables survive in Firestore, but open connections drop — avoid while alpha players are mid-hand)."
         type: boolean
         default: false
 

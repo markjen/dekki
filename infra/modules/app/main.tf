@@ -144,6 +144,18 @@ resource "google_cloud_run_v2_service" "table" {
         value = var.allowed_origin
       }
 
+      # Table state lives in this environment's (default) Firestore
+      # database (#290). The binary refuses to start in
+      # identity-platform mode without a durable store, so a revision
+      # can never silently fall back to per-instance memory. Reading
+      # the project from the database resource makes the revision wait
+      # for the database on first apply. The runtime identity's
+      # datastore.user grant is operator-held (infra/operator).
+      env {
+        name  = "DEKKI_STORE"
+        value = "firestore:${google_firestore_database.default.project}"
+      }
+
       # JWKS secrets (#93): the deploy workflow fetches Google's certs
       # into these Secret Manager secrets on every deploy and writes a
       # new version; the service reads `latest` at instance start.

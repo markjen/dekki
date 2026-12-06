@@ -9,10 +9,10 @@ backup schedule, point-in-time recovery (PITR), and restore
 drill are tracked in [#102](https://github.com/markjen/dekki/issues/102).
 
 A database recovery restores the Firestore collections in that copy.
-For example, it can recover the name-report queue when the service stores
-reports in Firestore. Table sessions in the current in-memory store cannot
-be recovered this way. Check the running revision's storage configuration
-before promising table recovery. [Report storage](reports.md#where-reports-live) ·
+That includes table sessions: the service keeps them in the environment's
+`(default)` database (`DEKKI_STORE=firestore:<project>`, #290). It also
+covers the name-report queue when the service stores reports in Firestore.
+Check the running revision's `DEKKI_STORE` before promising table recovery. [Report storage](reports.md#where-reports-live) ·
 [Cloud table storage work](https://github.com/markjen/dekki/issues/290)
 
 ## Staging restore drill

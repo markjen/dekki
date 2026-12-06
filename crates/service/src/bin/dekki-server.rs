@@ -47,10 +47,14 @@
 //! * `DEKKI_INVITE_WRAP_KEY` — the invite envelope wrapping key (#73):
 //!   one hex32 key. Required alongside `DEKKI_INVITE_INDEX_KEYS` in
 //!   `identity-platform` mode; the two must be set together.
-//! * `DEKKI_STORE` — where table state lives: `memory` (the default;
-//!   lost on restart) or `sqlite:<path>`, a durable SQLite database for
-//!   dev and test runs (#276). Values cross the JSON codec in
-//!   `dekki_service::storage`.
+//! * `DEKKI_STORE` — where table state lives: `firestore:<project>`,
+//!   the `(default)` Firestore database in that project (Terraform sets
+//!   it on Cloud Run, #290); `sqlite:<path>`, a durable SQLite database
+//!   for dev and test runs (#276); or `memory`, lost on restart. Values
+//!   cross the JSON codec in `dekki_service::storage`. Required in
+//!   `identity-platform` mode, which refuses `memory`: an in-memory
+//!   store loses every table on scale-to-zero and splits state across
+//!   instances. In `test` mode it defaults to `memory`.
 //!
 //! Both key sets refresh in process (`#291`): a background task
 //! fetches each JWKS, respects `Cache-Control: max-age`, and swaps
@@ -80,6 +84,7 @@ use dekki_service::{
     timer_gcp::{TaskOidcVerifier, TimerConfig, timer_router},
 };
 use dekki_store::MemoryStore;
+use dekki_store_firestore::FirestoreStore;
 use dekki_store_sqlite::SqliteStore;
 use tower_http::set_header::SetResponseHeaderLayer;
 use zeroize::Zeroizing;
@@ -184,7 +189,7 @@ async fn run(http_client: reqwest::blocking::Client) -> Result<(), Box<dyn std::
             return Err(format!("unknown DEKKI_AUTH_MODE: {other}").into());
         }
     };
-    let service = reports_service(table_store()?, verifier)?;
+    let service = reports_service(table_store(&auth_mode)?, verifier)?;
     let service = match idp_refresher {
         Some(refresher) => service.with_key_refresher(refresher),
         None => service,
@@ -250,26 +255,41 @@ fn required_env(name: &str) -> Result<String, Box<dyn std::error::Error>> {
 /// type under clippy's complexity limit.
 type DekkiService = Service<SharedStore, AnyVerifier>;
 
-/// The table store from `DEKKI_STORE` (#276): `memory` (the default) or
-/// `sqlite:<path>`. An unknown value or an unopenable database fails
-/// startup rather than silently falling back to memory.
-fn table_store() -> Result<SharedStore, Box<dyn std::error::Error>> {
+/// Open the table store named by `DEKKI_STORE` (see the module docs).
+/// In `identity-platform` mode the setting is required and must name a
+/// durable store.
+fn table_store(auth_mode: &str) -> Result<SharedStore, Box<dyn std::error::Error>> {
     let setting = std::env::var("DEKKI_STORE").unwrap_or_default();
-    match setting.trim() {
-        "" | "memory" => Ok(SharedStore::new(MemoryStore::default())),
-        other => match other.strip_prefix("sqlite:") {
-            Some(path) if !path.is_empty() => {
-                let store = SqliteStore::open(path).map_err(|error| {
-                    format!("SQLite table store unavailable at {path}: {error}")
-                })?;
-                Ok(SharedStore::new(store))
-            }
-            _ => Err(format!(
-                "unknown DEKKI_STORE value {other:?}: expected memory or sqlite:<path>"
-            )
-            .into()),
-        },
+    let setting = setting.trim();
+    let cloud = auth_mode == "identity-platform";
+    if cloud && matches!(setting, "" | "memory") {
+        return Err(
+            "DEKKI_STORE must name a durable store (firestore:<project> or sqlite:<path>) \
+             in identity-platform mode; refusing to start on the in-memory store"
+                .into(),
+        );
     }
+    if matches!(setting, "" | "memory") {
+        return Ok(SharedStore::new(MemoryStore::default()));
+    }
+    if let Some(project) = setting.strip_prefix("firestore:")
+        && !project.is_empty()
+    {
+        let store = FirestoreStore::open(project)
+            .map_err(|error| format!("Firestore table store unavailable in {project}: {error}"))?;
+        return Ok(SharedStore::new(store));
+    }
+    if let Some(path) = setting.strip_prefix("sqlite:")
+        && !path.is_empty()
+    {
+        let store = SqliteStore::open(path)
+            .map_err(|error| format!("SQLite table store unavailable at {path}: {error}"))?;
+        return Ok(SharedStore::new(store));
+    }
+    Err(format!(
+        "unknown DEKKI_STORE value {setting:?}: expected firestore:<project>, sqlite:<path> or memory"
+    )
+    .into())
 }
 
 /// Build the service: reports go to Firestore when

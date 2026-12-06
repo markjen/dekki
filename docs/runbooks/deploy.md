@@ -173,11 +173,13 @@ previous good digest. Do not leave the traffic shift unreconciled —
 the next deploy would otherwise re-apply the bad revision, and
 `drift.yml` will file a drift issue in the meantime.
 
-Caveat: the service keeps tables in memory (`MemoryStore`, #74
-open), so a rollback loses live tables either way — the revision
-shift and the redeploy both restart the service. That is the known,
-bounded limitation of the first staging deploys, not a reason to
-skip the rollback.
+Tables live in the environment's Firestore database
+(`DEKKI_STORE=firestore:<project>`, #290), so a rollback keeps live
+tables: the revision shift and the redeploy restart the service, and
+the next request reads the table back from Firestore. A rollback across
+a change to the stored JSON codec (`dekki_service::storage`, #276) can
+still fail to read tables the newer revision wrote; check the change
+before rolling back past it.
 
 ## JWKS rotation
 

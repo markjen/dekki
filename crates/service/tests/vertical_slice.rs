@@ -86,6 +86,11 @@ enum Backend {
     /// A fresh SQLite database file, so every value crosses the JSON
     /// codec (#276).
     Sqlite,
+    /// The Firestore emulator, as the cloud binary runs (#290). Each run
+    /// opens its own emulator project: the adapter's collections have
+    /// fixed names, so a shared project would mix the runs' tables.
+    #[cfg(feature = "emulator")]
+    Firestore,
 }
 
 impl Counted {
@@ -238,6 +243,13 @@ impl Slice {
                 let dir = tempfile::tempdir().expect("temp dir");
                 let store = SqliteStore::open(dir.path().join("dekki.db")).expect("open SQLite");
                 (Arc::new(store), Some(dir))
+            }
+            #[cfg(feature = "emulator")]
+            Backend::Firestore => {
+                let project = format!("dekki-slice-{}", rand::random::<u64>());
+                let store = dekki_store_firestore::FirestoreStore::open(project)
+                    .expect("open Firestore (is FIRESTORE_EMULATOR_HOST set?)");
+                (Arc::new(store), None)
             }
         };
         let store = Counted {
@@ -766,6 +778,23 @@ async fn vertical_slice_on_sqlite() {
 async fn vertical_slice_on_sqlite_across_server_restarts() {
     let spent = run(true, Backend::Sqlite).await;
     eprintln!("vertical slice baseline, SQLite with restarts: {spent:?}");
+    assert_baseline(&spent);
+}
+
+#[cfg(feature = "emulator")]
+#[tokio::test]
+async fn vertical_slice_on_firestore() {
+    // The cloud store (#290), against the emulator.
+    let spent = run(false, Backend::Firestore).await;
+    eprintln!("vertical slice baseline, Firestore: {spent:?}");
+    assert_baseline(&spent);
+}
+
+#[cfg(feature = "emulator")]
+#[tokio::test]
+async fn vertical_slice_on_firestore_across_server_restarts() {
+    let spent = run(true, Backend::Firestore).await;
+    eprintln!("vertical slice baseline, Firestore with restarts: {spent:?}");
     assert_baseline(&spent);
 }
 
