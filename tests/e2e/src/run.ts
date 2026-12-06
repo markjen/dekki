@@ -61,6 +61,7 @@ import {
 import { HeartsCommandSchema } from '../../../clients/ts/src/gen/dekki/card/v1/hearts_pb';
 import { GetRuleCatalogResponseSchema } from '../../../clients/ts/src/gen/dekki/card/v1/table_pb';
 import type { SessionView } from '../../../clients/ts/src/gen/dekki/card/v1/table_pb';
+import type { EventView } from '../../../clients/ts/src/gen/dekki/card/v1/history_pb';
 import { signInAnonymous, testPrincipalToken, type TestPrincipal } from './auth';
 import { loadConfig, validateConfig } from './config';
 import { ProbeHttpError, StepLedger, withOneRetry } from './report';
@@ -88,6 +89,30 @@ async function freshView(client: DekkiClient, sessionId: string): Promise<Sessio
     throw new Error(`GetSession ${sessionId} returned no session`);
   }
   return view.session;
+}
+
+/**
+ * Read every event from `afterCursor` to the head, following `hasMore`
+ * pages. One ReadEvents page holds at most 100 events (the client
+ * default), and the two-hand suite now logs more than that, so a single
+ * page's `nextCursor` is a page boundary, not the head.
+ */
+async function readAllEvents(
+  client: DekkiClient,
+  sessionId: string,
+  afterCursor: bigint,
+): Promise<{ events: EventView[]; nextCursor: bigint }> {
+  const events: EventView[] = [];
+  let cursor = afterCursor;
+  for (let pages = 0; pages < 100; pages++) {
+    const page = await client.readEvents(sessionId, { afterCursor: cursor });
+    events.push(...page.events);
+    cursor = page.nextCursor;
+    if (!page.hasMore) {
+      return { events, nextCursor: cursor };
+    }
+  }
+  throw new Error('readAllEvents: event log did not end within 100 pages');
 }
 
 async function apply(
@@ -612,7 +637,9 @@ async function main(): Promise<number> {
         // Table creation alone emits no event, so the log can be empty even
         // on a healthy table. Selecting a game emits `gameSelected` and is
         // served on current main, so seed the log with it when needed.
-        let first = await ownerClient.readEvents(sessionId, { afterCursor: 0n });
+        // Reads page to the head: one page is 100 events and the suite
+        // now logs more than that.
+        let first = await readAllEvents(ownerClient, sessionId, 0n);
         let seeded = first.events.length > 0;
         // True when the seed's selectGame was unserved and the step was
         // already recorded as skipped below; the else after `if (seeded)`
@@ -624,7 +651,7 @@ async function main(): Promise<number> {
               case: 'selectGame',
               value: heartsRules(),
             });
-            first = await ownerClient.readEvents(sessionId, { afterCursor: 0n });
+            first = await readAllEvents(ownerClient, sessionId, 0n);
             seeded = first.events.length > 0;
           } catch (error) {
             if (isUnimplemented(error)) {
@@ -648,7 +675,7 @@ async function main(): Promise<number> {
               `resume from head cursor replayed ${tail.events.length} event(s) (nextCursor ${tail.nextCursor}, head ${head})`,
             );
           }
-          const replay = await resumed.readEvents(sessionId, { afterCursor: 0n });
+          const replay = await readAllEvents(resumed, sessionId, 0n);
           if (replay.nextCursor !== head || replay.events.length === 0) {
             throw new Error('replay from cursor 0 did not reach the same head');
           }
