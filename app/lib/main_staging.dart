@@ -9,6 +9,7 @@ void main() {
       config: AppConfig.forFlavor(
         AppFlavor.staging,
         apiBaseUrlOverride: AppConfig.environmentApiBaseUrlOverride(),
+        identityApiKey: AppConfig.environmentIdentityApiKey(),
       ),
     ),
   );

@@ -93,17 +93,25 @@ jobs:
       - name: Build the Flutter web app (production)
         shell: bash
         working-directory: app
+        env:
+          DEKKI_IDENTITY_API_KEY: ${{ secrets.DEKKI_PROD_IDENTITY_API_KEY }}
         run: |
           set -euo pipefail
           # main_prod.dart hardcodes AppFlavor.prod, whose default
           # API base is https://api.dekki.games
           # (app/lib/app_config.dart) — no --dart-define needed.
+          # The Identity Platform web API key is a public client key
+          # (it only identifies the Firebase project); the table-service
+          # client (#73) needs it for anonymous sign-in, so the build
+          # fails loudly when the secret is empty instead of shipping
+          # an app whose Create/Join always answers unavailable.
+          test -n "$DEKKI_IDENTITY_API_KEY" || { echo '::error::DEKKI_PROD_IDENTITY_API_KEY secret is empty.'; exit 1; }
           # firebase.json at the repo root declares public: build/web,
           # so the build must land at the repo-root build/web — the
           # default app/build/web is invisible to firebase deploy
           # (run 47496282184 failed on "Directory 'build/web' for
           # Hosting does not exist").
-          flutter build web -t lib/main_prod.dart --output "$GITHUB_WORKSPACE/build/web"
+          flutter build web -t lib/main_prod.dart --dart-define=DEKKI_IDENTITY_API_KEY="$DEKKI_IDENTITY_API_KEY" --output "$GITHUB_WORKSPACE/build/web"
 
       - name: Prepare the production Hosting config
         shell: bash

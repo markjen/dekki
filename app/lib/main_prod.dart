@@ -14,6 +14,7 @@ void main() {
         config: AppConfig.forFlavor(
           AppFlavor.prod,
           apiBaseUrlOverride: AppConfig.environmentApiBaseUrlOverride(),
+          identityApiKey: AppConfig.environmentIdentityApiKey(),
         ),
       ),
     ),
