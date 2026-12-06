@@ -54,10 +54,11 @@ resource "google_firebase_hosting_custom_domain" "play" {
 # web app as the play. host. Created only for the apex
 # instantiation (var.subdomain == ""): a staging instantiation
 # must not claim the apex domain. Firebase verifies apex ownership
-# from the A records below; anything further it requires appears in
-# this resource's required_dns_updates after apply — check the
-# Firebase console's verification response for the apex domain,
-# since the module output only exposes the play. domain's updates.
+# from the `hosting-site=<site>` TXT record (see the apex_a
+# comment below); anything further it requires appears in this
+# resource's required_dns_updates — check the
+# apex_custom_domain_required_dns_updates output after apply, since
+# the module output only exposes the play. domain's updates.
 resource "google_firebase_hosting_custom_domain" "apex" {
   count = var.subdomain == "" ? 1 : 0
 
@@ -116,18 +117,22 @@ resource "google_dns_record_set" "play_cname" {
   rrdatas      = ["${var.hosting_site_id}.web.app."]
 }
 
-# Apex A/AAAA to Firebase Hosting's documented anycast addresses.
-# A CNAME cannot live at the apex, so the anycast records are the
+# Apex A to Firebase Hosting's documented anycast address. A
+# CNAME cannot live at the apex, so the anycast record is the
 # correct record type here — the staging CNAME lesson applies to
 # subdomains only: Firebase verifies a subdomain from its CNAME
 # (the anycast records did NOT satisfy it, Dec 5 2026). Apex
-# ownership is verified via a TXT record, kept permanently; the
-# A/AAAA records route traffic. Created only for the apex
-# instantiation (var.subdomain == ""). If the post-apply
-# verification response (the apex custom domain's
-# required_dns_updates, via the Firebase console) asks for
-# anything else, add it and re-apply; do not hand-create DNS
-# records.
+# ownership is verified via the `hosting-site=<site>` TXT record,
+# kept permanently in the apex zone's TXT record set (see
+# infra/envs/production/dns.tf — the dns module's
+# extra_apex_txt_records); the A record routes traffic. There is
+# deliberately NO AAAA record at the apex: the live verification
+# response for the apex custom domain (Dec 5 2026) flags the AAAA
+# for REMOVE and its desired state is A-only — do not re-add it.
+# If the post-apply verification response (the apex custom
+# domain's required_dns_updates, via the Firebase console, or the
+# apex_custom_domain_required_dns_updates output) asks for anything
+# else, add it and re-apply; do not hand-create DNS records.
 resource "google_dns_record_set" "apex_a" {
   count = var.subdomain == "" ? 1 : 0
 
@@ -137,17 +142,6 @@ resource "google_dns_record_set" "apex_a" {
   type         = "A"
   ttl          = var.dns_ttl
   rrdatas      = ["199.36.158.100"]
-}
-
-resource "google_dns_record_set" "apex_aaaa" {
-  count = var.subdomain == "" ? 1 : 0
-
-  project      = var.project_id
-  managed_zone = var.zone_name
-  name         = local.apex_dns_name
-  type         = "AAAA"
-  ttl          = var.dns_ttl
-  rrdatas      = ["2620:0:890::100"]
 }
 
 # api. CNAME to Google's Cloud Run host, per the domain-mapping

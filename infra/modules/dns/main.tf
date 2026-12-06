@@ -91,15 +91,20 @@ resource "google_dns_record_set" "mx" {
 }
 
 # SPF at the zone apex. Default "v=spf1 -all" (no sender yet).
+# Extra apex TXT strings (var.extra_apex_txt_records) ride in the
+# same record set — one TXT record set per name.
 resource "google_dns_record_set" "spf" {
-  count = var.spf_record != "" ? 1 : 0
+  count = var.spf_record != "" || length(var.extra_apex_txt_records) > 0 ? 1 : 0
 
   project      = var.project_id
   managed_zone = google_dns_managed_zone.zone.name
   name         = local.dns_name
   type         = "TXT"
   ttl          = local.policy_ttl
-  rrdatas      = ["\"${var.spf_record}\""]
+  rrdatas = concat(
+    var.spf_record != "" ? ["\"${var.spf_record}\""] : [],
+    [for r in var.extra_apex_txt_records : "\"${r}\""],
+  )
 }
 
 # DMARC at _dmarc. Default p=none, no rua mailbox yet.

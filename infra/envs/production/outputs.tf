@@ -77,3 +77,8 @@ output "hosting_site_id" {
   description = "Firebase Hosting site ID serving the production web app. Null while var.enable_web is false."
   value       = length(module.web) > 0 ? module.web[0].hosting_site_id : null
 }
+
+output "apex_custom_domain_required_dns_updates" {
+  description = "DNS updates Firebase Hosting requires for the apex custom domain (e.g. the hosting-site ownership TXT). Empty once Firebase is satisfied; null while var.enable_web is false."
+  value       = length(module.web) > 0 ? module.web[0].apex_custom_domain_required_dns_updates : null
+}
