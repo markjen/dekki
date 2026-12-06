@@ -28,16 +28,14 @@
 //! * `DEKKI_HOST_ORIGIN` — the one allowed browser origin for CORS
 //!   (default `http://localhost:8081`).
 //!
-//! The store is the memory store today: the SQLite store cannot serve
-//! the service until #72 lands serde for `SessionState`, `TableEvent`
-//! and `Principal` (see `dekki_host::Host`). Switching stores is one
-//! line here once that lands.
+//! Tables live in the SQLite store at `<data dir>/dekki.db` (#72), so a
+//! killed or restarted daemon resumes from committed state.
 
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use dekki_host::pairing::{CREDENTIAL_TTL_S, Pairing, qr_host};
-use dekki_host::{HostConfig, HostError, HostKey, LocalCode, ensure_data_dir, memory_host};
+use dekki_host::{HostConfig, HostError, HostKey, LocalCode, ensure_data_dir, sqlite_host};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -119,7 +117,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(())
         }
         _ => {
-            let host = memory_host(config)?;
+            let host = sqlite_host(config)?;
             let runtime = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()?;
