@@ -417,6 +417,13 @@ resource "google_iam_workload_identity_pool_provider" "github_apply" {
 # deploy credential is exercised on the promotion path at all. The
 # production and sandbox deploy SAs below exist for symmetry and for
 # a future direct-prod path; only staging's is used today.
+#
+# #61: the production web-deploy workflow (web-deploy-prod.yml)
+# authenticates the same way, against the production pool as
+# dekki-deploy-production. It is the one direct-prod path: it deploys
+# the Flutter web build to the dekki-prod Hosting site, and nothing
+# else. The condition admits it alongside deploy.yml and
+# web-deploy.yml; the binding below admits its principal set.
 resource "google_iam_workload_identity_pool_provider" "github_deploy" {
   for_each = local.envs
 
@@ -434,7 +441,7 @@ resource "google_iam_workload_identity_pool_provider" "github_deploy" {
     "attribute.workflow_ref" = "assertion.workflow_ref"
   }
 
-  attribute_condition = "assertion.repository == \"${var.github_repo}\" && assertion.ref == \"refs/heads/main\" && (assertion.workflow_ref == \"${var.github_repo}/.github/workflows/deploy.yml@refs/heads/main\" || assertion.workflow_ref == \"${var.github_repo}/.github/workflows/web-deploy.yml@refs/heads/main\")"
+  attribute_condition = "assertion.repository == \"${var.github_repo}\" && assertion.ref == \"refs/heads/main\" && (assertion.workflow_ref == \"${var.github_repo}/.github/workflows/deploy.yml@refs/heads/main\" || assertion.workflow_ref == \"${var.github_repo}/.github/workflows/web-deploy.yml@refs/heads/main\" || assertion.workflow_ref == \"${var.github_repo}/.github/workflows/web-deploy-prod.yml@refs/heads/main\")"
 
   oidc {
     issuer_uri = "https://token.actions.githubusercontent.com"
@@ -692,4 +699,21 @@ resource "google_service_account_iam_member" "deploy_web_wif" {
   service_account_id = google_service_account.deploy[each.key].name
   role               = "roles/iam.workloadIdentityUser"
   member             = "principalSet://iam.googleapis.com/projects/${each.value.project_number}/locations/global/workloadIdentityPools/github/attribute.workflow_ref/${var.github_repo}/.github/workflows/web-deploy.yml@refs/heads/main"
+}
+
+# #61: the production web-deploy workflow (web-deploy-prod.yml)
+# authenticates as the deploy identity the same way — the provider
+# condition above accepts its workflow_ref, and this binding admits
+# its principal set. Only production's is exercised: the workflow
+# authenticates against the dekki-prod pool as
+# dekki-deploy-production (firebasehosting.admin, already in
+# local.deploy_roles for every env). The staging/sandbox bindings
+# exist for symmetry, like deploy_web_wif above. No new identity,
+# no long-lived token.
+resource "google_service_account_iam_member" "deploy_web_prod_wif" {
+  for_each = local.envs
+
+  service_account_id = google_service_account.deploy[each.key].name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principalSet://iam.googleapis.com/projects/${each.value.project_number}/locations/global/workloadIdentityPools/github/attribute.workflow_ref/${var.github_repo}/.github/workflows/web-deploy-prod.yml@refs/heads/main"
 }
