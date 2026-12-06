@@ -351,14 +351,36 @@ the module now grants `roles/cloudtasks.enqueuer` on the timer queue
 itself, replacing the project-level conditional binding (which the
 #93 WIF apply identity cannot create — its conditional
 projectIamAdmin allows only the three telemetry roles — and which
-widened the open owner question beyond datastore.user). Still
-pending: the GitHub Actions apply must confirm the provider's queue
-`getIamPolicy`/`setIamPolicy` (empty-body POSTs that 411 through the
-operator VM's egress path, evidence above) succeed from GitHub
-Actions, and record a no-drift post-apply plan in the staging apply
-record — see the note on `timers_enqueuer` in
-`infra/modules/app/main.tf`. Until #93 lands and that proof runs,
-#194 stays open.
+widened the open owner question beyond datastore.user). Verified
+from GitHub Actions, 2026-12-04–06 (#194, agent
+`rosie/dekki-194-verify`, claim
+`830fcb8e77564e697282da19a1321ad93a15aca1`): the provider's queue
+`getIamPolicy`/`setIamPolicy` calls succeed from the GitHub Actions
+egress path — no HTTP 411 in any apply run since Dec 1. Terraform
+apply run 47384509400 (Dec 4, 17:12 UTC, staging, head `87c9f3de`)
+created the queue-level binding
+(`module.app.google_cloud_tasks_queue_iam_member.timers_enqueuer:
+Creation complete after 4s`, `roles/cloudtasks.enqueuer` for
+`dekki-runtime-staging` on `dekki-timers-staging`), exercising queue
+`setIamPolicy` from GitHub Actions; every apply since refreshes it
+(queue `getIamPolicy`) with no error. The same run's attempt to
+destroy the old project-level binding failed with 403 `Policy update
+access denied` — as expected, the apply identity's conditional
+`projectIamAdmin` allows only the three telemetry roles, so it
+cannot set the project IAM policy for `roles/cloudtasks.enqueuer`;
+the project binding was removed by an operator step (out of state
+by the Dec 4 18:22 plan, run 47397082615) whose path is not recorded
+in this repo. No-drift post-apply plan: terraform-apply run
+47634917485 (Dec 6, 09:46 UTC, staging, head `f6c89d5b`, success)
+applied 0 added / 2 changed (Cloud Run service + monitoring
+dashboard only) and its `Verify no drift after apply` step refreshed
+the queue binding and reported `Post-apply plan is clean.` The
+production apply run 47635161673 (Dec 6, 09:49 UTC, same head) shows
+the same for `dekki-timers-production`, and the Dec 5 drift run
+(47532651926) is green on the staging app root. This closes #194.
+(The revisit note on `timers_enqueuer` in `infra/modules/app/main.tf`
+still says the GitHub Actions confirmation is pending; updating it
+is follow-up, not part of this README-only change.)
 
 Note on the live service's env vars (#93): as of 2026-12-01 the
 staging Cloud Run service has ZERO env vars although the module
