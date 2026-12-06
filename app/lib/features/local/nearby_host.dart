@@ -98,6 +98,9 @@ final class NearbyTableCreator implements TableCreator {
     if (mode != TableMode.nearby) {
       throw const InviteException(InviteFailure.unavailable);
     }
+    // A failed create keeps no host: forget any earlier host so [host]
+    // only ever reports the host of the last successful create.
+    _host = null;
     try {
       final host = await runner.ensureStarted();
       final token = await _pairedToken(host);

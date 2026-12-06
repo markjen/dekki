@@ -54,7 +54,7 @@ final class EmbeddedHostRunner implements LocalHostRunner {
 }
 
 /// This device's IPv4 addresses on the local network, most likely
-/// first (Wi-Fi style private ranges before others). Empty when the
+/// first (private ranges before others). Empty when the
 /// device has no LAN address, e.g. Wi-Fi is off.
 Future<List<String>> localNetworkAddresses() async {
   final interfaces = await NetworkInterface.list(
@@ -65,13 +65,21 @@ Future<List<String>> localNetworkAddresses() async {
       for (final address in interface.addresses)
         if (!address.isLoopback && !address.isLinkLocal) address.address,
   ];
-  int rank(String address) => address.startsWith('192.168.')
-      ? 0
-      : address.startsWith('10.')
-      ? 1
-      : address.startsWith('172.')
-      ? 2
-      : 3;
+  int rank(String address) {
+    if (address.startsWith('192.168.')) return 0;
+    if (address.startsWith('10.')) return 1;
+    // Only 172.16.0.0/12 is private; 172.0-15.x are public addresses.
+    final octets = address.split('.');
+    final second = octets.length > 1 ? int.tryParse(octets[1]) : null;
+    if (octets.first == '172' &&
+        second != null &&
+        second >= 16 &&
+        second <= 31) {
+      return 2;
+    }
+    return 3;
+  }
+
   addresses.sort((a, b) => rank(a).compareTo(rank(b)));
   return addresses;
 }
