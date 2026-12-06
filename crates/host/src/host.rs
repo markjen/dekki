@@ -6,14 +6,11 @@
 //! local principals issued by the host key and turn deadlines delivered
 //! by the in-process timer loop.
 //!
-//! The store is generic: the binary wires the memory store today. The
-//! SQLite store (`dekki-store-sqlite`) is the intended store — the
-//! daemon's kill/restart resume depends on it — but it cannot serve the
-//! service yet: `SessionState`, `TableEvent` and `Principal` have no
-//! serde implementations, so `SqliteStore<SessionState, TableEvent,
-//! Principal>` does not implement `Store` (verified by the compiler;
-//! see the remainder note on #95). Switching stores is one line in the
-//! binary once #72 lands those implementations.
+//! The store is generic. The binary and the mobile embedding run on the
+//! SQLite store (`dekki-store-sqlite`, #72) in `<data_dir>/dekki.db`
+//! through [`sqlite_host`], so a killed or restarted daemon resumes
+//! from committed state (#43). [`memory_host`] keeps the memory store
+//! for tests that need no disk.
 //!
 //! What the daemon serves, on one HTTPS listener:
 //!
@@ -40,6 +37,7 @@ use dekki_service::http::{catalog_router, health_router, service_router};
 use dekki_service::machine::{SessionState, TableEvent, TableMachine};
 use dekki_service::timer_gcp::system_principal;
 use dekki_store::{MemoryStore, Store};
+use dekki_store_sqlite::SqliteStore;
 use tokio::sync::Notify;
 
 use crate::code::LocalCode;
@@ -422,8 +420,28 @@ where
     println!("{line}");
 }
 
-/// A memory-store host, for the binary and for tests: the store until
-/// the SQLite wiring lands (see the module docs).
+/// The database file a [`sqlite_host`] keeps in its data directory.
+pub const STORE_FILE: &str = "dekki.db";
+
+/// A SQLite-store host: tables live in `<data_dir>/dekki.db` and survive
+/// a kill or restart (#72, #43). What the binary and the mobile
+/// embedding run.
+///
+/// # Errors
+///
+/// [`HostError::Store`] when the database cannot be opened or migrated,
+/// and the errors of [`Host::open`].
+pub fn sqlite_host(
+    config: HostConfig,
+) -> Result<Host<SqliteStore<SessionState, TableEvent, Principal>>, HostError> {
+    let path = config.data_dir.join(STORE_FILE);
+    let store = SqliteStore::open(&path)
+        .map_err(|error| HostError::Store(format!("{}: {error}", path.display())))?;
+    Host::open(config, store)
+}
+
+/// A memory-store host, for tests: every table is forgotten when it
+/// stops. The binary and the mobile embedding use [`sqlite_host`].
 pub fn memory_host(
     config: HostConfig,
 ) -> Result<Host<MemoryStore<SessionState, TableEvent, Principal>>, HostError> {

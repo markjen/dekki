@@ -18,10 +18,24 @@ import 'common.pb.dart' as $1;
 
 export 'big_two.pbenum.dart';
 
-/// Rule settings for a Big Two run. Big Two has no configurable options;
-/// the pinned ruleset is docs/rules/big-two.md.
+/// Rule settings for a Big Two run (docs/rules/big-two.md).
+/// Official defaults (both false): 3♦ opens hand 1, the previous hand's
+/// 1st-place finisher leads hands 2 and later with any legal combination,
+/// and play continues to a full finishing order.
 class BigTwoRules extends $pb.GeneratedMessage {
-  factory BigTwoRules() => create();
+  factory BigTwoRules({
+    $core.bool? threeDiamondsEveryHand,
+    $core.bool? stopOnFirstOut,
+  }) {
+    final $result = create();
+    if (threeDiamondsEveryHand != null) {
+      $result.threeDiamondsEveryHand = threeDiamondsEveryHand;
+    }
+    if (stopOnFirstOut != null) {
+      $result.stopOnFirstOut = stopOnFirstOut;
+    }
+    return $result;
+  }
   BigTwoRules._() : super();
   factory BigTwoRules.fromBuffer($core.List<$core.int> i,
           [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
@@ -34,6 +48,8 @@ class BigTwoRules extends $pb.GeneratedMessage {
       _omitMessageNames ? '' : 'BigTwoRules',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
+    ..aOB(1, _omitFieldNames ? '' : 'threeDiamondsEveryHand')
+    ..aOB(2, _omitFieldNames ? '' : 'stopOnFirstOut')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -57,6 +73,37 @@ class BigTwoRules extends $pb.GeneratedMessage {
   static BigTwoRules getDefault() => _defaultInstance ??=
       $pb.GeneratedMessage.$_defaultFor<BigTwoRules>(create);
   static BigTwoRules? _defaultInstance;
+
+  /// When true, the holder of 3♦ leads every hand and must include 3♦ in
+  /// the opening play. Official default: false (previous hand's 1st-place
+  /// finisher leads hands 2 and later with any legal combination).
+  @$pb.TagNumber(1)
+  $core.bool get threeDiamondsEveryHand => $_getBF(0);
+  @$pb.TagNumber(1)
+  set threeDiamondsEveryHand($core.bool v) {
+    $_setBool(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasThreeDiamondsEveryHand() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearThreeDiamondsEveryHand() => clearField(1);
+
+  /// When true, the hand stops as soon as the first player goes out and
+  /// the remaining three players are ranked by cards left (fewest first,
+  /// ties broken by seat order). Official default: false (play continues
+  /// to a full finishing order).
+  @$pb.TagNumber(2)
+  $core.bool get stopOnFirstOut => $_getBF(1);
+  @$pb.TagNumber(2)
+  set stopOnFirstOut($core.bool v) {
+    $_setBool(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasStopOnFirstOut() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearStopOnFirstOut() => clearField(2);
 }
 
 enum BigTwoCommand_Action { playCards, passTurn, notSet }

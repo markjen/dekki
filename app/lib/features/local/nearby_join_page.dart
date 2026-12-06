@@ -1,0 +1,379 @@
+/// Join a nearby table: find the host by its local code, confirm the
+/// pairing code on both screens, pair, then join with the table's
+/// invite code (#111).
+///
+/// The steps follow `docs/user-flows.md` (Nearby sharing): the player
+/// types the local code shown on the host, the page browses the LAN
+/// and lists every host advertising that code, and tapping one shows
+/// the host name and the six-digit pairing code. The player types the
+/// code the host screen shows; a match pairs, a mismatch stops pairing
+/// with that host. Discovery is never trusted on its own, so the
+/// pairing check is required for every discovered host.
+///
+/// Once paired, [onPaired] receives the host's join client. By default
+/// the page replaces itself with the join screen backed by the paired
+/// host ([LocalInviteServices]), so preview, display name and retries
+/// behave as they do online.
+///
+/// When the device cannot browse the LAN (no permission, or no
+/// platform browser), the page explains it and points to the QR path.
+library;
+
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../join/invite_code.dart';
+import '../join/join_page.dart';
+import 'local_invite_services.dart';
+import 'pairing/discovery.dart';
+import 'pairing/local_join.dart';
+import 'pairing/local_pairing_service.dart';
+
+/// Thrown into a [LocalHostBrowser] stream when the platform refused
+/// local network access.
+final class LocalDiscoveryDenied implements Exception {
+  /// Creates the error.
+  const LocalDiscoveryDenied();
+}
+
+/// A [LocalHostBrowser] for devices with no platform browser: it
+/// reports discovery as unavailable.
+final class UnavailableLocalHostBrowser implements LocalHostBrowser {
+  /// Creates the browser.
+  const UnavailableLocalHostBrowser();
+
+  @override
+  Stream<LocalServiceRecord> browse() =>
+      Stream.error(UnsupportedError('local discovery is not available'));
+}
+
+/// Builds the pairing attempt for a discovered host.
+typedef LocalPairingFactory = LocalPairingService Function(
+  DiscoveredLocalHost host,
+);
+
+/// Builds the join client for a host once it is paired.
+typedef LocalJoinFactory = LocalJoinService Function(DiscoveredLocalHost host);
+
+/// Finds, verifies and pairs with a nearby host.
+class NearbyJoinPage extends StatefulWidget {
+  const NearbyJoinPage({
+    required this.browser,
+    required this.pairingFor,
+    required this.joinFor,
+    this.onPaired,
+    super.key,
+  });
+
+  /// The platform LAN browser.
+  final LocalHostBrowser browser;
+
+  /// Starts a pairing attempt with a host.
+  final LocalPairingFactory pairingFor;
+
+  /// The join client for a paired host.
+  final LocalJoinFactory joinFor;
+
+  /// Called once pairing succeeds. Defaults to replacing this page
+  /// with the join screen for the paired host.
+  final ValueChanged<LocalJoinService>? onPaired;
+
+  @override
+  State<NearbyJoinPage> createState() => _NearbyJoinPageState();
+}
+
+enum _Step { code, searching, confirm, unavailable, denied }
+
+class _NearbyJoinPageState extends State<NearbyJoinPage> {
+  final _codeController = TextEditingController();
+  final _sasController = TextEditingController();
+  final _records = <LocalServiceRecord>[];
+  StreamSubscription<LocalServiceRecord>? _subscription;
+
+  _Step _step = _Step.code;
+  String? _code;
+  bool _formatError = false;
+  String? _message;
+  bool _busy = false;
+
+  DiscoveredLocalHost? _host;
+  LocalPairingService? _pairing;
+  String? _sas;
+
+  List<DiscoveredLocalHost> get _matches {
+    final code = _code;
+    return code == null ? const [] : hostsForCode(_records, code);
+  }
+
+  @override
+  void dispose() {
+    unawaited(_subscription?.cancel());
+    _pairing?.close();
+    _codeController.dispose();
+    _sasController.dispose();
+    super.dispose();
+  }
+
+  void _search() {
+    final code = normalizeInviteCode(_codeController.text);
+    if (code == null) {
+      setState(() => _formatError = true);
+      return;
+    }
+    unawaited(_subscription?.cancel());
+    _records.clear();
+    setState(() {
+      _code = code;
+      _formatError = false;
+      _message = null;
+      _step = _Step.searching;
+    });
+    _subscription = widget.browser.browse().listen(
+      (record) => setState(() => _records.add(record)),
+      onError: (Object error) {
+        if (!mounted) return;
+        setState(() {
+          _step = error is LocalDiscoveryDenied
+              ? _Step.denied
+              : _Step.unavailable;
+        });
+      },
+    );
+  }
+
+  Future<void> _choose(DiscoveredLocalHost host) async {
+    _pairing?.close();
+    final pairing = widget.pairingFor(host);
+    setState(() {
+      _host = host;
+      _pairing = pairing;
+      _sas = null;
+      _message = null;
+      _busy = true;
+      _sasController.clear();
+      _step = _Step.confirm;
+    });
+    try {
+      final sas = await pairing.fetchSas();
+      if (!mounted) return;
+      setState(() {
+        _sas = sas;
+        _busy = false;
+      });
+    } on LocalPairingException catch (error) {
+      if (!mounted) return;
+      _backToList(_pairingMessage(error.failure));
+    } catch (_) {
+      // fetchSas() can also throw FormatException when the host serves
+      // malformed JSON or non-UTF-8 in /local/v1/info; that is an
+      // unhandled async error here unless caught, so fall back the same
+      // way as an unexpected pairing failure.
+      if (!mounted) return;
+      _backToList(_pairingMessage(LocalPairingFailure.unexpected));
+    }
+  }
+
+  Future<void> _confirm() async {
+    final pairing = _pairing;
+    final host = _host;
+    final code = _code;
+    if (pairing == null || host == null || code == null) return;
+    if (!pairing.confirmSas(_sasController.text)) {
+      _backToList(
+        'The pairing codes do not match. Pairing with this host stopped.',
+      );
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await pairing.pair(code: code);
+    } on LocalPairingException catch (error) {
+      if (!mounted) return;
+      _backToList(_pairingMessage(error.failure));
+      return;
+    } catch (_) {
+      // pair() can also throw FormatException when the host serves
+      // malformed JSON or non-UTF-8 in /local/v1/pair; fall back the
+      // same way as an unexpected pairing failure.
+      if (!mounted) return;
+      _backToList(_pairingMessage(LocalPairingFailure.unexpected));
+      return;
+    }
+    if (!mounted) return;
+    final join = widget.joinFor(host);
+    final onPaired = widget.onPaired;
+    if (onPaired != null) {
+      onPaired(join);
+      return;
+    }
+    await Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => JoinPage(
+          inviteResolver: LocalInviteServices(join),
+          tableJoiner: LocalInviteServices(join),
+        ),
+      ),
+    );
+  }
+
+  void _backToList(String message) {
+    _pairing?.close();
+    setState(() {
+      _pairing = null;
+      _host = null;
+      _sas = null;
+      _busy = false;
+      _message = message;
+      _step = _Step.searching;
+    });
+  }
+
+  static String _pairingMessage(LocalPairingFailure failure) =>
+      switch (failure) {
+        LocalPairingFailure.wrongFingerprint =>
+          'This host could not prove who it is. Pairing stopped.',
+        LocalPairingFailure.sasMismatch || LocalPairingFailure.aborted =>
+          'The pairing codes do not match. Pairing with this host stopped.',
+        LocalPairingFailure.wrongCode =>
+          'The host did not accept that code. Check the code on the host.',
+        LocalPairingFailure.locked =>
+          'Too many tries. Wait a while, then try again.',
+        LocalPairingFailure.network =>
+          'Could not reach the host. Check that you are on the same network.',
+        LocalPairingFailure.unexpected => 'Pairing failed. Try again.',
+      };
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Join a nearby table')),
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: switch (_step) {
+          _Step.code => _codeStep(),
+          _Step.searching => _searchingStep(context),
+          _Step.confirm => _confirmStep(context),
+          _Step.unavailable => _fallbackStep(
+            'This device cannot look for nearby tables.',
+          ),
+          _Step.denied => _fallbackStep(
+            'Dekki needs permission to find devices on your local network. '
+            'Allow it in Settings, then try again.',
+          ),
+        },
+      ),
+    ),
+  );
+
+  List<Widget> _codeStep() => [
+    const Text('Enter the code shown on the host device.'),
+    const SizedBox(height: 16),
+    TextField(
+      key: const ValueKey('nearby-code'),
+      controller: _codeController,
+      decoration: InputDecoration(
+        labelText: 'Host code',
+        errorText: _formatError ? 'Enter the 8-character code' : null,
+      ),
+      textCapitalization: TextCapitalization.characters,
+      onSubmitted: (_) => _search(),
+    ),
+    const SizedBox(height: 16),
+    FilledButton(onPressed: _search, child: const Text('Find table')),
+  ];
+
+  List<Widget> _searchingStep(BuildContext context) {
+    final matches = _matches;
+    return [
+      Text('Looking for $_code on this network…'),
+      if (_message case final message?) ...[
+        const SizedBox(height: 12),
+        Text(
+          message,
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
+      ],
+      const SizedBox(height: 16),
+      if (matches.isEmpty)
+        const Center(child: CircularProgressIndicator())
+      else ...[
+        if (matches.length > 1)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text(
+              'More than one device shows this code. '
+              'Check the pairing code to find the right one.',
+            ),
+          ),
+        for (final host in matches)
+          ListTile(
+            key: ValueKey('nearby-host-${host.fingerprint}'),
+            title: Text(host.name),
+            subtitle: Text(host.endpoint.authority),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => unawaited(_choose(host)),
+          ),
+      ],
+      const SizedBox(height: 16),
+      TextButton(
+        onPressed: () => setState(() => _step = _Step.code),
+        child: const Text('Change code'),
+      ),
+    ];
+  }
+
+  List<Widget> _confirmStep(BuildContext context) {
+    final sas = _sas;
+    return [
+      Text(_host?.name ?? '', style: Theme.of(context).textTheme.titleLarge),
+      const SizedBox(height: 16),
+      if (sas == null)
+        const Center(child: CircularProgressIndicator())
+      else ...[
+        const Text('This device shows the pairing code'),
+        const SizedBox(height: 8),
+        Text(
+          sas,
+          key: const ValueKey('nearby-sas'),
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
+        const SizedBox(height: 16),
+        const Text(
+          'Type the pairing code the host shows. If it is different, '
+          'do not continue.',
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: const ValueKey('nearby-sas-input'),
+          controller: _sasController,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Code on the host'),
+          onSubmitted: (_) => unawaited(_confirm()),
+        ),
+        const SizedBox(height: 16),
+        FilledButton(
+          onPressed: _busy ? null : () => unawaited(_confirm()),
+          child: const Text('Pair'),
+        ),
+        TextButton(
+          onPressed: _busy ? null : () => _backToList('Pairing cancelled.'),
+          child: const Text('Cancel'),
+        ),
+      ],
+    ];
+  }
+
+  List<Widget> _fallbackStep(String message) => [
+    Text(message),
+    const SizedBox(height: 16),
+    const Text(
+      'You can still join by scanning the QR code on the host device.',
+    ),
+    const SizedBox(height: 16),
+    TextButton(
+      onPressed: () => setState(() => _step = _Step.code),
+      child: const Text('Back'),
+    ),
+  ];
+}

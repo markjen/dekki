@@ -13,6 +13,12 @@ ROOT = Path(__file__).resolve().parents[1]
 MODEL_STATE_BUDGET = {
     "AccountLink": 150,  # 92 reachable states across two tables.
     "BigTwo": 80_000,
+    # BigTwo with ThreeDiamondsOpens = FALSE (Seat 2 leads with any legal combo,
+    # 101,992 distinct states; #550).
+    "BigTwoFreeLead": 130_000,
+    # BigTwo with StopOnFirstOut = TRUE (hand stops on first seat out, remaining
+    # ranked by cards left, 17,863 distinct states; #550).
+    "BigTwoStopFirstOut": 25_000,
     "CardTable": 900_000,
     "CardHandling": 200_000,
     "ChipLedger": 3_500_000,

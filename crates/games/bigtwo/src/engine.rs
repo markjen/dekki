@@ -73,6 +73,15 @@ pub enum OpeningRule {
 pub struct BigTwoConfig {
     /// Who leads this hand and whether 3♦ is required in the opening play.
     pub opening: OpeningRule,
+    /// When true, 3♦ opens every hand instead of the previous hand's
+    /// 1st-place finisher leading hands 2 and later. Official default: false.
+    #[serde(default)]
+    pub three_diamonds_every_hand: bool,
+    /// When true, the hand stops as soon as the first player goes out and
+    /// the remaining three players are ranked by cards left (fewest first,
+    /// ties broken by seat order). Official default: false.
+    #[serde(default)]
+    pub stop_on_first_out: bool,
 }
 
 /// Whether a hand is in play or has a full finishing order.
@@ -89,6 +98,8 @@ pub enum Phase {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BigTwoState {
     opening: OpeningRule,
+    #[serde(default)]
+    stop_on_first_out: bool,
     turn: Seat,
     current_play: Vec<Card>,
     current_owner: Option<Seat>,
@@ -103,6 +114,12 @@ impl BigTwoState {
     #[must_use]
     pub const fn turn(&self) -> Seat {
         self.turn
+    }
+
+    /// Whether this hand ends as soon as the first player empties their hand.
+    #[must_use]
+    pub const fn stop_on_first_out(&self) -> bool {
+        self.stop_on_first_out
     }
 
     /// The combination on the table, sorted ascending; empty on a fresh lead.
@@ -512,6 +529,7 @@ impl GameModule for BigTwo {
         };
         let state = BigTwoState {
             opening: config.opening,
+            stop_on_first_out: config.stop_on_first_out,
             turn: leader,
             current_play: Vec::new(),
             current_owner: None,
@@ -681,9 +699,24 @@ impl BigTwo {
 
         let mut new_state = state.clone();
         new_state.opening_done = true;
-        if active_count <= 1 {
-            // Hand ends: append the last remaining seat, if any.
-            if active_count == 1 {
+        let hand_ends = if state.stop_on_first_out {
+            went_out
+        } else {
+            active_count <= 1
+        };
+        if hand_ends {
+            if state.stop_on_first_out {
+                // Hand ends on the first seat out: rank remaining seats by
+                // fewest cards left, breaking ties by lower seat index.
+                let mut remaining: Vec<Seat> = all_seats()
+                    .iter()
+                    .copied()
+                    .filter(|seat| active[seat.0 as usize])
+                    .collect();
+                remaining.sort_by_key(|seat| (left[seat.0 as usize], seat.0));
+                finish_order.extend(remaining);
+            } else if active_count == 1 {
+                // Hand ends: append the last remaining seat, if any.
                 let last = all_seats()
                     .iter()
                     .copied()
@@ -961,6 +994,7 @@ mod tests {
         };
         BigTwoState {
             opening,
+            stop_on_first_out: false,
             turn: leader,
             current_play: Vec::new(),
             current_owner: None,
@@ -1012,6 +1046,7 @@ mod tests {
         let mut entropy = DeterministicEntropy::new(7);
         let config = BigTwoConfig {
             opening: OpeningRule::PreviousWinnerLeads(Seat(2)),
+            ..BigTwoConfig::default()
         };
         let dealt = module
             .deal(&config, SEATS, &mut entropy)
@@ -1390,6 +1425,7 @@ mod tests {
         );
         let state = BigTwoState {
             opening: OpeningRule::ThreeOfDiamonds,
+            stop_on_first_out: false,
             turn: Seat(0),
             current_play: Vec::new(),
             current_owner: None,
@@ -1427,6 +1463,130 @@ mod tests {
         assert_eq!(state.turn(), Seat(1));
         assert!(state.current_play().is_empty());
         assert_eq!(state.finish_order(), &[Seat(0)]);
+    }
+
+    #[test]
+    fn stop_on_first_out_ends_immediately_and_ranks_remaining_by_cards_left() {
+        let module = engine();
+        // Trim a full deal down to the TLA+ hand sizes:
+        //   Seat 0: 5 cards (contains 3D)
+        //   Seat 1: 5 cards
+        //   Seat 2: 2 cards
+        //   Seat 3: 1 card  (2S)
+        // Seat 0 opens with 3D; seats 1 and 2 pass; seat 3 plays 2S and goes out.
+        // With stop_on_first_out=true, the hand stops immediately:
+        //   1st: Seat 3 (0 cards)
+        //   2nd: Seat 2 (2 cards)
+        //   3rd: Seat 0 (4 cards)
+        //   4th: Seat 1 (5 cards)
+        let mut cards = tla_deal();
+        for (seat, keep, must_keep) in [
+            (Seat(0), 5, Some(card(Rank::Three, Suit::Diamonds))),
+            (Seat(1), 5, None),
+            (Seat(2), 2, None),
+            (Seat(3), 1, Some(card(Rank::Two, Suit::Spades))),
+        ] {
+            let hand = cards_in(&cards, seat);
+            let to_drop = hand.len() - keep;
+            for c in hand
+                .into_iter()
+                .filter(|c| Some(*c) != must_keep)
+                .take(to_drop)
+            {
+                cards
+                    .move_card(c, Zone::Hand(seat), Zone::Discard)
+                    .expect("discard padding");
+            }
+        }
+        assert_eq!(cards_left(&cards), [5, 5, 2, 1]);
+        let mut state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
+        state.stop_on_first_out = true;
+
+        let t1 = module
+            .apply(
+                &state,
+                &cards,
+                Seat(0),
+                &Action::Play(vec![card(Rank::Three, Suit::Diamonds)]),
+            )
+            .expect("seat 0 opens with 3D");
+        assert!(!t1.state.is_complete());
+        let t2 = module
+            .apply(&t1.state, &t1.cards, Seat(1), &Action::Pass)
+            .expect("seat 1 passes");
+        let t3 = module
+            .apply(&t2.state, &t2.cards, Seat(2), &Action::Pass)
+            .expect("seat 2 passes");
+        let t4 = module
+            .apply(
+                &t3.state,
+                &t3.cards,
+                Seat(3),
+                &Action::Play(vec![card(Rank::Two, Suit::Spades)]),
+            )
+            .expect("seat 3 plays 2S and goes out");
+
+        assert!(t4.state.is_complete());
+        assert_eq!(
+            t4.state.finish_order(),
+            &[Seat(3), Seat(2), Seat(0), Seat(1)]
+        );
+        let result = hand_result(&t4.state, &t4.cards).expect("hand complete");
+        assert_eq!(result.winner(), Some(Seat(3)));
+        assert_eq!(result.cards_left, [4, 5, 2, 0]);
+        assert!(t4.state.current_play().is_empty());
+    }
+
+    #[test]
+    fn stop_on_first_out_breaks_cards_left_ties_by_seat_order() {
+        let module = engine();
+        // Give seats 1 and 2 equal card counts (2 each), seat 0 holds 5 cards,
+        // and seat 3 holds 1 card (2S). When seat 3 goes out, Seat 1 precedes
+        // Seat 2 (lower seat index breaks the 2-card tie).
+        let mut cards = tla_deal();
+        for (seat, keep, must_keep) in [
+            (Seat(0), 5, None),
+            (Seat(1), 2, None),
+            (Seat(2), 2, None),
+            (Seat(3), 1, Some(card(Rank::Two, Suit::Spades))),
+        ] {
+            let hand = cards_in(&cards, seat);
+            let to_drop = hand.len() - keep;
+            for c in hand
+                .into_iter()
+                .filter(|c| Some(*c) != must_keep)
+                .take(to_drop)
+            {
+                cards
+                    .move_card(c, Zone::Hand(seat), Zone::Discard)
+                    .expect("discard padding");
+            }
+        }
+        assert_eq!(cards_left(&cards), [5, 2, 2, 1]);
+        let state = BigTwoState {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(3)),
+            stop_on_first_out: true,
+            turn: Seat(3),
+            current_play: Vec::new(),
+            current_owner: None,
+            passed: [false; SEATS as usize],
+            finish_order: Vec::new(),
+            phase: Phase::Playing,
+            opening_done: false,
+        };
+        let done = module
+            .apply(
+                &state,
+                &cards,
+                Seat(3),
+                &Action::Play(vec![card(Rank::Two, Suit::Spades)]),
+            )
+            .expect("seat 3 goes out immediately");
+        assert!(done.state.is_complete());
+        assert_eq!(
+            done.state.finish_order(),
+            &[Seat(3), Seat(1), Seat(2), Seat(0)]
+        );
     }
 
     #[test]

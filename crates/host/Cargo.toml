@@ -18,6 +18,7 @@ dekki-invite = { workspace = true }
 dekki-proto = { workspace = true }
 dekki-service = { workspace = true }
 dekki-store = { workspace = true }
+dekki-store-sqlite = { workspace = true }
 dekki-table = { workspace = true }
 mdns-sd = "0.13"
 rcgen = "0.14"

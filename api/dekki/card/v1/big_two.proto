@@ -28,9 +28,21 @@ enum BigTwoCombination {
   BIG_TWO_COMBINATION_STRAIGHT_FLUSH = 8;
 }
 
-// Rule settings for a Big Two run. Big Two has no configurable options;
-// the pinned ruleset is docs/rules/big-two.md.
-message BigTwoRules {}
+// Rule settings for a Big Two run (docs/rules/big-two.md).
+// Official defaults (both false): 3♦ opens hand 1, the previous hand's
+// 1st-place finisher leads hands 2 and later with any legal combination,
+// and play continues to a full finishing order.
+message BigTwoRules {
+  // When true, the holder of 3♦ leads every hand and must include 3♦ in
+  // the opening play. Official default: false (previous hand's 1st-place
+  // finisher leads hands 2 and later with any legal combination).
+  bool three_diamonds_every_hand = 1;
+  // When true, the hand stops as soon as the first player goes out and
+  // the remaining three players are ranked by cards left (fewest first,
+  // ties broken by seat order). Official default: false (play continues
+  // to a full finishing order).
+  bool stop_on_first_out = 2;
+}
 
 // A Big Two command: play a combination or pass the turn.
 message BigTwoCommand {

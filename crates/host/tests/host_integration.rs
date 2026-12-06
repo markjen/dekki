@@ -595,12 +595,9 @@ fn startup_line_advertises_sas_and_pairing_qr() {
 
 /// Kill and restart the daemon: both clients resume from committed
 /// state (per #43: recovery reloads strictly from the durable log).
-/// Ignored until the binary runs on the SQLite store — the memory
-/// store forgets every table on restart, so this fails today. The
-/// remainder is #72 (serde for the service types) plus the one-line
-/// store switch in the binary.
+/// The binary runs on the SQLite store in the data directory (#72), so
+/// the table outlives the process.
 #[test]
-#[ignore = "needs the SQLite store (#72 serde + #95 remainder)"]
 fn restart_resumes_from_committed_state() {
     let dir = tempfile::tempdir().expect("temp dir");
     let daemon = Daemon::start(dir.path());

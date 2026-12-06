@@ -203,6 +203,15 @@ const ApplyCommandRequest$json = {
       '9': 0,
       '10': 'setEuchreConfig'
     },
+    {
+      '1': 'set_big_two_config',
+      '3': 23,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.SetBigTwoConfig',
+      '9': 0,
+      '10': 'setBigTwoConfig'
+    },
   ],
   '8': [
     {'1': 'command'},
@@ -233,7 +242,8 @@ final $typed_data.Uint8List applyCommandRequestDescriptor = $convert.base64Decod
     'QuZGVra2kuY2FyZC52MS5FbXB0eUgAUgpyZXNldENoaXBzEjYKCW1vdmVfZGVhbBgVIAEoCzIX'
     'LmRla2tpLmNhcmQudjEuTW92ZURlYWxIAFIIbW92ZURlYWwSTAoRc2V0X2V1Y2hyZV9jb25maW'
     'cYFiABKAsyHi5kZWtraS5jYXJkLnYxLlNldEV1Y2hyZUNvbmZpZ0gAUg9zZXRFdWNocmVDb25m'
-    'aWdCCQoHY29tbWFuZA==');
+    'aWcSTQoSc2V0X2JpZ190d29fY29uZmlnGBcgASgLMh4uZGVra2kuY2FyZC52MS5TZXRCaWdUd2'
+    '9Db25maWdIAFIPc2V0QmlnVHdvQ29uZmlnQgkKB2NvbW1hbmQ=');
 
 @$core.Deprecated('Use setEuchreConfigDescriptor instead')
 const SetEuchreConfig$json = {
@@ -254,6 +264,27 @@ const SetEuchreConfig$json = {
 final $typed_data.Uint8List setEuchreConfigDescriptor = $convert.base64Decode(
     'Cg9TZXRFdWNocmVDb25maWcSKAoQc3RpY2tfdGhlX2RlYWxlchgBIAEoCFIOc3RpY2tUaGVEZW'
     'FsZXISLAoSYWxsb3dfZGVmZW5kX2Fsb25lGAIgASgIUhBhbGxvd0RlZmVuZEFsb25l');
+
+@$core.Deprecated('Use setBigTwoConfigDescriptor instead')
+const SetBigTwoConfig$json = {
+  '1': 'SetBigTwoConfig',
+  '2': [
+    {
+      '1': 'three_diamonds_every_hand',
+      '3': 1,
+      '4': 1,
+      '5': 8,
+      '10': 'threeDiamondsEveryHand'
+    },
+    {'1': 'stop_on_first_out', '3': 2, '4': 1, '5': 8, '10': 'stopOnFirstOut'},
+  ],
+};
+
+/// Descriptor for `SetBigTwoConfig`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List setBigTwoConfigDescriptor = $convert.base64Decode(
+    'Cg9TZXRCaWdUd29Db25maWcSOQoZdGhyZWVfZGlhbW9uZHNfZXZlcnlfaGFuZBgBIAEoCFIWdG'
+    'hyZWVEaWFtb25kc0V2ZXJ5SGFuZBIpChFzdG9wX29uX2ZpcnN0X291dBgCIAEoCFIOc3RvcE9u'
+    'Rmlyc3RPdXQ=');
 
 @$core.Deprecated('Use seatChangeDescriptor instead')
 const SeatChange$json = {

@@ -14,13 +14,20 @@
 \*   - Pass lockout: passing locks a seat out until the lead resets.
 \*   - Lead reset: occurs immediately when all other active seats have passed;
 \*     the last player to play leads (or next active seat clockwise if they went out).
-\*   - End of hand: play out to full finishing order (confirmed in #158).
+\*   - Opening lead: Hand 1 requires 3D; later hands let the previous winner lead
+\*     with any legal combination (ThreeDiamondsOpens = FALSE), or the leader may
+\*     switch the table to require 3D on every hand (ThreeDiamondsOpens = TRUE).
+\*   - End of hand: play out to full finishing order (StopOnFirstOut = FALSE,
+\*     official default), or stop when the first player goes out and rank the
+\*     other three by cards left (StopOnFirstOut = TRUE).
 EXTENDS Integers, FiniteSets, Sequences, TLC
 
 CONSTANTS
   EnforceOpeningCard,
   EnforceSameCountAndBeat,
-  EnforcePassLockout
+  EnforcePassLockout,
+  ThreeDiamondsOpens,
+  StopOnFirstOut
 
 Seats == 1..4
 Ranks == 1..13
@@ -183,6 +190,15 @@ ASSUME
      /\ Beats(HighFour, LowFour) /\ ~Beats(LowFour, HighFour)
      /\ Beats(HighStraightFlush, LowStraightFlush) /\ ~Beats(LowStraightFlush, HighStraightFlush)
 
+RECURSIVE RankByCardsLeft(_, _)
+RankByCardsLeft(h, rem) ==
+  IF rem = {} THEN <<>>
+  ELSE LET best == CHOOSE q \in rem :
+                     \A r \in rem :
+                       \/ Cardinality(h[q]) < Cardinality(h[r])
+                       \/ (Cardinality(h[q]) = Cardinality(h[r]) /\ q <= r)
+       IN <<best>> \o RankByCardsLeft(h, rem \ {best})
+
 \* --- Initial state ---
 
 Init ==
@@ -191,7 +207,9 @@ Init ==
   /\ currentPlay = {}
   /\ currentOwner = 0
   /\ passed = {}
-  /\ turn = CHOOSE p \in Seats : OpeningCard \in Deal[p]
+  /\ turn = IF ThreeDiamondsOpens
+            THEN CHOOSE p \in Seats : OpeningCard \in Deal[p]
+            ELSE 2
   /\ finishOrder = <<>>
   /\ phase = "play"
   /\ openingDone = FALSE
@@ -209,7 +227,7 @@ Play ==
      IN /\ (EnforcePassLockout => p \notin passed)
         /\ \E cards \in SUBSET hands[p] :
              /\ IsLegalCombo(cards)
-             /\ (~openingDone /\ EnforceOpeningCard) => (OpeningCard \in cards)
+             /\ (~openingDone /\ ThreeDiamondsOpens /\ EnforceOpeningCard) => (OpeningCard \in cards)
              /\ (currentPlay # {} /\ EnforceSameCountAndBeat) => Beats(cards, currentPlay)
              /\ LET newHands == [hands EXCEPT ![p] = @ \ cards]
                     newActive == ActiveSeatsOf(newHands)
@@ -217,21 +235,27 @@ Play ==
                     orderWithP == IF wentOut THEN Append(finishOrder, p) ELSE finishOrder
                     validPlay == IF currentPlay = {} THEN IsLegalCombo(cards)
                                  ELSE Beats(cards, currentPlay)
+                    handEnds == IF StopOnFirstOut THEN wentOut ELSE Cardinality(newActive) <= 1
                 IN /\ hands' = newHands
                    /\ played' = played \cup cards
                    /\ openingDone' = TRUE
                    /\ openingHadCard' =
-                        IF ~openingDone THEN (OpeningCard \in cards) ELSE openingHadCard
+                        IF ~openingDone /\ ThreeDiamondsOpens
+                        THEN (OpeningCard \in cards)
+                        ELSE openingHadCard
                    /\ allPlaysValid' = (allPlaysValid /\ validPlay)
                    /\ noLockedActed' = (noLockedActed /\ (p \notin passed))
                    /\ sawFiveCard' = (sawFiveCard \/ (Cardinality(cards) = 5))
-                   /\ IF Cardinality(newActive) <= 1
-                      THEN \* Hand ends: append the last remaining seat if any
+                   /\ IF handEnds
+                      THEN \* Hand ends: rank remaining seats (by cards left if
+                           \* StopOnFirstOut, otherwise append the single remaining seat)
                            /\ phase' = "done"
                            /\ finishOrder' =
-                                IF Cardinality(newActive) = 1
-                                THEN Append(orderWithP, CHOOSE q \in newActive : TRUE)
-                                ELSE orderWithP
+                                IF StopOnFirstOut
+                                THEN orderWithP \o RankByCardsLeft(newHands, newActive)
+                                ELSE IF Cardinality(newActive) = 1
+                                     THEN Append(orderWithP, CHOOSE q \in newActive : TRUE)
+                                     ELSE orderWithP
                            /\ currentPlay' = {}
                            /\ currentOwner' = 0
                            /\ passed' = {}
@@ -338,10 +362,18 @@ FinishingOrderValid ==
   /\ \A i, j \in DOMAIN finishOrder : i # j => finishOrder[i] # finishOrder[j]
   /\ phase = "play" =>
        /\ {finishOrder[i] : i \in DOMAIN finishOrder} = Seats \ ActiveSeats
-       /\ Cardinality(ActiveSeats) >= 2
+       /\ IF StopOnFirstOut
+          THEN ActiveSeats = Seats
+          ELSE Cardinality(ActiveSeats) >= 2
   /\ phase = "done" =>
        /\ Len(finishOrder) = Cardinality(Seats)
        /\ {finishOrder[i] : i \in DOMAIN finishOrder} = Seats
+       /\ StopOnFirstOut =>
+            /\ hands[finishOrder[1]] = {}
+            /\ \A i \in 2..3 :
+                 \/ Cardinality(hands[finishOrder[i]]) < Cardinality(hands[finishOrder[i + 1]])
+                 \/ /\ Cardinality(hands[finishOrder[i]]) = Cardinality(hands[finishOrder[i + 1]])
+                    /\ finishOrder[i] < finishOrder[i + 1]
 
 \* --- Liveness ---
 

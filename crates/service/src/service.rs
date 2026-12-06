@@ -1757,6 +1757,10 @@ fn command_for(
             stick_the_dealer: request.stick_the_dealer,
             allow_defend_alone: request.allow_defend_alone,
         }),
+        Some(Wire::SetBigTwoConfig(request)) => Ok(TableCommand::SetBigTwoConfig {
+            three_diamonds_every_hand: request.three_diamonds_every_hand,
+            stop_on_first_out: request.stop_on_first_out,
+        }),
         None => Err(ServiceError::InvalidArgument("missing command".to_owned())),
     }
 }

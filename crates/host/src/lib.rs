@@ -20,7 +20,7 @@ pub mod tls;
 
 pub use code::LocalCode;
 pub use error::HostError;
-pub use host::{BoundHost, Host, HostConfig, memory_host};
+pub use host::{BoundHost, Host, HostConfig, STORE_FILE, memory_host, sqlite_host};
 pub use key::{HostKey, data_dir, ensure_data_dir};
 pub use shared_store::SharedStore;
 pub use timer::TimerLoop;

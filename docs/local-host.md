@@ -347,6 +347,23 @@ fingerprint: `dekki.local.<fp>.subject` /
 `dekki.local.<fp>.credential`), plus the `sas` and `qr_payload`
 derivations above.
 
+### Discovery and joining
+
+`discovery.dart` turns each resolved `_dekki._tcp` instance into a
+`DiscoveredLocalHost`, dropping records with an unknown `v`, a
+malformed `fp`, a `code` that does not parse, or a bad address or
+port. `hostsForCode` returns every distinct host advertising the code
+the user typed. A match is only a candidate: anyone on the LAN can
+advertise any code and fingerprint, so the UI shows every match and
+each one pairs on the discovery trust path, where the SAS check
+decides which host is real before the code is sent.
+
+`local_join.dart` (`LocalJoinService`) joins a table on a paired host:
+it presents the stored reconnect credential as the bearer token and
+calls `ResolveInvite` / `JoinSession` over the pinned client, the same
+RPCs the cloud service serves. Without a stored credential it refuses
+before any request.
+
 ## Health
 
 ```sh
@@ -362,23 +379,19 @@ needs `-k` (clients pin the fingerprint instead).
 - The store is in-memory until #72 lands serde for the service state
   types: tables do not survive a daemon restart. The kill/restart
   resume test stays `#[ignore]`d until the binary switches stores.
-- Joining by invite and game actions are not wired yet (#60, #73).
-  Today the daemon runs the lobby prelude — create, select a game,
-  fund the table, ready up, start a hand, read the event log — and a
-  second client can pair but cannot join until those slices land.
+- A second client joins with the table's invite code: the daemon
+  serves `ResolveInvite` / `JoinSession` with the same handlers as the
+  cloud service, and the client side is `LocalJoinService` (above).
+  There is no local play UI yet (#111).
 
 ## What is not here yet
 
-* **Dart mDNS discovery.** The pairing service takes an endpoint and
-  a fingerprint as inputs (from a scanned QR, or from a discovery
-  layer). Browsing `_dekki._tcp` from Dart is future work, needed by
-  the local play UI (#111).
+* **The platform mDNS browser.** Record parsing and code matching
+  are in `app/lib/features/local/pairing/discovery.dart` (below); the
+  Android NSD / iOS Bonjour browser behind `LocalHostBrowser` belongs
+  with the local play UI (#111).
 * **QR scanning UI.** The payload format and decoder land here; the
   camera scanner that feeds them belongs with the local play UI
   (#111).
-* **Joining a table after pairing.** A paired client is not a member
-  of any table: invites (`JoinSession`/`ResolveInvite`) landed on the
-  cloud service (#73) but are not wired into the local daemon yet, so
-  a second client pairs but cannot read the table (#95 remainder).
 * **Embedded mobile host.** A phone hosting a table is #104, not this
   daemon.
