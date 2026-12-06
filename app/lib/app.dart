@@ -9,6 +9,7 @@ import 'features/home/home_shell.dart';
 import 'features/home/recent_tables.dart';
 import 'features/join/invite_resolution.dart';
 import 'features/join/table_service_invite_services.dart';
+import 'features/local/nearby_route.dart';
 import 'features/settings/settings.dart';
 
 /// Root widget for the Dekki Flutter client.
@@ -106,6 +107,8 @@ class _DekkiAppState extends State<DekkiApp> {
         inviteResolver: inviteServices,
         tableCreator: inviteServices,
         tableJoiner: inviteServices,
+        // Join nearby (#111): Android and iOS only.
+        nearbyJoinBuilder: nearbyJoinBuilder(),
         settingsBuilder: (context) => SettingsPage(
           controller: _settingsController,
           config: widget.config,

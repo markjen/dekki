@@ -47,6 +47,7 @@ class HomeShell extends StatefulWidget {
     this.tableCreator = const UnavailableInviteServices(),
     this.tableJoiner = const UnavailableInviteServices(),
     this.linkBase,
+    this.nearbyJoinBuilder,
     super.key,
   });
 
@@ -69,6 +70,11 @@ class HomeShell extends StatefulWidget {
   final InviteResolver inviteResolver;
   final TableCreator tableCreator;
   final TableJoiner tableJoiner;
+
+  /// Opens the Nearby join screen (the local-network join flow). Null
+  /// where nearby play is not offered (web, desktop): Home then shows
+  /// no **Join nearby** action.
+  final WidgetBuilder? nearbyJoinBuilder;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -154,6 +160,7 @@ class _HomeShellState extends State<HomeShell> {
         inviteResolver: widget.inviteResolver,
         tableCreator: widget.tableCreator,
         tableJoiner: widget.tableJoiner,
+        nearbyJoinBuilder: widget.nearbyJoinBuilder,
         linkBase: widget.linkBase,
       ),
       _Destination.table => Center(
@@ -260,6 +267,7 @@ class _HomePage extends StatelessWidget {
     required this.tableCreator,
     required this.tableJoiner,
     this.linkBase,
+    this.nearbyJoinBuilder,
   });
 
   /// The Recent tables section: loading spinner, retryable error, or the
@@ -273,8 +281,12 @@ class _HomePage extends StatelessWidget {
   /// Base URL for invite join links (#540), passed to the create flow.
   final Uri? linkBase;
 
+  /// Opens the Nearby join screen; null hides **Join nearby**.
+  final WidgetBuilder? nearbyJoinBuilder;
+
   @override
   Widget build(BuildContext context) {
+    final nearby = nearbyJoinBuilder;
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -291,6 +303,15 @@ class _HomePage extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  if (nearby != null)
+                    OutlinedButton.icon(
+                      key: const ValueKey('home-join-nearby'),
+                      onPressed: () =>
+                          Navigator.of(context)
+                              .push<void>(MaterialPageRoute(builder: nearby)),
+                      icon: const Icon(Icons.wifi_tethering),
+                      label: const Text('Join nearby'),
+                    ),
                   FilledButton.tonal(
                     onPressed: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(
