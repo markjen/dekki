@@ -160,6 +160,46 @@ void main() {
     expect(store.values['dekki.identity.idToken'], 'id-new');
   });
 
+  test(
+    'a dead refresh token with a detail suffix signs up a fresh guest',
+    () async {
+      final client = MockClient((request) async {
+        if (request.url.host == 'securetoken.googleapis.com') {
+          return http.Response(
+            jsonEncode({
+              'error': {
+                'message': 'USER_DISABLED : The user account has been disabled by an administrator.',
+              },
+            }),
+            400,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'idToken': 'id-new',
+            'refreshToken': 'rt-new',
+            'localId': 'user-2',
+            'expiresIn': '3600',
+          }),
+          200,
+        );
+      });
+      addTearDown(client.close);
+
+      final store = MemoryStore()
+        ..values['dekki.identity.idToken'] = 'id-old'
+        ..values['dekki.identity.refreshToken'] = 'rt-old'
+        ..values['dekki.identity.expiresAtMs'] = '0';
+      final auth = IdentityPlatformAuth(
+        apiKey: 'api-key',
+        store: store,
+        httpClient: client,
+      );
+      expect(await auth.token(refresh: false), 'id-new');
+      expect(store.values['dekki.identity.idToken'], 'id-new');
+    },
+  );
+
   test('a transient refresh failure keeps the stored credential', () async {
     var signUps = 0;
     final client = MockClient((request) async {

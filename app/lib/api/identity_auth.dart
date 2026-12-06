@@ -195,7 +195,9 @@ final class IdentityPlatformAuth implements TableTokenProvider {
   ///
   /// The Secure Token endpoint reports a dead token with a 400 whose
   /// error names the reason: `invalid_grant`, or `INVALID_REFRESH_TOKEN`
-  /// / `TOKEN_EXPIRED` / `USER_NOT_FOUND` / `USER_DISABLED`.
+  /// / `TOKEN_EXPIRED` / `USER_NOT_FOUND` / `USER_DISABLED`. The reason
+  /// may arrive as `<CODE> : <detail>`; only the code before the
+  /// separator is matched.
   static const _deadRefreshErrors = {
     'invalid_grant',
     'INVALID_REFRESH_TOKEN',
@@ -232,8 +234,9 @@ final class IdentityPlatformAuth implements TableTokenProvider {
   }
 
   /// Whether a failed refresh means the stored token is dead. Only a
-  /// 400 whose error names a dead-token reason counts; every other
-  /// failure (5xx, 429, an unrecognized 400) is transient.
+  /// 400 whose error names a dead-token reason counts (matching the code
+  /// before any ` : ` detail suffix); every other failure (5xx, 429, an
+  /// unrecognized 400) is transient.
   static bool _isDeadRefresh(http.Response response) {
     if (response.statusCode != 400) return false;
     try {
@@ -245,7 +248,9 @@ final class IdentityPlatformAuth implements TableTokenProvider {
           : error is Map<String, Object?>
           ? error['message']
           : null;
-      return message is String && _deadRefreshErrors.contains(message);
+      if (message is! String) return false;
+      final code = message.split(' : ').first.trim();
+      return _deadRefreshErrors.contains(code);
     } on FormatException {
       return false;
     }
