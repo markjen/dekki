@@ -93,21 +93,28 @@ head `afa2e50` (run 46795634018):
 | --- | ---: |
 | `libdekki_ffi.so` (arm64-v8a) | 13 MB |
 | `libdekki_ffi.so` (x86_64) | 14 MB |
-| APK size delta (debug, with plugin vs base) | TBD |
+| APK size delta (debug, with plugin vs without) | 25.7 MB (25,739,662 bytes) |
 | `DekkiFfi.xcframework` | 33 MB |
 | `libdekki_ffi.dylib` (device arm64) | 11 MB |
 | `libdekki_ffi.dylib` (simulator universal) | 22 MB |
 | `Runner.app` (with plugin) | 29.8 MB |
 
-The APK size delta was not recoverable from that run: the workflow
-wrote it only to the job step summary, which GitHub does not expose
-through the API. The workflow now builds the same revision's debug APK
-a second time without the `dekki_host` dependency (nothing under
-`lib/` imports the plugin), and it prints both sizes and the delta to
-the job log as well as the summary. The base revision would be no
-comparison, since it has carried the plugin since #283. The
-`Runner.app` figure is the size Flutter reported when building it in
-that run.
+The APK size delta comes from a later mobile-native run, 47681347726
+on head `3006d0e`. The workflow builds the same revision's debug APK a
+second time without the `dekki_host` dependency (nothing under `lib/`
+imports the plugin) and prints both sizes and the delta to the job
+log: 198,856,961 bytes with the plugin and 173,117,299 without. The
+build without the plugin starts from `flutter clean`. Without the
+clean, the second build reused the first one's merged native
+libraries and measured a 206-byte delta. Both APKs' `lib/` listings
+are logged, and the job fails if `libdekki_ffi.so` is missing from the
+first APK or still present in the second. The packaged libraries are
+11,991,256 bytes (arm64-v8a) and 13,739,288 bytes (x86_64), so the
+delta is almost entirely the two ABIs' copies of the library. A
+release app bundle split per ABI ships one copy. The base revision
+would be no comparison, since it has carried the plugin since #283.
+The `Runner.app` figure is the size Flutter reported when building it
+in run 46795634018.
 
 ## Tests
 
