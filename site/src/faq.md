@@ -15,9 +15,10 @@ between sessions.
 
 ## Do I need an account?
 
-No. You can join as a guest, or sign in to keep your seat, display name
-and history across devices. Signing in links your guest play to your
-account so nothing is lost when you upgrade.
+No. You join as a guest — no account needed. Sign-in, to keep your
+seat, display name and history across devices, is coming with the
+account work tracked in
+[issue #69](https://github.com/markjen/dekki/issues/69).
 
 ## Does Dekki cost real money?
 
@@ -28,9 +29,9 @@ outside a table. Dekki is not a gambling service. See the
 
 ## Which platforms is Dekki on?
 
-Dekki is coming to the web, iOS and Android. The web app will live at
-[play.dekki.games](https://play.dekki.games) once the domain is delegated
-(see [issue #53](https://github.com/markjen/dekki/issues/53)).
+The web app is live at
+[play.dekki.games](https://play.dekki.games). iOS and Android apps are
+coming soon.
 
 ## Can I play offline?
 

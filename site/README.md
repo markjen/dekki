@@ -46,14 +46,11 @@ on the static site.
 The legal pages are built from the current drafts in `docs/legal/`.
 They carry their draft-status notice and refresh when the reviewed
 legal text lands (#44). The support mailbox in those drafts is still
-the `support@dekki.example` placeholder until the domain (#53) and
-mailbox are provisioned — the site does not invent a real address.
+the `support@dekki.example` placeholder until the mailbox is
+provisioned — the site does not invent a real address.
 
 Deliberate placeholders, all documented on the pages themselves:
 
-- The **Play** button points at `https://play.dekki.games`, which does
-  not resolve until the domain is delegated (#53). It is excluded from
-  link checking (see `lychee.toml`).
 - **Store badges** are "coming soon" text with no links: the apps are
   not listed yet, and the site must not link to store pages that don't
   exist.
@@ -64,6 +61,9 @@ Deliberate placeholders, all documented on the pages themselves:
   today; self-serve in-app/web deletion arrives with #97 and the page
   says so.
 
+The **Play** button points at `https://play.dekki.games`, live since
+Dec 5 2026 (#61); lychee checks it like any other link.
+
 ## Checks
 
 ```sh
@@ -73,8 +73,8 @@ npm run check   # build + repo-link check + pa11y-ci accessibility check (WCAG2A
 CI (`.github/workflows/site.yml`) builds the site and runs:
 
 - **lychee** — link check over the built HTML (`lychee.toml` excludes
-  `play.dekki.games`, pending #53). Needs the lychee binary locally;
-  see the workflow for the pinned action version.
+  only the `github.com/.../blob/main/...` links — see below). Needs the
+  lychee binary locally; see the workflow for the pinned action version.
 - **check-repo-links** — `scripts/check-repo-links.mjs` verifies every
   `github.com/markjen/dekki/blob/main/...` link in the built HTML
   against the checkout (the file must exist; a `#fragment` on a
@@ -84,11 +84,28 @@ CI (`.github/workflows/site.yml`) builds the site and runs:
 - **pa11y-ci** — accessibility check (WCAG2AA) over every page
   (`.pa11yci.json`), served from the built output.
 
-## Hosting — not in this slice
+## Hosting
 
-Hosting is deliberately deferred: the apex domain decision is open
-(#53), so there is no Terraform in this change and no deploy step in
-CI. The follow-up is: choose the host (Firebase Hosting site or bucket
-+ CDN next to the web app), add `infra/modules/web/site*.tf` with a
-staging preview, wire a deploy job, and drop the `play.dekki.games`
-lychee exclusion once the domain resolves.
+Live since Dec 5 2026 (#61, #62): the apex domain `dekki.games`
+serves this site from its own Firebase Hosting site `dekki-landing`
+(not the web app's `dekki-prod` site) — see
+`infra/envs/production/landing.tf`. The apex custom domain moved off
+`dekki-prod` when the site landed; the apex A record is unchanged
+and `play.dekki.games` still serves the Flutter app.
+
+- **Config:** `site/firebase.json` pins the `dekki-landing` site and
+  the `_site` output directory, with HSTS + a strict CSP (the site
+  ships no JavaScript: `script-src 'none'`) and `cleanUrls`.
+- **Deploy:** `.github/workflows/site-deploy-prod.yml` builds the
+  site and runs `firebase deploy --only hosting` against
+  `dekki-prod` on push to main touching the site content, as
+  `dekki-deploy-production` via the github-deploy WIF provider
+  (admitted in `infra/bootstrap/main.tf`, like `web-deploy-prod.yml`).
+  PRs never deploy — `site.yml` builds + checks only.
+- **Verify:** `https://dekki-landing.web.app/` always serves the new
+  release; `https://dekki.games/` serves it once the custom domain
+  has moved and its certificate has provisioned (usually within a
+  few hours, up to 24 after the move).
+
+There is no staging preview of the info site yet — that is a
+follow-up, not this slice.

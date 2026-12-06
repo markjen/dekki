@@ -686,7 +686,7 @@ block.
 | Host | Staging | Production |
 | --- | --- | --- |
 | Web app | `play.staging.dekki.games` → Firebase Hosting site `dekki-staging` | `play.dekki.games` → Firebase Hosting site `dekki-prod` |
-| Landing (apex) | — | `dekki.games` → the same Firebase Hosting site `dekki-prod` (until #62's info site lands) |
+| Landing (apex) | — | `dekki.games` → Firebase Hosting site `dekki-landing` (own site, `infra/envs/production/landing.tf`, #62; moved off `dekki-prod` Dec 5 2026) |
 | API | `api.staging.dekki.games` → Cloud Run domain mapping to `dekki-table-service` | `api.dekki.games` → same, once the prod service exists |
 
 The staging web app calls the staging API origin

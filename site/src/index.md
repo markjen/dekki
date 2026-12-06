@@ -14,11 +14,6 @@ and Euchre over many hands — online, on your local network, or nearby.</p>
 
 <a class="button" href="https://play.dekki.games">Play Dekki</a>
 
-<p><small>The web app link goes live once the domain is delegated (see
-<a href="https://github.com/markjen/dekki/issues/53">issue #53</a>). Until
-then, follow the project on
-<a href="https://github.com/markjen/dekki">GitHub</a>.</small></p>
-
 <div class="store-badges" aria-label="App availability">
 <span class="badge">App Store — coming soon</span>
 <span class="badge">Google Play — coming soon</span>

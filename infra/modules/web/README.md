@@ -11,10 +11,9 @@ record and the remaining manual steps.
 | --- | --- |
 | `google_firebase_hosting_site` | Firebase Hosting site for the `play.` host. Staging uses the project's existing default site (`dekki-staging`); production uses its default site (`dekki-prod`); see the import step below. |
 | `google_firebase_hosting_custom_domain` | `play.<subdomain>.dekki.games` on that site. Managed TLS is automatic (Let's Encrypt; the zone's CAA already allows it). |
-| `google_firebase_hosting_custom_domain` | Apex `dekki.games` on the same site — apex instantiation only (`subdomain == ""`). Serves the same web app as `play.` until #62's info site lands. |
 | `google_cloud_run_domain_mapping` | `api.<subdomain>.dekki.games` → the table service. Google-managed certificate is automatic (`pki.goog` is in the zone's CAA). |
 | `google_dns_record_set` (CNAME) | `play.` → `<site-id>.web.app` (Firebase verifies subdomain ownership from this CNAME — see below). |
-| `google_dns_record_set` (A / AAAA) | Apex `dekki.games` → Firebase Hosting's anycast addresses (`199.36.158.100` / `2620:0:890::100`) — apex instantiation only; a CNAME cannot live at the apex. |
+| `google_dns_record_set` (A / AAAA) | Apex `dekki.games` → Firebase Hosting's anycast addresses (`199.36.158.100` / `2620:0:890::100`) — apex instantiation only; a CNAME cannot live at the apex. The A record routes apex traffic to Firebase Hosting; the apex custom domain itself lives on the landing site (`infra/envs/production/landing.tf`, #62). |
 | `google_dns_record_set` (CNAME) | `api.` → `ghs.googlehosted.com.` (Cloud Run domain-mapping convention). |
 
 Provider note: the Firebase Hosting resources exist only in the
@@ -30,12 +29,14 @@ block.
 | Instantiation | Hosts | Root | Status |
 | --- | --- | --- | --- |
 | Staging | `play.staging.dekki.games`, `api.staging.dekki.games` | `infra/envs/staging/web.tf` | Live: `enable_web` flipped on Dec 4 2026 (#61 hosting driver); the `api.` mapping stays gated off (`enable_api_mapping = false`) until dekki.games is verified for dekki-staging — see below. |
-| Production | `play.dekki.games`, `dekki.games` (apex, same site), `api.dekki.games` | `infra/envs/production/web.tf` | Flipped on Dec 5 2026 (draft PR #507 — apex zone delegated Dec 4, dekki-prod a Firebase project since Dec 5). Apply pending the operator steps below: the site import + first prod apply wait for the prod table service to exist (#304 prod-first-apply driver); the `api.` mapping stays gated off (`enable_api_mapping = false`) until dekki.games is verified for dekki-prod — see below. |
+| Production | `play.dekki.games`, `api.dekki.games` | `infra/envs/production/web.tf` | Flipped on Dec 5 2026 (draft PR #507 — apex zone delegated Dec 4, dekki-prod a Firebase project since Dec 5). Apply pending the operator steps below: the site import + first prod apply wait for the prod table service to exist (#304 prod-first-apply driver); the `api.` mapping stays gated off (`enable_api_mapping = false`) until dekki.games is verified for dekki-prod — see below. The apex `dekki.games` no longer lives on this module's site: it moved to the landing site `dekki-landing` on Dec 5 2026 (#62, landing PR) — see `infra/envs/production/landing.tf`. |
 | Sandbox | — | — | With the sandbox env root, when it exists. |
 
-The apex info site (#62) gets its own named Firebase site, not a
-second instantiation of this module — coordinate with #62's
-`site*.tf` so the two do not collide.
+The apex info site (#62) has its own named Firebase site
+(`dekki-landing`, `infra/envs/production/landing.tf`), not a second
+instantiation of this module — the apex custom domain moved off this
+module's site onto it on Dec 5 2026. Do not re-add an apex custom
+domain here.
 
 ## First-apply steps (staging)
 
@@ -117,19 +118,22 @@ production apply, and the service must exist before that apply.
    `enable_api_mapping = false` so applies stay green; flip it to
    true in a follow-up once verification is done, then re-apply.
 3. **Confirm the Firebase DNS values.** The `play.` record is a
-   CNAME to `<site-id>.web.app`; the apex records are A/AAAA to
-   Firebase Hosting's anycast addresses (`199.36.158.100` /
-   `2620:0:890::100`) — a CNAME cannot live at the apex, and an
-   apex domain is verified from its A records. After any apply,
-   read the module output `custom_domain_required_dns_updates`
-   (play.) and the Firebase console's verification response for
-   the apex domain: if Firebase shows an additional record (e.g.
-   an ownership TXT), add it and re-apply. Do not hand-create DNS
-   records — everything is Terraform-managed.
+   CNAME to `<site-id>.web.app`; the apex A record is A-only to
+   Firebase Hosting's anycast address (`199.36.158.100`) — a CNAME
+   cannot live at the apex. The apex custom domain no longer lives
+   in this module: it moved to the landing site on Dec 5 2026 (#62,
+   `infra/envs/production/landing.tf`), and its verification
+   response now lives in the production root's
+   `apex_custom_domain_required_dns_updates` output. After
+   any apply, read the module output
+   `custom_domain_required_dns_updates` (play.): if Firebase shows
+   an additional record (e.g. an ownership TXT), add it and
+   re-apply. Do not hand-create DNS records — everything is
+   Terraform-managed.
 4. **Wait for the certificates.** Firebase provisions the
-   `play.` and apex managed certificates once the DNS records
-   resolve (usually within a few hours, up to 24). Verify with
-   `curl -sI https://dekki.games/` and
+   `play.` managed certificate once the CNAME resolves (usually
+   within a few hours, up to 24). (The apex managed certificate
+   provisions on the landing site now, not here.) Verify with
    `curl -sI https://play.dekki.games/` (see `infra/README.md`).
 
 ## What this module deliberately does not do

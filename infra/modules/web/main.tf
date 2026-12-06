@@ -4,12 +4,15 @@
 # play.<subdomain>.<domain>, a Cloud Run domain mapping for
 # api.<subdomain>.<domain> pointing at the table service, and the DNS
 # record sets for both hostnames in the environment's zone. The
-# apex instantiation (subdomain == "") additionally puts the apex
-# domain itself on the same site, so https://<domain>/ serves the
-# same web app as the play. host. The per-environment root
-# (infra/envs/<env>/web.tf) instantiates this module; the apex info
-# site (#62) gets its own named Firebase site, not a second
-# instantiation of this module.
+# apex instantiation (subdomain == "") additionally creates the apex
+# A record, so apex traffic reaches Firebase Hosting — but the apex
+# custom domain itself lives on the landing site
+# (infra/envs/production/landing.tf, #62), not on this module's
+# site: until Dec 5 2026 the apex served the same Flutter web app as
+# the play. host, and the info site landing moved it. The
+# per-environment root (infra/envs/<env>/web.tf) instantiates this
+# module; the apex info site (#62) gets its own named Firebase site,
+# not a second instantiation of this module.
 
 locals {
   # Trailing dot: Cloud DNS wants fully qualified record names.
@@ -46,27 +49,6 @@ resource "google_firebase_hosting_custom_domain" "play" {
   project       = var.project_id
   site_id       = google_firebase_hosting_site.site.site_id
   custom_domain = local.play_hostname
-}
-
-# Custom domain for the apex host, on the same site as play. — the
-# landing page is https://<domain>/, and #62's full info site is a
-# separate future step, so for now the apex serves the same Flutter
-# web app as the play. host. Created only for the apex
-# instantiation (var.subdomain == ""): a staging instantiation
-# must not claim the apex domain. Firebase verifies apex ownership
-# from the `hosting-site=<site>` TXT record (see the apex_a
-# comment below); anything further it requires appears in this
-# resource's required_dns_updates — check the
-# apex_custom_domain_required_dns_updates output after apply, since
-# the module output only exposes the play. domain's updates.
-resource "google_firebase_hosting_custom_domain" "apex" {
-  count = var.subdomain == "" ? 1 : 0
-
-  provider = google-beta
-
-  project       = var.project_id
-  site_id       = google_firebase_hosting_site.site.site_id
-  custom_domain = var.domain
 }
 
 # ------------------------------------------------- Cloud Run domain mapping
@@ -122,17 +104,19 @@ resource "google_dns_record_set" "play_cname" {
 # correct record type here — the staging CNAME lesson applies to
 # subdomains only: Firebase verifies a subdomain from its CNAME
 # (the anycast records did NOT satisfy it, Dec 5 2026). Apex
-# ownership is verified via the `hosting-site=<site>` TXT record,
-# kept permanently in the apex zone's TXT record set (see
+# ownership is verified via the `hosting-site=dekki-landing` TXT
+# record, kept permanently in the apex zone's TXT record set (see
 # infra/envs/production/dns.tf — the dns module's
-# extra_apex_txt_records); the A record routes traffic. There is
+# extra_apex_txt_records); the A record routes traffic to Firebase
+# Hosting, which serves whichever site owns the apex custom domain
+# (the landing site, infra/envs/production/landing.tf). There is
 # deliberately NO AAAA record at the apex: the live verification
 # response for the apex custom domain (Dec 5 2026) flags the AAAA
 # for REMOVE and its desired state is A-only — do not re-add it.
 # If the post-apply verification response (the apex custom
 # domain's required_dns_updates, via the Firebase console, or the
-# apex_custom_domain_required_dns_updates output) asks for anything
-# else, add it and re-apply; do not hand-create DNS records.
+# apex_custom_domain_required_dns_updates output) asks for
+# anything else, add it and re-apply; do not hand-create DNS records.
 resource "google_dns_record_set" "apex_a" {
   count = var.subdomain == "" ? 1 : 0
 
