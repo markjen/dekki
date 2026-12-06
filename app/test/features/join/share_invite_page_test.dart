@@ -12,6 +12,7 @@ class _RecordingSharer implements InviteSharer {
   final Exception? firstFailure;
   String? lastTitle;
   String? lastCode;
+  Uri? lastLinkBase;
   int calls = 0;
 
   @override
@@ -23,6 +24,7 @@ class _RecordingSharer implements InviteSharer {
     calls++;
     lastTitle = tableTitle;
     lastCode = canonicalCode;
+    lastLinkBase = linkBase;
     final firstFailure = this.firstFailure;
     if (calls == 1 && firstFailure != null) throw firstFailure;
   }
@@ -37,6 +39,19 @@ void main() {
       ),
       "Join my Dekki table 'Friday cards': "
       'https://play.dekki.games/j/K7QX-4MND '
+      'or enter code K7QX-4MND in the app.',
+    );
+  });
+
+  test('share message uses the configured link base (#540)', () {
+    expect(
+      inviteShareMessage(
+        tableTitle: 'Friday cards',
+        canonicalCode: 'K7QX-4MND',
+        linkBase: Uri.parse('https://play.staging.dekki.games'),
+      ),
+      "Join my Dekki table 'Friday cards': "
+      'https://play.staging.dekki.games/j/K7QX-4MND '
       'or enter code K7QX-4MND in the app.',
     );
   });
@@ -71,6 +86,38 @@ void main() {
     expect(sharer.calls, 1);
     expect(sharer.lastTitle, 'Friday cards');
     expect(sharer.lastCode, 'K7QX-4MND');
+  });
+
+  testWidgets('share page QR and share use the configured link base (#540)', (
+    tester,
+  ) async {
+    final sharer = _RecordingSharer();
+    final staging = Uri.parse('https://play.staging.dekki.games');
+    await tester.pumpWidget(
+      buildDekkiTestApp(
+        child: ShareInvitePage(
+          tableTitle: 'Friday cards',
+          canonicalCode: 'K7QX-4MND',
+          sharer: sharer,
+          linkBase: staging,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final semantics = tester.ensureSemantics();
+    expect(
+      find.bySemanticsLabel(
+        'QR code for https://play.staging.dekki.games/j/K7QX-4MND',
+      ),
+      findsOneWidget,
+    );
+    semantics.dispose();
+
+    await tester.tap(find.text('Share link'));
+    await tester.pumpAndSettle();
+    expect(sharer.calls, 1);
+    expect(sharer.lastLinkBase, staging);
   });
 
   testWidgets('Share link failure leaves the code available and can retry', (

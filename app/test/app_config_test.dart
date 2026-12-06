@@ -21,6 +21,7 @@ void main() {
       expect(config.flavor, AppFlavor.dev);
       expect(config.appName, 'Dekki Dev');
       expect(config.apiBaseUrl, Uri.parse('http://localhost:8080'));
+      expect(config.joinLinkBase, Uri.parse('http://localhost:8080'));
       expect(config.bundleId, 'app.dekki.dev');
     });
 
@@ -29,6 +30,10 @@ void main() {
       expect(config.flavor, AppFlavor.staging);
       expect(config.appName, 'Dekki Staging');
       expect(config.apiBaseUrl, Uri.parse('https://api.staging.dekki.games'));
+      expect(
+        config.joinLinkBase,
+        Uri.parse('https://play.staging.dekki.games'),
+      );
       expect(config.bundleId, 'app.dekki.staging');
     });
 
@@ -37,6 +42,7 @@ void main() {
       expect(config.flavor, AppFlavor.prod);
       expect(config.appName, 'Dekki');
       expect(config.apiBaseUrl, Uri.parse('https://api.dekki.games'));
+      expect(config.joinLinkBase, Uri.parse('https://play.dekki.games'));
       expect(config.bundleId, 'app.dekki');
     });
 

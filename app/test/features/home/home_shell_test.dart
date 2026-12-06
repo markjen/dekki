@@ -4,6 +4,7 @@ import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
 import 'package:dekki/features/history/history_source.dart';
 import 'package:dekki/features/home/home_shell.dart';
 import 'package:dekki/features/home/recent_tables.dart';
+import 'package:dekki/features/join/invite_resolution.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -192,6 +193,41 @@ void main() {
       find.widgetWithText(FilledButton, 'Rejoin'),
     );
     expect(rejoin.onPressed, isNotNull);
+  });
+
+  testWidgets('staging link base reaches the share invite (#540)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      buildDekkiTestApp(
+        child: HomeShell(
+          appName: 'Dekki',
+          recentTablesSource: const EmptyRecentTablesSource(),
+          tableCreator: const FakeInviteServices(),
+          linkBase: Uri.parse('https://play.staging.dekki.games'),
+          settingsBuilder: (context) =>
+              const Scaffold(body: Center(child: Text('Settings'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Create table'));
+    await tester.pumpAndSettle();
+    // Two 'Create table' buttons are in the tree (the home footer under
+    // the pushed route and the create page's own); the pushed route's
+    // is last.
+    await tester.tap(find.widgetWithText(FilledButton, 'Create table').last);
+    await tester.pumpAndSettle();
+
+    final semantics = tester.ensureSemantics();
+    expect(
+      find.bySemanticsLabel(
+        'QR code for https://play.staging.dekki.games/j/K7QX-4MND',
+      ),
+      findsOneWidget,
+    );
+    semantics.dispose();
   });
 
   testWidgets('Recent tables failure stays on Home when navigating', (

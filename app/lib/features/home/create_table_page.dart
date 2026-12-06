@@ -31,10 +31,16 @@ const defaultTableTitle = 'Dekki table';
 class CreateTablePage extends StatefulWidget {
   const CreateTablePage({
     this.tableCreator = const UnavailableInviteServices(),
+    this.linkBase,
     super.key,
   });
 
   final TableCreator tableCreator;
+
+  /// Base URL for invite join links (#540), passed to the share invite
+  /// so the QR and share link use this flavor's play host. Null keeps
+  /// `joinLinkForCode`'s prod default.
+  final Uri? linkBase;
 
   @override
   State<CreateTablePage> createState() => _CreateTablePageState();
@@ -116,6 +122,7 @@ class _CreateTablePageState extends State<CreateTablePage> {
             tableTitle: created.title,
             canonicalCode: created.joinCode,
             hostName: hostName.isEmpty ? null : hostName,
+            linkBase: widget.linkBase,
           ),
         ),
       );

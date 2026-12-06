@@ -92,6 +92,7 @@ class _DekkiAppState extends State<DekkiApp> {
       ),
       home: HomeShell(
         appName: widget.config.appName,
+        linkBase: widget.config.joinLinkBase,
         // Fake ListMySessions data until the table service (#73) lands.
         // Outside dev, Home shows no recent tables rather than fake ones.
         recentTablesSource: isDev
