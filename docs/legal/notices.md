@@ -431,6 +431,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `cupertino_icons` | `1.0.9` | hosted | `LICENSE` |
 | `cupertino_ui` | `1.1.7` | hosted | `LICENSE` |
 | `dekki_host` | `0.1.0` | path | unspecified |
+| `dekki_local_discovery` | `0.1.0` | path | unspecified |
 | `fake_async` | `1.3.3` | hosted | `LICENSE` |
 | `ffi` | `2.2.0` | hosted | `LICENSE` |
 | `ffi_leak_tracker` | `0.1.2` | hosted | `LICENSE` |
