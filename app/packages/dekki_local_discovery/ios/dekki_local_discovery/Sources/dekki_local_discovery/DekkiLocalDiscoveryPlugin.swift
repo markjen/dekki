@@ -1,6 +1,5 @@
 import Flutter
 import Network
-import UIKit
 
 /// Browses DNS-SD with `NWBrowser` and streams each resolved instance
 /// to Dart over the `dekki_local_discovery/browse` event channel (#562).

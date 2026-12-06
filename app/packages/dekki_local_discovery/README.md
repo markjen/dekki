@@ -20,3 +20,7 @@ The app adapts them to its `LocalHostBrowser` seam in
 No third-party dependency: pure-Dart `multicast_dns` needs the
 restricted multicast entitlement on iOS, and the wrappers on pub.dev
 add unreviewed native code for what is about 150 lines per platform.
+
+Binary-size impact: negligible (estimated) — no new dependencies or
+assets, about 150 lines of native code per platform, adding only a few
+kilobytes of compiled code to each platform binary.
