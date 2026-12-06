@@ -4,6 +4,8 @@ Status: pinned variant for Dekki ([#41](https://github.com/markjen/dekki/issues/
 
 Two rules below were proposed defaults in [#41](https://github.com/markjen/dekki/issues/41); the owner confirmed both in [#158](https://github.com/markjen/dekki/issues/158) (2026-11-29), so the variant is fully pinned.
 
+These are the official rules and the defaults. On 2026-12-06 the owner set the policy for every game: official rules by default, and the table owner or leader may change a game's rule configuration in the admin UI. The admin control for Big Two's alternatives (3♦ opens every hand; the hand stops when the first player goes out) is tracked separately.
+
 ## Table and deal
 
 - **Seats:** 4 players, fixed.

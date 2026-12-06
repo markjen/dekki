@@ -2,9 +2,13 @@
 
 This document pins the MVP ruleset for No-Limit Texas Hold’em in Dekki. Betting-round state transitions are formally modeled in [HoldemBetting.tla](../../spec/HoldemBetting.tla); pot decomposition, eligibility, and odd-chip settlement are modeled in [HoldemPots.tla](../../spec/HoldemPots.tla) and [SettlementIntegration.tla](../../spec/SettlementIntegration.tla).
 
-> **Owner decisions proposed for confirmation**:
-> 1. **Blind structure**: Fixed blinds (`small_blind`, `big_blind`) configured by the host per game run, with no automatic blind escalation in MVP (`small_blind > 0`, `big_blind >= small_blind`, typically `big_blind = 2 * small_blind`; host may adjust between runs).
-> 2. **Dead-button rule**: Standard **dead-button** rule (big blind always advances strictly one occupied seat clockwise each hand; the small blind and button follow behind it, leaving a dead button or dead small blind when seats bust or leave).
+Three rules below were proposed defaults in [#40](https://github.com/markjen/dekki/issues/40); the owner confirmed all three in [#161](https://github.com/markjen/dekki/issues/161) (2026-11-29), so the variant is fully pinned:
+
+1. **Blind structure**: fixed blinds (`small_blind`, `big_blind`) set by the host per game run, with no automatic escalation in the MVP ([§2.1](#21-blind-structure)).
+2. **Dead-button rule**: the standard dead-button rule ([§2.3](#23-button-movement-busts-joins-and-the-dead-button-rule)).
+3. **Raise sizing and reopening**: standard no-limit (TDA) rules ([§4.2](#42-minimum-raise-and-short-all-in-reopening-standard-tda-no-limit-rules)).
+
+These are the official rules and the defaults. On 2026-12-06 the owner set the policy for every game: official rules by default, and the table owner or leader may change a game's rule configuration in the admin UI. The blinds already work that way, because the host sets them per game run.
 
 ## 1. Table, deck, and stacks
 
@@ -15,7 +19,7 @@ This document pins the MVP ruleset for No-Limit Texas Hold’em in Dekki. Bettin
 
 ## 2. Blinds, button, and seat movement
 
-### 2.1 Blind structure (proposed default)
+### 2.1 Blind structure
 
 - The host sets fixed `small_blind` and `big_blind` in `HoldEmRules` ([holdem.proto](../../api/dekki/card/v1/holdem.proto)) when starting a game run.
 - Blinds do **not** escalate automatically on a timer or hand count in MVP.
@@ -34,7 +38,7 @@ This document pins the MVP ruleset for No-Limit Texas Hold’em in Dekki. Bettin
   - Preflop action starts with the **button (SB)**.
   - Postflop action starts with the **big blind** (first active non-all-in seat clockwise from the button).
 
-### 2.3 Button movement, busts, joins, and the dead-button rule (proposed default)
+### 2.3 Button movement, busts, joins, and the dead-button rule
 
 Dekki uses the **dead-button** rule (standard TDA / WSOP tournament rule) so every player pays each blind fairly and never skips a big blind:
 
