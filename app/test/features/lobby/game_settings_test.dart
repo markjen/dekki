@@ -47,6 +47,26 @@ void main() {
       expect(settings.smallBlind, 5);
       expect(settings.bigBlind, 10);
       expect(settings.startingStack, 2000);
+      // No seat count on the wire means the 10-seat default.
+      expect(settings.seats, 10);
+    });
+
+    test('Hold’em prefills the seat count from the current rules', () {
+      final settings = LobbyGameSettings.defaultsFor(
+        LobbyGame.texasHoldEm,
+        GameRules(
+          game: wire.Game.GAME_TEXAS_HOLD_EM,
+          rulesVersion: '1',
+          holdEm: HoldEmRules(
+            smallBlind: Int64(5),
+            bigBlind: Int64(10),
+            startingStack: Int64(2000),
+            maxSeats: 9,
+          ),
+        ),
+      );
+      expect(settings.seats, 9);
+      expect(settings.toRules().holdEm.maxSeats, 9);
     });
 
     test('Hearts defaults to the engine target of 100', () {
@@ -114,9 +134,9 @@ void main() {
   });
 
   group('wire payloads', () {
-    test('Hold’em rules carry blinds, stack and version 1', () {
+    test('Hold’em rules carry blinds, stack, seats and version 1', () {
       const settings = LobbyGameSettings.holdEm(
-        seats: 10,
+        seats: 6,
         smallBlind: 10,
         bigBlind: 20,
         startingStack: 1000,
@@ -127,6 +147,7 @@ void main() {
       expect(rules.holdEm.smallBlind, Int64(10));
       expect(rules.holdEm.bigBlind, Int64(20));
       expect(rules.holdEm.startingStack, Int64(1000));
+      expect(rules.holdEm.maxSeats, 6);
     });
 
     test('Hearts rules carry the target', () {

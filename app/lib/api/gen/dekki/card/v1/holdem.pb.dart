@@ -27,6 +27,7 @@ class HoldEmRules extends $pb.GeneratedMessage {
     $fixnum.Int64? smallBlind,
     $fixnum.Int64? bigBlind,
     $fixnum.Int64? startingStack,
+    $core.int? maxSeats,
   }) {
     final $result = create();
     if (smallBlind != null) {
@@ -37,6 +38,9 @@ class HoldEmRules extends $pb.GeneratedMessage {
     }
     if (startingStack != null) {
       $result.startingStack = startingStack;
+    }
+    if (maxSeats != null) {
+      $result.maxSeats = maxSeats;
     }
     return $result;
   }
@@ -61,6 +65,7 @@ class HoldEmRules extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(
         3, _omitFieldNames ? '' : 'startingStack', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$core.int>(4, _omitFieldNames ? '' : 'maxSeats', $pb.PbFieldType.OU3)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -125,6 +130,20 @@ class HoldEmRules extends $pb.GeneratedMessage {
   $core.bool hasStartingStack() => $_has(2);
   @$pb.TagNumber(3)
   void clearStartingStack() => clearField(3);
+
+  /// The table's seat count: 6, 9 or 10. 0 means the default (10), so
+  /// older clients that omit the field keep the 10-seat table.
+  @$pb.TagNumber(4)
+  $core.int get maxSeats => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set maxSeats($core.int v) {
+    $_setUnsignedInt32(3, v);
+  }
+
+  @$pb.TagNumber(4)
+  $core.bool hasMaxSeats() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearMaxSeats() => clearField(4);
 }
 
 /// One pot: its amount and the members eligible to win it.

@@ -22,6 +22,7 @@ These are the official rules and the defaults. On 2026-12-06 the owner set the p
 ### 2.1 Blind structure
 
 - The host sets fixed `small_blind` and `big_blind` in `HoldEmRules` ([holdem.proto](../../api/dekki/card/v1/holdem.proto)) when starting a game run.
+- The host also sets the table's seat count in `HoldEmRules.max_seats` (6, 9, or 10; 0/omitted means the 10-seat default, #568). The service builds a seat map of exactly that size at `SelectGame`, so no seat beyond it can be taken.
 - Blinds do **not** escalate automatically on a timer or hand count in MVP.
 - Required invariant: `0 < small_blind <= big_blind`.
 - If a player posting a blind has fewer chips than the blind amount, they post their entire remaining stack and are **all-in**.

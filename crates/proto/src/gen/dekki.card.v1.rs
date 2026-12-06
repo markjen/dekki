@@ -1469,6 +1469,10 @@ pub struct HoldEmRules {
     /// real per-seat stacks when it deals with them.
     #[prost(uint64, tag="3")]
     pub starting_stack: u64,
+    /// The table's seat count: 6, 9 or 10. 0 means the default (10), so
+    /// older clients that omit the field keep the 10-seat table.
+    #[prost(uint32, tag="4")]
+    pub max_seats: u32,
 }
 impl ::prost::Name for HoldEmRules {
 const NAME: &'static str = "HoldEmRules";

@@ -281,6 +281,7 @@ fn fixture() -> GetRuleCatalogResponse {
                     small_blind: 1,
                     big_blind: 2,
                     starting_stack: 100,
+                    max_seats: 10,
                 })),
             }),
             min_players: 2,
