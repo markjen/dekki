@@ -54,6 +54,10 @@ dependencies:
   dekki_host:
     path: packages/dekki_host
 
+  # Local plugin: platform DNS-SD browsing for nearby hosts (#562).
+  dekki_local_discovery:
+    path: packages/dekki_local_discovery
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
