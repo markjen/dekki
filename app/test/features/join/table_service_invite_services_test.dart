@@ -207,8 +207,13 @@ void main() {
     'an unauthenticated call refreshes the token and retries once',
     () async {
       final authorizations = <String?>[];
+      final requestIds = <String?>[];
       final client = MockClient((request) async {
         authorizations.add(request.headers['Authorization']);
+        requestIds.add(
+          (jsonDecode(request.body) as Map<String, Object?>)['requestId']
+              as String?,
+        );
         if (authorizations.length == 1) {
           return http.Response(
             jsonEncode({'code': 'unauthenticated', 'message': 'expired'}),
@@ -231,6 +236,12 @@ void main() {
       expect(created.joinCode, 'ABCD-EFGH');
       expect(tokens.refreshRequested, isTrue);
       expect(authorizations, ['Bearer tok-1', 'Bearer tok-2']);
+      // The retry replays the original request: same request_id, so
+      // the server returns the original receipt instead of a second
+      // table.
+      expect(requestIds, hasLength(2));
+      expect(requestIds[0], isNotNull);
+      expect(requestIds[1], requestIds[0]);
     },
   );
 

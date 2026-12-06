@@ -160,6 +160,127 @@ void main() {
     expect(store.values['dekki.identity.idToken'], 'id-new');
   });
 
+  test('a transient refresh failure keeps the stored credential', () async {
+    var signUps = 0;
+    final client = MockClient((request) async {
+      if (request.url.host == 'securetoken.googleapis.com') {
+        return http.Response('Service Unavailable', 503);
+      }
+      signUps++;
+      return http.Response(
+        jsonEncode({
+          'idToken': 'id-new',
+          'refreshToken': 'rt-new',
+          'localId': 'user-2',
+          'expiresIn': '3600',
+        }),
+        200,
+      );
+    });
+    addTearDown(client.close);
+
+    final store = MemoryStore()
+      ..values['dekki.identity.idToken'] = 'id-old'
+      ..values['dekki.identity.refreshToken'] = 'rt-old'
+      ..values['dekki.identity.expiresAtMs'] = '0';
+    final auth = IdentityPlatformAuth(
+      apiKey: 'api-key',
+      store: store,
+      httpClient: client,
+    );
+    // A 503 is transient: the guest is kept, no fresh sign-up happens,
+    // and the next call retries the refresh.
+    expect(await auth.token(refresh: false), isNull);
+    expect(signUps, 0);
+    expect(store.values['dekki.identity.idToken'], 'id-old');
+    expect(store.values['dekki.identity.refreshToken'], 'rt-old');
+    expect(store.values['dekki.identity.expiresAtMs'], '0');
+  });
+
+  test(
+    'a 400 without a dead-token error keeps the stored credential',
+    () async {
+      var signUps = 0;
+      final client = MockClient((request) async {
+        if (request.url.host == 'securetoken.googleapis.com') {
+          return http.Response(jsonEncode({'error': 'SOME_OTHER_ERROR'}), 400);
+        }
+        signUps++;
+        return http.Response(
+          jsonEncode({
+            'idToken': 'id-new',
+            'refreshToken': 'rt-new',
+            'localId': 'user-2',
+            'expiresIn': '3600',
+          }),
+          200,
+        );
+      });
+      addTearDown(client.close);
+
+      final store = MemoryStore()
+        ..values['dekki.identity.idToken'] = 'id-old'
+        ..values['dekki.identity.refreshToken'] = 'rt-old'
+        ..values['dekki.identity.expiresAtMs'] = '0';
+      final auth = IdentityPlatformAuth(
+        apiKey: 'api-key',
+        store: store,
+        httpClient: client,
+      );
+      expect(await auth.token(refresh: false), isNull);
+      expect(signUps, 0);
+      expect(store.values['dekki.identity.refreshToken'], 'rt-old');
+    },
+  );
+
+  test('a forced refresh chains after a plain lookup in flight', () async {
+    var refreshes = 0;
+    var signUps = 0;
+    final client = MockClient((request) async {
+      if (request.url.host == 'securetoken.googleapis.com') {
+        refreshes++;
+        return http.Response(
+          jsonEncode({
+            'id_token': 'id-$refreshes',
+            'refresh_token': 'rt-$refreshes',
+            'expires_in': '3600',
+          }),
+          200,
+        );
+      }
+      signUps++;
+      return http.Response(
+        jsonEncode({
+          'idToken': 'id-new',
+          'refreshToken': 'rt-new',
+          'localId': 'user-2',
+          'expiresIn': '3600',
+        }),
+        200,
+      );
+    });
+    addTearDown(client.close);
+
+    final store = MemoryStore()
+      ..values['dekki.identity.idToken'] = 'id-old'
+      ..values['dekki.identity.refreshToken'] = 'rt-old'
+      ..values['dekki.identity.expiresAtMs'] = '0';
+    final auth = IdentityPlatformAuth(
+      apiKey: 'api-key',
+      store: store,
+      httpClient: client,
+    );
+    // The plain lookup starts a refresh; the forced refresh arriving
+    // while it is in flight must not share that token — it chains a
+    // second refresh after the first settles.
+    final first = auth.token(refresh: false);
+    final second = auth.token(refresh: true);
+    expect(await first, 'id-1');
+    expect(await second, 'id-2');
+    expect(refreshes, 2);
+    expect(signUps, 0);
+  });
+
   test('sign-up failure answers null', () async {
     final client = MockClient((request) async {
       return http.Response(

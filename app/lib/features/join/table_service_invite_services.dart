@@ -124,12 +124,16 @@ final class TableServiceInviteServices extends InviteServices {
       throw const InviteException(InviteFailure.unavailable);
     }
     try {
+      // Minted once per user action, outside [_call], so the retry
+      // after `unauthenticated` replays the original receipt with the
+      // same ID instead of creating a second table.
+      final requestId = transport.newInviteRequestId();
       final response = await _call(
         (token) => transport.createSession(
           _client,
           apiBaseUrl,
           request: CreateSessionRequest(
-            requestId: transport.newInviteRequestId(),
+            requestId: requestId,
             title: title,
             displayName: displayName.trim().isEmpty
                 ? defaultGuestDisplayName
@@ -162,12 +166,16 @@ final class TableServiceInviteServices extends InviteServices {
     required String displayName,
   }) async {
     try {
+      // Minted once per user action, outside [_call], so the retry
+      // after `unauthenticated` replays the original receipt with the
+      // same ID instead of joining a second time.
+      final requestId = transport.newInviteRequestId();
       final response = await _call(
         (token) => transport.joinSession(
           _client,
           apiBaseUrl,
           request: JoinSessionRequest(
-            requestId: transport.newInviteRequestId(),
+            requestId: requestId,
             joinCode: canonicalCode,
             displayName: displayName.trim().isEmpty
                 ? defaultGuestDisplayName
