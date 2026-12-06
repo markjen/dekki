@@ -97,8 +97,8 @@ jobs:
 
           # Flutter picks an ephemeral origin for its browser test harness.
           # Read the launch URL so Rust can allow that exact origin with CORS.
-          # Identity-platform mode also requires the project var (#290)
-          # and the invite keys (#73): the values are dummies here — no
+          # Identity-platform mode also requires the project var and a
+          # durable store (#290; SQLite here) and the invite keys (#73): the values are dummies here — no
           # credentials are verified, the catalog fixture is served
           # without auth. The invite keys are test-only, never production.
           cat > "$CHROME_EXECUTABLE" <<'CHROME'
@@ -107,6 +107,7 @@ jobs:
           for argument in "$@"; do
             if [[ "$argument" =~ ^(http://(localhost|127\.0\.0\.1|\[::1\]):[0-9]+)/ ]]; then
               DEKKI_IDENTITY_PLATFORM_PROJECT=dekki-test \
+                DEKKI_STORE="sqlite:$RUNNER_TEMP/dekki-interop-web.db" \
                 DEKKI_INTEROP_ORIGIN="${BASH_REMATCH[1]}" \
                 DEKKI_INVITE_INDEX_KEYS=1:0101010101010101010101010101010101010101010101010101010101010101 \
                 DEKKI_INVITE_WRAP_KEY=0202020202020202020202020202020202020202020202020202020202020202 \
@@ -163,7 +164,8 @@ jobs:
           cat > "$RUNNER_TEMP/dekki-mobile-interop.sh" <<'RUNNER'
           set -euo pipefail
           # Identity-platform mode requires the project and origin vars
-          # (#290) and the invite keys (#73); the values are dummies
+          # and a durable store (#290; SQLite here) and the invite keys
+          # (#73); the values are dummies
           # here — no credentials are verified, the catalog fixture is
           # served without auth. The invite keys are test-only, never
           # production.
@@ -173,6 +175,7 @@ jobs:
           # runs, so a restart is picked up automatically.
           start_connect_server() {
             DEKKI_IDENTITY_PLATFORM_PROJECT=dekki-test \
+              DEKKI_STORE="sqlite:$RUNNER_TEMP/dekki-interop-device.db" \
               DEKKI_INTEROP_ORIGIN=http://localhost:8081 \
               DEKKI_INVITE_INDEX_KEYS=1:0101010101010101010101010101010101010101010101010101010101010101 \
               DEKKI_INVITE_WRAP_KEY=0202020202020202020202020202020202020202020202020202020202020202 \
