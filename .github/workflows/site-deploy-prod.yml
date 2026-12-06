@@ -2,9 +2,10 @@
 #
 # Builds the Eleventy info site in site/ and deploys it to the
 # Firebase Hosting site for the apex dekki.games (dekki-landing).
-# Production only — there is no staging preview of the info site
-# yet; the build + link + accessibility checks run on every PR
-# through site.yml, which has no deploy step.
+# Production only — PRs get a staging preview instead, from
+# site-preview.yml (Firebase Hosting preview channel); the build +
+# link + accessibility checks run on every PR through site.yml, which
+# has no deploy step.
 #
 # Trigger: push to main touching the site content or the hosting
 # config, or manual dispatch. PRs do not run this workflow: the WIF
