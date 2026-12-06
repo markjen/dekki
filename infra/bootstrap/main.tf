@@ -536,6 +536,81 @@ resource "google_project_iam_member" "plan_production_cross_project_service_usag
   member  = "serviceAccount:${google_service_account.plan["production"].email}"
 }
 
+# #504: refreshing an IAM member resource requires getIamPolicy on the
+# resource, which roles/viewer (plan) does not include — the Dec 6
+# drift run (47663055968) failed refreshing
+# module.app.google_storage_bucket_iam_member.audit_writer
+# (storage.buckets.getIamPolicy on dekki-audit-staging) and
+# module.app.google_cloud_tasks_queue_iam_member.timers_enqueuer
+# (cloudtasks.queues.getIamPolicy on dekki-timers-staging), both as
+# dekki-plan-staging, after the plan itself computed "0 to add, 2 to
+# change, 0 to destroy". The same gap exists in production: the
+# terraform-plan.yml production job runs as dekki-plan-production
+# and refreshes the same two bindings there. A minimal custom role
+# covers exactly the two read-only permissions Terraform needs to
+# refresh these bindings — no setIamPolicy, so the identities stay
+# unable to change them. One role per application environment
+# (staging, production); sandbox has no application root, so no audit
+# bucket or timer queue exists there. Lives in bootstrap (not the
+# application roots) because the application roots have no grant to
+# the plan identities, and the apply identities cannot create custom
+# roles; the grant lands via the operator bootstrap apply after
+# merge, like #199.
+resource "google_project_iam_custom_role" "app_iam_reader" {
+  for_each = { for k, v in local.envs : k => v if k != "sandbox" }
+
+  project     = each.value.project_id
+  role_id     = "dekki_app_iam_reader"
+  title       = "Dekki application IAM reader"
+  description = "Read-only IAM-policy reads (getIamPolicy) on the audit bucket and timer queue so Terraform plan can refresh the application roots' IAM bindings."
+  permissions = [
+    "storage.buckets.getIamPolicy",
+    "cloudtasks.queues.getIamPolicy",
+  ]
+}
+
+# Granted to the plan and apply identities alike, mirroring the
+# dekki_tfstate_reader grant above: the bootstrap root is
+# operator-applied today, but a future bootstrap apply workflow
+# would refresh these bindings as the apply identity. Own-environment
+# apply identities already hold storage.admin / cloudtasks.admin on
+# their own projects, so their grant here is redundant but harmless
+# and keeps the pattern uniform. The production plan/apply identities
+# get the cross-project grant on staging (mirrors
+# plan_production_cross_project_viewer): the bootstrap root plan runs
+# as the production plan identity and refreshes these bindings in
+# every project.
+resource "google_storage_bucket_iam_member" "audit_iam_reader" {
+  for_each = merge(
+    { for k, sa in google_service_account.plan : "plan-${k}" => { env = k, sa = sa } if k != "sandbox" },
+    { for k, sa in google_service_account.apply : "apply-${k}" => { env = k, sa = sa } if k != "sandbox" },
+    { for k, v in local.envs : "plan-production-${k}" => { env = k, sa = google_service_account.plan["production"] } if k != "sandbox" && k != "production" },
+    { for k, v in local.envs : "apply-production-${k}" => { env = k, sa = google_service_account.apply["production"] } if k != "sandbox" && k != "production" },
+  )
+
+  bucket = "dekki-audit-${each.value.env}"
+  role   = google_project_iam_custom_role.app_iam_reader[each.value.env].id
+  member = "serviceAccount:${each.value.sa.email}"
+}
+
+# Queue location is us-central1 in both application roots
+# (infra/envs/staging and infra/envs/production default var.region
+# to us-central1); update this if an environment moves regions.
+resource "google_cloud_tasks_queue_iam_member" "timers_iam_reader" {
+  for_each = merge(
+    { for k, sa in google_service_account.plan : "plan-${k}" => { env = k, sa = sa } if k != "sandbox" },
+    { for k, sa in google_service_account.apply : "apply-${k}" => { env = k, sa = sa } if k != "sandbox" },
+    { for k, v in local.envs : "plan-production-${k}" => { env = k, sa = google_service_account.plan["production"] } if k != "sandbox" && k != "production" },
+    { for k, v in local.envs : "apply-production-${k}" => { env = k, sa = google_service_account.apply["production"] } if k != "sandbox" && k != "production" },
+  )
+
+  project  = local.envs[each.value.env].project_id
+  location = "us-central1"
+  name     = "dekki-timers-${each.value.env}"
+  role     = google_project_iam_custom_role.app_iam_reader[each.value.env].id
+  member   = "serviceAccount:${each.value.sa.email}"
+}
+
 # #93/#304: promotion deploys the staging-built image digest into
 # production, so the production Cloud Run service agent must be able
 # to pull from the staging `dekki` repository. The first production

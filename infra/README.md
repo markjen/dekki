@@ -70,7 +70,17 @@ or folder.
   resources failed with 403; the consumer role only lets the
   identity consume enabled APIs, not enable/disable them. The
   production plan identity additionally holds both roles on staging
-  and sandbox, because the bootstrap root spans all three projects). Apply holds the roles the
+  and sandbox, because the bootstrap root spans all three projects).
+  Plan (and apply, for a future bootstrap apply workflow) also holds
+  the custom role `dekki_app_iam_reader`
+  (`storage.buckets.getIamPolicy` +
+  `cloudtasks.queues.getIamPolicy` only) on the audit bucket and
+  timer queue of each application environment, so Terraform can
+  refresh the application roots' IAM bindings — `roles/viewer`
+  includes neither `getIamPolicy` (#504: the Dec 6 drift run
+  47663055968 failed refreshing both bindings as the plan identity).
+  The production plan identity holds it cross-project on staging,
+  because the bootstrap root plan runs as that identity. Apply holds the roles the
   application roots need on its own project: Cloud Run admin, Artifact
   Registry admin, Firestore (`roles/datastore.owner`), Secret Manager
   admin, KMS admin, Identity Platform admin, Service Usage admin,

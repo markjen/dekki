@@ -620,9 +620,18 @@ resource "google_cloud_tasks_queue" "timers" {
 # 2026-12-04–06 (#194): apply run 47384509400 (Dec 4, staging)
 # created the queue binding, exercising queue setIamPolicy from
 # GitHub Actions with no 411, and every apply since refreshes it
-# (queue getIamPolicy) with no error; staging run 47634917485 and
-# prod run 47635161673 (Dec 6) show clean no-drift post-apply plans,
-# and the Dec 5 drift run (47532651926) is green.
+# (queue getIamPolicy) with no error — the apply identity holds
+# cloudtasks.admin. Staging run 47634917485 and prod run 47635161673
+# (Dec 6) show clean no-drift post-apply plans. The drift runs are
+# a different story: the Dec 5 drift run (47532651926) errored at
+# plan exit 1 (its error text was discarded before #505 landed), and
+# the Dec 6 drift run (47663055968) failed refreshing this binding
+# as the plan identity, which lacks cloudtasks.queues.getIamPolicy —
+# fixed by the dekki_app_iam_reader custom role in bootstrap (#504).
+# (An earlier version of this comment claimed the Dec 5 drift run
+# was green; that read the workflow job's success conclusion, but
+# the drift workflow always exits 0 at the step level — the plan
+# exit code is what matters.)
 resource "google_cloud_tasks_queue_iam_member" "timers_enqueuer" {
   project  = var.project_id
   location = var.region
