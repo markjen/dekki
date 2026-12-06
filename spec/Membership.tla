@@ -19,14 +19,36 @@ Init ==
        activity |-> [m \in Ids |-> [k \in Kinds |-> FALSE]],
        deleting |-> {}, deleted |-> {},
        tombstone |-> [p \in Principals |-> FALSE],
-       acctIndex |-> Principals, creds |-> Principals]
+       acctIndex |-> Principals, creds |-> Principals,
+       blocked |-> [p \in Principals |-> {}]]
 
 Join(p, m, code) ==
   /\ m \notin Known
   /\ p \notin s.deleted
   /\ \A old \in Active : s.principal[old] # p
   /\ code = s.invite /\ code > s.retiredAt[p]
+  \* Blocking (#71): neither direction may share a new table. The
+  \* joiner must not have blocked any active member, and no active
+  \* member may have blocked the joiner. Blocking never removes
+  \* anyone already seated: Block files between co-members freely,
+  \* and only the next Join is refused.
+  /\ \A old \in Active : s.principal[old] \notin s.blocked[p]
+                        /\ p \notin s.blocked[s.principal[old]]
   /\ s' = [s EXCEPT !.principal[m] = p, !.present = @ \cup {m}]
+
+\* Block a member (#71). Per-account, not per-table: any principal
+\* may block any other (never themself). The relation lives outside
+\* the table head — the service stores it in its block index — so it
+\* changes no game state and does not retire or hide anyone already
+\* seated. Re-blocking is a no-op union.
+Block(p, q) ==
+  /\ p # q
+  /\ s' = [s EXCEPT !.blocked = [s.blocked EXCEPT ![p] = @ \cup {q}]]
+
+\* Unblock a member (#71). Unblocking someone not blocked is a no-op.
+Unblock(p, q) ==
+  /\ p # q
+  /\ s' = [s EXCEPT !.blocked = [s.blocked EXCEPT ![p] = @ \ {q}]]
 
 Rotate ==
   /\ s.invite < MaxEpoch
@@ -121,6 +143,7 @@ Next ==
   \/ \E a, m \in Ids : Remove(a, m) \/ Transfer(a, m)
   \/ \E m \in Ids, k \in Kinds : Activity(m, k)
   \/ \E p \in Principals : RequestDelete(p)
+  \/ \E p, q \in Principals : Block(p, q) \/ Unblock(p, q)
   \/ Rotate \/ Start \/ End
 
 Spec == Init /\ [][Next]_s
@@ -151,6 +174,8 @@ TypeOK ==
        /\ ~s.tombstone[p]
        /\ p \in s.acctIndex /\ p \in s.creds
        /\ \E m \in s.leaving : s.principal[m] = p
+  /\ s.blocked \in [Principals -> SUBSET Principals]
+  /\ \A p \in Principals : p \notin s.blocked[p]
 
 SingleActiveMembership ==
   \A p \in Principals : Cardinality({m \in Active : s.principal[m] = p}) <= 1
@@ -190,6 +215,19 @@ DeletionDefersWhilePlaying ==
   [][s'.playing => \A p \in s.deleting :
        /\ \E m \in Ids : s'.principal[m] = p /\ m \notin s'.retired
        /\ p \in s'.acctIndex /\ p \in s'.creds]_s
+
+\* Blocking refuses shared new tables (#71): whenever a member id
+\* gains a principal, no member active in the pre-state was
+\* blocked-paired with that principal in either direction. Block
+\* itself stays free between co-members — it refuses only the next
+\* Join — so this is a transition property, not a state invariant:
+\* two seated co-members may hold a block between them.
+BlockingRefused ==
+  [][\A m \in Ids, p \in Principals :
+      m \notin Known /\ s'.principal[m] = p
+       => \A old \in Active :
+            s.principal[old] \notin s.blocked[p]
+            /\ p \notin s.blocked[s.principal[old]]]_s
 
 \* Expected to fail in a coverage run once a funded member retires.
 NoFundedRetirement == \A m \in s.retired : s.stack[m] = 0

@@ -45,7 +45,12 @@ MODEL_STATE_BUDGET = {
     # extension (pending/completed deletion, tombstone, account index and
     # credentials) joined the model; the 12,000 budget leaves headroom for
     # one more deletion-related field.
-    "Membership": 12_000,
+    # Grew from 8,664 to 34,656 states when the #71 member-blocking
+    # extension (the per-principal `blocked` relation, Block/Unblock,
+    # and the both-directions Join precondition) joined the model;
+    # the 40,000 budget leaves headroom for one more blocking-related
+    # field.
+    "Membership": 40_000,
     # #70: the account-level deletion coordinator across tables — the
     # retirement sequence, the all-tables-committed ordering, and the
     # deferral while any hand is in progress. 96 distinct states for two
