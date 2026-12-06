@@ -1268,7 +1268,7 @@ class _EuchreSettingsSheetState extends State<_EuchreSettingsSheet> {
           const SwitchListTile(
             title: Text('Defend alone'),
             subtitle: Text(
-              'Not available yet — defending alone has no pinned flow (#42).',
+              'Not available yet. Only the player who names trump can go alone.',
             ),
             value: false,
             onChanged: null,

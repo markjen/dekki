@@ -702,6 +702,12 @@ void main() {
     expect(find.text('Applies to the next hand'), findsOneWidget);
     final defend = find.widgetWithText(SwitchListTile, 'Defend alone');
     expect(tester.widget<SwitchListTile>(defend).onChanged, isNull);
+    expect(
+      find.text(
+        'Not available yet. Only the player who names trump can go alone.',
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.widgetWithText(SwitchListTile, 'Stick the dealer'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Save Euchre settings'));
