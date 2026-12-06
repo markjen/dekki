@@ -664,7 +664,7 @@ pub async fn restart(cfg: &Config) -> SResult {
             let first = first.map_err(|error| {
                 failed(format!(
                     "first client could not read the table after restart: {error}; \
-                     if the table is gone, the server kept it in memory — restart recovery needs the Firestore-backed store wired into dekki-server (follow-up to #74)"
+                     if the table is gone, check that the deployed dekki-server runs with DEKKI_STORE=firestore:<project> (#290) rather than an in-memory store"
                 ))
             })?;
             let second = second.map_err(|error| {

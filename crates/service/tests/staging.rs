@@ -48,10 +48,9 @@
 //! * `restart_recovery_two_clients` — two-phase: `before` records a
 //!   table's version and cursor; the workflow restarts Cloud Run; `after`
 //!   (with `DEKKI_STAGING_RESTARTED=1`) requires both clients to read the
-//!   same version and commit a new command on it. This fails honestly
-//!   while `dekki-server` keeps tables in memory: restart recovery needs
-//!   the Firestore-backed store wired into the binary (follow-up to #74),
-//!   and the failure names that cause.
+//!   same version and commit a new command on it. The cloud binary keeps
+//!   tables in the Firestore-backed store (#290), so this is expected to
+//!   pass; a failure names the store as the likely cause.
 //! * `cost_measurement` — runs a measured workload (30 commands, one
 //!   hand's worth, plus a timed idle poll window) and, when the workflow
 //!   supplies Cloud Monitoring deltas (`DEKKI_STAGING_COST_METRICS`),
