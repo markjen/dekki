@@ -801,10 +801,12 @@ First-apply steps for production (see also
   for dekki-prod in Search Console (browser step). Flip it in a
   follow-up once verification is done, then re-apply. (The
   load-balancer alternative is still an open question for prod.)
-- The production web-deploy job (`.github/workflows/` +
-  `firebase.json` prod target / CSP) — depends on the prod
-  service URL, which is not known yet; a follow-up once the prod
-  service exists.
+- The production web-deploy job — LANDED as
+  `.github/workflows/web-deploy-prod.yml` (PR #512): builds the
+  prod flavor and deploys to the dekki-prod Hosting site on merge
+  to main. It deploys from a generated firebase.json (site id
+  swapped to dekki-prod); the repo firebase.json stays the staging
+  site.
 
 - The `api.staging.dekki.games` domain mapping — gated off
   (`enable_api_mapping = false`) until dekki.games is verified
