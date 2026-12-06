@@ -234,7 +234,8 @@ void main() {
           await tester.pumpAndSettle();
 
           const message =
-              'Nearby tables arrive with #31. Choose Online for now.';
+              'Nearby tables aren\u2019t available yet. Choose Online to '
+              'play with anyone who has the link.';
           expect(
             tester.getSemantics(find.bySemanticsLabel(message)),
             isSemantics(label: message, isLiveRegion: true),

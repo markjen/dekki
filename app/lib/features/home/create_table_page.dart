@@ -225,8 +225,10 @@ class _CreateTablePageState extends State<CreateTablePage> {
                 const SizedBox(height: 16),
                 const _CreateNote(
                   message:
-                      'Nearby tables arrive with #31. Choose Online for '
-                      'now.',
+                      // Nearby play is #31; players never see issue
+                      // numbers (#542).
+                      'Nearby tables aren\u2019t available yet. Choose '
+                      'Online to play with anyone who has the link.',
                 ),
               ],
               if (_failed) ...[
