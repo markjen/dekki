@@ -15,6 +15,10 @@ Screens:
   devices without discovery fall back to the QR path.
   **Scan QR code** pairs over the QR trust path instead (no SAS: the
   QR pins the host key); camera denial falls back to the typed code.
+- `local_table_read_transport.dart` — table reads over a paired host
+  for `TableReadSync` (`GetSession`, `ReadEvents`, head from
+  `GetSession`) with the pairing credential; an unreachable host maps
+  to `hostUnavailable`, which shows "Waiting for host".
 - `local_invite_services.dart` — the join screen's resolver and
   joiner over a paired host.
 
