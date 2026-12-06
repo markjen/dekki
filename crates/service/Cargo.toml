@@ -34,9 +34,11 @@ dekki-invite = { workspace = true }
 dekki-proto = { workspace = true }
 dekki-rules-core = { workspace = true }
 dekki-store = { workspace = true }
+dekki-store-sqlite = { workspace = true }
 dekki-table = { workspace = true }
 firestore = "=0.67.0"
 jsonwebtoken = "9"
+prost = "0.13"
 rand = "0.8"
 # NB: no `rustls-native-certs` feature — reqwest dropped that optional
 # dependency in 0.13.5 (rebased onto #232's tree, which pins reqwest
@@ -61,6 +63,7 @@ dekki-auth = { workspace = true, features = ["test-principal"] }
 # appears in the production rule catalog.
 dekki-table = { workspace = true, features = ["testgame"] }
 rsa = { version = "0.9", features = ["pem"] }
+tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
 
 [[bin]]

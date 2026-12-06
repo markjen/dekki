@@ -33,7 +33,7 @@ use dekki_rules_core::Seat;
 
 /// One pot layer: a merged run of contribution levels with the same
 /// contributor set.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Pot {
     /// Chips in this pot.
     pub amount: u64,

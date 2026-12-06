@@ -576,7 +576,7 @@ pub fn suit_to_proto(suit: Suit) -> i32 {
 
 /// One table run's game flow: the flow for the selected game, behind an
 /// enum because [`GameFlow`] is generic over the module.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum GameRun {
     /// A Hearts run.
     Hearts(GameFlow<Hearts>),
@@ -1291,7 +1291,7 @@ const fn nonzero_or(value: u64, default: u64) -> u64 {
 }
 
 /// The game-flow state of one table run, held in [`SessionState`](crate::machine::SessionState).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FlowState {
     /// The run's flow for the selected game.
     pub run: GameRun,

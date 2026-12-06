@@ -744,6 +744,7 @@ version = "0.1.0"
 dependencies = [
  "dekki-rules-core",
  "proptest",
+ "serde",
  "thiserror",
 ]
 
@@ -752,6 +753,7 @@ name = "dekki-game-euchre"
 version = "0.1.0"
 dependencies = [
  "dekki-rules-core",
+ "serde",
  "thiserror",
 ]
 
@@ -760,6 +762,7 @@ name = "dekki-game-hearts"
 version = "0.1.0"
 dependencies = [
  "dekki-rules-core",
+ "serde",
  "thiserror",
 ]
 
@@ -771,6 +774,7 @@ dependencies = [
  "dekki-holdem-eval",
  "dekki-rules-core",
  "proptest",
+ "serde",
  "thiserror",
 ]
 
@@ -780,6 +784,7 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "proptest",
+ "serde",
 ]
 
 [[package]]
@@ -824,6 +829,7 @@ dependencies = [
  "google-cloud-gax",
  "google-cloud-kms-v1",
  "ring",
+ "serde",
  "tokio",
  "zeroize",
 ]
@@ -854,6 +860,7 @@ name = "dekki-rules-core"
 version = "0.1.0"
 dependencies = [
  "proptest",
+ "serde",
  "sha2 0.10.9",
  "thiserror",
 ]
@@ -874,15 +881,18 @@ dependencies = [
  "dekki-proto",
  "dekki-rules-core",
  "dekki-store",
+ "dekki-store-sqlite",
  "dekki-table",
  "firestore",
  "jsonwebtoken 9.3.1",
+ "prost 0.13.5",
  "rand 0.8.8",
  "reqwest",
  "rsa",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "thiserror",
  "tokio",
  "tower",

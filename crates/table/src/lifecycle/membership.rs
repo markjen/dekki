@@ -32,10 +32,13 @@ pub enum DeleteOutcome {
     PendingUntilSettlement,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(bound(deserialize = "P: serde::Deserialize<'de> + Ord"))]
 pub struct Membership<P> {
     table: TableLifecycle,
     principals: BTreeMap<MemberId, P>,
+    /// Stored as pairs: a principal has no JSON object-key form.
+    #[serde(with = "crate::serde_pairs")]
     retired_at: BTreeMap<P, u32>,
     leaving: BTreeSet<MemberId>,
     /// Members whose deletion is pending until the hand in progress

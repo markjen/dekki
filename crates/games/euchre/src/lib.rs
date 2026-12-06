@@ -41,7 +41,7 @@ pub const fn crate_name() -> &'static str {
 pub struct Euchre;
 
 /// Variant options chosen with the game run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Config {
     /// Team points needed to win the match.
     pub target_score: u8,
@@ -85,7 +85,7 @@ impl Config {
 }
 
 /// Which part of a hand the state machine is in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Phase {
     /// First trump round: order up the upcard's suit, or pass.
     BidRound1,
@@ -102,7 +102,7 @@ pub enum Phase {
 }
 
 /// Per-hand game state. Cards live in [`HandCards`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct State {
     /// The variant options pinned for this hand.
     pub config: Config,

@@ -65,7 +65,7 @@ pub trait Kms {
 }
 
 /// The index tag to look up or reserve atomically with the table invite.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct IndexTag {
     /// The HMAC key version.
     pub version: u32,
@@ -74,7 +74,7 @@ pub struct IndexTag {
 }
 
 /// HMAC values under the current and optional previous key versions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InviteIndexTags {
     /// The tag to reserve for a new invite.
     pub current: IndexTag,
@@ -110,7 +110,7 @@ impl InviteIndexTags {
 }
 
 /// Stored encrypted invite and wrapped data key. Neither field is plaintext.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InviteEnvelope {
     /// Backend-specific wrapped key, including any provider key identifiers.
     pub wrapped_key: Vec<u8>,

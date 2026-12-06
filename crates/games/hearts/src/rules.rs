@@ -45,7 +45,7 @@ pub const TWO_OF_CLUBS: Card = Card::new(Rank::Two, Suit::Clubs);
 pub const QUEEN_OF_SPADES: Card = Card::new(Rank::Queen, Suit::Spades);
 
 /// The variant options for a Hearts match.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HeartsRules {
     /// The match target score. 0 means the default
     /// ([`DEFAULT_TARGET_SCORE`]).
@@ -65,7 +65,9 @@ impl HeartsRules {
 }
 
 /// Which way the pass goes this hand.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum PassDirection {
     /// Pass to the next seat clockwise.
     Left,

@@ -24,11 +24,15 @@ use crate::commitment::{DeckCommitment, Salt, commit};
 use crate::entropy::{Entropy, shuffle};
 
 /// A seat within one hand. Hands pin seats, so card ownership is by seat.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct Seat(pub u8);
 
 /// A named place a card can be (`docs/architecture.md`, portable backend).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Zone {
     /// Undealt, in deck order behind the cursor. Cards never return here.
     Stock,
@@ -117,7 +121,7 @@ pub enum CardError {
 }
 
 /// One hand's card state.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HandCards {
     order: Vec<Card>,
     drawn: usize,

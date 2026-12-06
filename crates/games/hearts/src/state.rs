@@ -12,7 +12,9 @@ use dekki_rules_core::{Card, CardError, Seat, Suit};
 use crate::rules::{PassDirection, index_seat};
 
 /// Where a hand is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Phase {
     /// Seats are submitting their three-card pass, in seat order.
     Passing,
@@ -24,7 +26,7 @@ pub enum Phase {
 
 /// Per-hand Hearts state. Seats are `Seat(1)` through `Seat(4)`; per-seat
 /// arrays are indexed by `seat.0 - 1`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct State {
     /// The hand phase.
     pub phase: Phase,
