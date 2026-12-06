@@ -145,13 +145,22 @@ jobs:
             echo "| app-dev-debug.apk (with plugin) | $(du -h build/app/outputs/flutter-apk/app-dev-debug.apk | cut -f1) |"
           } >> "$GITHUB_STEP_SUMMARY"
           stat -c%s build/app/outputs/flutter-apk/app-dev-debug.apk > /tmp/apk-size-with-plugin.txt
+          echo 'Native libraries in the APK with the plugin:'
+          unzip -l build/app/outputs/flutter-apk/app-dev-debug.apk 'lib/*' | tee /tmp/apk-libs-with-plugin.txt
+          if ! grep -q 'libdekki_ffi.so' /tmp/apk-libs-with-plugin.txt; then
+            echo 'the APK with the plugin does not package libdekki_ffi.so' >&2
+            exit 1
+          fi
           cp build/app/outputs/flutter-apk/app-dev-debug.apk /tmp/app-dev-debug-with-plugin.apk
 
       # The APK delta is the recorded app-size impact (#104): the same
       # debug APK from the same revision, built once more without the
       # `dekki_host` dependency. Nothing under `lib/` imports the plugin
       # (only the integration test does), so dropping the dependency is
-      # the whole difference. The base revision is no comparison: it has
+      # the whole difference. `flutter clean` first, so no merged native
+      # library from the first build survives into the second, and both
+      # APKs are listed so the delta is checked against what they hold.
+      # The base revision is no comparison: it has
       # carried the plugin since #283. The figures go to the job log as
       # well as the step summary, because the summary is not readable
       # through the API.
@@ -165,9 +174,16 @@ jobs:
             echo 'pubspec.yaml still names dekki_host after removing it' >&2
             exit 1
           fi
+          flutter clean
           flutter pub get
           flutter build apk --debug --flavor dev -t lib/main_dev.dart
           git checkout -- pubspec.yaml pubspec.lock
+          echo 'Native libraries in the APK without the plugin:'
+          unzip -l build/app/outputs/flutter-apk/app-dev-debug.apk 'lib/*' | tee /tmp/apk-libs-without-plugin.txt
+          if grep -q 'libdekki_ffi.so' /tmp/apk-libs-without-plugin.txt; then
+            echo 'the APK without the plugin still packages libdekki_ffi.so' >&2
+            exit 1
+          fi
           with_plugin=$(cat /tmp/apk-size-with-plugin.txt)
           without_plugin=$(stat -c%s build/app/outputs/flutter-apk/app-dev-debug.apk)
           delta=$((with_plugin - without_plugin))
