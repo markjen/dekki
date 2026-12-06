@@ -321,7 +321,9 @@ class _HandsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(
+        child: HistoryLoadingIndicator(label: 'Loading hands'),
+      );
     }
     if (error != null && hands.isEmpty) {
       return HistoryErrorView(
@@ -400,7 +402,9 @@ class _ChipsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(
+        child: HistoryLoadingIndicator(label: 'Loading chip entries'),
+      );
     }
     if (error != null && entries.isEmpty) {
       return HistoryErrorView(

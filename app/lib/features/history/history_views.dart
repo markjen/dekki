@@ -71,6 +71,23 @@ class HistoryErrorView extends StatelessWidget {
   }
 }
 
+class HistoryLoadingIndicator extends StatelessWidget {
+  const HistoryLoadingIndicator({required this.label, super.key});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      label: label,
+      excludeSemantics: true,
+      child: const CircularProgressIndicator(),
+    );
+  }
+}
+
 class HistoryLoadMoreButton extends StatelessWidget {
   const HistoryLoadMoreButton({
     required this.onPressed,
@@ -87,7 +104,7 @@ class HistoryLoadMoreButton extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Center(
         child: loading
-            ? const CircularProgressIndicator()
+            ? const HistoryLoadingIndicator(label: 'Loading more history')
             : OutlinedButton(
                 onPressed: onPressed,
                 child: const Text('Load more'),
