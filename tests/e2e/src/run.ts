@@ -18,9 +18,11 @@
 // 7. seat-and-ready — select Hearts and seat all four members (#218).
 // 8. select-game-start-hand — start the Hearts hand.
 // 9. play-hand-hearts — four bots play and settle one Hearts hand.
-// 10. cursor-resume — a fresh client resumes from the head cursor without replay.
+// 10. play-hand-euchre — select Euchre, seat all four, and play and settle
+//     one Euchre hand.
+// 11. cursor-resume — a fresh client resumes from the head cursor without replay.
 //
-// Steps 6–9 grow with their features (#191: "add each step as its feature
+// Steps 6–10 grow with their features (#191: "add each step as its feature
 // lands"). Until a step's feature is served, the step records SKIP with the
 // blocking issue instead of failing the gate. A step that is served and
 // misbehaves FAILS, and a failed run blocks promotion.
@@ -39,21 +41,34 @@ import {
   DekkiError,
   Rank,
   Suit,
+  chooseEuchreCard,
+  chooseEuchreDiscard,
   chooseHeartsCard,
+  chooseTrumpSuit,
+  euchreRules,
   heartsRules,
+  shouldOrderUp,
   type Card,
+  type GameRules,
 } from '../../../clients/ts/src/index';
 import { CardListSchema, EmptySchema } from '../../../clients/ts/src/gen/dekki/card/v1/common_pb';
 import { TurnCommandSchema } from '../../../clients/ts/src/gen/dekki/card/v1/commands_pb';
+import {
+  EuchreCommandSchema,
+  TrumpChoiceSchema,
+  type EuchreCommand,
+} from '../../../clients/ts/src/gen/dekki/card/v1/euchre_pb';
 import { HeartsCommandSchema } from '../../../clients/ts/src/gen/dekki/card/v1/hearts_pb';
 import { GetRuleCatalogResponseSchema } from '../../../clients/ts/src/gen/dekki/card/v1/table_pb';
 import type { SessionView } from '../../../clients/ts/src/gen/dekki/card/v1/table_pb';
+import type { EventView } from '../../../clients/ts/src/gen/dekki/card/v1/history_pb';
 import { signInAnonymous, testPrincipalToken, type TestPrincipal } from './auth';
 import { loadConfig, validateConfig } from './config';
 import { ProbeHttpError, StepLedger, withOneRetry } from './report';
 import { fetchForRevision } from './revision';
 
 const GAME_HEARTS = 'hearts';
+const GAME_EUCHRE = 'euchre';
 const MAX_HAND_ACTIONS = 60;
 
 function isUnimplemented(error: unknown): error is DekkiError {
@@ -76,6 +91,30 @@ async function freshView(client: DekkiClient, sessionId: string): Promise<Sessio
   return view.session;
 }
 
+/**
+ * Read every event from `afterCursor` to the head, following `hasMore`
+ * pages. One ReadEvents page holds at most 100 events (the client
+ * default), and the two-hand suite now logs more than that, so a single
+ * page's `nextCursor` is a page boundary, not the head.
+ */
+async function readAllEvents(
+  client: DekkiClient,
+  sessionId: string,
+  afterCursor: bigint,
+): Promise<{ events: EventView[]; nextCursor: bigint }> {
+  const events: EventView[] = [];
+  let cursor = afterCursor;
+  for (let pages = 0; pages < 100; pages++) {
+    const page = await client.readEvents(sessionId, { afterCursor: cursor });
+    events.push(...page.events);
+    cursor = page.nextCursor;
+    if (!page.hasMore) {
+      return { events, nextCursor: cursor };
+    }
+  }
+  throw new Error('readAllEvents: event log did not end within 100 pages');
+}
+
 async function apply(
   client: DekkiClient,
   sessionId: string,
@@ -91,6 +130,32 @@ async function apply(
     command,
   });
   return response.committedStateVersion;
+}
+
+/**
+ * Select `rules` for the table, then seat and ready every member in
+ * `members` (seat order follows map order). Selecting a game resets
+ * seats and readiness, so this runs after every select.
+ */
+async function seatAndReady(
+  ownerClient: DekkiClient,
+  sessionId: string,
+  rules: GameRules,
+  members: Map<string, DekkiClient>,
+): Promise<void> {
+  await apply(ownerClient, sessionId, { case: 'selectGame', value: rules });
+  const view = await freshView(ownerClient, sessionId);
+  let seatNumber = 0;
+  for (const [memberId, client] of members) {
+    seatNumber++;
+    if (view.members.find((member) => member.memberId === memberId)?.seatNumber !== seatNumber) {
+      await apply(ownerClient, sessionId, {
+        case: 'setSeat',
+        value: { memberId, seatNumber },
+      });
+    }
+    await apply(client, sessionId, { case: 'setReady', value: { ready: true } });
+  }
 }
 
 async function main(): Promise<number> {
@@ -275,19 +340,7 @@ async function main(): Promise<number> {
       if (!joined || !ownerClient) {
         ledger.skip('needs three joined guests', 'join-by-invite');
       } else {
-        await apply(ownerClient, sessionId, { case: 'selectGame', value: heartsRules() });
-        const view = await freshView(ownerClient, sessionId);
-        let seatNumber = 0;
-        for (const [memberId, client] of joinedClients) {
-          seatNumber++;
-          if (view.members.find((member) => member.memberId === memberId)?.seatNumber !== seatNumber) {
-            await apply(ownerClient, sessionId, {
-              case: 'setSeat',
-              value: { memberId, seatNumber },
-            });
-          }
-          await apply(client, sessionId, { case: 'setReady', value: { ready: true } });
-        }
+        await seatAndReady(ownerClient, sessionId, heartsRules(), joinedClients);
         seated = true;
         ledger.pass('selected Hearts and seated and readied all four players');
       }
@@ -411,7 +464,171 @@ async function main(): Promise<number> {
       }
     }
 
-    // 10. Restart / reconnect resume from the cursor --------------------------------
+    // 10. Play one scripted Euchre hand ------------------------------------------
+    // Selecting Euchre starts a new game run, which resets seats and
+    // readiness, so this step re-seats and re-readies, starts the hand,
+    // and plays it out. The bots never go alone (the view never offers
+    // it), so a hand is 5 tricks of 4 plays; the bidding, the dealer
+    // discard and the decline-alone pass add 3 to 11 actions on top.
+    ledger.start('play-hand-euchre');
+    try {
+      if (!sessionId || !ownerClient) {
+        ledger.skip('no table', 'create-table');
+      } else if (!joined) {
+        ledger.skip('needs three joined guests', 'join-by-invite');
+      } else {
+        await seatAndReady(ownerClient, sessionId, euchreRules(), joinedClients);
+        await apply(ownerClient, sessionId, {
+          case: 'startHand',
+          value: create(EmptySchema, {}),
+        });
+        if (!(await freshView(ownerClient, sessionId)).activeHand?.handId) {
+          throw new Error('StartHand returned without a dealt Euchre hand');
+        }
+        // Trump once named is public state; the hand view does not
+        // carry it, so the step tracks it from the bots' own bids and
+        // hands it to the discard/play chooser.
+        let trump: Suit | undefined;
+        let actions = 0;
+        let plays = 0;
+        let bids = 0;
+        let complete = false;
+        let stage = '';
+        for (let step = 0; step < MAX_HAND_ACTIONS; step++) {
+          const ownerView = await freshView(ownerClient, sessionId);
+          const hand = ownerView.activeHand;
+          if (!hand?.handId) {
+            throw new Error('the active hand disappeared before settlement');
+          }
+          stage = hand.stage;
+          if (!hand.actingMemberId) {
+            complete = true;
+            break;
+          }
+          const actorClient = joinedClients.get(hand.actingMemberId);
+          if (!actorClient) throw new Error('the acting member is not one of the four players');
+          const actorView =
+            actorClient === ownerClient
+              ? ownerView
+              : await freshView(actorClient, sessionId);
+          const actorHand = actorView.activeHand;
+          if (!actorHand || actorHand.actingMemberId !== actorView.viewerMemberId) {
+            throw new Error('no bot is the acting member, but a hand is active');
+          }
+          const chooseTrump = actorHand.legalActions.find(
+            (action) => action.action.case === 'chooseTrump',
+          );
+          const discard = actorHand.legalActions.find(
+            (action) => action.action.case === 'discard',
+          );
+          const play = actorHand.legalActions.find(
+            (action) => action.action.case === 'playCards',
+          );
+          const pass = actorHand.legalActions.find(
+            (action) => action.action.case === 'passTurn',
+          );
+          if (chooseTrump?.action.case === 'chooseTrump') {
+            const options = chooseTrump.action.value;
+            if (actorHand.stage === 'bid-round-one') {
+              const upcardSuit =
+                actorHand.board[0]?.suit ?? options.eligibleSuits[0]!;
+              if (shouldOrderUp(actorHand.ownCards, upcardSuit)) {
+                await submitEuchre(actorClient, sessionId, actorHand.handId, {
+                  case: 'orderUp',
+                  value: create(EmptySchema, {}),
+                });
+                trump = upcardSuit;
+                bids += 1;
+              } else {
+                await submitEuchre(actorClient, sessionId, actorHand.handId, {
+                  case: 'pass',
+                  value: create(EmptySchema, {}),
+                });
+              }
+            } else {
+              // Bid round two: name trump, or pass unless the dealer is
+              // forced to name it (stick-the-dealer: no pass offered).
+              const forced = !pass;
+              const named = chooseTrumpSuit(
+                actorHand.ownCards,
+                options.eligibleSuits,
+                forced,
+              );
+              if (named !== undefined) {
+                await submitEuchre(actorClient, sessionId, actorHand.handId, {
+                  case: 'nameTrump',
+                  value: create(TrumpChoiceSchema, { suit: named }),
+                });
+                trump = named;
+                bids += 1;
+              } else {
+                await submitEuchre(actorClient, sessionId, actorHand.handId, {
+                  case: 'pass',
+                  value: create(EmptySchema, {}),
+                });
+              }
+            }
+            actions += 1;
+          } else if (discard?.action.case === 'discard') {
+            const pick = chooseEuchreDiscard(discard.action.value.eligibleCards, trump);
+            await submitEuchre(actorClient, sessionId, actorHand.handId, {
+              case: 'discard',
+              value: pick,
+            });
+            actions += 1;
+          } else if (play?.action.case === 'playCards') {
+            const pick = chooseEuchreCard(play.action.value.eligibleCards, trump);
+            await submitEuchre(actorClient, sessionId, actorHand.handId, {
+              case: 'playCard',
+              value: pick,
+            });
+            actions += 1;
+            plays += 1;
+          } else if (pass) {
+            // Declare-alone: the view never offers go-alone, so passing
+            // declines it.
+            await submitEuchre(actorClient, sessionId, actorHand.handId, {
+              case: 'pass',
+              value: create(EmptySchema, {}),
+            });
+            actions += 1;
+          } else {
+            throw new Error(
+              `acting member has no Euchre legal action (saw ${actorHand.legalActions.map((a) => a.action.case).join(', ') || 'none'})`,
+            );
+          }
+        }
+        if (!complete) {
+          throw new Error(`Euchre hand did not complete within ${MAX_HAND_ACTIONS} actions`);
+        }
+        if (stage !== 'complete') {
+          throw new Error(`Euchre hand ended at stage ${JSON.stringify(stage)}, not 'complete'`);
+        }
+        if (plays !== 20) {
+          throw new Error(`expected 5 tricks of 4 plays, got ${plays} plays`);
+        }
+        if (actions < 23 || actions > 31) {
+          throw new Error(`expected 23-31 Euchre actions, got ${actions}`);
+        }
+        if (bids === 0) {
+          throw new Error('no trump was ever named in the Euchre hand');
+        }
+        await apply(ownerClient, sessionId, { case: 'endHand', value: create(EmptySchema, {}) });
+        const settled = await freshView(ownerClient, sessionId);
+        if (!settled.gameScores.some((score) => score.points !== 0n)) {
+          throw new Error('settled Euchre hand returned no points');
+        }
+        ledger.pass(`played and settled one scripted ${GAME_EUCHRE} hand (${actions} actions, ${plays} plays)`);
+      }
+    } catch (error) {
+      if (isUnimplemented(error)) {
+        ledger.skip(`Euchre play is not served yet: ${describe(error)}`, '#78 euchre slice');
+      } else {
+        ledger.fail(`scripted Euchre hand failed: ${describe(error)}`);
+      }
+    }
+
+    // 11. Restart / reconnect resume from the cursor --------------------------------
     ledger.start('cursor-resume');
     try {
       if (!sessionId || !ownerClient) {
@@ -420,7 +637,9 @@ async function main(): Promise<number> {
         // Table creation alone emits no event, so the log can be empty even
         // on a healthy table. Selecting a game emits `gameSelected` and is
         // served on current main, so seed the log with it when needed.
-        let first = await ownerClient.readEvents(sessionId, { afterCursor: 0n });
+        // Reads page to the head: one page is 100 events and the suite
+        // now logs more than that.
+        let first = await readAllEvents(ownerClient, sessionId, 0n);
         let seeded = first.events.length > 0;
         // True when the seed's selectGame was unserved and the step was
         // already recorded as skipped below; the else after `if (seeded)`
@@ -432,7 +651,7 @@ async function main(): Promise<number> {
               case: 'selectGame',
               value: heartsRules(),
             });
-            first = await ownerClient.readEvents(sessionId, { afterCursor: 0n });
+            first = await readAllEvents(ownerClient, sessionId, 0n);
             seeded = first.events.length > 0;
           } catch (error) {
             if (isUnimplemented(error)) {
@@ -456,7 +675,7 @@ async function main(): Promise<number> {
               `resume from head cursor replayed ${tail.events.length} event(s) (nextCursor ${tail.nextCursor}, head ${head})`,
             );
           }
-          const replay = await resumed.readEvents(sessionId, { afterCursor: 0n });
+          const replay = await readAllEvents(resumed, sessionId, 0n);
           if (replay.nextCursor !== head || replay.events.length === 0) {
             throw new Error('replay from cursor 0 did not reach the same head');
           }
@@ -554,6 +773,32 @@ async function submitHearts(
         action: {
           case: 'hearts',
           value: create(HeartsCommandSchema, { action }),
+        },
+      }),
+    },
+  });
+}
+
+async function submitEuchre(
+  client: DekkiClient,
+  sessionId: string,
+  handId: string,
+  action: EuchreCommand['action'],
+): Promise<void> {
+  const session = await freshView(client, sessionId);
+  await client.applyCommand({
+    sessionId,
+    requestId: globalThis.crypto.randomUUID(),
+    expectedStateVersion: session.stateVersion,
+    authorityEpoch: session.authorityEpoch,
+    expectedTurnToken: 0n,
+    command: {
+      case: 'act',
+      value: create(TurnCommandSchema, {
+        handId,
+        action: {
+          case: 'euchre',
+          value: create(EuchreCommandSchema, { action }),
         },
       }),
     },

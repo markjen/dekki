@@ -81,7 +81,8 @@ npm --prefix tests/e2e test        # auth request-shape and step-ledger unit tes
   the ID token by the service is unproven.
 - **Join / play.** With invites configured, three guests join the owner,
   take their seats after Hearts is selected, and play and settle a full
-  hand. An unimplemented RPC still records a skip for older revisions.
+  Hearts hand — then do the same for one Euchre hand. An unimplemented RPC
+  still records a skip for older revisions.
   A refusal to start with all four players seated fails the check.
 - **Promotion.** This suite only reports the verdict. Promoting the exact
   digest to production stays with #93 (manual, protected promotion); this
