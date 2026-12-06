@@ -616,10 +616,13 @@ resource "google_cloud_tasks_queue" "timers" {
 # allows the three telemetry roles) and which widened the open owner
 # question beyond datastore.user. #178 held the switch back because
 # the provider's queue getIamPolicy (an empty-body POST) returns 411
-# through the operator VM's egress path; #93 is still open, so the
-# GitHub Actions apply must still confirm getIamPolicy/setIamPolicy
-# succeed there and record a no-drift post-apply plan in the staging
-# apply record.
+# through the operator VM's egress path; verified from GitHub Actions
+# 2026-12-04–06 (#194): apply run 47384509400 (Dec 4, staging)
+# created the queue binding, exercising queue setIamPolicy from
+# GitHub Actions with no 411, and every apply since refreshes it
+# (queue getIamPolicy) with no error; staging run 47634917485 and
+# prod run 47635161673 (Dec 6) show clean no-drift post-apply plans,
+# and the Dec 5 drift run (47532651926) is green.
 resource "google_cloud_tasks_queue_iam_member" "timers_enqueuer" {
   project  = var.project_id
   location = var.region
