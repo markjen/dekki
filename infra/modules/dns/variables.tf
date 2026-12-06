@@ -67,6 +67,19 @@ variable "spf_record" {
   default     = "v=spf1 -all"
 }
 
+# Extra TXT strings published at the zone apex alongside the SPF
+# record, without surrounding quotes. A TXT record set holds all
+# its values, so anything else that must live at the apex — e.g.
+# Firebase Hosting's `hosting-site=<site>` ownership verification
+# for the apex custom domain (#61) — goes here, not in a second
+# record set for the same name (Cloud DNS allows exactly one TXT
+# record set per name). Empty (default): SPF alone.
+variable "extra_apex_txt_records" {
+  description = "Extra TXT strings published at the zone apex alongside the SPF record, without surrounding quotes. Empty (default): SPF alone."
+  type        = list(string)
+  default     = []
+}
+
 variable "dmarc_policy" {
   description = "DMARC policy (none, quarantine, reject) published as a TXT record at _dmarc. Default \"none\": monitoring only. Set to \"\" to publish no DMARC record."
   type        = string

@@ -21,6 +21,14 @@ module "dns" {
   domain     = var.domain
   subdomain  = ""
 
+  # Firebase Hosting's apex ownership verification (#61): the apex
+  # custom domain reports OWNERSHIP_MISSING until this TXT exists —
+  # the live verification response (Dec 5 2026) wants
+  # `hosting-site=dekki-prod` ADDED at the apex, alongside the SPF
+  # record. Kept permanently; without it the apex answers Firebase's
+  # "Site Not Found" instead of the app.
+  extra_apex_txt_records = ["hosting-site=dekki-prod"]
+
   delegations = {
     staging = [
       "ns-cloud-b1.googledomains.com.",
