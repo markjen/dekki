@@ -164,8 +164,8 @@ includes `getIamPolicy` (proof run 46233245203).
   token cannot impersonate an apply identity (#136); run it with
   `gh workflow run terraform-plan.yml --ref main -f negative_test_impersonation=true`.
   Plan output is redirected to a file, never printed (#93): a plan
-  can carry sensitive values. A production app-root plan job is
-  still owed once that root lands (separate issue, #93).
+  can carry sensitive values. The production app-root plan job
+  (`plan-production`) landed with #304 (PR #308).
 - `.github/workflows/deploy.yml` ("Deploy", #93) — push to main
   builds and pushes the `dekki-server` image, fetches fresh JWKS
   into Secret Manager, dispatches `terraform-apply.yml` for staging
@@ -420,9 +420,11 @@ The apex `dekki.games` zone + the `staging.` delegation (NS + DS
 from the staging root's outputs, pinned in `dns.tf`), plus the app
 module instantiation (#304) — the same shape as the staging root,
 with production values. State at
-`gs://dekki-tfstate/envs/production/default.tfstate`. Applied by an
-authorized operator until the apply workflow (#93) exists; the
-apply identity (`dekki-apply-production`) holds `roles/dns.admin`
+`gs://dekki-tfstate/envs/production/default.tfstate`. The DNS first
+apply was operator-run; the app root is applied through
+`terraform-apply.yml` (#93) as `dekki-apply-production` — see the
+apply records below. The apply identity
+(`dekki-apply-production`) holds `roles/dns.admin`
 on `dekki-prod` (bootstrap), so no operator-only grant is needed
 for this root — except the Firestore runtime binding, which lives
 in the operator root (#196, #304).
@@ -519,36 +521,90 @@ The [Firestore disaster-recovery runbook](../docs/runbooks/dr.md) covers
 staging restore verification, PITR, and key availability. Backup and
 recovery readiness are tracked in [#102](https://github.com/markjen/dekki/issues/102).
 
-Not applied yet — this PR only adds the instantiation. The first
-apply is operator-run (the apply workflow, #93, does not exist
-yet); record the run here once it happens, with a no-drift
-post-apply plan. The operator sequence:
+First apply, 2026-12-05 22:23 UTC (14:23 PST), production apply
+run 47576630680 (success, `terraform-apply.yml` as
+`dekki-apply-production`, head `040e3c1`), image digest
+`us-central1-docker.pkg.dev/dekki-staging/dekki/dekki-server@sha256:0ea7634ad2593abdd3ce88e7fe2e258d3d8c647ed9d393df4a205a0f63d554b7`
+(the gated staging digest). Plan: 2 to add, 4 to change, 0 to
+destroy — the bulk of the app-module resources were already in
+state from the earlier attempts (see the path below), so this run
+completed the root: 2 adds (the `timer_invoker` and
+`table_public_invoker` IAM members on the service) and 4 changes
+(the table service update in place to the gated digest plus the
+`invite_lockouts` log metric, alert policy and dashboard updates).
 
-1. Apply the operator root first (or in the same session): it now
-   carries the `dekki-runtime-production` Firestore binding (#304)
-   alongside the staging one. The binding create fails until the
-   app root below creates the runtime service account (GCP rejects
-   a binding for a nonexistent service account, 400 — proven Dec 4
-   2026), so re-apply the operator root after step 2. The binding
-   must exist before the production service serves traffic.
-2. Apply this root with the defaults (`service_url` unset): the
-   Cloud Run service is created with timers disabled (it logs
-   `timer_disabled`) and the hello placeholder image, since the
-   deploy pipeline (#93) has not supplied a built image yet.
-   The DNS + observability resources from the #53 apply are
-   already in state; expect only the app-module resources to add.
-3. Set `service_url` from the `service_uri` output and re-apply,
-   so the timer callback URL is wired (#289). Do not guess the
-   run.app hash — read it from the output.
-4. Run a fresh plan in this root and in the operator root: both
-   must show no changes. (Note: the #53 post-apply plan shows 2
-   perpetual provider/API normalization diffs on the budget and
-   dashboard — those are not drift; see the DNS apply record above.)
+Path to the first apply (from Mark's comments on #304): AR reader
+grants for the prod service agent + apply identity (PRs #508/#509,
+bootstrap re-applied); invite secrets seeded v1 in dekki-prod and
+attached via PR #510 — apply #3 had failed on the missing
+`DEKKI_INVITE_*` env vars; the tainted service resource was
+untainted after the failed create. The operator sequence from the
+pre-apply plan ran as written except step 3: the operator root was
+re-applied after this root created `dekki-runtime-production`, and
+the `roles/datastore.user` binding for it now exists (verified live
+in the dekki-prod IAM policy, Dec 6 2026); the DNS +
+observability resources from the #53 apply were already in state.
 
-Until step 2 happens, promotion stays blocked by design (#304):
-the promote job in the deploy pipeline (#93) fails loudly while
-this root does not instantiate the app module, instead of
-dispatching an apply that would deploy nothing.
+Result: service
+`https://dekki-table-service-ciwh7g7n7q-uc.a.run.app`, revision
+`dekki-table-service-00002-tz6`, serving the gated staging digest
+`0ea7634a` (matched staging revision `00008-qjq`). `/health` 200
+(`{"status":"ok"}`), `/readyz` 200.
+
+Post-apply plan: 0 to add, 1 to change, 0 to destroy. The one
+change is `module.observability.google_monitoring_dashboard.dekki`
+update in place — the Monitoring API drops the `name` field from
+`dashboard_json`, so every plan re-proposes removing it. That is a
+perpetual provider/API normalization diff, not drift: the dashboard
+content is unchanged, and it is the same diff already documented
+in the #53 DNS apply record above. The apply workflow's "Verify no
+drift after apply" step reports "Post-apply plan is clean." and
+the run succeeds. The same single dashboard change reappears on
+every later production post-apply plan (runs 47591182425,
+47635161673). `drift.yml` covers only the bootstrap and staging
+roots, so this production-root item is tracked here, not by the
+drift workflow.
+
+Still outstanding from the operator sequence, step 3:
+`service_url` is still unset in `infra/envs/production/main.tf`,
+so `DEKKI_TIMER_CALLBACK_URL` is not set on the live service and
+timers are disabled (the service logs `timer_disabled`). Set
+`service_url` from the `module.app.service_uri` output
+(`https://dekki-table-service-ciwh7g7n7q-uc.a.run.app`) and
+re-apply through `terraform-apply.yml` with the currently serving
+digest. Do not guess the run.app hash — read it from the output.
+
+Later production applies. Run 47591182425, 2026-12-05 17:04 PST
+(Dec 6 01:04 UTC): the hosting resources after PRs #512/#514 —
+plan 0 to add, 2 to change (the SPF record set and the dashboard
+updates in place), 1 to destroy (the `apex_aaaa` record set);
+post-apply plan again only the dashboard change; go-live proof
+(`dekki.games` + `play.dekki.games` 200) is in Mark's Dec 5
+comment on #304.
+
+Full-chain proof (the #304 acceptance criterion). The automatic
+promotion chain has now run end-to-end on its own — push to main
+→ staging deploy → green e2e → production revision digest matches
+the staging digest, via the `deploy.yml` promote job, with no
+manual dispatch — twice:
+
+- 2026-12-05 22:30 PST: push #520 (`019a1d1`) → deploy → E2E run
+  47618169024 pass → promote run 47618235392, gated digest
+  `a6dc055d` → production apply run 47618283086 success.
+- 2026-12-06 01:49 PST: push #521 (`f6c89d5`) → deploy run
+  47634606206 → E2E run 47635019329 pass → promote run 47635113411,
+  gated digest
+  `sha256:bd7ae9da683a8ad8167c2c2c12418994d413834e4b353c7c1e38f02223ccb359`
+  → production apply run 47635161673 success.
+
+Live state verified read-only, Dec 6 2026 ~02:45 PST: production
+revision `dekki-table-service-00004-nt4` serves `bd7ae9da` (100%
+traffic) and staging revision `dekki-table-service-00012-m2r`
+serves the same digest; `/health` 200, `/readyz` 200;
+`dekki.games` + `play.dekki.games` 200. Note: #531 (`e34c1d1`)
+itself touched only `app/**` Dart files, so it triggered no Deploy
+run — the chain proves per deployable push, and #531's tree has no
+server change to promote.
 
 ## DNS (#53)
 
