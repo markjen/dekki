@@ -5,20 +5,41 @@ permalink: /
 ---
 
 <div class="hero">
+<div class="hero-inner">
+<div class="hero-copy">
+<p class="eyebrow">A persistent card table for friends</p>
 
-# Dekki — one table, four games, as many hands as you like
+<h1>Dekki — one table, four games, as many hands as you like</h1>
 
 <p class="lede">Dekki is a persistent, invite-only card table. A shared link lets
 your group join a table that keeps playing Hearts, Texas Hold'em, Big Two
 and Euchre over many hands — online, on your local network, or nearby.</p>
 
-<a class="button" href="https://play.dekki.games">Play Dekki</a>
+<p class="hero-cta">
+<a class="button button-hero" href="https://play.dekki.games">Play Dekki</a>
+<a class="button button-hero-secondary" href="/how-to-play/">How to play</a>
+</p>
 
 <div class="store-badges" aria-label="App availability">
 <span class="badge">App Store — coming soon</span>
 <span class="badge">Google Play — coming soon</span>
 </div>
+</div>
 
+<div class="hero-visual" aria-hidden="true">
+<div class="card-fan">
+<span class="playing-card red"><span class="corner"><span class="rank">A</span><span class="suit">♥</span></span><span class="pip">♥</span><span class="game">Hearts</span></span>
+<span class="playing-card"><span class="corner"><span class="rank">K</span><span class="suit">♠</span></span><span class="pip">♠</span><span class="game">Hold'em</span></span>
+<span class="playing-card red"><span class="corner"><span class="rank">2</span><span class="suit">♦</span></span><span class="pip">♦</span><span class="game">Big Two</span></span>
+<span class="playing-card"><span class="corner"><span class="rank">J</span><span class="suit">♣</span></span><span class="pip">♣</span><span class="game">Euchre</span></span>
+</div>
+<div class="chip-stack">
+<span class="chip chip-red"></span>
+<span class="chip chip-blue"></span>
+<span class="chip chip-green"></span>
+</div>
+</div>
+</div>
 </div>
 
 ## Four games, one table

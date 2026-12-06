@@ -39,6 +39,7 @@
 
 body {
   margin: 0;
+  overflow-x: clip;
   background: var(--surface);
   color: var(--on-surface);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -128,9 +129,142 @@ blockquote p:last-child { margin-block-end: 0; }
   color: var(--on-primary-container);
 }
 
-/* Hero and cards */
-.hero { padding-block: 1rem 0.5rem; }
-.hero p.lede { font-size: 1.25rem; color: var(--on-surface-variant); }
+/* Hero: a full-bleed felt table band, the game's own table look
+   (docs/ui-design.md: borderless green felt, gold accents). The band is
+   dark in both colour schemes; all hero text meets WCAG AA on the felt
+   (white 13.5:1, lede 10.8:1, gold eyebrow 8.1:1). The card fan and
+   chips are pure CSS and decorative (aria-hidden in the markup). */
+.hero {
+  background:
+    radial-gradient(120% 100% at 50% 0%, #17603f 0%, #0d3b2e 55%, #093024 100%);
+  color: #f4fbf7;
+  margin-inline: calc(50% - 50vw);
+  padding-block: 2.75rem 3rem;
+  padding-inline: 1rem;
+  border-block-end: 3px solid #c9a227;
+}
+.hero-inner { max-width: 62rem; margin-inline: auto; }
+.hero-copy { max-width: 36rem; }
+.hero .eyebrow {
+  margin: 0 0 0.75rem;
+  color: #e9c46a;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.hero h1 {
+  margin: 0 0 1rem;
+  font-size: clamp(2.1rem, 1.4rem + 3vw, 3.25rem);
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  color: #fff;
+}
+.hero .lede {
+  font-size: 1.2rem;
+  line-height: 1.55;
+  color: #d9eadf;
+  margin-block-end: 1.5rem;
+}
+.hero-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-block-end: 1.25rem;
+}
+.button-hero {
+  background: #e9c46a;
+  color: #1a2b23;
+  padding: 0.8rem 2rem;
+  font-size: 1.1rem;
+}
+.button-hero:hover { background: #f2d492; }
+.button-hero-secondary {
+  background: transparent;
+  color: #fff;
+  border: 2px solid rgba(255, 255, 255, 0.65);
+  padding: 0.7rem 1.5rem;
+}
+.button-hero-secondary:hover { border-color: #fff; background: rgba(255, 255, 255, 0.08); }
+.hero a:focus-visible { outline-color: #fff; }
+.hero .store-badges { margin-block: 0; }
+.hero .badge {
+  border-color: rgba(255, 255, 255, 0.4);
+  color: #d9eadf;
+  background: transparent;
+}
+
+.hero-visual {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.75rem;
+  margin-block-start: 2.5rem;
+}
+.card-fan { display: flex; justify-content: center; padding-block-start: 1.5rem; }
+.playing-card {
+  position: relative;
+  width: clamp(5.25rem, 15vw, 7.25rem);
+  aspect-ratio: 5 / 7;
+  background: #fff;
+  color: #1f2937;
+  border-radius: 0.6rem;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+  margin-inline: -0.6rem;
+  padding: 0.5rem 0.55rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.playing-card.red { color: #b91c1c; }
+.playing-card:nth-child(1) { transform: rotate(-12deg) translateY(0.7rem); z-index: 1; }
+.playing-card:nth-child(2) { transform: rotate(-4deg) translateY(0.2rem); z-index: 2; }
+.playing-card:nth-child(3) { transform: rotate(4deg) translateY(0.2rem); z-index: 3; }
+.playing-card:nth-child(4) { transform: rotate(12deg) translateY(0.7rem); z-index: 4; }
+.playing-card .corner { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.05; }
+.playing-card .rank { font-size: 1.35rem; font-weight: 800; }
+.playing-card .suit { font-size: 1.1rem; }
+.playing-card .pip { align-self: center; font-size: 2.1rem; line-height: 1; }
+.playing-card .game {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: left;
+  color: #374151;
+}
+.playing-card.red .game { color: #b91c1c; }
+.chip-stack { display: flex; }
+.chip {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  border: 0.3rem dashed rgba(255, 255, 255, 0.9);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+  margin-inline: -0.45rem;
+}
+.chip-red { background: #c2273f; transform: translateY(0.2rem); }
+.chip-blue { background: #2563eb; transform: translateY(-0.15rem); }
+.chip-green { background: #059669; transform: translateY(0.2rem); }
+
+@media (min-width: 56rem) {
+  .hero-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    gap: 2.5rem;
+    align-items: center;
+  }
+  .hero-visual { margin-block-start: 0; }
+}
+
+@media (max-width: 55.99rem) {
+  /* Narrow screens: ease the fan overlap so every game label stays
+     clear of the next card. */
+  .playing-card { margin-inline: -0.4rem; }
+  .playing-card .game { font-size: 0.65rem; }
+}
+
 .store-badges { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-block: 1rem; }
 .badge {
   display: inline-block;
