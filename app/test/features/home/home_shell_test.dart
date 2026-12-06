@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
 import 'package:dekki/features/history/history_source.dart';
 import 'package:dekki/features/home/home_shell.dart';
@@ -16,6 +18,32 @@ final class FailingRecentTablesSource implements RecentTablesSource {
   @override
   Future<ListMySessionsResponse> listMySessions({int pageSize = 50}) {
     return Future.error(StateError('ListMySessions unavailable'));
+  }
+}
+
+/// A [RecentTablesSource] whose request never completes, for
+/// loading-state tests.
+final class PendingRecentTablesSource implements RecentTablesSource {
+  const PendingRecentTablesSource();
+
+  @override
+  Future<ListMySessionsResponse> listMySessions({int pageSize = 50}) {
+    return Completer<ListMySessionsResponse>().future;
+  }
+}
+
+/// A [RecentTablesSource] that fails once, then returns the fake sessions.
+/// Retry recovers from it.
+final class FlakyRecentTablesSource implements RecentTablesSource {
+  var _calls = 0;
+
+  @override
+  Future<ListMySessionsResponse> listMySessions({int pageSize = 50}) async {
+    _calls++;
+    if (_calls == 1) {
+      throw StateError('ListMySessions unavailable');
+    }
+    return FakeRecentTablesSource().listMySessions(pageSize: pageSize);
   }
 }
 
@@ -54,6 +82,103 @@ void main() {
     await openShell(tester, const FailingRecentTablesSource());
     expect(find.text("Couldn't load your recent tables."), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
+    // The primary actions stay available while Recent tables is down (#469).
+    expect(find.text('Create table'), findsOneWidget);
+    expect(find.text('Join table'), findsOneWidget);
+  });
+
+  testWidgets('Create and Join stay visible while Recent tables loads', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      buildDekkiTestApp(
+        child: HomeShell(
+          appName: 'Dekki',
+          recentTablesSource: const PendingRecentTablesSource(),
+          settingsBuilder: (context) =>
+              const Scaffold(body: Center(child: Text('Settings'))),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('Create table'), findsOneWidget);
+    expect(find.text('Join table'), findsOneWidget);
+  });
+
+  testWidgets('Create table opens from the loading state', (tester) async {
+    await tester.pumpWidget(
+      buildDekkiTestApp(
+        child: HomeShell(
+          appName: 'Dekki',
+          recentTablesSource: const PendingRecentTablesSource(),
+          settingsBuilder: (context) =>
+              const Scaffold(body: Center(child: Text('Settings'))),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('Create table'));
+    // Pump through the push transition without pumpAndSettle: the
+    // spinner underneath keeps scheduling frames.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Where'), findsOneWidget);
+  });
+
+  testWidgets('Join table opens from the error state', (tester) async {
+    await openShell(tester, const FailingRecentTablesSource());
+
+    await tester.tap(find.text('Join table'));
+    await tester.pumpAndSettle();
+    expect(find.text('Join a table'), findsOneWidget);
+  });
+
+  testWidgets('Retry is scoped to Recent tables and recovers the list', (
+    tester,
+  ) async {
+    await openShell(tester, FlakyRecentTablesSource());
+    expect(find.text("Couldn't load your recent tables."), findsOneWidget);
+    expect(find.text('Create table'), findsOneWidget);
+    expect(find.text('Join table'), findsOneWidget);
+
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+
+    expect(find.text("Couldn't load your recent tables."), findsNothing);
+    expect(find.text('Friday cards'), findsOneWidget);
+    expect(find.text('Create table'), findsOneWidget);
+    expect(find.text('Join table'), findsOneWidget);
+  });
+
+  testWidgets('Retry stays reachable in a short viewport', (tester) async {
+    // 640x260: the app bar, bottom navigation and the Create/Join footer
+    // leave less height than the error message and Retry need, so the
+    // error section scrolls instead of overflowing (#469 review).
+    tester.view.physicalSize = const Size(640, 260);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await openShell(tester, FlakyRecentTablesSource());
+    expect(tester.takeException(), isNull);
+    expect(find.text('Create table'), findsOneWidget);
+    expect(find.text('Join table'), findsOneWidget);
+
+    final retry = find.widgetWithText(FilledButton, 'Retry');
+    await tester.scrollUntilVisible(
+      retry,
+      24,
+      scrollable: find.descendant(
+        of: find.byType(SingleChildScrollView),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(retry.hitTestable(), findsOneWidget);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.text("Couldn't load your recent tables."), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('in-hand tables sort first with a Rejoin action', (tester) async {
@@ -94,5 +219,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(message), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
+    // The primary actions are back with the error state (#469).
+    expect(find.text('Create table'), findsOneWidget);
+    expect(find.text('Join table'), findsOneWidget);
   });
 }
