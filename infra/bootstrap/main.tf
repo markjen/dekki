@@ -480,7 +480,7 @@ resource "google_service_account" "deploy" {
   project      = each.value.project_id
   account_id   = "dekki-deploy-${each.key}"
   display_name = "dekki ${each.key} deploy"
-  description  = "Deploy identity for dekki ${each.key}: builds and pushes the service image, fetches JWKS into Secret Manager and verifies the staging revision. Assumed by GitHub Actions via Workload Identity Federation from deploy.yml on main."
+  description  = "Deploy identity for dekki ${each.key}: builds and pushes the service image, fetches JWKS into Secret Manager, verifies the staging revision, and deploys the web app. Assumed by GitHub Actions via Workload Identity Federation from deploy.yml, web-deploy.yml, and web-deploy-prod.yml on main."
 }
 
 resource "google_project_iam_member" "plan_viewer" {
