@@ -96,7 +96,12 @@ Apply(r) ==
                        ELSE IF seat[i] = r.who THEN Empty ELSE seat[i]]
          /\ UNCHANGED phase
     ELSE IF r.kind = "rail"
-      THEN /\ seat' = [seat EXCEPT ![SeatOf(r.who)] = Empty]
+      \* A stale rail request for someone no longer seated (reachable only
+      \* without the commit re-check) leaves the seats alone, so TLC never
+      \* evaluates SeatOf over an empty set.
+      THEN /\ seat' = IF r.who \in Seated
+                         THEN [seat EXCEPT ![SeatOf(r.who)] = Empty]
+                         ELSE seat
            /\ UNCHANGED phase
       ELSE /\ phase' = "playing" /\ UNCHANGED seat
 
