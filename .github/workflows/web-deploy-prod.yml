@@ -1,7 +1,8 @@
 # Web deploy (production) (#61).
 #
 # Builds the Flutter web app (production flavor) and deploys it to
-# the Firebase Hosting site for play.dekki.games + dekki.games.
+# the Firebase Hosting site for play.dekki.games. The apex landing
+# page (dekki.games) is deployed separately via the dekki-landing site.
 # Production only — the staging deploy is the separate
 # web-deploy.yml and is untouched by this workflow.
 #
