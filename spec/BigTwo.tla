@@ -14,7 +14,7 @@
 \*   - Pass lockout: passing locks a seat out until the lead resets.
 \*   - Lead reset: occurs immediately when all other active seats have passed;
 \*     the last player to play leads (or next active seat clockwise if they went out).
-\*   - End of hand: play out to full finishing order (proposed default).
+\*   - End of hand: play out to full finishing order (confirmed in #158).
 EXTENDS Integers, FiniteSets, Sequences, TLC
 
 CONSTANTS

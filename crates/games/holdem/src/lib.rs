@@ -15,16 +15,15 @@
 //!
 //! # Scope notes
 //!
-//! * **Owner decision #161 is still open.** The blind structure (fixed
-//!   host-set blinds, no escalation), the dead-button rule, and the
-//!   standard TDA raise sizing are implemented here exactly as the
-//!   *proposed defaults* pinned in `docs/rules/holdem.md` and the merged
-//!   models — nothing was invented, and no alternative was chosen. If #161
-//!   changes any of the three, the corresponding code changes are: blinds
-//!   in [`Config`] / [`Holdem::deal_with_button`], button advance in the
-//!   run layer (this module deals one hand for an explicit button and
-//!   refuses a dead button; see [`Error::DeadButtonUnsupported`]), and
-//!   raise sizing in [`State::may_raise`] / [`Holdem::legal_options`].
+//! * **Owner decision #161 is confirmed** (2026-11-29). The blind
+//!   structure (fixed host-set blinds, no escalation), the dead-button
+//!   rule, and the standard TDA raise sizing are implemented here exactly
+//!   as pinned in `docs/rules/holdem.md` and the merged models. Their
+//!   code lives in [`Config`] / [`Holdem::deal_with_button`], the run
+//!   layer's button advance (this module deals one hand for an explicit
+//!   button and refuses a dead button; see
+//!   [`Error::DeadButtonUnsupported`]), and [`State::may_raise`] /
+//!   [`Holdem::legal_options`].
 //! * **Visibility / replay (#55) is still open.** This module implements
 //!   the [`GameModule::card_visible`] hook #55 consumes (rule-authorized
 //!   showdown reveals, folded and mucked hands hidden); the projections
@@ -76,14 +75,14 @@ pub struct Holdem;
 
 /// Variant options chosen with the game run.
 ///
-/// The blind values are the proposed defaults from #161 (fixed host-set
+/// The blinds follow the confirmed #161 structure (fixed host-set
 /// blinds, no automatic escalation in MVP); they are parameters here, not
 /// inventions — the host sets them per game run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Config {
-    /// Small blind in chips. Proposed default pending #161.
+    /// Small blind in chips, set by the host (#161).
     pub small_blind: u64,
-    /// Big blind in chips. Proposed default pending #161.
+    /// Big blind in chips, set by the host (#161).
     pub big_blind: u64,
     /// Per-seat stack for a hand dealt through [`GameModule::deal`]
     /// (equal stacks). The run layer passes real per-seat stacks via
@@ -275,7 +274,7 @@ impl State {
     }
 
     /// Whether `seat` may bet or raise (model `MayRaise`, standard TDA
-    /// per-player reopening, proposed default pending #161): it has not
+    /// per-player reopening, confirmed in #161): it has not
     /// yet voluntarily acted on this street, or `current_bet` has risen
     /// by at least `last_full_raise` since it last acted.
     #[must_use]
