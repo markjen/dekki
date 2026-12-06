@@ -107,8 +107,11 @@ final class LocalTableReadTransport implements TableReadTransport {
     switch (reply.statusCode) {
       case 200:
         try {
-          return response
-            ..mergeFromProto3Json(jsonDecode(utf8.decode(reply.bodyBytes)));
+          final decoded = jsonDecode(utf8.decode(reply.bodyBytes));
+          if (decoded is! Map<String, dynamic>) {
+            throw TableReadFailure.unavailable;
+          }
+          return response..mergeFromProto3Json(decoded);
         } on FormatException {
           throw TableReadFailure.unavailable;
         }

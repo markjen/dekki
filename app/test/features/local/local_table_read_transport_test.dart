@@ -126,6 +126,10 @@ void main() {
       (_) async => http.Response('not json', 200),
       TableReadFailure.unavailable,
     );
+    await expectFailure(
+      (_) async => http.Response('[]', 200),
+      TableReadFailure.unavailable,
+    );
   });
 
   test('tokens come from the pairing store, null when unpaired', () async {
