@@ -152,6 +152,26 @@ void main() {
     expect(nearby.host, isNull);
   });
 
+  test('a failed create after a success reports no stale host', () async {
+    final nearby = creator(_Runner());
+    await nearby.createTable(
+      title: 'Friday',
+      mode: TableMode.nearby,
+      displayName: 'Ada',
+    );
+    expect(nearby.host, same(_info));
+    host.createStatus = 503;
+    await expectLater(
+      nearby.createTable(
+        title: 'Saturday',
+        mode: TableMode.nearby,
+        displayName: 'Ada',
+      ),
+      throwsA(isA<InviteException>()),
+    );
+    expect(nearby.host, isNull);
+  });
+
   test('online mode is refused', () async {
     await expectLater(
       creator(_Runner()).createTable(
