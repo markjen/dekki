@@ -31,15 +31,17 @@ use dekki_proto::{
     prost::Message,
     protojson,
     v1::{
-        ApplyCommandRequest, ApplyCommandResponse, CreateSessionRequest, CreateSessionResponse,
+        ApplyCommandRequest, ApplyCommandResponse, BeginAccountLinkRequest,
+        BeginAccountLinkResponse, CreateSessionRequest, CreateSessionResponse,
         DeleteAccountRequest, DeleteAccountResponse, ErrorInfo, ErrorReason, Game, GameRules,
-        GetAccountDeletionStatusRequest, GetAccountDeletionStatusResponse, GetHandRequest,
-        GetHandResponse, GetRuleCatalogRequest, GetRuleCatalogResponse, GetSessionRequest,
-        GetSessionResponse, HoldEmRules, JoinSessionRequest, JoinSessionResponse,
-        ListChipEntriesRequest, ListChipEntriesResponse, ListHandsRequest, ListHandsResponse,
-        ListMySessionsRequest, ListMySessionsResponse, ReadEventsRequest, ReadEventsResponse,
-        ReportNameRequest, ReportNameResponse, ResolveInviteRequest, ResolveInviteResponse,
-        RuleOption, game_rules::Settings,
+        GetAccountDeletionStatusRequest, GetAccountDeletionStatusResponse,
+        GetAccountLinkStatusRequest, GetAccountLinkStatusResponse, GetHandRequest, GetHandResponse,
+        GetRuleCatalogRequest, GetRuleCatalogResponse, GetSessionRequest, GetSessionResponse,
+        HoldEmRules, JoinSessionRequest, JoinSessionResponse, ListChipEntriesRequest,
+        ListChipEntriesResponse, ListHandsRequest, ListHandsResponse, ListMySessionsRequest,
+        ListMySessionsResponse, ReadEventsRequest, ReadEventsResponse, ReportNameRequest,
+        ReportNameResponse, ResolveAccountLinkConflictRequest, ResolveAccountLinkConflictResponse,
+        ResolveInviteRequest, ResolveInviteResponse, RuleOption, game_rules::Settings,
     },
 };
 use dekki_store::Store;
@@ -53,6 +55,7 @@ use crate::{
 
 const PATH_PREFIX: &str = "/dekki.card.v1.CardTableService";
 const ACCOUNT_DELETION_PREFIX: &str = "/dekki.card.v1.AccountDeletionService";
+const ACCOUNT_LINK_PREFIX: &str = "/dekki.card.v1.AccountLinkService";
 const CATALOG_PATH: &str = "/dekki.card.v1.CardTableService/GetRuleCatalog";
 const PROTOCOL_VERSION: HeaderName = HeaderName::from_static("connect-protocol-version");
 const FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
@@ -130,6 +133,18 @@ where
         .route(
             &format!("{ACCOUNT_DELETION_PREFIX}/GetAccountDeletionStatus"),
             post(get_account_deletion_status::<St, V>),
+        )
+        .route(
+            &format!("{ACCOUNT_LINK_PREFIX}/BeginAccountLink"),
+            post(begin_account_link::<St, V>),
+        )
+        .route(
+            &format!("{ACCOUNT_LINK_PREFIX}/ResolveAccountLinkConflict"),
+            post(resolve_account_link_conflict::<St, V>),
+        )
+        .route(
+            &format!("{ACCOUNT_LINK_PREFIX}/GetAccountLinkStatus"),
+            post(get_account_link_status::<St, V>),
         )
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(
@@ -691,6 +706,69 @@ where
         |_| None,
         |_| None,
         |service, principal, request| service.get_account_deletion_status(principal, request),
+    )
+    .await
+}
+
+async fn begin_account_link<St, V>(
+    state: State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    unary::<St, V, BeginAccountLinkRequest, BeginAccountLinkResponse>(
+        state,
+        headers,
+        body,
+        "BeginAccountLink",
+        |_| None,
+        |request| Some(request.request_id.clone()),
+        |service, principal, request| service.begin_account_link(principal, request),
+    )
+    .await
+}
+
+async fn resolve_account_link_conflict<St, V>(
+    state: State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    unary::<St, V, ResolveAccountLinkConflictRequest, ResolveAccountLinkConflictResponse>(
+        state,
+        headers,
+        body,
+        "ResolveAccountLinkConflict",
+        |request| Some(request.session_id.clone()),
+        |request| Some(request.request_id.clone()),
+        |service, principal, request| service.resolve_account_link_conflict(principal, request),
+    )
+    .await
+}
+
+async fn get_account_link_status<St, V>(
+    state: State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    unary::<St, V, GetAccountLinkStatusRequest, GetAccountLinkStatusResponse>(
+        state,
+        headers,
+        body,
+        "GetAccountLinkStatus",
+        |_| None,
+        |_| None,
+        |service, principal, request| service.get_account_link_status(principal, request),
     )
     .await
 }

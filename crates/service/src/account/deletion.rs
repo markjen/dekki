@@ -229,7 +229,10 @@ where
     /// # Errors
     ///
     /// [`ServiceError::Unavailable`] when the store fails.
-    fn tables_for_principal(&self, principal: &Principal) -> Result<Vec<TableId>, ServiceError> {
+    pub(crate) fn tables_for_principal(
+        &self,
+        principal: &Principal,
+    ) -> Result<Vec<TableId>, ServiceError> {
         let prefix = account_key_prefix(principal);
         let mut tables = Vec::new();
         let mut after: Option<String> = None;

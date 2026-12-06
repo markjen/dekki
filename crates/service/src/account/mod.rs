@@ -1,4 +1,5 @@
-//! Account-level service work: deletion (#97) and, later, linking (#66).
+//! Account-level service work: deletion (#97) and guest-to-account
+//! linking (#66).
 //!
 //! The account table index (`ACCOUNT_INDEX`) holds one keyed entry per
 //! user: the deletion record for their in-flight or completed deletion,
@@ -7,5 +8,6 @@
 //! `ListMySessions`).
 
 pub mod deletion;
+pub mod link;
 
 pub use deletion::{ACCOUNT_INDEX, deletion_key};
