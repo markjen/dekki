@@ -99,9 +99,13 @@ head `afa2e50` (run 46795634018):
 | `libdekki_ffi.dylib` (simulator universal) | 22 MB |
 | `Runner.app` (with plugin) | 29.8 MB |
 
-The APK size delta could not be recovered from that run: the workflow
-writes it only to the job step summary, which GitHub does not expose
-through the API, and the job log records only the `.so` sizes. The
+The APK size delta was not recoverable from that run: the workflow
+wrote it only to the job step summary, which GitHub does not expose
+through the API. The workflow now builds the same revision's debug APK
+a second time without the `dekki_host` dependency (nothing under
+`lib/` imports the plugin), and it prints both sizes and the delta to
+the job log as well as the summary. The base revision would be no
+comparison, since it has carried the plugin since #283. The
 `Runner.app` figure is the size Flutter reported when building it in
 that run.
 

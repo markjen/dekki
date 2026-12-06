@@ -3,13 +3,13 @@
 //! The real `dekki-host` binary is spawned with a temporary data
 //! directory, and two clients talk to it over HTTPS with reconnect
 //! credentials from the pairing endpoint — the same path a LAN client
-//! takes. The scripted sequence is the lobby prelude to the mini-game:
-//! create, select a game, fund the table, ready up, start a hand, and
-//! read the event log. The full mini-game (a second member joining and
-//! the two `Reveal` actions) needs `JoinSession` (#60/#175) and the
-//! `Act` game-flow wiring (#73), so until those land the second client
-//! proves the negative: it pairs, but it is not a member and cannot
-//! read the table.
+//! takes. The script covers the lobby: create, select a game, fund the
+//! table, ready up, and read the event log. A paired client that has
+//! not joined cannot read the table. Then the mini-game is played:
+//! the second client resolves the invite and joins, both members are
+//! funded and seated, a heads-up Hold'em hand is dealt, the player to
+//! act folds through `Act`, the owner settles the hand, and the chips
+//! are conserved.
 //!
 //! The kill/restart resume test is `#[ignore]`d: it needs the SQLite
 //! store, which is blocked on #72 (serde for `SessionState`,
@@ -25,7 +25,9 @@ use dekki_proto::prost::Message;
 use dekki_proto::v1::{
     AdjustKind, AdjustStack, ApplyCommandRequest, ApplyCommandResponse, CreateSessionRequest,
     CreateSessionResponse, Empty, Game, GameRules, GetSessionRequest, GetSessionResponse,
-    ReadEventsRequest, ReadEventsResponse, apply_command_request,
+    HoldEmCommand, JoinSessionRequest, JoinSessionResponse, Phase, ReadEventsRequest,
+    ReadEventsResponse, ResolveInviteRequest, ResolveInviteResponse, SeatChange, SessionView,
+    TurnCommand, apply_command_request, hold_em_command, turn_command,
 };
 use reqwest::StatusCode;
 use ring::signature::{EcdsaKeyPair, KeyPair};
@@ -396,6 +398,144 @@ fn two_clients_play_the_lobby_script_through_the_daemon() {
     let (status, error) = stale.expect_err("a stale write conflicts");
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(error["code"], "aborted");
+
+    // The mini-game: Bob resolves Alice's invite and joins, both are
+    // funded and seated, Alice starts a heads-up hand, the player to
+    // act folds, and Alice settles it. Every step reads the current
+    // version first, so either client can send it.
+    let code = session.join_code.clone().expect("the owner sees the code");
+    let resolved: ResolveInviteResponse = rpc(
+        &client,
+        &daemon,
+        &bob,
+        "ResolveInvite",
+        &ResolveInviteRequest {
+            join_code: code.clone(),
+        },
+    )
+    .expect("resolve succeeds");
+    assert_eq!(resolved.title, "Friday");
+    let joined: JoinSessionResponse = rpc(
+        &client,
+        &daemon,
+        &bob,
+        "JoinSession",
+        &JoinSessionRequest {
+            request_id: request_id(101),
+            join_code: code,
+            display_name: "Bob".to_owned(),
+        },
+    )
+    .expect("join succeeds");
+    let joined = joined.session.expect("join returns the session");
+    assert_eq!(joined.members.len(), 2);
+    let bob_member = joined
+        .members
+        .iter()
+        .find(|member| member.display_name == "Bob")
+        .expect("Bob is a member")
+        .member_id
+        .clone();
+
+    let view = |credential: &str| -> SessionView {
+        let response: GetSessionResponse = rpc(
+            &client,
+            &daemon,
+            credential,
+            "GetSession",
+            &GetSessionRequest {
+                session_id: session_id.clone(),
+            },
+        )
+        .expect("a member reads the table");
+        response.session.expect("session view")
+    };
+    let send = |credential: &str, n: u128, command: apply_command_request::Command| {
+        let response: ApplyCommandResponse = rpc(
+            &client,
+            &daemon,
+            credential,
+            "ApplyCommand",
+            &ApplyCommandRequest {
+                session_id: session_id.clone(),
+                request_id: request_id(n),
+                expected_state_version: view(credential).state_version,
+                authority_epoch: 0,
+                expected_turn_token: 0,
+                command: Some(command),
+            },
+        )
+        .unwrap_or_else(|error| panic!("command {n} succeeds: {error:?}"));
+        response.session.expect("the command returns the session")
+    };
+    send(
+        &alice,
+        102,
+        apply_command_request::Command::AdjustStack(AdjustStack {
+            member_id: bob_member.clone(),
+            kind: AdjustKind::Grant as i32,
+            delta: 1_000,
+            reason: "starting stack".to_owned(),
+        }),
+    );
+    send(
+        &alice,
+        103,
+        apply_command_request::Command::SetSeat(SeatChange {
+            member_id: bob_member.clone(),
+            seat_number: Some(2),
+        }),
+    );
+    send(
+        &bob,
+        104,
+        apply_command_request::Command::SetReady(dekki_proto::v1::SetReady { ready: true }),
+    );
+    let started = send(
+        &alice,
+        105,
+        apply_command_request::Command::StartHand(Empty {}),
+    );
+    let hand = started.active_hand.expect("the hand is dealt");
+    let acting = hand.acting_member_id.clone().expect("someone acts first");
+    let actor = if acting == bob_member { &bob } else { &alice };
+    let folded = send(
+        actor,
+        106,
+        apply_command_request::Command::Act(TurnCommand {
+            hand_id: hand.hand_id.clone(),
+            action: Some(turn_command::Action::HoldEm(HoldEmCommand {
+                action: Some(hold_em_command::Action::Fold(Empty {})),
+            })),
+        }),
+    );
+    // A fold heads-up ends the hand: nobody is left to act.
+    assert!(
+        folded
+            .active_hand
+            .as_ref()
+            .and_then(|hand| hand.acting_member_id.as_ref())
+            .is_none(),
+        "the fold ends the hand: {:?}",
+        folded.active_hand
+    );
+    send(
+        &alice,
+        107,
+        apply_command_request::Command::EndHand(Empty {}),
+    );
+    // Chips are conserved across the settled hand: the blinds moved to
+    // the winner, and the table still holds both starting stacks.
+    for credential in [&alice, &bob] {
+        let settled = view(credential);
+        assert_eq!(
+            settled.phase,
+            Phase::BetweenHands as i32,
+            "the hand is settled"
+        );
+        let total: u64 = settled.members.iter().map(|member| member.stack).sum();
+        assert_eq!(total, 2_000, "chips are conserved: {:?}", settled.members);
+    }
 
     daemon.stop();
 }
