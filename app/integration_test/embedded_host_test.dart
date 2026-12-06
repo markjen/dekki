@@ -15,6 +15,12 @@
 /// flutter test integration_test/embedded_host_test.dart
 /// ```
 ///
+/// A second test pairs through the production pairing service over the
+/// pinned-TLS client (#103): a wrong fingerprint is refused by the TLS
+/// pin before the code is sent, a SAS mismatch aborts, and both trust
+/// paths (QR, and discovery with the SAS confirmed) pair and store the
+/// credential.
+///
 /// The mobile-native workflow runs this on both.
 library;
 
@@ -26,6 +32,9 @@ import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
+import 'package:dekki/features/local/pairing/local_pairing_service.dart';
+import 'package:dekki/features/local/pairing/sas.dart';
+import 'package:dekki/features/local/pairing/secure_credential_store.dart';
 import 'package:dekki_host/dekki_host.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -462,4 +471,128 @@ void main() {
       }
     }
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  testWidgets('pairs over the pinned-TLS client on device', (_) async {
+    final dir = Directory.systemTemp.createTempSync('dekki_pinned_pairing_');
+    final host = DekkiHost();
+    HostSession? session;
+    try {
+      session = await host.start(dataDir: dir.path);
+      final endpoint = Uri.parse('https://127.0.0.1:${session.port}');
+      final fingerprint = session.fingerprint;
+      final memory = _MemoryStore();
+      final store = LocalCredentialStore(store: memory);
+
+      // A fingerprint that is not the host's: the pinned client refuses
+      // the TLS connection, so the code is never sent and nothing is
+      // stored.
+      final wrong =
+          '${fingerprint[0] == '0' ? '1' : '0'}${fingerprint.substring(1)}';
+      final impostor = LocalPairingService(
+        endpoint: endpoint,
+        fingerprint: wrong,
+        trust: LocalPairingTrust.qr,
+        credentialStore: store,
+      );
+      await expectLater(
+        impostor.pair(code: session.localCode),
+        throwsA(
+          isA<LocalPairingException>().having(
+            (error) => error.failure,
+            'failure',
+            LocalPairingFailure.wrongFingerprint,
+          ),
+        ),
+      );
+      impostor.close();
+      expect(memory.values, isEmpty);
+
+      // Discovery path: the SAS comes from the pinned connection; a
+      // mismatch aborts the attempt for good.
+      final mismatched = LocalPairingService(
+        endpoint: endpoint,
+        fingerprint: fingerprint,
+        trust: LocalPairingTrust.discovered,
+        credentialStore: store,
+      );
+      expect(await mismatched.fetchSas(), shortAuthString(fingerprint));
+      expect(mismatched.confirmSas('000-000'), isFalse);
+      await expectLater(
+        mismatched.pair(code: session.localCode),
+        throwsA(
+          isA<LocalPairingException>().having(
+            (error) => error.failure,
+            'failure',
+            LocalPairingFailure.aborted,
+          ),
+        ),
+      );
+      mismatched.close();
+      expect(memory.values, isEmpty);
+
+      // Discovery path with the SAS confirmed pairs and stores the
+      // host-minted subject and credential.
+      final discovered = LocalPairingService(
+        endpoint: endpoint,
+        fingerprint: fingerprint,
+        trust: LocalPairingTrust.discovered,
+        credentialStore: store,
+      );
+      final sas = await discovered.fetchSas();
+      expect(discovered.confirmSas(sas), isTrue);
+      final credential = await discovered.pair(code: session.localCode);
+      discovered.close();
+      final stored = await store.read(fingerprint);
+      expect(stored?.credential, credential);
+      expect(stored?.subject, startsWith('lp-'));
+
+      // QR path: the fingerprint arrived out of band, so the pinned
+      // connection alone authenticates the host. A wrong code is refused.
+      final qr = LocalPairingService(
+        endpoint: endpoint,
+        fingerprint: fingerprint,
+        trust: LocalPairingTrust.qr,
+        credentialStore: store,
+      );
+      await expectLater(
+        qr.pair(code: '0000-0000'),
+        throwsA(
+          isA<LocalPairingException>().having(
+            (error) => error.failure,
+            'failure',
+            LocalPairingFailure.wrongCode,
+          ),
+        ),
+      );
+      final second = await qr.pair(code: session.localCode);
+      qr.close();
+      expect(second, isNot(credential));
+      expect((await store.read(fingerprint))?.credential, second);
+    } finally {
+      if (session != null) {
+        await session.stop();
+      }
+      if (dir.existsSync()) {
+        dir.deleteSync(recursive: true);
+      }
+    }
+  }, timeout: const Timeout(Duration(minutes: 2)));
+}
+
+/// An in-memory stand-in for secure storage.
+final class _MemoryStore implements SecureValueStore {
+  final values = <String, String>{};
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    values.remove(key);
+  }
 }
