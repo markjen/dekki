@@ -85,11 +85,18 @@ abstract interface class InviteResolver {
 }
 
 /// Creates a table (`CreateSession`).
+///
+/// [requestId] is the idempotency key for this create attempt: the
+/// caller mints one per user attempt and reuses it across retries
+/// whose outcome is unknown (a lost response replays the original
+/// receipt instead of creating a second table). Null mints a fresh
+/// ID for this call.
 abstract interface class TableCreator {
   Future<CreatedTable> createTable({
     required String title,
     required TableMode mode,
     required String displayName,
+    String? requestId,
   });
 }
 
@@ -114,10 +121,17 @@ final class CreatedTable {
 }
 
 /// Joins a table with a code and a guest display name (`JoinSession`).
+///
+/// [requestId] is the idempotency key for this join attempt: the
+/// caller mints one per user attempt and reuses it across retries
+/// whose outcome is unknown, so a lost response replays the original
+/// receipt instead of joining a second time. Null mints a fresh ID
+/// for this call.
 abstract interface class TableJoiner {
   Future<JoinedTable> joinTable({
     required String canonicalCode,
     required String displayName,
+    String? requestId,
   });
 }
 
@@ -161,6 +175,7 @@ final class UnavailableInviteServices extends InviteServices {
     required String title,
     required TableMode mode,
     required String displayName,
+    String? requestId,
   }) async {
     throw const InviteException(InviteFailure.unavailable);
   }
@@ -169,6 +184,7 @@ final class UnavailableInviteServices extends InviteServices {
   Future<JoinedTable> joinTable({
     required String canonicalCode,
     required String displayName,
+    String? requestId,
   }) async {
     throw const InviteException(InviteFailure.unavailable);
   }
@@ -207,6 +223,7 @@ final class FakeInviteServices extends InviteServices {
     required String title,
     required TableMode mode,
     required String displayName,
+    String? requestId,
   }) async {
     return CreatedTable(
       sessionId: 'friday-cards',
@@ -220,6 +237,7 @@ final class FakeInviteServices extends InviteServices {
   Future<JoinedTable> joinTable({
     required String canonicalCode,
     required String displayName,
+    String? requestId,
   }) async {
     if (canonicalCode == mockupCode) {
       return const JoinedTable(

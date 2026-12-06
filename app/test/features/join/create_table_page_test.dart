@@ -8,13 +8,17 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/test_helpers.dart';
 
 class _TestCreator implements TableCreator {
-  _TestCreator({this.failure, this.pending});
+  _TestCreator({this.failure, this.pending, this.failFirst = false});
 
   final InviteFailure? failure;
   final Future<void>? pending;
+
+  /// Fail with `unavailable` on the first call only, then succeed.
+  final bool failFirst;
   String? lastTitle;
   TableMode? lastMode;
   String? lastDisplayName;
+  final requestIds = <String?>[];
   int calls = 0;
 
   @override
@@ -22,13 +26,18 @@ class _TestCreator implements TableCreator {
     required String title,
     required TableMode mode,
     required String displayName,
+    String? requestId,
   }) async {
     calls++;
     lastTitle = title;
     lastMode = mode;
     lastDisplayName = displayName;
+    requestIds.add(requestId);
     final pending = this.pending;
     if (pending != null) await pending;
+    if (failFirst && calls == 1) {
+      throw const InviteException(InviteFailure.unavailable);
+    }
     if (failure != null) throw InviteException(failure!);
     return CreatedTable(
       sessionId: 'friday-cards',
@@ -187,5 +196,51 @@ void main() {
     await tester.pumpAndSettle();
     expect(creator.calls, 2);
     expect(creator.lastTitle, 'Friday cards');
+  });
+
+  testWidgets('retry after a lost create response reuses the request_id', (
+    tester,
+  ) async {
+    final creator = _TestCreator(failFirst: true);
+    await _pumpCreatePage(tester, creator: creator);
+
+    await tester.enterText(find.byType(TextField).first, 'Friday cards');
+    await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
+    await tester.pumpAndSettle();
+    expect(find.text('Try again'), findsOneWidget);
+
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    // The lost first response is replayed, not re-created: the retry
+    // carries the same request_id, so the server returns the original
+    // receipt — one table, same code — instead of a second table.
+    expect(creator.calls, 2);
+    expect(creator.requestIds[0], isNotNull);
+    expect(creator.requestIds[1], creator.requestIds[0]);
+    expect(find.text('K7QX-4MND'), findsOneWidget);
+  });
+
+  testWidgets('editing the title after a failure mints a fresh request_id', (
+    tester,
+  ) async {
+    final creator = _TestCreator(failure: InviteFailure.unavailable);
+    await _pumpCreatePage(tester, creator: creator);
+
+    await tester.enterText(find.byType(TextField).first, 'Friday cards');
+    await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
+    await tester.pumpAndSettle();
+    expect(find.text('Try again'), findsOneWidget);
+
+    // A retry with different inputs is a new attempt, not a replay.
+    await tester.enterText(find.byType(TextField).first, 'Saturday cards');
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    expect(creator.calls, 2);
+    expect(creator.requestIds[0], isNotNull);
+    expect(creator.requestIds[1], isNotNull);
+    expect(creator.requestIds[1], isNot(creator.requestIds[0]));
+    expect(creator.lastTitle, 'Saturday cards');
   });
 }

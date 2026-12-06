@@ -88,6 +88,56 @@ void main() {
     expect(body['requestId'], isNotNull);
   });
 
+  test('createTable sends a caller-supplied requestId verbatim', () async {
+    http.Request? captured;
+    final client = MockClient((request) async {
+      captured = request;
+      final response = CreateSessionResponse(
+        session: SessionView(sessionId: 'sess-1', title: 'Test'),
+        joinCode: 'ABCD-EFGH',
+      );
+      return http.Response(jsonEncode(response.toProto3Json()), 200);
+    });
+    addTearDown(client.close);
+
+    await services(
+      client: client,
+      tokens: FakeTokens(initial: 'tok-1'),
+    ).createTable(
+      title: 'Test',
+      mode: TableMode.online,
+      displayName: 'Mark',
+      requestId: 'req-screen-retry',
+    );
+    final body = jsonDecode(captured!.body) as Map<String, Object?>;
+    expect(body['requestId'], 'req-screen-retry');
+  });
+
+  test('joinTable sends a caller-supplied requestId verbatim', () async {
+    http.Request? captured;
+    final client = MockClient((request) async {
+      captured = request;
+      final response = JoinSessionResponse(
+        session: SessionView(sessionId: 'sess-1', title: 'Test'),
+      );
+      return http.Response(jsonEncode(response.toProto3Json()), 200);
+    });
+    addTearDown(client.close);
+
+    final joined =
+        await services(
+          client: client,
+          tokens: FakeTokens(initial: 'tok-1'),
+        ).joinTable(
+          canonicalCode: 'ABCD-EFGH',
+          displayName: 'Mark',
+          requestId: 'req-screen-retry',
+        );
+    expect(joined.sessionId, 'sess-1');
+    final body = jsonDecode(captured!.body) as Map<String, Object?>;
+    expect(body['requestId'], 'req-screen-retry');
+  });
+
   test('createTable sends Guest for a blank display name', () async {
     http.Request? captured;
     final client = MockClient((request) async {

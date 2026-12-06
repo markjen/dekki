@@ -44,24 +44,33 @@ class _FlakyResolver implements InviteResolver {
 }
 
 class _TestJoiner implements TableJoiner {
-  _TestJoiner({this.failure, this.pending});
+  _TestJoiner({this.failure, this.pending, this.failFirst = false});
 
   final InviteFailure? failure;
   final Future<void>? pending;
+
+  /// Fail with `unavailable` on the first call only, then succeed.
+  final bool failFirst;
   int calls = 0;
   String? lastCode;
   String? lastName;
+  final requestIds = <String?>[];
 
   @override
   Future<JoinedTable> joinTable({
     required String canonicalCode,
     required String displayName,
+    String? requestId,
   }) async {
     calls++;
     lastCode = canonicalCode;
     lastName = displayName;
+    requestIds.add(requestId);
     final pending = this.pending;
     if (pending != null) await pending;
+    if (failFirst && calls == 1) {
+      throw const InviteException(InviteFailure.unavailable);
+    }
     if (failure != null) throw InviteException(failure!);
     return const JoinedTable(sessionId: 'friday-cards', title: 'Friday cards');
   }
@@ -342,6 +351,73 @@ void main() {
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.controller?.text, 'Rowan');
     expect(find.text('Friday cards'), findsOneWidget);
+  });
+
+  testWidgets('retry after a lost join response reuses the request_id', (
+    tester,
+  ) async {
+    final joiner = _TestJoiner(failFirst: true);
+    await _pumpJoinPage(
+      tester,
+      resolver: _TestResolver({'K7QX-4MND': const InviteResolved(_preview)}),
+      joiner: joiner,
+    );
+
+    await _enterCode(tester, 'K7QX-4MND');
+    await tester.tap(find.text('Preview invite'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Rowan');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Join table'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Your code and name are saved'), findsOneWidget);
+
+    await tester.tap(find.text('Join table'));
+    await tester.pumpAndSettle();
+
+    // Same request_id on the retry: the server replays the original
+    // receipt instead of joining a second time.
+    expect(joiner.calls, 2);
+    expect(joiner.requestIds[0], isNotNull);
+    expect(joiner.requestIds[1], joiner.requestIds[0]);
+    expect(
+      find.textContaining('You joined Friday cards as Rowan'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('retry after a known join rejection mints a fresh request_id', (
+    tester,
+  ) async {
+    final joiner = _TestJoiner(failure: InviteFailure.inactive);
+    await _pumpJoinPage(
+      tester,
+      resolver: _TestResolver({'K7QX-4MND': const InviteResolved(_preview)}),
+      joiner: joiner,
+    );
+
+    await _enterCode(tester, 'K7QX-4MND');
+    await tester.tap(find.text('Preview invite'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Rowan');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Join table'));
+    await tester.pumpAndSettle();
+
+    // A known rejection sends the player back to the code step; the
+    // outcome is known, so the next join is a fresh attempt.
+    expect(find.textContaining('Ask the host for a new link'), findsOneWidget);
+
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Join table'));
+    await tester.pumpAndSettle();
+
+    expect(joiner.calls, 2);
+    expect(joiner.requestIds[0], isNotNull);
+    expect(joiner.requestIds[1], isNotNull);
+    expect(joiner.requestIds[1], isNot(joiner.requestIds[0]));
   });
 
   testWidgets('join failure inactive returns to the editable code', (
