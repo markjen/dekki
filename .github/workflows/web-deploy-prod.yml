@@ -1,7 +1,8 @@
 # Web deploy (production) (#61).
 #
 # Builds the Flutter web app (production flavor) and deploys it to
-# the Firebase Hosting site for play.dekki.games + dekki.games.
+# the Firebase Hosting site for play.dekki.games. The apex landing
+# page (dekki.games) is deployed separately via the dekki-landing site.
 # Production only — the staging deploy is the separate
 # web-deploy.yml and is untouched by this workflow.
 #
@@ -160,11 +161,16 @@ jobs:
           # + certificates have propagated (Terraform + Firebase).
           # Until then, note it and move on — propagation is not
           # this workflow's job.
-          for host in play.dekki.games dekki.games; do
-            if curl -fsS --max-time 10 "https://$host/" >/dev/null 2>&1; then
-              curl -fsS "https://$host/j/TEST-CODE" >/dev/null
-              echo "$host serves the app (join route 200)."
-            else
-              echo "::notice::$host does not serve yet — DNS/certificate propagation still pending; skipping its check."
-            fi
-          done
+          # play.dekki.games serves the app; dekki.games is the landing
+          # page (PR #524), so it has no /j/ route — only check its root.
+          if curl -fsS --max-time 10 "https://play.dekki.games/" >/dev/null 2>&1; then
+            curl -fsS "https://play.dekki.games/j/TEST-CODE" >/dev/null
+            echo 'play.dekki.games serves the app (join route 200).'
+          else
+            echo '::notice::play.dekki.games does not serve yet — DNS/certificate propagation still pending; skipping its check.'
+          fi
+          if curl -fsS --max-time 10 "https://dekki.games/" >/dev/null 2>&1; then
+            echo 'dekki.games serves the landing page.'
+          else
+            echo '::notice::dekki.games does not serve yet — DNS/certificate propagation still pending; skipping its check.'
+          fi
