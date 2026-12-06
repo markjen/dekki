@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dekki/api/local_tls_error.dart';
 import 'package:dekki/features/local/nearby_join_page.dart';
 import 'package:dekki/features/local/pairing/discovery.dart';
 import 'package:dekki/features/local/pairing/local_join.dart';
+import 'package:dekki/features/local/pairing/local_pairing_service.dart';
 import 'package:dekki/features/local/pairing/sas.dart';
 import 'package:dekki/features/local/pairing/secure_credential_store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +14,7 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 const _fp = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+const _qr = 'dekki://pair?v=1&host=192.168.1.10:8443&fp=$_fp&code=ABCD-EFGH';
 const _impostor =
     'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
 
@@ -88,8 +91,16 @@ void main() {
     paired = null;
   });
 
-  Future<void> pump(WidgetTester tester, {LocalHostBrowser? using}) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    LocalHostBrowser? using,
+    LocalQrScan? scan,
+    bool tlsRejects = false,
+  }) async {
     final store = LocalCredentialStore(store: memory);
+    http.Client qrClient(String fingerprint) => tlsRejects
+        ? MockClient((_) async => throw const LocalTlsRejected('bad cert'))
+        : host.client(fingerprint);
     await tester.pumpWidget(
       MaterialApp(
         home: NearbyJoinPage(
@@ -106,6 +117,25 @@ void main() {
             credentialStore: store,
           ),
           onPaired: (join) => paired = join,
+          qr: scan == null
+              ? null
+              : NearbyQrPath(
+                  scan: scan,
+                  pairingFor: (payload) => pairingFromQr(
+                    payload,
+                    clientFactory: ({
+                      required endpoint,
+                      required fingerprint,
+                    }) => qrClient(fingerprint),
+                    credentialStore: store,
+                  ),
+                  joinFor: (payload) => LocalJoinService(
+                    endpoint: payload.endpoint,
+                    fingerprint: payload.fingerprint,
+                    client: host.client(payload.fingerprint),
+                    credentialStore: store,
+                  ),
+                ),
         ),
       ),
     );
@@ -246,6 +276,88 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('scanning the QR code'), findsOneWidget);
+  });
+
+  group('QR path', () {
+    Future<void> scanWith(
+      WidgetTester tester,
+      LocalQrScan scan, {
+      bool tlsRejects = false,
+    }) async {
+      await pump(tester, scan: scan, tlsRejects: tlsRejects);
+      await tester.tap(find.byKey(const ValueKey('nearby-scan')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('no scanner means no scan button', (tester) async {
+      await pump(tester);
+      expect(find.byKey(const ValueKey('nearby-scan')), findsNothing);
+    });
+
+    testWidgets('a scanned host pairs without the SAS and hands over join', (
+      tester,
+    ) async {
+      await scanWith(tester, (_) async => _qr);
+      expect(host.requests, ['/local/v1/pair']);
+      expect(find.byKey(const ValueKey('nearby-sas')), findsNothing);
+      expect(paired?.fingerprint, _fp);
+      expect(paired?.endpoint, Uri.parse('https://192.168.1.10:8443'));
+      expect(await paired!.isPaired, isTrue);
+    });
+
+    testWidgets('a host that cannot prove the pinned key is refused', (
+      tester,
+    ) async {
+      await scanWith(tester, (_) async => _qr, tlsRejects: true);
+      expect(paired, isNull);
+      expect(find.textContaining('could not prove'), findsOneWidget);
+      expect(memory.values, isEmpty);
+    });
+
+    testWidgets('a code the host refuses explains it', (tester) async {
+      await scanWith(
+        tester,
+        (_) async => _qr.replaceFirst('ABCD-EFGH', 'WXYZ-WXYZ'),
+      );
+      expect(paired, isNull);
+      expect(find.textContaining('did not accept'), findsOneWidget);
+    });
+
+    testWidgets('a QR that is not a Dekki code is refused', (tester) async {
+      await scanWith(tester, (_) async => 'https://example.com');
+      expect(host.requests, isEmpty);
+      expect(find.textContaining('not a Dekki table code'), findsOneWidget);
+    });
+
+    testWidgets('camera denial falls back to the typed code', (tester) async {
+      await scanWith(tester, (_) async => throw const LocalQrCameraDenied());
+      expect(find.textContaining('camera access'), findsOneWidget);
+      expect(find.byKey(const ValueKey('nearby-code')), findsOneWidget);
+    });
+
+    testWidgets('a scanner failure falls back to the typed code', (
+      tester,
+    ) async {
+      await scanWith(tester, (_) async => throw StateError('no camera'));
+      expect(find.textContaining('cannot scan codes'), findsOneWidget);
+    });
+
+    testWidgets('closing the scanner changes nothing', (tester) async {
+      await scanWith(tester, (_) async => null);
+      expect(host.requests, isEmpty);
+      expect(find.byKey(const ValueKey('nearby-message')), findsNothing);
+      expect(paired, isNull);
+    });
+
+    testWidgets('discovery denial offers the scan button', (tester) async {
+      await pump(tester, scan: (_) async => _qr);
+      await search(tester, 'ABCD-EFGH');
+      browser.controller.addError(const LocalDiscoveryDenied());
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('nearby-scan')));
+      await tester.pumpAndSettle();
+      expect(paired?.fingerprint, _fp);
+    });
   });
 }
 

@@ -13,9 +13,14 @@ Screens:
   code (SAS) with the host screen, pair, then join with the table's
   invite code on the existing join screen. Discovery denial and
   devices without discovery fall back to the QR path.
+  **Scan QR code** pairs over the QR trust path instead (no SAS: the
+  QR pins the host key); camera denial falls back to the typed code.
 - `local_invite_services.dart` — the join screen's resolver and
   joiner over a paired host.
 
-Not here yet: the platform mDNS browser behind `LocalHostBrowser`,
-the QR scanner, the route into this page, Create → Nearby with the
+Platform glue lives in `platform/`: the mDNS browser
+(`dekki_local_discovery`) and the camera scanner (`mobile_scanner`,
+unbundled ML Kit on Android).
+
+Not here yet: the route into this page, Create → Nearby with the
 embedded host, "Waiting for host", offline Resume and peek defaults.
