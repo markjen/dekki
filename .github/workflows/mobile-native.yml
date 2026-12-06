@@ -16,6 +16,11 @@ on:
     paths:
       - 'crates/ffi/**'
       - 'crates/host/**'
+      # Dependency changes reach the embedded host through dekki-service
+      # without touching crates/host (#545).
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/service/Cargo.toml'
       - 'app/packages/dekki_host/**'
       - 'app/integration_test/embedded_host_test.dart'
       - 'app/pubspec.yaml'
@@ -29,6 +34,11 @@ on:
     paths:
       - 'crates/ffi/**'
       - 'crates/host/**'
+      # Dependency changes reach the embedded host through dekki-service
+      # without touching crates/host (#545).
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/service/Cargo.toml'
       - 'app/packages/dekki_host/**'
       - 'app/integration_test/embedded_host_test.dart'
       - 'app/pubspec.yaml'
