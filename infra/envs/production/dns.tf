@@ -27,7 +27,15 @@ module "dns" {
   # `hosting-site=dekki-prod` ADDED at the apex, alongside the SPF
   # record. Kept permanently; without it the apex answers Firebase's
   # "Site Not Found" instead of the app.
-  extra_apex_txt_records = ["hosting-site=dekki-prod"]
+  #
+  # Search Console domain-property verification for dekki.games (#61):
+  # the google-site-verification TXT at the apex. Kept permanently;
+  # removing it unverifies the domain, and the api. mappings (#519)
+  # cannot be created for an unverified domain.
+  extra_apex_txt_records = [
+    "hosting-site=dekki-prod",
+    "google-site-verification=W8lHkGi2NPvi-_ne8Om69a8Uxb1wpP5lepLkuiJIFbo",
+  ]
 
   delegations = {
     staging = [
