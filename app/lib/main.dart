@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
+import 'app/url_strategy.dart';
 import 'app_config.dart';
 import 'core/crash_reporting.dart';
 
 void main() {
+  configureUrlStrategy();
   // Crash reporting (#101): scrubbed before anything leaves the device.
   // Framework errors go through FlutterError.onError and async errors
   // through PlatformDispatcher.onError; the guarded zone below catches
