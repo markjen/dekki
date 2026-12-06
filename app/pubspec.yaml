@@ -48,6 +48,9 @@ dependencies:
   share_plus: ^13.3.1
   crypto: ^3.0.8
   flutter_secure_storage: ^11.2.0
+  # QR scanning for local pairing (#562). Exact pin: a camera plugin
+  # with native code is reviewed per version.
+  mobile_scanner: 7.5.0
 
   # Local plugin: the embedded host (#104). Path dependency until it
   # is published (it is not on pub.dev).

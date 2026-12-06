@@ -15,6 +15,12 @@
 /// host ([LocalInviteServices]), so preview, display name and retries
 /// behave as they do online.
 ///
+/// The QR path ([NearbyQrPath]) skips discovery and the pairing-code
+/// check: the QR carries the host address, its fingerprint and the
+/// local code, and the pinned fingerprint is what authenticates the
+/// host. The scan button shows on the first step and on the fallback
+/// screens.
+///
 /// When the device cannot browse the LAN (no permission, or no
 /// platform browser), the page explains it and points to the QR path.
 library;
@@ -29,6 +35,7 @@ import 'local_invite_services.dart';
 import 'pairing/discovery.dart';
 import 'pairing/local_join.dart';
 import 'pairing/local_pairing_service.dart';
+import 'pairing/qr_payload.dart';
 
 /// Thrown into a [LocalHostBrowser] stream when the platform refused
 /// local network access.
@@ -56,6 +63,39 @@ typedef LocalPairingFactory = LocalPairingService Function(
 /// Builds the join client for a host once it is paired.
 typedef LocalJoinFactory = LocalJoinService Function(DiscoveredLocalHost host);
 
+/// Thrown by a [LocalQrScan] when the platform refused camera access.
+final class LocalQrCameraDenied implements Exception {
+  /// Creates the error.
+  const LocalQrCameraDenied();
+}
+
+/// Opens the camera and returns the first QR string it reads, or null
+/// when the player closes the scanner.
+///
+/// Throws [LocalQrCameraDenied] when camera access is refused, and any
+/// other error when the device has no usable scanner.
+typedef LocalQrScan = Future<String?> Function(BuildContext context);
+
+/// The QR trust path: scan, pair with the pinned fingerprint, join.
+final class NearbyQrPath {
+  /// Creates the path.
+  const NearbyQrPath({
+    required this.scan,
+    required this.pairingFor,
+    required this.joinFor,
+  });
+
+  /// Reads a QR string from the camera.
+  final LocalQrScan scan;
+
+  /// Starts a pairing attempt with the scanned host (see
+  /// [pairingFromQr]).
+  final LocalPairingService Function(LocalPairQrPayload payload) pairingFor;
+
+  /// The join client for the scanned host once it is paired.
+  final LocalJoinService Function(LocalPairQrPayload payload) joinFor;
+}
+
 /// Finds, verifies and pairs with a nearby host.
 class NearbyJoinPage extends StatefulWidget {
   const NearbyJoinPage({
@@ -63,6 +103,7 @@ class NearbyJoinPage extends StatefulWidget {
     required this.pairingFor,
     required this.joinFor,
     this.onPaired,
+    this.qr,
     super.key,
   });
 
@@ -78,6 +119,9 @@ class NearbyJoinPage extends StatefulWidget {
   /// Called once pairing succeeds. Defaults to replacing this page
   /// with the join screen for the paired host.
   final ValueChanged<LocalJoinService>? onPaired;
+
+  /// The QR path, or null when the device has no scanner.
+  final NearbyQrPath? qr;
 
   @override
   State<NearbyJoinPage> createState() => _NearbyJoinPageState();
@@ -201,7 +245,73 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
       return;
     }
     if (!mounted) return;
-    final join = widget.joinFor(host);
+    await _joinWith(widget.joinFor(host));
+  }
+
+  Future<void> _scan() async {
+    final qr = widget.qr;
+    if (qr == null || _busy) return;
+    final String? raw;
+    try {
+      raw = await qr.scan(context);
+    } on LocalQrCameraDenied {
+      if (!mounted) return;
+      _showQrMessage(
+        'Dekki needs camera access to scan the code. Allow it in Settings, '
+        'or type the host code instead.',
+      );
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      _showQrMessage(
+        'This device cannot scan codes. Type the host code instead.',
+      );
+      return;
+    }
+    if (!mounted || raw == null) return;
+    final LocalPairQrPayload payload;
+    try {
+      payload = LocalPairQrPayload.decode(raw);
+    } on FormatException {
+      _showQrMessage(
+        'That QR code is not a Dekki table code. Scan the code on the host.',
+      );
+      return;
+    }
+    _pairing?.close();
+    final pairing = qr.pairingFor(payload);
+    setState(() {
+      _pairing = pairing;
+      _busy = true;
+      _message = null;
+    });
+    try {
+      await pairing.pair(code: payload.code);
+    } on LocalPairingException catch (error) {
+      if (!mounted) return;
+      _showQrMessage(_pairingMessage(error.failure));
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      _showQrMessage(_pairingMessage(LocalPairingFailure.unexpected));
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    await _joinWith(qr.joinFor(payload));
+  }
+
+  void _showQrMessage(String message) {
+    _pairing?.close();
+    setState(() {
+      _pairing = null;
+      _busy = false;
+      _message = message;
+      _step = _Step.code;
+    });
+  }
+
+  Future<void> _joinWith(LocalJoinService join) async {
     final onPaired = widget.onPaired;
     if (onPaired != null) {
       onPaired(join);
@@ -267,6 +377,14 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
   );
 
   List<Widget> _codeStep() => [
+    if (_message case final message?) ...[
+      Text(
+        message,
+        key: const ValueKey('nearby-message'),
+        style: TextStyle(color: Theme.of(context).colorScheme.error),
+      ),
+      const SizedBox(height: 12),
+    ],
     const Text('Enter the code shown on the host device.'),
     const SizedBox(height: 16),
     TextField(
@@ -280,7 +398,23 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
       onSubmitted: (_) => _search(),
     ),
     const SizedBox(height: 16),
-    FilledButton(onPressed: _search, child: const Text('Find table')),
+    FilledButton(
+      onPressed: _busy ? null : _search,
+      child: const Text('Find table'),
+    ),
+    ..._scanButton(),
+  ];
+
+  List<Widget> _scanButton() => [
+    if (widget.qr != null) ...[
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        key: const ValueKey('nearby-scan'),
+        onPressed: _busy ? null : () => unawaited(_scan()),
+        icon: const Icon(Icons.qr_code_scanner),
+        label: const Text('Scan QR code'),
+      ),
+    ],
   ];
 
   List<Widget> _searchingStep(BuildContext context) {
@@ -317,7 +451,10 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
       ],
       const SizedBox(height: 16),
       TextButton(
-        onPressed: () => setState(() => _step = _Step.code),
+        onPressed: () => setState(() {
+          _message = null;
+          _step = _Step.code;
+        }),
         child: const Text('Change code'),
       ),
     ];
@@ -370,9 +507,13 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
     const Text(
       'You can still join by scanning the QR code on the host device.',
     ),
+    ..._scanButton(),
     const SizedBox(height: 16),
     TextButton(
-      onPressed: () => setState(() => _step = _Step.code),
+      onPressed: () => setState(() {
+        _message = null;
+        _step = _Step.code;
+      }),
       child: const Text('Back'),
     ),
   ];
