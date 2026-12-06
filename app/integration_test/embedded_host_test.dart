@@ -32,6 +32,10 @@ import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
+import 'package:dekki/api/local_tls.dart';
+import 'package:dekki/api/table_read_sync.dart';
+import 'package:dekki/api/transport/invite_client.dart';
+import 'package:dekki/features/local/local_table_read_transport.dart';
 import 'package:dekki/features/local/pairing/local_pairing_service.dart';
 import 'package:dekki/features/local/pairing/sas.dart';
 import 'package:dekki/features/local/pairing/secure_credential_store.dart';
@@ -568,6 +572,48 @@ void main() {
       qr.close();
       expect(second, isNot(credential));
       expect((await store.read(fingerprint))?.credential, second);
+
+      // Table reads over the paired host (#575): create a table as the
+      // paired principal, read it through the local transport, then
+      // stop the host and see "Waiting for host".
+      final pinned = LocalTls.pinnedClient(fingerprint: fingerprint);
+      try {
+        final created = await createSession(
+          pinned,
+          endpoint,
+          request: CreateSessionRequest(
+            requestId: newInviteRequestId(),
+            title: 'Local',
+            displayName: 'Ada',
+          ),
+          token: second,
+        );
+        final sync = TableReadSync(
+          sessionId: created.session.sessionId,
+          transport: LocalTableReadTransport(
+            endpoint: endpoint,
+            client: pinned,
+          ),
+          tokens: LocalTableTokens(fingerprint: fingerprint, store: store),
+        );
+        try {
+          await sync.show(TablePollMode.lobby);
+          expect(sync.current.connection, TableConnection.connected);
+          expect(sync.current.session?.title, 'Local');
+          expect(sync.current.session?.members.single.displayName, 'Ada');
+
+          await session.stop();
+          session = null;
+          await sync.show(TablePollMode.playing);
+          expect(sync.current.connection, TableConnection.waitingForHost);
+          // The table stays visible while the host is away.
+          expect(sync.current.session?.title, 'Local');
+        } finally {
+          await sync.dispose();
+        }
+      } finally {
+        pinned.close();
+      }
     } finally {
       if (session != null) {
         await session.stop();
