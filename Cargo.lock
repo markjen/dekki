@@ -881,6 +881,7 @@ dependencies = [
  "dekki-proto",
  "dekki-rules-core",
  "dekki-store",
+ "dekki-store-firestore",
  "dekki-store-sqlite",
  "dekki-table",
  "firestore",

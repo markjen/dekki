@@ -10,6 +10,8 @@ on:
       - crates/service/**
       - crates/auth/**
       - crates/store/**
+      - crates/store-firestore/**
+      - crates/store-sqlite/**
       - crates/table/**
       - crates/proto/**
   push:
@@ -22,6 +24,8 @@ on:
       - crates/service/**
       - crates/auth/**
       - crates/store/**
+      - crates/store-firestore/**
+      - crates/store-sqlite/**
       - crates/table/**
       - crates/proto/**
   workflow_dispatch:
@@ -57,17 +61,73 @@ jobs:
             exit 1
           fi
 
+      # With every other Terraform var but no DEKKI_STORE,
+      # identity-platform mode must refuse to start on the in-memory
+      # store, which loses tables on scale-to-zero (#290).
+      - name: Refuse to start on the in-memory store
+        run: |
+          if timeout 15 docker run --rm \
+            -e PORT=8080 \
+            -e DEKKI_IDENTITY_PLATFORM_PROJECT=dekki-staging \
+            -e DEKKI_INTEROP_ORIGIN=https://play.staging.dekki.games \
+            -e DEKKI_INVITE_INDEX_KEYS=1:0101010101010101010101010101010101010101010101010101010101010101 \
+            -e DEKKI_INVITE_WRAP_KEY=0202020202020202020202020202020202020202020202020202020202020202 \
+            dekki-server:ci; then
+            echo "dekki-server started without DEKKI_STORE; expected a startup error"
+            exit 1
+          fi
+
+      # The smoke run's store: Cloud Run reaches Firestore with the
+      # runtime identity, which CI does not have, so the image talks to
+      # the emulator instead. Same setup as firestore.yml.
+      - name: Set up Java 25 (Firestore emulator)
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up gcloud (Firestore emulator)
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
+        with:
+          install_components: cloud-firestore-emulator
+
+      - name: Start the Firestore emulator
+        shell: bash
+        # IPv4 only: see firestore.yml.
+        env:
+          JAVA_TOOL_OPTIONS: -Djava.net.preferIPv4Stack=true
+        run: |
+          set -euo pipefail
+          gcloud emulators firestore start \
+            --host-port=127.0.0.1:8085 --project=dekki-staging \
+            > "$RUNNER_TEMP/firestore-emulator.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            if (exec 3<>/dev/tcp/127.0.0.1/8085) 2>/dev/null; then
+              exec 3<&- 3>&-
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Firestore emulator did not start in time"
+          cat "$RUNNER_TEMP/firestore-emulator.log"
+          exit 1
+
       - name: Smoke-test the image
         run: |
           # Only the env vars Terraform sets for the environment: the
-          # Identity Platform project and the allowed origin, plus
-          # PORT, which Cloud Run injects. No DEKKI_INTEROP_ADDR —
-          # the binary binds 0.0.0.0:$PORT on its own (#290).
+          # Identity Platform project, the allowed origin and the
+          # Firestore table store, plus PORT, which Cloud Run injects.
+          # No DEKKI_INTEROP_ADDR — the binary binds 0.0.0.0:$PORT on
+          # its own (#290). FIRESTORE_EMULATOR_HOST stands in for the
+          # runtime identity's credentials; host networking lets the
+          # container reach the emulator on the runner's loopback.
           # The invite keys are test-only values for CI (#73): the
           # binary requires them in identity-platform mode, and CI has
           # no Terraform secrets — never use these in production.
-          docker run -d --name dekki-server-ci -p 18099:8080 \
-            -e PORT=8080 \
+          docker run -d --name dekki-server-ci --network host \
+            -e PORT=18099 \
+            -e DEKKI_STORE=firestore:dekki-staging \
+            -e FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 \
             -e DEKKI_IDENTITY_PLATFORM_PROJECT=dekki-staging \
             -e DEKKI_INTEROP_ORIGIN=https://play.staging.dekki.games \
             -e DEKKI_INVITE_INDEX_KEYS=1:0101010101010101010101010101010101010101010101010101010101010101 \
@@ -94,3 +154,8 @@ jobs:
             | grep -q interop-v1
           docker logs dekki-server-ci
           docker stop dekki-server-ci
+
+      - name: Show the emulator log on failure
+        if: failure()
+        shell: bash
+        run: cat "$RUNNER_TEMP/firestore-emulator.log" || true
