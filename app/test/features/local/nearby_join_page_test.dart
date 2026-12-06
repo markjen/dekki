@@ -1,0 +1,267 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dekki/features/local/nearby_join_page.dart';
+import 'package:dekki/features/local/pairing/discovery.dart';
+import 'package:dekki/features/local/pairing/local_join.dart';
+import 'package:dekki/features/local/pairing/sas.dart';
+import 'package:dekki/features/local/pairing/secure_credential_store.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+
+const _fp = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+const _impostor =
+    'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
+
+LocalServiceRecord _record({
+  String name = 'Kitchen host',
+  String host = '192.168.1.10',
+  String fp = _fp,
+  String code = 'ABCD-EFGH',
+}) => LocalServiceRecord(
+  name: name,
+  host: host,
+  port: 8443,
+  txt: {'v': '1', 'code': code, 'fp': fp},
+);
+
+class _Browser implements LocalHostBrowser {
+  // Closed in tearDown.
+  // ignore: close_sinks
+  final controller = StreamController<LocalServiceRecord>();
+
+  @override
+  Stream<LocalServiceRecord> browse() => controller.stream;
+}
+
+/// A host that serves its own fingerprint and accepts `ABCD-EFGH`.
+class _Host {
+  final requests = <String>[];
+
+  /// The fingerprint `/local/v1/info` serves; defaults to the pinned one.
+  String? served;
+
+  MockClient client(String fingerprint) => MockClient((request) async {
+    requests.add(request.url.path);
+    if (request.url.path == '/local/v1/info') {
+      return http.Response(
+        jsonEncode({'fingerprint': served ?? fingerprint}),
+        200,
+      );
+    }
+    if (request.url.path == '/local/v1/pair') {
+      final body = jsonDecode(request.body) as Map<String, Object?>;
+      if (body['code'] != 'ABCD-EFGH') {
+        return http.Response(
+          jsonEncode({'code': 'unauthenticated', 'message': 'wrong code'}),
+          401,
+        );
+      }
+      return http.Response(
+        jsonEncode({
+          'subject': 'lp-0123456789abcdef0123456789abcdef',
+          'credential': 'local-jwt',
+          'expires_in_s': 2592000,
+        }),
+        200,
+      );
+    }
+    return http.Response('not found', 404);
+  });
+}
+
+void main() {
+  late _Browser browser;
+  late _Host host;
+  late _MemoryStore memory;
+  LocalJoinService? paired;
+
+  setUp(() {
+    browser = _Browser();
+    final opened = browser;
+    // Not awaited: an unlistened controller's close never completes.
+    addTearDown(() => unawaited(opened.controller.close()));
+    host = _Host();
+    memory = _MemoryStore();
+    paired = null;
+  });
+
+  Future<void> pump(WidgetTester tester, {LocalHostBrowser? using}) async {
+    final store = LocalCredentialStore(store: memory);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: NearbyJoinPage(
+          browser: using ?? browser,
+          pairingFor: (h) => h.pairing(
+            clientFactory: ({required endpoint, required fingerprint}) =>
+                host.client(fingerprint),
+            credentialStore: store,
+          ),
+          joinFor: (h) => LocalJoinService(
+            endpoint: h.endpoint,
+            fingerprint: h.fingerprint,
+            client: host.client(h.fingerprint),
+            credentialStore: store,
+          ),
+          onPaired: (join) => paired = join,
+        ),
+      ),
+    );
+  }
+
+  Future<void> search(WidgetTester tester, String code) async {
+    await tester.enterText(find.byKey(const ValueKey('nearby-code')), code);
+    await tester.tap(find.text('Find table'));
+    await tester.pump();
+  }
+
+  Future<void> announce(WidgetTester tester, LocalServiceRecord record) async {
+    browser.controller.add(record);
+    await tester.pump();
+  }
+
+  testWidgets('a malformed code shows an error and does not browse', (
+    tester,
+  ) async {
+    await pump(tester);
+    await search(tester, 'nope');
+    expect(find.text('Enter the 8-character code'), findsOneWidget);
+    expect(browser.controller.hasListener, isFalse);
+  });
+
+  testWidgets('lists only hosts advertising the typed code', (tester) async {
+    await pump(tester);
+    await search(tester, 'abcd efgh');
+    expect(find.text('Looking for ABCD-EFGH on this network…'), findsOneWidget);
+
+    await announce(tester, _record(name: 'Other table', code: 'WXYZ-2345'));
+    expect(find.text('Other table'), findsNothing);
+
+    await announce(tester, _record());
+    expect(find.text('Kitchen host'), findsOneWidget);
+    expect(find.textContaining('More than one device'), findsNothing);
+  });
+
+  testWidgets('warns when more than one host shows the code', (tester) async {
+    await pump(tester);
+    await search(tester, 'ABCD-EFGH');
+    await announce(tester, _record());
+    await announce(
+      tester,
+      _record(name: 'Impostor', host: '192.168.1.66', fp: _impostor),
+    );
+    expect(find.text('Kitchen host'), findsOneWidget);
+    expect(find.text('Impostor'), findsOneWidget);
+    expect(find.textContaining('More than one device'), findsOneWidget);
+  });
+
+  testWidgets('a matching pairing code pairs and hands over the join client', (
+    tester,
+  ) async {
+    await pump(tester);
+    await search(tester, 'ABCD-EFGH');
+    await announce(tester, _record());
+    await tester.tap(find.text('Kitchen host'));
+    await tester.pumpAndSettle();
+
+    final sas = shortAuthString(_fp);
+    expect(find.text(sas), findsOneWidget);
+
+    await tester.enterText(find.byKey(const ValueKey('nearby-sas-input')), sas);
+    await tester.tap(find.text('Pair'));
+    await tester.pumpAndSettle();
+
+    expect(paired, isNotNull);
+    expect(paired!.fingerprint, _fp);
+    expect(await paired!.isPaired, isTrue);
+    expect(host.requests, ['/local/v1/info', '/local/v1/pair']);
+  });
+
+  testWidgets(
+    'a different pairing code stops pairing without sending the code',
+    (tester) async {
+      await pump(tester);
+      await search(tester, 'ABCD-EFGH');
+      await announce(tester, _record());
+      await tester.tap(find.text('Kitchen host'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('nearby-sas-input')),
+        '000-000',
+      );
+      await tester.tap(find.text('Pair'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'The pairing codes do not match. Pairing with this host stopped.',
+        ),
+        findsOneWidget,
+      );
+      expect(paired, isNull);
+      expect(host.requests, isNot(contains('/local/v1/pair')));
+      expect(memory.values, isEmpty);
+    },
+  );
+
+  testWidgets('a host serving another key is refused before the SAS', (
+    tester,
+  ) async {
+    // The advertisement names _fp, but the host behind it serves another.
+    host.served = _impostor;
+    await pump(tester);
+    await search(tester, 'ABCD-EFGH');
+    await announce(tester, _record());
+    await tester.tap(find.text('Kitchen host'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('This host could not prove who it is. Pairing stopped.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('nearby-sas')), findsNothing);
+    expect(host.requests, ['/local/v1/info']);
+  });
+
+  testWidgets('a permission denial explains it and offers the QR path', (
+    tester,
+  ) async {
+    await pump(tester);
+    await search(tester, 'ABCD-EFGH');
+    browser.controller.addError(const LocalDiscoveryDenied());
+    await tester.pump();
+    expect(find.textContaining('needs permission'), findsOneWidget);
+    expect(find.textContaining('scanning the QR code'), findsOneWidget);
+  });
+
+  testWidgets('a device without discovery offers the QR path', (tester) async {
+    await pump(tester, using: const UnavailableLocalHostBrowser());
+    await search(tester, 'ABCD-EFGH');
+    await tester.pump();
+    expect(
+      find.text('This device cannot look for nearby tables.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('scanning the QR code'), findsOneWidget);
+  });
+}
+
+final class _MemoryStore implements SecureValueStore {
+  final values = <String, String>{};
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    values.remove(key);
+  }
+}
