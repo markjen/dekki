@@ -5,7 +5,9 @@ name: Release iOS
 # from the ios-testflight environment secrets, and upload uses an App
 # Store Connect API key — plain xcodebuild, no fastlane (the "or
 # equivalent" in #107). The release build includes the embedded-host
-# xcframework, so the FFI build runs before any app build here.
+# xcframework, so the FFI build runs before any app build here. A PR
+# signing-check job builds the unsigned production app and verifies it
+# contains the embedded-host library.
 #
 # Human-gated setup (see docs/runbooks/release-mobile.md): Apple
 # Developer Program membership, App Store Connect app record for
@@ -50,16 +52,18 @@ jobs:
         run: |
           set -euo pipefail
           bash ../scripts/build-ios-ffi.sh
-      - name: Build an unsigned production IPA
+      - name: Build an unsigned production app
         run: |
           set -euo pipefail
           flutter pub get
-          flutter build ipa --no-codesign --flavor prod --target lib/main_prod.dart
-          ipa=$(echo build/ios/ipa/*.ipa)
-          test -f "$ipa"
-          # The embedded host ships inside the IPA; the plugin builds
-          # without the framework, so verify it is actually there.
-          unzip -l "$ipa" | grep -q 'libdekki_ffi'
+          # `flutter build ipa --no-codesign` produces no IPA (codesigning
+          # disabled skips the IPA step), so validate the unsigned app
+          # bundle the same build produces instead.
+          flutter build ios --no-codesign --flavor prod --target lib/main_prod.dart
+          test -d build/ios/iphoneos/Runner.app
+          # The embedded host ships inside the app; the plugin builds
+          # without the framework, so verify the library is actually there.
+          find build/ios/iphoneos/Runner.app -name 'libdekki_ffi.dylib' | grep -q .
 
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ios/v')
@@ -168,7 +172,7 @@ jobs:
             CODE_SIGN_STYLE=Manual \
             DEVELOPMENT_TEAM="${{ steps.signing.outputs.team_id }}" \
             CODE_SIGN_IDENTITY="Apple Distribution" \
-            PROVISIONING_PROFILE_SPECIFIER="${{ steps.signing.outputs.profile_uuid }}"
+            PROVISIONING_PROFILE_SPECIFIER="${{ steps.signing.outputs.profile_name }}"
           codesign -dv --verbose=4 build/Runner.xcarchive/Products/Applications/Runner.app 2>&1 \
             | grep -q 'Authority=Apple Distribution'
       - name: Export and upload to TestFlight
