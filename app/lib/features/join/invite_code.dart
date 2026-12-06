@@ -64,7 +64,11 @@ bool _isCrockford(int unit) {
 ///
 /// The web app lives under `play.` with join links at `/j/<code>`
 /// (see `docs/roadmap.md`); the apex domain is still open in #53, so the
-/// host is injectable and defaults to `play.dekki.games` until then.
+/// host is injectable. Callers must pass the flavor's
+/// `AppConfig.joinLinkBase` (#540): staging links resolve only on the
+/// staging API, so a staging share built on the prod default sends
+/// followers to a host where the code does not exist. The default stays
+/// `play.dekki.games` for callers without a config (prod).
 Uri joinLinkForCode(String canonicalCode, {Uri? base}) {
   final host = base ?? Uri.parse('https://play.dekki.games');
   return host.replace(pathSegments: ['j', canonicalCode]);

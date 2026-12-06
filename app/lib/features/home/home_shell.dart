@@ -46,12 +46,18 @@ class HomeShell extends StatefulWidget {
     this.inviteResolver = const UnavailableInviteServices(),
     this.tableCreator = const UnavailableInviteServices(),
     this.tableJoiner = const UnavailableInviteServices(),
+    this.linkBase,
     super.key,
   });
 
   final String appName;
   final WidgetBuilder settingsBuilder;
   final RecentTablesSource recentTablesSource;
+
+  /// Base URL for invite join links (#540); threaded to the create flow
+  /// so the share invite uses this flavor's play host. Null keeps
+  /// `joinLinkForCode`'s prod default.
+  final Uri? linkBase;
 
   /// History reads for the History tab (#99); the app wires the dev
   /// fake in the dev flavor. Defaults to unavailable: the tab shows its
@@ -148,6 +154,7 @@ class _HomeShellState extends State<HomeShell> {
         inviteResolver: widget.inviteResolver,
         tableCreator: widget.tableCreator,
         tableJoiner: widget.tableJoiner,
+        linkBase: widget.linkBase,
       ),
       _Destination.table => Center(
         child: Text(_currentTable?.name ?? 'No active table'),
@@ -252,6 +259,7 @@ class _HomePage extends StatelessWidget {
     required this.inviteResolver,
     required this.tableCreator,
     required this.tableJoiner,
+    this.linkBase,
   });
 
   /// The Recent tables section: loading spinner, retryable error, or the
@@ -261,6 +269,9 @@ class _HomePage extends StatelessWidget {
   final InviteResolver inviteResolver;
   final TableCreator tableCreator;
   final TableJoiner tableJoiner;
+
+  /// Base URL for invite join links (#540), passed to the create flow.
+  final Uri? linkBase;
 
   @override
   Widget build(BuildContext context) {
@@ -294,8 +305,10 @@ class _HomePage extends StatelessWidget {
                   FilledButton.icon(
                     onPressed: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(
-                        builder: (context) =>
-                            CreateTablePage(tableCreator: tableCreator),
+                        builder: (context) => CreateTablePage(
+                          tableCreator: tableCreator,
+                          linkBase: linkBase,
+                        ),
                       ),
                     ),
                     icon: const Icon(Icons.add),

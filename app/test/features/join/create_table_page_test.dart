@@ -51,10 +51,14 @@ class _TestCreator implements TableCreator {
 Future<void> _pumpCreatePage(
   WidgetTester tester, {
   TableCreator? creator,
+  Uri? linkBase,
 }) async {
   await tester.pumpWidget(
     buildDekkiTestApp(
-      child: CreateTablePage(tableCreator: creator ?? _TestCreator()),
+      child: CreateTablePage(
+        tableCreator: creator ?? _TestCreator(),
+        linkBase: linkBase,
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -92,6 +96,27 @@ void main() {
 
     expect(creator.lastTitle, defaultTableTitle);
     expect(find.text(defaultTableTitle), findsOneWidget);
+  });
+
+  testWidgets('staging link base flows through to the invite QR (#540)', (
+    tester,
+  ) async {
+    await _pumpCreatePage(
+      tester,
+      linkBase: Uri.parse('https://play.staging.dekki.games'),
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
+    await tester.pumpAndSettle();
+
+    final semantics = tester.ensureSemantics();
+    expect(
+      find.bySemanticsLabel(
+        'QR code for https://play.staging.dekki.games/j/K7QX-4MND',
+      ),
+      findsOneWidget,
+    );
+    semantics.dispose();
   });
 
   testWidgets('Nearby explains #31 and does not create', (tester) async {

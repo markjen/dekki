@@ -34,6 +34,7 @@ class AppConfig {
     required this.flavor,
     required this.appName,
     required this.apiBaseUrl,
+    required this.joinLinkBase,
     required this.bundleId,
     this.identityApiKey,
   });
@@ -54,6 +55,7 @@ class AppConfig {
           flavor: AppFlavor.dev,
           appName: 'Dekki Dev',
           apiBaseUrl: validatedOverride ?? Uri.parse('http://localhost:8080'),
+          joinLinkBase: Uri.parse('http://localhost:8080'),
           bundleId: 'app.dekki.dev',
           identityApiKey: identityApiKey,
         );
@@ -63,6 +65,7 @@ class AppConfig {
           appName: 'Dekki Staging',
           apiBaseUrl:
               validatedOverride ?? Uri.parse('https://api.staging.dekki.games'),
+          joinLinkBase: Uri.parse('https://play.staging.dekki.games'),
           bundleId: 'app.dekki.staging',
           identityApiKey: identityApiKey,
         );
@@ -71,6 +74,7 @@ class AppConfig {
           flavor: AppFlavor.prod,
           appName: 'Dekki',
           apiBaseUrl: validatedOverride ?? Uri.parse('https://api.dekki.games'),
+          joinLinkBase: Uri.parse('https://play.dekki.games'),
           bundleId: 'app.dekki',
           identityApiKey: identityApiKey,
         );
@@ -159,6 +163,14 @@ class AppConfig {
   final AppFlavor flavor;
   final String appName;
   final Uri apiBaseUrl;
+
+  /// Base URL for invite join links (`/j/<code>`), per flavor (#540):
+  /// staging shares `play.staging.dekki.games` so the code resolves on
+  /// the staging API instead of prod. Dev has no stable play host (the
+  /// web app runs on an ephemeral localhost port), so it reuses the
+  /// local API origin.
+  final Uri joinLinkBase;
+
   final String bundleId;
 
   /// Identity Platform web API key for anonymous sign-in, or null when
