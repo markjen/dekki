@@ -11,10 +11,9 @@
 //! act folds through `Act`, the owner settles the hand, and the chips
 //! are conserved.
 //!
-//! The kill/restart resume test is `#[ignore]`d: it needs the SQLite
-//! store, which is blocked on #72 (serde for `SessionState`,
-//! `TableEvent`, `Principal`). Un-ignore it when the binary switches
-//! stores.
+//! The kill/restart resume test kills the daemon and restarts it: both
+//! clients resume from committed state, since the binary runs on the
+//! SQLite store in the data directory (#72).
 
 use std::net::TcpListener;
 use std::path::Path;
