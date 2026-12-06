@@ -24,8 +24,8 @@ emulator = ["firestore"]
 # The Firestore table and report stores (#290, #71). On by default so
 # `dekki-server` and `cargo test -p dekki-service` keep them. The embedded
 # host (`dekki-host`, `dekki-ffi`) builds without it: firestore pulls
-# reqwest's native-tls (openssl-sys) and aws-lc-sys into the Android and
-# iOS builds, and a phone never talks to Firestore (#545).
+# reqwest's native-tls, and so openssl-sys, into the Android and iOS
+# builds, and a phone never talks to Firestore (#545).
 firestore = ["dep:firestore", "dep:dekki-store-firestore"]
 default = ["firestore"]
 

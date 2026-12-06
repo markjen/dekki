@@ -8,7 +8,8 @@
 //!
 //! [`ReportStore`] is the seam for the durable adapter: the MVP queue is
 //! [`MemoryReportStore`], held in process memory by the service, and
-//! [`super::firestore::FirestoreReportStore`] is the Firestore-backed
+//! `super::firestore::FirestoreReportStore` (the `firestore` feature) is
+//! the Firestore-backed
 //! implementation the server uses when `DEKKI_REPORTS_FIRESTORE_PROJECT`
 //! is set (see `docs/runbooks/reports.md`). Either store answers the same
 //! RPC; the in-memory queue is what tests and local runs use. Each filed

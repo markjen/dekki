@@ -2,7 +2,8 @@
 //! the append-only report queue.
 //!
 //! Name filtering lives in [`names`]; the report queue in [`reports`]
-//! (in-memory) and [`firestore`] (durable, when configured); the word
+//! (in-memory) and `firestore` (durable, when configured; behind the
+//! default `firestore` feature); the word
 //! lists in [`blocklist`]. None of this touches game state: validation
 //! is a precondition on names the service already stores, and reports
 //! carry identifiers and the reported name only.
