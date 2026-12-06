@@ -8,7 +8,9 @@
 /// later. Invalid, rotated, expired and rate-limited codes all show one
 /// message — "Ask the host for a new link" — with the code kept editable,
 /// so a guesser cannot tell which codes once existed. An online failure
-/// keeps the entered values for retry.
+/// keeps the entered values for retry, and the retry reuses the join
+/// attempt's `request_id` (#529), so a lost response replays the
+/// original receipt instead of joining a second time.
 ///
 /// A deep link `/j/<code>` lands here with the code prefilled and the
 /// preview resolved automatically (the route lives in `app/router.dart`).
@@ -16,6 +18,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../api/transport/invite_client.dart';
 import '../lobby/report_name_validation.dart';
 import 'invite_code.dart';
 import 'invite_resolution.dart';
@@ -60,6 +63,13 @@ class _JoinPageState extends State<JoinPage> {
   bool _formatError = false;
   String? _nameError;
   InviteFailure? _failure;
+
+  /// Idempotency key for the current join attempt (#529). Minted on
+  /// the first tap and reused across retries after an unknown outcome;
+  /// cleared on success, on a known rejection, and whenever the player
+  /// edits the attempt's inputs, so a retry never replays a stale
+  /// code or name.
+  String? _pendingRequestId;
 
   @override
   void initState() {
@@ -142,6 +152,10 @@ class _JoinPageState extends State<JoinPage> {
       return;
     }
     final name = validation.name!;
+    // Minted once per attempt, outside the call, so a screen-level
+    // retry after a lost response replays the original receipt with
+    // the same ID instead of joining a second time (#529).
+    _pendingRequestId ??= newInviteRequestId();
     setState(() {
       _busy = true;
       _nameError = null;
@@ -151,8 +165,10 @@ class _JoinPageState extends State<JoinPage> {
       final joined = await widget.tableJoiner.joinTable(
         canonicalCode: preview.code,
         displayName: name,
+        requestId: _pendingRequestId,
       );
       if (!mounted) return;
+      _pendingRequestId = null;
       widget.onJoined?.call(joined);
       if (!mounted) return;
       setState(() {
@@ -168,11 +184,14 @@ class _JoinPageState extends State<JoinPage> {
         _failure = error.failure;
         if (error.failure != InviteFailure.unavailable) {
           // An inactive or rate-limited code goes back to the editable
-          // code step; an online failure stays on the preview so the
-          // entered name is kept for retry.
+          // code step, and the attempt's request_id is dropped: the
+          // outcome is known, so the next join starts fresh.
+          _pendingRequestId = null;
           _preview = null;
           _step = _Step.code;
         }
+        // An online failure stays on the preview so the entered name
+        // is kept for retry — and the attempt's request_id with it.
       });
     }
   }
@@ -184,6 +203,7 @@ class _JoinPageState extends State<JoinPage> {
       _preview = null;
       _failure = null;
       _formatError = false;
+      _pendingRequestId = null;
       _step = _Step.code;
     });
   }
@@ -234,6 +254,9 @@ class _JoinPageState extends State<JoinPage> {
           textCapitalization: TextCapitalization.characters,
           enabled: !_busy,
           onChanged: (_) {
+            // Editing the code starts a fresh attempt: a retry must
+            // not replay the previous code.
+            _pendingRequestId = null;
             if (_formatError || failure != null) {
               setState(() {
                 _formatError = false;
@@ -309,6 +332,9 @@ class _JoinPageState extends State<JoinPage> {
           textCapitalization: TextCapitalization.words,
           enabled: !_busy,
           onChanged: (_) {
+            // Editing the name starts a fresh attempt: a retry must
+            // not replay the previous name.
+            _pendingRequestId = null;
             if (_nameError != null) setState(() => _nameError = null);
           },
           onSubmitted: (_) => _join(),

@@ -3,8 +3,10 @@
 /// Follows the mockup in `docs/ui-design.md` ("Create table") and
 /// `docs/user-flows.md`: the game and its settings are picked in the lobby
 /// (#87), not here — creating lands on the share invite with Copy code and
-/// a QR code. An online failure keeps the entered values for retry. The
-/// Nearby path is wired in #31, so choosing Nearby explains that and
+/// a QR code. An online failure keeps the entered values for retry, and
+/// the retry reuses the create attempt's `request_id` (#529), so a lost
+/// response replays the original receipt instead of creating a second
+/// table. The Nearby path is wired in #31, so choosing Nearby explains that and
 /// offers Online instead of pretending to pair.
 ///
 /// The host's display name is optional here; it is the `display_name` of
@@ -13,6 +15,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../api/transport/invite_client.dart';
 import '../join/invite_resolution.dart';
 import '../join/share_invite_page.dart';
 import '../lobby/report_name_validation.dart';
@@ -46,6 +49,13 @@ class _CreateTablePageState extends State<CreateTablePage> {
   bool _nearbyUnavailable = false;
   String? _titleError;
   String? _hostNameError;
+
+  /// Idempotency key for the current create attempt (#529). Minted on
+  /// the first tap and reused across retries after an unknown outcome;
+  /// cleared on success, on a known rejection, and whenever the player
+  /// edits the attempt's inputs, so a retry never replays a stale
+  /// title or name.
+  String? _pendingRequestId;
 
   @override
   void dispose() {
@@ -86,13 +96,19 @@ class _CreateTablePageState extends State<CreateTablePage> {
       _failed = false;
       _nearbyUnavailable = false;
     });
+    // Minted once per attempt, outside the call, so a screen-level
+    // retry after a lost response replays the original receipt with
+    // the same ID instead of creating a second table (#529).
+    _pendingRequestId ??= newInviteRequestId();
     try {
       final created = await widget.tableCreator.createTable(
         title: _title,
         mode: _mode,
         displayName: _hostNameController.text.trim(),
+        requestId: _pendingRequestId,
       );
       if (!mounted) return;
+      _pendingRequestId = null;
       final hostName = _hostNameController.text.trim();
       await Navigator.of(context).pushReplacement<void, void>(
         MaterialPageRoute(
@@ -103,9 +119,14 @@ class _CreateTablePageState extends State<CreateTablePage> {
           ),
         ),
       );
-    } on InviteException {
+    } on InviteException catch (error) {
       if (!mounted) return;
-      // Any creation failure keeps the entered values for retry.
+      // Any creation failure keeps the entered values for retry. The
+      // attempt's request_id is kept only when the outcome is unknown
+      // (`unavailable`): a known rejection starts a fresh attempt.
+      if (error.failure != InviteFailure.unavailable) {
+        _pendingRequestId = null;
+      }
       setState(() {
         _busy = false;
         _failed = true;
@@ -135,6 +156,9 @@ class _CreateTablePageState extends State<CreateTablePage> {
                 textCapitalization: TextCapitalization.words,
                 enabled: !_busy,
                 onChanged: (_) {
+                  // Editing the attempt's inputs starts a fresh attempt:
+                  // a retry must not replay the previous title.
+                  _pendingRequestId = null;
                   if (_titleError != null) {
                     setState(() => _titleError = null);
                   }
@@ -158,6 +182,7 @@ class _CreateTablePageState extends State<CreateTablePage> {
                           _mode = selection.single;
                           _nearbyUnavailable = false;
                           _failed = false;
+                          _pendingRequestId = null;
                         });
                       },
               ),
@@ -180,6 +205,9 @@ class _CreateTablePageState extends State<CreateTablePage> {
                 textCapitalization: TextCapitalization.words,
                 enabled: !_busy,
                 onChanged: (_) {
+                  // Editing the attempt's inputs starts a fresh attempt:
+                  // a retry must not replay the previous host name.
+                  _pendingRequestId = null;
                   if (_hostNameError != null) {
                     setState(() => _hostNameError = null);
                   }

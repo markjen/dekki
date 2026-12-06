@@ -119,6 +119,7 @@ final class TableServiceInviteServices extends InviteServices {
     required String title,
     required TableMode mode,
     required String displayName,
+    String? requestId,
   }) async {
     if (mode == TableMode.nearby) {
       throw const InviteException(InviteFailure.unavailable);
@@ -126,14 +127,16 @@ final class TableServiceInviteServices extends InviteServices {
     try {
       // Minted once per user action, outside [_call], so the retry
       // after `unauthenticated` replays the original receipt with the
-      // same ID instead of creating a second table.
-      final requestId = transport.newInviteRequestId();
+      // same ID instead of creating a second table. A caller that
+      // already minted one for this attempt (a screen-level retry)
+      // passes it in, so the retry replays instead of minting fresh.
+      final id = requestId ?? transport.newInviteRequestId();
       final response = await _call(
         (token) => transport.createSession(
           _client,
           apiBaseUrl,
           request: CreateSessionRequest(
-            requestId: requestId,
+            requestId: id,
             title: title,
             displayName: displayName.trim().isEmpty
                 ? defaultGuestDisplayName
@@ -164,18 +167,21 @@ final class TableServiceInviteServices extends InviteServices {
   Future<JoinedTable> joinTable({
     required String canonicalCode,
     required String displayName,
+    String? requestId,
   }) async {
     try {
       // Minted once per user action, outside [_call], so the retry
       // after `unauthenticated` replays the original receipt with the
-      // same ID instead of joining a second time.
-      final requestId = transport.newInviteRequestId();
+      // same ID instead of joining a second time. A caller that
+      // already minted one for this attempt (a screen-level retry)
+      // passes it in, so the retry replays instead of minting fresh.
+      final id = requestId ?? transport.newInviteRequestId();
       final response = await _call(
         (token) => transport.joinSession(
           _client,
           apiBaseUrl,
           request: JoinSessionRequest(
-            requestId: requestId,
+            requestId: id,
             joinCode: canonicalCode,
             displayName: displayName.trim().isEmpty
                 ? defaultGuestDisplayName
