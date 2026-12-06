@@ -22,7 +22,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use crate::machine::{SessionState, TableEvent};
 
 #[cfg(doc)]
-use dekki_proto::dekki::card::v1::GameRules;
+use dekki_proto::v1::GameRules;
 
 /// Serde helpers that store a prost message as base64 protobuf bytes.
 ///
