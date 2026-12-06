@@ -44,10 +44,9 @@ module "web" {
   hosting_site_id = "dekki-prod"
   service_name    = module.app.service_name
 
-  # DRAFT — do not land until dekki.games is verified for
-  # dekki-prod (Search Console, once per project): the mapping
-  # create fails without it. play.dekki.games and the apex
-  # dekki.games do not need that verification. See
-  # infra/modules/web/README.md.
+  # dekki.games is verified for dekki-prod (Search Console, once
+  # per project) — the api. mapping create requires it.
+  # play.dekki.games and the apex dekki.games do not need that
+  # verification. See infra/modules/web/README.md.
   enable_api_mapping = true
 }
