@@ -18,10 +18,10 @@
 ///   #63) as well as the rules' `starting_stack`; the run layer passes
 ///   real per-seat stacks when it deals (#64).
 /// * Hearts target 0 means the engine default of 100; Euchre target 0
-///   means the proto default of 10. Euchre's `stick_the_dealer` is left
-///   at its proto default (false: redeal) pending the owner decision in
-///   #42, and `allow_defend_alone` stays false — the module refuses
-///   runs that set it.
+///   means the proto default of 10. Euchre's `stick_the_dealer` is the
+///   official default (true, confirmed Dec 6, 2026, #42) and
+///   `allow_defend_alone` stays false — the module refuses runs that
+///   set it (no defend-alone flow is pinned yet).
 library;
 
 import 'package:fixnum/fixnum.dart';
@@ -97,14 +97,16 @@ class LobbyGameSettings {
     required this.bigBlind,
     required this.startingStack,
   }) : game = LobbyGame.texasHoldEm,
-       targetScore = 0;
+       targetScore = 0,
+       stickTheDealer = false;
 
   const LobbyGameSettings.hearts({required this.targetScore})
     : game = LobbyGame.hearts,
       seats = 4,
       smallBlind = 0,
       bigBlind = 0,
-      startingStack = 0;
+      startingStack = 0,
+      stickTheDealer = false;
 
   const LobbyGameSettings.bigTwo()
     : game = LobbyGame.bigTwo,
@@ -112,14 +114,17 @@ class LobbyGameSettings {
       smallBlind = 0,
       bigBlind = 0,
       startingStack = 0,
-      targetScore = 0;
+      targetScore = 0,
+      stickTheDealer = false;
 
-  const LobbyGameSettings.euchre({required this.targetScore})
-    : game = LobbyGame.euchre,
-      seats = 4,
-      smallBlind = 0,
-      bigBlind = 0,
-      startingStack = 0;
+  const LobbyGameSettings.euchre({
+    required this.targetScore,
+    this.stickTheDealer = true,
+  }) : game = LobbyGame.euchre,
+       seats = 4,
+       smallBlind = 0,
+       bigBlind = 0,
+       startingStack = 0;
 
   final LobbyGame game;
 
@@ -131,6 +136,12 @@ class LobbyGameSettings {
   final int bigBlind;
   final int startingStack;
   final int targetScore;
+
+  /// Euchre only: whether the dealer must name trump when everyone
+  /// passes in the second round (stick-the-dealer, the official default
+  /// per #42) instead of redealing. Carried through Choose game so
+  /// re-selecting Euchre does not silently reset a leader's flip.
+  final bool stickTheDealer;
 
   /// Defaults for [game], prefilled from the current rules when they are
   /// for the same game, else from the table default stack.
@@ -172,6 +183,11 @@ class LobbyGameSettings {
                 currentRules!.euchre.targetScore > 0
             ? currentRules.euchre.targetScore
             : defaultEuchreTarget,
+        // Carry the current flip through: re-selecting Euchre must not
+        // silently reset a leader's stick/redeal choice (#42).
+        stickTheDealer:
+            currentRules?.hasEuchre() != true ||
+            currentRules!.euchre.stickTheDealer,
       ),
     };
   }
@@ -223,7 +239,10 @@ class LobbyGameSettings {
       LobbyGame.euchre => GameRules(
         game: wire.Game.GAME_EUCHRE,
         rulesVersion: lobbyRulesVersion,
-        euchre: EuchreRules(targetScore: targetScore),
+        euchre: EuchreRules(
+          targetScore: targetScore,
+          stickTheDealer: stickTheDealer,
+        ),
       ),
     };
   }

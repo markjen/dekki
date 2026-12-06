@@ -84,7 +84,26 @@ message ApplyCommandRequest {
     // it deals the next hand when the table is between hands, and the
     // seat after it deals when a hand is in progress or just settled.
     MoveDeal move_deal = 21;
+    // Set the Euchre variant options for the next hand (#42). Owner or
+    // leader, between hands only: the hand in progress keeps the config
+    // it was dealt under. `allow_defend_alone` is refused by the v1
+    // module (no defend-alone flow is pinned yet).
+    SetEuchreConfig set_euchre_config = 22;
   }
+}
+
+// Set the Euchre variant options for the next hand (#42). Owner or
+// leader, between hands only.
+message SetEuchreConfig {
+  // When the second trump round passes out, the dealer must name trump.
+  // When false, the hand is thrown in and redealt instead. Official
+  // default (confirmed Dec 6, 2026): true.
+  bool stick_the_dealer = 1;
+  // Whether a defending player may also go alone. Official default
+  // (confirmed Dec 6, 2026): false — only the maker may go alone. The
+  // v1 module refuses runs that set this: no defend-alone flow is
+  // pinned yet.
+  bool allow_defend_alone = 2;
 }
 
 // Move a member to a seat, or back to the rail. Leader only.

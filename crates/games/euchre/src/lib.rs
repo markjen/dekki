@@ -48,12 +48,14 @@ pub struct Config {
     /// When the second trump round passes out, the dealer must name
     /// trump. When false, the hand is thrown in and redealt instead.
     ///
-    /// Provisional default pending the owner decision in #42; both
-    /// behaviours are implemented, so flipping it is a one-line change.
+    /// Official default (confirmed Dec 6, 2026, #42); both behaviours
+    /// are implemented, so flipping it is a one-line change — the
+    /// session owner or leader flips it in the admin UI, between hands.
     pub stick_the_dealer: bool,
-    /// Whether a defending player may also go alone. Pinned default in
-    /// #42: false — only the maker may go alone. `v1` refuses runs
-    /// that set it: no defend-alone flow is pinned yet.
+    /// Whether a defending player may also go alone. Official default
+    /// (confirmed Dec 6, 2026, #42): false — only the maker may go
+    /// alone. `v1` refuses runs that set it: no defend-alone flow is
+    /// pinned yet.
     pub allow_defend_alone: bool,
 }
 

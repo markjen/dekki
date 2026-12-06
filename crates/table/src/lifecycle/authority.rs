@@ -39,6 +39,10 @@ pub enum Capability {
     /// Move the dealer button to another seat. Current leader; an admin
     /// action, always available in any phase (#73).
     MoveDeal,
+    /// Set the Euchre variant options for the next hand (#42). The
+    /// session owner or the current leader; an admin action, between
+    /// hands only.
+    SetEuchreConfig,
 }
 
 /// Whether `actor` holds `capability` on `table` right now.
@@ -63,6 +67,7 @@ pub fn authorize(
         | Capability::SetDefaultStack
         | Capability::ResetChips
         | Capability::MoveDeal => table.leader() == Some(actor),
+        Capability::SetEuchreConfig => actor == table.owner() || table.leader() == Some(actor),
     };
     if allowed {
         Ok(())

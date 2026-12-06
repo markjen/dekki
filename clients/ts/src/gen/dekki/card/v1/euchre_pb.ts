@@ -33,8 +33,8 @@ export type EuchreRules = Message<"dekki.card.v1.EuchreRules"> & {
 
   /**
    * When the second trump round passes out, the dealer must name trump.
-   * When false, the hand is thrown in and redealt instead. Provisional
-   * default pending the owner decision in #42; the module implements
+   * When false, the hand is thrown in and redealt instead. Official
+   * default (confirmed Dec 6, 2026, #42): true; the module implements
    * both behaviours.
    *
    * @generated from field: bool stick_the_dealer = 2;
@@ -42,9 +42,10 @@ export type EuchreRules = Message<"dekki.card.v1.EuchreRules"> & {
   stickTheDealer: boolean;
 
   /**
-   * Whether a defending player may also go alone. Pinned default in
-   * #42: false — only the maker may go alone. The v1 module refuses
-   * runs that set this: no defend-alone flow is pinned yet.
+   * Whether a defending player may also go alone. Official default
+   * (confirmed Dec 6, 2026, #42): false — only the maker may go alone.
+   * The v1 module refuses runs that set this: no defend-alone flow is
+   * pinned yet.
    *
    * @generated from field: bool allow_defend_alone = 3;
    */

@@ -6,8 +6,9 @@
 /// list with the ★ leader, the rail, Share invite until seats fill, Start
 /// hand with its reason, Ready for everyone else, Choose game with
 /// per-game settings inline, and the table menu — leader: Chips (the
-/// host chips sheet, #286), Move deal, End hand during a hand; owner:
-/// rotate invite, archive; everyone: leave.
+/// host chips sheet, #286), Move deal, End hand during a hand, Euchre
+/// settings between hands (#42); owner: rotate invite, archive;
+/// everyone: leave.
 ///
 /// The screen owns no authority: every button sends one command through
 /// [TableCommandSync] and the server re-checks the leader, phase and
@@ -527,6 +528,33 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Flips the Euchre variant options (#42): stick-the-dealer vs.
+  /// redeal, between hands only. The official default is stick-the-dealer;
+  /// the leader (or owner) flips it here for the next hand. The hand in
+  /// progress keeps the config it was dealt under, so the item is only
+  /// offered between hands. Defending alone has no pinned flow yet, so
+  /// its toggle is shown disabled with the reason.
+  Future<void> _euchreSettings(LobbyViewModel model) async {
+    final stick = await showDekkiBottomSheet<bool>(
+      context: context,
+      title: 'Euchre settings',
+      subtitle: 'Applies to the next hand',
+      bodyBuilder: (sheetContext) => _EuchreSettingsSheet(
+        stickTheDealer: model.euchreStickTheDealer,
+        onSave: (chosen) => Navigator.of(sheetContext).pop(chosen),
+      ),
+    );
+    if (stick == null || !mounted) return;
+    await _submit(
+      ApplyCommandRequest(
+        setEuchreConfig: SetEuchreConfig(
+          stickTheDealer: stick,
+          allowDefendAlone: false,
+        ),
+      ),
+    );
+  }
+
   /// Ends the current hand (#286, `end_hand`): a finished hand settles
   /// and credits the winner one run point; an unfinished hand is voided
   /// with no winner. The UI cannot tell which, so the confirm says both.
@@ -638,6 +666,8 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
                   unawaited(_openChipsSheet(model));
                 case 'moveDeal':
                   unawaited(_moveDeal(model));
+                case 'euchreSettings':
+                  unawaited(_euchreSettings(model));
                 case 'endHand':
                   unawaited(_endHand(model));
                 case 'rotate':
@@ -659,6 +689,13 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
                 const PopupMenuItem(
                   value: 'moveDeal',
                   child: Text('Move deal'),
+                ),
+              if ((model.viewerIsLeader || model.viewerIsOwner) &&
+                  model.isEuchre &&
+                  model.isBetweenHands)
+                const PopupMenuItem(
+                  value: 'euchreSettings',
+                  child: Text('Euchre settings'),
                 ),
               if (model.viewerIsLeader && !model.isArchived && model.isPlaying)
                 const PopupMenuItem(value: 'endHand', child: Text('End hand')),
@@ -1186,6 +1223,67 @@ class _RetryBanner extends StatelessWidget {
   }
 }
 
+/// Euchre settings sheet (#42): the stick-the-dealer flip and the
+/// (disabled) defending-alone toggle. The sheet returns the chosen
+/// stick-the-dealer value; defending alone is not offered because no
+/// defend-alone flow is pinned yet.
+class _EuchreSettingsSheet extends StatefulWidget {
+  const _EuchreSettingsSheet({
+    required this.stickTheDealer,
+    required this.onSave,
+  });
+
+  final bool stickTheDealer;
+  final ValueChanged<bool> onSave;
+
+  @override
+  State<_EuchreSettingsSheet> createState() => _EuchreSettingsSheetState();
+}
+
+class _EuchreSettingsSheetState extends State<_EuchreSettingsSheet> {
+  late bool _stickTheDealer;
+
+  @override
+  void initState() {
+    super.initState();
+    _stickTheDealer = widget.stickTheDealer;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchListTile(
+            title: const Text('Stick the dealer'),
+            subtitle: const Text(
+              'On: when everyone passes in the second round, the dealer '
+              'must name trump. Off: the hand is redealt.',
+            ),
+            value: _stickTheDealer,
+            onChanged: (next) => setState(() => _stickTheDealer = next),
+          ),
+          const SwitchListTile(
+            title: Text('Defend alone'),
+            subtitle: Text(
+              'Not available yet. Only the player who names trump can go alone.',
+            ),
+            value: false,
+            onChanged: null,
+          ),
+          const SizedBox(height: 8),
+          FilledButton(
+            onPressed: () => widget.onSave(_stickTheDealer),
+            child: const Text('Save Euchre settings'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Choose game sheet: one game at a time with its settings inline.
 class _ChooseGameSheet extends StatefulWidget {
   const _ChooseGameSheet({
@@ -1209,6 +1307,11 @@ class _ChooseGameSheetState extends State<_ChooseGameSheet> {
   late TextEditingController _stack;
   late TextEditingController _target;
   var _seats = 10;
+
+  /// Euchre stick-the-dealer, prefilled from the current rules (#42).
+  /// The sheet shows no toggle for it — the flip lives in the admin UI —
+  /// but the value is carried so re-selecting Euchre does not reset it.
+  var _stickTheDealer = true;
 
   @override
   void initState() {
@@ -1236,6 +1339,7 @@ class _ChooseGameSheetState extends State<_ChooseGameSheet> {
     _stack.text = '${defaults.startingStack}';
     _target.text = '${defaults.targetScore}';
     _seats = defaults.seats;
+    _stickTheDealer = defaults.stickTheDealer;
   }
 
   @override
@@ -1264,6 +1368,7 @@ class _ChooseGameSheetState extends State<_ChooseGameSheet> {
       LobbyGame.bigTwo => const LobbyGameSettings.bigTwo(),
       LobbyGame.euchre => LobbyGameSettings.euchre(
         targetScore: _number(_target),
+        stickTheDealer: _stickTheDealer,
       ),
     };
   }

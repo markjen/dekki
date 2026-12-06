@@ -185,6 +185,15 @@ MoveDeal ==
   /\ UNCHANGED <<game, stage, turn, remaining, trump, lone,
                  phase, hand, scores, pinned, seats, aborts>>
 
+\* `SetEuchreConfig` (#42) has no action here, deliberately: it only
+\* selects which pre-modeled Euchre config the next hand deals under
+\* (stick-the-dealer, `Euchre.tla` with `STICK = TRUE`, or redeal,
+\* `EuchreRedeal.cfg` with `STICK = FALSE`), between hands, and it
+\* changes no flow variable — the hand in progress keeps the config it
+\* was dealt under, and the invariants above do not mention config.
+\* The command is refused mid-hand in the service, like the other
+\* between-hands host actions.
+
 Next ==
   \/ SelectGame
   \/ StartHand

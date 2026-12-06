@@ -18,8 +18,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use dekki_auth::Principal;
+use dekki_game_euchre::Config as EuchreConfig;
 use dekki_ledger::{AdjustKind, Entry, Limits, RequestId};
-use dekki_proto::v1::GameRules;
+use dekki_proto::v1::{EuchreRules, GameRules, game_rules::Settings as WireSettings};
 use dekki_rules_core::Seat;
 use dekki_table::{
     StatusClass,
@@ -265,6 +266,20 @@ pub enum TableCommand {
     MoveDeal {
         /// The seat the dealer button moves to.
         seat: Seat,
+    },
+    /// Set the Euchre variant options for the next hand (#42, admin
+    /// action). Owner or current leader, between hands only: the hand
+    /// in progress keeps the config it was dealt under, and the next
+    /// hand deals under the new config. Defending alone is refused
+    /// (the v1 module has no defend-alone flow).
+    SetEuchreConfig {
+        /// When the second trump round passes out, the dealer must name
+        /// trump. When false, the hand is thrown in and redealt instead.
+        stick_the_dealer: bool,
+        /// Whether a defending player may also go alone. Always refused
+        /// for now — carried so the admin UI can offer the option once
+        /// a defend-alone flow is pinned.
+        allow_defend_alone: bool,
     },
     /// Start a hand, pinning the selected game. The hand ID is the
     /// `HandStarted` event's cursor (`hand-<cursor>`, matching the
@@ -788,6 +803,79 @@ impl TableMachine {
                     events: vec![TableEvent::SessionChanged],
                 })
             }
+            TableCommand::SetEuchreConfig {
+                stick_the_dealer,
+                allow_defend_alone,
+            } => {
+                let actor = state
+                    .active_member(principal)
+                    .ok_or(TableError::NotMember)?;
+                authorize(state.lifecycle(), actor, Capability::SetEuchreConfig)?;
+                // Between hands only: the hand in progress keeps the
+                // config it was dealt under, and an archived table takes
+                // no host actions.
+                match state.lifecycle().phase() {
+                    Phase::Playing => {
+                        return Err(TableError::Lifecycle(LifecycleError::HandInProgress));
+                    }
+                    Phase::Archived => {
+                        return Err(TableError::Lifecycle(LifecycleError::Archived));
+                    }
+                    Phase::Idle => {}
+                }
+                // The selected game must be Euchre: there is no Euchre
+                // config to flip on any other run.
+                let game = state
+                    .lifecycle()
+                    .game()
+                    .ok_or(TableError::Lifecycle(LifecycleError::NoGameSelected))?;
+                if game != Game::Euchre {
+                    return Err(TableError::InvalidRules);
+                }
+                let mut next = state.clone();
+                // Preserve the match target from the selected rules; a
+                // missing settings block means the official defaults.
+                // An out-of-range stored target is refused, like a fresh
+                // `SelectGame` with the same rules would be.
+                let mut rules = next
+                    .selected_rules
+                    .clone()
+                    .ok_or(TableError::Lifecycle(LifecycleError::NoGameSelected))?;
+                let defaults = EuchreConfig::default();
+                let target_score = match &rules.settings {
+                    Some(WireSettings::Euchre(settings)) if settings.target_score != 0 => {
+                        u8::try_from(settings.target_score)
+                            .map_err(|_| TableError::Flow(FlowRefusal::invalid_rules()))?
+                    }
+                    _ => defaults.target_score,
+                };
+                let config = EuchreConfig {
+                    target_score,
+                    stick_the_dealer: *stick_the_dealer,
+                    allow_defend_alone: *allow_defend_alone,
+                };
+                // Refuses defending alone (and a zero target): the v1
+                // module has no defend-alone flow.
+                config
+                    .validate()
+                    .map_err(|_| TableError::Flow(FlowRefusal::invalid_rules()))?;
+                rules.settings = Some(WireSettings::Euchre(EuchreRules {
+                    target_score: u32::from(target_score),
+                    stick_the_dealer: *stick_the_dealer,
+                    allow_defend_alone: *allow_defend_alone,
+                }));
+                next.selected_rules = Some(rules);
+                // Retarget the live run, if one exists, so the next hand
+                // deals under the new config. With no run yet the next
+                // `BeginHand` builds it from the selected rules.
+                if let Some(flow_state) = next.flow.as_mut() {
+                    flow_state.run.set_euchre_config(config)?;
+                }
+                Ok(Applied {
+                    state: next,
+                    events: vec![TableEvent::SessionChanged],
+                })
+            }
             TableCommand::BeginHand { hand_id } => {
                 let actor = state
                     .active_member(principal)
@@ -1183,6 +1271,20 @@ mod tests {
             game: ProtoGame::TexasHoldEm as i32,
             rules_version: "1".to_owned(),
             settings: None,
+        }
+    }
+
+    /// Euchre with the official defaults (#42): stick-the-dealer, no
+    /// defending alone, target 10.
+    fn euchre_rules() -> GameRules {
+        GameRules {
+            game: ProtoGame::Euchre as i32,
+            rules_version: "1".to_owned(),
+            settings: Some(WireSettings::Euchre(EuchreRules {
+                target_score: 10,
+                stick_the_dealer: true,
+                allow_defend_alone: false,
+            })),
         }
     }
 
@@ -2779,6 +2881,243 @@ mod tests {
     }
 
     #[test]
+    fn set_euchre_config_flips_stick_and_retargets_the_run() {
+        let (machine, owner, guests, mut state) = euchre_four_member_state();
+        let guest = &guests[0];
+        // A non-leader, non-owner cannot flip the config.
+        let refused = apply(
+            &machine,
+            &state,
+            guest,
+            &TableCommand::SetEuchreConfig {
+                stick_the_dealer: false,
+                allow_defend_alone: false,
+            },
+        )
+        .expect_err("a non-leader cannot flip the Euchre config");
+        assert_eq!(refused.status(), StatusClass::PermissionDenied);
+        // The leader flips to redeal: the selected rules carry the new
+        // config and the match target is preserved. No run exists yet
+        // (`SelectGame` clears the flow), so there is nothing to retarget;
+        // the next `BeginHand` builds the run from the selected rules.
+        let flipped = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetEuchreConfig {
+                stick_the_dealer: false,
+                allow_defend_alone: false,
+            },
+        )
+        .expect("the leader flips to redeal");
+        assert!(
+            flipped
+                .events
+                .iter()
+                .any(|event| matches!(event, TableEvent::SessionChanged)),
+            "the flip appends a session-changed event"
+        );
+        assert!(flipped.state.flow.is_none(), "no run exists yet");
+        let rules = flipped
+            .state
+            .selected_rules
+            .as_ref()
+            .expect("rules are selected");
+        match &rules.settings {
+            Some(WireSettings::Euchre(settings)) => {
+                assert!(!settings.stick_the_dealer, "the flip sticks");
+                assert_eq!(settings.target_score, 10, "the target is kept");
+                assert!(!settings.allow_defend_alone);
+            }
+            other => panic!("expected Euchre settings, got {other:?}"),
+        }
+        state = flipped.state;
+        // The next hand deals under the flipped config.
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand starts with four seated");
+        state = begun.state;
+        let GameRun::Euchre(flow) = &state.flow.as_ref().expect("a run exists").run else {
+            panic!("expected a Euchre run");
+        };
+        assert!(
+            !flow.config().stick_the_dealer,
+            "the hand deals under the flipped config"
+        );
+        assert_eq!(flow.config().target_score, 10);
+        // After the hand ends, flipping back retargets the live run.
+        let ended = apply(&machine, &state, &owner, &TableCommand::EndHand)
+            .expect("the leader ends the hand");
+        state = ended.state;
+        let restored = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetEuchreConfig {
+                stick_the_dealer: true,
+                allow_defend_alone: false,
+            },
+        )
+        .expect("the leader flips back to stick-the-dealer");
+        let GameRun::Euchre(flow) = &restored.state.flow.as_ref().expect("a run exists").run else {
+            panic!("expected a Euchre run");
+        };
+        assert!(flow.config().stick_the_dealer, "the default is restored");
+    }
+    #[test]
+    fn set_euchre_config_is_refused_with_no_game() {
+        let (machine, owner, _guest, state) = funded_two_member_state();
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetEuchreConfig {
+                stick_the_dealer: false,
+                allow_defend_alone: false,
+            },
+        )
+        .expect_err("no game is selected");
+        assert!(matches!(
+            refused,
+            TableError::Lifecycle(LifecycleError::NoGameSelected)
+        ));
+    }
+
+    #[test]
+    fn set_euchre_config_is_refused_mid_hand() {
+        let (machine, owner, _guests, mut state) = euchre_four_member_state();
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand starts with four seated");
+        state = begun.state;
+        // Mid-hand the config is pinned: the hand in progress keeps the
+        // config it was dealt under.
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetEuchreConfig {
+                stick_the_dealer: false,
+                allow_defend_alone: false,
+            },
+        )
+        .expect_err("a mid-hand flip is refused");
+        assert!(matches!(
+            refused,
+            TableError::Lifecycle(LifecycleError::HandInProgress)
+        ));
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+        // After the hand ends (aborted), the flip works.
+        let ended = apply(&machine, &state, &owner, &TableCommand::EndHand)
+            .expect("the leader ends the hand");
+        state = ended.state;
+        let flipped = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetEuchreConfig {
+                stick_the_dealer: false,
+                allow_defend_alone: false,
+            },
+        )
+        .expect("the leader flips between hands");
+        let GameRun::Euchre(flow) = &flipped.state.flow.as_ref().expect("a run exists").run else {
+            panic!("expected a Euchre run");
+        };
+        assert!(!flow.config().stick_the_dealer);
+    }
+
+    #[test]
+    fn set_euchre_config_is_refused_when_archived() {
+        let (machine, owner, _guests, state) = euchre_four_member_state();
+        let archived = apply(&machine, &state, &owner, &TableCommand::Archive)
+            .expect("owner archives between hands");
+        let refused = apply(
+            &machine,
+            &archived.state,
+            &owner,
+            &TableCommand::SetEuchreConfig {
+                stick_the_dealer: false,
+                allow_defend_alone: false,
+            },
+        )
+        .expect_err("an archived table takes no host actions");
+        assert!(matches!(
+            refused,
+            TableError::Lifecycle(LifecycleError::Archived)
+        ));
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+    }
+
+    #[test]
+    fn set_euchre_config_is_refused_for_non_euchre() {
+        let (machine, owner, _guest, mut state) = funded_two_member_state();
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetEuchreConfig {
+                stick_the_dealer: false,
+                allow_defend_alone: false,
+            },
+        )
+        .expect_err("Hold'em has no Euchre config to flip");
+        assert_eq!(refused, TableError::InvalidRules);
+        assert_eq!(refused.status(), StatusClass::InvalidArgument);
+    }
+
+    #[test]
+    fn set_euchre_config_refuses_defend_alone() {
+        let (machine, owner, _guest, mut state) = funded_two_member_state();
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: euchre_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        // Defending alone has no pinned flow yet (#42), so the v1 module
+        // refuses any run that sets it.
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetEuchreConfig {
+                stick_the_dealer: true,
+                allow_defend_alone: true,
+            },
+        )
+        .expect_err("defending alone is refused");
+        assert!(matches!(refused, TableError::Flow(_)));
+        assert_eq!(refused.status(), StatusClass::InvalidArgument);
+    }
+
+    #[test]
     fn leave_mid_hand_keeps_the_seat_pinned() {
         let machine = TableMachine;
         let owner = principal("owner");
@@ -3060,6 +3399,75 @@ mod tests {
         let (machine, owner, guest, state) = two_member_state();
         let state = fund_both(&machine, &state, &owner);
         (machine, owner, guest, state)
+    }
+
+    /// Four members, funded and seated, with Euchre selected (#42): a
+    /// Euchre hand needs four seated. Returns the machine, the owner
+    /// (leader, seat 1), and the three guests (seats 2–4).
+    fn euchre_four_member_state() -> (TableMachine, Principal, Vec<Principal>, SessionState) {
+        let machine = TableMachine;
+        let owner = principal("owner");
+        let mut guests = Vec::new();
+        let mut state = SessionState::create(
+            "Table".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        for name in ["guest", "guest2", "guest3"] {
+            let guest = principal(name);
+            let joined = apply(
+                &machine,
+                &state,
+                &guest,
+                &TableCommand::Join {
+                    invite_epoch: 1,
+                    display_name: format!("Guest {}", guests.len() + 2),
+                },
+            )
+            .expect("join succeeds");
+            state = joined.state;
+            guests.push(guest);
+        }
+        for member in [MemberId(1), MemberId(2), MemberId(3), MemberId(4)] {
+            let granted = apply(
+                &machine,
+                &state,
+                &owner,
+                &TableCommand::AdjustStack {
+                    member,
+                    kind: AdjustKind::Grant,
+                    amount: 100,
+                    note: "test funding".to_owned(),
+                },
+            )
+            .expect("host grants the test stack");
+            state = granted.state;
+        }
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: euchre_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        for (seat, member) in [(2, MemberId(2)), (3, MemberId(3)), (4, MemberId(4))] {
+            let seated = apply(
+                &machine,
+                &state,
+                &owner,
+                &TableCommand::SetSeat {
+                    member,
+                    seat: Some(seat),
+                },
+            )
+            .expect("leader seats a guest");
+            state = seated.state;
+        }
+        (machine, owner, guests, state)
     }
 
     #[test]

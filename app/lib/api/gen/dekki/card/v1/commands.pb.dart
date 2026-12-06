@@ -41,6 +41,7 @@ enum ApplyCommandRequest_Command {
   endHand,
   resetChips,
   moveDeal,
+  setEuchreConfig,
   notSet
 }
 
@@ -72,6 +73,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     $1.Empty? endHand,
     $1.Empty? resetChips,
     MoveDeal? moveDeal,
+    SetEuchreConfig? setEuchreConfig,
   }) {
     final $result = create();
     if (sessionId != null) {
@@ -137,6 +139,9 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     if (moveDeal != null) {
       $result.moveDeal = moveDeal;
     }
+    if (setEuchreConfig != null) {
+      $result.setEuchreConfig = setEuchreConfig;
+    }
     return $result;
   }
   ApplyCommandRequest._() : super();
@@ -165,13 +170,14 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     19: ApplyCommandRequest_Command.endHand,
     20: ApplyCommandRequest_Command.resetChips,
     21: ApplyCommandRequest_Command.moveDeal,
+    22: ApplyCommandRequest_Command.setEuchreConfig,
     0: ApplyCommandRequest_Command.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'ApplyCommandRequest',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
-    ..oo(0, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21])
+    ..oo(0, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22])
     ..aOS(1, _omitFieldNames ? '' : 'sessionId')
     ..aOS(2, _omitFieldNames ? '' : 'requestId')
     ..a<$fixnum.Int64>(
@@ -216,6 +222,8 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
         subBuilder: $1.Empty.create)
     ..aOM<MoveDeal>(21, _omitFieldNames ? '' : 'moveDeal',
         subBuilder: MoveDeal.create)
+    ..aOM<SetEuchreConfig>(22, _omitFieldNames ? '' : 'setEuchreConfig',
+        subBuilder: SetEuchreConfig.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -571,6 +579,111 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   void clearMoveDeal() => clearField(21);
   @$pb.TagNumber(21)
   MoveDeal ensureMoveDeal() => $_ensure(20);
+
+  /// Set the Euchre variant options for the next hand (#42). Owner or
+  /// leader, between hands only: the hand in progress keeps the config
+  /// it was dealt under. `allow_defend_alone` is refused by the v1
+  /// module (no defend-alone flow is pinned yet).
+  @$pb.TagNumber(22)
+  SetEuchreConfig get setEuchreConfig => $_getN(21);
+  @$pb.TagNumber(22)
+  set setEuchreConfig(SetEuchreConfig v) {
+    setField(22, v);
+  }
+
+  @$pb.TagNumber(22)
+  $core.bool hasSetEuchreConfig() => $_has(21);
+  @$pb.TagNumber(22)
+  void clearSetEuchreConfig() => clearField(22);
+  @$pb.TagNumber(22)
+  SetEuchreConfig ensureSetEuchreConfig() => $_ensure(21);
+}
+
+/// Set the Euchre variant options for the next hand (#42). Owner or
+/// leader, between hands only.
+class SetEuchreConfig extends $pb.GeneratedMessage {
+  factory SetEuchreConfig({
+    $core.bool? stickTheDealer,
+    $core.bool? allowDefendAlone,
+  }) {
+    final $result = create();
+    if (stickTheDealer != null) {
+      $result.stickTheDealer = stickTheDealer;
+    }
+    if (allowDefendAlone != null) {
+      $result.allowDefendAlone = allowDefendAlone;
+    }
+    return $result;
+  }
+  SetEuchreConfig._() : super();
+  factory SetEuchreConfig.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory SetEuchreConfig.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SetEuchreConfig',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOB(1, _omitFieldNames ? '' : 'stickTheDealer')
+    ..aOB(2, _omitFieldNames ? '' : 'allowDefendAlone')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  SetEuchreConfig clone() => SetEuchreConfig()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  SetEuchreConfig copyWith(void Function(SetEuchreConfig) updates) =>
+      super.copyWith((message) => updates(message as SetEuchreConfig))
+          as SetEuchreConfig;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static SetEuchreConfig create() => SetEuchreConfig._();
+  SetEuchreConfig createEmptyInstance() => create();
+  static $pb.PbList<SetEuchreConfig> createRepeated() =>
+      $pb.PbList<SetEuchreConfig>();
+  @$core.pragma('dart2js:noInline')
+  static SetEuchreConfig getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SetEuchreConfig>(create);
+  static SetEuchreConfig? _defaultInstance;
+
+  /// When the second trump round passes out, the dealer must name trump.
+  /// When false, the hand is thrown in and redealt instead. Official
+  /// default (confirmed Dec 6, 2026): true.
+  @$pb.TagNumber(1)
+  $core.bool get stickTheDealer => $_getBF(0);
+  @$pb.TagNumber(1)
+  set stickTheDealer($core.bool v) {
+    $_setBool(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasStickTheDealer() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearStickTheDealer() => clearField(1);
+
+  /// Whether a defending player may also go alone. Official default
+  /// (confirmed Dec 6, 2026): false — only the maker may go alone. The
+  /// v1 module refuses runs that set this: no defend-alone flow is
+  /// pinned yet.
+  @$pb.TagNumber(2)
+  $core.bool get allowDefendAlone => $_getBF(1);
+  @$pb.TagNumber(2)
+  set allowDefendAlone($core.bool v) {
+    $_setBool(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasAllowDefendAlone() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearAllowDefendAlone() => clearField(2);
 }
 
 /// Move a member to a seat, or back to the rail. Leader only.

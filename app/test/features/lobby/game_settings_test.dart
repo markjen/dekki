@@ -1,4 +1,5 @@
 import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart' as wire;
+import 'package:dekki/api/gen/dekki/card/v1/euchre.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/hearts.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
@@ -135,13 +136,24 @@ void main() {
       expect(rules.hearts.targetScore, 50);
     });
 
-    test('Euchre rules carry the target and leave stick unset', () {
+    test('Euchre rules carry the target and the official stick default', () {
       const settings = LobbyGameSettings.euchre(targetScore: 10);
       final rules = settings.toRules();
       expect(rules.game, wire.Game.GAME_EUCHRE);
       expect(rules.euchre.targetScore, 10);
-      expect(rules.euchre.stickTheDealer, isFalse);
+      expect(rules.euchre.stickTheDealer, isTrue);
       expect(rules.euchre.allowDefendAlone, isFalse);
+    });
+
+    test('Choose game carries a leader’s redeal flip through', () {
+      final current = GameRules(
+        game: wire.Game.GAME_EUCHRE,
+        rulesVersion: '1',
+        euchre: EuchreRules(targetScore: 10, stickTheDealer: false),
+      );
+      final settings = LobbyGameSettings.defaultsFor(LobbyGame.euchre, current);
+      expect(settings.stickTheDealer, isFalse);
+      expect(settings.toRules().euchre.stickTheDealer, isFalse);
     });
 
     test('Big Two rules are empty', () {

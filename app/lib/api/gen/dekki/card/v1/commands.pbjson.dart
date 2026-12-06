@@ -194,6 +194,15 @@ const ApplyCommandRequest$json = {
       '9': 0,
       '10': 'moveDeal'
     },
+    {
+      '1': 'set_euchre_config',
+      '3': 22,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.SetEuchreConfig',
+      '9': 0,
+      '10': 'setEuchreConfig'
+    },
   ],
   '8': [
     {'1': 'command'},
@@ -222,7 +231,29 @@ final $typed_data.Uint8List applyCommandRequestDescriptor = $convert.base64Decod
     'kuY2FyZC52MS5SZW1vdmVNZW1iZXJIAFIMcmVtb3ZlTWVtYmVyEjEKCGVuZF9oYW5kGBMgASgL'
     'MhQuZGVra2kuY2FyZC52MS5FbXB0eUgAUgdlbmRIYW5kEjcKC3Jlc2V0X2NoaXBzGBQgASgLMh'
     'QuZGVra2kuY2FyZC52MS5FbXB0eUgAUgpyZXNldENoaXBzEjYKCW1vdmVfZGVhbBgVIAEoCzIX'
-    'LmRla2tpLmNhcmQudjEuTW92ZURlYWxIAFIIbW92ZURlYWxCCQoHY29tbWFuZA==');
+    'LmRla2tpLmNhcmQudjEuTW92ZURlYWxIAFIIbW92ZURlYWwSTAoRc2V0X2V1Y2hyZV9jb25maW'
+    'cYFiABKAsyHi5kZWtraS5jYXJkLnYxLlNldEV1Y2hyZUNvbmZpZ0gAUg9zZXRFdWNocmVDb25m'
+    'aWdCCQoHY29tbWFuZA==');
+
+@$core.Deprecated('Use setEuchreConfigDescriptor instead')
+const SetEuchreConfig$json = {
+  '1': 'SetEuchreConfig',
+  '2': [
+    {'1': 'stick_the_dealer', '3': 1, '4': 1, '5': 8, '10': 'stickTheDealer'},
+    {
+      '1': 'allow_defend_alone',
+      '3': 2,
+      '4': 1,
+      '5': 8,
+      '10': 'allowDefendAlone'
+    },
+  ],
+};
+
+/// Descriptor for `SetEuchreConfig`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List setEuchreConfigDescriptor = $convert.base64Decode(
+    'Cg9TZXRFdWNocmVDb25maWcSKAoQc3RpY2tfdGhlX2RlYWxlchgBIAEoCFIOc3RpY2tUaGVEZW'
+    'FsZXISLAoSYWxsb3dfZGVmZW5kX2Fsb25lGAIgASgIUhBhbGxvd0RlZmVuZEFsb25l');
 
 @$core.Deprecated('Use seatChangeDescriptor instead')
 const SeatChange$json = {
