@@ -164,6 +164,13 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
     } on LocalPairingException catch (error) {
       if (!mounted) return;
       _backToList(_pairingMessage(error.failure));
+    } catch (_) {
+      // fetchSas() can also throw FormatException when the host serves
+      // malformed JSON or non-UTF-8 in /local/v1/info; that is an
+      // unhandled async error here unless caught, so fall back the same
+      // way as an unexpected pairing failure.
+      if (!mounted) return;
+      _backToList(_pairingMessage(LocalPairingFailure.unexpected));
     }
   }
 
@@ -184,6 +191,13 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
     } on LocalPairingException catch (error) {
       if (!mounted) return;
       _backToList(_pairingMessage(error.failure));
+      return;
+    } catch (_) {
+      // pair() can also throw FormatException when the host serves
+      // malformed JSON or non-UTF-8 in /local/v1/pair; fall back the
+      // same way as an unexpected pairing failure.
+      if (!mounted) return;
+      _backToList(_pairingMessage(LocalPairingFailure.unexpected));
       return;
     }
     if (!mounted) return;
