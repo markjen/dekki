@@ -98,7 +98,9 @@ class LobbyGameSettings {
     required this.startingStack,
   }) : game = LobbyGame.texasHoldEm,
        targetScore = 0,
-       stickTheDealer = false;
+       stickTheDealer = false,
+       threeDiamondsEveryHand = false,
+       stopOnFirstOut = false;
 
   const LobbyGameSettings.hearts({required this.targetScore})
     : game = LobbyGame.hearts,
@@ -106,16 +108,20 @@ class LobbyGameSettings {
       smallBlind = 0,
       bigBlind = 0,
       startingStack = 0,
-      stickTheDealer = false;
+      stickTheDealer = false,
+      threeDiamondsEveryHand = false,
+      stopOnFirstOut = false;
 
-  const LobbyGameSettings.bigTwo()
-    : game = LobbyGame.bigTwo,
-      seats = 4,
-      smallBlind = 0,
-      bigBlind = 0,
-      startingStack = 0,
-      targetScore = 0,
-      stickTheDealer = false;
+  const LobbyGameSettings.bigTwo({
+    this.threeDiamondsEveryHand = false,
+    this.stopOnFirstOut = false,
+  }) : game = LobbyGame.bigTwo,
+       seats = 4,
+       smallBlind = 0,
+       bigBlind = 0,
+       startingStack = 0,
+       targetScore = 0,
+       stickTheDealer = false;
 
   const LobbyGameSettings.euchre({
     required this.targetScore,
@@ -124,7 +130,9 @@ class LobbyGameSettings {
        seats = 4,
        smallBlind = 0,
        bigBlind = 0,
-       startingStack = 0;
+       startingStack = 0,
+       threeDiamondsEveryHand = false,
+       stopOnFirstOut = false;
 
   final LobbyGame game;
 
@@ -142,6 +150,16 @@ class LobbyGameSettings {
   /// per #42) instead of redealing. Carried through Choose game so
   /// re-selecting Euchre does not silently reset a leader's flip.
   final bool stickTheDealer;
+
+  /// Big Two only: whether 3♦ opens every hand instead of the previous
+  /// hand's winner leading hands 2 and later (#550). Carried through
+  /// Choose game so re-selecting Big Two preserves a leader's flip.
+  final bool threeDiamondsEveryHand;
+
+  /// Big Two only: whether the hand stops when the first player goes out
+  /// and ranks the other three by cards left (#550). Carried through
+  /// Choose game so re-selecting Big Two preserves a leader's flip.
+  final bool stopOnFirstOut;
 
   /// Defaults for [game], prefilled from the current rules when they are
   /// for the same game, else from the table default stack.
@@ -176,7 +194,14 @@ class LobbyGameSettings {
             ? currentRules.hearts.targetScore
             : defaultHeartsTarget,
       ),
-      LobbyGame.bigTwo => const LobbyGameSettings.bigTwo(),
+      LobbyGame.bigTwo => LobbyGameSettings.bigTwo(
+        threeDiamondsEveryHand:
+            currentRules?.hasBigTwo() == true &&
+            currentRules!.bigTwo.threeDiamondsEveryHand,
+        stopOnFirstOut:
+            currentRules?.hasBigTwo() == true &&
+            currentRules!.bigTwo.stopOnFirstOut,
+      ),
       LobbyGame.euchre => LobbyGameSettings.euchre(
         targetScore:
             currentRules?.hasEuchre() == true &&
@@ -234,7 +259,10 @@ class LobbyGameSettings {
       LobbyGame.bigTwo => GameRules(
         game: wire.Game.GAME_BIG_TWO,
         rulesVersion: lobbyRulesVersion,
-        bigTwo: BigTwoRules(),
+        bigTwo: BigTwoRules(
+          threeDiamondsEveryHand: threeDiamondsEveryHand,
+          stopOnFirstOut: stopOnFirstOut,
+        ),
       ),
       LobbyGame.euchre => GameRules(
         game: wire.Game.GAME_EUCHRE,

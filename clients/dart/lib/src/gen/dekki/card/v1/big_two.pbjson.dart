@@ -41,11 +41,23 @@ final $typed_data.Uint8List bigTwoCombinationDescriptor = $convert.base64Decode(
 @$core.Deprecated('Use bigTwoRulesDescriptor instead')
 const BigTwoRules$json = {
   '1': 'BigTwoRules',
+  '2': [
+    {
+      '1': 'three_diamonds_every_hand',
+      '3': 1,
+      '4': 1,
+      '5': 8,
+      '10': 'threeDiamondsEveryHand'
+    },
+    {'1': 'stop_on_first_out', '3': 2, '4': 1, '5': 8, '10': 'stopOnFirstOut'},
+  ],
 };
 
 /// Descriptor for `BigTwoRules`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List bigTwoRulesDescriptor =
-    $convert.base64Decode('CgtCaWdUd29SdWxlcw==');
+final $typed_data.Uint8List bigTwoRulesDescriptor = $convert.base64Decode(
+    'CgtCaWdUd29SdWxlcxI5Chl0aHJlZV9kaWFtb25kc19ldmVyeV9oYW5kGAEgASgIUhZ0aHJlZU'
+    'RpYW1vbmRzRXZlcnlIYW5kEikKEXN0b3Bfb25fZmlyc3Rfb3V0GAIgASgIUg5zdG9wT25GaXJz'
+    'dE91dA==');
 
 @$core.Deprecated('Use bigTwoCommandDescriptor instead')
 const BigTwoCommand$json = {

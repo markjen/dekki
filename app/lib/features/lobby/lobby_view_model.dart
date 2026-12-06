@@ -289,6 +289,26 @@ class LobbyViewModel {
   bool get viewerIsSeated => viewerSeatNumber != null;
   bool get viewerIsOnRail => viewerMember != null && viewerSeatNumber == null;
 
+  bool get isBigTwo => game == wire.Game.GAME_BIG_TWO;
+
+  /// Whether 3♦ opens every Big Two hand (#550). Official default is
+  /// false (previous winner leads hands 2 and later).
+  bool get bigTwoThreeDiamondsEveryHand {
+    if (!session.hasSelectedRules() || !session.selectedRules.hasBigTwo()) {
+      return false;
+    }
+    return session.selectedRules.bigTwo.threeDiamondsEveryHand;
+  }
+
+  /// Whether a Big Two hand ends on the first player out (#550). Official
+  /// default is false (play to a full finishing order).
+  bool get bigTwoStopOnFirstOut {
+    if (!session.hasSelectedRules() || !session.selectedRules.hasBigTwo()) {
+      return false;
+    }
+    return session.selectedRules.bigTwo.stopOnFirstOut;
+  }
+
   bool get isEuchre => game == wire.Game.GAME_EUCHRE;
 
   /// The Euchre config the next hand deals under. Stick-the-dealer is
@@ -342,7 +362,13 @@ class LobbyViewModel {
         final target = rules.hasHearts() ? rules.hearts.targetScore : 0;
         return 'Target ${target > 0 ? target : 100} points';
       }(),
-      wire.Game.GAME_BIG_TWO => 'Pinned variant · 4 seats',
+      wire.Game.GAME_BIG_TWO => () {
+        final lead = bigTwoThreeDiamondsEveryHand
+            ? '3♦ opens every hand'
+            : 'winner leads next hand';
+        final end = bigTwoStopOnFirstOut ? 'stop on first out' : 'full finish';
+        return '4 seats · $lead · $end';
+      }(),
       wire.Game.GAME_EUCHRE => () {
         final target = rules.hasEuchre() ? rules.euchre.targetScore : 0;
         final variant = euchreStickTheDealer

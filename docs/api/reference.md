@@ -92,8 +92,9 @@ unauthenticated.
   `set_seat`, `set_ready`, `start_hand`, `adjust_stack`, `act`,
   `rotate_invite`, `archive`, `set_default_stack`, `restore`,
   `leave_session`, `bulk_adjust_stack`, `remove_member`, `end_hand`,
-  `reset_chips`, `move_deal`, `set_euchre_config`. See
-  [permissions](permissions.md) for who may send each.
+  `reset_chips`, `move_deal`, `set_euchre_config`,
+  `set_big_two_config`. See [permissions](permissions.md) for who may
+  send each.
 - **`ApplyCommandResponse`** — `committed_state_version`,
   `committed_event_cursor`, and a fresh `session` view. The receipt is
   stable on replay. The `session` view is absent when the command retired
@@ -260,7 +261,12 @@ unauthenticated.
 - **`BigTwoCombination`** — `UNSPECIFIED`, `SINGLE`, `PAIR`, `TRIPLE`,
   `STRAIGHT`, `FLUSH`, `FULL_HOUSE`, `FOUR_OF_A_KIND`,
   `STRAIGHT_FLUSH`.
-- **`BigTwoRules`** — empty; Big Two v1 has no run settings.
+- **`BigTwoRules`** — `three_diamonds_every_hand` (default `false`:
+  previous hand's 1st-place finisher leads hands 2 and later with any
+  legal combination; `true`: 3♦ opens every hand) and
+  `stop_on_first_out` (default `false`: play to a full finishing order;
+  `true`: hand ends when the first player goes out and the other three
+  are ranked by cards left). Official defaults are both `false`.
 - **`BigTwoCommand`** — exactly one of `play_cards` or `pass_turn`.
 - **`BigTwoPatternGroup`** — `kind` (only `PAIR`, `TRIPLE`,
   `FOUR_OF_A_KIND` and `STRAIGHT` occur as patterns) and `options`

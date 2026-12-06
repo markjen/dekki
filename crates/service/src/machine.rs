@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use dekki_auth::Principal;
 use dekki_game_euchre::Config as EuchreConfig;
 use dekki_ledger::{AdjustKind, Entry, Limits, RequestId};
-use dekki_proto::v1::{EuchreRules, GameRules, game_rules::Settings as WireSettings};
+use dekki_proto::v1::{BigTwoRules, EuchreRules, GameRules, game_rules::Settings as WireSettings};
 use dekki_rules_core::Seat;
 use dekki_table::{
     StatusClass,
@@ -280,6 +280,18 @@ pub enum TableCommand {
         /// for now — carried so the admin UI can offer the option once
         /// a defend-alone flow is pinned.
         allow_defend_alone: bool,
+    },
+    /// Set the Big Two variant options for the next hand (#550, admin
+    /// action). Owner or current leader, between hands only: the hand
+    /// in progress keeps the config it was dealt under, and the next
+    /// hand deals under the new config.
+    SetBigTwoConfig {
+        /// When true, 3♦ opens every hand instead of the previous hand's
+        /// 1st-place finisher leading hands 2 and later.
+        three_diamonds_every_hand: bool,
+        /// When true, the hand ends as soon as the first player goes out
+        /// and the remaining three players are ranked by cards left.
+        stop_on_first_out: bool,
     },
     /// Start a hand, pinning the selected game. The hand ID is the
     /// `HandStarted` event's cursor (`hand-<cursor>`, matching the
@@ -876,6 +888,58 @@ impl TableMachine {
                     events: vec![TableEvent::SessionChanged],
                 })
             }
+            TableCommand::SetBigTwoConfig {
+                three_diamonds_every_hand,
+                stop_on_first_out,
+            } => {
+                let actor = state
+                    .active_member(principal)
+                    .ok_or(TableError::NotMember)?;
+                authorize(state.lifecycle(), actor, Capability::SetBigTwoConfig)?;
+                // Between hands only: the hand in progress keeps the
+                // config it was dealt under, and an archived table takes
+                // no host actions.
+                match state.lifecycle().phase() {
+                    Phase::Playing => {
+                        return Err(TableError::Lifecycle(LifecycleError::HandInProgress));
+                    }
+                    Phase::Archived => {
+                        return Err(TableError::Lifecycle(LifecycleError::Archived));
+                    }
+                    Phase::Idle => {}
+                }
+                // The selected game must be Big Two: there is no Big Two
+                // config to flip on any other run.
+                let game = state
+                    .lifecycle()
+                    .game()
+                    .ok_or(TableError::Lifecycle(LifecycleError::NoGameSelected))?;
+                if game != Game::BigTwo {
+                    return Err(TableError::InvalidRules);
+                }
+                let mut next = state.clone();
+                let mut rules = next
+                    .selected_rules
+                    .clone()
+                    .ok_or(TableError::Lifecycle(LifecycleError::NoGameSelected))?;
+                rules.settings = Some(WireSettings::BigTwo(BigTwoRules {
+                    three_diamonds_every_hand: *three_diamonds_every_hand,
+                    stop_on_first_out: *stop_on_first_out,
+                }));
+                next.selected_rules = Some(rules);
+                // Retarget the live run, if one exists, so the next hand
+                // deals under the new config. With no run yet the next
+                // `BeginHand` builds it from the selected rules.
+                if let Some(flow_state) = next.flow.as_mut() {
+                    flow_state
+                        .run
+                        .set_big_two_config(*three_diamonds_every_hand, *stop_on_first_out)?;
+                }
+                Ok(Applied {
+                    state: next,
+                    events: vec![TableEvent::SessionChanged],
+                })
+            }
             TableCommand::BeginHand { hand_id } => {
                 let actor = state
                     .active_member(principal)
@@ -1284,6 +1348,19 @@ mod tests {
                 target_score: 10,
                 stick_the_dealer: true,
                 allow_defend_alone: false,
+            })),
+        }
+    }
+
+    /// Big Two with the official defaults (#550): previous winner leads
+    /// hands 2+ and full finishing order.
+    fn big_two_rules() -> GameRules {
+        GameRules {
+            game: ProtoGame::BigTwo as i32,
+            rules_version: "1".to_owned(),
+            settings: Some(WireSettings::BigTwo(BigTwoRules {
+                three_diamonds_every_hand: false,
+                stop_on_first_out: false,
             })),
         }
     }
@@ -3115,6 +3192,199 @@ mod tests {
         .expect_err("defending alone is refused");
         assert!(matches!(refused, TableError::Flow(_)));
         assert_eq!(refused.status(), StatusClass::InvalidArgument);
+    }
+
+    #[test]
+    fn set_big_two_config_flips_options_and_retargets_the_run() {
+        let (machine, owner, guests, mut state) = euchre_four_member_state();
+        let guest = &guests[0];
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: big_two_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        for (seat, member) in [(2, MemberId(2)), (3, MemberId(3)), (4, MemberId(4))] {
+            state = apply(
+                &machine,
+                &state,
+                &owner,
+                &TableCommand::SetSeat {
+                    member,
+                    seat: Some(seat),
+                },
+            )
+            .expect("leader seats a guest")
+            .state;
+        }
+
+        // A non-owner, non-leader member is refused.
+        let denied = apply(
+            &machine,
+            &state,
+            guest,
+            &TableCommand::SetBigTwoConfig {
+                three_diamonds_every_hand: true,
+                stop_on_first_out: true,
+            },
+        )
+        .expect_err("non-leader guest cannot flip Big Two config");
+        assert!(matches!(
+            denied,
+            TableError::Lifecycle(LifecycleError::PermissionDenied)
+        ));
+
+        // The owner flips both options before any hand has started.
+        let flipped = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetBigTwoConfig {
+                three_diamonds_every_hand: true,
+                stop_on_first_out: true,
+            },
+        )
+        .expect("owner flips Big Two config");
+        assert_eq!(flipped.events, vec![TableEvent::SessionChanged]);
+        state = flipped.state;
+        assert_eq!(
+            state
+                .selected_rules
+                .as_ref()
+                .and_then(|r| r.settings.as_ref()),
+            Some(&WireSettings::BigTwo(BigTwoRules {
+                three_diamonds_every_hand: true,
+                stop_on_first_out: true,
+            }))
+        );
+
+        // Start hand 1 and verify the live run carries both flipped options.
+        state = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand 1 begins")
+        .state;
+        let GameRun::BigTwo(flow) = &state.flow.as_ref().expect("a run exists").run else {
+            panic!("expected Big Two run");
+        };
+        assert!(flow.config().three_diamonds_every_hand);
+        assert!(flow.config().stop_on_first_out);
+
+        // Mid-hand flip is refused.
+        let mid_hand = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetBigTwoConfig {
+                three_diamonds_every_hand: false,
+                stop_on_first_out: false,
+            },
+        )
+        .expect_err("mid-hand flip must be refused");
+        assert!(matches!(
+            mid_hand,
+            TableError::Lifecycle(LifecycleError::HandInProgress)
+        ));
+
+        // End hand, then flip back to official defaults and verify the live run
+        // updates without needing a fresh SelectGame.
+        state = apply(&machine, &state, &owner, &TableCommand::EndHand)
+            .expect("end hand")
+            .state;
+        state = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetBigTwoConfig {
+                three_diamonds_every_hand: false,
+                stop_on_first_out: false,
+            },
+        )
+        .expect("between-hands flip succeeds")
+        .state;
+        let GameRun::BigTwo(flow) = &state.flow.as_ref().expect("a run exists").run else {
+            panic!("expected Big Two run");
+        };
+        assert!(!flow.config().three_diamonds_every_hand);
+        assert!(!flow.config().stop_on_first_out);
+        assert_eq!(
+            state
+                .selected_rules
+                .as_ref()
+                .and_then(|r| r.settings.as_ref()),
+            Some(&WireSettings::BigTwo(BigTwoRules {
+                three_diamonds_every_hand: false,
+                stop_on_first_out: false,
+            }))
+        );
+    }
+
+    #[test]
+    fn set_big_two_config_is_refused_with_no_game_when_archived_and_for_non_big_two() {
+        let (machine, owner, _guest, state) = funded_two_member_state();
+        let no_game = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetBigTwoConfig {
+                three_diamonds_every_hand: true,
+                stop_on_first_out: false,
+            },
+        )
+        .expect_err("no game selected");
+        assert!(matches!(
+            no_game,
+            TableError::Lifecycle(LifecycleError::NoGameSelected)
+        ));
+
+        let holdem_state = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select holdem")
+        .state;
+        let wrong_game = apply(
+            &machine,
+            &holdem_state,
+            &owner,
+            &TableCommand::SetBigTwoConfig {
+                three_diamonds_every_hand: true,
+                stop_on_first_out: false,
+            },
+        )
+        .expect_err("Hold'em has no Big Two config");
+        assert_eq!(wrong_game, TableError::InvalidRules);
+
+        let archived = apply(&machine, &state, &owner, &TableCommand::Archive)
+            .expect("archive")
+            .state;
+        let on_archived = apply(
+            &machine,
+            &archived,
+            &owner,
+            &TableCommand::SetBigTwoConfig {
+                three_diamonds_every_hand: true,
+                stop_on_first_out: false,
+            },
+        )
+        .expect_err("archived table refuses config flip");
+        assert!(matches!(
+            on_archived,
+            TableError::Lifecycle(LifecycleError::Archived)
+        ));
     }
 
     #[test]

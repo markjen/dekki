@@ -118,8 +118,11 @@ fn check_invariants(state: &dekki_game_bigtwo::BigTwoState, cards: &HandCards, s
         );
     }
 
-    // FinishingOrderValid: no duplicates; finished seats hold no cards;
-    // while playing, the finished set is exactly the seats with empty hands.
+    // FinishingOrderValid: no duplicates; while playing, the finished set
+    // is exactly the seats with empty hands (and empty when stop_on_first_out
+    // is set); once done, all four seats appear and under stop_on_first_out
+    // the 1st-place seat holds 0 cards and seats 2..4 are sorted by
+    // (cards_left, seat).
     let order = state.finish_order();
     let mut seen = [false; 4];
     for (index, seat) in order.iter().enumerate() {
@@ -128,17 +131,25 @@ fn check_invariants(state: &dekki_game_bigtwo::BigTwoState, cards: &HandCards, s
             "seed {seed}: {seat:?} finishes twice"
         );
         seen[seat.0 as usize] = true;
-        // The last finisher keeps its cards: the hand ends when three seats
-        // have emptied theirs, and the last remaining seat is 4th.
-        let is_last_and_done = state.is_complete() && index == order.len() - 1;
-        if !is_last_and_done {
-            assert!(
-                cards.cards_in(Zone::Hand(*seat)).is_empty(),
-                "seed {seed}: finished seat {seat:?} still holds cards"
-            );
+        if !state.stop_on_first_out() {
+            // The last finisher keeps its cards: the hand ends when three seats
+            // have emptied theirs, and the last remaining seat is 4th.
+            let is_last_and_done = state.is_complete() && index == order.len() - 1;
+            if !is_last_and_done {
+                assert!(
+                    cards.cards_in(Zone::Hand(*seat)).is_empty(),
+                    "seed {seed}: finished seat {seat:?} still holds cards"
+                );
+            }
         }
     }
     if !state.is_complete() {
+        if state.stop_on_first_out() {
+            assert!(
+                order.is_empty(),
+                "seed {seed}: stop_on_first_out hand still playing after a seat finished"
+            );
+        }
         for seat in [Seat(0), Seat(1), Seat(2), Seat(3)] {
             let empty = cards.cards_in(Zone::Hand(seat)).is_empty();
             assert_eq!(
@@ -161,17 +172,34 @@ fn check_invariants(state: &dekki_game_bigtwo::BigTwoState, cards: &HandCards, s
             state.current_play().is_empty(),
             "seed {seed}: the table is not clear at the end"
         );
+        if state.stop_on_first_out() {
+            assert!(
+                cards.cards_in(Zone::Hand(order[0])).is_empty(),
+                "seed {seed}: stop_on_first_out winner still holds cards"
+            );
+            for pair in order[1..].windows(2) {
+                let left_a = cards.cards_in(Zone::Hand(pair[0])).len();
+                let left_b = cards.cards_in(Zone::Hand(pair[1])).len();
+                assert!(
+                    left_a > 0 && left_b > 0,
+                    "seed {seed}: non-winner has 0 cards under stop_on_first_out"
+                );
+                assert!(
+                    (left_a, pair[0].0) < (left_b, pair[1].0),
+                    "seed {seed}: remaining seats not ordered by (cards_left, seat)"
+                );
+            }
+        }
     }
 }
 
-#[test]
-fn random_walk_full_hands() {
+fn run_walk(config: BigTwoConfig, require_opening_card: bool) {
     let module = BigTwo;
     for seed in 0..100u64 {
         let mut entropy =
             DeterministicEntropy::new(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(1));
         let dealt = module
-            .deal(&BigTwoConfig::default(), 4, &mut entropy)
+            .deal(&config, 4, &mut entropy)
             .unwrap_or_else(|error| panic!("seed {seed}: deal failed: {error}"));
         let mut state = dealt.transition.state;
         let mut cards = dealt.transition.cards;
@@ -223,13 +251,53 @@ fn random_walk_full_hands() {
             cards = next.cards;
             check_invariants(&state, &cards, seed);
         }
-        // The opening play of hand 1 contains 3♦.
         let first = first_play.expect("seed {seed}: no play happened");
-        assert!(
-            first.contains(&opening_card()),
-            "seed {seed}: the opening play misses 3♦"
-        );
+        if require_opening_card {
+            assert!(
+                first.contains(&opening_card()),
+                "seed {seed}: the opening play misses 3♦"
+            );
+        }
         assert_eq!(state.finish_order().len(), 4);
         assert!(steps > 0);
     }
+}
+
+#[test]
+fn random_walk_full_hands() {
+    run_walk(BigTwoConfig::default(), true);
+}
+
+#[test]
+fn random_walk_stop_on_first_out() {
+    run_walk(
+        BigTwoConfig {
+            stop_on_first_out: true,
+            ..BigTwoConfig::default()
+        },
+        true,
+    );
+}
+
+#[test]
+fn random_walk_previous_winner_leads() {
+    run_walk(
+        BigTwoConfig {
+            opening: dekki_game_bigtwo::OpeningRule::PreviousWinnerLeads(Seat(2)),
+            ..BigTwoConfig::default()
+        },
+        false,
+    );
+}
+
+#[test]
+fn random_walk_previous_winner_leads_and_stop_on_first_out() {
+    run_walk(
+        BigTwoConfig {
+            opening: dekki_game_bigtwo::OpeningRule::PreviousWinnerLeads(Seat(2)),
+            stop_on_first_out: true,
+            ..BigTwoConfig::default()
+        },
+        false,
+    );
 }

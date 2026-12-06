@@ -57,7 +57,8 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use dekki_game_bigtwo::{
-    Action as BigTwoAction, BigTwo, BigTwoConfig, BigTwoError, BigTwoState, hand_result,
+    Action as BigTwoAction, BigTwo, BigTwoConfig, BigTwoError, BigTwoState, OpeningRule,
+    hand_result,
 };
 use dekki_game_euchre::{
     Action as EuchreAction, Config as EuchreConfig, Error as EuchreError, Euchre,
@@ -721,14 +722,16 @@ impl GameRun {
                 if version != BigTwo::RULES_VERSION {
                     return Err(FlowRefusal::invalid_rules());
                 }
-                match &rules.settings {
-                    None | Some(WireSettings::BigTwo(_)) => {}
+                let config = match &rules.settings {
+                    None => BigTwoConfig::default(),
+                    Some(WireSettings::BigTwo(settings)) => BigTwoConfig {
+                        opening: OpeningRule::ThreeOfDiamonds,
+                        three_diamonds_every_hand: settings.three_diamonds_every_hand,
+                        stop_on_first_out: settings.stop_on_first_out,
+                    },
                     Some(_) => return Err(FlowRefusal::invalid_rules()),
-                }
-                Ok(Self::BigTwo(GameFlow::new(
-                    BigTwoConfig::default(),
-                    [0; MAX_SEATS],
-                )))
+                };
+                Ok(Self::BigTwo(GameFlow::new(config, [0; MAX_SEATS])))
             }
             Game::Holdem => {
                 if version != Holdem::RULES_VERSION {
@@ -807,20 +810,44 @@ impl GameRun {
                 ),
                 Vec::new(),
             )),
-            Self::BigTwo(flow) => Ok((
-                Self::BigTwo(
-                    start_flow(
-                        flow,
-                        &BigTwo,
-                        seat_count,
-                        starting_stacks,
-                        entropy,
-                        big_two_refusal,
-                    )?
-                    .state,
-                ),
-                Vec::new(),
-            )),
+            Self::BigTwo(mut flow) => {
+                // Under the official rule (`three_diamonds_every_hand == false`),
+                // hand 1 opens with 3♦ and every later hand is led by the
+                // previous settled hand's 1st-place finisher with any legal
+                // combination. When `three_diamonds_every_hand == true` (or
+                // there is no prior settled winner), 3♦ opens the hand.
+                let mut config = *flow.config();
+                config.opening = if config.three_diamonds_every_hand {
+                    OpeningRule::ThreeOfDiamonds
+                } else {
+                    let prev_winner = (flow.phase() == FlowPhase::Settled)
+                        .then(|| flow.hand())
+                        .flatten()
+                        .and_then(|hand| {
+                            hand_result(hand.game_state()?, hand.cards()?)
+                                .and_then(|result| result.winner())
+                        });
+                    match prev_winner {
+                        Some(winner) => OpeningRule::PreviousWinnerLeads(winner),
+                        None => OpeningRule::ThreeOfDiamonds,
+                    }
+                };
+                flow.set_config(config);
+                Ok((
+                    Self::BigTwo(
+                        start_flow(
+                            flow,
+                            &BigTwo,
+                            seat_count,
+                            starting_stacks,
+                            entropy,
+                            big_two_refusal,
+                        )?
+                        .state,
+                    ),
+                    Vec::new(),
+                ))
+            }
             Self::Holdem(flow) => {
                 let dealt = start_flow(
                     *flow,
@@ -1218,6 +1245,31 @@ impl GameRun {
             .map_err(|_| FlowRefusal::invalid_rules())?;
         match self {
             Self::Euchre(flow) => {
+                flow.set_config(config);
+                Ok(())
+            }
+            _ => Err(FlowRefusal::invalid_rules()),
+        }
+    }
+
+    /// Replace the Big Two variant options for the next hand (#550).
+    /// Only meaningful on a Big Two run; the caller must refuse the
+    /// change mid-hand — the hand in progress keeps the config it was
+    /// dealt under, and this only retargets the next deal.
+    ///
+    /// # Errors
+    ///
+    /// [`FlowRefusal::invalid_rules`] when this run is not Big Two.
+    pub fn set_big_two_config(
+        &mut self,
+        three_diamonds_every_hand: bool,
+        stop_on_first_out: bool,
+    ) -> Result<(), FlowRefusal> {
+        match self {
+            Self::BigTwo(flow) => {
+                let mut config = *flow.config();
+                config.three_diamonds_every_hand = three_diamonds_every_hand;
+                config.stop_on_first_out = stop_on_first_out;
                 flow.set_config(config);
                 Ok(())
             }

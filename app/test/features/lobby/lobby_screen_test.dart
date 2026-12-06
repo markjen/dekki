@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:dekki/api/gen/dekki/card/v1/big_two.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/commands.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart' as wire;
 import 'package:dekki/api/gen/dekki/card/v1/euchre.pb.dart';
@@ -718,6 +719,50 @@ void main() {
     expect(config.whichCommand(), ApplyCommandRequest_Command.setEuchreConfig);
     expect(config.setEuchreConfig.stickTheDealer, isFalse);
     expect(config.setEuchreConfig.allowDefendAlone, isFalse);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('big two settings flip submits both variant toggles', (
+    tester,
+  ) async {
+    final transport = _Transport()
+      ..rules = GameRules(
+        game: wire.Game.GAME_BIG_TWO,
+        rulesVersion: '1',
+        bigTwo: BigTwoRules(),
+      );
+    final commands = _CommandTransport();
+    final sync = _sync(transport);
+    await _show(tester, sync, commands);
+
+    await tester.tap(find.byTooltip('Table menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Big Two settings'), findsOneWidget);
+    expect(find.text('Euchre settings'), findsNothing);
+
+    await tester.tap(find.text('Big Two settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Applies to the next hand'), findsOneWidget);
+    await tester.tap(
+      find.widgetWithText(SwitchListTile, '3♦ opens every hand'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(SwitchListTile, 'Stop on first player out'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(FilledButton, 'Save Big Two settings'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(commands.submitted, hasLength(1));
+    final config = commands.submitted.single;
+    expect(config.whichCommand(), ApplyCommandRequest_Command.setBigTwoConfig);
+    expect(config.setBigTwoConfig.threeDiamondsEveryHand, isTrue);
+    expect(config.setBigTwoConfig.stopOnFirstOut, isTrue);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await sync.dispose();
