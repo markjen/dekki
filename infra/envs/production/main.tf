@@ -48,11 +48,15 @@ module "app" {
     wrap_version  = 1
   }
 
-  # service_url is intentionally unset here (module default ""): no
-  # production service exists yet, so its run.app hash is unknown.
-  # The first apply runs with timers disabled (the service logs
-  # timer_disabled); the operator then sets service_url from the
-  # module.app.service_uri output and re-applies, per the module's
-  # service_url docs (#289). Do not guess the hash — it is assigned
-  # by Google, not the project number.
+  # The table service's public URL (#289, #304): the module cannot derive
+  # it from the service resource itself (self-referential), and the
+  # run.app hash is assigned by Google, not the project number.
+  # Verified live 2026-12-06 (module.app.service_uri output; /health 200
+  # on the serving revision); stable for this project and service name.
+  # Setting this enables timers: the module builds
+  # DEKKI_TIMER_CALLBACK_URL from it, and with it unset the service
+  # runs with timers disabled (it logs timer_disabled). If the service
+  # is ever recreated under a different project, update this from the
+  # new module.app.service_uri output and re-apply.
+  service_url = "https://dekki-table-service-ciwh7g7n7q-uc.a.run.app"
 }
