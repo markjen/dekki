@@ -15,9 +15,10 @@
 //! request and every store read and write is counted; the counts are the
 //! baseline for the benchmarks and may not grow unnoticed.
 //!
-//! The store is the in-memory store. Running the same slice on SQLite
-//! needs the service state codec (#276); the hand is a real Hearts hand
-//! because the scripted mini-game is not in the service's rule catalog.
+//! The slice runs on the in-memory store and on SQLite through the
+//! service state codec (#276); the counts must match on both. The hand is
+//! a real Hearts hand because the scripted mini-game is not in the
+//! service's rule catalog.
 
 use std::sync::{
     Arc,
@@ -48,6 +49,7 @@ use dekki_service::{
     machine::{SessionState, TableEvent},
 };
 use dekki_store::{IndexOp, IndexPage, MemoryStore, Page, Store, StoreError, TableId};
+use dekki_store_sqlite::SqliteStore;
 use dekki_table::command::{Commit, Head, Receipt, ReceiptKey};
 use tower::ServiceExt;
 use zeroize::Zeroizing;
@@ -68,11 +70,22 @@ struct Counts {
     writes: AtomicU64,
 }
 
-/// The memory store behind every server instance, counting each call.
+type DynStore = dyn Store<SessionState, TableEvent, Principal> + Send + Sync;
+
+/// The store behind every server instance, counting each call.
 #[derive(Clone)]
 struct Counted {
-    store: Arc<MemoryStore<SessionState, TableEvent, Principal>>,
+    store: Arc<DynStore>,
     counts: Arc<Counts>,
+}
+
+/// Which store the slice runs on.
+#[derive(Clone, Copy, Debug)]
+enum Backend {
+    Memory,
+    /// A fresh SQLite database file, so every value crosses the JSON
+    /// codec (#276).
+    Sqlite,
 }
 
 impl Counted {
@@ -208,6 +221,8 @@ impl Client {
 /// request count.
 struct Slice {
     store: Counted,
+    /// Keeps the SQLite database directory alive for the run.
+    _database: Option<tempfile::TempDir>,
     kms: Arc<LocalKms>,
     restart: bool,
     app: Router,
@@ -216,15 +231,24 @@ struct Slice {
 }
 
 impl Slice {
-    fn new(restart: bool) -> Self {
+    fn new(restart: bool, backend: Backend) -> Self {
+        let (store, database): (Arc<DynStore>, _) = match backend {
+            Backend::Memory => (Arc::new(MemoryStore::default()), None),
+            Backend::Sqlite => {
+                let dir = tempfile::tempdir().expect("temp dir");
+                let store = SqliteStore::open(dir.path().join("dekki.db")).expect("open SQLite");
+                (Arc::new(store), Some(dir))
+            }
+        };
         let store = Counted {
-            store: Arc::new(MemoryStore::default()),
+            store,
             counts: Arc::new(Counts::default()),
         };
         let kms = invite_kms();
         let app = server(&store, &kms);
         Self {
             store,
+            _database: database,
             kms,
             restart,
             app,
@@ -465,8 +489,8 @@ fn untagged(event: &EventView) -> EventView {
 }
 
 /// Run the whole slice once; returns what it spent.
-async fn run(restart: bool) -> Baseline {
-    let mut slice = Slice::new(restart);
+async fn run(restart: bool, backend: Backend) -> Baseline {
+    let mut slice = Slice::new(restart, backend);
     let mut owner = Client::new(OWNER);
     let mut guest = Client::new(GUEST);
 
@@ -713,7 +737,7 @@ async fn run(restart: bool) -> Baseline {
 
 #[tokio::test]
 async fn vertical_slice_on_one_server() {
-    let spent = run(false).await;
+    let spent = run(false, Backend::Memory).await;
     eprintln!("vertical slice baseline, one server: {spent:?}");
     assert_baseline(&spent);
 }
@@ -723,8 +747,25 @@ async fn vertical_slice_across_server_restarts() {
     // A restart drops no state and costs nothing extra: the server keeps
     // nothing between requests that the store does not hold, so the
     // restarted run stays inside the same baseline.
-    let spent = run(true).await;
+    let spent = run(true, Backend::Memory).await;
     eprintln!("vertical slice baseline, restart between steps: {spent:?}");
+    assert_baseline(&spent);
+}
+
+#[tokio::test]
+async fn vertical_slice_on_sqlite() {
+    // The same slice on a durable store (#276): every head, event and
+    // receipt key round-trips through the JSON codec, and the replay and
+    // live-event checks inside `run` compare what comes back.
+    let spent = run(false, Backend::Sqlite).await;
+    eprintln!("vertical slice baseline, SQLite: {spent:?}");
+    assert_baseline(&spent);
+}
+
+#[tokio::test]
+async fn vertical_slice_on_sqlite_across_server_restarts() {
+    let spent = run(true, Backend::Sqlite).await;
+    eprintln!("vertical slice baseline, SQLite with restarts: {spent:?}");
     assert_baseline(&spent);
 }
 

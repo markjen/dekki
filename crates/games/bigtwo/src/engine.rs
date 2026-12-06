@@ -57,7 +57,7 @@ pub const fn opening_card() -> Card {
 /// later use [`OpeningRule::PreviousWinnerLeads`] with the previous
 /// hand's winner; [`BigTwoRun`](crate::BigTwoRun) picks the rule for
 /// each hand (owner decision #158, confirmed 2026-11-29).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum OpeningRule {
     /// The holder of 3♦ leads, and the opening play must contain 3♦.
     #[default]
@@ -69,14 +69,14 @@ pub enum OpeningRule {
 }
 
 /// Variant options for one Big Two hand.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BigTwoConfig {
     /// Who leads this hand and whether 3♦ is required in the opening play.
     pub opening: OpeningRule,
 }
 
 /// Whether a hand is in play or has a full finishing order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Phase {
     /// Cards are being played.
     Playing,
@@ -86,7 +86,7 @@ pub enum Phase {
 
 /// Per-hand Big Two state. Card locations live in [`HandCards`]; this is
 /// the rest of the `BigTwo.tla` variables.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BigTwoState {
     opening: OpeningRule,
     turn: Seat,

@@ -200,7 +200,7 @@ pub const fn ledger_status(error: LedgerError) -> StatusClass {
 
 /// A table's chips: its [`Ledger`] plus the default stack for newly funded
 /// players. Generic over the session and member keys, like the ledger.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Chips<S> {
     ledger: Ledger<S, MemberId>,
     default_stack: u64,

@@ -9,7 +9,9 @@ use std::fmt;
 
 /// A suit, in the canonical sort order ♣ ♦ ♥ ♠ used by Hearts and Euchre
 /// (`docs/ui-design.md`). Games with another order (Big Two) sort themselves.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Suit {
     /// ♣
     Clubs,
@@ -87,7 +89,9 @@ impl Rank {
 
 /// One card face. The wire and audit identifier is [`Card::id`]:
 /// `suit * 13 + rank`, so 0 is 2♣ and 51 is A♠.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct Card(u8);
 
 impl Card {

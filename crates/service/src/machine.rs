@@ -33,6 +33,7 @@ use dekki_table::{
     },
     seating::{Seating, SeatingError},
 };
+use serde::{Deserialize, Serialize};
 
 use crate::flow::{ChipMovement, FlowRefusal, FlowState, GameRun, RequestEntropy, TurnAction};
 
@@ -40,7 +41,7 @@ use crate::flow::{ChipMovement, FlowRefusal, FlowState, GameRun, RequestEntropy,
 pub const OWNER_ID: MemberId = MemberId(1);
 
 /// The service-owned state of one table session, stored as the store head.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SessionState {
     /// Lifecycle plus the principal-to-member binding.
     pub membership: Membership<Principal>,
@@ -51,6 +52,7 @@ pub struct SessionState {
     /// The next member ID to allocate on join.
     pub next_member_id: u64,
     /// The rules selected by the leader, if any.
+    #[serde(with = "crate::storage::proto_bytes::option")]
     pub selected_rules: Option<GameRules>,
     /// The current game run's ID, set when a game is selected.
     pub game_run_id: Option<String>,
@@ -336,13 +338,14 @@ pub enum TableCommand {
 }
 
 /// One committed event, in store order.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum TableEvent {
     /// A lifecycle or membership change with no dedicated wire variant.
     SessionChanged,
     /// A game was selected; carries the run ID.
     GameSelected {
         /// The rules pinned for the run.
+        #[serde(with = "crate::storage::proto_bytes")]
         rules: GameRules,
         /// The run ID.
         game_run_id: String,
@@ -350,6 +353,7 @@ pub enum TableEvent {
     /// A hand started under the selected rules.
     HandStarted {
         /// The rules pinned for the hand.
+        #[serde(with = "crate::storage::proto_bytes")]
         rules: GameRules,
         /// The run ID.
         game_run_id: String,

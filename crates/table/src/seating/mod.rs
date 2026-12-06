@@ -56,7 +56,7 @@ pub(crate) const fn valid_seat_count(game: Game, count: u8) -> bool {
 }
 
 /// The ordered, one-based seat map of a game run. Unseated members form the rail.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Seating {
     game: Game,
     seats: Vec<Option<MemberId>>,

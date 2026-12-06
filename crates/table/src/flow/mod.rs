@@ -83,7 +83,7 @@ const fn dealer_within(dealer: Seat, seat_count: u8) -> Seat {
 }
 
 /// A hand's phase. Matches `Phases` in the model.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum FlowPhase {
     /// Between hands: the lobby. A hand can start.
     Lobby,
@@ -597,7 +597,13 @@ impl<M: GameModule> Eq for FlowError<M> where M::Error: Eq {}
 
 /// One pinned hand: the run, the module's rules version, the seats and
 /// teams, the starting stacks, and the module's state and cards once dealt.
+///
+/// `Deserialize` is implemented by hand (below): `game` is a
+/// `&'static str`, which serde would otherwise borrow from the input.
+#[derive(serde::Serialize)]
+#[serde(bound(serialize = "M::State: serde::Serialize"))]
 pub struct Hand<M: GameModule> {
+    /// Always `M::NAME`; stored for inspection and checked on load.
     game: &'static str,
     rules_version: u32,
     seat_count: u8,
@@ -606,6 +612,47 @@ pub struct Hand<M: GameModule> {
     dealer: Seat,
     game_state: Option<M::State>,
     cards: Option<HandCards>,
+}
+
+/// The stored form of a [`Hand`], with an owned module name.
+#[derive(serde::Deserialize)]
+struct StoredHand<S> {
+    game: String,
+    rules_version: u32,
+    seat_count: u8,
+    teams: [u8; MAX_SEATS],
+    starting_stacks: BTreeMap<Seat, u64>,
+    dealer: Seat,
+    game_state: Option<S>,
+    cards: Option<HandCards>,
+}
+
+impl<'de, M: GameModule> serde::Deserialize<'de> for Hand<M>
+where
+    M::State: serde::Deserialize<'de>,
+{
+    /// The pinned module name must be `M::NAME`, so a stored hand never
+    /// loads into another game's flow (#276).
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let stored = StoredHand::<M::State>::deserialize(deserializer)?;
+        if stored.game != M::NAME {
+            return Err(serde::de::Error::custom(format!(
+                "stored hand is for {}, not {}",
+                stored.game,
+                M::NAME
+            )));
+        }
+        Ok(Self {
+            game: M::NAME,
+            rules_version: stored.rules_version,
+            seat_count: stored.seat_count,
+            teams: stored.teams,
+            starting_stacks: stored.starting_stacks,
+            dealer: stored.dealer,
+            game_state: stored.game_state,
+            cards: stored.cards,
+        })
+    }
 }
 
 impl<M: GameModule> Hand<M> {
@@ -716,7 +763,13 @@ impl<M: GameModule> Eq for Hand<M> where M::State: Eq {}
 /// `dealer`, `hand`, `scores`, `pinned`).
 ///
 /// `Clone`, `Debug`, `PartialEq` and `Eq` are implemented by hand for
-/// the same reason as [`FlowAction`].
+/// the same reason as [`FlowAction`]. Serde derives bound the module's
+/// associated types the same way (#276).
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "M::Config: serde::Serialize, M::State: serde::Serialize",
+    deserialize = "M::Config: serde::Deserialize<'de>, M::State: serde::Deserialize<'de>"
+))]
 pub struct GameFlow<M: GameModule> {
     config: M::Config,
     teams: [u8; MAX_SEATS],

@@ -35,11 +35,13 @@ pub use authority::{Capability, authorize};
 pub use membership::{DeleteOutcome, MemberState, Membership};
 
 /// Stable table-scoped member identity. Seats and display names live elsewhere.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, serde::Deserialize,
+)]
 pub struct MemberId(pub u64);
 
 /// Which authority hosts the table for its lifetime.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Mode {
     /// Cloud Run and Firestore. The authority is always reachable in the model.
     Cloud,
@@ -48,7 +50,9 @@ pub enum Mode {
 }
 
 /// A game a table can run. Matches `Games` in the model.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Game {
     /// Texas Hold'em.
     Holdem,
@@ -78,7 +82,7 @@ impl Game {
 }
 
 /// Lifecycle phase. Matches `Phases` in the model.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Phase {
     /// Between hands: the lobby.
     Idle,
@@ -230,7 +234,7 @@ impl LifecycleError {
 }
 
 /// The durable lifecycle state of one table session (`s`, `ops` and `online`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TableLifecycle {
     mode: Mode,
     owner: MemberId,

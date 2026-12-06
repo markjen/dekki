@@ -7,6 +7,7 @@ pub mod flow;
 pub mod lifecycle;
 pub mod projection;
 pub mod seating;
+pub mod serde_pairs;
 pub mod status;
 pub mod timer;
 

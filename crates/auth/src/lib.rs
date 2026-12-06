@@ -130,6 +130,46 @@ pub enum PrincipalKind {
     },
     /// A principal issued by a local host for its own tables.
     LocalMember,
+    /// An identity read back from storage. Storage keeps only the
+    /// identity `(issuer, subject)` — see [`Principal`]'s serde impls — so
+    /// the kind of a stored principal is unknown. Policy reads the kind
+    /// from the verified request principal, never from a stored one.
+    Restored,
+}
+
+/// The stored form of a [`Principal`]: its identity only.
+///
+/// Durable stores key idempotency receipts by the serialized principal,
+/// so the encoding must agree with [`Principal`]'s equality, which
+/// ignores [`Principal::kind`] (#292). Encoding the kind would make a
+/// retried request miss its receipt after a guest upgrade or a provider
+/// change, which the in-memory store resolves (#276).
+#[derive(serde::Serialize, serde::Deserialize)]
+struct StoredPrincipal<S> {
+    issuer: S,
+    subject: S,
+}
+
+impl serde::Serialize for Principal {
+    fn serialize<Ser: serde::Serializer>(&self, serializer: Ser) -> Result<Ser::Ok, Ser::Error> {
+        StoredPrincipal {
+            issuer: self.issuer.as_str(),
+            subject: self.subject.as_str(),
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Principal {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let StoredPrincipal { issuer, subject } =
+            StoredPrincipal::<String>::deserialize(deserializer)?;
+        Ok(Self {
+            issuer,
+            subject,
+            kind: PrincipalKind::Restored,
+        })
+    }
 }
 
 /// Why a credential was rejected. Never carries the credential itself.

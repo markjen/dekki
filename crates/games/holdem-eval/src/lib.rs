@@ -114,7 +114,9 @@ impl fmt::Display for HandCategory {
 /// assert_eq!(r2.category(), HandCategory::Straight);
 /// assert_eq!(r2.display_name(), "Straight");
 /// ```
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct HandRank(u32);
 
 impl HandRank {

@@ -55,11 +55,13 @@ use serde::Serialize;
 pub const AMOUNT_CEILING: u64 = (1 << 53) - 1;
 
 /// A client request identifier, scoped by the caller to the principal and table.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, serde::Deserialize,
+)]
 pub struct RequestId(pub u64);
 
 /// Why a stack changed. Matches the ledger reasons in `docs/user-flows.md`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub enum Reason {
     /// Host grant between hands, with the host's note.
     Grant(String),
@@ -91,7 +93,7 @@ pub enum AdjustKind {
 /// `actor` is who acted, as the model's `log` event `who`: the acting
 /// leader for a host adjustment, the member for their own commit or refund,
 /// and `None` for a system settlement award.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Entry<S, M> {
     /// Monotonic sequence number.
     pub seq: u64,
@@ -114,7 +116,7 @@ pub struct Entry<S, M> {
 }
 
 /// Bounds for one table.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Limits {
     /// The largest stack a **host adjustment** may create. Winnings, refunds
     /// and settlement are not capped by it: a legal pot must always settle
@@ -201,7 +203,8 @@ pub fn checked_apply(stack: u64, delta: i64, max: u64) -> Result<u64, LedgerErro
 }
 
 /// One table session's chip ledger, generic over the session and member keys.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(bound(deserialize = "S: serde::Deserialize<'de>, M: serde::Deserialize<'de> + Ord"))]
 pub struct Ledger<S, M> {
     session: S,
     limits: Limits,

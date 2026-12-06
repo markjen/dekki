@@ -79,7 +79,7 @@ pub struct Holdem;
 /// The blind values are the proposed defaults from #161 (fixed host-set
 /// blinds, no automatic escalation in MVP); they are parameters here, not
 /// inventions — the host sets them per game run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Config {
     /// Small blind in chips. Proposed default pending #161.
     pub small_blind: u64,
@@ -120,7 +120,7 @@ impl Config {
 }
 
 /// A betting street.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Street {
     /// Blinds, hole cards, preflop betting.
     Preflop,
@@ -133,7 +133,7 @@ pub enum Street {
 }
 
 /// Which part of a hand the state machine is in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Phase {
     /// A betting street is in progress.
     Betting,
@@ -142,7 +142,7 @@ pub enum Phase {
 }
 
 /// What a completed hand settled to.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Outcome {
     /// All opponents folded: the sole remaining contender takes the pot.
     /// No hole cards are revealed.
@@ -157,7 +157,7 @@ pub enum Outcome {
 }
 
 /// Showdown details, stored on the completed state for views and replays.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Showdown {
     /// Main and side pots, in contribution order.
     pub pots: Vec<Pot>,
@@ -175,7 +175,7 @@ pub struct Showdown {
 }
 
 /// Per-hand game state. Cards live in [`HandCards`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct State {
     /// The variant options pinned for this hand.
     pub config: Config,

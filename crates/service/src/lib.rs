@@ -10,6 +10,7 @@ pub mod logging;
 pub mod machine;
 pub mod safety;
 pub mod service;
+pub mod storage;
 pub mod timer_gcp;
 
 pub use machine::{SessionState, TableCommand, TableError, TableEvent, TableMachine};
