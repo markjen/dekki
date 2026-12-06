@@ -35,7 +35,7 @@ use crate::status::StatusClass;
 use super::{KeepMembership, LinkDecision, LinkMember, plan_link};
 
 /// Per-table link outcome, mirroring `status` in `spec/AccountLink.tla`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum TableLinkStatus {
     /// No transfer attempted yet, or a retry is still in flight.
     Pending,
@@ -46,7 +46,7 @@ pub enum TableLinkStatus {
 }
 
 /// A conflicting pair held for explicit resolution.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Conflict {
     /// The current guest membership.
     pub guest: MemberId,
@@ -68,7 +68,7 @@ pub enum LinkPhase {
 }
 
 /// One table's part in a link.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct TableLink {
     /// The table's transfer outcome.
     pub status: TableLinkStatus,
@@ -148,7 +148,11 @@ impl LinkError {
 /// the principal bound to each identity. The caller verifies control of
 /// both identities before [`Link::begin`]; this machine only records the
 /// verified bindings and the transfer decisions.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "S: serde::Serialize, P: serde::Serialize",
+    deserialize = "S: serde::Deserialize<'de> + Ord, P: serde::Deserialize<'de>"
+))]
 pub struct Link<S, P> {
     /// Server-assigned link ID, stable across retries.
     id: String,
