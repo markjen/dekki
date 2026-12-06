@@ -34,6 +34,10 @@ class _DekkiAppState extends State<DekkiApp> {
   late DekkiThemeMode _themeMode;
   late final SettingsController _settingsController;
 
+  /// Create → Nearby (#111), built once per app run: it owns the
+  /// embedded host runner, which must start at most once.
+  final _nearbyCreate = nearbyCreateFlow();
+
   @override
   void initState() {
     super.initState();
@@ -109,6 +113,8 @@ class _DekkiAppState extends State<DekkiApp> {
         tableJoiner: inviteServices,
         // Join nearby (#111): Android and iOS only.
         nearbyJoinBuilder: nearbyJoinBuilder(),
+        // Create → Nearby (#111): Android and iOS only.
+        nearbyCreate: _nearbyCreate,
         settingsBuilder: (context) => SettingsPage(
           controller: _settingsController,
           config: widget.config,

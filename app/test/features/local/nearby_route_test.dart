@@ -25,4 +25,20 @@ void main() {
       isNull,
     );
   });
+
+  test('Create → Nearby is offered on Android and iOS only', () {
+    expect(
+      nearbyCreateFlow(platform: TargetPlatform.android, isWeb: false),
+      isNotNull,
+    );
+    expect(
+      nearbyCreateFlow(platform: TargetPlatform.iOS, isWeb: false),
+      isNotNull,
+    );
+    expect(
+      nearbyCreateFlow(platform: TargetPlatform.linux, isWeb: false),
+      isNull,
+    );
+    expect(nearbyCreateFlow(platform: TargetPlatform.iOS, isWeb: true), isNull);
+  });
 }

@@ -26,5 +26,11 @@ unbundled ML Kit on Android).
   (Android and iOS only) opens the page over the platform browser,
   camera scanner, pinned-TLS clients and secure credential storage.
 
-Not here yet: Create → Nearby with the
-embedded host, "Waiting for host", offline Resume and peek defaults.
+- `nearby_host.dart` — Create → Nearby: `NearbyTableCreator` starts
+  the embedded host once per app run (`platform/embedded_host_runner`,
+  data in the app support directory), pairs this device with it over
+  loopback with the host's own code and pin, and creates the table as
+  the paired principal. `nearby_share_page.dart` then shows the pairing
+  QR for this device's LAN address, the host code and the table code.
+
+Not here yet: the lobby over the local host (a local read transport), "Waiting for host", offline Resume and peek defaults.

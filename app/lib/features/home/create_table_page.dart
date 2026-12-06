@@ -6,8 +6,10 @@
 /// a QR code. An online failure keeps the entered values for retry, and
 /// the retry reuses the create attempt's `request_id` (#529), so a lost
 /// response replays the original receipt instead of creating a second
-/// table. The Nearby path is wired in #31, so choosing Nearby explains that and
-/// offers Online instead of pretending to pair.
+/// table. Nearby uses [NearbyCreateFlow] where the device can host (it
+/// starts the embedded host and lands on the Nearby share screen);
+/// without one, choosing Nearby explains that and offers Online instead
+/// of pretending to pair.
 ///
 /// The host's display name is optional here; it is the `display_name` of
 /// `CreateSession` and the "you" row on the share screen.
@@ -23,6 +25,25 @@ import '../lobby/report_name_validation.dart';
 /// Default table title when the name is left blank.
 const defaultTableTitle = 'Dekki table';
 
+/// Create → Nearby: the creator that hosts the table on this device, and
+/// the share screen it lands on.
+final class NearbyCreateFlow {
+  /// Creates the flow.
+  const NearbyCreateFlow({required this.creator, required this.shareBuilder});
+
+  /// Creates the table on this device's host.
+  final TableCreator creator;
+
+  /// The share screen for the created table; [hostName] is the
+  /// creator's display name, or null when left blank.
+  final Widget Function(
+    BuildContext context,
+    CreatedTable table,
+    String? hostName,
+  )
+  shareBuilder;
+}
+
 /// Creates a table and lands on its share invite.
 ///
 /// [tableCreator] defaults to [UnavailableInviteServices]; the app wires
@@ -32,10 +53,14 @@ class CreateTablePage extends StatefulWidget {
   const CreateTablePage({
     this.tableCreator = const UnavailableInviteServices(),
     this.linkBase,
+    this.nearby,
     super.key,
   });
 
   final TableCreator tableCreator;
+
+  /// Create → Nearby, or null where this device cannot host.
+  final NearbyCreateFlow? nearby;
 
   /// Base URL for invite join links (#540), passed to the share invite
   /// so the QR and share link use this flavor's play host. Null keeps
@@ -92,11 +117,15 @@ class _CreateTablePageState extends State<CreateTablePage> {
       _hostNameError = hostName;
     });
     if (_titleError != null || _hostNameError != null) return;
-    if (_mode == TableMode.nearby) {
-      // Nearby pairing lands with #31; say so instead of failing.
+    final nearby = widget.nearby;
+    if (_mode == TableMode.nearby && nearby == null) {
+      // This device cannot host a Nearby table; say so instead of failing.
       setState(() => _nearbyUnavailable = true);
       return;
     }
+    final creator = _mode == TableMode.nearby
+        ? nearby!.creator
+        : widget.tableCreator;
     setState(() {
       _busy = true;
       _failed = false;
@@ -107,7 +136,7 @@ class _CreateTablePageState extends State<CreateTablePage> {
     // the same ID instead of creating a second table (#529).
     _pendingRequestId ??= newInviteRequestId();
     try {
-      final created = await widget.tableCreator.createTable(
+      final created = await creator.createTable(
         title: _title,
         mode: _mode,
         displayName: _hostNameController.text.trim(),
@@ -118,12 +147,18 @@ class _CreateTablePageState extends State<CreateTablePage> {
       final hostName = _hostNameController.text.trim();
       await Navigator.of(context).pushReplacement<void, void>(
         MaterialPageRoute(
-          builder: (context) => ShareInvitePage(
-            tableTitle: created.title,
-            canonicalCode: created.joinCode,
-            hostName: hostName.isEmpty ? null : hostName,
-            linkBase: widget.linkBase,
-          ),
+          builder: (context) => _mode == TableMode.nearby && nearby != null
+              ? nearby.shareBuilder(
+                  context,
+                  created,
+                  hostName.isEmpty ? null : hostName,
+                )
+              : ShareInvitePage(
+                  tableTitle: created.title,
+                  canonicalCode: created.joinCode,
+                  hostName: hostName.isEmpty ? null : hostName,
+                  linkBase: widget.linkBase,
+                ),
         ),
       );
     } on InviteException catch (error) {

@@ -1,0 +1,168 @@
+/// Create → Nearby: run the embedded host and create the table on it
+/// (#111, over the #104 host).
+///
+/// Creating a Nearby table starts the embedded host once per app run
+/// ([LocalHostRunner]), pairs this device with it over loopback using
+/// the host's own local code and fingerprint (the QR trust path: the
+/// pin is the fingerprint the host just reported), then calls
+/// `CreateSession` on it as the paired principal. The host keeps
+/// running for the rest of the app run so nearby players can pair and
+/// join; it advertises itself over mDNS.
+///
+/// The create call carries the screen's `request_id`, so a retry after
+/// a lost response replays the original table instead of creating a
+/// second one, exactly as online.
+library;
+
+import 'dart:async';
+
+import '../../api/gen/dekki/card/v1/table.pb.dart';
+import '../../api/local_tls.dart';
+import '../../api/transport/invite_client.dart';
+import '../join/invite_resolution.dart';
+import '../join/table_service_invite_services.dart'
+    show defaultGuestDisplayName;
+import 'local_invite_services.dart';
+import 'pairing/local_pairing_service.dart';
+import 'pairing/qr_payload.dart';
+import 'pairing/secure_credential_store.dart';
+
+/// A running embedded host: what clients need to reach and pin it.
+final class LocalHostInfo {
+  /// Creates the info.
+  const LocalHostInfo({
+    required this.port,
+    required this.fingerprint,
+    required this.localCode,
+  });
+
+  /// The HTTPS port the host listens on (all interfaces).
+  final int port;
+
+  /// Lowercase hex SHA-256 of the host public key.
+  final String fingerprint;
+
+  /// The pairing code shown to nearby players.
+  final String localCode;
+
+  /// The loopback endpoint this device uses to reach its own host.
+  Uri get loopback => Uri.parse('https://127.0.0.1:$port');
+
+  /// The pairing QR payload for [address] (this device's LAN address).
+  LocalPairQrPayload qrFor(String address) => LocalPairQrPayload(
+    host: address.contains(':') ? '[$address]:$port' : '$address:$port',
+    fingerprint: fingerprint,
+    code: localCode,
+  );
+}
+
+/// Starts the embedded host, at most once per app run.
+abstract interface class LocalHostRunner {
+  /// Starts the host if it is not running and returns its info.
+  Future<LocalHostInfo> ensureStarted();
+}
+
+/// Creates Nearby tables on this device's embedded host.
+final class NearbyTableCreator implements TableCreator {
+  /// Creates the creator over [runner].
+  ///
+  /// [clientFactory] and [credentialStore] are injection seams; they
+  /// default to the pinned-TLS client and secure storage.
+  NearbyTableCreator({
+    required this.runner,
+    PinnedClientFactory? clientFactory,
+    LocalCredentialStore? credentialStore,
+  }) : _clientFactory =
+           clientFactory ??
+           (({required endpoint, required fingerprint}) =>
+               LocalTls.pinnedClient(fingerprint: fingerprint)),
+       _credentialStore = credentialStore ?? LocalCredentialStore();
+
+  /// Starts the host.
+  final LocalHostRunner runner;
+
+  final PinnedClientFactory _clientFactory;
+  final LocalCredentialStore _credentialStore;
+
+  /// The host the last successful create ran on, for the share screen.
+  LocalHostInfo? get host => _host;
+  LocalHostInfo? _host;
+
+  @override
+  Future<CreatedTable> createTable({
+    required String title,
+    required TableMode mode,
+    required String displayName,
+    String? requestId,
+  }) async {
+    if (mode != TableMode.nearby) {
+      throw const InviteException(InviteFailure.unavailable);
+    }
+    try {
+      final host = await runner.ensureStarted();
+      final token = await _pairedToken(host);
+      final client = _clientFactory(
+        endpoint: host.loopback,
+        fingerprint: host.fingerprint,
+      );
+      try {
+        final response = await createSession(
+          client,
+          host.loopback,
+          request: CreateSessionRequest(
+            requestId: requestId ?? newInviteRequestId(),
+            title: title,
+            displayName: displayName.trim().isEmpty
+                ? defaultGuestDisplayName
+                : displayName,
+          ),
+          token: token,
+        );
+        if (!response.hasSession() ||
+            response.session.sessionId.isEmpty ||
+            response.joinCode.isEmpty) {
+          throw const InviteException(InviteFailure.unavailable);
+        }
+        _host = host;
+        return CreatedTable(
+          sessionId: response.session.sessionId,
+          title: response.session.title,
+          joinCode: response.joinCode,
+          mode: TableMode.nearby,
+        );
+      } finally {
+        client.close();
+      }
+    } on InviteException {
+      rethrow;
+    } on Object catch (error) {
+      throw InviteException(localInviteFailure(error));
+    }
+  }
+
+  /// This device's credential on its own host, pairing first if none
+  /// is stored.
+  Future<String> _pairedToken(LocalHostInfo host) async {
+    final stored = await _credentialStore.read(host.fingerprint);
+    if (stored != null) return stored.credential;
+    final pairing = pairingFromQr(
+      LocalPairQrPayload(
+        host: '127.0.0.1:${host.port}',
+        fingerprint: host.fingerprint,
+        code: host.localCode,
+      ),
+      clientFactory: _clientFactory,
+      credentialStore: _credentialStore,
+    );
+    try {
+      await pairing.pair(code: host.localCode);
+    } finally {
+      pairing.close();
+    }
+    final paired = await _credentialStore.read(host.fingerprint);
+    if (paired == null) {
+      throw const InviteException(InviteFailure.unavailable);
+    }
+    return paired.credential;
+  }
+}
