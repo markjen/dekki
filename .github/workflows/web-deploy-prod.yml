@@ -1,0 +1,162 @@
+# Web deploy (production) (#61).
+#
+# Builds the Flutter web app (production flavor) and deploys it to
+# the Firebase Hosting site for play.dekki.games + dekki.games.
+# Production only — the staging deploy is the separate
+# web-deploy.yml and is untouched by this workflow.
+#
+# Trigger: push to main touching the web app or the hosting config,
+# or manual dispatch. PRs do not run this workflow: the WIF
+# provider conditions on ref == refs/heads/main, and the deploy
+# identity must never be exercised from untrusted PR code (#136).
+#
+# Identity: the github-deploy WIF provider in dekki-prod and the
+# dekki-deploy-production service account (firebasehosting.admin is
+# in local.deploy_roles) — the provider condition and the WIF
+# binding admit this workflow's ref (infra/bootstrap/main.tf, #61).
+# No new identity, no long-lived token.
+#
+# Why the deploy runs from a generated firebase.json: the repo
+# firebase.json declares the staging site (dekki-staging). The
+# production deploy copies it with only the site id swapped to
+# dekki-prod — same rewrites, CSP and HSTS — so the staging file
+# stays the staging file.
+#
+# Ordering: this deploys to the existing site (dekki-prod) whether
+# or not the custom domains have finished propagating — the domains
+# are Terraform's job (infra/envs/production), not this workflow's.
+# The dekki-prod.web.app URL is always verified; the custom
+# domains are verified once they resolve, and a failure there is a
+# notice, not a deploy failure.
+
+name: Web deploy (production)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - app/**
+      - firebase.json
+      - .github/workflows/web-deploy-prod.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+# Web deploys serialize: two concurrent firebase deploys would race
+# on the Hosting release. Queued runs wait; none is cancelled.
+concurrency:
+  group: web-deploy-prod
+  cancel-in-progress: false
+
+env:
+  PROD_PROJECT: dekki-prod
+  PROD_PROJECT_NUMBER: "72223511323"
+
+jobs:
+  deploy-web-prod:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@71fee32a0bb7e97b4d33d548e7d957010649d8fa # v2.1.3
+        with:
+          workload_identity_provider: projects/${{ env.PROD_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github/providers/github-deploy
+          service_account: dekki-deploy-production@${{ env.PROD_PROJECT }}.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
+        with:
+          version: ">= 495.0.0"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+
+      - name: Install firebase-tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install -g firebase-tools@14
+          firebase --version
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version-file: app/.fvmrc
+          cache: true
+
+      - name: Build the Flutter web app (production)
+        shell: bash
+        working-directory: app
+        run: |
+          set -euo pipefail
+          # main_prod.dart hardcodes AppFlavor.prod, whose default
+          # API base is https://api.dekki.games
+          # (app/lib/app_config.dart) — no --dart-define needed.
+          # firebase.json at the repo root declares public: build/web,
+          # so the build must land at the repo-root build/web — the
+          # default app/build/web is invisible to firebase deploy
+          # (run 47496282184 failed on "Directory 'build/web' for
+          # Hosting does not exist").
+          flutter build web -t lib/main_prod.dart --output "$GITHUB_WORKSPACE/build/web"
+
+      - name: Prepare the production Hosting config
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The repo firebase.json declares the staging site
+          # (dekki-staging); the production deploy uses a generated
+          # copy with only the site id swapped to dekki-prod — same
+          # rewrites, CSP and HSTS. The staging file is untouched.
+          mkdir -p "$RUNNER_TEMP/prod-deploy/build"
+          sed 's/"site": "dekki-staging"/"site": "dekki-prod"/' firebase.json > "$RUNNER_TEMP/prod-deploy/firebase.json"
+          grep -q '"site": "dekki-prod"' "$RUNNER_TEMP/prod-deploy/firebase.json"
+          cp -r "$GITHUB_WORKSPACE/build/web" "$RUNNER_TEMP/prod-deploy/build/web"
+          test -f "$RUNNER_TEMP/prod-deploy/build/web/index.html"
+
+      - name: Deploy to Firebase Hosting
+        shell: bash
+        working-directory: ${{ runner.temp }}/prod-deploy
+        run: |
+          set -euo pipefail
+          # firebase-tools authenticates with ADC from the
+          # google-github-actions/auth step above (WIF).
+          firebase deploy --only hosting --project "$PROD_PROJECT" --non-interactive
+
+      - name: Verify the web app serves
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The default Hosting URL always serves the new release.
+          for _ in $(seq 1 30); do
+            if curl -fsS "https://$PROD_PROJECT.web.app/" >/dev/null; then
+              echo "Web app live at https://$PROD_PROJECT.web.app/"
+              break
+            fi
+            sleep 10
+          done
+          curl -fsS "https://$PROD_PROJECT.web.app/" >/dev/null
+          curl -fsS "https://$PROD_PROJECT.web.app/j/TEST-CODE" >/dev/null
+          echo 'Join route serves on the default Hosting URL.'
+          # Security headers come from firebase.json.
+          headers=$(curl -sI "https://$PROD_PROJECT.web.app/")
+          echo "$headers" | grep -qi '^strict-transport-security:' || { echo '::error::HSTS header missing on the default Hosting URL.'; exit 1; }
+          echo "$headers" | grep -qi '^content-security-policy:' || { echo '::error::CSP header missing on the default Hosting URL.'; exit 1; }
+          echo 'HSTS + CSP headers present on the default Hosting URL.'
+          # The custom domains serve the same release once their DNS
+          # + certificates have propagated (Terraform + Firebase).
+          # Until then, note it and move on — propagation is not
+          # this workflow's job.
+          for host in play.dekki.games dekki.games; do
+            if curl -fsS --max-time 10 "https://$host/" >/dev/null 2>&1; then
+              curl -fsS "https://$host/j/TEST-CODE" >/dev/null
+              echo "$host serves the app (join route 200)."
+            else
+              echo "::notice::$host does not serve yet — DNS/certificate propagation still pending; skipping its check."
+            fi
+          done
