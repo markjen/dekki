@@ -22,5 +22,9 @@ Platform glue lives in `platform/`: the mDNS browser
 (`dekki_local_discovery`) and the camera scanner (`mobile_scanner`,
 unbundled ML Kit on Android).
 
-Not here yet: the route into this page, Create → Nearby with the
+- `nearby_route.dart` — production wiring: Home's **Join nearby**
+  (Android and iOS only) opens the page over the platform browser,
+  camera scanner, pinned-TLS clients and secure credential storage.
+
+Not here yet: Create → Nearby with the
 embedded host, "Waiting for host", offline Resume and peek defaults.
