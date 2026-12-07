@@ -542,27 +542,24 @@ void main() {
     },
   );
 
-  test(
-    'a decode error after a successful response is not retried',
-    () async {
-      var calls = 0;
-      final client = MockClient((request) async {
-        calls++;
-        throw const FormatException('malformed response');
-      });
-      addTearDown(client.close);
+  test('a decode error after a successful response is not retried', () async {
+    var calls = 0;
+    final client = MockClient((request) async {
+      calls++;
+      throw const FormatException('malformed response');
+    });
+    addTearDown(client.close);
 
-      final error = await captureInviteException(
-        () => services(
-          client: client,
-          tokens: FakeTokens(initial: 'tok-1'),
-        ).createTable(title: 'Test', mode: TableMode.online, displayName: 'Mark'),
-      );
-      expect(error.failure, InviteFailure.unavailable);
-      // A programming/decode error is a final answer, not a blip.
-      expect(calls, 1);
-    },
-  );
+    final error = await captureInviteException(
+      () => services(
+        client: client,
+        tokens: FakeTokens(initial: 'tok-1'),
+      ).createTable(title: 'Test', mode: TableMode.online, displayName: 'Mark'),
+    );
+    expect(error.failure, InviteFailure.unavailable);
+    // A programming/decode error is a final answer, not a blip.
+    expect(calls, 1);
+  });
 
   test(
     'a server name rejection surfaces as invalidName with kind and reason',
