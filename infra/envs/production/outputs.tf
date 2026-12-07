@@ -83,6 +83,11 @@ output "apex_custom_domain_required_dns_updates" {
   value       = google_firebase_hosting_custom_domain.landing_apex.required_dns_updates
 }
 
+output "www_custom_domain_required_dns_updates" {
+  description = "DNS updates Firebase Hosting requires for the www custom domain on the landing site (#584). Empty once Firebase is satisfied; add whatever it asks for via the dns module."
+  value       = google_firebase_hosting_custom_domain.landing_www.required_dns_updates
+}
+
 output "landing_site_id" {
   description = "Firebase Hosting site ID serving the landing page (apex dekki.games, #62)."
   value       = google_firebase_hosting_site.landing.site_id

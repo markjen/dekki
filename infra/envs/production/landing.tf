@@ -47,3 +47,24 @@ resource "google_firebase_hosting_custom_domain" "landing_apex" {
   site_id       = google_firebase_hosting_site.landing.site_id
   custom_domain = var.domain
 }
+
+# Custom domain for the www host, on the landing site (#584).
+# www.dekki.games was never mapped anywhere, so it does not resolve
+# at all — and Search Console reports the apex/www hosts as blocked
+# by robots.txt from its Dec 1-3 crawls (before the Dec 4 DNS switch
+# and the Dec 6 landing-site move; the apex is fixed since, www is
+# not). Same verification flow as the apex: anything Firebase
+# requires appears in this resource's required_dns_updates — check
+# the www_custom_domain_required_dns_updates output after apply and
+# add the DNS it asks for via the dns module (follow-up, do not
+# hand-create records). The managed certificate provisions once
+# verification passes. The landing pages carry a canonical link to
+# the apex (site/src/_includes/base.njk), so www-served pages
+# consolidate to dekki.games instead of duplicating content.
+resource "google_firebase_hosting_custom_domain" "landing_www" {
+  provider = google-beta
+
+  project       = var.project_id
+  site_id       = google_firebase_hosting_site.landing.site_id
+  custom_domain = "www.${var.domain}"
+}
