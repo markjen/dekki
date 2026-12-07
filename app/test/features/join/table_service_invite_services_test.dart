@@ -365,10 +365,11 @@ void main() {
 
       final tokens = FakeTokens(initialSequence: [null, null]);
       final error = await captureInviteException(
-        () => services(
-          client: client,
-          tokens: tokens,
-        ).createTable(title: 'Test', mode: TableMode.online, displayName: 'Mark'),
+        () => services(client: client, tokens: tokens).createTable(
+          title: 'Test',
+          mode: TableMode.online,
+          displayName: 'Mark',
+        ),
       );
       expect(error.failure, InviteFailure.unavailable);
       expect(calls, 0);
