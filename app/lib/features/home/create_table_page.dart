@@ -175,12 +175,15 @@ class _CreateTablePageState extends State<CreateTablePage> {
         ),
       );
     } on InviteException catch (error) {
-      if (!mounted) return;
-      // Report the failure before anything else: a failure that never
-      // reached the service leaves no server-side trace (#587), so the
-      // client report is the only record. The context is scrubbed by
-      // the reporter; the request ID joins this report to the service's
-      // `rpc` line when the call did reach the service.
+      // Report the failure before anything else, including the mounted
+      // check below: a failure that never reached the service leaves
+      // no server-side trace (#587), so the client report is the only
+      // record — and the page can be disposed mid-create (the user
+      // navigates away while the call is in flight). The report
+      // touches no BuildContext, so it is safe unmounted. The context
+      // is scrubbed by the reporter; the request ID joins this report
+      // to the service's `rpc` line when the call did reach the
+      // service.
       (widget.reporter ?? CrashReporter.instance)?.report(
         error,
         StackTrace.empty,
@@ -194,6 +197,7 @@ class _CreateTablePageState extends State<CreateTablePage> {
           'request_id': _pendingRequestId,
         },
       );
+      if (!mounted) return;
       // Any creation failure keeps the entered values for retry. The
       // attempt's request_id is kept only when the outcome is unknown
       // (`unavailable`): a known rejection starts a fresh attempt.
