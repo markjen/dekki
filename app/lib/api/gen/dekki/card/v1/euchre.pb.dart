@@ -110,10 +110,11 @@ class EuchreRules extends $pb.GeneratedMessage {
   @$pb.TagNumber(2)
   void clearStickTheDealer() => clearField(2);
 
-  /// Whether a defending player may also go alone. Official default
-  /// (confirmed Dec 6, 2026, #42): false — only the maker may go alone.
-  /// The v1 module refuses runs that set this: no defend-alone flow is
-  /// pinned yet.
+  /// Whether a defender may defend alone against a lone maker. Official
+  /// default (confirmed Dec 6, 2026, #42): false — only the maker may go
+  /// alone. When true, each defender in turn, clockwise from the lone
+  /// maker, may defend alone; the first to accept plays alone, their
+  /// partner sits out too, and euchring the lone maker scores 4.
   @$pb.TagNumber(3)
   $core.bool get allowDefendAlone => $_getBF(2);
   @$pb.TagNumber(3)
@@ -389,7 +390,7 @@ class EuchreCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(1)
   $1.Empty ensureOrderUp() => $_ensure(0);
 
-  /// Pass in either trump round, or decline to go alone.
+  /// Pass in either trump round, or decline to go (or defend) alone.
   @$pb.TagNumber(2)
   $1.Empty get pass => $_getN(1);
   @$pb.TagNumber(2)
@@ -449,8 +450,10 @@ class EuchreCommand extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   TrumpChoice ensureNameTrump() => $_ensure(4);
 
-  /// Maker only, before the first lead: play this hand without your
-  /// partner. The partner sits out.
+  /// The maker, before the first lead: play this hand without your
+  /// partner. The partner sits out. In the declare-defend-alone phase,
+  /// a defender: defend alone against the lone maker; your partner
+  /// sits out too.
   @$pb.TagNumber(6)
   $1.Empty get goAlone => $_getN(5);
   @$pb.TagNumber(6)
@@ -674,6 +677,7 @@ class EuchreView extends $pb.GeneratedMessage {
     $core.int? targetScore,
     $core.Iterable<EuchreLegalMove>? legalMoves,
     $core.bool? thrownIn,
+    $core.int? defendAloneSeat,
   }) {
     final $result = create();
     if (phase != null) {
@@ -718,6 +722,9 @@ class EuchreView extends $pb.GeneratedMessage {
     if (thrownIn != null) {
       $result.thrownIn = thrownIn;
     }
+    if (defendAloneSeat != null) {
+      $result.defendAloneSeat = defendAloneSeat;
+    }
     return $result;
   }
   EuchreView._() : super();
@@ -758,6 +765,8 @@ class EuchreView extends $pb.GeneratedMessage {
         13, _omitFieldNames ? '' : 'legalMoves', $pb.PbFieldType.PM,
         subBuilder: EuchreLegalMove.create)
     ..aOB(14, _omitFieldNames ? '' : 'thrownIn')
+    ..a<$core.int>(
+        15, _omitFieldNames ? '' : 'defendAloneSeat', $pb.PbFieldType.OU3)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -919,6 +928,20 @@ class EuchreView extends $pb.GeneratedMessage {
   $core.bool hasThrownIn() => $_has(13);
   @$pb.TagNumber(14)
   void clearThrownIn() => clearField(14);
+
+  /// The defender playing alone against the lone maker, if any; 0 when
+  /// no defender is alone. Their partner sits out too.
+  @$pb.TagNumber(15)
+  $core.int get defendAloneSeat => $_getIZ(14);
+  @$pb.TagNumber(15)
+  set defendAloneSeat($core.int v) {
+    $_setUnsignedInt32(14, v);
+  }
+
+  @$pb.TagNumber(15)
+  $core.bool hasDefendAloneSeat() => $_has(14);
+  @$pb.TagNumber(15)
+  void clearDefendAloneSeat() => clearField(15);
 }
 
 const _omitFieldNames = $core.bool.fromEnvironment('protobuf.omit_field_names');

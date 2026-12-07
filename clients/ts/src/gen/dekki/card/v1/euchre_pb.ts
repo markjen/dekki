@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file dekki/card/v1/euchre.proto.
  */
 export const file_dekki_card_v1_euchre: GenFile = /*@__PURE__*/
-  fileDesc("ChpkZWtraS9jYXJkL3YxL2V1Y2hyZS5wcm90bxINZGVra2kuY2FyZC52MSJZCgtFdWNocmVSdWxlcxIUCgx0YXJnZXRfc2NvcmUYASABKA0SGAoQc3RpY2tfdGhlX2RlYWxlchgCIAEoCBIaChJhbGxvd19kZWZlbmRfYWxvbmUYAyABKAgiUQoMVHJ1bXBPcHRpb25zEisKDmVsaWdpYmxlX3N1aXRzGAEgAygOMhMuZGVra2kuY2FyZC52MS5TdWl0EhQKDG1heV9nb19hbG9uZRgCIAEoCCIwCgtUcnVtcENob2ljZRIhCgRzdWl0GAEgASgOMhMuZGVra2kuY2FyZC52MS5TdWl0IpcCCg1FdWNocmVDb21tYW5kEigKCG9yZGVyX3VwGAEgASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEiQKBHBhc3MYAiABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASJgoHZGlzY2FyZBgDIAEoCzITLmRla2tpLmNhcmQudjEuQ2FyZEgAEigKCXBsYXlfY2FyZBgEIAEoCzITLmRla2tpLmNhcmQudjEuQ2FyZEgAEjAKCm5hbWVfdHJ1bXAYBSABKAsyGi5kZWtraS5jYXJkLnYxLlRydW1wQ2hvaWNlSAASKAoIZ29fYWxvbmUYBiABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SABCCAoGYWN0aW9uImMKDkV1Y2hyZUhhbmRDYXJkEiEKBGNhcmQYASABKAsyEy5kZWtraS5jYXJkLnYxLkNhcmQSFQoNaXNfbGVmdF9ib3dlchgCIAEoCBIXCg9jb3VudHNfYXNfdHJ1bXAYAyABKAgiVQoPRXVjaHJlTGVnYWxNb3ZlEi0KB2NvbW1hbmQYASABKAsyHC5kZWtraS5jYXJkLnYxLkV1Y2hyZUNvbW1hbmQSEwoLZXhwbGFuYXRpb24YAiABKAkiwQMKCkV1Y2hyZVZpZXcSKQoFcGhhc2UYASABKA4yGi5kZWtraS5jYXJkLnYxLkV1Y2hyZVBoYXNlEiIKBXRydW1wGAIgASgOMhMuZGVra2kuY2FyZC52MS5TdWl0EigKBnVwY2FyZBgDIAEoCzITLmRla2tpLmNhcmQudjEuQ2FyZEgAiAEBEhMKC2RlYWxlcl9zZWF0GAQgASgNEhEKCXR1cm5fc2VhdBgFIAEoDRISCgptYWtlcl9zZWF0GAYgASgNEhIKCmFsb25lX3NlYXQYByABKA0SKwoEaGFuZBgIIAMoCzIdLmRla2tpLmNhcmQudjEuRXVjaHJlSGFuZENhcmQSKgoNY3VycmVudF90cmljaxgJIAMoCzITLmRla2tpLmNhcmQudjEuQ2FyZBITCgt0ZWFtX3RyaWNrcxgKIAMoDRITCgtoYW5kX3BvaW50cxgLIAMoDRIUCgx0YXJnZXRfc2NvcmUYDCABKA0SMwoLbGVnYWxfbW92ZXMYDSADKAsyHi5kZWtraS5jYXJkLnYxLkV1Y2hyZUxlZ2FsTW92ZRIRCgl0aHJvd25faW4YDiABKAhCCQoHX3VwY2FyZCreAQoLRXVjaHJlUGhhc2USHAoYRVVDSFJFX1BIQVNFX1VOU1BFQ0lGSUVEEAASHgoaRVVDSFJFX1BIQVNFX0JJRF9ST1VORF9PTkUQARIeChpFVUNIUkVfUEhBU0VfQklEX1JPVU5EX1RXTxACEh8KG0VVQ0hSRV9QSEFTRV9ERUFMRVJfRElTQ0FSRBADEh4KGkVVQ0hSRV9QSEFTRV9ERUNMQVJFX0FMT05FEAQSFQoRRVVDSFJFX1BIQVNFX1BMQVkQBRIZChVFVUNIUkVfUEhBU0VfQ09NUExFVEUQBmIGcHJvdG8z", [file_dekki_card_v1_common]);
+  fileDesc("ChpkZWtraS9jYXJkL3YxL2V1Y2hyZS5wcm90bxINZGVra2kuY2FyZC52MSJZCgtFdWNocmVSdWxlcxIUCgx0YXJnZXRfc2NvcmUYASABKA0SGAoQc3RpY2tfdGhlX2RlYWxlchgCIAEoCBIaChJhbGxvd19kZWZlbmRfYWxvbmUYAyABKAgiUQoMVHJ1bXBPcHRpb25zEisKDmVsaWdpYmxlX3N1aXRzGAEgAygOMhMuZGVra2kuY2FyZC52MS5TdWl0EhQKDG1heV9nb19hbG9uZRgCIAEoCCIwCgtUcnVtcENob2ljZRIhCgRzdWl0GAEgASgOMhMuZGVra2kuY2FyZC52MS5TdWl0IpcCCg1FdWNocmVDb21tYW5kEigKCG9yZGVyX3VwGAEgASgLMhQuZGVra2kuY2FyZC52MS5FbXB0eUgAEiQKBHBhc3MYAiABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASJgoHZGlzY2FyZBgDIAEoCzITLmRla2tpLmNhcmQudjEuQ2FyZEgAEigKCXBsYXlfY2FyZBgEIAEoCzITLmRla2tpLmNhcmQudjEuQ2FyZEgAEjAKCm5hbWVfdHJ1bXAYBSABKAsyGi5kZWtraS5jYXJkLnYxLlRydW1wQ2hvaWNlSAASKAoIZ29fYWxvbmUYBiABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SABCCAoGYWN0aW9uImMKDkV1Y2hyZUhhbmRDYXJkEiEKBGNhcmQYASABKAsyEy5kZWtraS5jYXJkLnYxLkNhcmQSFQoNaXNfbGVmdF9ib3dlchgCIAEoCBIXCg9jb3VudHNfYXNfdHJ1bXAYAyABKAgiVQoPRXVjaHJlTGVnYWxNb3ZlEi0KB2NvbW1hbmQYASABKAsyHC5kZWtraS5jYXJkLnYxLkV1Y2hyZUNvbW1hbmQSEwoLZXhwbGFuYXRpb24YAiABKAki3AMKCkV1Y2hyZVZpZXcSKQoFcGhhc2UYASABKA4yGi5kZWtraS5jYXJkLnYxLkV1Y2hyZVBoYXNlEiIKBXRydW1wGAIgASgOMhMuZGVra2kuY2FyZC52MS5TdWl0EigKBnVwY2FyZBgDIAEoCzITLmRla2tpLmNhcmQudjEuQ2FyZEgAiAEBEhMKC2RlYWxlcl9zZWF0GAQgASgNEhEKCXR1cm5fc2VhdBgFIAEoDRISCgptYWtlcl9zZWF0GAYgASgNEhIKCmFsb25lX3NlYXQYByABKA0SKwoEaGFuZBgIIAMoCzIdLmRla2tpLmNhcmQudjEuRXVjaHJlSGFuZENhcmQSKgoNY3VycmVudF90cmljaxgJIAMoCzITLmRla2tpLmNhcmQudjEuQ2FyZBITCgt0ZWFtX3RyaWNrcxgKIAMoDRITCgtoYW5kX3BvaW50cxgLIAMoDRIUCgx0YXJnZXRfc2NvcmUYDCABKA0SMwoLbGVnYWxfbW92ZXMYDSADKAsyHi5kZWtraS5jYXJkLnYxLkV1Y2hyZUxlZ2FsTW92ZRIRCgl0aHJvd25faW4YDiABKAgSGQoRZGVmZW5kX2Fsb25lX3NlYXQYDyABKA1CCQoHX3VwY2FyZCqFAgoLRXVjaHJlUGhhc2USHAoYRVVDSFJFX1BIQVNFX1VOU1BFQ0lGSUVEEAASHgoaRVVDSFJFX1BIQVNFX0JJRF9ST1VORF9PTkUQARIeChpFVUNIUkVfUEhBU0VfQklEX1JPVU5EX1RXTxACEh8KG0VVQ0hSRV9QSEFTRV9ERUFMRVJfRElTQ0FSRBADEh4KGkVVQ0hSRV9QSEFTRV9ERUNMQVJFX0FMT05FEAQSFQoRRVVDSFJFX1BIQVNFX1BMQVkQBRIZChVFVUNIUkVfUEhBU0VfQ09NUExFVEUQBhIlCiFFVUNIUkVfUEhBU0VfREVDTEFSRV9ERUZFTkRfQUxPTkUQB2IGcHJvdG8z", [file_dekki_card_v1_common]);
 
 /**
  * Euchre rules for one game run (euchre v1). The fixed opposite teams
@@ -42,10 +42,11 @@ export type EuchreRules = Message<"dekki.card.v1.EuchreRules"> & {
   stickTheDealer: boolean;
 
   /**
-   * Whether a defending player may also go alone. Official default
-   * (confirmed Dec 6, 2026, #42): false — only the maker may go alone.
-   * The v1 module refuses runs that set this: no defend-alone flow is
-   * pinned yet.
+   * Whether a defender may defend alone against a lone maker. Official
+   * default (confirmed Dec 6, 2026, #42): false — only the maker may go
+   * alone. When true, each defender in turn, clockwise from the lone
+   * maker, may defend alone; the first to accept plays alone, their
+   * partner sits out too, and euchring the lone maker scores 4.
    *
    * @generated from field: bool allow_defend_alone = 3;
    */
@@ -131,7 +132,7 @@ export type EuchreCommand = Message<"dekki.card.v1.EuchreCommand"> & {
     case: "orderUp";
   } | {
     /**
-     * Pass in either trump round, or decline to go alone.
+     * Pass in either trump round, or decline to go (or defend) alone.
      *
      * @generated from field: dekki.card.v1.Empty pass = 2;
      */
@@ -163,8 +164,10 @@ export type EuchreCommand = Message<"dekki.card.v1.EuchreCommand"> & {
     case: "nameTrump";
   } | {
     /**
-     * Maker only, before the first lead: play this hand without your
-     * partner. The partner sits out.
+     * The maker, before the first lead: play this hand without your
+     * partner. The partner sits out. In the declare-defend-alone phase,
+     * a defender: defend alone against the lone maker; your partner
+     * sits out too.
      *
      * @generated from field: dekki.card.v1.Empty go_alone = 6;
      */
@@ -352,6 +355,14 @@ export type EuchreView = Message<"dekki.card.v1.EuchreView"> & {
    * @generated from field: bool thrown_in = 14;
    */
   thrownIn: boolean;
+
+  /**
+   * The defender playing alone against the lone maker, if any; 0 when
+   * no defender is alone. Their partner sits out too.
+   *
+   * @generated from field: uint32 defend_alone_seat = 15;
+   */
+  defendAloneSeat: number;
 };
 
 /**
@@ -415,6 +426,14 @@ export enum EuchrePhase {
    * @generated from enum value: EUCHRE_PHASE_COMPLETE = 6;
    */
   COMPLETE = 6,
+
+  /**
+   * The maker went alone and allow_defend_alone is on: each defender in
+   * turn, clockwise from the maker, decides whether to defend alone.
+   *
+   * @generated from enum value: EUCHRE_PHASE_DECLARE_DEFEND_ALONE = 7;
+   */
+  DECLARE_DEFEND_ALONE = 7,
 }
 
 /**

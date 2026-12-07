@@ -529,27 +529,30 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
   }
 
   /// Flips the Euchre variant options (#42): stick-the-dealer vs.
-  /// redeal, between hands only. The official default is stick-the-dealer;
-  /// the leader (or owner) flips it here for the next hand. The hand in
-  /// progress keeps the config it was dealt under, so the item is only
-  /// offered between hands. Defending alone has no pinned flow yet, so
-  /// its toggle is shown disabled with the reason.
+  /// redeal, and defending alone, between hands only. The official
+  /// defaults are stick-the-dealer on and defending alone off; the leader
+  /// (or owner) flips them here for the next hand. The hand in progress
+  /// keeps the config it was dealt under, so the item is only offered
+  /// between hands.
   Future<void> _euchreSettings(LobbyViewModel model) async {
-    final stick = await showDekkiBottomSheet<bool>(
-      context: context,
-      title: 'Euchre settings',
-      subtitle: 'Applies to the next hand',
-      bodyBuilder: (sheetContext) => _EuchreSettingsSheet(
-        stickTheDealer: model.euchreStickTheDealer,
-        onSave: (chosen) => Navigator.of(sheetContext).pop(chosen),
-      ),
-    );
-    if (stick == null || !mounted) return;
+    final chosen =
+        await showDekkiBottomSheet<({bool stick, bool defendAlone})>(
+          context: context,
+          title: 'Euchre settings',
+          subtitle: 'Applies to the next hand',
+          bodyBuilder: (sheetContext) => _EuchreSettingsSheet(
+            stickTheDealer: model.euchreStickTheDealer,
+            allowDefendAlone: model.euchreAllowDefendAlone,
+            onSave: (stick, defendAlone) => Navigator.of(sheetContext)
+                .pop((stick: stick, defendAlone: defendAlone)),
+          ),
+        );
+    if (chosen == null || !mounted) return;
     await _submit(
       ApplyCommandRequest(
         setEuchreConfig: SetEuchreConfig(
-          stickTheDealer: stick,
-          allowDefendAlone: false,
+          stickTheDealer: chosen.stick,
+          allowDefendAlone: chosen.defendAlone,
         ),
       ),
     );
@@ -1259,18 +1262,18 @@ class _RetryBanner extends StatelessWidget {
   }
 }
 
-/// Euchre settings sheet (#42): the stick-the-dealer flip and the
-/// (disabled) defending-alone toggle. The sheet returns the chosen
-/// stick-the-dealer value; defending alone is not offered because no
-/// defend-alone flow is pinned yet.
+/// Euchre settings sheet (#42): the stick-the-dealer and defending-alone
+/// flips. The sheet returns both chosen values.
 class _EuchreSettingsSheet extends StatefulWidget {
   const _EuchreSettingsSheet({
     required this.stickTheDealer,
+    required this.allowDefendAlone,
     required this.onSave,
   });
 
   final bool stickTheDealer;
-  final ValueChanged<bool> onSave;
+  final bool allowDefendAlone;
+  final void Function(bool stickTheDealer, bool allowDefendAlone) onSave;
 
   @override
   State<_EuchreSettingsSheet> createState() => _EuchreSettingsSheetState();
@@ -1278,11 +1281,13 @@ class _EuchreSettingsSheet extends StatefulWidget {
 
 class _EuchreSettingsSheetState extends State<_EuchreSettingsSheet> {
   late bool _stickTheDealer;
+  late bool _allowDefendAlone;
 
   @override
   void initState() {
     super.initState();
     _stickTheDealer = widget.stickTheDealer;
+    _allowDefendAlone = widget.allowDefendAlone;
   }
 
   @override
@@ -1301,17 +1306,19 @@ class _EuchreSettingsSheetState extends State<_EuchreSettingsSheet> {
             value: _stickTheDealer,
             onChanged: (next) => setState(() => _stickTheDealer = next),
           ),
-          const SwitchListTile(
-            title: Text('Defend alone'),
-            subtitle: Text(
-              'Not available yet. Only the player who names trump can go alone.',
+          SwitchListTile(
+            title: const Text('Defend alone'),
+            subtitle: const Text(
+              'Off: only the player who names trump can go alone. On: when '
+              'they do, a defender can defend alone, and euchring them '
+              'scores 4.',
             ),
-            value: false,
-            onChanged: null,
+            value: _allowDefendAlone,
+            onChanged: (next) => setState(() => _allowDefendAlone = next),
           ),
           const SizedBox(height: 8),
           FilledButton(
-            onPressed: () => widget.onSave(_stickTheDealer),
+            onPressed: () => widget.onSave(_stickTheDealer, _allowDefendAlone),
             child: const Text('Save Euchre settings'),
           ),
         ],
@@ -1409,10 +1416,12 @@ class _ChooseGameSheetState extends State<_ChooseGameSheet> {
   late TextEditingController _target;
   var _seats = 10;
 
-  /// Euchre stick-the-dealer, prefilled from the current rules (#42).
-  /// The sheet shows no toggle for it — the flip lives in the admin UI —
-  /// but the value is carried so re-selecting Euchre does not reset it.
+  /// Euchre stick-the-dealer and defending alone, prefilled from the
+  /// current rules (#42). The sheet shows no toggles for them — the flips
+  /// live in the admin UI — but the values are carried so re-selecting
+  /// Euchre does not reset them.
   var _stickTheDealer = true;
+  var _allowDefendAlone = false;
 
   /// Big Two variant flags, prefilled from the current rules (#550).
   /// Carried through Choose game so re-selecting Big Two does not reset
@@ -1447,6 +1456,7 @@ class _ChooseGameSheetState extends State<_ChooseGameSheet> {
     _target.text = '${defaults.targetScore}';
     _seats = defaults.seats;
     _stickTheDealer = defaults.stickTheDealer;
+    _allowDefendAlone = defaults.allowDefendAlone;
     _threeDiamondsEveryHand = defaults.threeDiamondsEveryHand;
     _stopOnFirstOut = defaults.stopOnFirstOut;
   }
@@ -1481,6 +1491,7 @@ class _ChooseGameSheetState extends State<_ChooseGameSheet> {
       LobbyGame.euchre => LobbyGameSettings.euchre(
         targetScore: _number(_target),
         stickTheDealer: _stickTheDealer,
+        allowDefendAlone: _allowDefendAlone,
       ),
     };
   }

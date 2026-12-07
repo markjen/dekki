@@ -24,6 +24,7 @@ const EuchrePhase$json = {
     {'1': 'EUCHRE_PHASE_DECLARE_ALONE', '2': 4},
     {'1': 'EUCHRE_PHASE_PLAY', '2': 5},
     {'1': 'EUCHRE_PHASE_COMPLETE', '2': 6},
+    {'1': 'EUCHRE_PHASE_DECLARE_DEFEND_ALONE', '2': 7},
   ],
 };
 
@@ -32,7 +33,8 @@ final $typed_data.Uint8List euchrePhaseDescriptor = $convert.base64Decode(
     'CgtFdWNocmVQaGFzZRIcChhFVUNIUkVfUEhBU0VfVU5TUEVDSUZJRUQQABIeChpFVUNIUkVfUE'
     'hBU0VfQklEX1JPVU5EX09ORRABEh4KGkVVQ0hSRV9QSEFTRV9CSURfUk9VTkRfVFdPEAISHwob'
     'RVVDSFJFX1BIQVNFX0RFQUxFUl9ESVNDQVJEEAMSHgoaRVVDSFJFX1BIQVNFX0RFQ0xBUkVfQU'
-    'xPTkUQBBIVChFFVUNIUkVfUEhBU0VfUExBWRAFEhkKFUVVQ0hSRV9QSEFTRV9DT01QTEVURRAG');
+    'xPTkUQBBIVChFFVUNIUkVfUEhBU0VfUExBWRAFEhkKFUVVQ0hSRV9QSEFTRV9DT01QTEVURRAG'
+    'EiUKIUVVQ0hSRV9QSEFTRV9ERUNMQVJFX0RFRkVORF9BTE9ORRAH');
 
 @$core.Deprecated('Use euchreRulesDescriptor instead')
 const EuchreRules$json = {
@@ -275,6 +277,13 @@ const EuchreView$json = {
       '10': 'legalMoves'
     },
     {'1': 'thrown_in', '3': 14, '4': 1, '5': 8, '10': 'thrownIn'},
+    {
+      '1': 'defend_alone_seat',
+      '3': 15,
+      '4': 1,
+      '5': 13,
+      '10': 'defendAloneSeat'
+    },
   ],
   '8': [
     {'1': '_upcard'},
@@ -293,4 +302,5 @@ final $typed_data.Uint8List euchreViewDescriptor = $convert.base64Decode(
     'IfCgt0ZWFtX3RyaWNrcxgKIAMoDVIKdGVhbVRyaWNrcxIfCgtoYW5kX3BvaW50cxgLIAMoDVIK'
     'aGFuZFBvaW50cxIhCgx0YXJnZXRfc2NvcmUYDCABKA1SC3RhcmdldFNjb3JlEj8KC2xlZ2FsX2'
     '1vdmVzGA0gAygLMh4uZGVra2kuY2FyZC52MS5FdWNocmVMZWdhbE1vdmVSCmxlZ2FsTW92ZXMS'
-    'GwoJdGhyb3duX2luGA4gASgIUgh0aHJvd25JbkIJCgdfdXBjYXJk');
+    'GwoJdGhyb3duX2luGA4gASgIUgh0aHJvd25JbhIqChFkZWZlbmRfYWxvbmVfc2VhdBgPIAEoDV'
+    'IPZGVmZW5kQWxvbmVTZWF0QgkKB191cGNhcmQ=');

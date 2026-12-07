@@ -17,10 +17,11 @@ message EuchreRules {
   // default (confirmed Dec 6, 2026, #42): true; the module implements
   // both behaviours.
   bool stick_the_dealer = 2;
-  // Whether a defending player may also go alone. Official default
-  // (confirmed Dec 6, 2026, #42): false — only the maker may go alone.
-  // The v1 module refuses runs that set this: no defend-alone flow is
-  // pinned yet.
+  // Whether a defender may defend alone against a lone maker. Official
+  // default (confirmed Dec 6, 2026, #42): false — only the maker may go
+  // alone. When true, each defender in turn, clockwise from the lone
+  // maker, may defend alone; the first to accept plays alone, their
+  // partner sits out too, and euchring the lone maker scores 4.
   bool allow_defend_alone = 3;
 }
 
@@ -46,7 +47,7 @@ message EuchreCommand {
     // Round 1: accept the upcard's suit as trump. The dealer then
     // picks up the upcard and discards.
     Empty order_up = 1;
-    // Pass in either trump round, or decline to go alone.
+    // Pass in either trump round, or decline to go (or defend) alone.
     Empty pass = 2;
     // Dealer only: discard one card after picking up the upcard.
     Card discard = 3;
@@ -54,8 +55,10 @@ message EuchreCommand {
     Card play_card = 4;
     // Round 2: name a suit other than the upcard's suit as trump.
     TrumpChoice name_trump = 5;
-    // Maker only, before the first lead: play this hand without your
-    // partner. The partner sits out.
+    // The maker, before the first lead: play this hand without your
+    // partner. The partner sits out. In the declare-defend-alone phase,
+    // a defender: defend alone against the lone maker; your partner
+    // sits out too.
     Empty go_alone = 6;
   }
 }
@@ -76,6 +79,9 @@ enum EuchrePhase {
   EUCHRE_PHASE_PLAY = 5;
   // Scored, or thrown in.
   EUCHRE_PHASE_COMPLETE = 6;
+  // The maker went alone and allow_defend_alone is on: each defender in
+  // turn, clockwise from the maker, decides whether to defend alone.
+  EUCHRE_PHASE_DECLARE_DEFEND_ALONE = 7;
 }
 
 // One card in the viewer's hand, with the flags the UI needs to show
@@ -132,4 +138,7 @@ message EuchreView {
   repeated EuchreLegalMove legal_moves = 13;
   // True when the hand was thrown in (second round passed out, redeal).
   bool thrown_in = 14;
+  // The defender playing alone against the lone maker, if any; 0 when
+  // no defender is alone. Their partner sits out too.
+  uint32 defend_alone_seat = 15;
 }

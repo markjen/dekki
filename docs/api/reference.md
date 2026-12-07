@@ -281,8 +281,10 @@ unauthenticated.
 ## Euchre — `api/dekki/card/v1/euchre.proto`
 
 - **`EuchreRules`** — `target_score` (default 10),
-  `stick_the_dealer` (provisional default pending #42),
-  `allow_defend_alone` (pinned false; v1 refuses runs that set it).
+  `stick_the_dealer` (official default true, #42),
+  `allow_defend_alone` (official default false; when true, a defender
+  may defend alone against a lone maker — see
+  [the Euchre rules](../rules/euchre.md#4-going-alone)).
 - **`TrumpOptions`** — `eligible_suits` (every suit except the
   upcard's), `may_go_alone`.
 - **`TrumpChoice`** — `suit`.

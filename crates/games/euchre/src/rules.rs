@@ -210,15 +210,22 @@ pub fn discard_value(card: Card, trump: Suit) -> u8 {
 /// The makers (the team that named trump) score 1 for taking three or
 /// four tricks, 2 for a march (all five), and 4 for a march while
 /// playing alone. Taking two or fewer tricks is a euchre: the
-/// defenders score 2.
+/// defenders score 2, or 4 when a defender played alone
+/// (`defender_alone`, only possible against a lone maker with the
+/// defend-alone flip on).
 #[must_use]
-pub const fn score_hand(maker_team: Team, maker_tricks: u8, alone: bool) -> (u8, u8) {
+pub const fn score_hand(
+    maker_team: Team,
+    maker_tricks: u8,
+    alone: bool,
+    defender_alone: bool,
+) -> (u8, u8) {
     let (makers, defenders) = if maker_tricks == 5 {
         (if alone { 4 } else { 2 }, 0)
     } else if maker_tricks >= 3 {
         (1, 0)
     } else {
-        (0, 2)
+        (0, if defender_alone { 4 } else { 2 })
     };
     match maker_team {
         Team::One => (makers, defenders),
@@ -347,14 +354,20 @@ mod tests {
 
     #[test]
     fn scoring_vectors_cover_march_alone_and_euchre() {
-        assert_eq!(score_hand(Team::One, 5, true), (4, 0));
-        assert_eq!(score_hand(Team::One, 5, false), (2, 0));
-        assert_eq!(score_hand(Team::One, 4, true), (1, 0));
-        assert_eq!(score_hand(Team::One, 3, false), (1, 0));
-        assert_eq!(score_hand(Team::One, 2, false), (0, 2));
-        assert_eq!(score_hand(Team::One, 0, false), (0, 2));
-        assert_eq!(score_hand(Team::Two, 5, true), (0, 4));
-        assert_eq!(score_hand(Team::Two, 2, false), (2, 0));
+        assert_eq!(score_hand(Team::One, 5, true, false), (4, 0));
+        assert_eq!(score_hand(Team::One, 5, false, false), (2, 0));
+        assert_eq!(score_hand(Team::One, 4, true, false), (1, 0));
+        assert_eq!(score_hand(Team::One, 3, false, false), (1, 0));
+        assert_eq!(score_hand(Team::One, 2, false, false), (0, 2));
+        assert_eq!(score_hand(Team::One, 0, false, false), (0, 2));
+        assert_eq!(score_hand(Team::Two, 5, true, false), (0, 4));
+        assert_eq!(score_hand(Team::Two, 2, false, false), (2, 0));
+        // A lone defender who euchres the lone maker scores 4; a lone
+        // maker still scores 4 for a march, or 1 for three or four.
+        assert_eq!(score_hand(Team::One, 2, true, true), (0, 4));
+        assert_eq!(score_hand(Team::Two, 0, true, true), (4, 0));
+        assert_eq!(score_hand(Team::One, 5, true, true), (4, 0));
+        assert_eq!(score_hand(Team::One, 3, true, true), (1, 0));
         assert_eq!(match_winner([9, 10], 10), Some(Team::Two));
         assert_eq!(match_winner([9, 9], 10), None);
     }

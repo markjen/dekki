@@ -20,8 +20,8 @@
 /// * Hearts target 0 means the engine default of 100; Euchre target 0
 ///   means the proto default of 10. Euchre's `stick_the_dealer` is the
 ///   official default (true, confirmed Dec 6, 2026, #42) and
-///   `allow_defend_alone` stays false — the module refuses runs that
-///   set it (no defend-alone flow is pinned yet).
+///   `allow_defend_alone` defaults to false (official rules); both are
+///   carried through Choose game so re-selecting keeps a leader's flip.
 library;
 
 import 'package:fixnum/fixnum.dart';
@@ -99,6 +99,7 @@ class LobbyGameSettings {
   }) : game = LobbyGame.texasHoldEm,
        targetScore = 0,
        stickTheDealer = false,
+       allowDefendAlone = false,
        threeDiamondsEveryHand = false,
        stopOnFirstOut = false;
 
@@ -109,6 +110,7 @@ class LobbyGameSettings {
       bigBlind = 0,
       startingStack = 0,
       stickTheDealer = false,
+      allowDefendAlone = false,
       threeDiamondsEveryHand = false,
       stopOnFirstOut = false;
 
@@ -121,11 +123,13 @@ class LobbyGameSettings {
        bigBlind = 0,
        startingStack = 0,
        targetScore = 0,
-       stickTheDealer = false;
+       stickTheDealer = false,
+       allowDefendAlone = false;
 
   const LobbyGameSettings.euchre({
     required this.targetScore,
     this.stickTheDealer = true,
+    this.allowDefendAlone = false,
   }) : game = LobbyGame.euchre,
        seats = 4,
        smallBlind = 0,
@@ -150,6 +154,11 @@ class LobbyGameSettings {
   /// per #42) instead of redealing. Carried through Choose game so
   /// re-selecting Euchre does not silently reset a leader's flip.
   final bool stickTheDealer;
+
+  /// Euchre only: whether a defender may defend alone against a lone
+  /// maker (off, the official default per #42). Carried through Choose
+  /// game so re-selecting Euchre does not silently reset a leader's flip.
+  final bool allowDefendAlone;
 
   /// Big Two only: whether 3♦ opens every hand instead of the previous
   /// hand's winner leading hands 2 and later (#550). Carried through
@@ -213,6 +222,9 @@ class LobbyGameSettings {
         stickTheDealer:
             currentRules?.hasEuchre() != true ||
             currentRules!.euchre.stickTheDealer,
+        allowDefendAlone:
+            currentRules?.hasEuchre() == true &&
+            currentRules!.euchre.allowDefendAlone,
       ),
     };
   }
@@ -270,6 +282,7 @@ class LobbyGameSettings {
         euchre: EuchreRules(
           targetScore: targetScore,
           stickTheDealer: stickTheDealer,
+          allowDefendAlone: allowDefendAlone,
         ),
       ),
     };
