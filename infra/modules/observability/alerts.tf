@@ -1,8 +1,8 @@
 # Alerts (#101): error rate, RPC latency, invite-lockout spikes, and
-# uptime-check failures. Thresholds are placeholders tuned from staging
-# traffic (see the variables). Alerts have no recipient until
-# `alert_email` is set; the policies exist either way so the wiring is
-# reviewed once.
+# uptime-check failures, plus CreateSession errors (#587). Thresholds
+# are placeholders tuned from staging traffic (see the variables).
+# Alerts have no recipient until `alert_email` is set; the policies
+# exist either way so the wiring is reviewed once.
 #
 # Ordering (#310): each policy references its log-based metric only as
 # a filter string, so Terraform sees no dependency on the metric
@@ -56,6 +56,36 @@ resource "google_monitoring_alert_policy" "rpc_errors" {
       duration        = "300s"
       comparison      = "COMPARISON_GT"
       threshold_value = var.rpc_error_threshold
+      aggregations {
+        alignment_period     = "300s"
+        per_series_aligner   = "ALIGN_SUM"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+    }
+  }
+
+  notification_channels = local.notification_channels
+}
+
+resource "google_monitoring_alert_policy" "create_session_errors" {
+  project      = var.project_id
+  display_name = "Dekki ${var.env}: CreateSession errors above ${var.create_session_error_threshold} in 5m"
+  combiner     = "OR"
+
+  depends_on = [google_logging_metric.create_session_errors]
+
+  documentation {
+    content   = "CreateSession errors from the structured rpc log lines, excluding invalid_argument (name validation and malformed requests). A firing policy means a user could not create a table for a service-side reason: check Cloud Run logs for jsonPayload.event=\"rpc\" with method=\"CreateSession\" and code != ok, then the service error breakdown in docs/architecture.md. Failures that never reach the service (token fetch, network) leave no server log — those surface only through the client's crash report (#587). No notification channel exists until alert_email is set (#537)."
+    mime_type = "text/markdown"
+  }
+
+  conditions {
+    display_name = "CreateSession errors in 5m"
+    condition_threshold {
+      filter          = "metric.type=\"logging.googleapis.com/user/dekki_create_session_errors\" resource.type=\"cloud_run_revision\" resource.label.\"service_name\"=\"${var.service_name}\""
+      duration        = "300s"
+      comparison      = "COMPARISON_GT"
+      threshold_value = var.create_session_error_threshold
       aggregations {
         alignment_period     = "300s"
         per_series_aligner   = "ALIGN_SUM"

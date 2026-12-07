@@ -979,16 +979,20 @@ hosts. What it creates:
 - **Log-based metrics** over the service's structured JSON logs:
   `dekki_rpc_total`, `dekki_rpc_errors`, `dekki_rpc_latency_ms`
   (distribution), `dekki_hands_started` (committed hand starts only),
-  `dekki_invite_lockouts` (code and IP lockouts that start).
+  `dekki_invite_lockouts` (code and IP lockouts that start),
+  `dekki_create_session_errors` (CreateSession failures excluding
+  `invalid_argument`, #587).
 - **Operations dashboard** per environment: RPC rate/errors, latency
   p95, Firestore reads/writes, hands started and invite lockouts,
   plus the cost-metric formulas (dollars per 1,000 hands, cost per
   idle table-hour) as a text tile. No cost figure on it is measured
   until staging traffic produces one — see the cost metrics section
   in `docs/architecture.md`.
-- **Alerts**: RPC errors above threshold in 5 minutes, RPC p95
-  latency above threshold, invite-lockout spikes, uptime-check
-  failures. Thresholds are placeholders tuned from staging traffic.
+- **Alerts**: RPC errors above threshold in 5 minutes, CreateSession
+  errors above threshold in 5 minutes (excluding `invalid_argument`,
+  #587), RPC p95 latency above threshold, invite-lockout spikes,
+  uptime-check failures. Thresholds are placeholders tuned from staging
+  traffic.
 - **Billing budget**: one per project, 50/90/100% of current spend,
   managed by the operator-only root (see above) — not by this
   module, because the CI apply identity holds no billing roles.
