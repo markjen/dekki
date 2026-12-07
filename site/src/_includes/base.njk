@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }} — Dekki</title>
 <meta name="description" content="{{ description or "Dekki is a persistent, invite-only card table for Hearts, Texas Hold'em, Big Two and Euchre — online, on your local network, or nearby." }}">
+{# Canonical host is the apex: the landing site is also served on www (#584), and www-served pages must consolidate to dekki.games. #}
+<link rel="canonical" href="https://dekki.games{{ page.url }}">
 <link rel="stylesheet" href="/assets/style.css">
 </head>
 <body>
