@@ -22,6 +22,15 @@
 # few hours, up to 24); verify with curl after the apply and allow
 # time for the cert — the apex may briefly serve the old app or
 # Firebase's "Site Not Found" during the move.
+#
+# The www host (#584) rides on the same site: www.dekki.games never
+# had a custom-domain mapping, so it did not resolve at all, and
+# Search Console reported it blocked by robots.txt. The www custom
+# domain below plus its CNAME serve the landing site there too; the
+# canonical link in site/src/_includes/base.njk consolidates
+# www-served pages to the apex. No redirect: Firebase Hosting has
+# no apex redirect for a custom domain, and serving the same site
+# under www with a canonical is the documented fix.
 
 resource "google_firebase_hosting_site" "landing" {
   provider = google-beta
@@ -46,4 +55,33 @@ resource "google_firebase_hosting_custom_domain" "landing_apex" {
   project       = var.project_id
   site_id       = google_firebase_hosting_site.landing.site_id
   custom_domain = var.domain
+}
+
+# Custom domain for the www host, on the same landing site (#584).
+# Managed TLS is automatic (Let's Encrypt; the zone's CAA already
+# allows it). Firebase verifies a subdomain from its CNAME — the
+# anycast A records did NOT satisfy it for play. (Dec 5 2026, see
+# modules/web play_cname), so www gets a CNAME to the site's
+# default Hosting URL, not an A record. Anything further Firebase
+# requires appears in this resource's required_dns_updates — check
+# the www_custom_domain_required_dns_updates output after apply.
+# Do not hand-create DNS records — everything is Terraform-managed.
+resource "google_firebase_hosting_custom_domain" "landing_www" {
+  provider = google-beta
+
+  project       = var.project_id
+  site_id       = google_firebase_hosting_site.landing.site_id
+  custom_domain = "www.${var.domain}"
+}
+
+# www CNAME to the landing site's default Hosting URL. A CNAME
+# cannot coexist with A/AAAA at the same label — there are none at
+# www, so nothing to remove.
+resource "google_dns_record_set" "www_cname" {
+  project      = var.project_id
+  managed_zone = module.dns.zone_name
+  name         = "www.${var.domain}."
+  type         = "CNAME"
+  ttl          = 300
+  rrdatas      = ["dekki-landing.web.app."]
 }
