@@ -149,11 +149,53 @@ class _AccountCollisionScreenState extends State<AccountCollisionScreen> {
           listenable: widget.controller,
           builder: (context, _) {
             final pending = widget.controller.pendingLink;
-            if (pending == null || pending.status.conflicts.isEmpty) {
+            final theme = Theme.of(context);
+            if (pending == null) {
               return const Center(
                 child: Padding(
                   padding: EdgeInsets.all(24),
                   child: Text('No membership conflicts need your choice.'),
+                ),
+              );
+            }
+            if (pending.status.conflicts.isEmpty) {
+              return Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      Text(
+                        'Finishing account link',
+                        style: theme.textTheme.headlineSmall,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Your tables are being linked. Check again in a moment, or cancel to return to your table.',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          _error!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.error,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 20),
+                      FilledButton.tonal(
+                        onPressed: _submitting ? null : _refresh,
+                        child: Text(_submitting ? 'Checking…' : 'Check again'),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton(
+                        onPressed: _submitting ? null : _cancel,
+                        child: const Text('Cancel and return to table'),
+                      ),
+                    ],
+                  ),
                 ),
               );
             }
@@ -162,13 +204,13 @@ class _AccountCollisionScreenState extends State<AccountCollisionScreen> {
             final info = widget.conflictInfo?.call(conflict);
             final tableTitle = (info?.tableTitle.isNotEmpty ?? false)
                 ? info!.tableTitle
-                : 'Table ${conflict.sessionId}';
+                : 'This table';
             final guestName = (info?.guestMemberName.isNotEmpty ?? false)
                 ? info!.guestMemberName
-                : conflict.guestMemberId;
+                : 'Guest seat';
             final accountName = (info?.accountMemberName.isNotEmpty ?? false)
                 ? info!.accountMemberName
-                : conflict.accountMemberId;
+                : 'Account seat';
             final selection = _effectiveSelection(conflict);
             final requiredChoice =
                 conflict.hasRequiredChoice() &&
@@ -177,7 +219,6 @@ class _AccountCollisionScreenState extends State<AccountCollisionScreen> {
                             .KEEP_ACCOUNT_LINK_MEMBERSHIP_UNSPECIFIED
                 ? conflict.requiredChoice
                 : null;
-            final theme = Theme.of(context);
             final warningColor = theme.colorScheme.tertiary;
 
             return Align(

@@ -45,6 +45,7 @@ class _FakeAuthClient implements AccountAuthClient {
 class _ResolveCall {
   const _ResolveCall({
     required this.linkId,
+    required this.requestId,
     required this.sessionId,
     required this.expectedGuestMemberId,
     required this.expectedAccountMemberId,
@@ -52,6 +53,7 @@ class _ResolveCall {
   });
 
   final String linkId;
+  final String requestId;
   final String sessionId;
   final String expectedGuestMemberId;
   final String expectedAccountMemberId;
@@ -59,13 +61,22 @@ class _ResolveCall {
 }
 
 class _FakeLinkClient implements AccountLinkClient {
-  _FakeLinkClient({this.beginResult, this.resolveResult, this.statusResult});
+  _FakeLinkClient({
+    this.beginResult,
+    this.resolveResult,
+    this.statusResult,
+    this.beginFailuresRemaining = 0,
+    this.resolveFailuresRemaining = 0,
+  });
 
   AccountLinkStatus? beginResult;
   AccountLinkStatus? resolveResult;
   AccountLinkStatus? statusResult;
+  int beginFailuresRemaining;
+  int resolveFailuresRemaining;
 
   final List<String> beginTokens = [];
+  final List<String> beginRequestIds = [];
   final List<_ResolveCall> resolveCalls = [];
   final List<String> statusCalls = [];
 
@@ -75,6 +86,11 @@ class _FakeLinkClient implements AccountLinkClient {
     required String targetIdentityToken,
   }) async {
     beginTokens.add(targetIdentityToken);
+    beginRequestIds.add(requestId);
+    if (beginFailuresRemaining > 0) {
+      beginFailuresRemaining--;
+      throw StateError('network timeout');
+    }
     return beginResult ??
         AccountLinkStatus(
           linkId: 'link-1',
@@ -94,12 +110,17 @@ class _FakeLinkClient implements AccountLinkClient {
     resolveCalls.add(
       _ResolveCall(
         linkId: linkId,
+        requestId: requestId,
         sessionId: sessionId,
         expectedGuestMemberId: expectedGuestMemberId,
         expectedAccountMemberId: expectedAccountMemberId,
         keep: keep,
       ),
     );
+    if (resolveFailuresRemaining > 0) {
+      resolveFailuresRemaining--;
+      throw StateError('network timeout');
+    }
     return resolveResult ??
         AccountLinkStatus(
           linkId: linkId,
@@ -531,4 +552,148 @@ void main() {
     await tester.pumpAndSettle();
     expect(signedOut, isTrue);
   });
+
+  testWidgets(
+    'retries after an unknown outcome reuse the same request_id for beginLink and resolveConflict',
+    (tester) async {
+      const target = AccountSession.signedIn(
+        provider: AccountProvider.google,
+        displayName: 'Priya',
+      );
+      final auth = _FakeAuthClient(
+        onSignIn: (_) async => const SignInExistingAccount(
+          targetIdentityToken: 'tok-retry',
+          targetSession: target,
+        ),
+      );
+      final conflict = AccountLinkConflict(
+        sessionId: 'table-raw-id',
+        guestMemberId: 'member-guest-raw',
+        accountMemberId: 'member-acct-raw',
+        canResolve: true,
+      );
+      final link = _FakeLinkClient(
+        beginFailuresRemaining: 1,
+        resolveFailuresRemaining: 1,
+        beginResult: AccountLinkStatus(
+          linkId: 'link-retry',
+          phase: AccountLinkPhase.ACCOUNT_LINK_PHASE_NEEDS_RESOLUTION,
+          conflicts: [conflict],
+        ),
+        resolveResult: AccountLinkStatus(
+          linkId: 'link-retry',
+          phase: AccountLinkPhase.ACCOUNT_LINK_PHASE_COMPLETE,
+        ),
+      );
+      var counter = 0;
+      final controller = AccountController(
+        authClient: auth,
+        linkClient: link,
+        requestIdGenerator: () => 'req-${++counter}',
+      );
+      AccountFlowResult? result;
+
+      await tester.pumpWidget(
+        _hostApp(
+          screenLabel: 'Retry Table',
+          controller: controller,
+          entryPoint: SignInEntryPoint.home,
+          onResult: (r) => result = r,
+        ),
+      );
+
+      // First beginLink throws; retry must reuse the exact same request_id.
+      await tester.tap(find.text('Open sign in'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Could not start account linking. Try again.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pumpAndSettle();
+      expect(link.beginRequestIds, ['req-1', 'req-1']);
+
+      // Fallback labels when conflictInfo is absent must not expose raw IDs.
+      expect(find.text('This table'), findsOneWidget);
+      expect(find.text('Guest seat'), findsOneWidget);
+      expect(find.text('Account seat'), findsOneWidget);
+      expect(find.textContaining('table-raw-id'), findsNothing);
+      expect(find.textContaining('member-guest-raw'), findsNothing);
+
+      // First resolveConflict throws; retry must reuse the exact same request_id.
+      await tester.tap(find.text('Guest seat'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keep selected membership'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Could not save your choice. Try again.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Keep selected membership'));
+      await tester.pumpAndSettle();
+      expect(link.resolveCalls, hasLength(2));
+      expect(link.resolveCalls[0].requestId, 'req-2');
+      expect(link.resolveCalls[1].requestId, 'req-2');
+      expect(result, AccountFlowResult.linked);
+      expect(controller.isSignedIn, isTrue);
+    },
+  );
+
+  testWidgets(
+    'pending link with no conflicts offers Check again and completes once server finishes',
+    (tester) async {
+      const target = AccountSession.signedIn(
+        provider: AccountProvider.google,
+        displayName: 'Priya',
+      );
+      final auth = _FakeAuthClient(
+        onSignIn: (_) async => const SignInExistingAccount(
+          targetIdentityToken: 'tok-pending',
+          targetSession: target,
+        ),
+      );
+      final link = _FakeLinkClient(
+        beginResult: AccountLinkStatus(
+          linkId: 'link-pending',
+          phase: AccountLinkPhase.ACCOUNT_LINK_PHASE_PENDING,
+        ),
+        statusResult: AccountLinkStatus(
+          linkId: 'link-pending',
+          phase: AccountLinkPhase.ACCOUNT_LINK_PHASE_COMPLETE,
+        ),
+      );
+      final controller = AccountController(authClient: auth, linkClient: link);
+      AccountFlowResult? result;
+
+      await tester.pumpWidget(
+        _hostApp(
+          screenLabel: 'Home',
+          controller: controller,
+          entryPoint: SignInEntryPoint.home,
+          onResult: (r) => result = r,
+        ),
+      );
+
+      await tester.tap(find.text('Open sign in'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Finishing account link'), findsOneWidget);
+      expect(find.text('Check again'), findsOneWidget);
+      expect(controller.isSignedIn, isFalse);
+
+      await tester.tap(find.text('Check again'));
+      await tester.pumpAndSettle();
+
+      expect(link.statusCalls, ['link-pending']);
+      expect(result, AccountFlowResult.linked);
+      expect(controller.isSignedIn, isTrue);
+      expect(find.text('Home'), findsOneWidget);
+    },
+  );
 }

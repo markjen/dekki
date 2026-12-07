@@ -172,6 +172,20 @@ final class AccountLinkConnectError implements Exception {
   final String message;
   final List<ErrorInfo> details;
 
+  /// True when the server gave a definitive rejection (so a retry must mint
+  /// a fresh `request_id` instead of replaying the rejected one). Network
+  /// errors, timeouts, 5xx, and `unavailable`/`deadline_exceeded` have
+  /// unknown outcomes and must reuse the same `request_id`.
+  bool get isKnownRejection => switch (code) {
+    'invalid_argument' ||
+    'failed_precondition' ||
+    'permission_denied' ||
+    'unauthenticated' ||
+    'not_found' ||
+    'already_exists' => true,
+    _ => status >= 400 && status < 500 && status != 408 && status != 429,
+  };
+
   static AccountLinkConnectError fromResponse(http.Response response) {
     try {
       final Object? body = jsonDecode(utf8.decode(response.bodyBytes));
@@ -377,19 +391,46 @@ class AccountController extends ChangeNotifier {
   AccountSession _session;
   PendingAccountLink? _pendingLink;
 
+  // Idempotency keys held across retries whose outcome is unknown (#88 / #565).
+  String? _pendingBeginToken;
+  String? _pendingBeginRequestId;
+  ({
+    String linkId,
+    String sessionId,
+    String guestMemberId,
+    String accountMemberId,
+    KeepAccountLinkMembership keep,
+  })?
+  _pendingResolveKey;
+  String? _pendingResolveRequestId;
+
   AccountSession get session => _session;
   bool get isSignedIn => !_session.isGuest;
   PendingAccountLink? get pendingLink => _pendingLink;
 
+  void _clearBeginAttempt() {
+    _pendingBeginToken = null;
+    _pendingBeginRequestId = null;
+  }
+
+  void _clearResolveAttempt() {
+    _pendingResolveKey = null;
+    _pendingResolveRequestId = null;
+  }
+
   /// Attempts sign-in or in-place guest upgrade with [provider].
   ///
   /// When the credential already belongs to an existing account, starts
-  /// `BeginAccountLink`. If conflicts need resolution, [pendingLink] is
-  /// populated while [session] stays untouched until resolution completes.
+  /// `BeginAccountLink`. The same `request_id` is reused across retries
+  /// after an unknown outcome so the server replays the same link instead
+  /// of starting a second one. If conflicts need resolution, [pendingLink]
+  /// is populated while [session] stays untouched until resolution completes.
   Future<SignInStepResult> signInWith(AccountProvider provider) async {
     final outcome = await _authClient.signInOrUpgrade(provider);
     switch (outcome) {
       case SignInCompleted(:final session):
+        _clearBeginAttempt();
+        _clearResolveAttempt();
         _session = session;
         _pendingLink = null;
         notifyListeners();
@@ -402,13 +443,28 @@ class AccountController extends ChangeNotifier {
         :final targetIdentityToken,
         :final targetSession,
       ):
+        if (_pendingBeginToken != targetIdentityToken ||
+            _pendingBeginRequestId == null) {
+          _pendingBeginToken = targetIdentityToken;
+          _pendingBeginRequestId = _requestId();
+        }
+        final requestId = _pendingBeginRequestId!;
         try {
           final status = await linkClient.beginLink(
-            requestId: _requestId(),
+            requestId: requestId,
             targetIdentityToken: targetIdentityToken,
           );
+          _clearBeginAttempt();
           return await _applyLinkStatus(status, targetSession);
+        } on AccountLinkConnectError catch (error) {
+          if (error.isKnownRejection) {
+            _clearBeginAttempt();
+          }
+          return const SignInStepError(
+            'Could not start account linking. Try again.',
+          );
         } on Object {
+          // Unknown outcome (network / timeout): keep requestId for retry.
           return const SignInStepError(
             'Could not start account linking. Try again.',
           );
@@ -416,7 +472,9 @@ class AccountController extends ChangeNotifier {
     }
   }
 
-  /// Submits the player's choice for one conflicting table.
+  /// Submits the player's choice for one conflicting table. Reuses the same
+  /// `request_id` if the previous attempt for the same conflict and choice
+  /// failed with an unknown outcome.
   Future<SignInStepResult> resolveConflict({
     required AccountLinkConflict conflict,
     required KeepAccountLinkMembership keep,
@@ -425,17 +483,36 @@ class AccountController extends ChangeNotifier {
     if (pending == null) {
       return const SignInStepCancelled();
     }
+    final key = (
+      linkId: pending.status.linkId,
+      sessionId: conflict.sessionId,
+      guestMemberId: conflict.guestMemberId,
+      accountMemberId: conflict.accountMemberId,
+      keep: keep,
+    );
+    if (_pendingResolveKey != key || _pendingResolveRequestId == null) {
+      _pendingResolveKey = key;
+      _pendingResolveRequestId = _requestId();
+    }
+    final requestId = _pendingResolveRequestId!;
     try {
       final status = await linkClient.resolveConflict(
         linkId: pending.status.linkId,
-        requestId: _requestId(),
+        requestId: requestId,
         sessionId: conflict.sessionId,
         expectedGuestMemberId: conflict.guestMemberId,
         expectedAccountMemberId: conflict.accountMemberId,
         keep: keep,
       );
+      _clearResolveAttempt();
       return await _applyLinkStatus(status, pending.targetSession);
+    } on AccountLinkConnectError catch (error) {
+      if (error.isKnownRejection) {
+        _clearResolveAttempt();
+      }
+      return const SignInStepError('Could not save your choice. Try again.');
     } on Object {
+      // Unknown outcome (network / timeout): keep requestId for retry.
       return const SignInStepError('Could not save your choice. Try again.');
     }
   }
@@ -457,6 +534,8 @@ class AccountController extends ChangeNotifier {
   /// Cancels an in-progress resolution UI without changing [session] or
   /// either membership.
   void cancelPendingLink() {
+    _clearBeginAttempt();
+    _clearResolveAttempt();
     if (_pendingLink != null) {
       _pendingLink = null;
       notifyListeners();
@@ -466,6 +545,8 @@ class AccountController extends ChangeNotifier {
   /// Signs out and returns to a guest session.
   Future<void> signOut() async {
     await _authClient.signOut();
+    _clearBeginAttempt();
+    _clearResolveAttempt();
     _pendingLink = null;
     _session = _authClient.currentSession;
     notifyListeners();
