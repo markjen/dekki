@@ -182,7 +182,19 @@ class _JoinPageState extends State<JoinPage> {
       setState(() {
         _busy = false;
         _failure = error.failure;
-        if (error.failure != InviteFailure.unavailable) {
+        if (error.failure == InviteFailure.invalidName) {
+          // The server rejected the display name: show why on the
+          // name field and stay on the preview, so the player can fix
+          // the name and retry (#579). The outcome is known, so the
+          // attempt's request_id is dropped.
+          _pendingRequestId = null;
+          _nameError = error.nameRejection == null
+              ? 'That name isn\u2019t allowed \u2014 try another.'
+              : nameRejectionMessage(
+                  NameKind.displayName,
+                  error.nameRejection!,
+                );
+        } else if (error.failure != InviteFailure.unavailable) {
           // An inactive or rate-limited code goes back to the editable
           // code step, and the attempt's request_id is dropped: the
           // outcome is known, so the next join starts fresh.
