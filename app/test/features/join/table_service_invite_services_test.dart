@@ -44,6 +44,10 @@ final class FakeTokens implements TableTokenProvider {
     if (lookupCalls <= throwFirst) {
       throw http.ClientException('network down');
     }
+    // Like the real provider, a refreshed credential is stored: a
+    // later plain lookup hands back the refreshed token, not the
+    // stale one it replaced.
+    if (refreshRequested && refreshed != null) return refreshed;
     final sequence = _initialSequence;
     if (sequence != null && sequence.isNotEmpty) {
       return sequence.removeAt(0);
@@ -496,6 +500,67 @@ void main() {
       ).createTable(title: 'Test', mode: TableMode.online, displayName: 'Mark');
       expect(created.joinCode, 'ABCD-EFGH');
       expect(calls, 2);
+    },
+  );
+
+  test(
+    'a 5xx after a token refresh retries with the refreshed token',
+    () async {
+      final authorizations = <String?>[];
+      var refreshedCalls = 0;
+      final client = MockClient((request) async {
+        authorizations.add(request.headers['Authorization']);
+        if (authorizations.last == 'Bearer tok-1') {
+          return http.Response(
+            jsonEncode({'code': 'unauthenticated', 'message': 'expired'}),
+            401,
+          );
+        }
+        // The first call on the refreshed token answers 5xx; the
+        // retry must reuse the refreshed token, not replay the stale
+        // one through another 401 and refresh.
+        refreshedCalls++;
+        if (refreshedCalls == 1) {
+          return http.Response('{"code":"unavailable","message":"boom"}', 500);
+        }
+        final response = CreateSessionResponse(
+          session: SessionView(sessionId: 'sess-1', title: 'Test'),
+          joinCode: 'ABCD-EFGH',
+        );
+        return http.Response(jsonEncode(response.toProto3Json()), 200);
+      });
+      addTearDown(client.close);
+
+      final tokens = FakeTokens(initial: 'tok-1', refreshed: 'tok-2');
+      final created = await services(
+        client: client,
+        tokens: tokens,
+      ).createTable(title: 'Test', mode: TableMode.online, displayName: 'Mark');
+      expect(created.joinCode, 'ABCD-EFGH');
+      expect(tokens.refreshRequested, isTrue);
+      expect(authorizations, ['Bearer tok-1', 'Bearer tok-2', 'Bearer tok-2']);
+    },
+  );
+
+  test(
+    'a decode error after a successful response is not retried',
+    () async {
+      var calls = 0;
+      final client = MockClient((request) async {
+        calls++;
+        throw const FormatException('malformed response');
+      });
+      addTearDown(client.close);
+
+      final error = await captureInviteException(
+        () => services(
+          client: client,
+          tokens: FakeTokens(initial: 'tok-1'),
+        ).createTable(title: 'Test', mode: TableMode.online, displayName: 'Mark'),
+      );
+      expect(error.failure, InviteFailure.unavailable);
+      // A programming/decode error is a final answer, not a blip.
+      expect(calls, 1);
     },
   );
 

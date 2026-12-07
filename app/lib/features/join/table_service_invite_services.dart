@@ -16,6 +16,8 @@
 /// than pretending to pair.
 library;
 
+import 'dart:async';
+
 import 'package:http/http.dart' as http;
 
 import '../../api/gen/dekki/card/v1/common.pb.dart';
@@ -66,7 +68,10 @@ final class TableServiceInviteServices extends InviteServices {
   /// the same request — same idempotency key — so a lost response
   /// replays the original receipt instead of creating a second table
   /// (#529). A known rejection (4xx, including a name the server
-  /// refuses) is never retried.
+  /// refuses) is never retried. The retry re-reads the token first:
+  /// the first attempt may have refreshed it, and the retry must use
+  /// the refreshed token instead of replaying the stale one through
+  /// another 401 and refresh.
   Future<T> _call<T>(Future<T> Function(String? token) attempt) async {
     final token = await _tokenWithRetry();
     if (token == null) {
@@ -79,7 +84,14 @@ final class TableServiceInviteServices extends InviteServices {
     } on Object catch (error) {
       if (!_isTransient(error)) rethrow;
       await Future<void>.delayed(_retryDelay);
-      return _attemptWithRefresh(attempt, token);
+      String? current;
+      try {
+        current = await tokens.token(refresh: false);
+      } on Object {
+        // A failed re-read keeps the original token: the retry still
+        // runs, and a 401 there refreshes once as usual.
+      }
+      return _attemptWithRefresh(attempt, current ?? token);
     }
   }
 
@@ -123,13 +135,19 @@ final class TableServiceInviteServices extends InviteServices {
 
   /// Whether [error] is a transient failure worth one retry: a thrown
   /// network error (no HTTP response at all) or a 5xx from the service.
+  /// Only [http.ClientException] and [TimeoutException] count as a
+  /// thrown network error: the `http` package surfaces socket failures
+  /// as [http.ClientException] on every platform, so no `dart:io`
+  /// import is needed here (web has none). A decode or programming
+  /// error ([FormatException], [StateError]) raised after a successful
+  /// response is a final answer, not a blip, and is never retried.
   /// Anything else — a 4xx, a known rejection, an [InviteException] —
   /// is a final answer, not a blip.
   static bool _isTransient(Object error) {
     if (error is transport.InviteConnectError) {
       return error.status >= 500;
     }
-    return error is! InviteException;
+    return error is http.ClientException || error is TimeoutException;
   }
 
   /// Map a transport failure to the invite outcome the screens show.
