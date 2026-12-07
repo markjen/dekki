@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dekki/core/crash_reporting.dart';
 import 'package:dekki/features/home/create_table_page.dart';
 import 'package:dekki/features/join/invite_resolution.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -53,6 +54,7 @@ Future<void> _pumpCreatePage(
   TableCreator? creator,
   Uri? linkBase,
   NearbyCreateFlow? nearby,
+  CrashReporter? reporter,
 }) async {
   await tester.pumpWidget(
     buildDekkiTestApp(
@@ -60,6 +62,7 @@ Future<void> _pumpCreatePage(
         tableCreator: creator ?? _TestCreator(),
         linkBase: linkBase,
         nearby: nearby,
+        reporter: reporter,
       ),
     ),
   );
@@ -306,6 +309,44 @@ void main() {
     expect(find.text('K7QX-4MND'), findsOneWidget);
   });
 
+  testWidgets('a create failure is reported with scrubbed context (#587)', (
+    tester,
+  ) async {
+    final recorded = <Map<String, Object?>>[];
+    final reporter = CrashReporter(sink: _RecordingSink(recorded.add));
+    final creator = _TestCreator(failure: InviteFailure.unavailable);
+    await _pumpCreatePage(tester, creator: creator, reporter: reporter);
+
+    await tester.enterText(find.byType(TextField).first, 'Friday cards');
+    await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Try again'), findsOneWidget);
+    expect(recorded, hasLength(1));
+    final context = recorded.single['context'] as Map<String, Object?>;
+    expect(context['flow'], 'create_session');
+    expect(context['failure'], 'unavailable');
+    expect(context['mode'], 'online');
+    // The attempt's request_id joins the report to the service's `rpc`
+    // line when the call did reach the service.
+    expect(context['request_id'], creator.requestIds.single);
+    // No title or display name ever reaches a report.
+    expect(recorded.single.values.join(' '), isNot(contains('Friday cards')));
+  });
+
+  testWidgets('a successful create reports nothing (#587)', (tester) async {
+    final recorded = <Map<String, Object?>>[];
+    final reporter = CrashReporter(sink: _RecordingSink(recorded.add));
+    await _pumpCreatePage(tester, reporter: reporter);
+
+    await tester.enterText(find.byType(TextField).first, 'Friday cards');
+    await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('K7QX-4MND'), findsOneWidget);
+    expect(recorded, isEmpty);
+  });
+
   testWidgets('editing the title after a failure mints a fresh request_id', (
     tester,
   ) async {
@@ -328,4 +369,19 @@ void main() {
     expect(creator.requestIds[1], isNot(creator.requestIds[0]));
     expect(creator.lastTitle, 'Saturday cards');
   });
+}
+
+class _RecordingSink implements CrashSink {
+  _RecordingSink(this.onRecord);
+
+  final void Function(Map<String, Object?> record) onRecord;
+
+  @override
+  void record({
+    required String error,
+    required String stackTrace,
+    required Map<String, Object?> context,
+  }) {
+    onRecord({'error': error, 'stackTrace': stackTrace, 'context': context});
+  }
 }

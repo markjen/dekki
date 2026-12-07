@@ -18,6 +18,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../api/transport/invite_client.dart';
+import '../../core/crash_reporting.dart';
 import '../join/invite_resolution.dart';
 import '../join/share_invite_page.dart';
 import '../lobby/report_name_validation.dart';
@@ -49,11 +50,20 @@ final class NearbyCreateFlow {
 /// [tableCreator] defaults to [UnavailableInviteServices]; the app wires
 /// the dev fake in the dev flavor and the table-service client once #73
 /// lands.
+///
+/// [reporter] defaults to the installed [CrashReporter]; a handled
+/// create failure is reported through it (#587), so a failure that
+/// never reaches the service — a token fetch or network blip — still
+/// leaves a trace. The report carries scrubbed context only: the flow,
+/// the failure kind, the mode, and the attempt's request ID (the same
+/// ID the service logs on its `rpc` line, so the two sides join). It
+/// never carries the title or display name.
 class CreateTablePage extends StatefulWidget {
   const CreateTablePage({
     this.tableCreator = const UnavailableInviteServices(),
     this.linkBase,
     this.nearby,
+    this.reporter,
     super.key,
   });
 
@@ -66,6 +76,9 @@ class CreateTablePage extends StatefulWidget {
   /// so the QR and share link use this flavor's play host. Null keeps
   /// `joinLinkForCode`'s prod default.
   final Uri? linkBase;
+
+  /// Reports handled create failures; null uses the installed reporter.
+  final CrashReporter? reporter;
 
   @override
   State<CreateTablePage> createState() => _CreateTablePageState();
@@ -163,6 +176,24 @@ class _CreateTablePageState extends State<CreateTablePage> {
       );
     } on InviteException catch (error) {
       if (!mounted) return;
+      // Report the failure before anything else: a failure that never
+      // reached the service leaves no server-side trace (#587), so the
+      // client report is the only record. The context is scrubbed by
+      // the reporter; the request ID joins this report to the service's
+      // `rpc` line when the call did reach the service.
+      (widget.reporter ?? CrashReporter.instance)?.report(
+        error,
+        StackTrace.empty,
+        context: {
+          'flow': 'create_session',
+          'failure': error.failure.name,
+          'mode': _mode.name,
+          // Always minted before the call (#529); null only if the
+          // minting ever moves, in which case the report simply
+          // carries a null request_id.
+          'request_id': _pendingRequestId,
+        },
+      );
       // Any creation failure keeps the entered values for retry. The
       // attempt's request_id is kept only when the outcome is unknown
       // (`unavailable`): a known rejection starts a fresh attempt.
