@@ -888,8 +888,7 @@ impl TableMachine {
                     stick_the_dealer: *stick_the_dealer,
                     allow_defend_alone: *allow_defend_alone,
                 };
-                // Refuses defending alone (and a zero target): the v1
-                // module has no defend-alone flow.
+                // Refuses a zero target.
                 config
                     .validate()
                     .map_err(|_| TableError::Flow(FlowRefusal::invalid_rules()))?;
@@ -3218,7 +3217,7 @@ mod tests {
     }
 
     #[test]
-    fn set_euchre_config_refuses_defend_alone() {
+    fn set_euchre_config_turns_on_defend_alone() {
         let (machine, owner, _guest, mut state) = funded_two_member_state();
         let selected = apply(
             &machine,
@@ -3230,9 +3229,9 @@ mod tests {
         )
         .expect("select succeeds");
         state = selected.state;
-        // Defending alone has no pinned flow yet (#42), so the v1 module
-        // refuses any run that sets it.
-        let refused = apply(
+        // The defend-alone flip is pinned (#42): the owner turns it on
+        // between hands, and the selected rules carry it.
+        let flipped = apply(
             &machine,
             &state,
             &owner,
@@ -3241,9 +3240,20 @@ mod tests {
                 allow_defend_alone: true,
             },
         )
-        .expect_err("defending alone is refused");
-        assert!(matches!(refused, TableError::Flow(_)));
-        assert_eq!(refused.status(), StatusClass::InvalidArgument);
+        .expect("defending alone can be turned on");
+        let rules = flipped
+            .state
+            .selected_rules
+            .as_ref()
+            .expect("rules are selected");
+        match &rules.settings {
+            Some(WireSettings::Euchre(settings)) => {
+                assert!(settings.allow_defend_alone, "the flip sticks");
+                assert!(settings.stick_the_dealer);
+                assert_eq!(settings.target_score, 10, "the target is kept");
+            }
+            other => panic!("expected Euchre settings, got {other:?}"),
+        }
     }
 
     #[test]

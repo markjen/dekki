@@ -187,7 +187,8 @@ MoveDeal ==
 
 \* `SetEuchreConfig` (#42) and `SetBigTwoConfig` (#550) have no actions
 \* here, deliberately: each only selects which pre-modeled game config
-\* the next hand deals under (`Euchre.tla` STICK=TRUE/FALSE; `BigTwo.tla`
+\* the next hand deals under (`Euchre.tla` STICK=TRUE/FALSE and the
+\* per-hand defendOn flip; `BigTwo.tla`
 \* ThreeDiamondsOpens / StopOnFirstOut), between hands, and changes no
 \* flow variable — the hand in progress keeps the config it was dealt
 \* under, and the invariants above do not mention config. Both commands

@@ -475,6 +475,64 @@ void main() {
       expect(find.byType(DekkiPlayingCard), findsNWidgets(5));
     });
 
+    testWidgets('defender on turn can defend alone', (tester) async {
+      final scenario = euchreDefendAloneScenario();
+      final server = EuchreFakeServer(
+        session: scenario.session,
+        euchre: scenario.view,
+      );
+      await showEuchreTable(tester, server);
+
+      expect(
+        find.text(
+          'Rowan is going alone — defend alone, or play with your partner?',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(OutlinedButton, 'Play with partner'),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Defend alone'));
+      await tester.pumpAndSettle();
+      expect(server.requests, hasLength(1));
+      expect(
+        submittedEuchre(server.requests.single).whichAction(),
+        EuchreCommand_Action.goAlone,
+      );
+    });
+
+    testWidgets('lone maker waits while a defender decides', (tester) async {
+      final scenario = euchreDefendAloneScenario(viewerMemberId: 'rowan');
+      final server = EuchreFakeServer(
+        session: scenario.session,
+        euchre: scenario.view,
+      );
+      await showEuchreTable(tester, server);
+
+      expect(
+        find.text(
+          'You are going alone. Priya is deciding whether to defend alone.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Defend alone'), findsNothing);
+    });
+
+    testWidgets('a lone defender benches their partner too', (tester) async {
+      final scenario = euchreLoneDefenderPlayScenario();
+      final server = EuchreFakeServer(
+        session: scenario.session,
+        euchre: scenario.view,
+      );
+      await showEuchreTable(tester, server);
+
+      expect(find.text('You play alone — Sam sits out'), findsOneWidget);
+      expect(find.text('Priya plays alone — Jo sits out'), findsOneWidget);
+      expect(find.text('Priya leads'), findsOneWidget);
+      expect(find.text('Sitting out'), findsNWidgets(2));
+    });
+
     testWidgets('score shows the hand result and team totals', (tester) async {
       final scenario = euchreScoreScenario();
       final server = EuchreFakeServer(

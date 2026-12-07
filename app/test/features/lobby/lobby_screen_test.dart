@@ -686,7 +686,7 @@ void main() {
     await sync.dispose();
   });
 
-  testWidgets('euchre settings flip submits stick-the-dealer off', (
+  testWidgets('euchre settings flip stick-the-dealer off and defend on', (
     tester,
   ) async {
     final transport = _Transport()..rules = _euchreRules();
@@ -702,13 +702,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Applies to the next hand'), findsOneWidget);
     final defend = find.widgetWithText(SwitchListTile, 'Defend alone');
-    expect(tester.widget<SwitchListTile>(defend).onChanged, isNull);
-    expect(
-      find.text(
-        'Not available yet. Only the player who names trump can go alone.',
-      ),
-      findsOneWidget,
-    );
+    expect(tester.widget<SwitchListTile>(defend).value, isFalse);
+    expect(tester.widget<SwitchListTile>(defend).onChanged, isNotNull);
+    await tester.tap(defend);
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(SwitchListTile, 'Stick the dealer'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Save Euchre settings'));
@@ -718,7 +715,7 @@ void main() {
     final config = commands.submitted.single;
     expect(config.whichCommand(), ApplyCommandRequest_Command.setEuchreConfig);
     expect(config.setEuchreConfig.stickTheDealer, isFalse);
-    expect(config.setEuchreConfig.allowDefendAlone, isFalse);
+    expect(config.setEuchreConfig.allowDefendAlone, isTrue);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await sync.dispose();

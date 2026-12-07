@@ -3,7 +3,8 @@
 //! Implements the variant pinned in `docs/rules/euchre.md` and modeled
 //! in `spec/Euchre.tla`: fixed opposite teams, a 24-card deck, deal
 //! with upcard and kitty, two trump rounds, dealer pick-up and discard,
-//! right and left bowers, going alone, and team scoring to a target.
+//! right and left bowers, going alone (and, with the flip on,
+//! defending alone), and team scoring to a target.
 //! The pure rules (bower ranking, trick strength, scoring) live in
 //! [`rules`]; this module is the [`GameModule`] state machine over
 //! them, one hand at a time.
@@ -52,10 +53,13 @@ pub struct Config {
     /// are implemented, so flipping it is a one-line change — the
     /// session owner or leader flips it in the admin UI, between hands.
     pub stick_the_dealer: bool,
-    /// Whether a defending player may also go alone. Official default
-    /// (confirmed Dec 6, 2026, #42): false — only the maker may go
-    /// alone. `v1` refuses runs that set it: no defend-alone flow is
-    /// pinned yet.
+    /// Whether a defender may defend alone against a lone maker.
+    /// Official default (confirmed Dec 6, 2026, #42): false — only the
+    /// maker may go alone. When true, once the maker goes alone each
+    /// defender in turn, clockwise from the maker, may defend alone;
+    /// the first to accept plays alone and their partner sits out too,
+    /// and a lone defender who euchres the maker scores 4. The session
+    /// owner or leader flips it in the admin UI, between hands.
     pub allow_defend_alone: bool,
 }
 
@@ -74,13 +78,10 @@ impl Config {
     ///
     /// # Errors
     ///
-    /// The target score is zero, or defending alone is requested.
+    /// The target score is zero.
     pub const fn validate(self) -> Result<(), Error> {
         if self.target_score == 0 {
             return Err(Error::InvalidTargetScore);
-        }
-        if self.allow_defend_alone {
-            return Err(Error::DefendAloneUnsupported);
         }
         Ok(())
     }
@@ -97,6 +98,10 @@ pub enum Phase {
     DealerDiscard,
     /// The maker decides whether to play alone.
     DeclareAlone,
+    /// The maker went alone and the defend-alone flip is on: each
+    /// defender in turn, clockwise from the maker, decides whether to
+    /// defend alone.
+    DeclareDefendAlone,
     /// Trick play.
     Play,
     /// Scored, or thrown in.
@@ -122,6 +127,9 @@ pub struct State {
     pub maker: Option<Seat>,
     /// The seat playing alone, if the maker went alone.
     pub alone: Option<Seat>,
+    /// The defender playing alone against a lone maker, if one did.
+    #[serde(default)]
+    pub defender_alone: Option<Seat>,
     /// Tricks won per team this hand: index 0 is seats 1 and 3.
     pub tricks: [u8; 2],
     /// Cards played to the current trick, in play order.
@@ -134,7 +142,8 @@ pub struct State {
     pub points: Option<(u8, u8)>,
     /// The hand was thrown in (second round passed out, redeal).
     pub thrown_in: bool,
-    /// Passes so far in the current bidding round.
+    /// Passes so far in the current bidding round, or defenders who
+    /// declined to defend alone.
     pub passes: u8,
     /// The dealer must name trump: round 2 passed out with
     /// stick-the-dealer on.
@@ -142,34 +151,49 @@ pub struct State {
 }
 
 impl State {
-    /// How many cards a trick holds: three when a maker plays alone
-    /// (the partner sits out), four otherwise.
+    /// Whether `seat` sits out this hand: the partner of a lone maker
+    /// or of a lone defender (model `Out`).
     #[must_use]
-    pub const fn trick_size(&self) -> usize {
-        if self.alone.is_some() { 3 } else { 4 }
+    pub fn sits_out(&self, seat: Seat) -> bool {
+        self.alone.is_some_and(|alone| partner(alone) == seat)
+            || self
+                .defender_alone
+                .is_some_and(|lone| partner(lone) == seat)
+    }
+
+    /// How many cards a trick holds: one per playing seat — four, three
+    /// when a maker plays alone, two when a defender also plays alone.
+    #[must_use]
+    pub fn trick_size(&self) -> usize {
+        4 - usize::from(self.alone.is_some()) - usize::from(self.defender_alone.is_some())
     }
 
     /// The seat leading the first trick: left of the dealer, unless
-    /// that seat is the sitting-out partner, in which case the next
-    /// playing seat leads (model `FirstLeader`).
+    /// that seat sits out, in which case the next playing seat leads
+    /// (model `FirstLeader`).
     #[must_use]
     pub fn first_leader(&self) -> Seat {
         let left = next_seat(self.dealer);
-        match self.alone {
-            Some(alone) if partner(alone) == left => next_seat(left),
-            _ => left,
+        if self.sits_out(left) {
+            self.next_playing(left)
+        } else {
+            left
         }
     }
 
-    /// The next playing seat clockwise from `seat`, skipping the
-    /// sitting-out partner when a maker is alone.
+    /// The next playing seat clockwise from `seat`, skipping the seats
+    /// that sit out (model `NextIn`). At most two seats sit out, so
+    /// three steps always reach a player.
     #[must_use]
     pub fn next_playing(&self, seat: Seat) -> Seat {
-        let next = next_seat(seat);
-        match self.alone {
-            Some(alone) if partner(alone) == next => next_seat(next),
-            _ => next,
+        let mut next = next_seat(seat);
+        for _ in 0..3 {
+            if !self.sits_out(next) {
+                return next;
+            }
+            next = next_seat(next);
         }
+        next
     }
 }
 
@@ -178,13 +202,15 @@ impl State {
 pub enum Action {
     /// Round 1: accept the upcard's suit as trump.
     OrderUp,
-    /// Pass in a trump round, or decline to go alone.
+    /// Pass in a trump round, or decline to go (or defend) alone.
     Pass,
     /// Round 2: name `0` as trump (never the upcard's suit).
     NameTrump(Suit),
     /// Dealer only: discard `0` after picking up the upcard.
     Discard(Card),
-    /// Maker only: play this hand without your partner.
+    /// The maker: play this hand without your partner. A defender
+    /// facing a lone maker (defend-alone flip on): defend alone, your
+    /// partner sits out too.
     GoAlone,
     /// Play `0` to the current trick.
     Play(Card),
@@ -243,6 +269,16 @@ pub enum Event {
         /// The maker.
         seat: Seat,
     },
+    /// A defender chose to defend alone against the lone maker.
+    DefendedAlone {
+        /// The defender, playing alone.
+        seat: Seat,
+    },
+    /// A defender declined to defend alone.
+    DeclinedDefendAlone {
+        /// The defender.
+        seat: Seat,
+    },
     /// `seat` played `card` to the current trick.
     Played {
         /// The seat that played.
@@ -282,9 +318,6 @@ pub enum Error {
     /// The target score must be at least 1.
     #[error("the target score must be at least 1")]
     InvalidTargetScore,
-    /// Defending alone is not supported in `euchre` v1 (#42).
-    #[error("defending alone is not supported in euchre v1")]
-    DefendAloneUnsupported,
     /// It is not this seat's turn.
     #[error("it is not {0:?}'s turn")]
     NotYourTurn(Seat),
@@ -379,6 +412,7 @@ impl Euchre {
             trump: None,
             maker: None,
             alone: None,
+            defender_alone: None,
             tricks: [0, 0],
             trick: Vec::new(),
             trick_leader: next_seat(dealer),
@@ -419,14 +453,19 @@ fn explain_action(state: &State, action: Action) -> String {
             suit_name(state.upcard.suit())
         ),
         Action::Pass => match state.phase {
-            Phase::DeclareAlone => "Play with your partner".to_string(),
+            Phase::DeclareAlone | Phase::DeclareDefendAlone => "Play with your partner".to_string(),
             _ => "Pass: decline to make trump".to_string(),
         },
         Action::NameTrump(suit) => format!("Name {} as trump", suit_name(suit)),
         Action::Discard(card) => {
             format!("Discard {card}: you picked up the upcard and hold six cards")
         }
-        Action::GoAlone => "Go alone: play this hand without your partner".to_string(),
+        Action::GoAlone => match state.phase {
+            Phase::DeclareDefendAlone => {
+                "Defend alone: your partner sits out and you play the maker one on one".to_string()
+            }
+            _ => "Go alone: play this hand without your partner".to_string(),
+        },
         Action::Play(card) => {
             let Some(trump) = state.trump else {
                 return format!("Play {card}");
@@ -523,7 +562,7 @@ impl GameModule for Euchre {
                 hand.dedup();
                 hand.into_iter().map(Action::Discard).collect()
             }
-            Phase::DeclareAlone => vec![Action::GoAlone, Action::Pass],
+            Phase::DeclareAlone | Phase::DeclareDefendAlone => vec![Action::GoAlone, Action::Pass],
             Phase::Play => {
                 let Some(trump) = state.trump else {
                     return Vec::new();
@@ -543,7 +582,7 @@ impl GameModule for Euchre {
     }
 
     /// Pinned fallbacks (#75, #78): pass when bidding, or decline to
-    /// go alone; when the dealer must name trump, name the suit of
+    /// go (or defend) alone; when the dealer must name trump, name the suit of
     /// their highest card; discard the lowest card by
     /// [`discard_value`] (plain low cards first, trump kept, bowers
     /// kept most); when playing, the lowest legal card by the same
@@ -584,7 +623,7 @@ impl GameModule for Euchre {
                 })
             }
             Phase::BidRound2 => Some(Action::Pass),
-            Phase::DeclareAlone => Some(Action::Pass),
+            Phase::DeclareAlone | Phase::DeclareDefendAlone => Some(Action::Pass),
             Phase::DealerDiscard | Phase::Play => {
                 let trump = state.trump;
                 legal.into_iter().min_by_key(|action| match action {
@@ -685,10 +724,38 @@ impl GameModule for Euchre {
             (Phase::DeclareAlone, Action::GoAlone) => {
                 let maker = state.maker.ok_or(Error::IllegalAction)?;
                 next.alone = Some(maker);
+                if state.config.allow_defend_alone {
+                    // Each defender in turn, clockwise from the maker,
+                    // may defend alone (model `GoAlone` with defendOn).
+                    next.phase = Phase::DeclareDefendAlone;
+                    next.turn = next_seat(maker);
+                    next.passes = 0;
+                } else {
+                    next.phase = Phase::Play;
+                    next.trick_leader = next.first_leader();
+                    next.turn = next.trick_leader;
+                }
+                vec![Event::WentAlone { seat: maker }]
+            }
+            (Phase::DeclareDefendAlone, Action::GoAlone) => {
+                next.defender_alone = Some(seat);
                 next.phase = Phase::Play;
+                next.passes = 0;
                 next.trick_leader = next.first_leader();
                 next.turn = next.trick_leader;
-                vec![Event::WentAlone { seat: maker }]
+                vec![Event::DefendedAlone { seat }]
+            }
+            (Phase::DeclareDefendAlone, Action::Pass) => {
+                next.passes += 1;
+                if next.passes == 2 {
+                    next.phase = Phase::Play;
+                    next.passes = 0;
+                    next.trick_leader = next.first_leader();
+                    next.turn = next.trick_leader;
+                } else {
+                    next.turn = partner(seat);
+                }
+                vec![Event::DeclinedDefendAlone { seat }]
             }
             (Phase::DeclareAlone, Action::Pass) => {
                 let maker = state.maker.ok_or(Error::IllegalAction)?;
@@ -718,7 +785,12 @@ impl GameModule for Euchre {
                     if next.tricks_played == 5 {
                         let maker = state.maker.ok_or(Error::IllegalAction)?;
                         let maker_tricks = next.tricks[team_of(maker).index()];
-                        let points = score_hand(team_of(maker), maker_tricks, next.alone.is_some());
+                        let points = score_hand(
+                            team_of(maker),
+                            maker_tricks,
+                            next.alone.is_some(),
+                            next.defender_alone.is_some(),
+                        );
                         next.points = Some(points);
                         next.phase = Phase::Complete;
                         events.push(Event::HandScored {
@@ -812,11 +884,11 @@ mod tests {
             allow_defend_alone: true,
             ..Config::default()
         };
-        assert_eq!(
+        assert!(
             Euchre
                 .deal_with_dealer(&defend_alone, 4, Seat(1), &mut entropy)
-                .unwrap_err(),
-            Error::DefendAloneUnsupported
+                .is_ok(),
+            "the defend-alone flip deals like any other config"
         );
     }
 
@@ -861,5 +933,158 @@ mod tests {
         assert_eq!(t2.state.turn, Seat(1));
         assert_eq!(t2.cards.cards_in(Zone::Hand(Seat(4))).len(), 5);
         assert_eq!(t2.cards.cards_in(Zone::Discard).len(), 1);
+    }
+
+    /// Deal with dealer 4 under `config`, seat 1 orders up, the dealer
+    /// discards, and the maker (seat 1) goes alone.
+    fn maker_alone(config: &Config) -> Transition<State, Event> {
+        let mut entropy = DeterministicEntropy::new(11);
+        let dealt = Euchre
+            .deal_with_dealer(config, 4, Seat(4), &mut entropy)
+            .expect("four-seat deal");
+        let (state, cards) = (dealt.transition.state, dealt.transition.cards);
+        let t = Euchre
+            .apply(&state, &cards, Seat(1), &Action::OrderUp)
+            .expect("seat 1 orders up");
+        let Action::Discard(discard) = Euchre.legal_actions(&t.state, &t.cards, Seat(4))[0] else {
+            unreachable!()
+        };
+        let t = Euchre
+            .apply(&t.state, &t.cards, Seat(4), &Action::Discard(discard))
+            .expect("dealer discards");
+        Euchre
+            .apply(&t.state, &t.cards, Seat(1), &Action::GoAlone)
+            .expect("maker goes alone")
+    }
+
+    fn defend_config() -> Config {
+        Config {
+            allow_defend_alone: true,
+            ..Config::default()
+        }
+    }
+
+    #[test]
+    fn with_the_flip_off_a_lone_maker_goes_straight_to_play() {
+        let t = maker_alone(&Config::default());
+        assert_eq!(t.state.phase, Phase::Play);
+        assert_eq!(t.state.defender_alone, None);
+        // Seat 3 sits out; left of the dealer (seat 4) is the maker at
+        // seat 1, who leads.
+        assert_eq!(t.state.turn, Seat(1));
+        assert_eq!(t.state.trick_size(), 3);
+    }
+
+    #[test]
+    fn defenders_are_asked_in_turn_clockwise_from_the_maker() {
+        let t = maker_alone(&defend_config());
+        assert_eq!(t.state.phase, Phase::DeclareDefendAlone);
+        assert_eq!(t.state.turn, Seat(2));
+        assert_eq!(t.events, vec![Event::WentAlone { seat: Seat(1) }]);
+        assert_eq!(
+            Euchre.legal_actions(&t.state, &t.cards, Seat(2)),
+            vec![Action::GoAlone, Action::Pass]
+        );
+        assert!(Euchre.legal_actions(&t.state, &t.cards, Seat(4)).is_empty());
+        assert_eq!(
+            Euchre.automatic_action(&t.state, &t.cards, Seat(2)),
+            Some(Action::Pass),
+            "a timeout declines to defend alone"
+        );
+        let moves = Euchre.legal_moves(&t.state, &t.cards, Seat(2));
+        assert!(moves[0].explanation.starts_with("Defend alone"));
+        assert_eq!(moves[1].explanation, "Play with your partner");
+
+        let t2 = Euchre
+            .apply(&t.state, &t.cards, Seat(2), &Action::Pass)
+            .expect("seat 2 declines");
+        assert_eq!(t2.state.phase, Phase::DeclareDefendAlone);
+        assert_eq!(t2.state.turn, Seat(4));
+        assert_eq!(
+            t2.events,
+            vec![Event::DeclinedDefendAlone { seat: Seat(2) }]
+        );
+
+        let t3 = Euchre
+            .apply(&t2.state, &t2.cards, Seat(4), &Action::Pass)
+            .expect("seat 4 declines");
+        assert_eq!(t3.state.phase, Phase::Play);
+        assert_eq!(t3.state.defender_alone, None);
+        assert_eq!(t3.state.trick_size(), 3);
+        assert_eq!(t3.state.turn, Seat(1));
+        assert_eq!(t3.state.passes, 0);
+    }
+
+    #[test]
+    fn a_lone_defender_plays_the_maker_one_on_one() {
+        let t = maker_alone(&defend_config());
+        let t2 = Euchre
+            .apply(&t.state, &t.cards, Seat(2), &Action::Pass)
+            .expect("seat 2 declines");
+        let t3 = Euchre
+            .apply(&t2.state, &t2.cards, Seat(4), &Action::GoAlone)
+            .expect("seat 4 defends alone");
+        assert_eq!(t3.events, vec![Event::DefendedAlone { seat: Seat(4) }]);
+        assert_eq!(t3.state.phase, Phase::Play);
+        assert_eq!(t3.state.defender_alone, Some(Seat(4)));
+        assert!(t3.state.sits_out(Seat(3)));
+        assert!(t3.state.sits_out(Seat(2)));
+        assert!(!t3.state.sits_out(Seat(1)));
+        assert!(!t3.state.sits_out(Seat(4)));
+        assert_eq!(t3.state.trick_size(), 2);
+        // Left of the dealer (seat 4) is seat 1, the lone maker.
+        assert_eq!(t3.state.first_leader(), Seat(1));
+        assert_eq!(t3.state.next_playing(Seat(1)), Seat(4));
+        assert_eq!(t3.state.next_playing(Seat(4)), Seat(1));
+
+        // Play the hand out: only seats 1 and 4 ever act, and the
+        // score follows the lone-defender table.
+        let (mut state, mut cards) = (t3.state, t3.cards);
+        while state.phase != Phase::Complete {
+            assert!(state.turn == Seat(1) || state.turn == Seat(4));
+            let action = Euchre
+                .automatic_action(&state, &cards, state.turn)
+                .expect("a legal play");
+            let next = Euchre
+                .apply(&state, &cards, state.turn, &action)
+                .expect("legal play applies");
+            state = next.state;
+            cards = next.cards;
+        }
+        assert_eq!(cards.cards_in(Zone::Hand(Seat(2))).len(), 5);
+        assert_eq!(cards.cards_in(Zone::Hand(Seat(3))).len(), 5);
+        let maker_tricks = state.tricks[0];
+        assert_eq!(
+            state.points,
+            Some(score_hand(rules::Team::One, maker_tricks, true, true))
+        );
+    }
+
+    #[test]
+    fn the_first_defender_to_accept_ends_the_question() {
+        let t = maker_alone(&defend_config());
+        let t2 = Euchre
+            .apply(&t.state, &t.cards, Seat(2), &Action::GoAlone)
+            .expect("seat 2 defends alone");
+        assert_eq!(t2.state.defender_alone, Some(Seat(2)));
+        assert_eq!(t2.state.phase, Phase::Play);
+        // Seats 3 and 4 sit out; seat 1 leads (left of dealer 4).
+        assert_eq!(t2.state.turn, Seat(1));
+        assert!(
+            Euchre
+                .legal_actions(&t2.state, &t2.cards, Seat(4))
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn states_saved_before_the_flip_existed_still_load() {
+        let (state, _) = dealt(5);
+        let mut json = serde_json::to_value(&state).expect("serializes");
+        json.as_object_mut()
+            .expect("an object")
+            .remove("defender_alone");
+        let loaded: State = serde_json::from_value(json).expect("loads");
+        assert_eq!(loaded, state);
     }
 }

@@ -440,6 +440,74 @@ EuchreScenario euchreAlonePlayScenario({String viewerMemberId = 'rowan'}) {
   );
 }
 
+/// The defend-alone step: Rowan made ♦ trump and went alone, and Priya,
+/// the first defender to Rowan's left, decides whether to defend alone.
+/// [viewerMemberId] picks who watches.
+EuchreScenario euchreDefendAloneScenario({String viewerMemberId = 'priya'}) {
+  final view = EuchreView(
+    phase: EuchrePhase.EUCHRE_PHASE_DECLARE_DEFEND_ALONE,
+    trump: wire.Suit.SUIT_DIAMONDS,
+    dealerSeat: 4,
+    turnSeat: 1,
+    makerSeat: 4,
+    aloneSeat: 4,
+    hand: _roundOneHand.map(
+      (card) =>
+          _handCard(card, countsAsTrump: card.suit == wire.Suit.SUIT_DIAMONDS),
+    ),
+    teamTricks: [0, 0],
+    targetScore: 10,
+    legalMoves: viewerMemberId == 'priya'
+        ? [
+            EuchreLegalMove(
+              command: EuchreCommand(goAlone: wire.Empty()),
+              explanation:
+                  'Defend alone: your partner sits out and you play the '
+                  'maker one on one',
+            ),
+            _passMove('Play with your partner'),
+          ]
+        : const [],
+  );
+  return (
+    session: _session(
+      actingMemberId: 'priya',
+      viewerMemberId: viewerMemberId,
+      ownCards: _roundOneHand,
+    ),
+    view: view,
+  );
+}
+
+/// Both sides alone in play: Rowan went alone and Priya defends alone, so
+/// Sam and Jo sit out. Priya leads trick 1; Rowan watches.
+EuchreScenario euchreLoneDefenderPlayScenario() {
+  final hand = [
+    euchreCard(wire.Rank.RANK_ACE, wire.Suit.SUIT_DIAMONDS),
+    euchreCard(wire.Rank.RANK_KING, wire.Suit.SUIT_DIAMONDS),
+    euchreCard(wire.Rank.RANK_QUEEN, wire.Suit.SUIT_SPADES),
+  ];
+  final view = EuchreView(
+    phase: EuchrePhase.EUCHRE_PHASE_PLAY,
+    trump: wire.Suit.SUIT_DIAMONDS,
+    dealerSeat: 4,
+    turnSeat: 1,
+    makerSeat: 4,
+    aloneSeat: 4,
+    defendAloneSeat: 1,
+    hand: hand.map(
+      (card) =>
+          _handCard(card, countsAsTrump: card.suit == wire.Suit.SUIT_DIAMONDS),
+    ),
+    teamTricks: [0, 0],
+    targetScore: 10,
+  );
+  return (
+    session: _session(actingMemberId: 'priya', ownCards: hand),
+    view: view,
+  );
+}
+
 /// A fake transport holding one mutable scenario. Tests swap
 /// [session] and [euchre] in [onApply] to script the next view.
 class EuchreFakeServer implements TableReadTransport, TableCommandTransport {

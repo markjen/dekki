@@ -231,8 +231,7 @@ export type ApplyCommandRequest = Message<"dekki.card.v1.ApplyCommandRequest"> &
     /**
      * Set the Euchre variant options for the next hand (#42). Owner or
      * leader, between hands only: the hand in progress keeps the config
-     * it was dealt under. `allow_defend_alone` is refused by the v1
-     * module (no defend-alone flow is pinned yet).
+     * it was dealt under.
      *
      * @generated from field: dekki.card.v1.SetEuchreConfig set_euchre_config = 22;
      */
@@ -275,10 +274,9 @@ export type SetEuchreConfig = Message<"dekki.card.v1.SetEuchreConfig"> & {
   stickTheDealer: boolean;
 
   /**
-   * Whether a defending player may also go alone. Official default
-   * (confirmed Dec 6, 2026): false — only the maker may go alone. The
-   * v1 module refuses runs that set this: no defend-alone flow is
-   * pinned yet.
+   * Whether a defender may defend alone against a lone maker. Official
+   * default (confirmed Dec 6, 2026): false — only the maker may go
+   * alone. See EuchreRules.allow_defend_alone for the flow.
    *
    * @generated from field: bool allow_defend_alone = 2;
    */

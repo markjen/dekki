@@ -320,8 +320,8 @@ class LobbyViewModel {
     return session.selectedRules.euchre.stickTheDealer;
   }
 
-  /// Defending alone is not allowed (#42); no defend-alone flow is
-  /// pinned yet, so this is false unless a future run carries it.
+  /// Whether a defender may defend alone against a lone maker. Off is
+  /// the official default (#42), so absent settings read as off.
   bool get euchreAllowDefendAlone {
     if (!session.hasSelectedRules() || !session.selectedRules.hasEuchre()) {
       return false;

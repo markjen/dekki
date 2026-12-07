@@ -12,11 +12,15 @@
 \* trump when round 2 passes out, so no hand is thrown in; STICK=FALSE
 \* throws the hand in instead (spec/alternatives/EuchreRedeal.cfg).
 \* The right bower is the jack of trump, the left bower the jack of the
-\* same-colour suit, and the left bower follows trump. Only the maker
-\* may go alone (defending alone is not allowed, the #42 default); the
-\* partner then sits out. Scoring over three tricks: makers take all
-\* three: 2, or 4 alone; makers take two: 1; makers take one or none
-\* (euchred): defenders 2.
+\* same-colour suit, and the left bower follows trump. The maker may go
+\* alone; the partner then sits out. With the flip off (the official #42
+\* default) allows no one else to go alone. The owner or leader's flip
+\* (defendOn, chosen per hand, both checked in one run) lets each
+\* defender in turn, clockwise from the maker, defend alone against a
+\* lone maker; the first to accept plays alone and their partner sits
+\* out too. Scoring over three tricks: makers take all three: 2, or 4
+\* alone; makers take two: 1; makers take one or none (euchred):
+\* defenders 2, or 4 when a defender played alone.
 EXTENDS Integers, FiniteSets, Sequences, TLC
 
 Suits == {"H", "S", "C", "D"}
@@ -46,12 +50,12 @@ Kitty == {[suit |-> "C", rank |-> 11], [suit |-> "H", rank |-> 9],
 
 CONSTANT STICK
 
-VARIABLES hands, kitty, upcard, trump, maker, alone, pickedUp, phase,
-          turn, passes, forced, trick, trickNum, leader, taken, discard,
-          won, scores, lastTrick, lastWinner
-Vars == <<hands, kitty, upcard, trump, maker, alone, pickedUp, phase,
-          turn, passes, forced, trick, trickNum, leader, taken, discard,
-          won, scores, lastTrick, lastWinner>>
+VARIABLES defendOn, hands, kitty, upcard, trump, maker, alone, dalone,
+          pickedUp, phase, turn, passes, forced, trick, trickNum, leader,
+          taken, discard, won, scores, lastTrick, lastWinner
+Vars == <<defendOn, hands, kitty, upcard, trump, maker, alone, dalone,
+          pickedUp, phase, turn, passes, forced, trick, trickNum, leader,
+          taken, discard, won, scores, lastTrick, lastWinner>>
 
 Team(p) == IF p % 2 = 1 THEN 1 ELSE 2
 Partner(p) == IF p <= 2 THEN p + 2 ELSE p - 2
@@ -62,18 +66,25 @@ SameColor(s) ==
 IsRight(c) == trump # "none" /\ c.suit = trump /\ c.rank = 11
 IsLeft(c) == trump # "none" /\ c.suit = SameColor(trump) /\ c.rank = 11
 EffSuit(c) == IF IsRight(c) \/ IsLeft(c) THEN trump ELSE c.suit
-TrickSize == IF alone = 0 THEN 4 ELSE 3
-\* Next turn, skipping the sitting-out partner when a maker is alone.
-NextTurn(p) ==
-  IF alone # 0 /\ NextSeat(p) = Partner(alone)
-  THEN NextSeat(NextSeat(p))
-  ELSE NextSeat(p)
-\* First lead of the hand: left of the dealer, unless that seat is the
-\* sitting-out partner, in which case the next playing seat leads.
-FirstLeader(a) ==
-  IF a # 0 /\ Partner(a) = NextSeat(Dealer)
-  THEN NextSeat(NextSeat(Dealer))
-  ELSE NextSeat(Dealer)
+\* The seats sitting out: the partner of a lone maker (a) and the
+\* partner of a lone defender (d); 0 means no one is alone.
+OutSeats(a, d) ==
+  {Partner(x) : x \in {y \in {a, d} : y # 0}}
+Out == OutSeats(alone, dalone)
+TrickSize == 4 - Cardinality(Out)
+\* The first playing seat clockwise after p, skipping sitting-out seats.
+\* At most two seats sit out, so three steps always reach a player.
+NextIn(p, out) ==
+  CASE NextSeat(p) \notin out -> NextSeat(p)
+    [] NextSeat(NextSeat(p)) \notin out -> NextSeat(NextSeat(p))
+    [] OTHER -> NextSeat(NextSeat(NextSeat(p)))
+NextTurn(p) == NextIn(p, Out)
+\* First lead of the hand: left of the dealer, unless that seat sits
+\* out, in which case the next playing seat leads.
+FirstLeader(a, d) ==
+  IF NextSeat(Dealer) \notin OutSeats(a, d)
+  THEN NextSeat(Dealer)
+  ELSE NextIn(NextSeat(Dealer), OutSeats(a, d))
 
 \* Strength within a trick: trump outranks the led suit, and the bowers
 \* outrank every other trump card. Off-suit, non-trump cards cannot win.
@@ -94,15 +105,20 @@ ComputeScores(w) ==
   LET pts == CASE MakerTricksOf(w) = 3 -> IF alone # 0 THEN 4 ELSE 2
                [] MakerTricksOf(w) = 2 -> 1
                [] OTHER -> 0
+      euchre == IF dalone # 0 THEN 4 ELSE 2
   IN [t \in Teams |->
         IF t = Team(maker) THEN pts
-        ELSE (IF MakerTricksOf(w) <= 1 THEN 2 ELSE 0)]
+        ELSE (IF MakerTricksOf(w) <= 1 THEN euchre ELSE 0)]
 
 Init ==
+  \* The defend-alone flip is chosen per hand (the owner or leader sets
+  \* it between hands), so one run checks both settings.
+  /\ defendOn \in BOOLEAN
   /\ hands = Deal
   /\ kitty = Kitty
   /\ upcard = Upcard
-  /\ trump = "none" /\ maker = 0 /\ alone = 0 /\ pickedUp = FALSE
+  /\ trump = "none" /\ maker = 0 /\ alone = 0 /\ dalone = 0
+  /\ pickedUp = FALSE
   /\ phase = "bid1"
   /\ turn = 1 /\ passes = 0 /\ forced = FALSE
   /\ trick = <<>> /\ trickNum = 1 /\ leader = 1
@@ -122,8 +138,9 @@ OrderUp ==
   /\ phase' = "discard"
   /\ turn' = Dealer
   /\ passes' = 0
-  /\ UNCHANGED <<hands, kitty, upcard, alone, forced, trick, trickNum,
-                 leader, taken, discard, scores, lastTrick, lastWinner, won>>
+  /\ UNCHANGED <<defendOn, hands, kitty, upcard, alone, dalone, forced, trick,
+                 trickNum, leader, taken, discard, scores, lastTrick,
+                 lastWinner, won>>
 
 Pass1 ==
   /\ phase = "bid1"
@@ -131,8 +148,8 @@ Pass1 ==
      THEN /\ phase' = "bid2" /\ turn' = 1 /\ passes' = 0
      ELSE /\ phase' = "bid1" /\ turn' = NextSeat(turn)
               /\ passes' = passes + 1
-  /\ UNCHANGED <<hands, kitty, upcard, trump, maker, alone, pickedUp,
-                 forced, trick, trickNum, leader, taken, discard,
+  /\ UNCHANGED <<defendOn, hands, kitty, upcard, trump, maker, alone, dalone,
+                 pickedUp, forced, trick, trickNum, leader, taken, discard,
                  scores, lastTrick, lastWinner, won>>
 
 \* Round 2: name any suit except the upcard's suit. When the round
@@ -146,8 +163,8 @@ NameTrump ==
        /\ phase' = "alone"
        /\ turn' = turn
        /\ passes' = 0
-       /\ UNCHANGED <<hands, kitty, upcard, alone, pickedUp, forced,
-                      trick, trickNum, leader, taken, discard, scores,
+       /\ UNCHANGED <<defendOn, hands, kitty, upcard, alone, dalone, pickedUp,
+                      forced, trick, trickNum, leader, taken, discard, scores,
                       lastTrick, lastWinner, won>>
 
 Pass2 ==
@@ -161,8 +178,8 @@ Pass2 ==
                    /\ forced' = forced
      ELSE /\ phase' = "bid2" /\ turn' = NextSeat(turn)
               /\ passes' = passes + 1 /\ forced' = forced
-  /\ UNCHANGED <<hands, kitty, upcard, trump, maker, alone, pickedUp,
-                 trick, trickNum, leader, taken, discard, scores,
+  /\ UNCHANGED <<defendOn, hands, kitty, upcard, trump, maker, alone, dalone,
+                 pickedUp, trick, trickNum, leader, taken, discard, scores,
                  lastTrick, lastWinner, won>>
 
 \* The dealer picks up the upcard and discards one card from the six
@@ -178,21 +195,29 @@ Discard ==
        /\ discard' = {c}
        /\ phase' = "alone"
        /\ turn' = maker
-       /\ UNCHANGED <<kitty, trump, maker, alone, pickedUp, passes,
-                      forced, trick, trickNum, leader, taken, scores,
+       /\ UNCHANGED <<defendOn, kitty, trump, maker, alone, dalone, pickedUp,
+                      passes, forced, trick, trickNum, leader, taken, scores,
                       lastTrick, lastWinner, won>>
 
 \* The maker alone decides whether to play alone; the partner sits out.
+\* With the flip on, the defenders are then asked in turn, clockwise from
+\* the maker, whether to defend alone.
 GoAlone ==
   /\ phase = "alone"
   /\ turn = maker
   /\ alone' = maker
-  /\ phase' = "play"
-  /\ leader' = FirstLeader(maker)
-  /\ turn' = FirstLeader(maker)
-  /\ UNCHANGED <<hands, kitty, upcard, trump, maker, pickedUp, passes,
-                 forced, trick, trickNum, taken, discard,
-                 scores, lastTrick, lastWinner, won>>
+  /\ IF defendOn
+     THEN /\ phase' = "defend"
+          /\ turn' = NextSeat(maker)
+          /\ passes' = 0
+          /\ leader' = leader
+     ELSE /\ phase' = "play"
+          /\ leader' = FirstLeader(maker, 0)
+          /\ turn' = FirstLeader(maker, 0)
+          /\ passes' = passes
+  /\ UNCHANGED <<defendOn, hands, kitty, upcard, trump, maker, dalone,
+                 pickedUp, forced, trick, trickNum, taken, discard, scores,
+                 lastTrick, lastWinner, won>>
 
 PlayWithPartner ==
   /\ phase = "alone"
@@ -200,9 +225,36 @@ PlayWithPartner ==
   /\ alone' = 0
   /\ phase' = "play"
   /\ turn' = leader
-  /\ UNCHANGED <<hands, kitty, upcard, trump, maker, pickedUp, passes,
-                 forced, trick, trickNum, leader, taken, discard,
-                 scores, lastTrick, lastWinner, won>>
+  /\ UNCHANGED <<defendOn, hands, kitty, upcard, trump, maker, dalone,
+                 pickedUp, passes, forced, trick, trickNum, leader, taken,
+                 discard, scores, lastTrick, lastWinner, won>>
+
+\* A defender facing a lone maker defends alone: their partner sits out
+\* too, and the hand is played one against one.
+DefendAlone ==
+  /\ phase = "defend"
+  /\ dalone' = turn
+  /\ phase' = "play"
+  /\ passes' = 0
+  /\ leader' = FirstLeader(alone, turn)
+  /\ turn' = FirstLeader(alone, turn)
+  /\ UNCHANGED <<defendOn, hands, kitty, upcard, trump, maker, alone,
+                 pickedUp, forced, trick, trickNum, taken, discard, scores,
+                 lastTrick, lastWinner, won>>
+
+\* A defender declines; after both decline, play starts against the
+\* lone maker with both defenders in.
+DeclineDefend ==
+  /\ phase = "defend"
+  /\ IF passes + 1 = 2
+     THEN /\ phase' = "play" /\ passes' = 0
+          /\ leader' = FirstLeader(alone, 0)
+          /\ turn' = FirstLeader(alone, 0)
+     ELSE /\ phase' = "defend" /\ passes' = passes + 1
+          /\ turn' = Partner(turn) /\ leader' = leader
+  /\ UNCHANGED <<defendOn, hands, kitty, upcard, trump, maker, alone, dalone,
+                 pickedUp, forced, trick, trickNum, taken, discard, scores,
+                 lastTrick, lastWinner, won>>
 
 Legal(p, c) ==
   LET led == IF trick = <<>> THEN "none" ELSE EffSuit(Head(trick).card)
@@ -253,22 +305,23 @@ Play ==
                      /\ trickNum' = trickNum
                      /\ leader' = leader /\ turn' = NextTurn(p)
                      /\ phase' = "play" /\ scores' = scores
-             /\ UNCHANGED <<kitty, upcard, trump, maker, alone,
-                            pickedUp, passes, forced, discard>>
+             /\ UNCHANGED <<defendOn, kitty, upcard, trump, maker, alone,
+                            dalone, pickedUp, passes, forced, discard>>
 
 Next == OrderUp \/ Pass1 \/ NameTrump \/ Pass2 \/ Discard \/
-        GoAlone \/ PlayWithPartner \/ Play
+        GoAlone \/ PlayWithPartner \/ DefendAlone \/ DeclineDefend \/ Play
 Spec == Init /\ [][Next]_Vars /\ WF_Vars(Next)
 
 TypeOK ==
+  /\ defendOn \in BOOLEAN
   /\ hands \in [Seats -> SUBSET Deck]
   /\ kitty \in SUBSET Deck
   /\ upcard \in Deck \cup {NoCard}
   /\ trump \in Suits \cup {"none"}
-  /\ maker \in 0..4 /\ alone \in 0..4
+  /\ maker \in 0..4 /\ alone \in 0..4 /\ dalone \in 0..4
   /\ pickedUp \in BOOLEAN
-  /\ phase \in {"bid1", "bid2", "discard", "alone", "play", "done",
-                "thrown"}
+  /\ phase \in {"bid1", "bid2", "discard", "alone", "defend", "play",
+                "done", "thrown"}
   /\ turn \in Seats /\ passes \in 0..4 /\ forced \in BOOLEAN
   /\ \A i \in DOMAIN trick :
        /\ trick[i].player \in Seats /\ trick[i].card \in Deck
@@ -304,11 +357,25 @@ TrickWinner ==
          Strength(lastTrick[i].card, led) <=
            Strength(lastTrick[winnerEntry].card, led)
 
-\* The sitting-out partner never plays a card and takes no trick.
+\* A sitting-out partner never plays a card and takes no trick.
 SittingOut ==
-  alone # 0 =>
-    /\ \A i \in DOMAIN trick : trick[i].player # Partner(alone)
-    /\ taken[Partner(alone)] = {}
+  \A p \in Out :
+    /\ \A i \in DOMAIN trick : trick[i].player # p
+    /\ taken[p] = {}
+
+\* Only a defender may defend alone, only against a lone maker, and
+\* only when the defend-alone flip is on.
+DefendAloneShape ==
+  dalone # 0 =>
+    /\ defendOn
+    /\ alone # 0
+    /\ Team(dalone) # Team(maker)
+
+\* While defenders decide, the turn is a defender's.
+DefendTurn ==
+  phase = "defend" =>
+    /\ alone # 0 /\ dalone = 0
+    /\ Team(turn) # Team(maker)
 
 PointsCorrect == phase = "done" => scores = ComputeScores(won)
 
@@ -322,35 +389,36 @@ TurnOrder ==
     /\ trick # <<>> => turn = NextTurn(trick[Len(trick)].player)
 
 PlayedTricks(p) ==
-  IF alone # 0 /\ p = Partner(alone) THEN 0
+  IF p \in Out THEN 0
   ELSE (trickNum - 1) + (IF \E i \in DOMAIN trick :
                             trick[i].player = p
                          THEN 1 ELSE 0)
 
 HandSizes ==
-  /\ phase \in {"bid1", "bid2", "discard", "alone"} =>
+  /\ phase \in {"bid1", "bid2", "discard", "alone", "defend"} =>
        \A p \in Seats : Cardinality(hands[p]) = 3
   /\ phase = "play" =>
        \A p \in Seats :
          Cardinality(hands[p]) + PlayedTricks(p) = 3
   /\ phase = "done" =>
        \A p \in Seats :
-         Cardinality(hands[p]) =
-           IF alone # 0 /\ p = Partner(alone) THEN 3 ELSE 0
+         Cardinality(hands[p]) = IF p \in Out THEN 3 ELSE 0
   /\ phase = "thrown" =>
        \A p \in Seats : Cardinality(hands[p]) = 3
 
 TrumpSet ==
   /\ phase \in {"bid1", "bid2", "thrown"} => trump = "none"
-  /\ phase \in {"discard", "alone", "play", "done"} => trump # "none"
+  /\ phase \in {"discard", "alone", "defend", "play", "done"} =>
+       trump # "none"
 
 MakerSet ==
   /\ phase \in {"bid1", "bid2"} => maker = 0
-  /\ phase \in {"alone", "play", "done"} => maker \in Seats
+  /\ phase \in {"alone", "defend", "play", "done"} => maker \in Seats
 
 DiscardCount ==
   Cardinality(discard) =
-    IF pickedUp /\ phase \in {"alone", "play", "done"} THEN 1 ELSE 0
+    IF pickedUp /\ phase \in {"alone", "defend", "play", "done"}
+    THEN 1 ELSE 0
 
 \* With stick-the-dealer, no hand is thrown in.
 NoThrownIn == phase # "thrown"
@@ -362,4 +430,9 @@ Finishes == <>(phase = "done")
 CoverNeverAlone == alone = 0
 CoverNeverMarch == phase = "done" => MakerTricksOf(won) < 3
 CoverNeverEuchred == phase = "done" => MakerTricksOf(won) >= 2
+CoverNeverDefendAlone == dalone = 0
+CoverNeverLoneEuchre ==
+  phase = "done" /\ dalone # 0 => MakerTricksOf(won) >= 2
+CoverNeverLoneMarch ==
+  phase = "done" /\ dalone # 0 => MakerTricksOf(won) < 3
 ==============================================================================

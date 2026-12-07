@@ -60,7 +60,12 @@ fn full_hands_agree_with_the_scoring_table() {
         }
         let maker = state.maker.expect("a maker");
         let maker_tricks = state.tricks[team_of(maker).index()];
-        let expected = score_hand(team_of(maker), maker_tricks, state.alone.is_some());
+        let expected = score_hand(
+            team_of(maker),
+            maker_tricks,
+            state.alone.is_some(),
+            state.defender_alone.is_some(),
+        );
         assert_eq!(state.points, Some(expected), "seed {seed}");
         // The points are one of the pinned vectors.
         let (one, two) = expected;

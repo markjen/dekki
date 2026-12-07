@@ -146,6 +146,14 @@ void main() {
       expect(rules.euchre.allowDefendAlone, isFalse);
     });
 
+    test('Euchre rules carry a defend-alone flip', () {
+      const settings = LobbyGameSettings.euchre(
+        targetScore: 10,
+        allowDefendAlone: true,
+      );
+      expect(settings.toRules().euchre.allowDefendAlone, isTrue);
+    });
+
     test('Choose game carries a leader’s redeal flip through', () {
       final current = GameRules(
         game: wire.Game.GAME_EUCHRE,

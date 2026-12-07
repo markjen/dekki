@@ -238,6 +238,7 @@ fn play_state(trick: Vec<(Seat, Card)>, turn: Seat) -> State {
         trump: Some(Suit::Hearts),
         maker: Some(Seat(1)),
         alone: None,
+        defender_alone: None,
         tricks: [0, 0],
         trick,
         trick_leader: Seat(4),

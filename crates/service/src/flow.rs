@@ -330,9 +330,7 @@ fn euchre_refusal(error: &EuchreError) -> FlowRefusal {
             reason: ErrorReason::Unspecified,
             message: "euchre needs exactly four seats",
         },
-        EuchreError::InvalidTargetScore | EuchreError::DefendAloneUnsupported => {
-            FlowRefusal::invalid_rules()
-        }
+        EuchreError::InvalidTargetScore => FlowRefusal::invalid_rules(),
         EuchreError::Card(_) => FlowRefusal {
             status: Pre,
             reason: ErrorReason::Unspecified,
@@ -1017,6 +1015,7 @@ impl GameRun {
                     maker_team,
                     state.tricks[maker_team.index()],
                     state.alone.is_some(),
+                    state.defender_alone.is_some(),
                 );
                 let winning = if one > two {
                     Team::One
@@ -1629,6 +1628,7 @@ fn euchre_view(
         EuchrePhase::BidRound2 => "bid-round-two",
         EuchrePhase::DealerDiscard => "dealer-discard",
         EuchrePhase::DeclareAlone => "declare-alone",
+        EuchrePhase::DeclareDefendAlone => "declare-defend-alone",
         EuchrePhase::Play => "play",
         EuchrePhase::Complete => "complete",
     };
