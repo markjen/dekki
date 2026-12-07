@@ -11,17 +11,30 @@ import 'package:http/testing.dart';
 
 /// A [TableTokenProvider] with scripted tokens for tests.
 final class FakeTokens implements TableTokenProvider {
-  FakeTokens({this.initial, this.refreshed});
+  FakeTokens({this.initial, this.refreshed, List<String?>? initialSequence})
+    : _initialSequence = initialSequence != null
+          ? List.of(initialSequence)
+          : null;
 
   String? initial;
   String? refreshed;
+
+  /// Scripted answers for successive `token(refresh: false)` calls;
+  /// when exhausted (or absent), [initial] is returned.
+  final List<String?>? _initialSequence;
   var refreshRequested = false;
+  var lookupCalls = 0;
 
   @override
   Future<String?> token({required bool refresh}) async {
     if (refresh) {
       refreshRequested = true;
       return refreshed;
+    }
+    lookupCalls++;
+    final sequence = _initialSequence;
+    if (sequence != null && sequence.isNotEmpty) {
+      return sequence.removeAt(0);
     }
     return initial;
   }
@@ -312,6 +325,57 @@ void main() {
     expect(error.failure, InviteFailure.unavailable);
     expect(calls, 0);
   });
+
+  test(
+    'a transiently missing token is retried once and the create succeeds',
+    () async {
+      http.Request? captured;
+      final client = MockClient((request) async {
+        captured = request;
+        final response = CreateSessionResponse(
+          session: SessionView(sessionId: 'sess-1', title: 'Test'),
+          joinCode: 'ABCD-EFGH',
+        );
+        return http.Response(jsonEncode(response.toProto3Json()), 200);
+      });
+      addTearDown(client.close);
+
+      // The first token lookup fails (a blip to Identity Platform);
+      // the retry mints the token and the create goes through (#579).
+      final tokens = FakeTokens(initialSequence: [null, 'tok-1']);
+      final created = await services(
+        client: client,
+        tokens: tokens,
+      ).createTable(title: 'Test', mode: TableMode.online, displayName: 'Mark');
+      expect(created.joinCode, 'ABCD-EFGH');
+      expect(captured!.headers['Authorization'], 'Bearer tok-1');
+      expect(tokens.lookupCalls, 2);
+    },
+  );
+
+  test(
+    'a token missing on both attempts answers unavailable without a call',
+    () async {
+      var calls = 0;
+      final client = MockClient((request) async {
+        calls++;
+        return http.Response('{}', 200);
+      });
+      addTearDown(client.close);
+
+      final tokens = FakeTokens(initialSequence: [null, null]);
+      final error = await captureInviteException(
+        () => services(
+          client: client,
+          tokens: tokens,
+        ).createTable(title: 'Test', mode: TableMode.online, displayName: 'Mark'),
+      );
+      expect(error.failure, InviteFailure.unavailable);
+      expect(calls, 0);
+      // Exactly two lookups: the first attempt plus the one retry.
+      expect(tokens.lookupCalls, 2);
+    },
+  );
 }
 
 /// Run [call] and return the [InviteException] it throws.
