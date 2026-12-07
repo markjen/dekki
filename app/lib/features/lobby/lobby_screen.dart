@@ -535,18 +535,18 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
   /// keeps the config it was dealt under, so the item is only offered
   /// between hands.
   Future<void> _euchreSettings(LobbyViewModel model) async {
-    final chosen =
-        await showDekkiBottomSheet<({bool stick, bool defendAlone})>(
-          context: context,
-          title: 'Euchre settings',
-          subtitle: 'Applies to the next hand',
-          bodyBuilder: (sheetContext) => _EuchreSettingsSheet(
-            stickTheDealer: model.euchreStickTheDealer,
-            allowDefendAlone: model.euchreAllowDefendAlone,
-            onSave: (stick, defendAlone) => Navigator.of(sheetContext)
+    final chosen = await showDekkiBottomSheet<({bool stick, bool defendAlone})>(
+      context: context,
+      title: 'Euchre settings',
+      subtitle: 'Applies to the next hand',
+      bodyBuilder: (sheetContext) => _EuchreSettingsSheet(
+        stickTheDealer: model.euchreStickTheDealer,
+        allowDefendAlone: model.euchreAllowDefendAlone,
+        onSave: (stick, defendAlone) =>
+            Navigator.of(sheetContext)
                 .pop((stick: stick, defendAlone: defendAlone)),
-          ),
-        );
+      ),
+    );
     if (chosen == null || !mounted) return;
     await _submit(
       ApplyCommandRequest(
