@@ -50,12 +50,24 @@ final class TableServiceInviteServices extends InviteServices {
   final TableTokenProvider tokens;
   final http.Client _client;
 
+  /// Delay before the single retry of a missing token (#579): long
+  /// enough for a momentary network blip to clear, short enough to
+  /// stay invisible on the failure path.
+  static const _tokenRetryDelay = Duration(milliseconds: 500);
+
   /// Run [attempt] with a bearer token, refreshing once and retrying
   /// when the service answers `unauthenticated`. A missing token (no
   /// Identity Platform key configured, or sign-in failed) answers
-  /// `unavailable` without a network call.
+  /// `unavailable` without a network call — but only after one retry
+  /// of the token fetch: a transient sign-in/refresh failure (a blip
+  /// to Identity Platform) must not fail the whole call before the
+  /// service is ever tried (#579).
   Future<T> _call<T>(Future<T> Function(String? token) attempt) async {
-    final token = await tokens.token(refresh: false);
+    var token = await tokens.token(refresh: false);
+    if (token == null) {
+      await Future<void>.delayed(_tokenRetryDelay);
+      token = await tokens.token(refresh: false);
+    }
     if (token == null) {
       throw const InviteException(InviteFailure.unavailable);
     }
