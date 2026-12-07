@@ -5,16 +5,21 @@ import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
 import 'package:dekki/api/table_read_sync.dart';
 import 'package:dekki/features/join/invite_resolution.dart';
 import 'package:dekki/features/join/table_service_invite_services.dart';
+import 'package:dekki/features/lobby/report_name_validation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 /// A [TableTokenProvider] with scripted tokens for tests.
 final class FakeTokens implements TableTokenProvider {
-  FakeTokens({this.initial, this.refreshed, List<String?>? initialSequence})
-    : _initialSequence = initialSequence != null
-          ? List.of(initialSequence)
-          : null;
+  FakeTokens({
+    this.initial,
+    this.refreshed,
+    List<String?>? initialSequence,
+    this.throwFirst = 0,
+  }) : _initialSequence = initialSequence != null
+           ? List.of(initialSequence)
+           : null;
 
   String? initial;
   String? refreshed;
@@ -22,6 +27,10 @@ final class FakeTokens implements TableTokenProvider {
   /// Scripted answers for successive `token(refresh: false)` calls;
   /// when exhausted (or absent), [initial] is returned.
   final List<String?>? _initialSequence;
+
+  /// How many initial lookups throw a network error before answering.
+  final int throwFirst;
+
   var refreshRequested = false;
   var lookupCalls = 0;
 
@@ -32,6 +41,9 @@ final class FakeTokens implements TableTokenProvider {
       return refreshed;
     }
     lookupCalls++;
+    if (lookupCalls <= throwFirst) {
+      throw http.ClientException('network down');
+    }
     final sequence = _initialSequence;
     if (sequence != null && sequence.isNotEmpty) {
       return sequence.removeAt(0);
@@ -46,11 +58,12 @@ String errorEnvelope({
   required String message,
   required ErrorReason reason,
   required String method,
+  Map<String, String>? metadata,
 }) {
   final detail = ErrorInfo(
     reason: reason,
     domain: 'dekki.card.v1',
-    metadata: {'method': method},
+    metadata: {'method': method, ...?metadata},
   );
   return jsonEncode({
     'code': code,
@@ -375,6 +388,181 @@ void main() {
       expect(calls, 0);
       // Exactly two lookups: the first attempt plus the one retry.
       expect(tokens.lookupCalls, 2);
+    },
+  );
+
+  test(
+    'a token fetch that throws once is retried and the create succeeds',
+    () async {
+      http.Request? captured;
+      final client = MockClient((request) async {
+        captured = request;
+        final response = CreateSessionResponse(
+          session: SessionView(sessionId: 'sess-1', title: 'Test'),
+          joinCode: 'ABCD-EFGH',
+        );
+        return http.Response(jsonEncode(response.toProto3Json()), 200);
+      });
+      addTearDown(client.close);
+
+      // The first token lookup throws (a network blip to Identity
+      // Platform); the retry mints the token and the create goes
+      // through (#579). A throw is not a null: the #582 retry only
+      // covered the null case.
+      final tokens = FakeTokens(initial: 'tok-1', throwFirst: 1);
+      final created = await services(
+        client: client,
+        tokens: tokens,
+      ).createTable(title: 'Test', mode: TableMode.online, displayName: 'Mark');
+      expect(created.joinCode, 'ABCD-EFGH');
+      expect(captured!.headers['Authorization'], 'Bearer tok-1');
+      expect(tokens.lookupCalls, 2);
+    },
+  );
+
+  test(
+    'a token fetch that throws twice answers unavailable without a call',
+    () async {
+      var calls = 0;
+      final client = MockClient((request) async {
+        calls++;
+        return http.Response('{}', 200);
+      });
+      addTearDown(client.close);
+
+      final tokens = FakeTokens(initial: 'tok-1', throwFirst: 2);
+      final error = await captureInviteException(
+        () => services(client: client, tokens: tokens).createTable(
+          title: 'Test',
+          mode: TableMode.online,
+          displayName: 'Mark',
+        ),
+      );
+      expect(error.failure, InviteFailure.unavailable);
+      expect(calls, 0);
+      expect(tokens.lookupCalls, 2);
+    },
+  );
+
+  test('a create that throws a network error once is retried with the same request_id', () async {
+    final requestIds = <String?>[];
+    var calls = 0;
+    final client = MockClient((request) async {
+      calls++;
+      requestIds.add(
+        (jsonDecode(request.body) as Map<String, Object?>)['requestId']
+            as String?,
+      );
+      if (calls == 1) throw http.ClientException('network down');
+      final response = CreateSessionResponse(
+        session: SessionView(sessionId: 'sess-1', title: 'Test'),
+        joinCode: 'ABCD-EFGH',
+      );
+      return http.Response(jsonEncode(response.toProto3Json()), 200);
+    });
+    addTearDown(client.close);
+
+    final created = await services(
+      client: client,
+      tokens: FakeTokens(initial: 'tok-1'),
+    ).createTable(title: 'Test', mode: TableMode.online, displayName: 'Mark');
+    expect(created.joinCode, 'ABCD-EFGH');
+    expect(calls, 2);
+    // The retry replays the original receipt (#529): one table, not two.
+    expect(requestIds[0], isNotNull);
+    expect(requestIds[1], requestIds[0]);
+  });
+
+  test(
+    'a 5xx from the service is retried once and the create succeeds',
+    () async {
+      var calls = 0;
+      final client = MockClient((request) async {
+        calls++;
+        if (calls == 1) {
+          return http.Response('{"code":"unavailable","message":"boom"}', 500);
+        }
+        final response = CreateSessionResponse(
+          session: SessionView(sessionId: 'sess-1', title: 'Test'),
+          joinCode: 'ABCD-EFGH',
+        );
+        return http.Response(jsonEncode(response.toProto3Json()), 200);
+      });
+      addTearDown(client.close);
+
+      final created = await services(
+        client: client,
+        tokens: FakeTokens(initial: 'tok-1'),
+      ).createTable(title: 'Test', mode: TableMode.online, displayName: 'Mark');
+      expect(created.joinCode, 'ABCD-EFGH');
+      expect(calls, 2);
+    },
+  );
+
+  test(
+    'a server name rejection surfaces as invalidName with kind and reason',
+    () async {
+      var calls = 0;
+      final client = MockClient((request) async {
+        calls++;
+        return http.Response(
+          errorEnvelope(
+            code: 'invalid_argument',
+            message: 'invalid TableTitle name: ReservedWord',
+            reason: ErrorReason.ERROR_REASON_INVALID_NAME,
+            method: 'CreateSession',
+            metadata: {
+              'name_kind': 'table_title',
+              'name_reason': 'reserved_word',
+            },
+          ),
+          400,
+        );
+      });
+      addTearDown(client.close);
+
+      final error = await captureInviteException(
+        () =>
+            services(
+              client: client,
+              tokens: FakeTokens(initial: 'tok-1'),
+            ).createTable(
+              title: 'Dekki table',
+              mode: TableMode.online,
+              displayName: 'Mark',
+            ),
+      );
+      expect(error.failure, InviteFailure.invalidName);
+      expect(error.nameKind, NameKind.tableTitle);
+      expect(error.nameRejection, NameRejection.reservedWord);
+      // A known rejection is never retried.
+      expect(calls, 1);
+    },
+  );
+
+  test(
+    'a 4xx without a name reason answers unavailable without a retry',
+    () async {
+      var calls = 0;
+      final client = MockClient((request) async {
+        calls++;
+        return http.Response('{"code":"invalid_argument"}', 400);
+      });
+      addTearDown(client.close);
+
+      final error = await captureInviteException(
+        () =>
+            services(
+              client: client,
+              tokens: FakeTokens(initial: 'tok-1'),
+            ).createTable(
+              title: 'Test',
+              mode: TableMode.online,
+              displayName: 'Mark',
+            ),
+      );
+      expect(error.failure, InviteFailure.unavailable);
+      expect(calls, 1);
     },
   );
 }

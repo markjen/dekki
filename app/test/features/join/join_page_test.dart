@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dekki/features/join/invite_resolution.dart';
 import 'package:dekki/features/join/join_page.dart';
+import 'package:dekki/features/lobby/report_name_validation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -44,9 +45,18 @@ class _FlakyResolver implements InviteResolver {
 }
 
 class _TestJoiner implements TableJoiner {
-  _TestJoiner({this.failure, this.pending, this.failFirst = false});
+  _TestJoiner({
+    this.failure,
+    this.exception,
+    this.pending,
+    this.failFirst = false,
+  });
 
   final InviteFailure? failure;
+
+  /// A full exception to throw, for failures that carry more than a
+  /// [failure] (a server name rejection, #579).
+  final InviteException? exception;
   final Future<void>? pending;
 
   /// Fail with `unavailable` on the first call only, then succeed.
@@ -71,6 +81,7 @@ class _TestJoiner implements TableJoiner {
     if (failFirst && calls == 1) {
       throw const InviteException(InviteFailure.unavailable);
     }
+    if (exception != null) throw exception!;
     if (failure != null) throw InviteException(failure!);
     return const JoinedTable(sessionId: 'friday-cards', title: 'Friday cards');
   }
@@ -351,6 +362,43 @@ void main() {
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.controller?.text, 'Rowan');
     expect(find.text('Friday cards'), findsOneWidget);
+  });
+
+  testWidgets('a server name rejection shows on the name field', (
+    tester,
+  ) async {
+    final joiner = _TestJoiner(
+      exception: const InviteException(
+        InviteFailure.invalidName,
+        nameKind: NameKind.displayName,
+        nameRejection: NameRejection.reservedWord,
+      ),
+    );
+    await _pumpJoinPage(
+      tester,
+      resolver: _TestResolver({'K7QX-4MND': const InviteResolved(_preview)}),
+      joiner: joiner,
+    );
+
+    await _enterCode(tester, 'K7QX-4MND');
+    await tester.tap(find.text('Preview invite'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Rowan');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Join table'));
+    await tester.pumpAndSettle();
+
+    // The rejection lands on the name field — not the connectivity
+    // note — and the player stays on the preview to fix it (#579).
+    expect(
+      find.text('That name looks like Dekki or support \u2014 pick another.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Couldn\u2019t reach Dekki'), findsNothing);
+    expect(find.text('Friday cards'), findsOneWidget);
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller?.text, 'Rowan');
+    expect(joiner.calls, 1);
   });
 
   testWidgets('retry after a lost join response reuses the request_id', (

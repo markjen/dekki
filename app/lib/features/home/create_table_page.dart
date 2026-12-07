@@ -23,7 +23,10 @@ import '../join/share_invite_page.dart';
 import '../lobby/report_name_validation.dart';
 
 /// Default table title when the name is left blank.
-const defaultTableTitle = 'Dekki table';
+///
+/// Must pass the server's name rules (#579): 'Dekki table' contains
+/// the reserved word 'dekki', so a blank title could never create.
+const defaultTableTitle = 'Card table';
 
 /// Create → Nearby: the creator that hosts the table on this device, and
 /// the share screen it lands on.
@@ -77,6 +80,10 @@ class _CreateTablePageState extends State<CreateTablePage> {
   TableMode _mode = TableMode.online;
   bool _busy = false;
   bool _failed = false;
+
+  /// Message for the failure note; null shows the connectivity text.
+  /// A server name rejection without field metadata lands here (#579).
+  String? _failureMessage;
   bool _nearbyUnavailable = false;
   String? _titleError;
   String? _hostNameError;
@@ -104,10 +111,11 @@ class _CreateTablePageState extends State<CreateTablePage> {
     if (_busy) return;
 
     // Client-side mirror of the server name rules (#71): the same
-    // rejection the server would return, before anything is sent. A
-    // blank title falls back to the default, and a blank host name is
-    // optional, so neither is validated.
-    final title = validateNameOrNull(NameKind.tableTitle, _nameController.text);
+    // rejection the server would return, before anything is sent. The
+    // title validated is the one that will actually be sent — a blank
+    // field falls back to the default, and the default itself must
+    // pass the server's name rules (#579).
+    final title = validateNameOrNull(NameKind.tableTitle, _title);
     final hostName = validateNameOrNull(
       NameKind.displayName,
       _hostNameController.text,
@@ -129,6 +137,7 @@ class _CreateTablePageState extends State<CreateTablePage> {
     setState(() {
       _busy = true;
       _failed = false;
+      _failureMessage = null;
       _nearbyUnavailable = false;
     });
     // Minted once per attempt, outside the call, so a screen-level
@@ -171,7 +180,30 @@ class _CreateTablePageState extends State<CreateTablePage> {
       }
       setState(() {
         _busy = false;
-        _failed = true;
+        _failed = false;
+        _failureMessage = null;
+        if (error.failure == InviteFailure.invalidName) {
+          // The server rejected a name: say which one and why, on the
+          // field itself, instead of the connectivity note (#579).
+          // Without the metadata, fall back to an honest name message.
+          final message = error.nameRejection == null
+              ? 'That name isn\u2019t allowed \u2014 try another.'
+              : nameRejectionMessage(
+                  error.nameKind ?? NameKind.tableTitle,
+                  error.nameRejection!,
+                );
+          switch (error.nameKind) {
+            case NameKind.tableTitle:
+              _titleError = message;
+            case NameKind.displayName:
+              _hostNameError = message;
+            case null:
+              _failed = true;
+              _failureMessage = message;
+          }
+        } else {
+          _failed = true;
+        }
       });
     }
   }
@@ -224,6 +256,7 @@ class _CreateTablePageState extends State<CreateTablePage> {
                           _mode = selection.single;
                           _nearbyUnavailable = false;
                           _failed = false;
+                          _failureMessage = null;
                           _pendingRequestId = null;
                         });
                       },
@@ -268,10 +301,11 @@ class _CreateTablePageState extends State<CreateTablePage> {
               ],
               if (_failed) ...[
                 const SizedBox(height: 16),
-                const _CreateNote(
+                _CreateNote(
                   message:
+                      _failureMessage ??
                       'Couldn\u2019t reach Dekki. Your table name and '
-                      'choices are saved \u2014 try again.',
+                          'choices are saved \u2014 try again.',
                 ),
               ],
               const SizedBox(height: 16),

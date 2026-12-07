@@ -24,6 +24,7 @@ import '../../api/identity_auth.dart';
 import '../../api/table_read_sync.dart';
 import '../../api/transport/invite_client.dart' as transport;
 import '../../app_config.dart';
+import '../lobby/report_name_validation.dart';
 import 'invite_resolution.dart';
 
 /// Display name sent when the player leaves the name blank.
@@ -50,27 +51,64 @@ final class TableServiceInviteServices extends InviteServices {
   final TableTokenProvider tokens;
   final http.Client _client;
 
-  /// Delay before the single retry of a missing token (#579): long
+  /// Delay before the single retry of a transient failure (#579): long
   /// enough for a momentary network blip to clear, short enough to
   /// stay invisible on the failure path.
-  static const _tokenRetryDelay = Duration(milliseconds: 500);
+  static const _retryDelay = Duration(milliseconds: 500);
 
   /// Run [attempt] with a bearer token, refreshing once and retrying
-  /// when the service answers `unauthenticated`. A missing token (no
-  /// Identity Platform key configured, or sign-in failed) answers
-  /// `unavailable` without a network call — but only after one retry
-  /// of the token fetch: a transient sign-in/refresh failure (a blip
-  /// to Identity Platform) must not fail the whole call before the
-  /// service is ever tried (#579).
+  /// when the service answers `unauthenticated`.
+  ///
+  /// Two transient paths each get one retry before answering
+  /// `unavailable` (#579): a token fetch that comes back empty *or
+  /// throws* (a blip to Identity Platform), and an RPC attempt that
+  /// throws a network error or answers 5xx. Retrying the RPC replays
+  /// the same request — same idempotency key — so a lost response
+  /// replays the original receipt instead of creating a second table
+  /// (#529). A known rejection (4xx, including a name the server
+  /// refuses) is never retried.
   Future<T> _call<T>(Future<T> Function(String? token) attempt) async {
-    var token = await tokens.token(refresh: false);
-    if (token == null) {
-      await Future<void>.delayed(_tokenRetryDelay);
-      token = await tokens.token(refresh: false);
-    }
+    final token = await _tokenWithRetry();
     if (token == null) {
       throw const InviteException(InviteFailure.unavailable);
     }
+    try {
+      return await _attemptWithRefresh(attempt, token);
+    } on InviteException {
+      rethrow;
+    } on Object catch (error) {
+      if (!_isTransient(error)) rethrow;
+      await Future<void>.delayed(_retryDelay);
+      return _attemptWithRefresh(attempt, token);
+    }
+  }
+
+  /// Fetch a token, retrying once after [_retryDelay] when the fetch
+  /// comes back empty or throws. A second failure answers null, so the
+  /// caller maps it to `unavailable` instead of retrying sign-in in a
+  /// loop.
+  Future<String?> _tokenWithRetry() async {
+    try {
+      final token = await tokens.token(refresh: false);
+      if (token != null) return token;
+    } on Object {
+      // A thrown fetch retries once below, like an empty one.
+    }
+    await Future<void>.delayed(_retryDelay);
+    try {
+      return await tokens.token(refresh: false);
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Run [attempt] with [token], refreshing once and retrying when the
+  /// service answers `unauthenticated`. A missing refreshed token
+  /// answers `unavailable` without a network call.
+  Future<T> _attemptWithRefresh<T>(
+    Future<T> Function(String? token) attempt,
+    String token,
+  ) async {
     try {
       return await attempt(token);
     } on transport.InviteConnectError catch (error) {
@@ -83,25 +121,76 @@ final class TableServiceInviteServices extends InviteServices {
     }
   }
 
+  /// Whether [error] is a transient failure worth one retry: a thrown
+  /// network error (no HTTP response at all) or a 5xx from the service.
+  /// Anything else — a 4xx, a known rejection, an [InviteException] —
+  /// is a final answer, not a blip.
+  static bool _isTransient(Object error) {
+    if (error is transport.InviteConnectError) {
+      return error.status >= 500;
+    }
+    return error is! InviteException;
+  }
+
   /// Map a transport failure to the invite outcome the screens show.
   /// Keys on the server's `ErrorInfo` reason, not on the message:
   /// `failed_precondition` / `INVITE_INACTIVE` means the code is not
   /// the session's active code, `resource_exhausted` / `RATE_LIMITED`
-  /// means the guess lockout fired. Anything else — including a network
-  /// failure — is `unavailable`.
-  static InviteFailure _failureFromError(Object error) {
+  /// means the guess lockout fired, `INVALID_NAME` means a display name
+  /// or table title failed name validation — the `name_kind` /
+  /// `name_reason` metadata says which name and why (#579), so the
+  /// screen can show the rejection instead of a connectivity error.
+  /// Anything else — including a network failure — is `unavailable`.
+  static InviteException _exceptionFromError(Object error) {
     if (error is transport.InviteConnectError) {
-      final reason = error.errorInfo?.reason;
-      if (reason == ErrorReason.ERROR_REASON_INVITE_INACTIVE ||
-          (reason == null && error.code == 'failed_precondition')) {
-        return InviteFailure.inactive;
-      }
-      if (reason == ErrorReason.ERROR_REASON_RATE_LIMITED ||
-          (reason == null && error.code == 'resource_exhausted')) {
-        return InviteFailure.rateLimited;
+      final info = error.errorInfo;
+      if (info != null) {
+        final reason = info.reason;
+        if (reason == ErrorReason.ERROR_REASON_INVITE_INACTIVE ||
+            (reason == ErrorReason.ERROR_REASON_UNSPECIFIED &&
+                error.code == 'failed_precondition')) {
+          return const InviteException(InviteFailure.inactive);
+        }
+        if (reason == ErrorReason.ERROR_REASON_RATE_LIMITED ||
+            (reason == ErrorReason.ERROR_REASON_UNSPECIFIED &&
+                error.code == 'resource_exhausted')) {
+          return const InviteException(InviteFailure.rateLimited);
+        }
+        if (reason == ErrorReason.ERROR_REASON_INVALID_NAME) {
+          return InviteException(
+            InviteFailure.invalidName,
+            nameKind: _nameKindFromCode(info.metadata['name_kind']),
+            nameRejection: _nameRejectionFromCode(info.metadata['name_reason']),
+          );
+        }
+      } else {
+        if (error.code == 'failed_precondition') {
+          return const InviteException(InviteFailure.inactive);
+        }
+        if (error.code == 'resource_exhausted') {
+          return const InviteException(InviteFailure.rateLimited);
+        }
       }
     }
-    return InviteFailure.unavailable;
+    return const InviteException(InviteFailure.unavailable);
+  }
+
+  /// Parse a `name_kind` metadata value back to its [NameKind].
+  static NameKind? _nameKindFromCode(String? code) {
+    if (code == null) return null;
+    for (final kind in NameKind.values) {
+      if (kind.code == code) return kind;
+    }
+    return null;
+  }
+
+  /// Parse a `name_reason` metadata value back to its [NameRejection].
+  static NameRejection? _nameRejectionFromCode(String? code) {
+    if (code == null) return null;
+    for (final rejection in NameRejection.values) {
+      if (rejection.code == code) return rejection;
+    }
+    return null;
   }
 
   @override
@@ -122,7 +211,7 @@ final class TableServiceInviteServices extends InviteServices {
       // A missing token answers unavailable without a network call.
       return const InviteNotResolved(InviteFailure.unavailable);
     } on Object catch (error) {
-      return InviteNotResolved(_failureFromError(error));
+      return InviteNotResolved(_exceptionFromError(error).failure);
     }
   }
 
@@ -171,7 +260,7 @@ final class TableServiceInviteServices extends InviteServices {
     } on InviteException {
       rethrow;
     } on Object catch (error) {
-      throw InviteException(_failureFromError(error));
+      throw _exceptionFromError(error);
     }
   }
 
@@ -212,7 +301,7 @@ final class TableServiceInviteServices extends InviteServices {
     } on InviteException {
       rethrow;
     } on Object catch (error) {
-      throw InviteException(_failureFromError(error));
+      throw _exceptionFromError(error);
     }
   }
 }
