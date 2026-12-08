@@ -591,6 +591,28 @@ impl TableMachine {
         }
     }
 
+    /// The seat count the selected run uses: the host's `max_seats`
+    /// choice for Hold'em (6, 9 or 10; 0 means the 10-seat default, so
+    /// older clients that omit the field keep the full table), else the
+    /// game's maximum. An out-of-range Hold'em seat count refuses the
+    /// selection with [`TableError::InvalidRules`]; the seat map itself
+    /// (`Seating::new`) re-checks the count, so no seat beyond the map
+    /// can ever be taken.
+    fn seat_count_for(rules: &GameRules, game: Game) -> Result<u8, TableError> {
+        if game != Game::Holdem {
+            return Ok(game.max_seats());
+        }
+        let max_seats = match &rules.settings {
+            Some(WireSettings::HoldEm(settings)) => settings.max_seats,
+            _ => 0,
+        };
+        match max_seats {
+            0 => Ok(game.max_seats()),
+            6 | 9 | 10 => Ok(u8::try_from(max_seats).expect("6, 9 and 10 fit in u8")),
+            _ => Err(TableError::InvalidRules),
+        }
+    }
+
     /// A run ID drawn from the request entropy: `run-` plus 16 hex chars.
     fn run_id(ctx: &Context) -> String {
         let mut id = String::with_capacity(20);
@@ -677,12 +699,16 @@ impl TableMachine {
                 let run_id = Self::run_id(ctx);
                 next.selected_rules = Some(rules.clone());
                 next.game_run_id = Some(run_id.clone());
-                // A new run starts from a fresh seat map at the game's
-                // maximum seat count, owner in seat one; readiness is
-                // per-run, so it resets too. The flow resets as well:
+                // A new run starts from a fresh seat map at the run's
+                // seat count — the host's `max_seats` choice for Hold'em,
+                // else the game's maximum — owner in seat one; readiness
+                // is per-run, so it resets too. The flow resets as well:
                 // the new run starts from a fresh flow, and the old
                 // run's scores do not carry over.
-                next.seating = Some(Seating::new(next.lifecycle(), game.max_seats())?);
+                next.seating = Some(Seating::new(
+                    next.lifecycle(),
+                    Self::seat_count_for(rules, game)?,
+                )?);
                 next.ready.clear();
                 next.flow = None;
                 Ok(Applied {

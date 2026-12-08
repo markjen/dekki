@@ -16,6 +16,9 @@ message HoldEmRules {
   // Not yet wired to the module config (see #64): the run layer passes
   // real per-seat stacks when it deals with them.
   uint64 starting_stack = 3;
+  // The table's seat count: 6, 9 or 10. 0 means the default (10), so
+  // older clients that omit the field keep the 10-seat table.
+  uint32 max_seats = 4;
 }
 
 // One pot: its amount and the members eligible to win it.

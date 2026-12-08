@@ -63,6 +63,7 @@ const HoldEmRules$json = {
     {'1': 'small_blind', '3': 1, '4': 1, '5': 4, '10': 'smallBlind'},
     {'1': 'big_blind', '3': 2, '4': 1, '5': 4, '10': 'bigBlind'},
     {'1': 'starting_stack', '3': 3, '4': 1, '5': 4, '10': 'startingStack'},
+    {'1': 'max_seats', '3': 4, '4': 1, '5': 13, '10': 'maxSeats'},
   ],
 };
 
@@ -70,7 +71,7 @@ const HoldEmRules$json = {
 final $typed_data.Uint8List holdEmRulesDescriptor = $convert.base64Decode(
     'CgtIb2xkRW1SdWxlcxIfCgtzbWFsbF9ibGluZBgBIAEoBFIKc21hbGxCbGluZBIbCgliaWdfYm'
     'xpbmQYAiABKARSCGJpZ0JsaW5kEiUKDnN0YXJ0aW5nX3N0YWNrGAMgASgEUg1zdGFydGluZ1N0'
-    'YWNr');
+    'YWNrEhsKCW1heF9zZWF0cxgEIAEoDVIIbWF4U2VhdHM=');
 
 @$core.Deprecated('Use potDescriptor instead')
 const Pot$json = {

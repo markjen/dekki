@@ -1533,20 +1533,14 @@ class _ChooseGameSheetState extends State<_ChooseGameSheet> {
             const SizedBox(height: 8),
             SegmentedButton<int>(
               segments: const [
-                ButtonSegment(value: 6, label: Text('6 seats'), enabled: false),
-                ButtonSegment(value: 9, label: Text('9 seats'), enabled: false),
+                ButtonSegment(value: 6, label: Text('6 seats')),
+                ButtonSegment(value: 9, label: Text('9 seats')),
                 ButtonSegment(value: 10, label: Text('10 seats')),
               ],
               selected: {_seats},
               onSelectionChanged: (next) {
                 if (next.isNotEmpty) setState(() => _seats = next.first);
               },
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Tables seat 10 for now — the 6- and 9-seat choice needs a '
-              'server setting.',
-              style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 16),
             Text('Blinds', style: Theme.of(context).textTheme.titleSmall),

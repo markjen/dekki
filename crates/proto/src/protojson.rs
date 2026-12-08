@@ -192,6 +192,7 @@ mod tests {
             small_blind in 1..=u64::MAX,
             big_blind in any::<u64>(),
             starting_stack in any::<u64>(),
+            max_seats in any::<u32>(),
             game in prop_oneof![Just(Game::TexasHoldEm as i32), any::<i32>()],
             rules_version in any::<String>(),
         ) {
@@ -202,6 +203,7 @@ mod tests {
                     small_blind,
                     big_blind,
                     starting_stack,
+                    max_seats,
                 })),
             };
             let binary = message.encode_to_vec();
@@ -217,6 +219,13 @@ mod tests {
             } else {
                 let decimal_starting_stack = starting_stack.to_string();
                 prop_assert_eq!(fields["holdEm"]["startingStack"].as_str(), Some(decimal_starting_stack.as_str()));
+            }
+            // Same for the seat count: 0 (unset, the 10-seat default) is
+            // omitted; any other value encodes as a JSON number.
+            if max_seats == 0 {
+                prop_assert!(fields["holdEm"]["maxSeats"].is_null());
+            } else {
+                prop_assert_eq!(fields["holdEm"]["maxSeats"].as_u64(), Some(u64::from(max_seats)));
             }
             if game == Game::TexasHoldEm as i32 {
                 prop_assert_eq!(fields["game"].as_str(), Some(Game::TexasHoldEm.as_str_name()));

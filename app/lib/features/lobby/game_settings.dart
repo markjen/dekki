@@ -5,11 +5,11 @@
 /// All four modules pin rules version `"1"`. The settings show the values
 /// the existing APIs carry; nothing here invents a decided value:
 ///
-/// * Hold'em seats (6/9/10) have no wire field — `HoldEmRules` carries
-///   blinds and starting stack only, and `SelectGame` always seats the
-///   game's maximum (10) server-side. The seats choice is kept in the
-///   sheet so the design stays visible, defaults to 10, and is recorded
-///   as unwired until the server accepts a seat count.
+/// * Hold'em seats (6/9/10) travel on the wire in `HoldEmRules.max_seats`
+///   (#568): the sheet's choice is sent with `select_game`, the service
+///   builds a seat map of exactly that size, and re-selecting prefills
+///   the choice from the current rules (0/omitted means the 10-seat
+///   default).
 /// * Hold'em blinds have no decided structure (owner decision #161):
 ///   the sheet edits the small/big blind numbers from the current rules
 ///   (placeholder 10/20 when none are set) instead of offering the
@@ -140,8 +140,8 @@ class LobbyGameSettings {
 
   final LobbyGame game;
 
-  /// Hold'em seat count (6, 9 or 10). Not sent on the wire yet — see the
-  /// library doc comment.
+  /// Hold'em seat count (6, 9 or 10), sent on the wire as
+  /// `HoldEmRules.max_seats` (#568).
   final int seats;
 
   final int smallBlind;
@@ -185,8 +185,9 @@ class LobbyGameSettings {
         final stack = current?.startingStack.toInt() ?? 0;
         final small = current?.smallBlind.toInt() ?? 0;
         final big = current?.bigBlind.toInt() ?? 0;
+        final seats = current?.maxSeats ?? 0;
         return LobbyGameSettings.holdEm(
-          seats: 10,
+          seats: seats == 6 || seats == 9 || seats == 10 ? seats : 10,
           smallBlind: small > 0 ? small : placeholderSmallBlind,
           bigBlind: big > 0 ? big : placeholderBigBlind,
           startingStack: stack > 0
@@ -261,6 +262,7 @@ class LobbyGameSettings {
           smallBlind: Int64(smallBlind),
           bigBlind: Int64(bigBlind),
           startingStack: Int64(startingStack),
+          maxSeats: seats,
         ),
       ),
       LobbyGame.hearts => GameRules(

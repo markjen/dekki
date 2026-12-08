@@ -597,6 +597,32 @@ void main() {
     await sync.dispose();
   });
 
+  testWidgets('choose Hold’em with 6 seats sends holdEm.maxSeats == 6', (
+    tester,
+  ) async {
+    final transport = _Transport()..rules = _holdEmRules();
+    final commands = _CommandTransport();
+    final sync = _sync(transport);
+    await _show(tester, sync, commands);
+
+    await tester.tap(find.text('Choose game'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('6 seats'));
+    await tester.pumpAndSettle();
+    final useHoldEm = find.widgetWithText(FilledButton, 'Use Hold’em');
+    await tester.tap(useHoldEm);
+    await tester.pumpAndSettle();
+
+    expect(commands.submitted, hasLength(1));
+    final select = commands.submitted.single;
+    expect(select.whichCommand(), ApplyCommandRequest_Command.selectGame);
+    expect(select.selectGame.game, wire.Game.GAME_TEXAS_HOLD_EM);
+    expect(select.selectGame.holdEm.maxSeats, 6);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('choose game refuses invalid blinds', (tester) async {
     final transport = _Transport()..rules = _holdEmRules();
     final commands = _CommandTransport();
