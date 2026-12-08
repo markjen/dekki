@@ -31,12 +31,15 @@ import '../../api/gen/dekki/card/v1/table.pb.dart';
 import '../../core/models/playing_card.dart';
 
 /// Seat counts the server uses for a fresh run (`Game::max_seats` in
-/// `crates/table`): Hold'em always seats 10 today — the 6/9 choice has no
-/// wire field (`HoldEmRules` carries blinds and starting stack only) — and
+/// `crates/table`): Hold'em seats 6, 9, or 10 as configured in
+/// `HoldEmRules.max_seats` (0 or any other value falls back to 10), and
 /// Hearts, Big Two and Euchre seat 4.
-int seatCountForGame(wire.Game game) {
+int seatCountForGame(wire.Game game, {GameRules? rules}) {
   return switch (game) {
-    wire.Game.GAME_TEXAS_HOLD_EM => 10,
+    wire.Game.GAME_TEXAS_HOLD_EM => switch (rules?.holdEm.maxSeats) {
+      6 || 9 || 10 => rules!.holdEm.maxSeats,
+      _ => 10,
+    },
     wire.Game.GAME_HEARTS ||
     wire.Game.GAME_BIG_TWO ||
     wire.Game.GAME_EUCHRE => 4,
@@ -184,7 +187,10 @@ class LobbyViewModel {
     final game = session.selectedRules.game;
     final hasGame =
         session.hasSelectedRules() && game != wire.Game.GAME_UNSPECIFIED;
-    final count = seatCountForGame(game);
+    final count = seatCountForGame(
+      game,
+      rules: session.hasSelectedRules() ? session.selectedRules : null,
+    );
     final members = session.members;
     final byId = {for (final member in members) member.memberId: member};
     final viewer = byId[session.viewerMemberId];

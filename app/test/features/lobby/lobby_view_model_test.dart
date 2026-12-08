@@ -12,11 +12,59 @@ void main() {
   group('seat counts and formatting', () {
     test('seatCountForGame follows the server maximums', () {
       expect(seatCountForGame(wire.Game.GAME_TEXAS_HOLD_EM), 10);
+      expect(
+        seatCountForGame(
+          wire.Game.GAME_TEXAS_HOLD_EM,
+          rules: _holdEmRules(maxSeats: 6),
+        ),
+        6,
+      );
+      expect(
+        seatCountForGame(
+          wire.Game.GAME_TEXAS_HOLD_EM,
+          rules: _holdEmRules(maxSeats: 9),
+        ),
+        9,
+      );
+      expect(
+        seatCountForGame(
+          wire.Game.GAME_TEXAS_HOLD_EM,
+          rules: _holdEmRules(maxSeats: 10),
+        ),
+        10,
+      );
+      expect(
+        seatCountForGame(wire.Game.GAME_TEXAS_HOLD_EM, rules: _holdEmRules()),
+        10,
+      );
+      expect(
+        seatCountForGame(
+          wire.Game.GAME_TEXAS_HOLD_EM,
+          rules: _holdEmRules(maxSeats: 7),
+        ),
+        10,
+      );
       expect(seatCountForGame(wire.Game.GAME_HEARTS), 4);
       expect(seatCountForGame(wire.Game.GAME_BIG_TWO), 4);
       expect(seatCountForGame(wire.Game.GAME_EUCHRE), 4);
       expect(seatCountForGame(wire.Game.GAME_UNSPECIFIED), 0);
     });
+
+    test(
+      'LobbyViewModel.fromSession uses Hold’em max_seats for 6-seat tables',
+      () {
+        final model = LobbyViewModel.fromSession(
+          _session(
+            viewerId: 'priya',
+            rules: _holdEmRules(maxSeats: 6),
+            members: _holdEmTable(),
+          ),
+        );
+        expect(model.seatCount, 6);
+        expect(model.seats, hasLength(6));
+        expect(model.openSeats, [3, 4, 5, 6]);
+      },
+    );
 
     test('gameNeedsFullTable is true only for the four-seat games', () {
       expect(gameNeedsFullTable(wire.Game.GAME_TEXAS_HOLD_EM), isFalse);
@@ -357,7 +405,7 @@ GameRules _heartsRules({int target = 0}) {
   );
 }
 
-GameRules _holdEmRules() {
+GameRules _holdEmRules({int maxSeats = 0}) {
   return GameRules(
     game: wire.Game.GAME_TEXAS_HOLD_EM,
     rulesVersion: '1',
@@ -365,6 +413,7 @@ GameRules _holdEmRules() {
       smallBlind: Int64(10),
       bigBlind: Int64(20),
       startingStack: Int64(1000),
+      maxSeats: maxSeats,
     ),
   );
 }

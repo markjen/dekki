@@ -13,7 +13,7 @@ These are the official rules and the defaults. On 2026-12-06 the owner set the p
 ## 1. Table, deck, and stacks
 
 - **Deck**: Standard 52-card deck, shuffled per hand with an unbiased Fisher–Yates shuffle (see [architecture](../architecture.md#commands-synchronization-and-audit)).
-- **Players**: 2 to 10 seated players (table seat count is 6, 9, or 10 as configured by the host; a hand requires at least 2 seated players with positive stacks `stack > 0`).
+- **Players**: 2 to 10 seated players. The host configures the table seat count in `HoldEmRules.max_seats` ([holdem.proto](../../api/dekki/card/v1/holdem.proto)) as 6, 9, or 10 (0/omitted keeps the 10-seat default, #568). The service builds a seat map of exactly that size at `SelectGame`, so no seat beyond it can be taken. A hand requires at least 2 seated players with positive stacks (`stack > 0`).
 - **Chips**: Integer play chips (`uint64`) scoped to the table. Checked integer arithmetic prevents negative stacks and overflow. Committed chips move from a player's stack into hand escrow (`inPot` / `contribution`).
 - **No antes or straddles**: MVP Hold’em uses blinds only. Antes and live straddles are not supported in `holdem` v1.
 
@@ -22,7 +22,6 @@ These are the official rules and the defaults. On 2026-12-06 the owner set the p
 ### 2.1 Blind structure
 
 - The host sets fixed `small_blind` and `big_blind` in `HoldEmRules` ([holdem.proto](../../api/dekki/card/v1/holdem.proto)) when starting a game run.
-- The host also sets the table's seat count in `HoldEmRules.max_seats` (6, 9, or 10; 0/omitted means the 10-seat default, #568). The service builds a seat map of exactly that size at `SelectGame`, so no seat beyond it can be taken.
 - Blinds do **not** escalate automatically on a timer or hand count in MVP.
 - Required invariant: `0 < small_blind <= big_blind`.
 - If a player posting a blind has fewer chips than the blind amount, they post their entire remaining stack and are **all-in**.
