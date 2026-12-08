@@ -27,6 +27,27 @@ locals {
   ]
 }
 
+# Log-based metric propagation (#594): a freshly created
+# google_logging_metric can take up to 10 minutes to become visible to
+# the Monitoring API, so an alert policy created in the same apply can
+# fail with a 404 ("Cannot find metric(s)..."). The policies below
+# wait on this sleep. It only re-runs when a metric is (re)created —
+# its triggers are the metric IDs — so steady-state applies are not
+# delayed. The 600s matches the up-to-10-minutes window the API
+# itself reports in that 404.
+resource "time_sleep" "metric_propagation" {
+  create_duration = "600s"
+
+  triggers = {
+    rpc_total             = google_logging_metric.rpc_total.id
+    rpc_errors            = google_logging_metric.rpc_errors.id
+    create_session_errors = google_logging_metric.create_session_errors.id
+    rpc_latency           = google_logging_metric.rpc_latency.id
+    hands_started         = google_logging_metric.hands_started.id
+    invite_lockouts       = google_logging_metric.invite_lockouts.id
+  }
+}
+
 resource "google_monitoring_notification_channel" "email" {
   count        = var.alert_email == "" ? 0 : 1
   project      = var.project_id
@@ -42,7 +63,9 @@ resource "google_monitoring_alert_policy" "rpc_errors" {
   display_name = "Dekki ${var.env}: RPC errors above ${var.rpc_error_threshold} in 5m"
   combiner     = "OR"
 
-  depends_on = [google_logging_metric.rpc_errors]
+  # Waits out metric propagation (#594); the sleep itself depends on
+  # the log-based metrics, so this stays transitive.
+  depends_on = [time_sleep.metric_propagation]
 
   documentation {
     content   = "RPC error count from the structured rpc log lines. Check Cloud Run logs for jsonPayload.event=\"rpc\" with code != ok, then the service error breakdown in docs/architecture.md."
@@ -72,7 +95,9 @@ resource "google_monitoring_alert_policy" "create_session_errors" {
   display_name = "Dekki ${var.env}: CreateSession errors above ${var.create_session_error_threshold} in 5m"
   combiner     = "OR"
 
-  depends_on = [google_logging_metric.create_session_errors]
+  # Waits out metric propagation (#594); the sleep itself depends on
+  # the log-based metrics, so this stays transitive.
+  depends_on = [time_sleep.metric_propagation]
 
   documentation {
     content   = "CreateSession errors from the structured rpc log lines, excluding invalid_argument (name validation and malformed requests). A firing policy means a user could not create a table for a service-side reason: check Cloud Run logs for jsonPayload.event=\"rpc\" with method=\"CreateSession\" and code != ok, then the service error breakdown in docs/architecture.md. Failures that never reach the service (token fetch, network) leave no server log — those surface only through the client's crash report (#587). No notification channel exists until alert_email is set (#537)."
@@ -102,7 +127,9 @@ resource "google_monitoring_alert_policy" "rpc_latency" {
   display_name = "Dekki ${var.env}: RPC p95 latency above ${var.rpc_latency_p95_ms}ms"
   combiner     = "OR"
 
-  depends_on = [google_logging_metric.rpc_latency]
+  # Waits out metric propagation (#594); the sleep itself depends on
+  # the log-based metrics, so this stays transitive.
+  depends_on = [time_sleep.metric_propagation]
 
   documentation {
     content   = "RPC p95 latency from the structured rpc log lines. Compare with the Cloud Run request-latency panel on the operations dashboard; a service-side p95 far above the Cloud Run p95 points at Firestore commit latency (see docs/architecture.md cost metrics)."
@@ -132,7 +159,9 @@ resource "google_monitoring_alert_policy" "invite_lockouts" {
   display_name = "Dekki ${var.env}: invite lockouts above ${var.invite_lockout_threshold} in 10m"
   combiner     = "OR"
 
-  depends_on = [google_logging_metric.invite_lockouts]
+  # Waits out metric propagation (#594); the sleep itself depends on
+  # the log-based metrics, so this stays transitive.
+  depends_on = [time_sleep.metric_propagation]
 
   documentation {
     content   = "An invite-lockout spike can indicate repeated attempts against join codes. In the affected environment, filter Cloud Logging for `jsonPayload.event=\"invite_lockout\"` and compare the code and IP scopes and hashed buckets."
