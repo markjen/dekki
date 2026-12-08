@@ -33,10 +33,12 @@ locals {
 # fail with a 404 ("Cannot find metric(s)..."). The policies below
 # wait on this sleep. It only re-runs when a metric is (re)created —
 # its triggers are the metric IDs — so steady-state applies are not
-# delayed. The 600s matches the up-to-10-minutes window the API
-# itself reports in that 404.
+# delayed. One gap: the IDs are name-derived, so a destroy/recreate of
+# a metric under the same name leaves every trigger unchanged and the
+# sleep does not re-run. The 660s is the up-to-10-minutes window the
+# API itself reports in that 404, plus a 60s buffer for apply overhead.
 resource "time_sleep" "metric_propagation" {
-  create_duration = "600s"
+  create_duration = "660s"
 
   triggers = {
     rpc_total             = google_logging_metric.rpc_total.id
