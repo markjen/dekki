@@ -101,11 +101,25 @@ and `play.dekki.games` still serves the Flutter app.
   `dekki-prod` on push to main touching the site content, as
   `dekki-deploy-production` via the github-deploy WIF provider
   (admitted in `infra/bootstrap/main.tf`, like `web-deploy-prod.yml`).
-  PRs never deploy — `site.yml` builds + checks only.
+  PRs never deploy to production — `site.yml` builds + checks only.
+- **Staging preview on PRs:** `.github/workflows/site-preview.yml`
+  builds the PR head and deploys it to a Firebase Hosting preview
+  channel `pr-<number>` on the `dekki-landing` site, posting the URL
+  as a PR comment; channels expire 7 days after creation. It runs as
+  `pull_request_target` (the WIF provider admits only
+  `refs/heads/main`) and splits the work across two jobs so the
+  deploy identity is never exercised from PR code: the build job has
+  no GCP credentials, and the deploy job checks out `main` and
+  deploys only the prebuilt artifact under `main`'s `firebase.json`.
+  Same-repo PRs only; fork PRs get no preview. **Outstanding step
+  (Terraform, tracked on #62):** the WIF provider condition and the
+  service-account binding do not admit `site-preview.yml` yet — until
+  `infra/bootstrap/main.tf` adds it (provider condition + a
+  `deploy_site_preview_wif` binding, same pattern as
+  `deploy_site_prod_wif`), the preview deploy job fails at
+  authentication and no preview URL is posted; the build job still
+  runs and proves the site builds.
 - **Verify:** `https://dekki-landing.web.app/` always serves the new
   release; `https://dekki.games/` serves it once the custom domain
   has moved and its certificate has provisioned (usually within a
   few hours, up to 24 after the move).
-
-There is no staging preview of the info site yet — that is a
-follow-up, not this slice.
