@@ -8,9 +8,9 @@ service, Firestore and the public hosts.
 
 | File | Resources |
 | --- | --- |
-| `metrics.tf` | Log-based metrics over the service's structured JSON logs: `dekki_rpc_total`, `dekki_rpc_errors`, `dekki_rpc_latency_ms` (distribution), `dekki_hands_started`, `dekki_invite_lockouts`. |
+| `metrics.tf` | Log-based metrics over the service's structured JSON logs: `dekki_rpc_total`, `dekki_rpc_errors`, `dekki_create_session_errors`, `dekki_rpc_latency_ms` (distribution), `dekki_hands_started`, `dekki_invite_lockouts`. |
 | `dashboards.tf` | One operations dashboard: RPC rate/errors, latency p95, Firestore reads/writes, hands started and invite lockouts, plus a text tile with the cost-metric formulas. |
-| `alerts.tf` | Email notification channel (only when `alert_email` is set) and alert policies for RPC errors, RPC p95 latency, invite-lockout spikes and uptime-check failures. |
+| `alerts.tf` | Email notification channel (only when `alert_email` is set) and alert policies for RPC errors, CreateSession errors, RPC p95 latency, invite-lockout spikes and uptime-check failures. The policies over log-based metrics wait on an 11-minute `time_sleep` after the metrics (#594): a freshly created metric can take up to 10 minutes to become visible to the Monitoring API, and the wait only re-runs when a metric is (re)created. |
 | `budgets.tf` | One billing budget for the project (50/90/100% of current spend). |
 | `uptime.tf` | Uptime checks for play., api. and the info site — only when `enable_uptime_checks` is true. |
 

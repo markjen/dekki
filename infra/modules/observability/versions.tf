@@ -15,5 +15,11 @@ terraform {
       source  = "hashicorp/google"
       version = "~> 8.0"
     }
+    # time_sleep below (#594): waits out the log-based-metric
+    # propagation window before alert policies are created.
+    time = {
+      source  = "hashicorp/time"
+      version = "~> 0.12"
+    }
   }
 }
