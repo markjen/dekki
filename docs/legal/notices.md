@@ -295,7 +295,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `serde-value` | `0.7.0` | MIT | https://github.com/arcnmx/serde-value |
 | `serde_core` | `1.0.229` | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | `serde_derive` | `1.0.229` | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
-| `serde_json` | `1.0.154` | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
+| `serde_json` | `1.0.157` | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
 | `serde_path_to_error` | `0.1.20` | MIT OR Apache-2.0 | https://github.com/dtolnay/path-to-error |
 | `serde_urlencoded` | `0.7.1` | MIT/Apache-2.0 | https://github.com/nox/serde_urlencoded |
 | `serde_with` | `3.25.0` | MIT OR Apache-2.0 | https://github.com/jonasbb/serde_with/ |
