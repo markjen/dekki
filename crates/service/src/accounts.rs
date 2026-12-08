@@ -132,6 +132,23 @@ pub fn accounts_ops(
             };
             vec![put_op(principal, table, AccountMembership::Retired)]
         }
+        // An applied account link (#66): the account is a member here
+        // now. The guest keeps a retired entry when its own ID was the one
+        // retired, so its history stays listed; when its ID moved to the
+        // account, the guest principal is bound to nothing on this table
+        // and its entry goes.
+        TableCommand::LinkAccount { account, .. } => {
+            let membership = &commit.head.state.membership;
+            let guest_op = if membership.member_for(actor).is_some() {
+                put_op(actor, table, AccountMembership::Retired)
+            } else {
+                IndexOp::Delete {
+                    index: ACCOUNTS_INDEX.to_owned(),
+                    key: account_key(actor, table),
+                }
+            };
+            vec![put_op(account, table, AccountMembership::Member), guest_op]
+        }
         _ => Vec::new(),
     }
 }
@@ -508,5 +525,53 @@ mod tests {
             );
         }
         assert_eq!(AccountMembership::from_bytes(b"unknown"), None);
+    }
+
+    /// An applied account link (#66) puts the account as a member and
+    /// drops the guest's entry when its ID moved to the account, or marks
+    /// it retired when the guest's own ID was the one retired.
+    #[test]
+    fn link_account_moves_the_index_entry_to_the_account() {
+        use dekki_table::account::KeepMembership;
+        let machine = TableMachine;
+        let (guest, account) = (principal("guest"), principal("account"));
+        let state = joined_state();
+        let link = TableCommand::LinkAccount {
+            account: account.clone(),
+            resolution: None,
+        };
+        let applied = apply(&machine, &state, &guest, &link).expect("transfer applies");
+        assert_eq!(
+            accounts_ops(&table(), &link, &guest, &commit_for(applied)),
+            vec![
+                put_op(&account, &table(), AccountMembership::Member),
+                IndexOp::Delete {
+                    index: ACCOUNTS_INDEX.to_owned(),
+                    key: account_key(&guest, &table()),
+                },
+            ]
+        );
+
+        let join = TableCommand::Join {
+            invite_epoch: 1,
+            display_name: "Account".to_owned(),
+        };
+        let both = apply(&machine, &state, &account, &join)
+            .expect("account joins")
+            .state;
+        let guest_id = both.active_member(&guest).expect("guest");
+        let account_id = both.active_member(&account).expect("account");
+        let resolve = TableCommand::LinkAccount {
+            account: account.clone(),
+            resolution: Some((guest_id, account_id, KeepMembership::Account)),
+        };
+        let applied = apply(&machine, &both, &guest, &resolve).expect("resolution applies");
+        assert_eq!(
+            accounts_ops(&table(), &resolve, &guest, &commit_for(applied)),
+            vec![
+                put_op(&account, &table(), AccountMembership::Member),
+                put_op(&guest, &table(), AccountMembership::Retired),
+            ]
+        );
     }
 }

@@ -931,10 +931,11 @@ pub struct EuchreRules {
     /// both behaviours.
     #[prost(bool, tag="2")]
     pub stick_the_dealer: bool,
-    /// Whether a defending player may also go alone. Official default
-    /// (confirmed Dec 6, 2026, #42): false — only the maker may go alone.
-    /// The v1 module refuses runs that set this: no defend-alone flow is
-    /// pinned yet.
+    /// Whether a defender may defend alone against a lone maker. Official
+    /// default (confirmed Dec 6, 2026, #42): false — only the maker may go
+    /// alone. When true, each defender in turn, clockwise from the lone
+    /// maker, may defend alone; the first to accept plays alone, their
+    /// partner sits out too, and euchring the lone maker scores 4.
     #[prost(bool, tag="3")]
     pub allow_defend_alone: bool,
 }
@@ -988,7 +989,7 @@ pub mod euchre_command {
         /// picks up the upcard and discards.
         #[prost(message, tag="1")]
         OrderUp(super::Empty),
-        /// Pass in either trump round, or decline to go alone.
+        /// Pass in either trump round, or decline to go (or defend) alone.
         #[prost(message, tag="2")]
         Pass(super::Empty),
         /// Dealer only: discard one card after picking up the upcard.
@@ -1000,8 +1001,10 @@ pub mod euchre_command {
         /// Round 2: name a suit other than the upcard's suit as trump.
         #[prost(message, tag="5")]
         NameTrump(super::TrumpChoice),
-        /// Maker only, before the first lead: play this hand without your
-        /// partner. The partner sits out.
+        /// The maker, before the first lead: play this hand without your
+        /// partner. The partner sits out. In the declare-defend-alone phase,
+        /// a defender: defend alone against the lone maker; your partner
+        /// sits out too.
         #[prost(message, tag="6")]
         GoAlone(super::Empty),
     }
@@ -1095,6 +1098,10 @@ pub struct EuchreView {
     /// True when the hand was thrown in (second round passed out, redeal).
     #[prost(bool, tag="14")]
     pub thrown_in: bool,
+    /// The defender playing alone against the lone maker, if any; 0 when
+    /// no defender is alone. Their partner sits out too.
+    #[prost(uint32, tag="15")]
+    pub defend_alone_seat: u32,
 }
 impl ::prost::Name for EuchreView {
 const NAME: &'static str = "EuchreView";
@@ -1118,6 +1125,9 @@ pub enum EuchrePhase {
     Play = 5,
     /// Scored, or thrown in.
     Complete = 6,
+    /// The maker went alone and allow_defend_alone is on: each defender in
+    /// turn, clockwise from the maker, decides whether to defend alone.
+    DeclareDefendAlone = 7,
 }
 impl EuchrePhase {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -1133,6 +1143,7 @@ impl EuchrePhase {
             EuchrePhase::DeclareAlone => "EUCHRE_PHASE_DECLARE_ALONE",
             EuchrePhase::Play => "EUCHRE_PHASE_PLAY",
             EuchrePhase::Complete => "EUCHRE_PHASE_COMPLETE",
+            EuchrePhase::DeclareDefendAlone => "EUCHRE_PHASE_DECLARE_DEFEND_ALONE",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1145,6 +1156,7 @@ impl EuchrePhase {
             "EUCHRE_PHASE_DECLARE_ALONE" => Some(Self::DeclareAlone),
             "EUCHRE_PHASE_PLAY" => Some(Self::Play),
             "EUCHRE_PHASE_COMPLETE" => Some(Self::Complete),
+            "EUCHRE_PHASE_DECLARE_DEFEND_ALONE" => Some(Self::DeclareDefendAlone),
             _ => None,
         }
     }
@@ -2419,8 +2431,7 @@ pub mod apply_command_request {
         MoveDeal(super::MoveDeal),
         /// Set the Euchre variant options for the next hand (#42). Owner or
         /// leader, between hands only: the hand in progress keeps the config
-        /// it was dealt under. `allow_defend_alone` is refused by the v1
-        /// module (no defend-alone flow is pinned yet).
+        /// it was dealt under.
         #[prost(message, tag="22")]
         SetEuchreConfig(super::SetEuchreConfig),
         /// Set the Big Two variant options for the next hand (#550). Owner or
@@ -2444,10 +2455,9 @@ pub struct SetEuchreConfig {
     /// default (confirmed Dec 6, 2026): true.
     #[prost(bool, tag="1")]
     pub stick_the_dealer: bool,
-    /// Whether a defending player may also go alone. Official default
-    /// (confirmed Dec 6, 2026): false — only the maker may go alone. The
-    /// v1 module refuses runs that set this: no defend-alone flow is
-    /// pinned yet.
+    /// Whether a defender may defend alone against a lone maker. Official
+    /// default (confirmed Dec 6, 2026): false — only the maker may go
+    /// alone. See EuchreRules.allow_defend_alone for the flow.
     #[prost(bool, tag="2")]
     pub allow_defend_alone: bool,
 }

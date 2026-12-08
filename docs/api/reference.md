@@ -281,8 +281,10 @@ unauthenticated.
 ## Euchre — `api/dekki/card/v1/euchre.proto`
 
 - **`EuchreRules`** — `target_score` (default 10),
-  `stick_the_dealer` (provisional default pending #42),
-  `allow_defend_alone` (pinned false; v1 refuses runs that set it).
+  `stick_the_dealer` (official default true, #42),
+  `allow_defend_alone` (official default false; when true, a defender
+  may defend alone against a lone maker — see
+  [the Euchre rules](../rules/euchre.md#4-going-alone)).
 - **`TrumpOptions`** — `eligible_suits` (every suit except the
   upcard's), `may_go_alone`.
 - **`TrumpChoice`** — `suit`.
@@ -304,8 +306,16 @@ unauthenticated.
 
 ## Account linking — `api/dekki/card/v1/account.proto`
 
-`AccountLinkService` is defined in the proto but no HTTP route serves
-it yet; guest upgrade is not available over the public API today. See
+`AccountLinkService` is served under `/dekki.card.v1.AccountLinkService/`
+(#66). The caller of `BeginAccountLink` must be a guest; the target token
+must verify as a different, non-guest account. Each table the guest
+belongs to transfers in one atomic commit with its account index entries
+and the link record; a table where both identities are members is held
+until either identity resolves it. A choice for a pair other than the
+recorded conflict answers with the current status instead of applying.
+An unknown link, or a caller bound to neither identity, is `NOT_FOUND`.
+A choice that would retire the owner, a hand in progress or a vanished
+account membership is `FAILED_PRECONDITION`. See
 [authentication](authentication.md).
 
 - **`BeginAccountLink`** (`BeginAccountLinkRequest` →

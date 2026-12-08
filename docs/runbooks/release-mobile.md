@@ -1,5 +1,62 @@
 # Mobile releases
 
+## iOS TestFlight
+
+Register the app in App Store Connect with bundle ID `app.dekki`
+(`app/ios/Flutter/Flavor-prod.xcconfig` — the ID is a placeholder
+until [#117](https://github.com/markjen/dekki/issues/117) confirms the
+final store ID). Enable the capabilities the bundle ID needs: Associated
+Domains for universal links (applinks for `dekki.games`, [#61](https://github.com/markjen/dekki/issues/61)),
+Sign in with Apple ([#69](https://github.com/markjen/dekki/issues/69)).
+Local network usage is already declared in `app/ios/Runner/Info.plist`
+(`NSLocalNetworkUsageDescription`, `NSBonjourServices`). The app
+currently declares no entitlements, so a plain App Store distribution
+provisioning profile works; if entitlements are added later, regenerate
+the profile so it carries them.
+
+Create an App Store Connect API key with the App Manager role (or Admin)
+and an App Store distribution certificate with its private key. The
+GitHub environment `ios-testflight` already exists and is restricted to
+`ios/v*` tags. Configure these environment secrets.
+
+- `IOS_DISTRIBUTION_CERT_P12_BASE64` contains the base64-encoded
+  distribution certificate `.p12` (certificate + private key).
+- `IOS_DISTRIBUTION_CERT_PASSWORD` unlocks the `.p12`.
+- `IOS_DISTRIBUTION_PROFILE_BASE64` contains the base64-encoded App
+  Store distribution provisioning profile (`.mobileprovision`) for
+  `app.dekki`. The workflow reads the team ID, profile name and UUID,
+  and bundle ID from the profile and the project, and refuses to sign
+  when the profile's app ID does not match the bundle ID — regenerate
+  the profile if the bundle ID changes.
+- `IOS_ASC_API_KEY_ID` is the API key ID.
+- `IOS_ASC_API_KEY_ISSUER_ID` is the issuer ID.
+- `IOS_ASC_API_KEY_P8_BASE64` contains the base64-encoded API key
+  `.p8` file.
+
+Create a tag such as `ios/v0.2.3` on the reviewed release commit. The
+workflow builds the embedded-host xcframework, builds the production
+flavor with version name `0.2.3` and build number `2003`, archives it
+with manual signing, and exports it with `destination: upload`, which
+uploads the build to TestFlight with the App Store Connect API key. The
+build number is `major × 1,000,000 + minor × 1,000 + patch`, the same
+formula as Android. Each component uses decimal digits without leading
+zeros, minor and patch are below 1,000, and the number must be in the
+range 1 through 2,100,000,000. Choose a tag whose number is higher
+than every build number previously uploaded for this bundle ID and
+version. The workflow verifies the archive is signed by an Apple
+Distribution identity and that the uploaded IPA contains the embedded
+host library. Confirm the build appears in App Store Connect →
+TestFlight and install it from TestFlight. The pipeline uses plain
+`xcodebuild` plus the App Store Connect API key — no fastlane (the "or
+equivalent" in [#107](https://github.com/markjen/dekki/issues/107)).
+
+If the upload fails, check that the app record exists in App Store
+Connect, the API key has not expired or been revoked, and the build
+number is higher than the last upload. If the profile check fails,
+the profile does not match the bundle ID — regenerate it in the Apple
+Developer portal. After a failed workflow, check TestFlight before
+retrying so a successfully uploaded build is not submitted again.
+
 ## Android internal testing
 
 Configure an app in Play Console with package ID `app.dekki`, enable Play App
@@ -7,8 +64,8 @@ Signing, and register its upload certificate. The workflow signs the bundle
 with the upload key. Google Play uses its app signing key for the APKs that
 testers install.
 
-Create the GitHub environment `android-internal` and restrict deployments to
-`android/v*` tags. Configure these environment secrets.
+The GitHub environment `android-internal` already exists and is restricted
+to `android/v*` tags. Configure these environment secrets.
 
 - `ANDROID_UPLOAD_KEYSTORE_BASE64` contains the base64-encoded upload keystore.
 - `ANDROID_UPLOAD_KEY_ALIAS` identifies the registered upload key.
@@ -24,19 +81,20 @@ workflow in the `android-internal` environment. Set the environment variables
 resource name) and `ANDROID_PLAY_SERVICE_ACCOUNT` (the account email).
 
 Create a tag such as `android/v0.2.3` on the reviewed release commit. The
-workflow builds the production flavor with version name `0.2.3` and version code
-`2003`. The code is `major × 1,000,000 + minor × 1,000 + patch`. Each component
-uses decimal digits without leading zeros, minor and patch are below 1,000, and
-the code must be in the range 1 through 2,100,000,000. Choose a tag whose code
-is higher than every code previously uploaded for this package.
-
-The workflow verifies the bundle's upload certificate and commits an edit
-on the internal track. The track update replaces the internal track rather
-than appending to it: it deactivates any prior internal release, so only
-the new version code stays active. Confirm the version appears there and
-install it as an internal tester. If Play Console requires an initial manual bundle upload,
-use the registered upload key and choose a lower version code than the next
-tag. After a failed workflow, check the internal track before retrying so a
+workflow builds the embedded-host native libraries, then builds the production
+flavor with version name `0.2.3` and version code `2003`. The code is
+`major × 1,000,000 + minor × 1,000 + patch`. Each component uses decimal
+digits without leading zeros, minor and patch are below 1,000, and the code
+must be in the range 1 through 2,100,000,000. Choose a tag whose code is
+higher than every code previously uploaded for this package. The workflow
+verifies the bundle's upload certificate and that the bundle contains the
+embedded-host libraries, then commits an edit on the internal track. The
+track update replaces the internal track rather than appending to it: it
+deactivates any prior internal release, so only the new version code stays
+active. Confirm the version appears there and install it as an internal
+tester. If Play Console requires an initial manual bundle upload, use the
+registered upload key and choose a lower version code than the next tag.
+After a failed workflow, check the internal track before retrying so a
 successfully committed release is not submitted again.
 
 For Android App Links, copy the SHA-256 fingerprint of the **app signing

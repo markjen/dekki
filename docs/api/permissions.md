@@ -42,7 +42,7 @@ has no effect.
 | Set the default stack | `ApplyCommand` → `set_default_stack` | Acting leader, between hands; moves no chips. |
 | Reset chips | `ApplyCommand` → `reset_chips` | Acting leader, between hands only since #288 (refused mid-hand: the hand's starting stacks are already pinned). Restores every funded member's stack to the default stack; members with no entries stay at 0. Refused when no default stack is set. |
 | Move the deal | `ApplyCommand` → `move_deal` | Acting leader, always available in any phase. Moves the dealer button to the given flow seat. |
-| Set Euchre config | `ApplyCommand` → `set_euchre_config` | Session owner or acting leader, between hands only (#42). Sets the Euchre variant options (stick-the-dealer vs. redeal, defending alone) for the next hand; the hand in progress keeps the config it was dealt under. Defending alone is refused (no defend-alone flow is pinned yet). |
+| Set Euchre config | `ApplyCommand` → `set_euchre_config` | Session owner or acting leader, between hands only (#42). Sets the Euchre variant options (stick-the-dealer vs. redeal, defending alone) for the next hand; the hand in progress keeps the config it was dealt under. |
 | Set Big Two config | `ApplyCommand` → `set_big_two_config` | Session owner or acting leader, between hands only (#550). Sets the Big Two variant options (`three_diamonds_every_hand`, `stop_on_first_out`) for the next hand; the hand in progress keeps the config it was dealt under. |
 | Play a turn | `ApplyCommand` → `act` | The member whose turn it is, in the active hand. |
 | Rotate the invite | `ApplyCommand` → `rotate_invite` | **Owner only.** |

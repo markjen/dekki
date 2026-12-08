@@ -1,0 +1,26 @@
+name: dekki_local_discovery
+description: "Browses the local network for Dekki hosts (DNS-SD `_dekki._tcp`) with the platform's own service discovery: NsdManager on Android, NWBrowser on iOS."
+version: 0.1.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.14.0
+  flutter: '>=3.35.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: app.dekki.dekki_local_discovery
+        pluginClass: DekkiLocalDiscoveryPlugin
+      ios:
+        pluginClass: DekkiLocalDiscoveryPlugin

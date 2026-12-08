@@ -9,6 +9,7 @@ import 'features/home/home_shell.dart';
 import 'features/home/recent_tables.dart';
 import 'features/join/invite_resolution.dart';
 import 'features/join/table_service_invite_services.dart';
+import 'features/local/nearby_route.dart';
 import 'features/settings/settings.dart';
 
 /// Root widget for the Dekki Flutter client.
@@ -32,6 +33,10 @@ class DekkiApp extends StatefulWidget {
 class _DekkiAppState extends State<DekkiApp> {
   late DekkiThemeMode _themeMode;
   late final SettingsController _settingsController;
+
+  /// Create → Nearby (#111), built once per app run: it owns the
+  /// embedded host runner, which must start at most once.
+  final _nearbyCreate = nearbyCreateFlow();
 
   @override
   void initState() {
@@ -106,6 +111,10 @@ class _DekkiAppState extends State<DekkiApp> {
         inviteResolver: inviteServices,
         tableCreator: inviteServices,
         tableJoiner: inviteServices,
+        // Join nearby (#111): Android and iOS only.
+        nearbyJoinBuilder: nearbyJoinBuilder(),
+        // Create → Nearby (#111): Android and iOS only.
+        nearbyCreate: _nearbyCreate,
         settingsBuilder: (context) => SettingsPage(
           controller: _settingsController,
           config: widget.config,

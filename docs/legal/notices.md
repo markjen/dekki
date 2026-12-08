@@ -295,7 +295,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `serde-value` | `0.7.0` | MIT | https://github.com/arcnmx/serde-value |
 | `serde_core` | `1.0.229` | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | `serde_derive` | `1.0.229` | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
-| `serde_json` | `1.0.154` | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
+| `serde_json` | `1.0.157` | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
 | `serde_path_to_error` | `0.1.20` | MIT OR Apache-2.0 | https://github.com/dtolnay/path-to-error |
 | `serde_urlencoded` | `0.7.1` | MIT/Apache-2.0 | https://github.com/nox/serde_urlencoded |
 | `serde_with` | `3.25.0` | MIT OR Apache-2.0 | https://github.com/jonasbb/serde_with/ |
@@ -431,6 +431,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `cupertino_icons` | `1.0.9` | hosted | `LICENSE` |
 | `cupertino_ui` | `1.1.7` | hosted | `LICENSE` |
 | `dekki_host` | `0.1.0` | path | unspecified |
+| `dekki_local_discovery` | `0.1.0` | path | unspecified |
 | `fake_async` | `1.3.3` | hosted | `LICENSE` |
 | `ffi` | `2.2.0` | hosted | `LICENSE` |
 | `ffi_leak_tracker` | `0.1.2` | hosted | `LICENSE` |
@@ -468,6 +469,7 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
 | `material_ui` | `1.11.1` | hosted | `LICENSE` |
 | `meta` | `1.19.0` | hosted | `LICENSE` |
 | `mime` | `2.1.0` | hosted | `LICENSE` |
+| `mobile_scanner` | `7.5.0` | hosted | `LICENSE` |
 | `objective_c` | `9.6.4` | hosted | `LICENSE` |
 | `package_config` | `3.0.0` | hosted | `LICENSE` |
 | `package_info_plus` | `10.2.2` | hosted | `LICENSE` |
@@ -2298,6 +2300,38 @@ Dekki incorporates open-source software components. Run `bash scripts/generate-n
     DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
     THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
     (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+### `mobile_scanner` LICENSE
+
+    BSD 3-Clause License
+
+    Copyright (c) 2022, Julian Steenbakker
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are met:
+
+    1. Redistributions of source code must retain the above copyright notice, this
+       list of conditions and the following disclaimer.
+
+    2. Redistributions in binary form must reproduce the above copyright notice,
+       this list of conditions and the following disclaimer in the documentation
+       and/or other materials provided with the distribution.
+
+    3. Neither the name of the copyright holder nor the names of its
+       contributors may be used to endorse or promote products derived from
+       this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+    AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+    IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+    DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+    FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+    DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+    CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+    OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
     OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### `objective_c` LICENSE

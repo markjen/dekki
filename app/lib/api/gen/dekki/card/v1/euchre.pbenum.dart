@@ -29,6 +29,8 @@ class EuchrePhase extends $pb.ProtobufEnum {
       EuchrePhase._(5, _omitEnumNames ? '' : 'EUCHRE_PHASE_PLAY');
   static const EuchrePhase EUCHRE_PHASE_COMPLETE =
       EuchrePhase._(6, _omitEnumNames ? '' : 'EUCHRE_PHASE_COMPLETE');
+  static const EuchrePhase EUCHRE_PHASE_DECLARE_DEFEND_ALONE = EuchrePhase._(
+      7, _omitEnumNames ? '' : 'EUCHRE_PHASE_DECLARE_DEFEND_ALONE');
 
   static const $core.List<EuchrePhase> values = <EuchrePhase>[
     EUCHRE_PHASE_UNSPECIFIED,
@@ -38,6 +40,7 @@ class EuchrePhase extends $pb.ProtobufEnum {
     EUCHRE_PHASE_DECLARE_ALONE,
     EUCHRE_PHASE_PLAY,
     EUCHRE_PHASE_COMPLETE,
+    EUCHRE_PHASE_DECLARE_DEFEND_ALONE,
   ];
 
   static final $core.Map<$core.int, EuchrePhase> _byValue =

@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Capability, LifecycleAction, LifecycleError, MemberId, Mode, Phase, TableLifecycle};
+use crate::account::{KeepMembership, LinkDecision, LinkMember, plan_link};
 
 /// Access status for one stable membership ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,12 +116,93 @@ impl<P: Ord + Clone> Membership<P> {
     /// [`Self::active_member`], resolution is by principal identity
     /// (`issuer`, `subject`) only, so a provider change does not lose
     /// the member (#292).
+    ///
+    /// After an account link that kept the guest's membership (#66), the
+    /// account principal is bound to two IDs: the kept live one and the
+    /// retired one. The live binding (active or leaving) wins, then the
+    /// most recent retired one.
     #[must_use]
     pub fn member_for(&self, principal: &P) -> Option<MemberId> {
-        self.principals
+        let mut bound = self
+            .principals
             .iter()
-            .find(|(_, bound)| *bound == principal)
-            .map(|(member, _)| *member)
+            .filter(|(_, bound)| *bound == principal)
+            .map(|(member, _)| *member);
+        let first = bound.next()?;
+        let mut latest = first;
+        for member in std::iter::once(first).chain(bound) {
+            if self.table.members.contains(&member) {
+                return Some(member);
+            }
+            latest = latest.max(member);
+        }
+        Some(latest)
+    }
+
+    /// Link the `guest` principal's membership to `account` on this
+    /// table (#66, `spec/AccountLink.tla` `Transfer` and `Resolve`).
+    ///
+    /// The caller has verified control of both identities. The decision
+    /// comes from [`plan_link`] against the current memberships, and only
+    /// [`LinkDecision::Apply`] changes anything: the kept member ID is
+    /// bound to `account` and marked account-backed, and the other one,
+    /// if any, retires with its ledger and history intact. No member is
+    /// created and no chips move. Every other decision returns unchanged,
+    /// so a held pair, a stale choice or a retirement that must wait for
+    /// settlement writes nothing. A member that is leaving (Away until the
+    /// hand settles) on either side defers the link to settlement too.
+    ///
+    /// # Errors
+    ///
+    /// Refuses an unavailable or archived table, and a version overflow.
+    pub fn link_account(
+        &mut self,
+        guest: &P,
+        account: P,
+        resolution: Option<(MemberId, MemberId, KeepMembership)>,
+        entropy: u64,
+    ) -> Result<LinkDecision, LifecycleError> {
+        if !self.table.authority_online {
+            return Err(LifecycleError::HostUnavailable);
+        }
+        self.table.require_not_archived()?;
+        let leaving = |principal: &P| {
+            self.leaving
+                .iter()
+                .any(|member| self.principals.get(member) == Some(principal))
+        };
+        if leaving(guest) || leaving(&account) {
+            return Ok(LinkDecision::WaitForSettlement);
+        }
+        let owner = self.table.owner;
+        let live = |principal: &P| {
+            self.active_member(principal).map(|id| LinkMember {
+                id,
+                owns_table: id == owner,
+            })
+        };
+        let decision = plan_link(
+            live(guest),
+            live(&account),
+            self.table.phase == Phase::Playing,
+            resolution,
+        );
+        let LinkDecision::Apply { keep, retire } = decision else {
+            return Ok(decision);
+        };
+        let version = self
+            .table
+            .version
+            .checked_add(1)
+            .ok_or(LifecycleError::Overflow)?;
+        if let Some(retired) = retire {
+            self.retire(retired);
+            self.table.leader = self.table.next_leader(entropy);
+        }
+        self.principals.insert(keep, account);
+        self.table.accounts.insert(keep);
+        self.table.version = version;
+        Ok(decision)
     }
 
     /// The principal bound to `member`, whether active, leaving or

@@ -60,6 +60,12 @@ variable "rpc_error_threshold" {
   default     = 10
 }
 
+variable "create_session_error_threshold" {
+  description = "CreateSession errors (excluding invalid_argument) in 5 minutes that fire the create-session alert (#587). Default 0 fires on the first qualifying error: at current traffic any user who cannot create a table for a service-side reason is worth knowing about. Tune from staging traffic."
+  type        = number
+  default     = 0
+}
+
 variable "rpc_latency_p95_ms" {
   description = "RPC p95 latency in milliseconds that fires the latency alert. Placeholder: tune from staging traffic."
   type        = number

@@ -77,6 +77,31 @@ void main() {
     expect(find.text('Join table'), findsOneWidget);
   });
 
+  testWidgets('Join nearby shows only with a nearby builder and opens it', (
+    tester,
+  ) async {
+    await openShell(tester, const EmptyRecentTablesSource());
+    expect(find.text('Join nearby'), findsNothing);
+
+    await tester.pumpWidget(
+      buildDekkiTestApp(
+        child: HomeShell(
+          appName: 'Dekki',
+          recentTablesSource: const EmptyRecentTablesSource(),
+          settingsBuilder: (context) =>
+              const Scaffold(body: Center(child: Text('Settings'))),
+          nearbyJoinBuilder: (context) =>
+              const Scaffold(body: Center(child: Text('Nearby screen'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Join table'), findsOneWidget);
+    await tester.tap(find.text('Join nearby'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nearby screen'), findsOneWidget);
+  });
+
   testWidgets('shows a retry affordance when ListMySessions fails', (
     tester,
   ) async {

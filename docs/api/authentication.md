@@ -72,8 +72,7 @@ whether the UID changes:
 The linking RPCs are defined in
 [`api/dekki/card/v1/account.proto`](../../api/dekki/card/v1/account.proto)
 (`AccountLinkService`: `BeginAccountLink`, `ResolveAccountLinkConflict`,
-`GetAccountLinkStatus`), but no HTTP route serves them yet — guest upgrade
-is not available over the public API today. The linking flow's tokens are
+`GetAccountLinkStatus`) and served by the service (#66). The linking flow's tokens are
 never logged or persisted in link records: `BeginAccountLink` takes a
 short-lived identity-provider token proving control of the target
 credential, and the normal bearer token must independently authenticate

@@ -250,6 +250,10 @@ class EuchreTableAdapter implements GameTableAdapter {
       ),
       EuchrePhase.EUCHRE_PHASE_DEALER_DISCARD => _discardCenter(session, view),
       EuchrePhase.EUCHRE_PHASE_DECLARE_ALONE => _aloneCenter(session, view),
+      EuchrePhase.EUCHRE_PHASE_DECLARE_DEFEND_ALONE => _defendCenter(
+        session,
+        view,
+      ),
       EuchrePhase.EUCHRE_PHASE_PLAY => _playCenter(session, view),
       EuchrePhase.EUCHRE_PHASE_COMPLETE => _scoreCenter(session, view),
       EuchrePhase.EUCHRE_PHASE_UNSPECIFIED => const Text(
@@ -489,6 +493,25 @@ class EuchreTableAdapter implements GameTableAdapter {
     return _centerColumn(children);
   }
 
+  Widget _defendCenter(SessionView session, EuchreView view) {
+    final viewerSeat = _viewerSeat(session);
+    final makerName = viewerSeat != 0 && viewerSeat == view.aloneSeat
+        ? 'You'
+        : euchreNameOnSeat(session, view.aloneSeat) ?? 'The maker';
+    final going = makerName == 'You' ? 'are' : 'is';
+    final viewerOnTurn = viewerSeat != 0 && viewerSeat == view.turnSeat;
+    final turnName = euchreNameOnSeat(session, view.turnSeat) ?? 'A defender';
+    return _centerColumn([
+      Text(
+        viewerOnTurn
+            ? '$makerName $going going alone — defend alone, or play with '
+                  'your partner?'
+            : '$makerName $going going alone. $turnName is deciding whether '
+                  'to defend alone.',
+      ),
+    ]);
+  }
+
   Widget _playCenter(SessionView session, EuchreView view) {
     final trump = euchreWireSuit(view.trump);
     final viewerSeat = _viewerSeat(session);
@@ -514,9 +537,9 @@ class EuchreTableAdapter implements GameTableAdapter {
     final plays = euchreTrickPlaysBySeat(view);
     if (plays.isEmpty) {
       if (euchreCompletedTricks(view) == 0) {
+        final out = euchreSittingOutSeats(view);
         var leader = euchreNextSeat(view.dealerSeat);
-        if (view.aloneSeat != 0 &&
-            leader == euchrePartnerSeat(view.aloneSeat)) {
+        while (out.contains(leader)) {
           leader = euchreNextSeat(leader);
         }
         children.add(
@@ -539,21 +562,25 @@ class EuchreTableAdapter implements GameTableAdapter {
         }
       }
     }
-    if (view.aloneSeat != 0) {
-      final sitterSeat = euchrePartnerSeat(view.aloneSeat);
+    for (final loneSeat in [view.aloneSeat, view.defendAloneSeat]) {
+      if (loneSeat < 1 || loneSeat > 4) {
+        continue;
+      }
+      final fallback = loneSeat == view.aloneSeat
+          ? 'The maker'
+          : 'The defender';
+      final sitterSeat = euchrePartnerSeat(loneSeat);
       final sitterName = sitterSeat == viewerSeat
           ? 'You'
-          : euchreNameOnSeat(session, sitterSeat) ?? 'Your partner';
+          : euchreNameOnSeat(session, sitterSeat) ?? 'Their partner';
       if (viewerSeat == sitterSeat) {
-        final makerName =
-            euchreNameOnSeat(session, view.aloneSeat) ?? 'The maker';
-        children.add(Text('You sit out — $makerName plays alone'));
-      } else if (view.aloneSeat == viewerSeat) {
+        final loneName = euchreNameOnSeat(session, loneSeat) ?? fallback;
+        children.add(Text('You sit out — $loneName plays alone'));
+      } else if (loneSeat == viewerSeat) {
         children.add(Text('You play alone — $sitterName sits out'));
       } else {
-        final makerName =
-            euchreNameOnSeat(session, view.aloneSeat) ?? 'The maker';
-        children.add(Text('$makerName plays alone — $sitterName sits out'));
+        final loneName = euchreNameOnSeat(session, loneSeat) ?? fallback;
+        children.add(Text('$loneName plays alone — $sitterName sits out'));
       }
     }
     if (trump != null) {
@@ -729,6 +756,10 @@ class EuchreTableAdapter implements GameTableAdapter {
         selection,
       ),
       EuchrePhase.EUCHRE_PHASE_DECLARE_ALONE => _aloneActions(session, view),
+      EuchrePhase.EUCHRE_PHASE_DECLARE_DEFEND_ALONE => _defendActions(
+        session,
+        view,
+      ),
       EuchrePhase.EUCHRE_PHASE_PLAY => _playActions(session, view, selection),
       // Protobuf enums can carry unknown wire values; no actions.
       _ => const [],
@@ -809,6 +840,28 @@ class EuchreTableAdapter implements GameTableAdapter {
     ];
   }
 
+  List<DekkiActionSpec> _defendActions(SessionView session, EuchreView view) {
+    final viewerSeat = _viewerSeat(session);
+    if (viewerSeat == 0 || viewerSeat != view.turnSeat) {
+      return const [];
+    }
+    return [
+      if (_hasMove(view, EuchreCommand_Action.pass))
+        DekkiActionSpec(
+          label: 'Play with partner',
+          variant: DekkiActionVariant.outlined,
+          onPressed: () =>
+              unawaited(_submit(session, EuchreCommand(pass: wire.Empty()))),
+        ),
+      if (_hasMove(view, EuchreCommand_Action.goAlone))
+        DekkiActionSpec(
+          label: 'Defend alone',
+          onPressed: () =>
+              unawaited(_submit(session, EuchreCommand(goAlone: wire.Empty()))),
+        ),
+    ];
+  }
+
   List<DekkiActionSpec> _playActions(
     SessionView session,
     EuchreView view,
@@ -818,8 +871,7 @@ class EuchreTableAdapter implements GameTableAdapter {
     if (viewerSeat == 0) {
       return const [];
     }
-    if (view.aloneSeat != 0 &&
-        viewerSeat == euchrePartnerSeat(view.aloneSeat)) {
+    if (euchreSittingOutSeats(view).contains(viewerSeat)) {
       return const [];
     }
     final selected = selection.length == 1 ? selection.single : null;
@@ -872,8 +924,7 @@ class EuchreTableAdapter implements GameTableAdapter {
         }
       }
     }
-    final isSitter =
-        view.aloneSeat != 0 && seat == euchrePartnerSeat(view.aloneSeat);
+    final isSitter = euchreSittingOutSeats(view).contains(seat);
     final isDealer = seat == view.dealerSeat;
     final isPartner = viewerSeat != 0 && seat == euchrePartnerSeat(viewerSeat);
     final String tag;

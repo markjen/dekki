@@ -22,6 +22,17 @@ int euchreNextSeat(int seat) => seat % 4 + 1;
 /// The previous seat clockwise from [seat].
 int euchrePrevSeat(int seat) => (seat + 2) % 4 + 1;
 
+/// Seats sitting out this hand: the partner of a maker who went alone and
+/// the partner of a defender who defends alone.
+Set<int> euchreSittingOutSeats(EuchreView view) {
+  return {
+    if (view.aloneSeat >= 1 && view.aloneSeat <= 4)
+      euchrePartnerSeat(view.aloneSeat),
+    if (view.defendAloneSeat >= 1 && view.defendAloneSeat <= 4)
+      euchrePartnerSeat(view.defendAloneSeat),
+  };
+}
+
 /// The suit of the same colour: clubs <-> spades, diamonds <-> hearts.
 CardSuit euchreSameColorSuit(CardSuit suit) {
   return switch (suit) {
@@ -103,13 +114,13 @@ List<EuchreTrickPlay> euchreTrickPlaysBySeat(EuchreView view) {
   if (turnSeat < 1 || turnSeat > 4) {
     return const [];
   }
-  final sitter = view.aloneSeat == 0 ? 0 : euchrePartnerSeat(view.aloneSeat);
+  final out = euchreSittingOutSeats(view);
   var seat = turnSeat;
   final seats = List<int>.filled(cards.length, 0);
   for (var i = cards.length - 1; i >= 0; i--) {
     do {
       seat = euchrePrevSeat(seat);
-    } while (seat == sitter);
+    } while (out.contains(seat));
     seats[i] = seat;
   }
   return [
@@ -153,7 +164,7 @@ int euchreCompletedTricks(EuchreView view) {
 /// During the bidding rounds everyone holds five; while the dealer
 /// discards, the dealer holds six. Once play starts each player sheds one
 /// card per completed trick, plus one more if they have played to the
-/// current trick; the sitting-out partner keeps five. The viewer's own
+/// current trick; a sitting-out partner keeps five. The viewer's own
 /// hand length is authoritative where the view carries it, so callers
 /// should prefer `view.hand.length` for the viewing seat.
 int euchreCardsLeftForSeat(EuchreView view, int seat) {
@@ -161,13 +172,14 @@ int euchreCardsLeftForSeat(EuchreView view, int seat) {
     case EuchrePhase.EUCHRE_PHASE_BID_ROUND_ONE:
     case EuchrePhase.EUCHRE_PHASE_BID_ROUND_TWO:
     case EuchrePhase.EUCHRE_PHASE_DECLARE_ALONE:
+    case EuchrePhase.EUCHRE_PHASE_DECLARE_DEFEND_ALONE:
       return 5;
     case EuchrePhase.EUCHRE_PHASE_DEALER_DISCARD:
       return seat == view.dealerSeat ? 6 : 5;
     case EuchrePhase.EUCHRE_PHASE_PLAY:
     case EuchrePhase.EUCHRE_PHASE_COMPLETE:
     case EuchrePhase.EUCHRE_PHASE_UNSPECIFIED:
-      if (view.aloneSeat != 0 && seat == euchrePartnerSeat(view.aloneSeat)) {
+      if (euchreSittingOutSeats(view).contains(seat)) {
         return 5;
       }
       final played = euchreTrickPlaysBySeat(view)

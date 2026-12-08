@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <!-- NsdManager browses DNS-SD over multicast. Many devices drop
+       inbound multicast unless an app holds a multicast lock, which
+       needs CHANGE_WIFI_MULTICAST_STATE; the lock comes from
+       WifiManager, which reads ACCESS_WIFI_STATE. Both are normal
+       (install-time) permissions. -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+  <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+</manifest>

@@ -175,6 +175,24 @@ void main() {
       expect(euchreTrickPlaysBySeat(view).map((play) => play.seat), [1, 3]);
     });
 
+    test('attribution skips both partners when a defender is alone', () {
+      final view = EuchreView(
+        phase: EuchrePhase.EUCHRE_PHASE_PLAY,
+        trump: wire.Suit.SUIT_DIAMONDS,
+        dealerSeat: 4,
+        turnSeat: 4,
+        aloneSeat: 4,
+        defendAloneSeat: 1,
+        currentTrick: [
+          wire.Card(rank: wire.Rank.RANK_ACE, suit: wire.Suit.SUIT_CLUBS),
+        ],
+      );
+      // Seats 2 and 3 sit out, so seat 1 led and seat 4 is next.
+      expect(euchreTrickPlaysBySeat(view).map((play) => play.seat), [1]);
+      expect(euchreSittingOutSeats(view), {2, 3});
+      expect(euchreCardsLeftForSeat(view, 3), 5);
+    });
+
     test('empty trick and unknown turn attribute nothing', () {
       final empty = EuchreView(
         phase: EuchrePhase.EUCHRE_PHASE_PLAY,

@@ -6,8 +6,10 @@
 /// a QR code. An online failure keeps the entered values for retry, and
 /// the retry reuses the create attempt's `request_id` (#529), so a lost
 /// response replays the original receipt instead of creating a second
-/// table. The Nearby path is wired in #31, so choosing Nearby explains that and
-/// offers Online instead of pretending to pair.
+/// table. Nearby uses [NearbyCreateFlow] where the device can host (it
+/// starts the embedded host and lands on the Nearby share screen);
+/// without one, choosing Nearby explains that and offers Online instead
+/// of pretending to pair.
 ///
 /// The host's display name is optional here; it is the `display_name` of
 /// `CreateSession` and the "you" row on the share screen.
@@ -16,31 +18,70 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../api/transport/invite_client.dart';
+import '../../core/crash_reporting.dart';
 import '../join/invite_resolution.dart';
 import '../join/share_invite_page.dart';
 import '../lobby/report_name_validation.dart';
 
 /// Default table title when the name is left blank.
-const defaultTableTitle = 'Dekki table';
+///
+/// Must pass the server's name rules (#579): 'Dekki table' contains
+/// the reserved word 'dekki', so a blank title could never create.
+const defaultTableTitle = 'Card table';
+
+/// Create → Nearby: the creator that hosts the table on this device, and
+/// the share screen it lands on.
+final class NearbyCreateFlow {
+  /// Creates the flow.
+  const NearbyCreateFlow({required this.creator, required this.shareBuilder});
+
+  /// Creates the table on this device's host.
+  final TableCreator creator;
+
+  /// The share screen for the created table; [hostName] is the
+  /// creator's display name, or null when left blank.
+  final Widget Function(
+    BuildContext context,
+    CreatedTable table,
+    String? hostName,
+  )
+  shareBuilder;
+}
 
 /// Creates a table and lands on its share invite.
 ///
 /// [tableCreator] defaults to [UnavailableInviteServices]; the app wires
 /// the dev fake in the dev flavor and the table-service client once #73
 /// lands.
+///
+/// [reporter] defaults to the installed [CrashReporter]; a handled
+/// create failure is reported through it (#587), so a failure that
+/// never reaches the service — a token fetch or network blip — still
+/// leaves a trace. The report carries scrubbed context only: the flow,
+/// the failure kind, the mode, and the attempt's request ID (the same
+/// ID the service logs on its `rpc` line, so the two sides join). It
+/// never carries the title or display name.
 class CreateTablePage extends StatefulWidget {
   const CreateTablePage({
     this.tableCreator = const UnavailableInviteServices(),
     this.linkBase,
+    this.nearby,
+    this.reporter,
     super.key,
   });
 
   final TableCreator tableCreator;
 
+  /// Create → Nearby, or null where this device cannot host.
+  final NearbyCreateFlow? nearby;
+
   /// Base URL for invite join links (#540), passed to the share invite
   /// so the QR and share link use this flavor's play host. Null keeps
   /// `joinLinkForCode`'s prod default.
   final Uri? linkBase;
+
+  /// Reports handled create failures; null uses the installed reporter.
+  final CrashReporter? reporter;
 
   @override
   State<CreateTablePage> createState() => _CreateTablePageState();
@@ -52,6 +93,10 @@ class _CreateTablePageState extends State<CreateTablePage> {
   TableMode _mode = TableMode.online;
   bool _busy = false;
   bool _failed = false;
+
+  /// Message for the failure note; null shows the connectivity text.
+  /// A server name rejection without field metadata lands here (#579).
+  String? _failureMessage;
   bool _nearbyUnavailable = false;
   String? _titleError;
   String? _hostNameError;
@@ -79,10 +124,11 @@ class _CreateTablePageState extends State<CreateTablePage> {
     if (_busy) return;
 
     // Client-side mirror of the server name rules (#71): the same
-    // rejection the server would return, before anything is sent. A
-    // blank title falls back to the default, and a blank host name is
-    // optional, so neither is validated.
-    final title = validateNameOrNull(NameKind.tableTitle, _nameController.text);
+    // rejection the server would return, before anything is sent. The
+    // title validated is the one that will actually be sent — a blank
+    // field falls back to the default, and the default itself must
+    // pass the server's name rules (#579).
+    final title = validateNameOrNull(NameKind.tableTitle, _title);
     final hostName = validateNameOrNull(
       NameKind.displayName,
       _hostNameController.text,
@@ -92,14 +138,19 @@ class _CreateTablePageState extends State<CreateTablePage> {
       _hostNameError = hostName;
     });
     if (_titleError != null || _hostNameError != null) return;
-    if (_mode == TableMode.nearby) {
-      // Nearby pairing lands with #31; say so instead of failing.
+    final nearby = widget.nearby;
+    if (_mode == TableMode.nearby && nearby == null) {
+      // This device cannot host a Nearby table; say so instead of failing.
       setState(() => _nearbyUnavailable = true);
       return;
     }
+    final creator = _mode == TableMode.nearby
+        ? nearby!.creator
+        : widget.tableCreator;
     setState(() {
       _busy = true;
       _failed = false;
+      _failureMessage = null;
       _nearbyUnavailable = false;
     });
     // Minted once per attempt, outside the call, so a screen-level
@@ -107,7 +158,7 @@ class _CreateTablePageState extends State<CreateTablePage> {
     // the same ID instead of creating a second table (#529).
     _pendingRequestId ??= newInviteRequestId();
     try {
-      final created = await widget.tableCreator.createTable(
+      final created = await creator.createTable(
         title: _title,
         mode: _mode,
         displayName: _hostNameController.text.trim(),
@@ -118,15 +169,43 @@ class _CreateTablePageState extends State<CreateTablePage> {
       final hostName = _hostNameController.text.trim();
       await Navigator.of(context).pushReplacement<void, void>(
         MaterialPageRoute(
-          builder: (context) => ShareInvitePage(
-            tableTitle: created.title,
-            canonicalCode: created.joinCode,
-            hostName: hostName.isEmpty ? null : hostName,
-            linkBase: widget.linkBase,
-          ),
+          builder: (context) => _mode == TableMode.nearby && nearby != null
+              ? nearby.shareBuilder(
+                  context,
+                  created,
+                  hostName.isEmpty ? null : hostName,
+                )
+              : ShareInvitePage(
+                  tableTitle: created.title,
+                  canonicalCode: created.joinCode,
+                  hostName: hostName.isEmpty ? null : hostName,
+                  linkBase: widget.linkBase,
+                ),
         ),
       );
     } on InviteException catch (error) {
+      // Report the failure before anything else, including the mounted
+      // check below: a failure that never reached the service leaves
+      // no server-side trace (#587), so the client report is the only
+      // record — and the page can be disposed mid-create (the user
+      // navigates away while the call is in flight). The report
+      // touches no BuildContext, so it is safe unmounted. The context
+      // is scrubbed by the reporter; the request ID joins this report
+      // to the service's `rpc` line when the call did reach the
+      // service.
+      (widget.reporter ?? CrashReporter.instance)?.report(
+        error,
+        StackTrace.empty,
+        context: {
+          'flow': 'create_session',
+          'failure': error.failure.name,
+          'mode': _mode.name,
+          // Always minted before the call (#529); null only if the
+          // minting ever moves, in which case the report simply
+          // carries a null request_id.
+          'request_id': _pendingRequestId,
+        },
+      );
       if (!mounted) return;
       // Any creation failure keeps the entered values for retry. The
       // attempt's request_id is kept only when the outcome is unknown
@@ -136,7 +215,30 @@ class _CreateTablePageState extends State<CreateTablePage> {
       }
       setState(() {
         _busy = false;
-        _failed = true;
+        _failed = false;
+        _failureMessage = null;
+        if (error.failure == InviteFailure.invalidName) {
+          // The server rejected a name: say which one and why, on the
+          // field itself, instead of the connectivity note (#579).
+          // Without the metadata, fall back to an honest name message.
+          final message = error.nameRejection == null
+              ? 'That name isn\u2019t allowed \u2014 try another.'
+              : nameRejectionMessage(
+                  error.nameKind ?? NameKind.tableTitle,
+                  error.nameRejection!,
+                );
+          switch (error.nameKind) {
+            case NameKind.tableTitle:
+              _titleError = message;
+            case NameKind.displayName:
+              _hostNameError = message;
+            case null:
+              _failed = true;
+              _failureMessage = message;
+          }
+        } else {
+          _failed = true;
+        }
       });
     }
   }
@@ -189,6 +291,7 @@ class _CreateTablePageState extends State<CreateTablePage> {
                           _mode = selection.single;
                           _nearbyUnavailable = false;
                           _failed = false;
+                          _failureMessage = null;
                           _pendingRequestId = null;
                         });
                       },
@@ -233,10 +336,11 @@ class _CreateTablePageState extends State<CreateTablePage> {
               ],
               if (_failed) ...[
                 const SizedBox(height: 16),
-                const _CreateNote(
+                _CreateNote(
                   message:
+                      _failureMessage ??
                       'Couldn\u2019t reach Dekki. Your table name and '
-                      'choices are saved \u2014 try again.',
+                          'choices are saved \u2014 try again.',
                 ),
               ],
               const SizedBox(height: 16),

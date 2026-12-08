@@ -26,7 +26,7 @@ pub struct LinkMember {
 }
 
 /// Which membership the account holder explicitly wants to keep.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum KeepMembership {
     /// Keep the guest's membership and bind it to the account.
     Guest,

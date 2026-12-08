@@ -179,3 +179,235 @@ proptest! {
         }
     }
 }
+
+mod account_link {
+    //! `Membership::link_account` against `spec/AccountLink.tla` (#66):
+    //! `Transfer` binds the guest's established ID to the account,
+    //! a pair is `held` until an explicit `Resolve`, the owner is never
+    //! retired, retirements wait for settlement, and no step creates a
+    //! member.
+    use super::*;
+    use dekki_table::account::{KeepMembership, LinkDecision};
+
+    const ACCOUNT_ID: MemberId = MemberId(2);
+
+    fn both() -> Membership<&'static str> {
+        let mut state = table();
+        state.join("account", ACCOUNT_ID, 1).unwrap();
+        state
+    }
+
+    fn live_count(state: &Membership<&'static str>, principal: &'static str) -> usize {
+        state
+            .table()
+            .members()
+            .iter()
+            .filter(|member| state.principal_for(**member) == Some(&principal))
+            .count()
+    }
+
+    #[test]
+    fn transfer_keeps_the_guest_member_id_and_replays_as_no_change() {
+        let mut state = table();
+        let version = state.table().version();
+        assert_eq!(
+            state.link_account(&"guest", "account", None, 0),
+            Ok(LinkDecision::Apply {
+                keep: FIRST,
+                retire: None
+            })
+        );
+        assert_eq!(state.active_member(&"account"), Some(FIRST));
+        assert_eq!(state.active_member(&"guest"), None);
+        assert!(state.table().accounts().contains(&FIRST));
+        assert_eq!(state.table().version(), version + 1);
+        // A retry after the commit finds no guest membership left.
+        assert_eq!(
+            state.link_account(&"guest", "account", None, 0),
+            Ok(LinkDecision::NoChange)
+        );
+        assert_eq!(state.table().version(), version + 1);
+    }
+
+    #[test]
+    fn eager_merge_counterexample_holds_the_pair_unchanged() {
+        // AccountLinkEagerMerge.cfg: both principals are members.
+        let mut state = both();
+        let before = state.clone();
+        assert_eq!(
+            state.link_account(&"guest", "account", None, 0),
+            Ok(LinkDecision::Held {
+                guest: FIRST,
+                account: ACCOUNT_ID
+            })
+        );
+        assert_eq!(state, before);
+        // A choice for a different pair is not this pair's choice.
+        let stale = Some((FIRST, MemberId(9), KeepMembership::Guest));
+        assert!(matches!(
+            state.link_account(&"guest", "account", stale, 0),
+            Ok(LinkDecision::Held { .. })
+        ));
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn resolve_keeps_one_id_retires_the_other_and_never_duplicates() {
+        for (keep, kept, retired) in [
+            (KeepMembership::Guest, FIRST, ACCOUNT_ID),
+            (KeepMembership::Account, ACCOUNT_ID, FIRST),
+        ] {
+            let mut state = both();
+            let decision = state
+                .link_account(&"guest", "account", Some((FIRST, ACCOUNT_ID, keep)), 0)
+                .unwrap();
+            assert_eq!(
+                decision,
+                LinkDecision::Apply {
+                    keep: kept,
+                    retire: Some(retired)
+                }
+            );
+            assert_eq!(state.active_member(&"account"), Some(kept));
+            assert_eq!(
+                state.member_for(&"account"),
+                Some(kept),
+                "live binding wins"
+            );
+            assert_eq!(state.state(retired), Some(MemberState::Retired));
+            assert_eq!(live_count(&state, "account"), 1);
+            assert_eq!(live_count(&state, "guest"), 0);
+            assert_eq!(state.active_member(&"guest"), None);
+        }
+    }
+
+    #[test]
+    fn the_owner_is_never_retired() {
+        // conflictOwner: the guest owns the table.
+        let mut state = Membership::create(Mode::Cloud, OWNER, "guest");
+        state.join("account", ACCOUNT_ID, 1).unwrap();
+        let before = state.clone();
+        assert_eq!(
+            state.link_account(
+                &"guest",
+                "account",
+                Some((OWNER, ACCOUNT_ID, KeepMembership::Account)),
+                0
+            ),
+            Ok(LinkDecision::OwnerMustRemain)
+        );
+        assert_eq!(state, before);
+        state
+            .link_account(
+                &"guest",
+                "account",
+                Some((OWNER, ACCOUNT_ID, KeepMembership::Guest)),
+                0,
+            )
+            .unwrap();
+        assert_eq!(state.active_member(&"account"), Some(OWNER));
+        assert_eq!(state.table().owner(), OWNER);
+    }
+
+    #[test]
+    fn retirements_and_leaving_members_wait_for_settlement() {
+        let mut state = both();
+        state
+            .apply(
+                Action::SelectGame {
+                    actor: OWNER,
+                    game: Game::Hearts,
+                },
+                0,
+            )
+            .unwrap();
+        state.apply(Action::BeginHand { actor: OWNER }, 0).unwrap();
+        let resolution = Some((FIRST, ACCOUNT_ID, KeepMembership::Guest));
+        let before = state.clone();
+        assert_eq!(
+            state.link_account(&"guest", "account", resolution, 0),
+            Ok(LinkDecision::WaitForSettlement)
+        );
+        assert_eq!(state, before);
+        // A member Away until settlement defers even a plain transfer.
+        let mut away = table();
+        away.apply(
+            Action::SelectGame {
+                actor: OWNER,
+                game: Game::Hearts,
+            },
+            0,
+        )
+        .unwrap();
+        away.apply(Action::BeginHand { actor: OWNER }, 0).unwrap();
+        away.leave(FIRST, 0).unwrap();
+        assert_eq!(
+            away.link_account(&"guest", "account", None, 0),
+            Ok(LinkDecision::WaitForSettlement)
+        );
+        // A plain transfer mid-hand retires nothing, so it applies.
+        let mut playing = table();
+        playing
+            .apply(
+                Action::SelectGame {
+                    actor: OWNER,
+                    game: Game::Hearts,
+                },
+                0,
+            )
+            .unwrap();
+        playing
+            .apply(Action::BeginHand { actor: OWNER }, 0)
+            .unwrap();
+        assert!(matches!(
+            playing.link_account(&"guest", "account", None, 0),
+            Ok(LinkDecision::Apply { retire: None, .. })
+        ));
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig {
+            rng_seed: proptest::test_runner::RngSeed::Fixed(66),
+            ..ProptestConfig::with_cases(256)
+        })]
+
+        /// `NoDuplicateMembership` and `MembersAndChipsPreserved`: over
+        /// random joins, transfers, resolutions and hand phases, no
+        /// principal ever holds two live memberships, no ID is created by
+        /// a link, and the guest never keeps a live membership after a
+        /// committed transfer.
+        #[test]
+        fn random_link_walk_never_duplicates_or_creates(
+            account_joins in any::<bool>(),
+            steps in prop::collection::vec(0u8..5, 0..24),
+        ) {
+            let mut state = table();
+            if account_joins {
+                state.join("account", ACCOUNT_ID, 1).unwrap();
+            }
+            let ids: Vec<MemberId> = state.table().members().iter().copied().collect();
+            for step in steps {
+                let before_ids = state.table().members().len();
+                match step {
+                    0 => { let _ = state.link_account(&"guest", "account", None, 0); }
+                    1 | 2 => {
+                        let keep = if step == 1 { KeepMembership::Guest } else { KeepMembership::Account };
+                        let _ = state.link_account(&"guest", "account", Some((FIRST, ACCOUNT_ID, keep)), 0);
+                    }
+                    3 => {
+                        let _ = state.apply(Action::SelectGame { actor: OWNER, game: Game::Hearts }, 0);
+                        let _ = state.apply(Action::BeginHand { actor: OWNER }, 0);
+                    }
+                    _ => { let _ = state.apply(Action::EndHand { actor: OWNER }, 0); }
+                }
+                prop_assert!(state.table().members().len() <= before_ids, "a link never creates a member");
+                prop_assert!(live_count(&state, "account") <= 1);
+                prop_assert!(live_count(&state, "guest") <= 1);
+                prop_assert!(live_count(&state, "account") + live_count(&state, "guest") <= 2);
+                for member in state.table().members() {
+                    prop_assert!(ids.contains(member), "only established IDs stay live");
+                }
+            }
+        }
+    }
+}

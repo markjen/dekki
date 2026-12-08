@@ -1,7 +1,8 @@
 # Public info site (#62): build the Eleventy site in site/, then check
 # every link (lychee) and every page for accessibility (pa11y-ci, WCAG2AA).
-# No deploy step yet: hosting is deferred until the apex domain is
-# decided (#53); see site/README.md.
+# No deploy step here: production deploys from site-deploy-prod.yml on
+# push to main, and PRs get a Firebase Hosting preview channel from
+# site-preview.yml; see site/README.md.
 
 name: Site
 

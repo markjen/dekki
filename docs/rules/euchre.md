@@ -18,11 +18,11 @@ a reduced deck is formally modeled in
 >    flipping the decision is a one-line config change. The
 >    session owner or leader can flip it in the admin UI (see §10);
 >    the flip applies to the next hand, never to the hand in progress.
-> 2. **Defending alone**: **not allowed** — only the
->    maker may go alone. The v1 module refuses runs that set
->    `allow_defend_alone`: no defend-alone flow is pinned yet, so the
->    admin UI shows that option as unavailable until a flow is pinned
->    (#42 follow-up).
+> 2. **Defending alone**: **not allowed** by default — only the
+>    maker may go alone. The defend-alone flow is pinned in §4 and
+>    modeled in [Euchre.tla](../../spec/Euchre.tla) behind
+>    `allow_defend_alone`, so the session owner or leader can turn it
+>    on in the admin UI (see §10), for the next hand.
 
 ## 1. Table, deck, and teams
 
@@ -83,21 +83,26 @@ once per round.
 - After trump is made (and after the dealer's discard, if any), the
   maker may **go alone**: the maker's partner sits out and plays no
   card all hand.
-- Only the maker may go alone. Defenders may not.
-- The first lead is left of the dealer — unless that seat is the
-  sitting-out partner, in which case the next playing seat leads.
+- **Defending alone** (off by default, `allow_defend_alone`): when the
+  maker goes alone, each defender in turn, clockwise from the maker,
+  may **defend alone** or decline. The first to accept plays alone:
+  their partner also sits out, and the hand is played one against one
+  (two cards per trick). If both decline, both defenders play. With
+  the option off, only the maker may go alone.
+- The first lead is left of the dealer — unless that seat sits out,
+  in which case the next playing seat clockwise leads.
 
 ## 5. Trick play
 
 - Five tricks. The leader of the first trick is left of the dealer
-  (skipping the sitting-out partner, §4); the winner of each trick
+  (skipping any seat that sits out, §4); the winner of each trick
   leads the next.
 - You must **follow suit** if you can: play a card of the led suit's
   effective suit (the left bower counts as trump, §3). If you hold no
   card of the led suit, you may play anything.
 - The trick winner is the highest trump played, or else the highest
-  card of the led suit. A trick has four plays, or three when a maker
-  plays alone.
+  card of the led suit. A trick has four plays, three when a maker
+  plays alone, or two when a defender also defends alone.
 
 ## 6. Scoring
 
@@ -109,9 +114,12 @@ Points go to teams, per hand:
 | 5, maker alone | 4 to the makers |
 | 3 or 4 | 1 to the makers |
 | 0, 1, or 2 (euchred) | 2 to the defenders |
+| 0, 1, or 2, defender alone | 4 to the defenders |
 
 - A maker playing alone who takes three or four tricks scores 1, like
-  any other make; only a five-trick march alone scores 4.
+  any other make; only a five-trick march alone scores 4 — also
+  against a lone defender.
+- A defender playing alone who euchres the lone maker scores 4.
 - The first team to reach the target score wins the match.
 
 ## 7. Visibility
@@ -127,7 +135,7 @@ Points go to teams, per hand:
 
 Pinned fallbacks when a seat's turn timer expires (#75):
 
-- **Bidding**: pass (or decline to go alone).
+- **Bidding**: pass (or decline to go alone, or to defend alone).
 - **Dealer forced to name trump**: name the suit of the dealer's
   highest card (ties go to the earliest suit in clubs, diamonds,
   hearts, spades order).
@@ -139,19 +147,25 @@ Pinned fallbacks when a seat's turn timer expires (#75):
 
 | Model (`spec/Euchre.tla`) | Rust (`crates/games/euchre`) |
 | --- | --- |
-| `bid1`, `bid2`, `discard`, `alone`, `play`, `done`, `thrown` | `Phase::{BidRound1, BidRound2, DealerDiscard, DeclareAlone, Play, Complete}` (+ `thrown_in`) |
-| `OrderUp`, `Pass1`, `NameTrump`, `Pass2`, `Discard`, `GoAlone`, `PlayWithPartner`, `Play` | `Action::{OrderUp, Pass, NameTrump, Discard, GoAlone, Play}` |
+| `bid1`, `bid2`, `discard`, `alone`, `defend`, `play`, `done`, `thrown` | `Phase::{BidRound1, BidRound2, DealerDiscard, DeclareAlone, DeclareDefendAlone, Play, Complete}` (+ `thrown_in`) |
+| `OrderUp`, `Pass1`, `NameTrump`, `Pass2`, `Discard`, `GoAlone`, `PlayWithPartner`, `DefendAlone`, `DeclineDefend`, `Play` | `Action::{OrderUp, Pass, NameTrump, Discard, GoAlone, Play}` (a defender's `GoAlone`/`Pass` in `DeclareDefendAlone`) |
 | `EffSuit`, `Strength` | `rules::{effective_suit, trick_strength}` |
 | `ComputeScores` | `rules::score_hand` |
 | `FirstLeader` | `State::first_leader` |
 | `STICK` | `Config::stick_the_dealer` |
+| `defendOn` | `Config::allow_defend_alone` |
+| `dalone`, `Out`, `NextIn` | `State::{defender_alone, sits_out, next_playing}` |
+| `DefendAloneShape`, `SittingOut` | `random_walk` invariants |
 | `NoThrownIn`, `Finishes` | `random_walk` tests; `thrown_in` on `State` |
 
 The model plays one hand with a reduced 16-card deck (ranks 9, 10, J,
 A; three cards per seat, three tricks) and a fixed deal, so TLC
-checks it exhaustively (14,003 states). The reduced deck still covers
-every scoring vector: makers take three (march), two (make), or one or
-none (euchred), with and without going alone.
+checks it exhaustively (31,557 states). The defend-alone flip is
+chosen per hand in `Init`, so one run checks both settings. The
+reduced deck still covers every scoring vector: makers take three
+(march), two (make), or one or none (euchred), with and without going
+alone, and with and without a lone defender (the `CoverNever*` probes
+each fail, proving the case is reachable).
 
 ## 10. Changing the configuration (admin UI)
 
@@ -166,9 +180,10 @@ the next hand, from the lobby's Table menu → **Euchre settings**
   `EuchreRedeal.cfg` with `STICK = FALSE`); it changes no flow
   variable, so there is no new model action for it (see the
   `SetEuchreConfig` note in `spec/GameFlow.tla`).
-- **Defend alone**: shown disabled. Defending alone is not allowed and
-  no defend-alone flow is pinned yet, so the server refuses any
-  request that sets it; flipping it is a #42 follow-up.
+- **Defend alone** (off by default): when on, a defender may defend
+  alone against a lone maker (§4, §6). Like stick-the-dealer, the
+  flip selects the per-hand `defendOn` setting the model already
+  checks; it adds no flow variable.
 
 The flip is between hands only: the hand in progress keeps the config
 it was dealt under, and the server refuses the command mid-hand, on an

@@ -1,19 +1,25 @@
 /// Embedded host on device: the app starts a host through the
-/// `dekki_host` plugin, and two clients play the lobby script against
-/// it over HTTPS — the same scripted sequence as
-/// `crates/host/tests/host_integration.rs`.
+/// `dekki_host` plugin, and two clients play against it over HTTPS —
+/// the same scripted sequence as `crates/host/tests/host_integration.rs`.
 ///
-/// The full mini-game (a second member joining and the two `Reveal`
-/// actions) needs the `Act` game-flow wiring (#73). `JoinSession`
-/// landed (#73), but this script does not join the second client, so
-/// it proves the negative, exactly as the Rust test does: it pairs,
-/// but it is not a member and cannot read the table.
+/// The lobby script runs first: a paired client that has not joined
+/// cannot read the table. Then the mini-game is played (#104): the
+/// second client resolves the invite and joins, both members are funded
+/// and seated, a heads-up Hold'em hand is dealt, the player to act folds
+/// through `Act`, the owner settles the hand, and the chips are
+/// conserved.
 ///
 /// Run on an emulator or simulator from `app/`:
 ///
 /// ```sh
 /// flutter test integration_test/embedded_host_test.dart
 /// ```
+///
+/// A second test pairs through the production pairing service over the
+/// pinned-TLS client (#103): a wrong fingerprint is refused by the TLS
+/// pin before the code is sent, a SAS mismatch aborts, and both trust
+/// paths (QR, and discovery with the SAS confirmed) pair and store the
+/// credential.
 ///
 /// The mobile-native workflow runs this on both.
 library;
@@ -24,7 +30,15 @@ import 'dart:io' show Directory, HttpClient;
 import 'package:dekki/api/gen/dekki/card/v1/commands.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
+import 'package:dekki/api/local_tls.dart';
+import 'package:dekki/api/table_read_sync.dart';
+import 'package:dekki/api/transport/invite_client.dart';
+import 'package:dekki/features/local/local_table_read_transport.dart';
+import 'package:dekki/features/local/pairing/local_pairing_service.dart';
+import 'package:dekki/features/local/pairing/sas.dart';
+import 'package:dekki/features/local/pairing/secure_credential_store.dart';
 import 'package:dekki_host/dekki_host.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -323,6 +337,125 @@ void main() {
         ),
       );
 
+      // The mini-game: Bob resolves Alice's invite and joins, both are
+      // funded and seated, Alice starts a heads-up hand, the player to
+      // act folds, and Alice settles it. Every step reads the current
+      // version first, so either client can send it.
+      expect(createdSession.hasJoinCode(), isTrue);
+      final code = createdSession.joinCode;
+      final resolved = await client.rpc<ResolveInviteResponse>(
+        base,
+        bob,
+        'ResolveInvite',
+        ResolveInviteRequest()..joinCode = code,
+        ResolveInviteResponse.fromBuffer,
+      );
+      expect(resolved.title, 'Friday');
+      final joined = await client.rpc<JoinSessionResponse>(
+        base,
+        bob,
+        'JoinSession',
+        JoinSessionRequest()
+          ..requestId = _requestId(101)
+          ..joinCode = code
+          ..displayName = 'Bob',
+        JoinSessionResponse.fromBuffer,
+      );
+      expect(joined.session.members, hasLength(2));
+      final bobMemberId = joined.session.members
+          .firstWhere((member) => member.displayName == 'Bob')
+          .memberId;
+
+      Future<SessionView> view(String credential) async {
+        final response = await client.rpc<GetSessionResponse>(
+          base,
+          credential,
+          'GetSession',
+          GetSessionRequest()..sessionId = sessionId,
+          GetSessionResponse.fromBuffer,
+        );
+        return response.session;
+      }
+
+      Future<SessionView> send(
+        String credential,
+        int n,
+        ApplyCommandRequest request,
+      ) async {
+        final current = await view(credential);
+        final response = await client.rpc<ApplyCommandResponse>(
+          base,
+          credential,
+          'ApplyCommand',
+          request
+            ..sessionId = sessionId
+            ..requestId = _requestId(n)
+            ..expectedStateVersion = current.stateVersion
+            ..authorityEpoch = Int64.ZERO
+            ..expectedTurnToken = Int64.ZERO,
+          ApplyCommandResponse.fromBuffer,
+        );
+        return response.session;
+      }
+
+      await send(
+        alice,
+        102,
+        ApplyCommandRequest()
+          ..adjustStack = (AdjustStack()
+            ..memberId = bobMemberId
+            ..kind = AdjustKind.ADJUST_KIND_GRANT
+            ..delta = Int64(1000)
+            ..reason = 'starting stack'),
+      );
+      await send(
+        alice,
+        103,
+        ApplyCommandRequest()
+          ..setSeat = (SeatChange()
+            ..memberId = bobMemberId
+            ..seatNumber = 2),
+      );
+      await send(
+        bob,
+        104,
+        ApplyCommandRequest()..setReady = (SetReady()..ready = true),
+      );
+      final started = await send(
+        alice,
+        105,
+        ApplyCommandRequest()..startHand = Empty(),
+      );
+      expect(started.hasActiveHand(), isTrue);
+      final hand = started.activeHand;
+      expect(hand.hasActingMemberId(), isTrue);
+      final actor = hand.actingMemberId == bobMemberId ? bob : alice;
+      final folded = await send(
+        actor,
+        106,
+        ApplyCommandRequest()
+          ..act = (TurnCommand()
+            ..handId = hand.handId
+            ..holdEm = (HoldEmCommand()..fold = Empty())),
+      );
+      // A fold heads-up ends the hand: nobody is left to act.
+      expect(
+        folded.hasActiveHand() && folded.activeHand.hasActingMemberId(),
+        isFalse,
+      );
+      await send(alice, 107, ApplyCommandRequest()..endHand = Empty());
+      // Chips are conserved across the settled hand: the blinds moved
+      // to the winner, and the table still holds both starting stacks.
+      for (final credential in [alice, bob]) {
+        final settled = await view(credential);
+        expect(settled.phase, Phase.PHASE_BETWEEN_HANDS);
+        final total = settled.members.fold<int>(
+          0,
+          (sum, member) => sum + member.stack.toInt(),
+        );
+        expect(total, 2000);
+      }
+
       await session.stop();
       session = null;
       // The STOPPED event is posted to the event loop as the serve
@@ -342,4 +475,170 @@ void main() {
       }
     }
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  testWidgets('pairs over the pinned-TLS client on device', (_) async {
+    final dir = Directory.systemTemp.createTempSync('dekki_pinned_pairing_');
+    final host = DekkiHost();
+    HostSession? session;
+    try {
+      session = await host.start(dataDir: dir.path);
+      final endpoint = Uri.parse('https://127.0.0.1:${session.port}');
+      final fingerprint = session.fingerprint;
+      final memory = _MemoryStore();
+      final store = LocalCredentialStore(store: memory);
+
+      // A fingerprint that is not the host's: the pinned client refuses
+      // the TLS connection, so the code is never sent and nothing is
+      // stored.
+      final wrong =
+          '${fingerprint[0] == '0' ? '1' : '0'}${fingerprint.substring(1)}';
+      final impostor = LocalPairingService(
+        endpoint: endpoint,
+        fingerprint: wrong,
+        trust: LocalPairingTrust.qr,
+        credentialStore: store,
+      );
+      await expectLater(
+        impostor.pair(code: session.localCode),
+        throwsA(
+          isA<LocalPairingException>().having(
+            (error) => error.failure,
+            'failure',
+            LocalPairingFailure.wrongFingerprint,
+          ),
+        ),
+      );
+      impostor.close();
+      expect(memory.values, isEmpty);
+
+      // Discovery path: the SAS comes from the pinned connection; a
+      // mismatch aborts the attempt for good.
+      final mismatched = LocalPairingService(
+        endpoint: endpoint,
+        fingerprint: fingerprint,
+        trust: LocalPairingTrust.discovered,
+        credentialStore: store,
+      );
+      expect(await mismatched.fetchSas(), shortAuthString(fingerprint));
+      expect(mismatched.confirmSas('000-000'), isFalse);
+      await expectLater(
+        mismatched.pair(code: session.localCode),
+        throwsA(
+          isA<LocalPairingException>().having(
+            (error) => error.failure,
+            'failure',
+            LocalPairingFailure.aborted,
+          ),
+        ),
+      );
+      mismatched.close();
+      expect(memory.values, isEmpty);
+
+      // Discovery path with the SAS confirmed pairs and stores the
+      // host-minted subject and credential.
+      final discovered = LocalPairingService(
+        endpoint: endpoint,
+        fingerprint: fingerprint,
+        trust: LocalPairingTrust.discovered,
+        credentialStore: store,
+      );
+      final sas = await discovered.fetchSas();
+      expect(discovered.confirmSas(sas), isTrue);
+      final credential = await discovered.pair(code: session.localCode);
+      discovered.close();
+      final stored = await store.read(fingerprint);
+      expect(stored?.credential, credential);
+      expect(stored?.subject, startsWith('lp-'));
+
+      // QR path: the fingerprint arrived out of band, so the pinned
+      // connection alone authenticates the host. A wrong code is refused.
+      final qr = LocalPairingService(
+        endpoint: endpoint,
+        fingerprint: fingerprint,
+        trust: LocalPairingTrust.qr,
+        credentialStore: store,
+      );
+      await expectLater(
+        qr.pair(code: '0000-0000'),
+        throwsA(
+          isA<LocalPairingException>().having(
+            (error) => error.failure,
+            'failure',
+            LocalPairingFailure.wrongCode,
+          ),
+        ),
+      );
+      final second = await qr.pair(code: session.localCode);
+      qr.close();
+      expect(second, isNot(credential));
+      expect((await store.read(fingerprint))?.credential, second);
+
+      // Table reads over the paired host (#575): create a table as the
+      // paired principal, read it through the local transport, then
+      // stop the host and see "Waiting for host".
+      final pinned = LocalTls.pinnedClient(fingerprint: fingerprint);
+      try {
+        final created = await createSession(
+          pinned,
+          endpoint,
+          request: CreateSessionRequest(
+            requestId: newInviteRequestId(),
+            title: 'Local',
+            displayName: 'Ada',
+          ),
+          token: second,
+        );
+        final sync = TableReadSync(
+          sessionId: created.session.sessionId,
+          transport: LocalTableReadTransport(
+            endpoint: endpoint,
+            client: pinned,
+          ),
+          tokens: LocalTableTokens(fingerprint: fingerprint, store: store),
+        );
+        try {
+          await sync.show(TablePollMode.lobby);
+          expect(sync.current.connection, TableConnection.connected);
+          expect(sync.current.session?.title, 'Local');
+          expect(sync.current.session?.members.single.displayName, 'Ada');
+
+          await session.stop();
+          session = null;
+          await sync.show(TablePollMode.playing);
+          expect(sync.current.connection, TableConnection.waitingForHost);
+          // The table stays visible while the host is away.
+          expect(sync.current.session?.title, 'Local');
+        } finally {
+          await sync.dispose();
+        }
+      } finally {
+        pinned.close();
+      }
+    } finally {
+      if (session != null) {
+        await session.stop();
+      }
+      if (dir.existsSync()) {
+        dir.deleteSync(recursive: true);
+      }
+    }
+  }, timeout: const Timeout(Duration(minutes: 2)));
+}
+
+/// An in-memory stand-in for secure storage.
+final class _MemoryStore implements SecureValueStore {
+  final values = <String, String>{};
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    values.remove(key);
+  }
 }

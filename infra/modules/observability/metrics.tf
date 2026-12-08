@@ -9,6 +9,11 @@
 #
 # `dekki_invite_lockouts` counts the `event="invite_lockout"` lines the
 # service emits when code or IP lockouts start.
+#
+# `dekki_create_session_errors` counts the `event="rpc"` lines for
+# `CreateSession` that did not return `ok`, excluding
+# `invalid_argument` — name validation and malformed requests are user
+# errors, not service failures (#587).
 
 resource "google_logging_metric" "rpc_total" {
   project     = var.project_id
@@ -27,6 +32,18 @@ resource "google_logging_metric" "rpc_errors" {
   name        = "dekki_rpc_errors"
   description = "Dekki RPCs that did not return ok, from the structured rpc log lines (#101)."
   filter      = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${var.service_name}\" AND jsonPayload.event=\"rpc\" AND jsonPayload.code!=\"ok\""
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+    unit        = "1"
+  }
+}
+
+resource "google_logging_metric" "create_session_errors" {
+  project     = var.project_id
+  name        = "dekki_create_session_errors"
+  description = "Dekki CreateSession RPCs that did not return ok, excluding invalid_argument (name validation and malformed requests), from the structured rpc log lines (#587). What remains is a user who could not create a table for a service-side reason: unauthenticated, unavailable, internal, and the rest."
+  filter      = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${var.service_name}\" AND jsonPayload.event=\"rpc\" AND jsonPayload.method=\"CreateSession\" AND jsonPayload.code!=\"ok\" AND jsonPayload.code!=\"invalid_argument\""
   metric_descriptor {
     metric_kind = "DELTA"
     value_type  = "INT64"

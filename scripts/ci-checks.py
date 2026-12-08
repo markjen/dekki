@@ -40,9 +40,11 @@ MODEL_STATE_BUDGET = {
     # first-hand score vector spawns a second-hand subtree. The 250,000
     # budget leaves headroom for one more score vector family.
     "HeartsMatch": 250_000,
-    # Euchre: one hand, reduced 16-card deck, 14,003 states. The 20,000
-    # budget leaves headroom for a wider deal or an extra trick.
-    "Euchre": 20_000,
+    # Euchre: one hand, reduced 16-card deck, 14,003 states. Grew to
+    # 31,557 when the defend-alone flip (#42) joined as a per-hand choice
+    # (both settings in one run, plus the defenders' decide step). The
+    # 45,000 budget leaves headroom for a wider deal or an extra trick.
+    "Euchre": 45_000,
     "HoldemBetting": 16_000,
     "HoldemPots": 11_000,
     "InviteLimits": 15_000,  # Rolling windows and join rotation, 10,300 states.

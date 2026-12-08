@@ -11,6 +11,8 @@
 /// optional and shown only when the resolver can supply them.
 library;
 
+import '../lobby/report_name_validation.dart';
+
 /// What a resolved invite shows before joining.
 final class TablePreview {
   const TablePreview({
@@ -58,7 +60,10 @@ final class TablePreview {
 /// one message: the UI must not tell a guesser which codes once existed.
 /// `rateLimited` is the same user-facing outcome (ask the host for a new
 /// link) after too many wrong tries lock a code for an hour.
-enum InviteFailure { inactive, rateLimited, unavailable }
+/// `invalidName` is a name the server rejected (#71): the exception
+/// carries which name and why, so the screen can show the rejection on
+/// the field itself instead of a connectivity error (#579).
+enum InviteFailure { inactive, rateLimited, unavailable, invalidName }
 
 /// The outcome of resolving an invite code.
 sealed class InviteResolution {
@@ -147,10 +152,22 @@ final class JoinedTable {
 ///
 /// Resolution returns [InviteResolution] instead of throwing; creation and
 /// joining throw because they have no preview to return.
+///
+/// For [InviteFailure.invalidName], [nameKind] and [nameRejection] carry
+/// the server's `ErrorInfo` metadata (`name_kind`, `name_reason`) so the
+/// screen can show the rejection on the field itself (#579). They are
+/// null for the other failures, and also when the server omits the
+/// metadata — the screen then falls back to a generic name message.
 final class InviteException implements Exception {
-  const InviteException(this.failure);
+  const InviteException(this.failure, {this.nameKind, this.nameRejection});
 
   final InviteFailure failure;
+
+  /// Which name the server rejected, for [InviteFailure.invalidName].
+  final NameKind? nameKind;
+
+  /// Why the server rejected it, for [InviteFailure.invalidName].
+  final NameRejection? nameRejection;
 }
 
 /// The three invite collaborators together, for app wiring.

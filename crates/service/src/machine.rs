@@ -24,7 +24,7 @@ use dekki_proto::v1::{BigTwoRules, EuchreRules, GameRules, game_rules::Settings 
 use dekki_rules_core::Seat;
 use dekki_table::{
     StatusClass,
-    account::delete::TOMBSTONE_NAME,
+    account::{KeepMembership, LinkDecision, delete::TOMBSTONE_NAME},
     chips::{Adjustment, ChipCommand, ChipError, ChipEvent, Chips},
     command::{Applied, Context, Machine},
     flow::FlowPhase,
@@ -351,6 +351,20 @@ pub enum TableCommand {
     /// as "Deleted player". The owner is refused: deleting an owner's
     /// account archives the table instead (privacy-data.md §3).
     RequestDelete,
+    /// Link the actor's guest membership to a verified account (#66,
+    /// `spec/AccountLink.tla`). Only the account-link driver issues this,
+    /// after verifying control of both identities: no wire command maps
+    /// to it. The actor is the guest principal; `account` is the verified
+    /// account principal; `resolution` is the account holder's explicit
+    /// choice for a held pair. Only an applied decision commits; any other
+    /// decision refuses with [`TableError::LinkNotApplied`] and writes
+    /// nothing.
+    LinkAccount {
+        /// The verified account principal.
+        account: Principal,
+        /// The explicit choice for exactly this (guest, account) pair.
+        resolution: Option<(MemberId, MemberId, KeepMembership)>,
+    },
     /// Mint the session's first invite (creator only, #73 invites
     /// slice). `CreateSession` creates the head without a code and
     /// mints right after, so the HMAC-tag reservation lands with this
@@ -431,6 +445,12 @@ pub enum TableError {
     /// `RotateInvite`.
     #[error("the invite is already minted")]
     InviteAlreadyMinted,
+    /// An account link decided something other than an applied transfer
+    /// (#66): nothing to transfer, a held pair, a stale choice, a
+    /// retirement waiting for settlement, or a choice that would retire
+    /// the owner. Nothing commits; the link driver records the decision.
+    #[error("account link not applied: {0:?}")]
+    LinkNotApplied(LinkDecision),
 }
 
 /// Apply one flow step's chip movements to the ledger, in event order
@@ -545,6 +565,8 @@ impl TableError {
             Self::InviteAlreadyMinted => StatusClass::FailedPrecondition,
             Self::Chips(error) => error.clone().status(),
             Self::Flow(refusal) => refusal.status,
+            // The link driver reads the decision; a client never sees it.
+            Self::LinkNotApplied(_) => StatusClass::FailedPrecondition,
         }
     }
 }
@@ -866,8 +888,7 @@ impl TableMachine {
                     stick_the_dealer: *stick_the_dealer,
                     allow_defend_alone: *allow_defend_alone,
                 };
-                // Refuses defending alone (and a zero target): the v1
-                // module has no defend-alone flow.
+                // Refuses a zero target.
                 config
                     .validate()
                     .map_err(|_| TableError::Flow(FlowRefusal::invalid_rules()))?;
@@ -1265,6 +1286,36 @@ impl TableMachine {
                     }
                 }
                 next.ready.remove(&member);
+                Ok(Applied {
+                    state: next,
+                    events: vec![TableEvent::SessionChanged],
+                })
+            }
+            TableCommand::LinkAccount {
+                account,
+                resolution,
+            } => {
+                let mut next = state.clone();
+                let decision = next.membership.link_account(
+                    principal,
+                    account.clone(),
+                    *resolution,
+                    entropy(ctx),
+                )?;
+                let LinkDecision::Apply { retire, .. } = decision else {
+                    return Err(TableError::LinkNotApplied(decision));
+                };
+                // The kept ID keeps its name, seat, stack and history. A
+                // retired one leaves like a removed member: retirement
+                // only happens between hands, so its seat frees at once.
+                if let Some(retired) = retire {
+                    next.display_names.remove(&retired);
+                    let lifecycle = next.lifecycle().clone();
+                    if let Some(seating) = next.seating.as_mut() {
+                        let _ = seating.stand_up(&lifecycle, retired);
+                    }
+                    next.ready.remove(&retired);
+                }
                 Ok(Applied {
                     state: next,
                     events: vec![TableEvent::SessionChanged],
@@ -3166,7 +3217,7 @@ mod tests {
     }
 
     #[test]
-    fn set_euchre_config_refuses_defend_alone() {
+    fn set_euchre_config_turns_on_defend_alone() {
         let (machine, owner, _guest, mut state) = funded_two_member_state();
         let selected = apply(
             &machine,
@@ -3178,9 +3229,9 @@ mod tests {
         )
         .expect("select succeeds");
         state = selected.state;
-        // Defending alone has no pinned flow yet (#42), so the v1 module
-        // refuses any run that sets it.
-        let refused = apply(
+        // The defend-alone flip is pinned (#42): the owner turns it on
+        // between hands, and the selected rules carry it.
+        let flipped = apply(
             &machine,
             &state,
             &owner,
@@ -3189,9 +3240,20 @@ mod tests {
                 allow_defend_alone: true,
             },
         )
-        .expect_err("defending alone is refused");
-        assert!(matches!(refused, TableError::Flow(_)));
-        assert_eq!(refused.status(), StatusClass::InvalidArgument);
+        .expect("defending alone can be turned on");
+        let rules = flipped
+            .state
+            .selected_rules
+            .as_ref()
+            .expect("rules are selected");
+        match &rules.settings {
+            Some(WireSettings::Euchre(settings)) => {
+                assert!(settings.allow_defend_alone, "the flip sticks");
+                assert!(settings.stick_the_dealer);
+                assert_eq!(settings.target_score, 10, "the target is kept");
+            }
+            other => panic!("expected Euchre settings, got {other:?}"),
+        }
     }
 
     #[test]
@@ -4801,5 +4863,83 @@ mod tests {
         )
         .expect("the acting member's legal action applies");
         assert_eq!(machine.turn_token(&applied.state), Some(2));
+    }
+
+    /// `spec/AccountLink.tla` through the machine (#66): a plain transfer
+    /// rebinds the guest's established ID to the account; a held pair
+    /// refuses and commits nothing; an explicit choice retires the other
+    /// ID and frees its name; the guest keeps no live membership.
+    #[test]
+    fn link_account_transfers_holds_and_resolves() {
+        use dekki_table::account::{KeepMembership, LinkDecision};
+        let machine = TableMachine;
+        let (owner, guest, account) =
+            (principal("owner"), principal("guest"), principal("account"));
+        let join = |name: &str| TableCommand::Join {
+            invite_epoch: 1,
+            display_name: name.to_owned(),
+        };
+        let state = SessionState::create(
+            "Friday".to_owned(),
+            owner,
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        let state = apply(&machine, &state, &guest, &join("Guest"))
+            .expect("guest joins")
+            .state;
+        let guest_id = state.active_member(&guest).expect("guest member");
+
+        // Transfer: no account membership on this table.
+        let link = TableCommand::LinkAccount {
+            account: account.clone(),
+            resolution: None,
+        };
+        let linked = apply(&machine, &state, &guest, &link)
+            .expect("transfer applies")
+            .state;
+        assert_eq!(linked.active_member(&account), Some(guest_id));
+        assert_eq!(linked.active_member(&guest), None);
+        assert_eq!(
+            linked.display_names.get(&guest_id).map(String::as_str),
+            Some("Guest")
+        );
+        let replay = apply(&machine, &linked, &guest, &link).expect_err("nothing left to transfer");
+        assert_eq!(replay, TableError::LinkNotApplied(LinkDecision::NoChange));
+
+        // Held: both principals are members.
+        let both = apply(&machine, &state, &account, &join("Account"))
+            .expect("account joins")
+            .state;
+        let account_id = both.active_member(&account).expect("account member");
+        let held = apply(&machine, &both, &guest, &link).expect_err("pair is held");
+        assert_eq!(
+            held,
+            TableError::LinkNotApplied(LinkDecision::Held {
+                guest: guest_id,
+                account: account_id
+            })
+        );
+        assert_eq!(held.status(), StatusClass::FailedPrecondition);
+
+        // Resolve: keep the account's ID, retire the guest's.
+        let resolve = TableCommand::LinkAccount {
+            account: account.clone(),
+            resolution: Some((guest_id, account_id, KeepMembership::Account)),
+        };
+        let resolved = apply(&machine, &both, &guest, &resolve)
+            .expect("resolution applies")
+            .state;
+        assert_eq!(resolved.active_member(&account), Some(account_id));
+        assert_eq!(resolved.active_member(&guest), None);
+        assert_eq!(
+            resolved.membership.state(guest_id),
+            Some(MemberState::Retired)
+        );
+        assert!(!resolved.display_names.contains_key(&guest_id));
+        assert_eq!(
+            resolved.lifecycle().members().len(),
+            both.lifecycle().members().len() - 1
+        );
     }
 }
