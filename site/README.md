@@ -111,14 +111,12 @@ and `play.dekki.games` still serves the Flutter app.
   deploy identity is never exercised from PR code: the build job has
   no GCP credentials, and the deploy job checks out `main` and
   deploys only the prebuilt artifact under `main`'s `firebase.json`.
-  Same-repo PRs only; fork PRs get no preview. **Outstanding step
-  (Terraform, tracked on #62):** the WIF provider condition and the
-  service-account binding do not admit `site-preview.yml` yet — until
-  `infra/bootstrap/main.tf` adds it (provider condition + a
-  `deploy_site_preview_wif` binding, same pattern as
-  `deploy_site_prod_wif`), the preview deploy job fails at
-  authentication and no preview URL is posted; the build job still
-  runs and proves the site builds.
+  Same-repo PRs only; fork PRs get no preview. The WIF provider
+  condition and the `deploy_site_preview_wif` service-account
+  binding in `infra/bootstrap/main.tf` admit `site-preview.yml`
+  (same pattern as `deploy_site_prod_wif`), so the deploy job
+  authenticates as `dekki-deploy-production` and posts the preview
+  URL.
 - **Verify:** `https://dekki-landing.web.app/` always serves the new
   release; `https://dekki.games/` serves it once the custom domain
   has moved and its certificate has provisioned (usually within a

@@ -10,24 +10,17 @@
 # Trigger: pull_request_target, NOT pull_request. The deploy identity
 # is the github-deploy WIF provider in dekki-prod and the
 # dekki-deploy-production service account (firebasehosting.admin is
-# in local.deploy_roles) — the provider condition and the WIF binding
-# admit only refs/heads/main, so a pull_request run (ref
-# refs/pull/N/merge) could never authenticate. pull_request_target
-# runs the workflow file from main, so its token carries ref ==
-# refs/heads/main and workflow_ref ==
+# in local.deploy_roles), admitted for this workflow by the provider
+# condition and the deploy_site_preview_wif binding in
+# infra/bootstrap/main.tf (same pattern as deploy_site_prod_wif).
+# The provider condition and the binding admit only refs/heads/main,
+# so a pull_request run (ref refs/pull/N/merge) could never
+# authenticate. pull_request_target runs the workflow file from
+# main, so its token carries ref == refs/heads/main and
+# workflow_ref ==
 # markjen/dekki/.github/workflows/site-preview.yml@refs/heads/main.
 # Consequence: this workflow cannot preview its own PR — it starts
 # working for PRs opened after it lands on main.
-#
-# BLOCKER (Terraform, out of scope for this change): the WIF provider
-# condition and the service-account binding do not admit this workflow
-# yet — they name only deploy.yml, web-deploy.yml,
-# web-deploy-prod.yml and site-deploy-prod.yml. Until
-# infra/bootstrap/main.tf adds site-preview.yml to the
-# github_deploy provider condition and adds a deploy_site_preview_wif
-# binding for it (same pattern as deploy_site_prod_wif), the deploy
-# job fails at "Authenticate to Google Cloud" and no preview URL is
-# posted. The build job still runs and proves the site builds. See #62.
 #
 # Security (#136): the deploy identity must never be exercised from
 # untrusted PR code, so the two jobs are separated by credential:
