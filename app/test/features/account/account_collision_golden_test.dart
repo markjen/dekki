@@ -13,6 +13,7 @@ class _GoldenAuthClient implements AccountAuthClient {
   @override
   Future<SignInOutcome> signInOrUpgrade(AccountProvider provider) async =>
       const SignInExistingAccount(
+        targetAccountId: 'uid-priya',
         targetIdentityToken: 'tok',
         targetSession: AccountSession.signedIn(
           provider: AccountProvider.google,

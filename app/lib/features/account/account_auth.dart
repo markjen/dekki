@@ -113,12 +113,18 @@ final class SignInCancelled extends SignInOutcome {
 
 /// The chosen credential already belongs to an existing account: open the
 /// `#66` `AccountLinkService` flow using [targetIdentityToken].
+///
+/// [targetAccountId] is a stable identifier for the target account (such as the
+/// Firebase UID or `issuer:subject`) used to key idempotent `BeginAccountLink`
+/// retries even when the provider issues a fresh ID token on retry.
 final class SignInExistingAccount extends SignInOutcome {
   const SignInExistingAccount({
+    required this.targetAccountId,
     required this.targetIdentityToken,
     required this.targetSession,
   });
 
+  final String targetAccountId;
   final String targetIdentityToken;
   final AccountSession targetSession;
 }
@@ -392,7 +398,7 @@ class AccountController extends ChangeNotifier {
   PendingAccountLink? _pendingLink;
 
   // Idempotency keys held across retries whose outcome is unknown (#88 / #565).
-  String? _pendingBeginToken;
+  String? _pendingBeginTargetAccountId;
   String? _pendingBeginRequestId;
   ({
     String linkId,
@@ -409,7 +415,7 @@ class AccountController extends ChangeNotifier {
   PendingAccountLink? get pendingLink => _pendingLink;
 
   void _clearBeginAttempt() {
-    _pendingBeginToken = null;
+    _pendingBeginTargetAccountId = null;
     _pendingBeginRequestId = null;
   }
 
@@ -440,12 +446,13 @@ class AccountController extends ChangeNotifier {
       case SignInFailed(:final message):
         return SignInStepError(message);
       case SignInExistingAccount(
+        :final targetAccountId,
         :final targetIdentityToken,
         :final targetSession,
       ):
-        if (_pendingBeginToken != targetIdentityToken ||
+        if (_pendingBeginTargetAccountId != targetAccountId ||
             _pendingBeginRequestId == null) {
-          _pendingBeginToken = targetIdentityToken;
+          _pendingBeginTargetAccountId = targetAccountId;
           _pendingBeginRequestId = _requestId();
         }
         final requestId = _pendingBeginRequestId!;
@@ -458,6 +465,8 @@ class AccountController extends ChangeNotifier {
           return await _applyLinkStatus(status, targetSession);
         } on AccountLinkConnectError catch (error) {
           if (error.isKnownRejection) {
+            // The server has recorded the definitive rejection for this
+            // request_id, so replaying it would return the same rejection.
             _clearBeginAttempt();
           }
           return const SignInStepError(
@@ -508,6 +517,8 @@ class AccountController extends ChangeNotifier {
       return await _applyLinkStatus(status, pending.targetSession);
     } on AccountLinkConnectError catch (error) {
       if (error.isKnownRejection) {
+        // The server has recorded the definitive rejection for this
+        // request_id, so replaying it would return the same rejection.
         _clearResolveAttempt();
       }
       return const SignInStepError('Could not save your choice. Try again.');

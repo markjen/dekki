@@ -287,6 +287,7 @@ void main() {
       );
       final auth = _FakeAuthClient(
         onSignIn: (_) async => const SignInExistingAccount(
+          targetAccountId: 'uid-priya',
           targetIdentityToken: 'tok-target',
           targetSession: target,
         ),
@@ -383,6 +384,7 @@ void main() {
       );
       final auth = _FakeAuthClient(
         onSignIn: (_) async => const SignInExistingAccount(
+          targetAccountId: 'uid-priya',
           targetIdentityToken: 'tok-target',
           targetSession: target,
         ),
@@ -440,6 +442,7 @@ void main() {
       );
       final auth = _FakeAuthClient(
         onSignIn: (_) async => const SignInExistingAccount(
+          targetAccountId: 'uid-sam',
           targetIdentityToken: 'tok-sam',
           targetSession: target,
         ),
@@ -560,9 +563,11 @@ void main() {
         provider: AccountProvider.google,
         displayName: 'Priya',
       );
+      var tokenCounter = 0;
       final auth = _FakeAuthClient(
-        onSignIn: (_) async => const SignInExistingAccount(
-          targetIdentityToken: 'tok-retry',
+        onSignIn: (_) async => SignInExistingAccount(
+          targetAccountId: 'uid-priya',
+          targetIdentityToken: 'tok-retry-${++tokenCounter}',
           targetSession: target,
         ),
       );
@@ -602,7 +607,8 @@ void main() {
         ),
       );
 
-      // First beginLink throws; retry must reuse the exact same request_id.
+      // First beginLink throws; retry gets a fresh provider token for the same
+      // account and must still reuse the exact same request_id.
       await tester.tap(find.text('Open sign in'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue with Google'));
@@ -614,6 +620,7 @@ void main() {
 
       await tester.tap(find.text('Continue with Google'));
       await tester.pumpAndSettle();
+      expect(tokenCounter, 2);
       expect(link.beginRequestIds, ['req-1', 'req-1']);
 
       // Fallback labels when conflictInfo is absent must not expose raw IDs.
@@ -652,6 +659,7 @@ void main() {
       );
       final auth = _FakeAuthClient(
         onSignIn: (_) async => const SignInExistingAccount(
+          targetAccountId: 'uid-priya',
           targetIdentityToken: 'tok-pending',
           targetSession: target,
         ),
