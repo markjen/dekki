@@ -2,6 +2,8 @@
 //! delivery must match the current hand and turn inside the transaction
 //! before any automatic game action is selected (`spec/Timers.tla`).
 
+pub mod presence;
+
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
