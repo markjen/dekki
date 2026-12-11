@@ -760,6 +760,22 @@ loads of `/j/<code>` serve `index.html`, CSP + HSTS headers, and
 `Content-Type: application/json` for the app-link association
 files once they exist).
 
+Cache policy (#590): no URL in the Flutter web build output is
+content-hashed (`main.dart.js`, `flutter_bootstrap.js`, `index.html`
+at SPA routes, asset manifests), so the catch-all header rule in
+`firebase.json` sets `Cache-Control: public, max-age=0,
+s-maxage=3600, must-revalidate` instead of Hosting's default
+`max-age=3600`. Browsers revalidate every file on load (the ETag
+keeps unchanged files a 304), so a new deploy reaches a client that
+cached the previous build without a hard refresh; the CDN keeps
+caching between deploys (`s-maxage=3600`, and Hosting purges the CDN
+on every deploy). `scripts/ci-checks.py --web-cache-headers` pins
+the policy in CI, and both web deploy workflows verify the
+`main.dart.js` header after deploying. A client that cached a build
+from before this policy landed can still hold it for the remainder
+of that response's hour — no header change reaches an already
+cached response.
+
 Provider note: the Firebase Hosting resources (`google_firebase_hosting_site`,
 `google_firebase_hosting_custom_domain`) exist only in the
 `hashicorp/google-beta` provider in 8.x — the GA `google` provider

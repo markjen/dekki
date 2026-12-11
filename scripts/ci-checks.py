@@ -152,6 +152,56 @@ def check_doc_links():
     return bool(broken)
 
 
+def check_web_cache_headers():
+    """Pin the web deploy cache policy in firebase.json (#590).
+
+    No URL in the Flutter web build output is content-hashed
+    (main.dart.js, flutter_bootstrap.js, index.html served at SPA
+    routes, asset manifests), so Firebase Hosting's default
+    Cache-Control max-age=3600 lets a cached client keep running the
+    previous build for up to an hour after a deploy. The catch-all
+    header rule must therefore force browser revalidation
+    (max-age=0 + must-revalidate; the ETag keeps unchanged files a
+    304), while s-maxage may keep the CDN caching between deploys
+    because Hosting purges the CDN on every deploy. No narrower rule
+    may reintroduce a positive browser max-age.
+    """
+    config = json.loads((ROOT / "firebase.json").read_text())
+    rules = config["hosting"]["headers"]
+    problems = []
+    catch_all = None
+    for rule in rules:
+        headers = {header["key"].lower(): header["value"] for header in rule["headers"]}
+        if rule.get("source") == "**":
+            catch_all = headers
+        cache_control = headers.get("cache-control")
+        if cache_control is None:
+            continue
+        directives = {
+            part.strip().split("=", 1)[0].lower(): part.strip().partition("=")[2]
+            for part in cache_control.split(",")
+        }
+        if directives.get("max-age") != "0":
+            problems.append(
+                f"firebase.json rule {rule.get('source')!r} Cache-Control "
+                f"{cache_control!r} must set browser max-age=0 (#590)"
+            )
+    if catch_all is None:
+        problems.append("firebase.json has no catch-all '**' header rule (#590)")
+    else:
+        cache_control = catch_all.get("cache-control", "")
+        if "must-revalidate" not in cache_control:
+            problems.append(
+                f"firebase.json catch-all Cache-Control {cache_control!r} "
+                "must include must-revalidate (#590)"
+            )
+        for key in ("content-security-policy", "strict-transport-security"):
+            if key not in catch_all:
+                problems.append(f"firebase.json catch-all rule lost its {key} header")
+    print("\n".join(problems) if problems else "Checked web cache headers in firebase.json")
+    return bool(problems)
+
+
 def checked_command(label, args, report_dir, cwd=ROOT, model=None, expected_violations=None):
     started = time.monotonic()
     log = report_dir / f"{label}.log"
@@ -261,6 +311,8 @@ def write_report(results, report_dir):
 def main():
     if sys.argv[1:] == ["--doc-links"]:
         return check_doc_links()
+    if sys.argv[1:] == ["--web-cache-headers"]:
+        return check_web_cache_headers()
     report_dir = Path(os.environ["DEKKI_REPORT_DIR"])
     report_dir.mkdir(parents=True, exist_ok=True)
     results = []
@@ -268,6 +320,9 @@ def main():
         temp_dir = Path(name)
         results.append(checked_command("claim-race", ["bash", "scripts/check-claims.sh"], report_dir))
         results.append(checked_command("doc-links", [sys.executable, __file__, "--doc-links"], report_dir))
+        results.append(checked_command(
+            "web-cache-headers", [sys.executable, __file__, "--web-cache-headers"], report_dir
+        ))
         results.append(checked_command("protobuf-lint", ["buf", "lint", "api"], report_dir))
         descriptor = temp_dir / "schema.bin"
         results.append(checked_command(
