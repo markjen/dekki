@@ -5,8 +5,12 @@ import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import { setImmediate, setTimeout } from 'node:timers/promises';
 
-import { create, toBinary } from '@bufbuild/protobuf';
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { DekkiClient, DekkiError } from '../src/client';
+import {
+  ApplyCommandRequestSchema,
+  ApplyCommandResponseSchema,
+} from '../src/gen/dekki/card/v1/commands_pb';
 import { ErrorInfoSchema } from '../src/gen/dekki/card/v1/common_pb';
 import { ReadEventsResponseSchema } from '../src/gen/dekki/card/v1/history_pb';
 
@@ -345,4 +349,63 @@ test('pollEvents resolves with the last cursor when the signal times out mid-rea
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('setSeat and endHand send the same commands as the Dart client helpers', async () => {
+  type SentRequest = ReturnType<typeof fromBinary<typeof ApplyCommandRequestSchema>>;
+  const sent: { url: string; request: SentRequest }[] = [];
+  const client = new DekkiClient('http://localhost', {
+    token: 'test:alice',
+    fetch: async (url, init) => {
+      sent.push({
+        url: String(url),
+        request: fromBinary(
+          ApplyCommandRequestSchema,
+          new Uint8Array(init?.body as Uint8Array),
+        ),
+      });
+      const body = toBinary(
+        ApplyCommandResponseSchema,
+        create(ApplyCommandResponseSchema, {}),
+      );
+      return new Response(Buffer.from(body), { status: 200 });
+    },
+  });
+
+  await client.setSeat('table', 'member-2', 2, {
+    requestId: 'seat-request',
+    expectedStateVersion: 7n,
+    authorityEpoch: 3n,
+  });
+  await client.setSeat('table', 'member-2');
+  await client.endHand('table', { requestId: 'settle-request', expectedStateVersion: 9n });
+
+  assert.equal(sent.length, 3);
+  for (const { url } of sent) {
+    assert.equal(url, 'http://localhost/dekki.card.v1.CardTableService/ApplyCommand');
+  }
+  const [seated, railed, settled] = sent.map(({ request }) => request);
+  assert.ok(seated && railed && settled);
+  assert.equal(seated.sessionId, 'table');
+  assert.equal(seated.requestId, 'seat-request');
+  assert.equal(seated.expectedStateVersion, 7n);
+  assert.equal(seated.authorityEpoch, 3n);
+  assert.equal(seated.command.case, 'setSeat');
+  if (seated.command.case === 'setSeat') {
+    assert.equal(seated.command.value.memberId, 'member-2');
+    assert.equal(seated.command.value.seatNumber, 2);
+  }
+  // Omitting the seat number moves the member back to the rail, and an
+  // omitted request ID is generated rather than sent empty.
+  assert.equal(railed.command.case, 'setSeat');
+  if (railed.command.case === 'setSeat') {
+    assert.equal(railed.command.value.memberId, 'member-2');
+    assert.equal(railed.command.value.seatNumber, undefined);
+  }
+  assert.notEqual(railed.requestId, '');
+  assert.equal(railed.expectedStateVersion, 0n);
+  assert.equal(railed.authorityEpoch, 0n);
+  assert.equal(settled.requestId, 'settle-request');
+  assert.equal(settled.expectedStateVersion, 9n);
+  assert.equal(settled.command.case, 'endHand');
 });

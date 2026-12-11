@@ -6,7 +6,13 @@ import assert from 'node:assert/strict';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 
 import type { ApplyCommandRequestSchema } from '../src/gen/dekki/card/v1/commands_pb';
-import { DekkiClient, chooseHeartsCard, heartsRules, type SessionView } from '../src/index';
+import {
+  DekkiClient,
+  chooseHeartsCard,
+  heartsRules,
+  type ApplyCommandResponse,
+  type SessionView,
+} from '../src/index';
 
 type Command = NonNullable<MessageInitShape<typeof ApplyCommandRequestSchema>['command']>;
 
@@ -29,6 +35,16 @@ async function readSession(client: DekkiClient): Promise<SessionView> {
   return session;
 }
 
+async function sessionOf(response: Promise<ApplyCommandResponse>): Promise<SessionView> {
+  const { session } = await response;
+  assert.ok(session, 'ApplyCommand must return a session');
+  return session;
+}
+
+function optionsFor(view: SessionView) {
+  return { expectedStateVersion: view.stateVersion, authorityEpoch: view.authorityEpoch };
+}
+
 async function apply(client: DekkiClient, view: SessionView, command: Command): Promise<SessionView> {
   const { session } = await client.applyCommand({
     sessionId,
@@ -48,18 +64,20 @@ for (const guest of guests) {
   clients.set(session.viewerMemberId, client);
 }
 
-let ownerView = await apply(alice, await readSession(alice), {
-  case: 'selectGame',
-  value: heartsRules(),
-});
+const initialView = await readSession(alice);
+let ownerView = await sessionOf(
+  alice.selectGame(sessionId, heartsRules(), optionsFor(initialView)),
+);
 for (const [index, memberId] of [...clients.keys()].entries()) {
   const seatNumber = index + 1;
   if (ownerView.members.find((member) => member.memberId === memberId)?.seatNumber !== seatNumber) {
-    ownerView = await apply(alice, ownerView, { case: 'setSeat', value: { memberId, seatNumber } });
+    ownerView = await sessionOf(
+      alice.setSeat(sessionId, memberId, seatNumber, optionsFor(ownerView)),
+    );
   }
 }
 const cursorBeforeHand = ownerView.eventCursor;
-ownerView = await apply(alice, ownerView, { case: 'startHand', value: {} });
+ownerView = await sessionOf(alice.startHand(sessionId, optionsFor(ownerView)));
 assert.ok(ownerView.activeHand, 'StartHand must deal the hand');
 
 const { handId } = ownerView.activeHand;
@@ -84,7 +102,7 @@ for (let turn = 0; turn < 56; turn++) {
 }
 assert.equal(ownerView.activeHand?.actingMemberId, undefined, 'The hand must finish after 56 moves');
 
-const settled = await apply(alice, ownerView, { case: 'endHand', value: {} });
+const settled = await sessionOf(alice.endHand(sessionId, optionsFor(ownerView)));
 assert.ok(settled.gameScores.some((score) => score.points !== 0n), 'Expected settled Hearts points');
 
 let sawHandStart = false;
