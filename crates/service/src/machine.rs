@@ -481,10 +481,12 @@ pub enum TableEvent {
 
 impl TableEvent {
     /// The wire payload and hand ID of a public card event (#452), or
-    /// `None` for every other kind. The live event read and the hand
-    /// replay both project card events through this one function; the
-    /// faces were already limited to the rail projection when the event
-    /// was committed, so no viewer sees more here than the public view.
+    /// `None` for every other kind. The live event read projects card
+    /// events through this function; the hand replay instead runs the
+    /// stored events through the visibility function (#55, see
+    /// `history::project_hand_events`). Either way the faces were
+    /// already limited to the rail projection when the event was
+    /// committed, so no viewer sees more here than the public view.
     #[must_use]
     pub fn public_card_wire(&self) -> Option<(event_view::Event, &str)> {
         let faces = |cards: &[Card]| cards.iter().copied().map(card_to_proto).collect();

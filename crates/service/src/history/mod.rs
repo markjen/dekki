@@ -17,21 +17,35 @@
 //! service machine runs game flow and emits settlements (#73). Chip rows
 //! come from chip-bearing events, mapped by `projection::chip_entry`.
 //!
-//! `GetHand` replays through a deny-by-default per-viewer projection:
-//! only whitelisted event kinds are emitted, and no card faces are ever
-//! constructed here. No stored event carries hidden cards today, so
-//! folded and burn cards cannot appear in a replay. The visibility
-//! function in #55 replaces this whitelist when it lands; this module
-//! invents no visibility rules. Chip rows come from chip-bearing events
+//! `GetHand` card faces are decided by the #55 visibility function:
+//! the hand's stored public card events (#452) are replayed through
+//! `dekki_rules_core::visibility::replay` and only faces that
+//! projection returns are emitted (see `project_hand_events`). The
+//! stored log carries no deck order, `CardMoved` records or per-step
+//! module states, and no private dealt cards, so the replay is the
+//! rail projection of the public faces — a participant's own dealt
+//! cards cannot be reconstructed from the log yet, and folded, burn
+//! and undealt cards have no stored event and never appear. Wiring
+//! the full participant replay needs the game flow to record the
+//! authoritative movements (#73); until then every other event kind
+//! stays deny-by-default here. Chip rows come from chip-bearing events
 //! (`TableEvent::ChipAdjusted`, landed with #63 in #73 slice 3); host
 //! adjustments are refused during a hand, so a hand replay never
 //! contains one.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use dekki_auth::{Principal, Verifier};
 use dekki_proto::v1::{
-    ChipEntry, EventView, GameSelected, GetHandRequest, GetHandResponse, HandStarted,
-    ListChipEntriesRequest, ListChipEntriesResponse, ListHandsRequest, ListHandsResponse,
-    ListMySessionsRequest, ListMySessionsResponse, SessionSummary, event_view,
+    CardList, CardsRevealed, ChipEntry, EventView, GameSelected, GetHandRequest, GetHandResponse,
+    HandStarted, ListChipEntriesRequest, ListChipEntriesResponse, ListHandsRequest,
+    ListHandsResponse, ListMySessionsRequest, ListMySessionsResponse, PlayedCards, SessionSummary,
+    event_view,
+};
+use dekki_rules_core::{
+    Card, CardMoved, Dealt, Entropy, GameModule, HandCards, Seat, Transition, Viewer, Zone,
+    commitment::Salt,
+    visibility::{ReplayStep, replay as visibility_replay},
 };
 use dekki_store::{Page, Store, StoreError, TableId};
 use dekki_table::{
@@ -46,6 +60,7 @@ use dekki_table::{
 use crate::{
     Service, ServiceError,
     accounts::{ACCOUNTS_INDEX, account_key_prefix},
+    flow::card_to_proto,
     machine::{SessionState, TableError, TableEvent, wire_phase},
     safety::blocks::blocked_principals,
 };
@@ -122,10 +137,7 @@ where
                     || sequenced.cursor == start.started_cursor
             })
             .collect();
-        let projected: Vec<EventView> = hand_events
-            .iter()
-            .filter_map(|sequenced| project_event(sequenced, Some(start.hand_id.clone())))
-            .collect();
+        let projected = project_hand_events(&hand_events, &start.hand_id);
         let page_size = clamp_page_size(request.page_size);
         let after = decode_page_token(&request.page_token)?;
         let (items, next_page_token) =
@@ -441,48 +453,250 @@ fn decode_page_token(token: &str) -> Result<Option<u64>, ServiceError> {
     }
 }
 
-/// The viewer-scoped projection of one stored event for a hand replay.
+/// The module the history replay projects through. It carries no game
+/// state and no per-game rules: it exists so the replay runs the
+/// shared #55 visibility function with its default zone rules (own
+/// hand and face-up zones visible; stock, burn, kitty and discard
+/// hidden from everyone). It never deals or applies an action.
+struct PublicReplay;
+
+/// `PublicReplay` never deals or applies, so its error is unreachable.
+#[derive(Debug)]
+struct PublicReplayError;
+
+impl std::fmt::Display for PublicReplayError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the history replay module does not deal or apply actions")
+    }
+}
+
+impl std::error::Error for PublicReplayError {}
+
+impl GameModule for PublicReplay {
+    type Config = ();
+    type State = ();
+    type Action = ();
+    type Event = ();
+    type Error = PublicReplayError;
+
+    const NAME: &'static str = "history-public-replay";
+    const RULES_VERSION: u32 = 1;
+
+    fn composition(&self, _config: &Self::Config) -> Vec<Card> {
+        Vec::new()
+    }
+
+    fn deal(
+        &self,
+        _config: &Self::Config,
+        _seats: u8,
+        _entropy: &mut dyn Entropy,
+    ) -> Result<Dealt<Self::State, Self::Event>, Self::Error> {
+        Err(PublicReplayError)
+    }
+
+    fn legal_actions(
+        &self,
+        _state: &Self::State,
+        _cards: &HandCards,
+        _seat: Seat,
+    ) -> Vec<Self::Action> {
+        Vec::new()
+    }
+
+    fn apply(
+        &self,
+        _state: &Self::State,
+        _cards: &HandCards,
+        _seat: Seat,
+        _action: &Self::Action,
+    ) -> Result<Transition<Self::State, Self::Event>, Self::Error> {
+        Err(PublicReplayError)
+    }
+
+    fn is_complete(&self, _state: &Self::State) -> bool {
+        false
+    }
+}
+
+/// The card faces each stored public card event may show in a replay,
+/// keyed by event cursor, decided by the #55 visibility function.
 ///
-/// Only whitelisted kinds are emitted. The only card faces are those of
-/// the public card events (#452), which hold only what the rail
-/// projection (#55) shows everyone. The exhaustive match fails
-/// compilation when a new `TableEvent` variant lands, so a future
-/// card-bearing event cannot slip into replays until its projection is
-/// authorized. The shuffle
-/// commitment is never exposed: replay carries an empty commitment, as in
-/// the live event read.
-/// Project one committed event into its hand-replay view, or `None` for
-/// event kinds a hand replay never carries. Chip events are not hand
-/// events: a hand's settlement rows (commits, refunds, awards, #288)
-/// occur mid-hand and are surfaced by `ListChipEntries`, not by the
-/// replay, so the deny-by-default rule still drops them if one appears
-/// in a replay range.
-fn project_event(sequenced: &Sequenced<TableEvent>, hand_id: Option<String>) -> Option<EventView> {
-    use event_view::Event as Wire;
-    let event = match &sequenced.event {
-        TableEvent::SessionChanged => Wire::SessionChanged(dekki_proto::v1::SessionChanged {}),
-        TableEvent::GameSelected { rules, game_run_id } => Wire::GameSelected(GameSelected {
-            rules: Some(rules.clone()),
-            game_run_id: game_run_id.clone(),
-        }),
-        TableEvent::HandStarted { rules, .. } => Wire::HandStarted(HandStarted {
-            rules: Some(rules.clone()),
-            shuffle_commitment: vec![],
-        }),
-        TableEvent::ChipAdjusted { .. } | TableEvent::DefaultStackSet { .. } => return None,
-        // Public card events (#452): the faces were limited to the rail
-        // projection (#55) when the event was committed, and the live
-        // read projects them through the same function.
-        TableEvent::CardsPlayed { .. }
-        | TableEvent::CardsRevealed { .. }
-        | TableEvent::BoardRevealed { .. } => sequenced.event.public_card_wire()?.0,
+/// The committed log records only public card actions (#452): faces
+/// the committing step's rail projection already showed everyone. It
+/// records no deck order, `CardMoved` records, per-step module states
+/// or private dealt cards, so the authoritative hand cannot be
+/// rebuilt from it. What can be rebuilt is the public hand: each
+/// stored event becomes one replay step moving its faces from the
+/// stock into the face-up zone the event names — a play to the trick,
+/// a board deal to the board, a rule-authorized reveal face-up in
+/// public — and [`visibility_replay`] projects every step for the
+/// rail. Only faces that projection returns are kept, in the stored
+/// (public) order. The membership check in `get_hand` decides who may
+/// fetch the replay; the rail is the right viewer for the faces
+/// themselves because the log holds no participant-private faces to
+/// widen it with. A participant's own dealt cards stay unreplayable
+/// until the game flow records the authoritative movements (#73).
+///
+/// Deny by default: an event naming another hand, an empty event, a
+/// face repeated within or across events, or a log the visibility
+/// replay refuses contributes no faces. Folded, burn and undealt
+/// cards have no stored event and no zone is ever constructed for
+/// them, so they cannot appear.
+fn visible_public_faces(
+    hand_events: &[&Sequenced<TableEvent>],
+    hand_id: &str,
+) -> BTreeMap<u64, Vec<Card>> {
+    let mut steps: Vec<(u64, Zone, Vec<Card>)> = Vec::new();
+    let mut seen: BTreeSet<Card> = BTreeSet::new();
+    for sequenced in hand_events {
+        let (zone, cards) = match &sequenced.event {
+            TableEvent::CardsPlayed {
+                hand_id: stored,
+                cards,
+                ..
+            } if stored == hand_id => (Zone::Trick, cards),
+            TableEvent::CardsRevealed {
+                hand_id: stored,
+                cards,
+                ..
+            } if stored == hand_id => (Zone::Public, cards),
+            TableEvent::BoardRevealed {
+                hand_id: stored,
+                cards,
+            } if stored == hand_id => (Zone::Board, cards),
+            _ => continue,
+        };
+        let mut step_cards: BTreeSet<Card> = BTreeSet::new();
+        if cards.is_empty()
+            || cards
+                .iter()
+                .any(|card| seen.contains(card) || !step_cards.insert(*card))
+        {
+            continue;
+        }
+        seen.extend(step_cards);
+        steps.push((sequenced.cursor, zone, cards.clone()));
+    }
+    if steps.is_empty() {
+        return BTreeMap::new();
+    }
+    // The reconstructed deck is exactly the public faces, in the order
+    // they became public; the salt and commitment are never exposed.
+    let order: Vec<Card> = steps
+        .iter()
+        .flat_map(|(_, _, cards)| cards.iter().copied())
+        .collect();
+    let Ok((initial, _record)) = HandCards::from_order(order, Salt([0; 32])) else {
+        return BTreeMap::new();
     };
-    Some(EventView {
-        cursor: sequenced.cursor,
-        state_version: sequenced.version,
-        hand_id,
-        event: Some(event),
-    })
+    let mut seq = 0u32;
+    let mut moves: Vec<Vec<CardMoved>> = Vec::with_capacity(steps.len());
+    for (_, zone, cards) in &steps {
+        let mut step_moves = Vec::with_capacity(cards.len());
+        for card in cards {
+            let Some(next) = seq.checked_add(1) else {
+                return BTreeMap::new();
+            };
+            seq = next;
+            step_moves.push(CardMoved {
+                seq,
+                card: *card,
+                from: Zone::Stock,
+                to: *zone,
+            });
+        }
+        moves.push(step_moves);
+    }
+    let state = ();
+    let replay_steps: Vec<ReplayStep<'_, ()>> = moves
+        .iter()
+        .map(|step_moves| ReplayStep {
+            state: &state,
+            moves: step_moves,
+        })
+        .collect();
+    let Ok(views) = visibility_replay(&PublicReplay, &initial, &replay_steps, Viewer::Rail) else {
+        return BTreeMap::new();
+    };
+    let mut visible = BTreeMap::new();
+    for ((cursor, zone, cards), view) in steps.iter().zip(&views) {
+        let shown: BTreeSet<Card> = view
+            .zone(*zone)
+            .map(|zone_view| zone_view.visible.iter().copied().collect())
+            .unwrap_or_default();
+        let faces: Vec<Card> = cards
+            .iter()
+            .copied()
+            .filter(|card| shown.contains(card))
+            .collect();
+        if !faces.is_empty() {
+            visible.insert(*cursor, faces);
+        }
+    }
+    visible
+}
+
+/// Project one hand's stored events into its replay views.
+///
+/// Card faces come only from [`visible_public_faces`] — the #55
+/// visibility projection — never straight from the stored event.
+/// Every other kind is deny-by-default: lifecycle and hand-start
+/// events carry no faces, and chip events are not hand events (a
+/// hand's settlement rows occur mid-hand and are surfaced by
+/// `ListChipEntries`, not by the replay). The exhaustive match fails
+/// compilation when a new `TableEvent` variant lands, so a future
+/// card-bearing event cannot slip into replays until its projection
+/// is authorized. The shuffle commitment is never exposed: replay
+/// carries an empty commitment, as in the live event read.
+fn project_hand_events(hand_events: &[&Sequenced<TableEvent>], hand_id: &str) -> Vec<EventView> {
+    use event_view::Event as Wire;
+    let visible = visible_public_faces(hand_events, hand_id);
+    let faces = |sequenced: &Sequenced<TableEvent>| {
+        visible
+            .get(&sequenced.cursor)
+            .map(|cards| cards.iter().copied().map(card_to_proto).collect::<Vec<_>>())
+    };
+    hand_events
+        .iter()
+        .filter_map(|sequenced| {
+            let event = match &sequenced.event {
+                TableEvent::SessionChanged => {
+                    Wire::SessionChanged(dekki_proto::v1::SessionChanged {})
+                }
+                TableEvent::GameSelected { rules, game_run_id } => {
+                    Wire::GameSelected(GameSelected {
+                        rules: Some(rules.clone()),
+                        game_run_id: game_run_id.clone(),
+                    })
+                }
+                TableEvent::HandStarted { rules, .. } => Wire::HandStarted(HandStarted {
+                    rules: Some(rules.clone()),
+                    shuffle_commitment: vec![],
+                }),
+                TableEvent::ChipAdjusted { .. } | TableEvent::DefaultStackSet { .. } => {
+                    return None;
+                }
+                TableEvent::CardsPlayed { member, .. } => Wire::CardsPlayed(PlayedCards {
+                    member_id: member.0.to_string(),
+                    cards: faces(sequenced)?,
+                }),
+                TableEvent::CardsRevealed { member, .. } => Wire::CardsRevealed(CardsRevealed {
+                    member_id: member.0.to_string(),
+                    cards: faces(sequenced)?,
+                }),
+                TableEvent::BoardRevealed { .. } => Wire::BoardRevealed(CardList {
+                    cards: faces(sequenced)?,
+                }),
+            };
+            Some(EventView {
+                cursor: sequenced.cursor,
+                state_version: sequenced.version,
+                hand_id: Some(hand_id.to_owned()),
+                event: Some(event),
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -960,6 +1174,155 @@ mod tests {
         assert_eq!(second.events.len(), 1);
         assert_eq!(second.next_page_token, "");
         assert_ne!(first.events[0].cursor, second.events[0].cursor);
+    }
+
+    #[test]
+    fn get_hand_replays_public_cards_through_visibility() {
+        use dekki_rules_core::{Rank, Suit};
+
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let table = TableId(session_id.clone());
+        let hand_id = hand_id_of(&service, &session_id);
+        let played = vec![
+            Card::new(Rank::Ace, Suit::Spades),
+            Card::new(Rank::King, Suit::Spades),
+        ];
+        // Board order is deal order, not canonical card order.
+        let board = vec![
+            Card::new(Rank::Queen, Suit::Hearts),
+            Card::new(Rank::Jack, Suit::Hearts),
+            Card::new(Rank::Ten, Suit::Hearts),
+        ];
+        let revealed = vec![
+            Card::new(Rank::Two, Suit::Clubs),
+            Card::new(Rank::Three, Suit::Clubs),
+        ];
+        let stray = Card::new(Rank::Nine, Suit::Diamonds);
+        append_events(
+            &service,
+            &table,
+            vec![
+                TableEvent::CardsPlayed {
+                    hand_id: hand_id.clone(),
+                    member: MemberId(2),
+                    cards: played.clone(),
+                },
+                TableEvent::BoardRevealed {
+                    hand_id: hand_id.clone(),
+                    cards: board.clone(),
+                },
+                TableEvent::CardsRevealed {
+                    hand_id: hand_id.clone(),
+                    member: MemberId(3),
+                    cards: revealed.clone(),
+                },
+                // Deny by default: a face already public in this hand, an
+                // event naming another hand, and an empty event all
+                // contribute no faces to the replay.
+                TableEvent::BoardRevealed {
+                    hand_id: hand_id.clone(),
+                    cards: vec![played[0]],
+                },
+                TableEvent::CardsPlayed {
+                    hand_id: "hand-999".to_owned(),
+                    member: MemberId(2),
+                    cards: vec![stray],
+                },
+                TableEvent::BoardRevealed {
+                    hand_id: hand_id.clone(),
+                    cards: Vec::new(),
+                },
+            ],
+        );
+        let card_events = |who: &str| -> Vec<WireEvent> {
+            service
+                .get_hand(
+                    &principal(who),
+                    &GetHandRequest {
+                        session_id: session_id.clone(),
+                        hand_id: hand_id.clone(),
+                        page_token: String::new(),
+                        page_size: 0,
+                    },
+                )
+                .expect("replay succeeds")
+                .events
+                .into_iter()
+                .filter_map(|view| match view.event.expect("an event") {
+                    event @ (WireEvent::CardsPlayed(_)
+                    | WireEvent::BoardRevealed(_)
+                    | WireEvent::CardsRevealed(_)) => Some(event),
+                    _ => None,
+                })
+                .collect()
+        };
+        let faces = |cards: &[Card]| cards.iter().copied().map(card_to_proto).collect::<Vec<_>>();
+        // Exactly the public faces, in stored order, through the #55
+        // projection. The stray face never appears.
+        let expected = vec![
+            WireEvent::CardsPlayed(PlayedCards {
+                member_id: "2".to_owned(),
+                cards: faces(&played),
+            }),
+            WireEvent::BoardRevealed(CardList {
+                cards: faces(&board),
+            }),
+            WireEvent::CardsRevealed(CardsRevealed {
+                member_id: "3".to_owned(),
+                cards: faces(&revealed),
+            }),
+        ];
+        assert_eq!(card_events("owner"), expected);
+        // The log holds no participant-private faces, so every member's
+        // replay carries the same public faces.
+        assert_eq!(card_events("guest-one"), expected);
+        // A malformed page token is refused, never a silent restart.
+        let bad = service.get_hand(
+            &principal("owner"),
+            &GetHandRequest {
+                session_id,
+                hand_id,
+                page_token: "bogus".to_owned(),
+                page_size: 0,
+            },
+        );
+        assert!(matches!(bad, Err(ServiceError::InvalidArgument(_))));
+    }
+
+    #[test]
+    fn visibility_projection_never_shows_folded_or_burn_cards() {
+        use dekki_rules_core::{Rank, Suit, visibility::project};
+
+        // One card each in the burn, the discard (folded/mucked), seat
+        // one's hand and on the board.
+        let order = vec![
+            Card::new(Rank::Ace, Suit::Spades),
+            Card::new(Rank::King, Suit::Spades),
+            Card::new(Rank::Queen, Suit::Spades),
+            Card::new(Rank::Jack, Suit::Spades),
+        ];
+        let (mut cards, _record) =
+            HandCards::from_order(order.clone(), Salt([0; 32])).expect("valid order");
+        cards.draw(Zone::Burn).expect("burn");
+        cards.draw(Zone::Discard).expect("folded");
+        cards.draw(Zone::Hand(Seat(1))).expect("dealt");
+        cards.draw(Zone::Board).expect("board");
+        let shown = |viewer: Viewer| {
+            project(&PublicReplay, &(), &cards, viewer)
+                .visible_cards()
+                .collect::<BTreeSet<_>>()
+        };
+        // The rail and another seat see only the board: folded and burn
+        // cards never appear, even after the hand.
+        assert_eq!(shown(Viewer::Rail), BTreeSet::from([order[3]]));
+        assert_eq!(shown(Viewer::Seat(Seat(2))), BTreeSet::from([order[3]]));
+        // The owner seat sees its own hand plus the board, never the
+        // burn or the folded card.
+        assert_eq!(
+            shown(Viewer::Seat(Seat(1))),
+            BTreeSet::from([order[2], order[3]])
+        );
     }
 
     #[test]
