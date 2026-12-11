@@ -90,6 +90,10 @@ MODEL_STATE_BUDGET = {
     # leaves headroom for one more switch cycle, not a larger table.
     "TableSwitch": 600_000,
     "Timers": 500,  # 127 distinct states for the three-turn model.
+    # Visibility (#55): self-composed two-trace noninterference over a
+    # five-card deck, 5,760 distinct states; the 10,000 budget leaves
+    # headroom for one more deal position.
+    "Visibility": 10_000,
     # #291: the in-process JWKS refresh (background + forced, shared
     # key cache): 2,977 distinct states. The 5,000 budget leaves
     # headroom for one more refresh actor or failure mode.
