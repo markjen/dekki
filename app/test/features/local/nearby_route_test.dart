@@ -26,6 +26,23 @@ void main() {
     );
   });
 
+  test('offline Resume is offered on Android and iOS only', () {
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      final flows = nearbyFlows(platform: platform, isWeb: false);
+      expect(flows, isNotNull);
+      expect(flows!.resume, isNotNull);
+    }
+    for (final platform in [
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+      TargetPlatform.windows,
+      TargetPlatform.fuchsia,
+    ]) {
+      expect(nearbyFlows(platform: platform, isWeb: false), isNull);
+    }
+    expect(nearbyFlows(platform: TargetPlatform.android, isWeb: true), isNull);
+  });
+
   test('Create → Nearby is offered on Android and iOS only', () {
     expect(
       nearbyCreateFlow(platform: TargetPlatform.android, isWeb: false),

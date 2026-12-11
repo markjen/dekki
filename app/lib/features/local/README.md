@@ -26,6 +26,11 @@ Screens:
   creator's Share invite.
 - `local_invite_services.dart` — the join screen's resolver and
   joiner over a paired host.
+- `local_resume.dart` — offline Resume (#576): when Home's cloud
+  Recent tables list is unavailable, Home lists this device's hosted
+  tables (`ListMySessions` against the embedded host, as the paired
+  principal) and Resume reopens one in the lobby over the local
+  transport, starting the host first if needed.
 
 Platform glue lives in `platform/`: the mDNS browser
 (`dekki_local_discovery`) and the camera scanner (`mobile_scanner`,
@@ -33,7 +38,9 @@ unbundled ML Kit on Android).
 
 - `nearby_route.dart` — production wiring: Home's **Join nearby**
   (Android and iOS only) opens the page over the platform browser,
-  camera scanner, pinned-TLS clients and secure credential storage.
+  camera scanner, pinned-TLS clients and secure credential storage;
+  `nearbyFlows()` builds Create → Nearby and offline Resume over the
+  app run's one embedded-host runner.
 
 - `nearby_host.dart` — Create → Nearby: `NearbyTableCreator` starts
   the embedded host once per app run (`platform/embedded_host_runner`,
@@ -42,5 +49,3 @@ unbundled ML Kit on Android).
   the paired principal. The creator lands in the lobby over the host;
   `nearby_share_page.dart` (pairing QR for this device's LAN address,
   host code, table code) is behind the lobby's Share invite.
-
-Not here yet: offline Resume (#576).
