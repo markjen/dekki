@@ -265,6 +265,58 @@ void main() {
     ]);
   });
 
+  testWidgets('LiveTablePage forwards chipLedgerSource to LobbyScreen', (
+    tester,
+  ) async {
+    const table = LiveTableHandle(
+      sessionId: 'chip-ledger-session',
+      title: 'Friday Hold’em',
+      displayName: 'Alice',
+      isHost: true,
+    );
+    final transport = FakeLiveTableTransport(table);
+    final sync = TableReadSync(
+      sessionId: table.sessionId,
+      transport: transport,
+      tokens: _Tokens(),
+    );
+    final commands = TableCommandSync(
+      reads: sync,
+      transport: transport,
+      tokens: _Tokens(),
+    );
+    String? requestedSession;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DekkiTheme.light(),
+        home: LiveTablePage(
+          table: table,
+          sync: sync,
+          commands: commands,
+          chipLedgerSource: (sessionId) async {
+            requestedSession = sessionId;
+            return [
+              ChipEntry(
+                entryId: 'e-1',
+                sessionId: sessionId,
+                memberId: 'you',
+                delta: Int64(500),
+                reason: 'Buy-in top up',
+              ),
+            ];
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final lobby = tester.widget<LobbyScreen>(find.byType(LobbyScreen));
+    expect(lobby.chipLedgerSource, isNotNull);
+    final entries = await lobby.chipLedgerSource!(table.sessionId);
+    expect(requestedSession, table.sessionId);
+    expect(entries.single.reason, 'Buy-in top up');
+  });
+
   group('live game views', () {
     SessionView sessionWith(HandView hand, wire.Game game) {
       return SessionView(

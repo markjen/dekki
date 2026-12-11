@@ -1,14 +1,18 @@
 import 'dart:convert';
 
 import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
 import 'package:dekki/api/table_read_sync.dart';
 import 'package:dekki/features/join/invite_resolution.dart';
 import 'package:dekki/features/join/table_service_invite_services.dart';
 import 'package:dekki/features/lobby/report_name_validation.dart';
+import 'package:dekki/features/table/live_table.dart';
+import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A [TableTokenProvider] with scripted tokens for tests.
 final class FakeTokens implements TableTokenProvider {
@@ -627,6 +631,62 @@ void main() {
       expect(calls, 1);
     },
   );
+
+  testWidgets('liveTable wires chipLedgerSource to ListChipEntries', (
+    tester,
+  ) async {
+    String? seenPath;
+    String? seenAuth;
+    Map<String, dynamic>? seenBody;
+    final client = MockClient((request) async {
+      seenPath = request.url.path;
+      seenAuth = request.headers['Authorization'];
+      seenBody = jsonDecode(request.body) as Map<String, dynamic>;
+      final response = ListChipEntriesResponse(
+        entries: [
+          ChipEntry(
+            entryId: 'entry-1',
+            sessionId: 'sess-42',
+            memberId: 'm-1',
+            delta: Int64(250),
+            reason: 'Host grant',
+          ),
+        ],
+      );
+      return http.Response(jsonEncode(response.toProto3Json()), 200);
+    });
+    addTearDown(client.close);
+
+    late LiveTablePage page;
+    await tester.pumpWidget(
+      Builder(
+        builder: (context) {
+          page =
+              services(
+                    client: client,
+                    tokens: FakeTokens(initial: 'tok-chip'),
+                  ).liveTable(
+                    context,
+                    const LiveTableHandle(
+                      sessionId: 'sess-42',
+                      title: 'Friday Hold’em',
+                    ),
+                  )
+                  as LiveTablePage;
+          return const SizedBox.shrink();
+        },
+      ),
+    );
+    addTearDown(page.sync.dispose);
+
+    expect(page.chipLedgerSource, isNotNull);
+    final entries = await page.chipLedgerSource!('sess-42');
+    expect(seenPath, '/dekki.card.v1.CardTableService/ListChipEntries');
+    expect(seenAuth, 'Bearer tok-chip');
+    expect(seenBody?['sessionId'], 'sess-42');
+    expect(entries.single.entryId, 'entry-1');
+    expect(entries.single.reason, 'Host grant');
+  });
 }
 
 /// Run [call] and return the [InviteException] it throws.

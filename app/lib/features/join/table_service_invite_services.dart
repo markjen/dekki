@@ -107,6 +107,10 @@ final class TableServiceInviteServices extends InviteServices
         base: apiBaseUrl,
         tokens: tokens,
       ).call,
+      chipLedgerSource: (sessionId) async {
+        final response = await listChipEntries(sessionId: sessionId);
+        return response.entries;
+      },
     );
   }
 

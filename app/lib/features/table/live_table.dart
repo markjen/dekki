@@ -36,6 +36,7 @@ import '../../games/euchre/euchre_table_adapter.dart';
 import '../../games/hearts/hearts_table_adapter.dart';
 import '../../games/holdem/holdem_table_adapter.dart';
 import '../join/share_invite_page.dart';
+import '../lobby/chips/chip_ledger_sheet.dart' show ChipLedgerSource;
 import '../lobby/game_settings.dart';
 import '../lobby/lobby_screen.dart';
 import '../lobby/lobby_view_model.dart'
@@ -119,6 +120,7 @@ class LiveTablePage extends StatefulWidget {
     required this.commands,
     this.onReportName,
     this.onBlockPlayer,
+    this.chipLedgerSource,
     this.onClosed,
     this.sharePageBuilder,
     super.key,
@@ -141,6 +143,10 @@ class LiveTablePage extends StatefulWidget {
     required bool blocked,
   })?
   onBlockPlayer;
+
+  /// Loads the authenticated viewer's chip entries for the lobby ledger
+  /// sheet (#100).
+  final ChipLedgerSource? chipLedgerSource;
 
   /// Called after Leave/Archive commits, before popping when pushed.
   /// Embedded on the Table tab there is nothing to pop, so the host
@@ -319,6 +325,7 @@ class _LiveTablePageState extends State<LiveTablePage> {
       onReportTableName: widget.onReportName,
       onBlockPlayer: widget.onBlockPlayer,
       railHandOf: LobbyRailHand.fromSession,
+      chipLedgerSource: widget.chipLedgerSource,
       onLeftTable: _closed,
       onTableArchived: _closed,
     );
