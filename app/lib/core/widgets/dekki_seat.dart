@@ -238,6 +238,12 @@ class DekkiSeat extends StatelessWidget {
     return Semantics(
       button: onTap != null,
       label: semanticLabel,
+      // excludeSemantics hides the InkWell's own semantics node, so the
+      // tap action must live here or a screen-reader tap does nothing
+      // (#115). This fires only for the semantics tap action; a physical
+      // tap still goes through the InkWell alone, so one gesture cannot
+      // activate the seat twice.
+      onTap: onTap,
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
