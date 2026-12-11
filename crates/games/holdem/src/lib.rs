@@ -1425,6 +1425,39 @@ mod tests {
     }
 
     #[test]
+    fn deal_at_host_seat_counts_wraps_blinds_past_the_last_seat() {
+        // #79 seat counts: hosts configure tables at 6, 9 or 10 seats
+        // (docs/rules/holdem.md §1). With the button on the last seat,
+        // the blinds and the first preflop actor wrap to seats 1, 2
+        // and 3 at every host size.
+        for seats in [6u8, 9, 10] {
+            let stacks = vec![100u64; usize::from(seats)];
+            let (state, cards) = dealt(7, seats, &stacks, Seat(seats));
+            assert_eq!(state.seat_count, seats);
+            assert_eq!(state.button, Seat(seats));
+            assert_eq!(state.street, Street::Preflop);
+            assert_eq!(state.street_bet[0], 1, "small blind wraps to seat 1");
+            assert_eq!(state.street_bet[1], 2, "big blind wraps to seat 2");
+            assert!(
+                state.street_bet[2..usize::from(seats)]
+                    .iter()
+                    .all(|&bet| bet == 0),
+                "only the blinds are committed at the deal"
+            );
+            assert_eq!(state.current_bet, 2);
+            // Preflop action starts clockwise from the big blind.
+            assert_eq!(state.turn, Some(Seat(3)));
+            assert_eq!(state.issued, 100 * u64::from(seats));
+            for seat in (1..=seats).map(Seat) {
+                assert_eq!(cards.cards_in(Zone::Hand(seat)).len(), 2);
+            }
+            assert_eq!(cards.drawn(), 2 * usize::from(seats));
+            assert_conservation(&state);
+            assert_turn_valid(&state);
+        }
+    }
+
+    #[test]
     fn deal_heads_up_button_posts_small_blind_and_acts_first() {
         let (state, cards) = dealt(7, 2, &[100, 100], Seat(1));
         assert_eq!(state.stacks[..2], [99, 98]);
@@ -1888,8 +1921,11 @@ mod tests {
     fn random_walk_over_full_hands_with_random_stacks() {
         // Seeded random walk (model-first §6): random seats, stacks and
         // button, random legal actions, invariants after every step.
+        // Seat counts cycle through the short-handed sizes and the
+        // host table sizes 6, 9 and 10 (#79), so full-ring hands walk
+        // the same invariants as heads-up ones.
         for hand in 0..200u64 {
-            let seats = 2 + (hand % 5) as u8; // 2..=6
+            let seats = [2u8, 3, 4, 5, 6, 9, 10][(hand % 7) as usize];
             let mut stacks = Vec::new();
             let mut rng = hand ^ 0x51AB_3C9D_77AA_11E5;
             for _ in 0..seats {
