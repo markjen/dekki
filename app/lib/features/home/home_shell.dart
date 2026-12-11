@@ -254,8 +254,17 @@ class _HomeShellState extends State<HomeShell> {
       // between its loading, error, and list states.
       _Destination.home => _HomePage(
         recentTablesSection: switch (recentTables.connectionState) {
-          ConnectionState.waiting || ConnectionState.active => const Center(
-            child: CircularProgressIndicator(),
+          // A named live region, not a bare spinner, so a screen
+          // reader announces what is loading (#115), as the History
+          // and chip-ledger loading states do.
+          ConnectionState.waiting || ConnectionState.active => Center(
+            child: Semantics(
+              container: true,
+              liveRegion: true,
+              label: 'Loading recent tables',
+              excludeSemantics: true,
+              child: const CircularProgressIndicator(),
+            ),
           ),
           _ when recentTables.hasError => _RecentTablesError(
             onRetry: _retryRecentTables,
@@ -534,23 +543,40 @@ class _LocalTablesSectionState extends State<_LocalTablesSection> {
       key: const ValueKey('home-local-tables'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Tables on this device', style: theme.textTheme.titleMedium),
+        // A heading, so screen-reader heading navigation can reach
+        // the section (#115), as in Settings and History.
+        Semantics(
+          header: true,
+          child: Text(
+            'Tables on this device',
+            style: theme.textTheme.titleMedium,
+          ),
+        ),
         const SizedBox(height: 8),
         FutureBuilder<List<RecentTable>>(
           future: _tables,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting ||
                 snapshot.connectionState == ConnectionState.active) {
-              return const Row(
-                children: [
-                  SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  SizedBox(width: 12),
-                  Expanded(child: Text("Starting this device's host…")),
-                ],
+              // One live stop naming the wait, with the spinner
+              // excluded, instead of an unlabelled spinner beside
+              // plain text (#115).
+              return Semantics(
+                container: true,
+                liveRegion: true,
+                label: "Starting this device's host…",
+                excludeSemantics: true,
+                child: const Row(
+                  children: [
+                    SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    SizedBox(width: 12),
+                    Expanded(child: Text("Starting this device's host…")),
+                  ],
+                ),
               );
             }
             if (snapshot.hasError) {
@@ -784,7 +810,15 @@ class _RecentTablesList extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text('Recent tables', style: Theme.of(context).textTheme.titleLarge),
+        // A heading, so screen-reader heading navigation can reach
+        // the section (#115), as in Settings and History.
+        Semantics(
+          header: true,
+          child: Text(
+            'Recent tables',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+        ),
         const SizedBox(height: 8),
         if (tables.isEmpty) const ListTile(title: Text('No recent tables')),
         for (final table in tables)
