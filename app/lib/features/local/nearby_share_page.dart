@@ -85,7 +85,18 @@ class _NearbySharePageState extends State<NearbySharePage> {
                 future: _addresses,
                 builder: (context, snapshot) {
                   if (snapshot.connectionState != ConnectionState.done) {
-                    return const Center(child: CircularProgressIndicator());
+                    // Named live region, not a bare spinner, so a
+                    // screen reader announces what is loading (#115),
+                    // as the History and Home loading states do.
+                    return Center(
+                      child: Semantics(
+                        container: true,
+                        liveRegion: true,
+                        label: 'Loading the pairing QR code',
+                        excludeSemantics: true,
+                        child: const CircularProgressIndicator(),
+                      ),
+                    );
                   }
                   final addresses = snapshot.data ?? const <String>[];
                   if (addresses.isEmpty) {
