@@ -235,7 +235,7 @@ class EuchreTableAdapter implements GameTableAdapter {
     final view = viewOf(session);
     _syncState(session, view);
     if (view == null) {
-      return const Text('Waiting for the Euchre hand…');
+      return _waitingCenter;
     }
     return switch (view.phase) {
       EuchrePhase.EUCHRE_PHASE_BID_ROUND_ONE => _bidCenter(
@@ -256,14 +256,62 @@ class EuchreTableAdapter implements GameTableAdapter {
       ),
       EuchrePhase.EUCHRE_PHASE_PLAY => _playCenter(session, view),
       EuchrePhase.EUCHRE_PHASE_COMPLETE => _scoreCenter(session, view),
-      EuchrePhase.EUCHRE_PHASE_UNSPECIFIED => const Text(
-        'Waiting for the Euchre hand…',
-      ),
+      EuchrePhase.EUCHRE_PHASE_UNSPECIFIED => _waitingCenter,
       // Protobuf enums can carry unknown wire values; treat them as
       // no Euchre state.
-      _ => const Text('Waiting for the Euchre hand…'),
+      _ => _waitingCenter,
     };
   }
+
+  /// The named waiting state (#115): a live region, so arriving at
+  /// (or returning to) the wait is announced instead of silent.
+  static final _waitingCenter = Semantics(
+    liveRegion: true,
+    child: const Text('Waiting for the Euchre hand…'),
+  );
+
+  /// Centre text as a screen reader meets it (#115): [heading] makes
+  /// the state title reachable by heading navigation, [live] announces
+  /// a line that changes under a waiting player, and [spoken] replaces
+  /// the visible text where it carries a suit glyph or short card
+  /// label a screen reader may skip or misread. The visible text
+  /// never changes. Mirrors the Hearts centre (#657).
+  Widget _centreText(
+    String text, {
+    String? spoken,
+    bool heading = false,
+    bool live = false,
+    TextStyle? style,
+    TextAlign? textAlign,
+  }) {
+    final child = Text(text, style: style, textAlign: textAlign);
+    if (spoken == null) {
+      return Semantics(header: heading, liveRegion: live, child: child);
+    }
+    return Semantics(
+      header: heading,
+      liveRegion: live,
+      label: spoken,
+      excludeSemantics: true,
+      child: child,
+    );
+  }
+
+  /// [text] with the centre's visual shorthand spelled out for a
+  /// semantics label: suit glyphs, the team-line '+' and 'vs', and
+  /// the '·' separator a screen reader may skip.
+  static String _spoken(String text) => text
+      .replaceAll('♣ Clubs', 'Clubs')
+      .replaceAll('♦ Diamonds', 'Diamonds')
+      .replaceAll('♥ Hearts', 'Hearts')
+      .replaceAll('♠ Spades', 'Spades')
+      .replaceAll('♣', 'clubs')
+      .replaceAll('♦', 'diamonds')
+      .replaceAll('♥', 'hearts')
+      .replaceAll('♠', 'spades')
+      .replaceAll(' + ', ' and ')
+      .replaceAll(' vs ', ' versus ')
+      .replaceAll(' · ', ', ');
 
   Widget _centerColumn(List<Widget> children) {
     return Column(
@@ -315,6 +363,15 @@ class EuchreTableAdapter implements GameTableAdapter {
     return euchreWireCard(upcard)?.shortLabel ?? 'the upcard';
   }
 
+  /// [_upcardLabel] spelled out for a semantics label (#115).
+  String _upcardSpokenLabel() {
+    final upcard = _lastUpcard;
+    if (upcard == null) {
+      return 'the upcard';
+    }
+    return euchreWireCard(upcard)?.accessibleName ?? 'the upcard';
+  }
+
   Widget _upcard(
     EuchreView view, {
     PlayingCardSize size = PlayingCardSize.large,
@@ -347,27 +404,51 @@ class EuchreTableAdapter implements GameTableAdapter {
     final viewerTurn = _isViewerTurn(session);
     final children = <Widget>[];
     if (round == 1) {
-      children.add(Text('${_teamsLine(session)} · turned up:'));
+      // Heading for navigation, live so the round opening (and the
+      // upcard with it) is announced to a waiting player (#115).
+      final teamsLine = '${_teamsLine(session)} · turned up:';
+      children.add(
+        _centreText(
+          teamsLine,
+          spoken: _spoken(teamsLine),
+          heading: true,
+          live: true,
+        ),
+      );
       children.add(_upcard(view));
     } else {
-      children.add(Text(_teamsLine(session)));
+      final teamsLine = _teamsLine(session);
+      children.add(_centreText(teamsLine, spoken: _spoken(teamsLine)));
+      // 'Turned up:' and its card are one fact, so one semantics
+      // stop, spelled out (#115).
+      final upcardCard = view.hasUpcard() ? euchreWireCard(view.upcard) : null;
       children.add(
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Turned up: '),
-            _upcard(view, size: PlayingCardSize.medium),
-          ],
+        Semantics(
+          label: upcardCard == null
+              ? 'Turned up'
+              : 'Turned up: ${upcardCard.accessibleName}',
+          excludeSemantics: true,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Turned up: '),
+              _upcard(view, size: PlayingCardSize.medium),
+            ],
+          ),
         ),
       );
       final upcardSuit = view.hasUpcard()
           ? euchreWireSuit(view.upcard.suit)
           : null;
+      final nameTrumpLine = upcardSuit == null
+          ? 'Name trump'
+          : 'Name trump — not ${_suitLabel(upcardSuit)}';
       children.add(
-        Text(
-          upcardSuit == null
-              ? 'Name trump'
-              : 'Name trump — not ${_suitLabel(upcardSuit)}',
+        _centreText(
+          nameTrumpLine,
+          spoken: _spoken(nameTrumpLine),
+          heading: true,
+          live: true,
         ),
       );
       if (viewerTurn) {
@@ -381,16 +462,18 @@ class EuchreTableAdapter implements GameTableAdapter {
         final dealerName =
             euchreNameOnSeat(session, view.dealerSeat) ?? 'The dealer';
         children.add(
-          Text(
+          _centreText(
             viewerTurn
                 ? 'You must name trump — the dealer is stuck.'
                 : '$dealerName must name trump — the dealer is stuck.',
+            live: true,
           ),
         );
       }
     }
     if (_passedLine(session, view) case final passed?) {
-      children.add(Text(passed));
+      // Who has passed changes under the viewer: announce it (#115).
+      children.add(_centreText(passed, live: true));
     }
     final canCall = round == 1
         ? _hasMove(view, EuchreCommand_Action.orderUp)
@@ -402,8 +485,10 @@ class EuchreTableAdapter implements GameTableAdapter {
           if (move.command.whichAction() == EuchreCommand_Action.orderUp &&
               move.explanation.isNotEmpty) {
             children.add(
-              Text(
+              _centreText(
                 move.explanation,
+                spoken: _spoken(move.explanation),
+                live: true,
                 style: const TextStyle(fontSize: 12),
                 textAlign: TextAlign.center,
               ),
@@ -426,8 +511,14 @@ class EuchreTableAdapter implements GameTableAdapter {
       children: [
         for (final suit in _nameTrumpSuits(view))
           if (euchreWireSuit(suit) case final cardSuit?)
-            FilledButton.tonal(
-              onPressed: viewerTurn
+            // The chip's visible '♣ Clubs' carries a suit glyph a
+            // screen reader may skip; the button's accessible name
+            // spells the suit and the choice it makes (#115).
+            Semantics(
+              button: true,
+              enabled: viewerTurn,
+              label: 'Name trump: ${_spoken(_suitLabel(cardSuit))}',
+              onTap: viewerTurn
                   ? () => unawaited(
                       _submit(
                         session,
@@ -435,7 +526,19 @@ class EuchreTableAdapter implements GameTableAdapter {
                       ),
                     )
                   : null,
-              child: Text(_suitLabel(cardSuit)),
+              child: ExcludeSemantics(
+                child: FilledButton.tonal(
+                  onPressed: viewerTurn
+                      ? () => unawaited(
+                          _submit(
+                            session,
+                            EuchreCommand(nameTrump: TrumpChoice(suit: suit)),
+                          ),
+                        )
+                      : null,
+                  child: Text(_suitLabel(cardSuit)),
+                ),
+              ),
             ),
       ],
     );
@@ -449,24 +552,46 @@ class EuchreTableAdapter implements GameTableAdapter {
     final dealerName =
         euchreNameOnSeat(session, view.dealerSeat) ?? 'The dealer';
     final children = <Widget>[];
+    // Heading for navigation, live so the pick-up and the trump suit
+    // are announced when bidding ends under a waiting player (#115);
+    // the card and suit are spelled out in the label.
     if (viewerIsDealer) {
       children.add(
-        Text('You picked up ${_upcardLabel()}. $trumpLabel is trump.'),
+        _centreText(
+          'You picked up ${_upcardLabel()}. $trumpLabel is trump.',
+          spoken:
+              'You picked up ${_upcardSpokenLabel()}. '
+              '${_spoken(trumpLabel)} is trump.',
+          heading: true,
+          live: true,
+        ),
       );
       final trumpCards = euchreTrumpCardsInHand(view);
       if (trumpCards.isNotEmpty) {
         children.add(
-          Text(
+          _centreText(
             'Trump: ${trumpCards.map((card) => card.shortLabel).join(' ')}'
             ' · tap one card to discard',
+            spoken:
+                'Trump: '
+                '${trumpCards.map((card) => card.accessibleName).join(', ')}'
+                ', tap one card to discard',
+            live: true,
           ),
         );
       } else {
-        children.add(const Text('Tap one card to discard'));
+        children.add(_centreText('Tap one card to discard', live: true));
       }
     } else {
       children.add(
-        Text('$dealerName picked up ${_upcardLabel()}. $trumpLabel is trump.'),
+        _centreText(
+          '$dealerName picked up ${_upcardLabel()}. $trumpLabel is trump.',
+          spoken:
+              '$dealerName picked up ${_upcardSpokenLabel()}. '
+              '${_spoken(trumpLabel)} is trump.',
+          heading: true,
+          live: true,
+        ),
       );
     }
     return _centerColumn(children);
@@ -480,11 +605,15 @@ class EuchreTableAdapter implements GameTableAdapter {
     final makerName = viewerIsMaker
         ? 'You'
         : euchreNameOnSeat(session, view.makerSeat) ?? 'The maker';
+    final aloneLine = viewerIsMaker
+        ? 'You called $trumpLabel — go alone, or play with your partner?'
+        : '$makerName called $trumpLabel and is deciding whether to go alone.';
     final children = <Widget>[
-      Text(
-        viewerIsMaker
-            ? 'You called $trumpLabel — go alone, or play with your partner?'
-            : '$makerName called $trumpLabel and is deciding whether to go alone.',
+      _centreText(
+        aloneLine,
+        spoken: _spoken(aloneLine),
+        heading: true,
+        live: true,
       ),
     ];
     if (viewerIsMaker) {
@@ -502,12 +631,14 @@ class EuchreTableAdapter implements GameTableAdapter {
     final viewerOnTurn = viewerSeat != 0 && viewerSeat == view.turnSeat;
     final turnName = euchreNameOnSeat(session, view.turnSeat) ?? 'A defender';
     return _centerColumn([
-      Text(
+      _centreText(
         viewerOnTurn
             ? '$makerName $going going alone — defend alone, or play with '
                   'your partner?'
             : '$makerName $going going alone. $turnName is deciding whether '
                   'to defend alone.',
+        heading: true,
+        live: true,
       ),
     ]);
   }
@@ -523,16 +654,24 @@ class EuchreTableAdapter implements GameTableAdapter {
     ];
     final trickNumber = euchreCompletedTricks(view) + 1;
     final trumpLabel = trump == null ? 'TRUMP' : '${trump.symbol} TRUMP';
-    final children = <Widget>[
-      Text(
-        '$trumpLabel — Trick $trickNumber',
-        style: const TextStyle(fontWeight: FontWeight.w700),
-      ),
-      Text(
+    final tricksLine =
         '${euchreTeamName(session, viewerTeam)} ${tricks[viewerTeam]}'
         ' · ${euchreTeamName(session, otherTeam)} ${tricks[otherTeam]}'
-        ' tricks',
+        ' tricks';
+    final children = <Widget>[
+      // Heading for navigation, live so a new trick is announced to
+      // a waiting player; the trump glyph is spelled out (#115).
+      _centreText(
+        '$trumpLabel — Trick $trickNumber',
+        spoken: trump == null
+            ? 'Trick $trickNumber'
+            : '${_spoken(_suitLabel(trump))} trump, trick $trickNumber',
+        heading: true,
+        live: true,
+        style: const TextStyle(fontWeight: FontWeight.w700),
       ),
+      // The trick counts change under the viewer: announce them.
+      _centreText(tricksLine, spoken: _spoken(tricksLine), live: true),
     ];
     final plays = euchreTrickPlaysBySeat(view);
     if (plays.isEmpty) {
@@ -543,10 +682,11 @@ class EuchreTableAdapter implements GameTableAdapter {
           leader = euchreNextSeat(leader);
         }
         children.add(
-          Text(
+          _centreText(
             leader == viewerSeat
                 ? 'Your lead'
                 : '${euchreNameOnSeat(session, leader) ?? 'Seat $leader'} leads',
+            live: true,
           ),
         );
       }
@@ -558,7 +698,9 @@ class EuchreTableAdapter implements GameTableAdapter {
           final winnerName = winner == viewerSeat
               ? 'You are'
               : '${euchreNameOnSeat(session, winner) ?? 'Seat $winner'} is';
-          children.add(Text('$winnerName winning this trick'));
+          children.add(
+            _centreText('$winnerName winning this trick', live: true),
+          );
         }
       }
     }
@@ -575,12 +717,21 @@ class EuchreTableAdapter implements GameTableAdapter {
           : euchreNameOnSeat(session, sitterSeat) ?? 'Their partner';
       if (viewerSeat == sitterSeat) {
         final loneName = euchreNameOnSeat(session, loneSeat) ?? fallback;
-        children.add(Text('You sit out — $loneName plays alone'));
+        children.add(
+          _centreText('You sit out — $loneName plays alone', live: true),
+        );
       } else if (loneSeat == viewerSeat) {
-        children.add(Text('You play alone — $sitterName sits out'));
+        children.add(
+          _centreText('You play alone — $sitterName sits out', live: true),
+        );
       } else {
         final loneName = euchreNameOnSeat(session, loneSeat) ?? fallback;
-        children.add(Text('$loneName plays alone — $sitterName sits out'));
+        children.add(
+          _centreText(
+            '$loneName plays alone — $sitterName sits out',
+            live: true,
+          ),
+        );
       }
     }
     if (trump != null) {
@@ -589,9 +740,14 @@ class EuchreTableAdapter implements GameTableAdapter {
           final card = euchreWireCard(handCard.card);
           if (card != null) {
             children.add(
-              Text(
+              _centreText(
                 '${card.shortLabel} is the left bower — it counts as '
                 '${trump.symbol} trump',
+                // Lead with 'Left bower' so the label does not read
+                // as (or collide with) the hand card of the same name.
+                spoken:
+                    'Left bower: ${card.accessibleName} counts as '
+                    '${trump.spokenName} trump',
               ),
             );
           }
@@ -652,9 +808,14 @@ class EuchreTableAdapter implements GameTableAdapter {
 
   Widget _scoreCenter(SessionView session, EuchreView view) {
     if (view.thrownIn) {
-      return _centerColumn(const [
-        Text('Hand thrown in', style: TextStyle(fontWeight: FontWeight.w700)),
-        Text('Everyone passed — the hand is redealt.'),
+      return _centerColumn([
+        _centreText(
+          'Hand thrown in',
+          heading: true,
+          live: true,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        _centreText('Everyone passed — the hand is redealt.', live: true),
       ]);
     }
     final trump = euchreWireSuit(view.trump);
@@ -673,44 +834,47 @@ class EuchreTableAdapter implements GameTableAdapter {
     final makerName = view.makerSeat == viewerSeat
         ? 'You'
         : euchreNameOnSeat(session, view.makerSeat) ?? 'The maker';
+    final makerLine = points[makerTeam] > 0
+        ? '$makerName called $trumpLabel and took '
+              '${tricks[makerTeam]} of 5 — that’s +${points[makerTeam]}.'
+        : '$makerName called $trumpLabel and took '
+              '${tricks[makerTeam]} of 5 — euchred, '
+              '${euchreTeamName(session, 1 - makerTeam)} '
+              'take ${points[1 - makerTeam]}.';
     final children = <Widget>[
-      const Text(
+      // Heading for navigation, live so the result is announced when
+      // the hand ends under a waiting player (#115).
+      _centreText(
         'Hand complete',
-        style: TextStyle(fontWeight: FontWeight.w700),
+        heading: true,
+        live: true,
+        style: const TextStyle(fontWeight: FontWeight.w700),
       ),
-      Text(
-        points[makerTeam] > 0
-            ? '$makerName called $trumpLabel and took '
-                  '${tricks[makerTeam]} of 5 — that’s +${points[makerTeam]}.'
-            : '$makerName called $trumpLabel and took '
-                  '${tricks[makerTeam]} of 5 — euchred, '
-                  '${euchreTeamName(session, 1 - makerTeam)} '
-                  'take ${points[1 - makerTeam]}.',
-      ),
+      _centreText(makerLine, spoken: _spoken(makerLine), live: true),
     ];
     for (var team = 0; team < 2; team++) {
       final total = _matchTotal(session, team);
-      children.add(
-        Text(
+      final row =
           '${euchreTeamName(session, team)} — +${points[team]}'
           ' · ${tricks[team]} tricks'
-          '${total == null ? '' : ' — $total total'}',
-        ),
+          '${total == null ? '' : ' — $total total'}';
+      // Each score row reads as one labelled stop (#115).
+      children.add(
+        _centreText(row, spoken: _spoken(row).replaceAll(' — ', ', ')),
       );
     }
     final target = view.targetScore;
     final viewerTotal = _matchTotal(session, viewerTeam);
     if (target > 0 && viewerTotal != null) {
+      final targetLine = viewerTotal >= target
+          ? '${euchreTeamName(session, viewerTeam)} win the match!'
+          : '${euchreTeamName(session, viewerTeam)} need '
+                '${target - viewerTotal} more · first to $target';
       children.add(
-        Text(
-          viewerTotal >= target
-              ? '${euchreTeamName(session, viewerTeam)} win the match!'
-              : '${euchreTeamName(session, viewerTeam)} need '
-                    '${target - viewerTotal} more · first to $target',
-        ),
+        _centreText(targetLine, spoken: _spoken(targetLine), live: true),
       );
     } else if (target > 0) {
-      children.add(Text('First to $target takes the match'));
+      children.add(_centreText('First to $target takes the match', live: true));
     }
     return _centerColumn(children);
   }
