@@ -127,16 +127,16 @@ class _SwitchGameSheetState extends State<SwitchGameSheet> {
                 ],
               ),
               const SizedBox(height: 16),
-              Text(
+              _sectionHeading(
                 'Playing $targetLabel · ${preview.playing.length} of '
                 '${preview.targetSeatCount}',
-                style: textTheme.titleSmall,
+                textTheme.titleSmall,
               ),
               const SizedBox(height: 8),
               for (var i = 0; i < preview.seats.length; i++)
                 _seatRow(model, preview.seats[i], i + 1),
               const SizedBox(height: 16),
-              Text('On the rail', style: textTheme.titleSmall),
+              _sectionHeading('On the rail', textTheme.titleSmall),
               const SizedBox(height: 8),
               if (preview.rail.isEmpty)
                 const Text('Nobody on the rail')
@@ -144,7 +144,7 @@ class _SwitchGameSheetState extends State<SwitchGameSheet> {
                 for (final member in preview.rail)
                   Text(_memberLine(model, member)),
               const SizedBox(height: 16),
-              Text('Scores', style: textTheme.titleSmall),
+              _sectionHeading('Scores', textTheme.titleSmall),
               const SizedBox(height: 8),
               Text(
                 '${model.currentGameName} scores are kept: '
@@ -155,7 +155,7 @@ class _SwitchGameSheetState extends State<SwitchGameSheet> {
               const SizedBox(height: 4),
               Text('The new $targetLabel run starts at zero.'),
               const SizedBox(height: 16),
-              Text('Chips', style: textTheme.titleSmall),
+              _sectionHeading('Chips', textTheme.titleSmall),
               const SizedBox(height: 8),
               const Text(
                 'Stacks are unchanged by the switch — no buy-in, no cash-out.',
@@ -165,6 +165,33 @@ class _SwitchGameSheetState extends State<SwitchGameSheet> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// A section title as a heading, so screen-reader heading
+  /// navigation can jump between Playing / On the rail / Scores /
+  /// Chips instead of swiping every seat and score line (#115).
+  Widget _sectionHeading(String text, TextStyle? style) {
+    return Semantics(
+      container: true,
+      header: true,
+      child: Text(text, style: style),
+    );
+  }
+
+  /// The bottom status line as a live region (#115): picking a
+  /// different target chip, or a live model update while the sheet
+  /// is open, can change why confirming is unavailable (shortfall,
+  /// read-only, mid-hand) without moving focus, so a screen reader
+  /// otherwise never hears the new reason.
+  Widget _statusLine(String text, TextTheme textTheme, ColorScheme scheme) {
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Text(
+        text,
+        style: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
       ),
     );
   }
@@ -224,28 +251,31 @@ class _SwitchGameSheetState extends State<SwitchGameSheet> {
     final textTheme = Theme.of(context).textTheme;
     if (model.isPlaying) {
       return [
-        Text(
+        _statusLine(
           'Available when the hand ends — browse the games for now.',
-          style: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+          textTheme,
+          scheme,
         ),
       ];
     }
     if (!preview.isComplete) {
       return [
-        Text(
+        _statusLine(
           '$targetLabel needs ${preview.targetSeatCount} seated players — '
           '${preview.shortfall} seat${preview.shortfall == 1 ? '' : 's'} '
           'open.',
-          style: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+          textTheme,
+          scheme,
         ),
       ];
     }
     if (!model.viewerIsLeader) {
       return [
-        Text(
+        _statusLine(
           'Only ${model.leaderName} can confirm this switch. '
           'This preview is read-only.',
-          style: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+          textTheme,
+          scheme,
         ),
       ];
     }
@@ -253,18 +283,16 @@ class _SwitchGameSheetState extends State<SwitchGameSheet> {
     // archived or unspecified phase never renders a live button.
     if (!model.canConfirm(preview)) {
       return [
-        Text(
-          'Switching is available between hands.',
-          style: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-        ),
+        _statusLine('Switching is available between hands.', textTheme, scheme),
       ];
     }
     final onConfirm = widget.onConfirm;
     if (onConfirm == null) {
       return [
-        Text(
+        _statusLine(
           'Switching is unavailable here. You can still browse games.',
-          style: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+          textTheme,
+          scheme,
         ),
       ];
     }
