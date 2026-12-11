@@ -299,7 +299,7 @@ mod tests {
     }
 
     fn joined_state() -> SessionState {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let state = owner_state();
         let joined = apply(
             &machine,
@@ -315,7 +315,7 @@ mod tests {
     }
 
     fn playing_state() -> SessionState {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let mut state = joined_state();
         let selected = apply(
@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn join_puts_the_joiner_as_member() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let guest = principal("guest");
         let command = TableCommand::Join {
             invite_epoch: 1,
@@ -369,7 +369,7 @@ mod tests {
 
     #[test]
     fn leave_idle_puts_the_leaver_as_retired() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let guest = principal("guest");
         let command = TableCommand::Leave;
         let applied = apply(&machine, &joined_state(), &guest, &command).expect("leave succeeds");
@@ -381,7 +381,7 @@ mod tests {
 
     #[test]
     fn leave_mid_hand_puts_the_leaver_as_leaving() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let guest = principal("guest");
         let command = TableCommand::Leave;
         let applied = apply(&machine, &playing_state(), &guest, &command).expect("leave succeeds");
@@ -393,7 +393,7 @@ mod tests {
 
     #[test]
     fn remove_member_puts_the_target_as_retired() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let guest = principal("guest");
         let command = TableCommand::RemoveMember {
@@ -409,7 +409,7 @@ mod tests {
 
     #[test]
     fn rejoin_puts_the_entry_back_to_member() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let guest = principal("guest");
         let mut state = joined_state();
@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn archive_restore_and_other_commands_imply_nothing() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let state = joined_state();
         for command in [
@@ -533,7 +533,7 @@ mod tests {
     #[test]
     fn link_account_moves_the_index_entry_to_the_account() {
         use dekki_table::account::KeepMembership;
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let (guest, account) = (principal("guest"), principal("account"));
         let state = joined_state();
         let link = TableCommand::LinkAccount {

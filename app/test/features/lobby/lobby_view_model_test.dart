@@ -357,7 +357,7 @@ void main() {
       expect(model.startsText, 'Waiting for a leader');
     });
 
-    test('Hold’em with only an away rail member explains filling seats', () {
+    test('Hold’em with only an away rail member can start', () {
       final model = LobbyViewModel.fromSession(
         _session(
           viewerId: 'priya',
@@ -369,14 +369,13 @@ void main() {
           rules: _holdEmRules(),
         ),
       );
-      expect(model.startGate.enabled, isFalse);
-      expect(model.startGate.reason, 'Filling seats');
-      expect(model.startGate.help, contains('Ana is away on the rail'));
-      expect(model.startGate.help, contains('seat them from the rail'));
-      expect(model.startGate.help, isNot(contains('waiting on the rail')));
+      // The server seating check follows Away (#87): an away rail
+      // member does not hold the start.
+      expect(model.startGate.enabled, isTrue);
+      expect(model.awayRailCount, 1);
     });
 
-    test('Euchre short with an away rail member is filling seats', () {
+    test('Euchre short with an away rail member needs four seated', () {
       final model = LobbyViewModel.fromSession(
         _session(
           viewerId: 'priya',
@@ -390,8 +389,7 @@ void main() {
         ),
       );
       expect(model.startGate.enabled, isFalse);
-      expect(model.startGate.reason, 'Filling seats');
-      expect(model.startGate.help, contains('Ana is away on the rail'));
+      expect(model.startGate.reason, 'Euchre needs four seated players');
     });
 
     test('mixed waiting and away rail members are both named', () {
@@ -410,6 +408,7 @@ void main() {
       expect(model.startGate.reason, 'Filling seats');
       expect(model.startGate.help, contains('Kim is waiting on the rail'));
       expect(model.startGate.help, contains('Ana is away on the rail'));
+      expect(model.startGate.help, contains('do not hold the start'));
     });
 
     test('an away seated member does not block a full table', () {

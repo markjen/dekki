@@ -608,7 +608,7 @@ mod tests {
         };
         let outcome = execute_indexed(
             service.store(),
-            &TableMachine,
+            &TableMachine::default(),
             table,
             &request,
             &ctx,

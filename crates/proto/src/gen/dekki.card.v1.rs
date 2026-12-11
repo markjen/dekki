@@ -2213,11 +2213,11 @@ pub struct SessionView {
     #[prost(message, repeated, tag="16")]
     pub game_scores: ::prost::alloc::vec::Vec<GameScore>,
     /// The member id of the current leader: the owner while connected,
-    /// otherwise a connected member acting as leader. Absent when nobody
-    /// is connected. Clients must not assume the leader is the owner;
-    /// until presence maintenance lands (#87 slice 4) this is the owner
-    /// in practice, and the field is the seam acting-leader behaviour
-    /// will arrive through.
+    /// otherwise a connected member acting as leader (#87,
+    /// spec/PresenceLeadership.tla). Absent when nobody is connected.
+    /// Clients must not assume the leader is the owner; while the owner
+    /// is Away this is the acting leader, and the owner retakes the
+    /// lead the moment they act again.
     #[prost(string, optional, tag="17")]
     pub leader_member_id: ::core::option::Option<::prost::alloc::string::String>,
 }
@@ -2245,9 +2245,10 @@ pub struct MemberView {
     #[prost(bool, tag="5")]
     pub ready: bool,
     /// Whether the member is Away: no authenticated activity for 60 seconds
-    /// (#75, spec/Presence.tla). Display only — Away never retires, seats or
-    /// unseats anyone, and any authenticated activity clears it at once.
-    /// Clients show the dotted-ring Away seat tag.
+    /// (#75, spec/Presence.tla). Away drives leadership and the seating
+    /// connected-rail check (#87), but never retires, seats or unseats
+    /// anyone, and any authenticated activity clears it at once. Clients
+    /// show the dotted-ring Away seat tag.
     #[prost(bool, tag="6")]
     pub away: bool,
     /// Whether the viewer has blocked this member (#71). Only the viewer's

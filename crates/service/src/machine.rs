@@ -700,9 +700,71 @@ impl TableError {
     }
 }
 
-/// The command processor for table sessions.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct TableMachine;
+/// One presence sync to fold into a command commit (#87,
+/// `spec/PresenceLeadership.tla`): the service tracker's snapshot plus
+/// the leader-pick entropy derived from the Away episode, so the pick
+/// matches the view projection for the same episode.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PresenceSync {
+    /// Members with recorded authenticated activity.
+    pub seen: BTreeSet<MemberId>,
+    /// Members currently Away.
+    pub away: BTreeSet<MemberId>,
+    /// Leader-selection entropy for this Away episode.
+    pub entropy: u64,
+}
+
+/// Where a machine gets its [`PresenceSync`] (#87): called with the
+/// exact state being committed against and the command's principal,
+/// so the service resolves the actor, records their authenticated
+/// activity and sweeps for Away against that state — no extra head
+/// read to resolve the actor before the commit. `None` (a non-member
+/// actor) leaves presence as stored. The source may be called again
+/// on a conflict retry, against the fresh head; recording activity
+/// and sweeping are idempotent at a given instant.
+pub type PresenceSource =
+    std::sync::Arc<dyn Fn(&SessionState, &Principal) -> Option<PresenceSync> + Send + Sync>;
+
+/// The command processor for table sessions. The default machine
+/// carries no presence source and leaves lifecycle presence as
+/// stored (system drivers, timers, tests); the service attaches one
+/// per member command with [`TableMachine::with_presence_source`],
+/// and the sync folds into that command's commit before
+/// authorization and the seating check read the leader or the
+/// connected rail.
+#[derive(Clone, Default)]
+pub struct TableMachine {
+    presence: Option<PresenceSource>,
+}
+
+impl std::fmt::Debug for TableMachine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TableMachine")
+            .field("presence", &self.presence.as_ref().map(|_| "<source>"))
+            .finish()
+    }
+}
+
+impl TableMachine {
+    /// A machine that syncs lifecycle presence from the fixed
+    /// snapshot `presence` before applying the command, persisting
+    /// the synced presence in the same commit. A refused command
+    /// writes nothing, so the sync lands with the next committed
+    /// command; views project the same sync without writing.
+    #[must_use]
+    pub fn with_presence(presence: PresenceSync) -> Self {
+        Self::with_presence_source(std::sync::Arc::new(move |_, _| Some(presence.clone())))
+    }
+
+    /// A machine that syncs lifecycle presence from `source`, called
+    /// against the state being committed (see [`PresenceSource`]).
+    #[must_use]
+    pub fn with_presence_source(source: PresenceSource) -> Self {
+        Self {
+            presence: Some(source),
+        }
+    }
+}
 
 impl TableMachine {
     /// The lifecycle game for proto `rules`, or [`TableError::InvalidRules`].
@@ -779,6 +841,32 @@ impl Machine for TableMachine {
         command: &Self::Command,
         ctx: &Context,
     ) -> Result<Applied<Self::State, Self::Event>, Self::Error> {
+        // Presence sync (#87): fold the tracker's snapshot into this
+        // commit first, so authorize and the seating connected-rail
+        // check read the synced leader/present set and the synced
+        // presence persists in the same head write. No source (a
+        // system driver or timer), or no snapshot for this actor (a
+        // non-member), leaves presence as stored. The source records
+        // the actor's activity even when the command then refuses in
+        // the domain; a replay or a stale-version refusal never
+        // reaches `apply`, and the view that follows records it.
+        let synced;
+        let state = match self
+            .presence
+            .as_ref()
+            .and_then(|source| source(state, principal))
+        {
+            Some(sync) => {
+                synced = {
+                    let mut next = state.clone();
+                    next.membership
+                        .sync_presence(&sync.seen, &sync.away, sync.entropy);
+                    next
+                };
+                &synced
+            }
+            None => state,
+        };
         // `Commit` in spec/TableActivity.tla: every committed command
         // stamps the activity time in the same head write, keeping the
         // larger of the stored time and this instance's clock.
@@ -1645,7 +1733,7 @@ mod tests {
     /// commits at 3, then instance B, whose clock reads 1, commits.
     #[test]
     fn activity_time_keeps_the_latest_commit_across_skewed_clocks() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let state = SessionState::create(
             "Friday".to_owned(),
             principal("owner"),
@@ -1741,7 +1829,7 @@ mod tests {
 
     #[test]
     fn mint_invite_installs_the_envelope_and_tags() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let (owner, state) = fresh_state();
         assert!(state.invite_envelope.is_none());
         assert!(state.invite_tags.is_none());
@@ -1770,7 +1858,7 @@ mod tests {
 
     #[test]
     fn second_mint_is_refused_and_a_member_non_owner_cannot_mint() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let (owner, state) = fresh_state();
         let minted = apply(
             &machine,
@@ -1828,7 +1916,7 @@ mod tests {
 
     #[test]
     fn rotate_replaces_the_envelope_and_bumps_the_epoch() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let (owner, state) = fresh_state();
         let minted = apply(
             &machine,
@@ -1863,7 +1951,7 @@ mod tests {
 
     #[test]
     fn restore_replaces_the_envelope_after_archive() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let (owner, state) = fresh_state();
         let minted = apply(
             &machine,
@@ -1891,7 +1979,7 @@ mod tests {
 
     #[test]
     fn create_join_select_begin() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let mut state = SessionState::create(
             "Friday game".to_owned(),
@@ -1973,7 +2061,7 @@ mod tests {
     /// can act — no `PERMISSION_DENIED`, no second membership.
     #[test]
     fn guest_upgrade_keeps_membership_across_providers() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let mut state = SessionState::create(
             "Friday game".to_owned(),
@@ -2042,7 +2130,7 @@ mod tests {
 
     #[test]
     fn begin_hand_needs_two_members() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let mut state = SessionState::create(
             "Solo".to_owned(),
@@ -2074,7 +2162,7 @@ mod tests {
 
     #[test]
     fn select_creates_seating_with_owner_in_seat_one() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let state = SessionState::create(
             "Table".to_owned(),
@@ -2114,7 +2202,7 @@ mod tests {
 
     #[test]
     fn set_seat_moves_and_rails_leader_only() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let guest = principal("guest");
         let mut state = SessionState::create(
@@ -2237,7 +2325,7 @@ mod tests {
     /// seat move stays leader-only.
     #[test]
     fn non_leader_stands_up_but_cannot_move_other_seats() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let guest = principal("guest");
         let mut state = SessionState::create(
@@ -2368,7 +2456,7 @@ mod tests {
 
     #[test]
     fn set_ready_is_per_member_and_resets_on_hand_start() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let guest = principal("guest");
         let mut state = SessionState::create(
@@ -2445,7 +2533,7 @@ mod tests {
 
     #[test]
     fn begin_hand_waits_for_the_rail() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let guest = principal("guest");
         let third = principal("third");
@@ -2532,8 +2620,164 @@ mod tests {
     }
 
     #[test]
+    fn away_owner_moves_leadership_to_the_acting_leader() {
+        // #87 (`spec/PresenceLeadership.tla`): a delivered Away sweep
+        // disconnects the owner in the same commit, so the connected
+        // guest is authorized as acting leader; the owner's return
+        // reconnects and retakes the lead at once.
+        let machine = TableMachine::default();
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let mut state = SessionState::create(
+            "Table".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        let joined = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest".to_owned(),
+            },
+        )
+        .expect("join succeeds");
+        state = joined.state;
+        assert_eq!(state.lifecycle().leader(), Some(OWNER_ID));
+        // Without the sync the guest is not the leader and cannot
+        // select the game.
+        let refused = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect_err("a non-leader cannot select the game");
+        assert_eq!(refused.status(), StatusClass::PermissionDenied);
+        // Owner seen then Away, guest active: the sync folds into the
+        // guest's command, which now authorizes as acting leader.
+        let away_owner = TableMachine::with_presence(PresenceSync {
+            seen: BTreeSet::from([OWNER_ID, MemberId(2)]),
+            away: BTreeSet::from([OWNER_ID]),
+            entropy: 0,
+        });
+        let selected = apply(
+            &away_owner,
+            &state,
+            &guest,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("the acting leader selects while the owner is Away");
+        state = selected.state;
+        assert_eq!(state.lifecycle().leader(), Some(MemberId(2)));
+        assert!(!state.lifecycle().present().contains(&OWNER_ID));
+        assert!(state.lifecycle().present().contains(&MemberId(2)));
+        // Owner activity reconnects: the next committed command
+        // carries the sync and the owner leads again.
+        let owner_back = TableMachine::with_presence(PresenceSync {
+            seen: BTreeSet::from([OWNER_ID, MemberId(2)]),
+            away: BTreeSet::new(),
+            entropy: 0,
+        });
+        let ready = apply(
+            &owner_back,
+            &state,
+            &owner,
+            &TableCommand::SetReady { ready: true },
+        )
+        .expect("the returning owner acts");
+        assert_eq!(ready.state.lifecycle().leader(), Some(OWNER_ID));
+        assert!(ready.state.lifecycle().present().contains(&OWNER_ID));
+    }
+
+    #[test]
+    fn begin_hand_ignores_an_away_rail_member() {
+        // #87: the seating connected-rail check follows Away — a
+        // waiting rail member holds the start, an Away one does not.
+        let machine = TableMachine::default();
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let third = principal("third");
+        let mut state = SessionState::create(
+            "Table".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        for (who, name) in [(&guest, "Guest"), (&third, "Third")] {
+            let joined = apply(
+                &machine,
+                &state,
+                who,
+                &TableCommand::Join {
+                    invite_epoch: 1,
+                    display_name: name.to_owned(),
+                },
+            )
+            .expect("join succeeds");
+            state = joined.state;
+        }
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = fund_both(&machine, &moved.state, &owner);
+        // Third member on the rail with open seats: waiting holds it.
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect_err("a waiting rail member blocks the start");
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+        // The same rail member Away: the sync disconnects them in
+        // this commit and the hand starts without them.
+        let away_rail = TableMachine::with_presence(PresenceSync {
+            seen: BTreeSet::from([OWNER_ID, MemberId(2), MemberId(3)]),
+            away: BTreeSet::from([MemberId(3)]),
+            entropy: 0,
+        });
+        let begun = apply(
+            &away_rail,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("an Away rail member does not hold the start");
+        assert_eq!(begun.state.lifecycle().phase(), Phase::Playing);
+        assert!(!begun.state.lifecycle().present().contains(&MemberId(3)));
+    }
+
+    #[test]
     fn leave_frees_the_seat_between_hands() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let guest = principal("guest");
         let mut state = SessionState::create(
@@ -3948,7 +4192,7 @@ mod tests {
 
     #[test]
     fn leave_mid_hand_keeps_the_seat_pinned() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let guest = principal("guest");
         let mut state = SessionState::create(
@@ -4050,7 +4294,7 @@ mod tests {
 
     #[test]
     fn non_member_cannot_act() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let state = SessionState::create(
             "Table".to_owned(),
@@ -4073,7 +4317,7 @@ mod tests {
 
     #[test]
     fn select_game_rejects_unknown_rules() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let state = SessionState::create(
             "Table".to_owned(),
@@ -4111,7 +4355,7 @@ mod tests {
 
     #[test]
     fn archive_restore_rotate() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let mut state = SessionState::create(
             "Table".to_owned(),
@@ -4150,7 +4394,7 @@ mod tests {
 
     #[test]
     fn leave_removes_member() {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let guest = principal("guest");
         let mut state = SessionState::create(
@@ -4176,7 +4420,7 @@ mod tests {
         assert!(!state.display_names.contains_key(&MemberId(2)));
     }
     fn two_member_state() -> (TableMachine, Principal, Principal, SessionState) {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let guest = principal("guest");
         let state = SessionState::create(
@@ -4234,7 +4478,7 @@ mod tests {
     /// Euchre hand needs four seated. Returns the machine, the owner
     /// (leader, seat 1), and the three guests (seats 2–4).
     fn euchre_four_member_state() -> (TableMachine, Principal, Vec<Principal>, SessionState) {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let owner = principal("owner");
         let mut guests = Vec::new();
         let mut state = SessionState::create(
@@ -4957,7 +5201,7 @@ mod tests {
     /// begun. Returns the machine, the four principals in seat order,
     /// and the state.
     fn begun_hearts_hand() -> (TableMachine, Vec<Principal>, SessionState) {
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let principals = ["owner", "guest", "third", "fourth"]
             .iter()
             .map(|subject| principal(subject))
@@ -5369,7 +5613,7 @@ mod tests {
     #[test]
     fn link_account_transfers_holds_and_resolves() {
         use dekki_table::account::{KeepMembership, LinkDecision};
-        let machine = TableMachine;
+        let machine = TableMachine::default();
         let (owner, guest, account) =
             (principal("owner"), principal("guest"), principal("account"));
         let join = |name: &str| TableCommand::Join {

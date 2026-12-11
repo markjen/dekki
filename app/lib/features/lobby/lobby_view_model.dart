@@ -11,10 +11,9 @@
 /// The leader comes from the projection's `leader_member_id` (#570):
 /// the owner while connected, otherwise the acting leader, absent when
 /// nobody is connected. The model never approximates the leader as the
-/// owner. Until service-side presence maintenance lands (the rest of
-/// #87 slice 4) the projected leader is the owner in practice, so this
-/// is a seam: no leader-only action keys off the projected id beyond
-/// replacing that approximation.
+/// owner. Service-side presence maintenance (#87) moves the projected
+/// leader to an acting leader while the owner is Away, and the server
+/// re-checks the same synced leader at commit.
 ///
 /// Per-member presence comes from `MemberView.away` (#75, wired in
 /// #613): a member with no authenticated activity for 60 seconds is
@@ -24,8 +23,8 @@
 /// a restart, also reads as not Away — so the lobby marks Away members
 /// ("Owner · Away", "On the rail · Away") and never claims a member
 /// is "Connected". The start gate uses the same signal to explain
-/// "filling seats": a waiting rail member and an away rail member hold
-/// the start for different reasons, and the help text says which.
+/// "filling seats": only a waiting (not Away) rail member holds the
+/// start, matching the server's seating check, which follows Away.
 ///
 /// One gap remains explicit so it stays visible instead of guessed:
 ///
@@ -358,9 +357,10 @@ class LobbyViewModel {
   /// Rail members marked Away.
   final int awayRailCount;
 
-  /// Whether the projected leader is marked Away. Until service-side
-  /// presence maintenance moves leadership, an away owner still leads
-  /// on paper, so the lobby says so instead of promising a start.
+  /// Whether the projected leader is marked Away. Presence
+  /// maintenance moves leadership off an Away leader, so this only
+  /// shows for a stale projection; the lobby still says so instead of
+  /// promising a start.
   bool get leaderIsAway => leaderMember?.away ?? false;
 
   /// The client-side start gate. The server still re-checks at commit.
@@ -536,14 +536,10 @@ class LobbyViewModel {
       );
     }
     // A rail member waiting for an open seat holds the start while
-    // seats fill, and so does an away rail member: the server's
-    // seating check still counts them as waiting until service-side
-    // presence maintenance lands, so enabling Start here would only
-    // earn a refusal. The reason stays "Filling seats" either way;
-    // the help names who is waiting, who is away, and what unblocks
-    // it (seat them, or wait for them to return).
-    final railWaits =
-        openSeats.isNotEmpty && (waitingRail.isNotEmpty || awayRail.isNotEmpty);
+    // seats fill. An away rail member does not: the server's seating
+    // check follows Away (#87), so the hand can start without them.
+    // The help names who is waiting and who is away.
+    final railWaits = openSeats.isNotEmpty && waitingRail.isNotEmpty;
     if (railWaits) {
       return LobbyStartGate.disabled(
         reason: 'Filling seats',
@@ -580,9 +576,7 @@ class LobbyViewModel {
             'once nobody is waiting for a seat.',
       if (awayRail.isNotEmpty)
         '${names(awayRail)} ${awayRail.length == 1 ? 'is' : 'are'} '
-            'away on the rail. Start stays unavailable while a rail '
-            'member is still to be seated: seat them from the rail, '
-            'or wait for them to return.',
+            'away on the rail; away rail members do not hold the start.',
     ];
     return parts.join(' ');
   }
