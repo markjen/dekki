@@ -342,21 +342,27 @@ class _HoldemBettingPanelState extends State<HoldemBettingPanel> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: _draftLegal
-                      ? Text(
-                          'Adds ${holdemAdds(_draft, widget.ownCommitment)}'
-                          ' · Stack after ${holdemStackAfter(widget.stack, _draft, widget.ownCommitment)}',
-                          style: theme.textTheme.bodySmall,
-                        )
-                      : Text(
-                          _fieldValid
-                              ? 'Enter ${range.min} to ${range.max}'
-                              : 'Enter an amount from ${range.min}'
-                                    ' to ${range.max}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: scheme.error,
+                  // Announce the invalid-amount error when it appears
+                  // (#115); the legal summary changes with every
+                  // slider step, so it stays a plain text.
+                  child: Semantics(
+                    liveRegion: !_draftLegal,
+                    child: _draftLegal
+                        ? Text(
+                            'Adds ${holdemAdds(_draft, widget.ownCommitment)}'
+                            ' · Stack after ${holdemStackAfter(widget.stack, _draft, widget.ownCommitment)}',
+                            style: theme.textTheme.bodySmall,
+                          )
+                        : Text(
+                            _fieldValid
+                                ? 'Enter ${range.min} to ${range.max}'
+                                : 'Enter an amount from ${range.min}'
+                                      ' to ${range.max}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.error,
+                            ),
                           ),
-                        ),
+                  ),
                 ),
                 IconButton(
                   icon: DrawnCross(size: 14, color: scheme.onSurface),
@@ -392,7 +398,12 @@ class _HoldemBettingPanelState extends State<HoldemBettingPanel> {
               children: [
                 _quickAmount('Min ${range.min}', range.min, sending),
                 _quickAmount('Pot $_potTarget', _potTarget, sending),
-                _quickAmount('All-in', _allInTotal, sending),
+                _quickAmount(
+                  'All-in',
+                  _allInTotal,
+                  sending,
+                  semanticLabel: 'All-in $_allInTotal',
+                ),
               ],
             ),
             const SizedBox(height: 8),
@@ -424,7 +435,9 @@ class _HoldemBettingPanelState extends State<HoldemBettingPanel> {
               const SizedBox(height: 8),
               Row(
                 children: [
-                  Expanded(child: Text(_notice!)),
+                  Expanded(
+                    child: Semantics(liveRegion: true, child: Text(_notice!)),
+                  ),
                   if (_notice!.contains('Retry'))
                     FilledButton.tonal(
                       onPressed: sending ? null : _retry,
@@ -453,32 +466,57 @@ class _HoldemBettingPanelState extends State<HoldemBettingPanel> {
     ColorScheme scheme,
     ThemeData theme,
   ) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: scheme.errorContainer,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        _draftKept
-            ? 'The table changed · ${stale.detail}. '
-                  'Your draft ${stale.draft} was kept — still legal, '
-                  'tap again to send it.'
-            : 'The table changed · ${stale.detail}. '
-                  'Your draft ${stale.draft} is no longer legal — '
-                  'reset to the minimum.',
-        style: theme.textTheme.bodyMedium?.copyWith(
-          color: scheme.onErrorContainer,
+    // Announced when it appears: the table moved under the draft
+    // and the player must know before tapping again (#115).
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: scheme.errorContainer,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          _draftKept
+              ? 'The table changed · ${stale.detail}. '
+                    'Your draft ${stale.draft} was kept — still legal, '
+                    'tap again to send it.'
+              : 'The table changed · ${stale.detail}. '
+                    'Your draft ${stale.draft} is no longer legal — '
+                    'reset to the minimum.',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: scheme.onErrorContainer,
+          ),
         ),
       ),
     );
   }
 
-  Widget _quickAmount(String label, int amount, bool sending) {
-    return OutlinedButton(
-      onPressed: sending ? null : () => _setDraft(amount),
-      child: Text(label),
+  Widget _quickAmount(
+    String label,
+    int amount,
+    bool sending, {
+    String? semanticLabel,
+  }) {
+    // The drafted amount reads as selected, and [semanticLabel]
+    // names an amount the visible label omits (All-in) (#115).
+    // Semantics carries the name/state/tap and the button's own
+    // semantics are excluded, as in the Big Two group sheet:
+    // MergeSemantics around a button leaves a second, unlabelled
+    // button node in the tree.
+    return Semantics(
+      button: true,
+      enabled: !sending,
+      selected: _draft == amount,
+      label: semanticLabel ?? label,
+      onTap: sending ? null : () => _setDraft(amount),
+      child: ExcludeSemantics(
+        child: OutlinedButton(
+          onPressed: sending ? null : () => _setDraft(amount),
+          child: Text(label),
+        ),
+      ),
     );
   }
 }
