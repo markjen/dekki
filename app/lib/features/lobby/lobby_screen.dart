@@ -240,12 +240,11 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
 
   /// Moves [member] to [seat], or to the rail when [seat] is null.
   ///
-  /// Only the leader may move another member; a seated member standing
-  /// up sends the same rail move for themself. The server routes a
-  /// self-stand-up through the leader-only rail move today, so a
-  /// non-leader's Stand up is refused and the lobby refreshes — the
-  /// service needs to route self moves through `Seating::stand_up`
-  /// before that button works for everyone.
+  /// Only the leader may move a member to a seat or another member to
+  /// the rail; a seated member standing up sends the same rail move
+  /// for themself, which the server routes through
+  /// `Seating::stand_up` (#569), so Stand up works for non-leaders
+  /// between hands.
   Future<void> _moveSeat(MemberView member, int? seat) {
     final change = seat == null
         ? SeatChange(memberId: member.memberId)

@@ -33,7 +33,7 @@ has no effect.
 | Read a session | `GetSession` | Members only. Non-members get `PERMISSION_DENIED`. |
 | Read events | `ReadEvents` | Members only, filtered to what the viewer may see. |
 | Select a game | `ApplyCommand` → `select_game` | Acting leader, between hands. |
-| Move a member / rail | `ApplyCommand` → `set_seat` | Acting leader. Seats are pinned during a hand. |
+| Move a member / rail | `ApplyCommand` → `set_seat` | Acting leader, except that a seated member may move themselves to the rail (stand up) between hands. Seats are pinned during a hand. |
 | Mark ready | `ApplyCommand` → `set_ready` | Any member, for themselves. A lobby signal only; it never gates a hand start. |
 | Start a hand | `ApplyCommand` → `start_hand` | Acting leader. A hand never starts while a connected rail member waits for an open seat. |
 | End a hand | `ApplyCommand` → `end_hand` | Acting leader. A finished hand settles (its winner is credited one run point); an unfinished hand aborts (void, no winner) and the next hand can start. |

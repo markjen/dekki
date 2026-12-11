@@ -2372,7 +2372,9 @@ pub mod apply_command_request {
         /// Starts a new run, including when selecting the same version again.
         #[prost(message, tag="5")]
         SelectGame(super::GameRules),
-        /// Move a member to a seat, or to the rail. Leader only.
+        /// Move a member to a seat, or to the rail. Leader only, except
+        /// that a seated member may move themselves to the rail
+        /// (stand up) between hands.
         #[prost(message, tag="6")]
         SetSeat(super::SeatChange),
         /// Mark the caller ready (or not) for the next hand. A lobby signal
@@ -2489,7 +2491,10 @@ impl ::prost::Name for SetBigTwoConfig {
 const NAME: &'static str = "SetBigTwoConfig";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SetBigTwoConfig".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SetBigTwoConfig".into() }}
-/// Move a member to a seat, or back to the rail. Leader only.
+/// Move a member to a seat, or back to the rail. Leader only, except
+/// that a seated member naming themselves with no seat stands up to
+/// the rail between hands; moving anyone to a seat, or another member
+/// to the rail, stays leader only.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SeatChange {

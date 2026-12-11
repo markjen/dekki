@@ -428,10 +428,6 @@ void main() {
     await sync.dispose();
   });
 
-  // Coverage limit: the viewer here is the acting leader, so this only
-  // exercises the leader's own stand-up — the only one the server
-  // allows today. A non-leader's Stand up is refused (gap 5 in the PR
-  // body) until self-rail moves route through `Seating::stand_up`.
   testWidgets('seated leader stands up to the rail', (tester) async {
     final transport = _Transport()..viewerId = 'sam';
     final commands = _CommandTransport();
@@ -444,6 +440,35 @@ void main() {
     final seat = commands.submitted.single;
     expect(seat.whichCommand(), ApplyCommandRequest_Command.setSeat);
     expect(seat.setSeat.memberId, 'sam');
+    expect(seat.setSeat.hasSeatNumber(), isFalse);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  // #569: Stand up is offered to any seated member, not just the
+  // leader; the server routes a member's own rail move through
+  // `Seating::stand_up`. Moving another member stays leader-only, so
+  // a non-leader's member sheet for someone else has no rail action.
+  testWidgets('seated non-leader stands up to the rail', (tester) async {
+    final transport = _Transport()..viewerId = 'jo';
+    final commands = _CommandTransport();
+    final sync = _sync(transport);
+    await _show(tester, sync, commands);
+
+    await tester.tap(find.text('Sam'));
+    await tester.pumpAndSettle();
+    expect(find.text('Move to rail'), findsNothing);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Stand up'), findsOneWidget);
+    await tester.tap(find.text('Stand up'));
+    await tester.pumpAndSettle();
+    expect(commands.submitted, hasLength(1));
+    final seat = commands.submitted.single;
+    expect(seat.whichCommand(), ApplyCommandRequest_Command.setSeat);
+    expect(seat.setSeat.memberId, 'jo');
     expect(seat.setSeat.hasSeatNumber(), isFalse);
 
     await tester.pumpWidget(const SizedBox.shrink());

@@ -334,7 +334,9 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   $6.GameRules ensureSelectGame() => $_ensure(4);
 
-  /// Move a member to a seat, or to the rail. Leader only.
+  /// Move a member to a seat, or to the rail. Leader only, except
+  /// that a seated member may move themselves to the rail
+  /// (stand up) between hands.
   @$pb.TagNumber(6)
   SeatChange get setSeat => $_getN(5);
   @$pb.TagNumber(6)
@@ -795,7 +797,10 @@ class SetBigTwoConfig extends $pb.GeneratedMessage {
   void clearStopOnFirstOut() => clearField(2);
 }
 
-/// Move a member to a seat, or back to the rail. Leader only.
+/// Move a member to a seat, or back to the rail. Leader only, except
+/// that a seated member naming themselves with no seat stands up to
+/// the rail between hands; moving anyone to a seat, or another member
+/// to the rail, stays leader only.
 class SeatChange extends $pb.GeneratedMessage {
   factory SeatChange({
     $core.String? memberId,
