@@ -328,12 +328,17 @@ fn one_table_walks_holdem_hearts_big_two_euchre_holdem() {
         "stacks are preserved across the poker gap"
     );
     assert_eq!(state.run_history.scores(Game::Holdem), holdem_scores);
-    // One saved entry per game switched away from, no duplicates.
+    // One saved entry per game whose run actually began (Hold'em and
+    // Hearts here; the Big Two and Euchre selections never dealt, so
+    // they saved nothing), and no duplicates.
     let mut saved_games: Vec<i32> = state.saved_scores.iter().map(|saved| saved.game).collect();
     saved_games.sort_unstable();
     saved_games.dedup();
     assert_eq!(saved_games.len(), state.saved_scores.len());
-    assert_eq!(state.saved_scores.len(), 4);
+    assert_eq!(
+        saved_games,
+        [ProtoGame::TexasHoldEm as i32, ProtoGame::Hearts as i32]
+    );
 
     // Only the leader switches: a member's switch is refused and
     // changes nothing.
