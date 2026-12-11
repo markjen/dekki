@@ -15,6 +15,14 @@
 # attempt, kept to `outcome="ok"` so the p95 is committed-write latency,
 # not conflict retries that wrote nothing.
 #
+# `dekki_table_liveness_idle` / `dekki_table_liveness_playing` count
+# the `event="table_liveness"` lines the service emits per authorized
+# member view, split by the lifecycle phase at view time. Clients poll
+# the view while a table is live, so the idle rate tracks live idle
+# tables at the poll cadence — the cost-per-idle-table-hour
+# denominator. Archived-phase lines emit but are not counted: an
+# archived table is not live.
+#
 # `dekki_create_session_errors` counts the `event="rpc"` lines for
 # `CreateSession` that did not return `ok`, excluding
 # `invalid_argument` — name validation and malformed requests are user
@@ -113,5 +121,29 @@ resource "google_logging_metric" "commit_latency" {
     explicit_buckets {
       bounds = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]
     }
+  }
+}
+
+resource "google_logging_metric" "table_liveness_idle" {
+  project     = var.project_id
+  name        = "dekki_table_liveness_idle"
+  description = "Dekki authorized table views served while the table was idle (between hands), from the structured table_liveness log lines (#101). The idle rate at the client poll cadence is the cost-per-idle-table-hour denominator."
+  filter      = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${var.service_name}\" AND jsonPayload.event=\"table_liveness\" AND jsonPayload.phase=\"idle\""
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+    unit        = "1"
+  }
+}
+
+resource "google_logging_metric" "table_liveness_playing" {
+  project     = var.project_id
+  name        = "dekki_table_liveness_playing"
+  description = "Dekki authorized table views served while a hand was in play, from the structured table_liveness log lines (#101)."
+  filter      = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${var.service_name}\" AND jsonPayload.event=\"table_liveness\" AND jsonPayload.phase=\"playing\""
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+    unit        = "1"
   }
 }

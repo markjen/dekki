@@ -63,7 +63,7 @@ use dekki_table::{
         CommandError, Context, Decision, Head, PayloadDigest, ReceiptKey, Request, RequestId,
         process,
     },
-    lifecycle::MemberId,
+    lifecycle::{MemberId, Phase},
     projection::{chip_entry, hand_id_for},
     timer::presence::{PresenceSnapshot, PresenceTracker},
 };
@@ -1745,6 +1745,13 @@ where
             membership.sync_presence(&snapshot.seen, &away, presence_entropy(table, &snapshot));
             membership.table().leader()
         };
+        // Table liveness (#101): this authorized view is a live client
+        // watching the table, so report the phase it is live in. The
+        // idle-phase rate is the cost-per-idle-table-hour denominator;
+        // emission sits after the membership check and presence record
+        // so a non-member probe never counts. Observability only: the
+        // line carries the hashed table and the phase, nothing else.
+        logging::log_table_liveness(&table.0, liveness_phase(lifecycle.phase()));
         let members = lifecycle
             .members()
             .iter()
@@ -2261,6 +2268,20 @@ fn event_view(
         state_version: sequenced.version,
         hand_id: None,
         event: Some(event),
+    }
+}
+
+/// The `table_liveness` phase label for one lifecycle phase (#101).
+/// The log-based metrics filter on these exact strings
+/// (`dekki_table_liveness_idle`, `dekki_table_liveness_playing`), so
+/// renaming one is a dashboard change, not a refactor. Archived views
+/// still emit — history stays readable — but no metric counts them:
+/// an archived table is not live.
+fn liveness_phase(phase: Phase) -> &'static str {
+    match phase {
+        Phase::Idle => "idle",
+        Phase::Playing => "playing",
+        Phase::Archived => "archived",
     }
 }
 
@@ -4535,6 +4556,91 @@ mod tests {
         assert!(
             !capture.lines().iter().any(|line| line.contains(bad_code)),
             "the guessed code never reaches a log line"
+        );
+    }
+
+    #[test]
+    fn liveness_phase_labels_match_the_metric_filters() {
+        // The Terraform log-based metrics filter on these strings
+        // (#101); pin them so a rename cannot silently zero the series.
+        assert_eq!(liveness_phase(Phase::Idle), "idle");
+        assert_eq!(liveness_phase(Phase::Playing), "playing");
+        assert_eq!(liveness_phase(Phase::Archived), "archived");
+    }
+
+    #[test]
+    fn an_authorized_view_emits_redacted_table_liveness() {
+        // Pins the table-liveness contract (#101): one
+        // event="table_liveness" line per authorized view, hashed
+        // table plus phase only, and nothing for a non-member probe.
+        let service = test_service();
+        // A unique owner and request ID, so this table's hash is unique
+        // in the process-wide capture sink.
+        let owner = principal("liveness-owner");
+        let capture = logging::capture_logs();
+        let created = service
+            .create_session(
+                &owner,
+                &CreateSessionRequest {
+                    request_id: "123e4567-e89b-12d3-a456-426614175101".to_owned(),
+                    title: "Liveness fixture".to_owned(),
+                    display_name: "Owner".to_owned(),
+                },
+            )
+            .expect("create succeeds");
+        let session_id = created.session.expect("create returns a view").session_id;
+        let table = logging::table_hash(&session_id);
+        let captured = |capture: &logging::LogCapture| -> Vec<serde_json::Value> {
+            capture
+                .lines()
+                .iter()
+                .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                .filter(|line| line["event"] == "table_liveness" && line["table"] == table)
+                .collect()
+        };
+        let lines = captured(&capture);
+        assert_eq!(lines.len(), 1, "the create view emits once: {lines:?}");
+        assert_eq!(
+            lines[0],
+            serde_json::json!({
+                "severity": "INFO",
+                "event": "table_liveness",
+                "table": table,
+                "phase": "idle",
+            })
+        );
+        service
+            .get_session(
+                &owner,
+                &GetSessionRequest {
+                    session_id: session_id.clone(),
+                },
+            )
+            .expect("the owner view succeeds");
+        assert_eq!(
+            captured(&capture).len(),
+            2,
+            "each authorized poll view emits once"
+        );
+        service
+            .get_session(
+                &principal("liveness-stranger"),
+                &GetSessionRequest {
+                    session_id: session_id.clone(),
+                },
+            )
+            .expect_err("a non-member view is refused");
+        assert_eq!(
+            captured(&capture).len(),
+            2,
+            "a non-member probe emits no liveness"
+        );
+        assert!(
+            !capture
+                .lines()
+                .iter()
+                .any(|line| line.contains(&session_id)),
+            "the raw session ID never reaches a log line"
         );
     }
 }
