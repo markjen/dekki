@@ -96,7 +96,6 @@ Future<void> _show(
           transport: _CommandTransport(),
           tokens: _Tokens(),
         ),
-        leaderMemberId: viewpoint == _Viewpoint.actingLeader ? 'sam' : null,
         inviteCode: 'FRIDAY-42',
         onShareInvite: () {},
         railHandOf: viewpoint == _Viewpoint.rail
@@ -179,6 +178,7 @@ class _GoldenTransport implements TableReadTransport {
         members: _members(),
         selectedRules: _heartsRules(),
         defaultStack: Int64(1000),
+        leaderMemberId: 'priya',
       ),
       _Viewpoint.actingLeader => SessionView(
         sessionId: sessionId,
@@ -189,6 +189,7 @@ class _GoldenTransport implements TableReadTransport {
         members: _members(seated: 3, rail: ['ana']),
         selectedRules: _heartsRules(),
         defaultStack: Int64(1000),
+        leaderMemberId: 'sam',
       ),
       _Viewpoint.member => SessionView(
         sessionId: sessionId,
@@ -199,6 +200,7 @@ class _GoldenTransport implements TableReadTransport {
         members: _members(),
         selectedRules: _heartsRules(),
         defaultStack: Int64(1000),
+        leaderMemberId: 'priya',
       ),
       _Viewpoint.rail => SessionView(
         sessionId: sessionId,
@@ -209,6 +211,7 @@ class _GoldenTransport implements TableReadTransport {
         members: _members(seated: 3, rail: ['ana']),
         selectedRules: _heartsRules(),
         defaultStack: Int64(1000),
+        leaderMemberId: 'priya',
       ),
     };
   }

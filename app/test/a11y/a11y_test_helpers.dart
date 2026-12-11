@@ -501,7 +501,6 @@ Future<void> showLobby(
           transport: LobbyTestCommandTransport(),
           tokens: LobbyTestTokens(),
         ),
-        leaderMemberId: viewpoint == LobbyViewpoint.actingLeader ? 'sam' : null,
         inviteCode: 'FRIDAY-42',
         onShareInvite: () {},
         railHandOf: viewpoint == LobbyViewpoint.rail
@@ -587,6 +586,7 @@ class LobbyTestTransport implements TableReadTransport {
         members: _members(),
         selectedRules: _heartsRules(),
         defaultStack: Int64(1000),
+        leaderMemberId: 'priya',
       ),
       LobbyViewpoint.actingLeader => SessionView(
         sessionId: sessionId,
@@ -597,6 +597,7 @@ class LobbyTestTransport implements TableReadTransport {
         members: _members(seated: 3, rail: ['ana']),
         selectedRules: _heartsRules(),
         defaultStack: Int64(1000),
+        leaderMemberId: 'sam',
       ),
       LobbyViewpoint.member => SessionView(
         sessionId: sessionId,
@@ -607,6 +608,7 @@ class LobbyTestTransport implements TableReadTransport {
         members: _members(),
         selectedRules: _heartsRules(),
         defaultStack: Int64(1000),
+        leaderMemberId: 'priya',
       ),
       LobbyViewpoint.rail => SessionView(
         sessionId: sessionId,
@@ -617,6 +619,7 @@ class LobbyTestTransport implements TableReadTransport {
         members: _members(seated: 3, rail: ['ana']),
         selectedRules: _heartsRules(),
         defaultStack: Int64(1000),
+        leaderMemberId: 'priya',
       ),
     };
   }

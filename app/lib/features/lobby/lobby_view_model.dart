@@ -8,22 +8,23 @@
 /// preconditions at commit (`spec/TableSeating.tla`, #56), so the
 /// start gate here is a client-side explanation, never an authorization.
 ///
-/// Two fields the wire view does not carry yet are explicit inputs so the
-/// gap is visible instead of guessed:
+/// The leader comes from the projection's `leader_member_id` (#570):
+/// the owner while connected, otherwise the acting leader, absent when
+/// nobody is connected. The model never approximates the leader as the
+/// owner. Until presence maintenance lands (#87 slice 4) the projected
+/// leader is the owner in practice, so this is a seam: no leader-only
+/// action keys off the projected id beyond replacing that approximation.
 ///
-/// * [LobbyViewModel.fromSession]'s `leaderMemberId`: the projection
-///   carries `owner_member_id` but no current-leader id and no per-member
-///   presence, so without an override the model marks the owner as the
-///   leader. The owner leads while connected, so gating leader controls
-///   on the owner is sound but incomplete: a non-owner acting leader
-///   cannot be identified (or offered the controls) until the projection
-///   carries the leader id. The same gap means per-member connection
-///   ("Connected · on the rail", "Owner · away") and the "filling seats"
-///   reason are approximations: any rail member counts as waiting.
-/// * [LobbyRailHand]: the projection always returns `active_hand: None`
-///   today (#55), so the rail view shows public plays only when the
-///   owner supplies a hand snapshot; without one it shows the watching
-///   state, seats and help.
+/// Two gaps remain explicit so they stay visible instead of guessed:
+///
+/// * Per-member presence: the projection carries no connection state,
+///   so per-member connection ("Connected · on the rail",
+///   "Owner · away") and the "filling seats" reason are approximations:
+///   any rail member counts as waiting.
+/// * [LobbyRailHand]: derived from `SessionView.active_hand` via
+///   [LobbyRailHand.fromSession] (board, current play, pots and acting
+///   member). `HandView` does not carry per-seat private card counts
+///   yet, so `handSizes` remains empty unless supplied by an override.
 library;
 
 import '../../api/gen/dekki/card/v1/common.pb.dart' as wire;
@@ -92,6 +93,31 @@ class LobbyRailHand {
     this.handSizes = const {},
   });
 
+  /// Derives the public rail hand from [session]'s `active_hand`, or
+  /// returns null when no hand is active.
+  ///
+  /// Reads only public fields (`board`, `current_play`, `pots`,
+  /// `acting_member_id`); `own_cards` is never read. `handSizes` stays
+  /// empty because `HandView` carries no per-seat private card counts.
+  static LobbyRailHand? fromSession(SessionView session) {
+    if (!session.hasActiveHand()) return null;
+    final hand = session.activeHand;
+    final board = <PlayingCard>[
+      for (final card in hand.board) ?_playingCard(card),
+      for (final play in hand.currentPlay)
+        for (final card in play.cards) ?_playingCard(card),
+    ];
+    var pot = 0;
+    for (final entry in hand.pots) {
+      pot += entry.amount.toInt();
+    }
+    return LobbyRailHand(
+      board: List.unmodifiable(board),
+      pot: pot,
+      actingMemberId: hand.hasActingMemberId() ? hand.actingMemberId : '',
+    );
+  }
+
   /// Public board cards, in play order.
   final List<PlayingCard> board;
 
@@ -103,6 +129,18 @@ class LobbyRailHand {
 
   /// Private-card counts by member id.
   final Map<String, int> handSizes;
+}
+
+PlayingCard? _playingCard(wire.Card card) {
+  final rank = card.rank.value - wire.Rank.RANK_TWO.value;
+  final suit = card.suit.value - wire.Suit.SUIT_CLUBS.value;
+  if (rank < 0 ||
+      rank >= CardRank.values.length ||
+      suit < 0 ||
+      suit >= CardSuit.values.length) {
+    return null;
+  }
+  return PlayingCard(CardRank.values[rank], CardSuit.values[suit]);
 }
 
 /// Whether the leader may start a hand, and why not when disabled.
@@ -175,15 +213,18 @@ class LobbyViewModel {
 
   /// Derives the model from a session snapshot.
   ///
-  /// Pass the current leader id when the caller knows it; otherwise the
-  /// owner is treated as the leader (see the library doc comment for
-  /// why that is only an approximation while the owner is away).
+  /// The leader is the projection's `leader_member_id` (#570), absent
+  /// when nobody is connected; it is never approximated as the owner.
+  /// [leaderMemberId] overrides the projected leader for previews and
+  /// tests that stage an acting leader without a server projection.
   factory LobbyViewModel.fromSession(
     SessionView session, {
     String? leaderMemberId,
     LobbyRailHand? railHand,
   }) {
-    final leaderId = leaderMemberId ?? session.ownerMemberId;
+    final leaderId =
+        leaderMemberId ??
+        (session.hasLeaderMemberId() ? session.leaderMemberId : '');
     final game = session.selectedRules.game;
     final hasGame =
         session.hasSelectedRules() && game != wire.Game.GAME_UNSPECIFIED;
@@ -258,7 +299,8 @@ class LobbyViewModel {
 
   final SessionView session;
 
-  /// The current leader's member id: the override, or the owner.
+  /// The current leader's member id from the projection (or the
+  /// override); '' when the projection names no leader.
   final String leaderMemberId;
 
   /// The leader's member view, when they are at the table.

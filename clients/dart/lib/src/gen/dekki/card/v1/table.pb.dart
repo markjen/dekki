@@ -1618,6 +1618,7 @@ class SessionView extends $pb.GeneratedMessage {
     $fixnum.Int64? defaultStack,
     $core.String? gameRunId,
     $core.Iterable<$1.GameScore>? gameScores,
+    $core.String? leaderMemberId,
   }) {
     final $result = create();
     if (sessionId != null) {
@@ -1668,6 +1669,9 @@ class SessionView extends $pb.GeneratedMessage {
     if (gameScores != null) {
       $result.gameScores.addAll(gameScores);
     }
+    if (leaderMemberId != null) {
+      $result.leaderMemberId = leaderMemberId;
+    }
     return $result;
   }
   SessionView._() : super();
@@ -1717,6 +1721,7 @@ class SessionView extends $pb.GeneratedMessage {
     ..pc<$1.GameScore>(
         16, _omitFieldNames ? '' : 'gameScores', $pb.PbFieldType.PM,
         subBuilder: $1.GameScore.create)
+    ..aOS(17, _omitFieldNames ? '' : 'leaderMemberId')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -1935,6 +1940,24 @@ class SessionView extends $pb.GeneratedMessage {
   /// Scores per game, shared by the members listed in each score.
   @$pb.TagNumber(16)
   $core.List<$1.GameScore> get gameScores => $_getList(15);
+
+  /// The member id of the current leader: the owner while connected,
+  /// otherwise a connected member acting as leader. Absent when nobody
+  /// is connected. Clients must not assume the leader is the owner;
+  /// until presence maintenance lands (#87 slice 4) this is the owner
+  /// in practice, and the field is the seam acting-leader behaviour
+  /// will arrive through.
+  @$pb.TagNumber(17)
+  $core.String get leaderMemberId => $_getSZ(16);
+  @$pb.TagNumber(17)
+  set leaderMemberId($core.String v) {
+    $_setString(16, v);
+  }
+
+  @$pb.TagNumber(17)
+  $core.bool hasLeaderMemberId() => $_has(16);
+  @$pb.TagNumber(17)
+  void clearLeaderMemberId() => clearField(17);
 }
 
 /// One member of a session, as seen by the viewer.

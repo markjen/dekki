@@ -228,10 +228,11 @@ void main() {
   ) async {
     final transport = _Transport()
       ..viewerId = 'sam'
+      ..leaderId = 'sam'
       ..members = _members(seated: 3, rail: ['ana']);
     final commands = _CommandTransport();
     final sync = _sync(transport);
-    await _show(tester, sync, commands, leaderMemberId: 'sam');
+    await _show(tester, sync, commands);
 
     expect(find.text('Sam (you)'), findsOneWidget);
     expect(find.byIcon(Icons.star), findsOneWidget);
@@ -429,10 +430,12 @@ void main() {
   });
 
   testWidgets('seated leader stands up to the rail', (tester) async {
-    final transport = _Transport()..viewerId = 'sam';
+    final transport = _Transport()
+      ..viewerId = 'sam'
+      ..leaderId = 'sam';
     final commands = _CommandTransport();
     final sync = _sync(transport);
-    await _show(tester, sync, commands, leaderMemberId: 'sam');
+    await _show(tester, sync, commands);
 
     await tester.tap(find.text('Stand up'));
     await tester.pumpAndSettle();
@@ -1014,7 +1017,6 @@ Future<void> _show(
   WidgetTester tester,
   TableReadSync sync,
   _CommandTransport commands, {
-  String? leaderMemberId,
   String? inviteCode,
   VoidCallback? onShareInvite,
   Future<void> Function(ReportNameSubmission submission)? onReportTableName,
@@ -1039,7 +1041,6 @@ Future<void> _show(
           transport: commands,
           tokens: _Tokens(),
         ),
-        leaderMemberId: leaderMemberId,
         inviteCode: inviteCode,
         onShareInvite: onShareInvite,
         onReportTableName: onReportTableName,
@@ -1109,6 +1110,10 @@ class _Tokens implements TableTokenProvider {
 class _Transport implements TableReadTransport {
   var phase = wire.Phase.PHASE_BETWEEN_HANDS;
   var viewerId = 'priya';
+
+  /// Projected leader (#570); the owner leads unless a test stages an
+  /// acting leader.
+  var leaderId = 'priya';
   var rules = _heartsRules();
   var members = _members();
   var snapshots = 0;
@@ -1127,6 +1132,7 @@ class _Transport implements TableReadTransport {
       members: members,
       selectedRules: rules,
       defaultStack: Int64(1000),
+      leaderMemberId: leaderId,
     );
   }
 

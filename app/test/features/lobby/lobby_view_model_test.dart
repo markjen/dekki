@@ -4,6 +4,7 @@ import 'package:dekki/api/gen/dekki/card/v1/euchre.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/hearts.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
+import 'package:dekki/core/models/playing_card.dart';
 import 'package:dekki/features/lobby/lobby_view_model.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -82,7 +83,7 @@ void main() {
   });
 
   group('leader derivation', () {
-    test('the owner leads by default', () {
+    test('the projected leader leads', () {
       final model = LobbyViewModel.fromSession(_session(viewerId: 'priya'));
       expect(model.leaderMemberId, 'priya');
       expect(model.viewerIsOwner, isTrue);
@@ -92,10 +93,9 @@ void main() {
       expect(model.roleFor(_member('priya', 'Priya', 1)), 'Owner and leader');
     });
 
-    test('an explicit acting leader is marked, the owner is not', () {
+    test('a projected acting leader is marked, the owner is not', () {
       final model = LobbyViewModel.fromSession(
-        _session(viewerId: 'sam'),
-        leaderMemberId: 'sam',
+        _session(viewerId: 'sam', leaderId: 'sam'),
       );
       expect(model.leaderMemberId, 'sam');
       expect(model.viewerIsOwner, isFalse);
@@ -106,6 +106,27 @@ void main() {
       expect(model.roleFor(_member('jo', 'Jo', 3)), 'Member');
     });
 
+    test('an absent leader is never approximated as the owner', () {
+      final model = LobbyViewModel.fromSession(
+        _session(viewerId: 'priya', leaderId: null),
+      );
+      expect(model.leaderMemberId, '');
+      expect(model.leaderMember, isNull);
+      expect(model.viewerIsOwner, isTrue);
+      expect(model.viewerIsLeader, isFalse);
+      expect(model.roleFor(_member('priya', 'Priya', 1)), 'Owner');
+      expect(model.seats.where((seat) => seat.isLeader), isEmpty);
+    });
+
+    test('an explicit override wins over the projection', () {
+      final model = LobbyViewModel.fromSession(
+        _session(viewerId: 'sam'),
+        leaderMemberId: 'sam',
+      );
+      expect(model.leaderMemberId, 'sam');
+      expect(model.viewerIsLeader, isTrue);
+    });
+
     test('a non-leader sees who starts', () {
       final model = LobbyViewModel.fromSession(_session(viewerId: 'jo'));
       expect(model.viewerIsLeader, isFalse);
@@ -114,8 +135,7 @@ void main() {
 
     test('an unknown leader id has no name', () {
       final model = LobbyViewModel.fromSession(
-        _session(viewerId: 'jo'),
-        leaderMemberId: 'ghost',
+        _session(viewerId: 'jo', leaderId: 'ghost'),
       );
       expect(model.leaderName, 'The leader');
       expect(model.startsText, 'The leader starts the next hand');
@@ -379,6 +399,99 @@ void main() {
       );
     });
   });
+
+  group('LobbyRailHand.fromSession', () {
+    test('returns null when no hand is active', () {
+      final session = _session(viewerId: 'priya');
+      expect(LobbyRailHand.fromSession(session), isNull);
+    });
+
+    test('maps board, summed pots and acting member, never own_cards', () {
+      final session =
+          _session(
+              viewerId: 'devon',
+              members: _holdEmTable(rail: ['devon']),
+              rules: _holdEmRules(maxSeats: 6),
+              phase: wire.Phase.PHASE_PLAYING,
+            )
+            ..activeHand = HandView(
+              handId: 'h-1',
+              stage: 'flop',
+              actingMemberId: 'sam',
+              ownCards: [
+                wire.Card(rank: wire.Rank.RANK_TWO, suit: wire.Suit.SUIT_CLUBS),
+              ],
+              board: [
+                wire.Card(
+                  rank: wire.Rank.RANK_ACE,
+                  suit: wire.Suit.SUIT_SPADES,
+                ),
+                wire.Card(
+                  rank: wire.Rank.RANK_KING,
+                  suit: wire.Suit.SUIT_HEARTS,
+                ),
+                wire.Card(
+                  rank: wire.Rank.RANK_UNSPECIFIED,
+                  suit: wire.Suit.SUIT_DIAMONDS,
+                ),
+              ],
+              pots: [
+                Pot(amount: Int64(150)),
+                Pot(amount: Int64(75)),
+              ],
+            );
+
+      final railHand = LobbyRailHand.fromSession(session)!;
+      expect(railHand.board, const [
+        PlayingCard(CardRank.ace, CardSuit.spades),
+        PlayingCard(CardRank.king, CardSuit.hearts),
+      ]);
+      expect(railHand.pot, 225);
+      expect(railHand.actingMemberId, 'sam');
+      expect(railHand.handSizes, isEmpty);
+    });
+
+    test('maps current_play cards in play order and absent acting member', () {
+      final session =
+          _session(
+              viewerId: 'devon',
+              members: _heartsTable(rail: ['devon']),
+              phase: wire.Phase.PHASE_PLAYING,
+            )
+            ..activeHand = HandView(
+              handId: 'h-2',
+              stage: 'playing',
+              currentPlay: [
+                wire.PlayedCards(
+                  memberId: 'priya',
+                  cards: [
+                    wire.Card(
+                      rank: wire.Rank.RANK_TWO,
+                      suit: wire.Suit.SUIT_CLUBS,
+                    ),
+                  ],
+                ),
+                wire.PlayedCards(
+                  memberId: 'sam',
+                  cards: [
+                    wire.Card(
+                      rank: wire.Rank.RANK_QUEEN,
+                      suit: wire.Suit.SUIT_SPADES,
+                    ),
+                  ],
+                ),
+              ],
+            );
+
+      final railHand = LobbyRailHand.fromSession(session)!;
+      expect(railHand.board, const [
+        PlayingCard(CardRank.two, CardSuit.clubs),
+        PlayingCard(CardRank.queen, CardSuit.spades),
+      ]);
+      expect(railHand.pot, 0);
+      expect(railHand.actingMemberId, '');
+    });
+  });
 }
 
 MemberView _member(
@@ -451,6 +564,11 @@ SessionView _session({
   List<MemberView>? members,
   GameRules? rules,
   wire.Phase phase = wire.Phase.PHASE_BETWEEN_HANDS,
+
+  /// Projected leader (#570); the owner leads by default, as the
+  /// server projects while the owner is connected. Null omits the
+  /// field, as when nobody is connected.
+  String? leaderId = 'priya',
 }) {
   return SessionView(
     sessionId: 'table',
@@ -461,5 +579,6 @@ SessionView _session({
     members: members ?? _heartsTable(),
     selectedRules: rules ?? _heartsRules(),
     defaultStack: Int64(1000),
+    leaderMemberId: leaderId,
   );
 }
