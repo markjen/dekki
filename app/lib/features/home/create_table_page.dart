@@ -183,6 +183,14 @@ class _CreateTablePageState extends State<CreateTablePage> {
       _failureMessage = null;
       _nearbyUnavailable = false;
     });
+    // The button label swaps to "Creating…" and the form disables
+    // without focus moving, so entering busy must announce itself
+    // (#115): build adds a live-region status node that exists only
+    // while busy (below), and its insertion is the announcement. An
+    // explicit SemanticsService.sendAnnouncement is not used:
+    // Android has deprecated announcement events and TalkBack may
+    // ignore them (or clear its speech queue), so the implicit
+    // live-region mechanism is the reliable one there.
     // Minted once per attempt, outside the call, so a screen-level
     // retry after a lost response replays the original receipt with
     // the same ID instead of creating a second table (#529).
@@ -321,27 +329,43 @@ class _CreateTablePageState extends State<CreateTablePage> {
             padding: const EdgeInsets.all(24),
             shrinkWrap: true,
             children: [
-              TextField(
-                controller: _nameController,
-                decoration: InputDecoration(
-                  labelText: 'Table name',
-                  hintText: 'Friday cards',
-                  errorText: _titleError,
+              // Live region only while the field carries an error:
+              // the rejection appears without focus moving off the
+              // Create button, so it must announce (#115); editing
+              // clears the error, so typing is never announced.
+              Semantics(
+                liveRegion: _titleError != null,
+                child: TextField(
+                  controller: _nameController,
+                  decoration: InputDecoration(
+                    labelText: 'Table name',
+                    hintText: 'Friday cards',
+                    errorText: _titleError,
+                  ),
+                  textCapitalization: TextCapitalization.words,
+                  enabled: !_busy,
+                  onChanged: (_) {
+                    // Editing the attempt's inputs starts a fresh attempt:
+                    // a retry must not replay the previous title.
+                    _pendingRequestId = null;
+                    if (_titleError != null) {
+                      setState(() => _titleError = null);
+                    }
+                  },
+                  onSubmitted: (_) => _create(),
                 ),
-                textCapitalization: TextCapitalization.words,
-                enabled: !_busy,
-                onChanged: (_) {
-                  // Editing the attempt's inputs starts a fresh attempt:
-                  // a retry must not replay the previous title.
-                  _pendingRequestId = null;
-                  if (_titleError != null) {
-                    setState(() => _titleError = null);
-                  }
-                },
-                onSubmitted: (_) => _create(),
               ),
               const SizedBox(height: 16),
-              Text('Where', style: Theme.of(context).textTheme.titleMedium),
+              // A heading, so screen-reader heading navigation can
+              // reach the mode choice (#115), as in Settings, History
+              // and Home.
+              Semantics(
+                header: true,
+                child: Text(
+                  'Where',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
               const SizedBox(height: 8),
               SegmentedButton<TableMode>(
                 segments: const [
@@ -371,24 +395,28 @@ class _CreateTablePageState extends State<CreateTablePage> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 16),
-              TextField(
-                controller: _hostNameController,
-                decoration: InputDecoration(
-                  labelText: 'Your name at this table',
-                  hintText: 'Your display name',
-                  errorText: _hostNameError,
+              // Live region only while in error, as above (#115).
+              Semantics(
+                liveRegion: _hostNameError != null,
+                child: TextField(
+                  controller: _hostNameController,
+                  decoration: InputDecoration(
+                    labelText: 'Your name at this table',
+                    hintText: 'Your display name',
+                    errorText: _hostNameError,
+                  ),
+                  textCapitalization: TextCapitalization.words,
+                  enabled: !_busy,
+                  onChanged: (_) {
+                    // Editing the attempt's inputs starts a fresh attempt:
+                    // a retry must not replay the previous host name.
+                    _pendingRequestId = null;
+                    if (_hostNameError != null) {
+                      setState(() => _hostNameError = null);
+                    }
+                  },
+                  onSubmitted: (_) => _create(),
                 ),
-                textCapitalization: TextCapitalization.words,
-                enabled: !_busy,
-                onChanged: (_) {
-                  // Editing the attempt's inputs starts a fresh attempt:
-                  // a retry must not replay the previous host name.
-                  _pendingRequestId = null;
-                  if (_hostNameError != null) {
-                    setState(() => _hostNameError = null);
-                  }
-                },
-                onSubmitted: (_) => _create(),
               ),
               if (_nearbyUnavailable) ...[
                 const SizedBox(height: 16),
@@ -410,11 +438,28 @@ class _CreateTablePageState extends State<CreateTablePage> {
                 ),
               ],
               const SizedBox(height: 16),
-              FilledButton(
-                onPressed: _busy ? null : _create,
-                child: _busy
-                    ? const Text('Creating\u2026')
-                    : Text(_failed ? 'Try again' : 'Create table'),
+              // Busy status for screen readers (#115): while busy, a
+              // live-region status node wraps the button, in the
+              // shape of _CreateNote and the History/Home loading
+              // states, so its appearance announces "Creating…" on
+              // TalkBack and VoiceOver alike — explicit
+              // announcements may be ignored on Android. It carries
+              // no visible UI (the button label already shows the
+              // state) and is not a second button stop: the disabled
+              // button inside stays the only button node. A retry
+              // re-creates it, so each attempt announces once. (A
+              // zero-size sibling node is pruned from the semantics
+              // tree, hence wrapping the button for real bounds.)
+              Semantics(
+                container: _busy,
+                liveRegion: _busy,
+                label: _busy ? 'Creating\u2026' : null,
+                child: FilledButton(
+                  onPressed: _busy ? null : _create,
+                  child: _busy
+                      ? const Text('Creating\u2026')
+                      : Text(_failed ? 'Try again' : 'Create table'),
+                ),
               ),
               const SizedBox(height: 8),
               Text(
