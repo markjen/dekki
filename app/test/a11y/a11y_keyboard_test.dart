@@ -19,6 +19,7 @@ library;
 
 import 'dart:ui' as ui;
 
+import 'package:dekki/core/core.dart';
 import 'package:dekki/features/home/create_table_page.dart';
 import 'package:dekki/features/home/recent_tables.dart';
 import 'package:dekki/features/join/invite_resolution.dart';
@@ -363,18 +364,10 @@ void main() {
       );
       final seat1 = find.byKey(const ValueKey('table-seat-1'));
       final seat2 = find.byKey(const ValueKey('table-seat-2'));
-      // The seat's focusable node belongs to its InkWell, a descendant
-      // of the keyed DekkiSeat, so resolve from the InkWell element.
-      Finder seatInkWell(Finder seat) =>
-          find.descendant(of: seat, matching: find.byType(InkWell));
-      final seat1Node = focusNodeFor(
-        tester,
-        tester.element(seatInkWell(seat1)),
-      );
-      final seat2Node = focusNodeFor(
-        tester,
-        tester.element(seatInkWell(seat2)),
-      );
+      // The table screen owns one focus node per seat and hands it to
+      // DekkiSeat; that node is the opener the sheet must return to.
+      final seat1Node = tester.widget<DekkiSeat>(seat1).focusNode;
+      final seat2Node = tester.widget<DekkiSeat>(seat2).focusNode;
       expect(seat1Node, isNotNull);
       expect(seat2Node, isNotNull);
       expect(seat2Node, isNot(seat1Node));
