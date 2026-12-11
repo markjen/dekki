@@ -371,8 +371,13 @@ fn hand_starts(events: &[Sequenced<TableEvent>]) -> Vec<HandStart> {
                 });
             }
             TableEvent::SessionChanged => {}
-            // Chip events carry no hand: they never start one.
-            TableEvent::ChipAdjusted { .. } | TableEvent::DefaultStackSet { .. } => {}
+            // Chip events carry no hand: they never start one. Card
+            // events belong to a hand that already started.
+            TableEvent::ChipAdjusted { .. }
+            | TableEvent::DefaultStackSet { .. }
+            | TableEvent::CardsPlayed { .. }
+            | TableEvent::CardsRevealed { .. }
+            | TableEvent::BoardRevealed { .. } => {}
         }
     }
     starts
@@ -414,10 +419,12 @@ fn decode_page_token(token: &str) -> Result<Option<u64>, ServiceError> {
 
 /// The viewer-scoped projection of one stored event for a hand replay.
 ///
-/// Only whitelisted kinds are emitted, and no card faces are ever
-/// constructed here. The exhaustive match fails compilation when a new
-/// `TableEvent` variant lands, so a future card-bearing event cannot slip
-/// into replays until #55 authorizes its projection. The shuffle
+/// Only whitelisted kinds are emitted. The only card faces are those of
+/// the public card events (#452), which hold only what the rail
+/// projection (#55) shows everyone. The exhaustive match fails
+/// compilation when a new `TableEvent` variant lands, so a future
+/// card-bearing event cannot slip into replays until its projection is
+/// authorized. The shuffle
 /// commitment is never exposed: replay carries an empty commitment, as in
 /// the live event read.
 /// Project one committed event into its hand-replay view, or `None` for
@@ -439,6 +446,12 @@ fn project_event(sequenced: &Sequenced<TableEvent>, hand_id: Option<String>) -> 
             shuffle_commitment: vec![],
         }),
         TableEvent::ChipAdjusted { .. } | TableEvent::DefaultStackSet { .. } => return None,
+        // Public card events (#452): the faces were limited to the rail
+        // projection (#55) when the event was committed, and the live
+        // read projects them through the same function.
+        TableEvent::CardsPlayed { .. }
+        | TableEvent::CardsRevealed { .. }
+        | TableEvent::BoardRevealed { .. } => sequenced.event.public_card_wire()?.0,
     };
     Some(EventView {
         cursor: sequenced.cursor,

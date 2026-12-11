@@ -133,6 +133,12 @@ unauthenticated.
   `cards_played`, `wager`, `hand_completed`, `chip_entry`,
   `session_changed`, `board_revealed`, `rule_progress`,
   `cards_revealed`, `private_card_move`.
+  Public card events carry `hand_id` and only faces every member may
+  see (#452): each face-up play (Hearts and Euchre cards, Big Two
+  combinations) is one `cards_played`, Hold'em flop, turn and river are
+  each one `board_revealed` in deal order, and each hand shown at a
+  showdown is one `cards_revealed`. Private passes, the Euchre dealer's
+  discard, burns, folded and mucked hands never appear in an event.
 - **`GameSelected`** — `rules`, `game_run_id`.
 - **`HandStarted`** — `rules`, `shuffle_commitment`.
 - **`CardsDealt`** — `member_id`, `count`, `visible_cards` (populated

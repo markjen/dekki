@@ -11,10 +11,10 @@ use dekki_proto::{
     prost::Message,
     v1::{
         ApplyCommandRequest, ApplyCommandResponse, CreateSessionRequest, CreateSessionResponse,
-        ErrorInfo, ErrorReason, Game, GameRules, GetSessionRequest, GetSessionResponse,
+        ErrorInfo, ErrorReason, EventView, Game, GameRules, GetSessionRequest, GetSessionResponse,
         JoinSessionRequest, JoinSessionResponse, ReadEventsRequest, ReadEventsResponse,
         ReportNameRequest, ReportNameResponse, ReportReason, ResolveInviteRequest,
-        ResolveInviteResponse, apply_command_request,
+        ResolveInviteResponse, apply_command_request, event_view,
     },
 };
 use dekki_service::{
@@ -2099,4 +2099,260 @@ async fn act_round_trip_over_http() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let error: Value = serde_json::from_slice(&body).expect("error is JSON");
     assert_eq!(error["code"], "failed_precondition");
+}
+
+/// Every event after `after` that `token` may read, page by page.
+async fn read_all(app: &Router, token: &str, session_id: &str, after: u64) -> Vec<EventView> {
+    let mut events = Vec::new();
+    let mut cursor = after;
+    loop {
+        let (status, page) = proto::<ReadEventsRequest, ReadEventsResponse>(
+            app.clone(),
+            "/dekki.card.v1.CardTableService/ReadEvents",
+            Some(token),
+            &ReadEventsRequest {
+                session_id: session_id.to_owned(),
+                after_cursor: cursor,
+                limit: 0,
+            },
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(page.reset_snapshot.is_none());
+        events.extend(page.events);
+        cursor = page.next_cursor;
+        if !page.has_more {
+            return events;
+        }
+    }
+}
+
+#[tokio::test]
+async fn holdem_board_and_showdown_reach_every_reader_through_read_events() {
+    // #452: a heads-up Hold'em hand checked down to a showdown. Both
+    // members read the board and the shown hands live, in cursor order,
+    // tagged with the hand. Before the showdown no event carries a hole
+    // card, so each member reads only public faces and the other's
+    // cards stay hidden.
+    use dekki_proto::v1::{
+        AdjustKind, AdjustStack, Card, Empty, HoldEmCommand, SeatChange, TurnCommand,
+        hold_em_command, legal_action, turn_command,
+    };
+
+    let store = Arc::new(MemoryStore::default());
+    let app = shared_router(SharedStore(store.clone()));
+    let (status, created) = proto::<CreateSessionRequest, CreateSessionResponse>(
+        app.clone(),
+        "/dekki.card.v1.CardTableService/CreateSession",
+        Some(OWNER),
+        &create_request("123e4567-e89b-12d3-a456-426614174050"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let session_id = created
+        .session
+        .expect("create returns a session")
+        .session_id;
+    join_guest(&store, &TableId(session_id.clone()), "guest", "Guest", 1);
+
+    let mut version = 2;
+    let mut request = 50u32;
+    let mut setup = Vec::new();
+    setup.push(apply_command_request::Command::SelectGame(GameRules {
+        game: Game::TexasHoldEm as i32,
+        rules_version: "1".to_owned(),
+        settings: None,
+    }));
+    for member in ["1", "2"] {
+        setup.push(apply_command_request::Command::AdjustStack(AdjustStack {
+            member_id: member.to_owned(),
+            delta: 200,
+            reason: "starting stack".to_owned(),
+            kind: AdjustKind::Grant as i32,
+        }));
+    }
+    setup.push(apply_command_request::Command::SetSeat(SeatChange {
+        member_id: "2".to_owned(),
+        seat_number: Some(2),
+    }));
+    setup.push(apply_command_request::Command::StartHand(Empty {}));
+    let mut hand = None;
+    for command in setup {
+        request += 1;
+        let (status, applied) = apply(
+            app.clone(),
+            OWNER,
+            &apply_request(
+                &session_id,
+                &format!("123e4567-e89b-12d3-a456-4266141740{request}"),
+                version,
+                0,
+                command,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        version = applied.committed_state_version;
+        hand = applied.session.and_then(|session| session.active_hand);
+    }
+    let hand_id = hand.expect("the hand is dealt").hand_id;
+    let start = read_all(&app, OWNER, &session_id, 0)
+        .await
+        .last()
+        .expect("the log has events")
+        .cursor;
+
+    // Each member's hole cards, from their own view.
+    let mut holes = Vec::new();
+    for token in [OWNER, GUEST] {
+        let (status, fetched) = proto::<GetSessionRequest, GetSessionResponse>(
+            app.clone(),
+            "/dekki.card.v1.CardTableService/GetSession",
+            Some(token),
+            &GetSessionRequest {
+                session_id: session_id.clone(),
+            },
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let mut cards = fetched
+            .session
+            .and_then(|session| session.active_hand)
+            .expect("a hand is dealt")
+            .own_cards;
+        cards.sort_by_key(|card| (card.suit, card.rank));
+        holes.push(cards);
+    }
+
+    // Check when offered, call otherwise, until the hand completes.
+    let mut turn_token = 1;
+    loop {
+        let (_, fetched) = proto::<GetSessionRequest, GetSessionResponse>(
+            app.clone(),
+            "/dekki.card.v1.CardTableService/GetSession",
+            Some(OWNER),
+            &GetSessionRequest {
+                session_id: session_id.clone(),
+            },
+        )
+        .await;
+        let Some(acting) = fetched
+            .session
+            .and_then(|session| session.active_hand)
+            .and_then(|hand| hand.acting_member_id)
+        else {
+            break;
+        };
+        let token = token_for(&acting);
+        let (_, mine) = proto::<GetSessionRequest, GetSessionResponse>(
+            app.clone(),
+            "/dekki.card.v1.CardTableService/GetSession",
+            Some(token),
+            &GetSessionRequest {
+                session_id: session_id.clone(),
+            },
+        )
+        .await;
+        let check = mine
+            .session
+            .and_then(|session| session.active_hand)
+            .expect("a hand is in play")
+            .legal_actions
+            .iter()
+            .any(|legal| matches!(legal.action, Some(legal_action::Action::Check(_))));
+        let action = if check {
+            hold_em_command::Action::Check(Empty {})
+        } else {
+            hold_em_command::Action::Call(Empty {})
+        };
+        request += 1;
+        let (status, applied) = apply(
+            app.clone(),
+            token,
+            &apply_request(
+                &session_id,
+                &format!("123e4567-e89b-12d3-a456-4266141740{request}"),
+                version,
+                turn_token,
+                apply_command_request::Command::Act(TurnCommand {
+                    hand_id: hand_id.clone(),
+                    action: Some(turn_command::Action::HoldEm(HoldEmCommand {
+                        action: Some(action),
+                    })),
+                }),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        version = applied.committed_state_version;
+        turn_token += 1;
+        assert!(turn_token < 40, "the hand completes");
+    }
+
+    let owner_events = read_all(&app, OWNER, &session_id, start).await;
+    let guest_events = read_all(&app, GUEST, &session_id, start).await;
+    assert_eq!(owner_events, guest_events, "both members read the same log");
+    assert!(
+        owner_events
+            .windows(2)
+            .all(|pair| pair[0].cursor < pair[1].cursor),
+        "cursors increase"
+    );
+
+    let mut board = Vec::new();
+    let mut flops = Vec::new();
+    let mut shown: Vec<(String, Vec<Card>)> = Vec::new();
+    for event in &owner_events {
+        match &event.event {
+            Some(event_view::Event::BoardRevealed(list)) => {
+                assert_eq!(event.hand_id.as_deref(), Some(hand_id.as_str()));
+                assert!(shown.is_empty(), "the board precedes the showdown");
+                flops.push(list.cards.len());
+                board.extend(list.cards.iter().cloned());
+            }
+            Some(event_view::Event::CardsRevealed(revealed)) => {
+                assert_eq!(event.hand_id.as_deref(), Some(hand_id.as_str()));
+                shown.push((revealed.member_id.clone(), revealed.cards.clone()));
+            }
+            Some(
+                event_view::Event::CardsPlayed(_)
+                | event_view::Event::CardsDealt(_)
+                | event_view::Event::PrivateCardMove(_),
+            ) => panic!("no other card event: {event:?}"),
+            _ => {}
+        }
+    }
+    assert_eq!(flops, vec![3, 1, 1], "flop, turn and river");
+    let board_faces: std::collections::BTreeSet<(i32, i32)> =
+        board.iter().map(|card| (card.suit, card.rank)).collect();
+    assert_eq!(board_faces.len(), 5);
+    // The showdown shows the first hand and any hand that ties or beats
+    // it; a strictly worse hand is mucked. Each shown hand is its
+    // owner's own hole cards, and a mucked hand's cards appear in no
+    // event at all.
+    assert!(!shown.is_empty(), "the showdown shows a hand");
+    for (index, hole) in holes.iter().enumerate() {
+        let member = (index + 1).to_string();
+        if shown
+            .iter()
+            .all(|(shown_member, _)| *shown_member != member)
+        {
+            let leaked = owner_events.iter().any(|event| {
+                let text = format!("{event:?}");
+                hole.iter().all(|card| text.contains(&format!("{card:?}")))
+            });
+            assert!(!leaked, "member {member}'s mucked hand stays hidden");
+        }
+    }
+    for (member, cards) in &shown {
+        let mut cards = cards.clone();
+        cards.sort_by_key(|card| (card.suit, card.rank));
+        let index: usize = member.parse::<usize>().expect("a numeric member ID") - 1;
+        assert_eq!(cards, holes[index], "member {member} shows their own hand");
+        assert!(
+            cards
+                .iter()
+                .all(|card| !board_faces.contains(&(card.suit, card.rank)))
+        );
+    }
 }

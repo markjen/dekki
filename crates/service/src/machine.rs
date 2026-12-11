@@ -20,8 +20,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use dekki_auth::Principal;
 use dekki_game_euchre::Config as EuchreConfig;
 use dekki_ledger::{AdjustKind, Entry, Limits, RequestId};
-use dekki_proto::v1::{BigTwoRules, EuchreRules, GameRules, game_rules::Settings as WireSettings};
-use dekki_rules_core::Seat;
+use dekki_proto::v1::{
+    BigTwoRules, CardList, CardsRevealed, EuchreRules, GameRules, PlayedCards, event_view,
+    game_rules::Settings as WireSettings,
+};
+use dekki_rules_core::{Card, Seat};
 use dekki_table::{
     StatusClass,
     account::{KeepMembership, LinkDecision, delete::TOMBSTONE_NAME},
@@ -36,7 +39,10 @@ use dekki_table::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::flow::{ChipMovement, FlowRefusal, FlowState, GameRun, RequestEntropy, TurnAction};
+use crate::flow::{
+    ChipMovement, FlowRefusal, FlowState, GameRun, PublicCards, RequestEntropy, TurnAction,
+    card_to_proto,
+};
 
 /// The creator's member ID.
 pub const OWNER_ID: MemberId = MemberId(1);
@@ -418,6 +424,111 @@ pub enum TableEvent {
         /// The new default.
         amount: u64,
     },
+    /// A member played cards face up (#452). Only faces the rail
+    /// projection (#55) shows everyone are stored, so the event is the
+    /// same for every reader.
+    CardsPlayed {
+        /// The hand the play belongs to.
+        hand_id: String,
+        /// The member who played.
+        member: MemberId,
+        /// The faces played, in play order.
+        cards: Vec<Card>,
+    },
+    /// Cards still in a member's hand became public: a showdown (#452).
+    CardsRevealed {
+        /// The hand the reveal belongs to.
+        hand_id: String,
+        /// The member whose cards were revealed.
+        member: MemberId,
+        /// The revealed faces, in card order.
+        cards: Vec<Card>,
+    },
+    /// Community cards were dealt face up (#452).
+    BoardRevealed {
+        /// The hand the board belongs to.
+        hand_id: String,
+        /// The new board faces, in deal order.
+        cards: Vec<Card>,
+    },
+}
+
+impl TableEvent {
+    /// The wire payload and hand ID of a public card event (#452), or
+    /// `None` for every other kind. The live event read and the hand
+    /// replay both project card events through this one function; the
+    /// faces were already limited to the rail projection when the event
+    /// was committed, so no viewer sees more here than the public view.
+    #[must_use]
+    pub fn public_card_wire(&self) -> Option<(event_view::Event, &str)> {
+        let faces = |cards: &[Card]| cards.iter().copied().map(card_to_proto).collect();
+        match self {
+            Self::CardsPlayed {
+                hand_id,
+                member,
+                cards,
+            } => Some((
+                event_view::Event::CardsPlayed(PlayedCards {
+                    member_id: member.0.to_string(),
+                    cards: faces(cards),
+                }),
+                hand_id,
+            )),
+            Self::CardsRevealed {
+                hand_id,
+                member,
+                cards,
+            } => Some((
+                event_view::Event::CardsRevealed(CardsRevealed {
+                    member_id: member.0.to_string(),
+                    cards: faces(cards),
+                }),
+                hand_id,
+            )),
+            Self::BoardRevealed { hand_id, cards } => Some((
+                event_view::Event::BoardRevealed(CardList {
+                    cards: faces(cards),
+                }),
+                hand_id,
+            )),
+            Self::SessionChanged
+            | Self::GameSelected { .. }
+            | Self::HandStarted { .. }
+            | Self::ChipAdjusted { .. }
+            | Self::DefaultStackSet { .. } => None,
+        }
+    }
+}
+
+/// The stored events for a game step's public card actions (#452):
+/// seats map to the hand's members. A seat with no member (never the
+/// case for a dealt hand) drops its event rather than guess one.
+fn public_card_events(flow: &FlowState, public: Vec<PublicCards>) -> Vec<TableEvent> {
+    let hand_id = &flow.hand_id;
+    public
+        .into_iter()
+        .filter_map(|action| match action {
+            PublicCards::Played { seat, cards } => {
+                flow.member_at(seat).map(|member| TableEvent::CardsPlayed {
+                    hand_id: hand_id.clone(),
+                    member,
+                    cards,
+                })
+            }
+            PublicCards::Revealed { seat, cards } => {
+                flow.member_at(seat)
+                    .map(|member| TableEvent::CardsRevealed {
+                        hand_id: hand_id.clone(),
+                        member,
+                        cards,
+                    })
+            }
+            PublicCards::Board { cards } => Some(TableEvent::BoardRevealed {
+                hand_id: hand_id.clone(),
+                cards,
+            }),
+        })
+        .collect()
 }
 
 /// Why the machine refused a command.
@@ -1167,13 +1278,18 @@ impl TableMachine {
                 let mut next = state.clone();
                 let mut flow_state = next.flow.take().expect("a flow exists");
                 let mut entropy = RequestEntropy::from_seed(ctx.seed);
-                let (run, movements) = flow_state.run.apply_game(seat, action, &mut entropy)?;
-                flow_state.run = run;
+                let step = flow_state.run.apply_game(seat, action, &mut entropy)?;
+                flow_state.run = step.run;
+                let movements = step.movements;
                 // Settlement write-through (#288): commit the call or
                 // wager the action posted, and refund any uncalled
                 // excess the street close returned, in event order.
                 let request = RequestId(flow_state.run.turn_token());
                 let entries = apply_movements(&mut next.chips, &flow_state, &movements, request)?;
+                // Public card actions (#452) follow the chips, in the
+                // order the step produced them: the call that closed a
+                // street precedes the board it dealt and the showdown.
+                let public = public_card_events(&flow_state, step.public);
                 next.flow = Some(flow_state);
                 let mut events = vec![TableEvent::SessionChanged];
                 events.extend(
@@ -1181,6 +1297,7 @@ impl TableMachine {
                         .into_iter()
                         .map(|entry| TableEvent::ChipAdjusted { entry }),
                 );
+                events.extend(public);
                 Ok(Applied {
                     state: next,
                     events,
@@ -2938,6 +3055,156 @@ mod tests {
                 .dealer(),
             Seat(1)
         );
+    }
+
+    #[test]
+    fn a_holdem_showdown_commits_the_board_and_the_shown_hands() {
+        // #452: check-or-call to a showdown. The flop, turn and river
+        // commit as public board events, in deal order, after the chips
+        // of the call that closed the street; the showdown commits each
+        // shown hand as a reveal naming its member. Nothing else carries
+        // a face: hole cards stay private until the showdown.
+        let (machine, owner, guest, mut state) = funded_two_member_state();
+        for command in [
+            TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+            TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+            TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        ] {
+            state = apply(&machine, &state, &owner, &command)
+                .expect("setup applies")
+                .state;
+        }
+        let hole = |state: &SessionState, member: u64| -> Vec<dekki_proto::v1::Card> {
+            let mut cards = hand_view(state, MemberId(member)).own_cards;
+            cards.sort_by_key(|card| (card.suit, card.rank));
+            cards
+        };
+        let holes = [hole(&state, 1), hole(&state, 2)];
+        let mut board_chunks = Vec::new();
+        let mut reveals = Vec::new();
+        let mut steps = 0;
+        while !state
+            .flow
+            .as_ref()
+            .expect("a flow exists")
+            .run
+            .is_complete()
+        {
+            assert!(steps < 40, "the hand completes within forty actions");
+            steps += 1;
+            let acting: u64 = hand_view(&state, MemberId(1))
+                .acting_member_id
+                .expect("a member is to act")
+                .parse()
+                .expect("a numeric member ID");
+            let check = hand_view(&state, MemberId(acting))
+                .legal_actions
+                .iter()
+                .any(|legal| {
+                    matches!(
+                        legal.action,
+                        Some(dekki_proto::v1::legal_action::Action::Check(_))
+                    )
+                });
+            let action = TurnAction::Holdem(if check {
+                dekki_game_holdem::Action::Check
+            } else {
+                dekki_game_holdem::Action::Call
+            });
+            let who = if acting == 1 { &owner } else { &guest };
+            let applied = apply(
+                &machine,
+                &state,
+                who,
+                &TableCommand::Act {
+                    hand_id: "hand-1".to_owned(),
+                    action,
+                },
+            )
+            .expect("check-or-call applies");
+            // Card events follow the step's chip entries.
+            let first_card = applied
+                .events
+                .iter()
+                .position(|event| event.public_card_wire().is_some());
+            if let Some(first_card) = first_card {
+                assert!(
+                    applied.events[first_card..]
+                        .iter()
+                        .all(|event| event.public_card_wire().is_some()),
+                    "card events come last: {:?}",
+                    applied.events
+                );
+            }
+            for event in &applied.events {
+                match event {
+                    TableEvent::BoardRevealed { hand_id, cards } => {
+                        assert_eq!(hand_id, "hand-1");
+                        board_chunks.push(cards.clone());
+                    }
+                    TableEvent::CardsRevealed {
+                        hand_id,
+                        member,
+                        cards,
+                    } => {
+                        assert_eq!(hand_id, "hand-1");
+                        reveals.push((*member, cards.clone()));
+                    }
+                    TableEvent::CardsPlayed { .. } => panic!("Hold'em plays no cards"),
+                    _ => {}
+                }
+            }
+            state = applied.state;
+        }
+        // Flop, turn, river: three, one and one card, in the order the
+        // board shows them.
+        let sizes: Vec<usize> = board_chunks.iter().map(Vec::len).collect();
+        assert_eq!(sizes, vec![3, 1, 1]);
+        let board: Vec<dekki_proto::v1::Card> = board_chunks
+            .concat()
+            .into_iter()
+            .map(card_to_proto)
+            .collect();
+        let mut shown_board = hand_view(&state, MemberId(1)).board;
+        let mut sorted_board = board.clone();
+        shown_board.sort_by_key(|card| (card.suit, card.rank));
+        sorted_board.sort_by_key(|card| (card.suit, card.rank));
+        assert_eq!(sorted_board, shown_board, "the events carry the board");
+        // The showdown shows at least the first hand (a strictly worse
+        // hand may be mucked), each with exactly its owner's hole cards.
+        assert!(!reveals.is_empty(), "the showdown shows a hand");
+        for (member, cards) in &reveals {
+            let mut faces: Vec<dekki_proto::v1::Card> =
+                cards.iter().copied().map(card_to_proto).collect();
+            faces.sort_by_key(|card| (card.suit, card.rank));
+            let index = usize::try_from(member.0 - 1).expect("member 1 or 2");
+            assert_eq!(
+                faces, holes[index],
+                "member {member:?} shows their own hand"
+            );
+        }
+        // The wire form names the member and the hand.
+        let wire = TableEvent::CardsRevealed {
+            hand_id: "hand-1".to_owned(),
+            member: reveals[0].0,
+            cards: reveals[0].1.clone(),
+        };
+        let (event, hand_id) = wire.public_card_wire().expect("a card event");
+        assert_eq!(hand_id, "hand-1");
+        match event {
+            event_view::Event::CardsRevealed(revealed) => {
+                assert_eq!(revealed.member_id, reveals[0].0.0.to_string());
+                assert_eq!(revealed.cards.len(), 2);
+            }
+            other => panic!("not a reveal: {other:?}"),
+        }
     }
 
     #[test]
