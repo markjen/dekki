@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart' as wire;
@@ -33,8 +34,12 @@ class _Runner implements LocalHostRunner {
   int starts = 0;
   bool _started = false;
 
+  /// When set, the start never completes until the test does.
+  Completer<LocalHostInfo>? pending;
+
   @override
   Future<LocalHostInfo> ensureStarted() async {
+    if (pending case final pending?) return pending.future;
     if (!_started) {
       if (error case final error?) throw error;
       starts++;
@@ -187,8 +192,11 @@ void main() {
     memory = _MemoryStore();
   });
 
-  LocalTableResumer resumer() => LocalTableResumer(
+  LocalTableResumer resumer({
+    Duration startTimeout = const Duration(seconds: 20),
+  }) => LocalTableResumer(
     runner: runner,
+    startTimeout: startTimeout,
     clientFactory: ({required endpoint, required fingerprint}) {
       expect(fingerprint, _fp);
       expect(endpoint, _info.loopback);
@@ -221,6 +229,22 @@ void main() {
     runner.error = StateError('ffi');
     await expectLater(
       resumer().listLocalTables(),
+      throwsA(
+        isA<InviteException>().having(
+          (error) => error.failure,
+          'failure',
+          InviteFailure.unavailable,
+        ),
+      ),
+    );
+    expect(host.paths, isEmpty);
+  });
+
+  test('a host start that never answers times out as unavailable '
+      'instead of loading forever', () async {
+    runner.pending = Completer<LocalHostInfo>();
+    await expectLater(
+      resumer(startTimeout: const Duration(milliseconds: 10)).listLocalTables(),
       throwsA(
         isA<InviteException>().having(
           (error) => error.failure,

@@ -40,11 +40,13 @@ final class LocalTableResumer implements LocalTablesFlow {
   /// the player reaches it. [clientFactory], [credentialStore] and
   /// [addresses] are injection seams; they default to the pinned-TLS
   /// client, secure storage and this device's LAN addresses.
+  /// [startTimeout] bounds starting the host and pairing with it.
   LocalTableResumer({
     required this.runner,
     PinnedClientFactory? clientFactory,
     LocalCredentialStore? credentialStore,
     this.addresses = localNetworkAddresses,
+    this.startTimeout = const Duration(seconds: 20),
   }) : _clientFactory =
            clientFactory ??
            (({required endpoint, required fingerprint}) =>
@@ -56,6 +58,12 @@ final class LocalTableResumer implements LocalTablesFlow {
 
   /// Lists this device's LAN addresses for the share screen.
   final LocalAddressLister addresses;
+
+  /// How long starting the host and pairing may take before Home
+  /// reports the host unavailable instead of loading forever. The
+  /// start itself is not cancelled: the runner keeps it, so a later
+  /// retry can still succeed once the host is up.
+  final Duration startTimeout;
 
   final PinnedClientFactory _clientFactory;
   final LocalCredentialStore _credentialStore;
@@ -164,21 +172,28 @@ final class LocalTableResumer implements LocalTablesFlow {
   }
 
   /// The running host and this device's credential on it, starting
-  /// and pairing first as needed. A start or pairing failure is
-  /// [InviteFailure.unavailable], as in Create → Nearby.
+  /// and pairing first as needed. A start or pairing failure — or
+  /// one that takes longer than [startTimeout], e.g. a platform
+  /// channel that never answers — is [InviteFailure.unavailable],
+  /// as in Create → Nearby, so Home's local section settles on its
+  /// failure state instead of loading forever.
   Future<(LocalHostInfo, String)> _hostAndToken() async {
     try {
-      final host = await runner.ensureStarted();
-      final token = await pairedLocalToken(
-        host,
-        clientFactory: _clientFactory,
-        credentialStore: _credentialStore,
-      );
-      return (host, token);
+      return await _startAndPair().timeout(startTimeout);
     } on InviteException {
       rethrow;
     } on Object catch (error) {
       throw InviteException(localInviteFailure(error));
     }
+  }
+
+  Future<(LocalHostInfo, String)> _startAndPair() async {
+    final host = await runner.ensureStarted();
+    final token = await pairedLocalToken(
+      host,
+      clientFactory: _clientFactory,
+      credentialStore: _credentialStore,
+    );
+    return (host, token);
   }
 }
