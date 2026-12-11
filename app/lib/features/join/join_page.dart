@@ -365,9 +365,15 @@ class _JoinPageState extends State<JoinPage> {
       children: [
         Card(
           child: ListTile(
-            leading: CircleAvatar(
-              child: Text(
-                preview.title.isEmpty ? '?' : preview.title.characters.first,
+            // The avatar initial is decoration; left in semantics it
+            // merges into the row label as a gibberish prefix
+            // ("F\nFriday cards\nHosted by Priya …") for screen
+            // readers (#115), as in the lobby, Home and History rows.
+            leading: ExcludeSemantics(
+              child: CircleAvatar(
+                child: Text(
+                  preview.title.isEmpty ? '?' : preview.title.characters.first,
+                ),
               ),
             ),
             title: Text(preview.title),

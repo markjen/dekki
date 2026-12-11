@@ -106,9 +106,16 @@ class ShareInvitePage extends StatelessWidget {
                 const SizedBox(height: 24),
                 Card(
                   child: ListTile(
-                    leading: CircleAvatar(
-                      child: Text(
-                        hostName!.isEmpty ? '?' : hostName!.characters.first,
+                    // The avatar initial is decoration; left in
+                    // semantics it merges into the row label as a
+                    // gibberish prefix ("P\nPriya (you)\nHost") for
+                    // screen readers (#115), as in the lobby, Home
+                    // and History rows.
+                    leading: ExcludeSemantics(
+                      child: CircleAvatar(
+                        child: Text(
+                          hostName!.isEmpty ? '?' : hostName!.characters.first,
+                        ),
                       ),
                     ),
                     title: Text('$hostName (you)'),
