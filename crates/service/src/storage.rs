@@ -13,12 +13,14 @@
 //! types it encodes.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use dekki_auth::Principal;
 use dekki_store::{IndexOp, IndexPage, Page, Store, StoreError, TableId};
 use dekki_table::command::{Commit, Head, Receipt, ReceiptKey};
 use serde::{Serialize, de::DeserializeOwned};
 
+use crate::logging;
 use crate::machine::{SessionState, TableEvent};
 
 #[cfg(doc)]
@@ -143,11 +145,28 @@ pub mod proto_bytes {
 ///
 /// Every method delegates, including those with default bodies, so an
 /// adapter's own `create` or `commit` is never bypassed.
+///
+/// `commit` and `commit_indexed` also emit the redacted `store_commit`
+/// latency line (#101) around the delegated call — timing only; the
+/// result and the write itself are untouched, so this wrapper stays
+/// observability, never state.
 #[derive(Clone)]
 pub struct SharedStore(Arc<DynStore>);
 
 /// The object-safe store over the service's types.
 pub type DynStore = dyn Store<SessionState, TableEvent, Principal> + Send + Sync;
+
+/// The `store_commit` outcome label for one commit attempt: `ok` for a
+/// committed write, `conflict` for a version conflict that wrote nothing
+/// (the caller retries), `error` for everything else. The error itself
+/// is never logged — its text can carry index keys.
+fn commit_outcome(result: &Result<(), StoreError>) -> &'static str {
+    match result {
+        Ok(()) => "ok",
+        Err(StoreError::Conflict) => "conflict",
+        Err(_) => "error",
+    }
+}
 
 impl SharedStore {
     /// Share `store` as the service's store.
@@ -190,7 +209,14 @@ impl Store<SessionState, TableEvent, Principal> for SharedStore {
         read_version: u64,
         commit: &Commit<SessionState, TableEvent, Principal>,
     ) -> Result<(), StoreError> {
-        self.0.commit(table, read_version, commit)
+        let started = Instant::now();
+        let result = self.0.commit(table, read_version, commit);
+        logging::log_store_commit(
+            &table.0,
+            commit_outcome(&result),
+            started.elapsed().as_millis(),
+        );
+        result
     }
 
     fn commit_indexed(
@@ -200,7 +226,14 @@ impl Store<SessionState, TableEvent, Principal> for SharedStore {
         commit: &Commit<SessionState, TableEvent, Principal>,
         ops: &[IndexOp],
     ) -> Result<(), StoreError> {
-        self.0.commit_indexed(table, read_version, commit, ops)
+        let started = Instant::now();
+        let result = self.0.commit_indexed(table, read_version, commit, ops);
+        logging::log_store_commit(
+            &table.0,
+            commit_outcome(&result),
+            started.elapsed().as_millis(),
+        );
+        result
     }
 
     fn index_owner(&self, index: &str, key: &str) -> Result<Option<TableId>, StoreError> {

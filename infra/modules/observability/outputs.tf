@@ -16,11 +16,12 @@ output "alert_policies" {
 output "log_based_metrics" {
   description = "Log-based metric names."
   value = {
-    rpc_total       = google_logging_metric.rpc_total.name
-    rpc_errors      = google_logging_metric.rpc_errors.name
-    rpc_latency_ms  = google_logging_metric.rpc_latency.name
-    hands_started   = google_logging_metric.hands_started.name
-    invite_lockouts = google_logging_metric.invite_lockouts.name
+    rpc_total         = google_logging_metric.rpc_total.name
+    rpc_errors        = google_logging_metric.rpc_errors.name
+    rpc_latency_ms    = google_logging_metric.rpc_latency.name
+    hands_started     = google_logging_metric.hands_started.name
+    invite_lockouts   = google_logging_metric.invite_lockouts.name
+    commit_latency_ms = google_logging_metric.commit_latency.name
   }
 }
 

@@ -4395,4 +4395,146 @@ mod tests {
             )
             .expect("another IP joins with the live code");
     }
+
+    /// The captured `invite_lockout` lines for one bucket hash. The
+    /// capture sink is process-wide, so other tests' lines are filtered
+    /// out by the bucket this test alone produces.
+    fn captured_lockouts(capture: &logging::LogCapture, bucket: &str) -> Vec<serde_json::Value> {
+        capture
+            .lines()
+            .iter()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .filter(|line| line["event"] == "invite_lockout" && line["bucket"] == bucket)
+            .collect()
+    }
+
+    #[test]
+    fn an_ip_lockout_emits_one_redacted_invite_lockout_event() {
+        // Pins the alert contract (#101): the dekki_invite_lockouts
+        // metric and the lockout-spike alert count event="invite_lockout"
+        // lines, so emission, once-only, and redaction are all asserted.
+        let service = test_service();
+        let guest = principal("guest");
+        let (session_id, _code) = create_owned_session(&service);
+        let table = TableId(session_id);
+        let head = service.store().head(&table).expect("the table exists");
+        let now = head.state.invite_created_at_ms + 1_000;
+        // A client IP no other test uses, so its bucket hash is unique
+        // in the process-wide capture sink.
+        let client_ip = "203.0.113.99";
+        let bucket = logging::table_hash(&ip_bucket_key(client_ip));
+        let capture = logging::capture_logs();
+        for n in 0..50 {
+            let bad = format!("AAAA-{n:04}");
+            service
+                .join_session_at(
+                    &guest,
+                    &join_request(&guess_request_id(n), &bad, "Guest"),
+                    client_ip,
+                    now,
+                )
+                .expect_err("bad guesses answer inactive");
+        }
+        assert!(
+            captured_lockouts(&capture, &bucket).is_empty(),
+            "no lockout event before the lockout starts"
+        );
+        service
+            .join_session_at(
+                &guest,
+                &join_request(&guess_request_id(50), "AAAA-0050", "Guest"),
+                client_ip,
+                now,
+            )
+            .expect_err("the fifty-first guess starts the lockout");
+        let lines = captured_lockouts(&capture, &bucket);
+        assert_eq!(lines.len(), 1, "exactly one lockout event: {lines:?}");
+        assert_eq!(
+            lines[0],
+            serde_json::json!({
+                "severity": "INFO",
+                "event": "invite_lockout",
+                "scope": "ip",
+                "bucket": bucket,
+            })
+        );
+        assert!(
+            !capture.lines().iter().any(|line| line.contains(client_ip)),
+            "the raw client IP never reaches a log line"
+        );
+        assert!(
+            !lines.iter().any(|line| line.to_string().contains("AAAA")),
+            "no guessed code reaches the lockout line"
+        );
+        // A further guess during the lockout starts nothing new and
+        // emits nothing new.
+        service
+            .join_session_at(
+                &guest,
+                &join_request(&guess_request_id(51), "AAAA-0051", "Guest"),
+                client_ip,
+                now,
+            )
+            .expect_err("the lockout is already in force");
+        assert_eq!(
+            captured_lockouts(&capture, &bucket).len(),
+            1,
+            "an in-force lockout does not re-emit"
+        );
+    }
+
+    #[test]
+    fn a_code_lockout_emits_one_redacted_invite_lockout_event() {
+        let service = test_service();
+        let guest = principal("guest");
+        let (session_id, _code) = create_owned_session(&service);
+        let table = TableId(session_id);
+        let head = service.store().head(&table).expect("the table exists");
+        let now = head.state.invite_created_at_ms + 1_000;
+        // One unknown code guessed from a fresh IP each time, so only
+        // the code bucket fills. The code is unique to this test, so
+        // its bucket hash is unique in the capture sink.
+        let bad_code = "ZZZZ-9999";
+        let parsed = InviteCode::parse(bad_code).expect("the fixture code parses");
+        let tags = service.invite_tags(&parsed).expect("tags compute");
+        let bucket = logging::table_hash(&code_bucket_key(&tags));
+        let capture = logging::capture_logs();
+        for n in 0..10u32 {
+            service
+                .join_session_at(
+                    &guest,
+                    &join_request(&guess_request_id(n), bad_code, "Guest"),
+                    &format!("198.51.100.{n}"),
+                    now,
+                )
+                .expect_err("bad guesses answer inactive");
+        }
+        assert!(
+            captured_lockouts(&capture, &bucket).is_empty(),
+            "no lockout event before the lockout starts"
+        );
+        service
+            .join_session_at(
+                &guest,
+                &join_request(&guess_request_id(10), bad_code, "Guest"),
+                "198.51.100.10",
+                now,
+            )
+            .expect_err("the eleventh guess starts the code lockout");
+        let lines = captured_lockouts(&capture, &bucket);
+        assert_eq!(lines.len(), 1, "exactly one lockout event: {lines:?}");
+        assert_eq!(
+            lines[0],
+            serde_json::json!({
+                "severity": "INFO",
+                "event": "invite_lockout",
+                "scope": "code",
+                "bucket": bucket,
+            })
+        );
+        assert!(
+            !capture.lines().iter().any(|line| line.contains(bad_code)),
+            "the guessed code never reaches a log line"
+        );
+    }
 }

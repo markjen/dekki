@@ -95,7 +95,7 @@ The operations dashboard (`infra/modules/observability`, one per environment) sh
 | Dollars per 1,000 hands | (Firestore + Cloud Run + egress cost over the period) / (hands started / 1,000) | `dekki_hands_started` log-based metric (committed hand starts only; replays do not count twice) |
 | Cost per idle table-hour | Cloud Run cost while instances are up with no hand in progress | No dedicated series yet: approximate from instance count × request rate near zero; add a table-liveness series once the service reports it |
 | Active wait p95 | p95 time a client waits for opponents (lobby poll) and for its turn | RPC log latency distribution (`dekki_rpc_latency_ms`) and Cloud Run request latencies, both p95 on the dashboard |
-| Commit p95 | p95 Firestore transaction commit latency | Same latency series, filtered to the commit path once the store reports it separately; until then the RPC p95 is the proxy |
+| Commit p95 | p95 store commit latency (successful commits) | `dekki_commit_latency_ms` log-based distribution over the `event="store_commit"` lines the shared store wrapper emits per commit attempt, kept to `outcome="ok"` |
 | Error rate | Non-`ok` RPCs / all RPCs | `dekki_rpc_errors` / `dekki_rpc_total` log-based metrics |
 | Firestore reads/writes | Billed document reads and writes | `firestore.googleapis.com/document/read_count`, `.../write_count` |
 | Invite lockouts | Lockouts started per period | `dekki_invite_lockouts` log-based metric (emitted as `event="invite_lockout"` since the #73 invites slice) |

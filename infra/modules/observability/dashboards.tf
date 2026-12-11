@@ -93,7 +93,7 @@ resource "google_monitoring_dashboard" "dekki" {
           width  = 6
           height = 4
           widget = {
-            title = "Latency p95 — Cloud Run and RPC log"
+            title = "Latency p95 — Cloud Run, RPC log and store commit"
             xyChart = {
               dataSets = [
                 {
@@ -123,6 +123,20 @@ resource "google_monitoring_dashboard" "dekki" {
                   }
                   plotType       = "LINE"
                   legendTemplate = "RPC log p95"
+                },
+                {
+                  timeSeriesQuery = {
+                    timeSeriesFilter = {
+                      filter = "metric.type=\"logging.googleapis.com/user/dekki_commit_latency_ms\" ${local.log_filter}"
+                      aggregation = {
+                        alignmentPeriod    = "300s"
+                        perSeriesAligner   = "ALIGN_PERCENTILE_95"
+                        crossSeriesReducer = "REDUCE_SUM"
+                      }
+                    }
+                  }
+                  plotType       = "LINE"
+                  legendTemplate = "Store commit p95"
                 },
               ]
               yAxis = {
