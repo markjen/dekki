@@ -194,7 +194,7 @@ class BigTwoTableAdapter implements GameTableAdapter {
     final view = viewOf(session);
     _syncState(session, view);
     if (view == null) {
-      return const Text('Waiting for the Big Two hand…');
+      return _waitingCenter;
     }
     if (view.handComplete) {
       return _finishCenter(session, view);
@@ -207,6 +207,62 @@ class BigTwoTableAdapter implements GameTableAdapter {
       return _leadResetCenter(session, view);
     }
     return _freshLeadCenter(session, view);
+  }
+
+  /// The named waiting state (#115): a live region, so arriving at
+  /// (or returning to) the wait is announced instead of silent.
+  static final _waitingCenter = Semantics(
+    liveRegion: true,
+    child: const Text('Waiting for the Big Two hand…'),
+  );
+
+  /// Centre text as a screen reader meets it (#115): [heading] makes
+  /// the state title reachable by heading navigation, [live] announces
+  /// a line that changes under a waiting player, and [spoken] replaces
+  /// the visible text where it carries a suit glyph or short card
+  /// label a screen reader may skip or misread. The visible text
+  /// never changes. Mirrors the Hearts centre (#657) and the Euchre
+  /// centre (#658).
+  Widget _centreText(
+    String text, {
+    String? spoken,
+    bool heading = false,
+    bool live = false,
+    TextStyle? style,
+  }) {
+    final child = Text(text, style: style);
+    if (spoken == null) {
+      return Semantics(header: heading, liveRegion: live, child: child);
+    }
+    return Semantics(
+      header: heading,
+      liveRegion: live,
+      label: spoken,
+      excludeSemantics: true,
+      child: child,
+    );
+  }
+
+  /// A combination's display label spelled out for a semantics label
+  /// (#115): a single names its card ('Single King of clubs', not
+  /// 'Single K♣') and a straight names its range in words ('Straight
+  /// 8 to Queen', not 'Straight 8–Q'). The other labels ('Pair of 3s',
+  /// 'Flush') already read as words.
+  static String _spokenCombinationLabel(
+    BigTwoCombination? kind,
+    List<PlayingCard> cards,
+  ) {
+    if (kind == null || cards.isEmpty) {
+      return 'Combination';
+    }
+    return switch (kind) {
+      BigTwoCombination.BIG_TWO_COMBINATION_SINGLE =>
+        'Single ${cards.single.accessibleName}',
+      BigTwoCombination.BIG_TWO_COMBINATION_STRAIGHT =>
+        'Straight ${cards.first.rank.spokenName} to '
+            '${cards.last.rank.spokenName}',
+      _ => bigtwoCombinationLabel(kind, cards),
+    };
   }
 
   Widget _centerColumn(List<Widget> children) {
@@ -233,7 +289,15 @@ class BigTwoTableAdapter implements GameTableAdapter {
         ? 'Combination'
         : bigtwoCombinationLabel(kind, current);
     final children = <Widget>[
-      Text('LAST PLAY · ${ownerName.toUpperCase()}'),
+      // Heading for navigation, live so a new play — and whose it
+      // is — is announced to a waiting player (#115). The visible
+      // title shouts in caps; the spoken label does not.
+      _centreText(
+        'LAST PLAY · ${ownerName.toUpperCase()}',
+        spoken: 'Last play, ${ownerName == 'You' ? 'you' : ownerName}',
+        heading: true,
+        live: true,
+      ),
       Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -243,10 +307,15 @@ class BigTwoTableAdapter implements GameTableAdapter {
           ],
         ],
       ),
-      Text('$typeLabel to beat'),
+      _centreText(
+        '$typeLabel to beat',
+        spoken: '${_spokenCombinationLabel(kind, current)} to beat',
+        live: true,
+      ),
     ];
     if (bigtwoPassedLine(session, view) case final passed?) {
-      children.add(Text(passed));
+      // Who has passed changes under the viewer: announce it (#115).
+      children.add(_centreText(passed, live: true));
     }
     return _centerColumn(children);
   }
@@ -269,14 +338,30 @@ class BigTwoTableAdapter implements GameTableAdapter {
             final label = bigtwoCombinationLabel(kind, last.cards);
             return '${label[0].toLowerCase()}${label.substring(1)}';
           }();
+    // The reset line spelled out (#115): a single names its card
+    // ('your 2 of clubs'), a combination reads in words, and the
+    // '·' separator becomes a comma a screen reader pauses on.
+    final playedSpoken = last.cards.length == 1
+        ? last.cards.single.accessibleName
+        : () {
+            final label = _spokenCombinationLabel(kind, last.cards);
+            return '${label[0].toLowerCase()}${label.substring(1)}';
+          }();
     return _centerColumn([
-      Text(
+      _centreText(
         isViewerLead ? 'YOUR LEAD' : '${leaderName.toUpperCase()} LEADS',
+        spoken: isViewerLead ? 'Your lead' : '$leaderName leads',
+        heading: true,
+        live: true,
         style: const TextStyle(fontWeight: FontWeight.w700),
       ),
-      Text(
+      _centreText(
         'All passed on ${bigtwoPossessive(session, last.ownerSeat)} '
         '$playedLabel · centre cleared',
+        spoken:
+            'All passed on ${bigtwoPossessive(session, last.ownerSeat)} '
+            '$playedSpoken, centre cleared',
+        live: true,
       ),
     ]);
   }
@@ -287,17 +372,26 @@ class BigTwoTableAdapter implements GameTableAdapter {
         viewerSeat != 0 && bigtwoViewSeat(viewerSeat) == view.turnSeat;
     final leaderName = bigtwoSeatName(session, view.turnSeat);
     final children = <Widget>[
-      Text(
+      // Heading for navigation, live so a new lead is announced to
+      // a waiting player (#115).
+      _centreText(
         isViewerLead ? 'Your lead' : '$leaderName leads',
+        heading: true,
+        live: true,
         style: const TextStyle(fontWeight: FontWeight.w700),
       ),
       if (view.openingCardRequired)
-        const Text('The opening play must include 3♦')
+        _centreText(
+          'The opening play must include 3♦',
+          spoken: 'The opening play must include 3 of diamonds',
+          live: true,
+        )
       else
-        Text(
+        _centreText(
           isViewerLead
               ? 'Play any single, pair, triple or five-card hand'
               : 'Any combination may start the round',
+          live: true,
         ),
     ];
     return _centerColumn(children);
@@ -305,24 +399,37 @@ class BigTwoTableAdapter implements GameTableAdapter {
 
   Widget _finishCenter(SessionView session, BigTwoView view) {
     final placed = <int>{};
+    // The header row is visual only (#115): each finish row below
+    // reads as one labelled stop carrying its own column meanings
+    // ('1st, Jo, 0 cards left'), so the headers would only repeat
+    // as disconnected stops.
     final rows = <TableRow>[
       const TableRow(
         children: [
-          Padding(
-            padding: EdgeInsets.only(right: 16),
+          ExcludeSemantics(
+            child: Padding(
+              padding: EdgeInsets.only(right: 16),
+              child: Text(
+                'Finish',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+          ExcludeSemantics(
+            child: Padding(
+              padding: EdgeInsets.only(right: 16),
+              child: Text(
+                'Player',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+          ExcludeSemantics(
             child: Text(
-              'Finish',
+              'Cards left',
               style: TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
-          Padding(
-            padding: EdgeInsets.only(right: 16),
-            child: Text(
-              'Player',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-          Text('Cards left', style: TextStyle(fontWeight: FontWeight.w700)),
         ],
       ),
     ];
@@ -338,10 +445,22 @@ class BigTwoTableAdapter implements GameTableAdapter {
         rows.add(_finishRow(session, view, place, seat));
       }
     }
+    final winner = view.finishOrder.isEmpty
+        ? null
+        : bigtwoSeatName(session, view.finishOrder.first);
     return _centerColumn([
-      const Text(
+      // Heading for navigation, live so the result — and who
+      // finished first — is announced when the hand ends under a
+      // waiting player (#115).
+      _centreText(
         'Hand complete',
-        style: TextStyle(fontWeight: FontWeight.w700),
+        spoken: winner == null
+            ? 'Hand complete'
+            : 'Hand complete, ${winner == 'You' ? 'you' : winner} '
+                  'finished first',
+        heading: true,
+        live: true,
+        style: const TextStyle(fontWeight: FontWeight.w700),
       ),
       Table(
         defaultColumnWidth: const IntrinsicColumnWidth(),
@@ -359,22 +478,35 @@ class BigTwoTableAdapter implements GameTableAdapter {
   ) {
     final viewerSeat = bigtwoViewerSeat(session);
     final isViewer = viewerSeat != 0 && bigtwoViewSeat(viewerSeat) == seat;
+    final cardsLeft = bigtwoCardsLeftForSeat(view, seat);
+    // One spoken stop per row (#115): place, player and cards left
+    // together, instead of three disconnected cell stops. The label
+    // rides on the first cell; the other cells are excluded.
     return TableRow(
       children: [
-        Padding(
-          padding: const EdgeInsets.only(right: 16),
-          child: Text(bigtwoFinishPlace(place)),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(right: 16),
-          child: Text(
-            bigtwoSeatName(session, seat),
-            style: isViewer
-                ? const TextStyle(fontWeight: FontWeight.w700)
-                : null,
+        Semantics(
+          label:
+              '${bigtwoFinishPlace(place)}, '
+              '${bigtwoSeatName(session, seat)}, '
+              '$cardsLeft ${cardsLeft == 1 ? 'card' : 'cards'} left',
+          excludeSemantics: true,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Text(bigtwoFinishPlace(place)),
           ),
         ),
-        Text('${bigtwoCardsLeftForSeat(view, seat)}'),
+        ExcludeSemantics(
+          child: Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Text(
+              bigtwoSeatName(session, seat),
+              style: isViewer
+                  ? const TextStyle(fontWeight: FontWeight.w700)
+                  : null,
+            ),
+          ),
+        ),
+        ExcludeSemantics(child: Text('$cardsLeft')),
       ],
     );
   }
