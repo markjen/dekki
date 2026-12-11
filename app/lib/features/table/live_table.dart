@@ -37,7 +37,8 @@ import '../../games/hearts/hearts_table_adapter.dart';
 import '../../games/holdem/holdem_table_adapter.dart';
 import '../join/share_invite_page.dart';
 import '../lobby/lobby_screen.dart';
-import '../lobby/lobby_view_model.dart' show seatCountForGame;
+import '../lobby/lobby_view_model.dart'
+    show LobbyRailHand, LobbyViewModel, seatCountForGame;
 import 'live_game_views.dart';
 import 'report_name_dialog.dart';
 import 'table_screen.dart';
@@ -197,7 +198,9 @@ class _LiveTablePageState extends State<LiveTablePage> {
     final playing =
         session?.phase == wire.Phase.PHASE_PLAYING &&
         game != wire.Game.GAME_UNSPECIFIED;
-    if (playing) {
+    final viewerIsOnRail =
+        session != null && LobbyViewModel.fromSession(session).viewerIsOnRail;
+    if (playing && !viewerIsOnRail) {
       final seats = seatCountForGame(game, rules: session!.selectedRules);
       return TableScreen(
         sync: widget.sync,
@@ -222,6 +225,7 @@ class _LiveTablePageState extends State<LiveTablePage> {
       inviteCode: inviteCode,
       onShareInvite: inviteCode == null ? null : () => _shareInvite(inviteCode),
       onReportTableName: widget.onReportName,
+      railHandOf: LobbyRailHand.fromSession,
       onLeftTable: _closed,
       onTableArchived: _closed,
     );

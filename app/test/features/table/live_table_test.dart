@@ -2,6 +2,7 @@ import 'package:dekki/api/gen/dekki/card/v1/commands.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart' as wire;
 import 'package:dekki/api/gen/dekki/card/v1/euchre.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/hearts.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/holdem.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
 import 'package:dekki/api/table_command_sync.dart';
@@ -331,6 +332,112 @@ void main() {
       expect(view.cardsLeft.first, 1);
     });
   });
+
+  testWidgets(
+    'rail viewer stays on LobbyScreen and sees public rail hand during play',
+    (tester) async {
+      const table = LiveTableHandle(
+        sessionId: 'rail-watch',
+        title: 'Friday Hold’em',
+        displayName: 'Devon',
+      );
+      final transport = _StaticTableTransport(
+        SessionView(
+          sessionId: table.sessionId,
+          title: table.title,
+          stateVersion: Int64(4),
+          eventCursor: Int64(4),
+          phase: wire.Phase.PHASE_PLAYING,
+          ownerMemberId: 'alice',
+          viewerMemberId: 'devon',
+          members: [
+            MemberView(memberId: 'alice', displayName: 'Alice', seatNumber: 1),
+            MemberView(memberId: 'bob', displayName: 'Bob', seatNumber: 2),
+            MemberView(memberId: 'devon', displayName: 'Devon'),
+          ],
+          selectedRules: GameRules(
+            game: wire.Game.GAME_TEXAS_HOLD_EM,
+            holdEm: HoldEmRules(
+              smallBlind: Int64(10),
+              bigBlind: Int64(20),
+              startingStack: Int64(1000),
+              maxSeats: 6,
+            ),
+          ),
+          activeHand: HandView(
+            handId: 'h-7',
+            stage: 'flop',
+            actingMemberId: 'bob',
+            board: [
+              wire.Card(rank: wire.Rank.RANK_ACE, suit: wire.Suit.SUIT_SPADES),
+              wire.Card(rank: wire.Rank.RANK_KING, suit: wire.Suit.SUIT_HEARTS),
+              wire.Card(
+                rank: wire.Rank.RANK_TEN,
+                suit: wire.Suit.SUIT_DIAMONDS,
+              ),
+            ],
+            pots: [
+              Pot(amount: Int64(120)),
+              Pot(amount: Int64(40)),
+            ],
+          ),
+        ),
+      );
+      final sync = TableReadSync(
+        sessionId: table.sessionId,
+        transport: transport,
+        tokens: _Tokens(),
+      );
+      final commands = TableCommandSync(
+        reads: sync,
+        transport: transport,
+        tokens: _Tokens(),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DekkiTheme.light(),
+          home: LiveTablePage(table: table, sync: sync, commands: commands),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LobbyScreen), findsOneWidget);
+      expect(find.byType(TableScreen), findsNothing);
+      expect(find.text('You’re on the rail'), findsOneWidget);
+      expect(find.text('Pot 160'), findsOneWidget);
+      expect(find.text('Bob to act'), findsOneWidget);
+      expect(find.byType(DekkiPlayingCard), findsNWidgets(3));
+    },
+  );
+}
+
+final class _StaticTableTransport
+    implements TableReadTransport, TableCommandTransport {
+  _StaticTableTransport(this.session);
+
+  final SessionView session;
+
+  @override
+  Future<SessionView> getSession(String sessionId, String? token) async =>
+      session;
+
+  @override
+  Future<ReadEventsResponse> readEvents(
+    ReadEventsRequest request,
+    String? token,
+  ) async =>
+      ReadEventsResponse(nextCursor: session.eventCursor, headView: session);
+
+  @override
+  Future<({Int64 cursor, Int64 version})> readHead(
+    String sessionId,
+    String? token,
+  ) async => (cursor: session.eventCursor, version: session.stateVersion);
+
+  @override
+  Future<ApplyCommandResponse> applyCommand(List<int> payload, String? token) {
+    throw UnimplementedError('read-only rail transport');
+  }
 }
 
 final class _Tokens implements TableTokenProvider {
