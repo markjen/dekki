@@ -21,6 +21,14 @@ class DekkiDetailRow {
 
 /// Reusable bottom sheet shell with grab handle, header, autofocused Close
 /// button, Escape-key dismissal, and reduced-motion support.
+///
+/// The sheet is announced to screen readers once, by its route-scoping
+/// semantics node, labelled [semanticLabel] when given and [title]
+/// otherwise; the visible title text is excluded from semantics so it
+/// is not announced a second time while traversing the sheet. A
+/// [semanticLabel] therefore replaces the title announcement and
+/// should still name the sheet (e.g. "Priya details" for the title
+/// "Priya"). The subtitle, when present, keeps its own node.
 class DekkiSheetContainer extends StatelessWidget {
   const DekkiSheetContainer({
     required this.title,
@@ -87,10 +95,17 @@ class DekkiSheetContainer extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              title,
-                              style: textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
+                            // The route node above already announces
+                            // the title (or its semanticLabel
+                            // replacement); excluding the visible text
+                            // keeps a screen reader from meeting the
+                            // same title again as a plain text node.
+                            ExcludeSemantics(
+                              child: Text(
+                                title,
+                                style: textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                             if (subtitle != null && subtitle!.isNotEmpty) ...[
