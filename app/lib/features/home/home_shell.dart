@@ -580,11 +580,18 @@ class _LocalTablesSectionState extends State<_LocalTablesSection> {
                 for (final table in tables)
                   Card(
                     child: ListTile(
-                      leading: CircleAvatar(
-                        child: Text(
-                          table.name.isEmpty
-                              ? '?'
-                              : table.name.characters.first,
+                      // The avatar initial is decoration beside the
+                      // name; without this it merges into the row's
+                      // label as a gibberish prefix
+                      // ("F\nFriday cards\nIn progress") for screen
+                      // readers (#115), as in the lobby rows.
+                      leading: ExcludeSemantics(
+                        child: CircleAvatar(
+                          child: Text(
+                            table.name.isEmpty
+                                ? '?'
+                                : table.name.characters.first,
+                          ),
                         ),
                       ),
                       title: Text(table.name),
@@ -595,14 +602,22 @@ class _LocalTablesSectionState extends State<_LocalTablesSection> {
                           onPressed: _resumingId == null
                               ? () => _resume(table)
                               : null,
-                          child: const Text('Rejoin'),
+                          // Name the table: a bare "Rejoin" on every
+                          // row is indistinguishable in a list (#115).
+                          child: Text(
+                            'Rejoin',
+                            semanticsLabel: 'Rejoin ${table.name}',
+                          ),
                         ),
                         _ => OutlinedButton(
                           key: ValueKey('home-local-resume-${table.sessionId}'),
                           onPressed: _resumingId == null
                               ? () => _resume(table)
                               : null,
-                          child: const Text('Resume'),
+                          child: Text(
+                            'Resume',
+                            semanticsLabel: 'Resume ${table.name}',
+                          ),
                         ),
                       },
                     ),
@@ -775,9 +790,13 @@ class _RecentTablesList extends StatelessWidget {
         for (final table in tables)
           Card(
             child: ListTile(
-              leading: CircleAvatar(
-                child: Text(
-                  table.name.isEmpty ? '?' : table.name.characters.first,
+              // Avatar initial excluded as in the on-device rows
+              // above (#115).
+              leading: ExcludeSemantics(
+                child: CircleAvatar(
+                  child: Text(
+                    table.name.isEmpty ? '?' : table.name.characters.first,
+                  ),
                 ),
               ),
               title: Text(table.name),
@@ -785,15 +804,16 @@ class _RecentTablesList extends StatelessWidget {
               trailing: switch (table.status) {
                 RecentTableStatus.inHand => FilledButton(
                   onPressed: () => onOpenTable(table),
-                  child: const Text('Rejoin'),
+                  // Name the table, as in the on-device rows (#115).
+                  child: Text('Rejoin', semanticsLabel: 'Rejoin ${table.name}'),
                 ),
                 RecentTableStatus.waiting => OutlinedButton(
                   onPressed: () => onOpenTable(table),
-                  child: const Text('Resume'),
+                  child: Text('Resume', semanticsLabel: 'Resume ${table.name}'),
                 ),
                 RecentTableStatus.finished => TextButton(
                   onPressed: () => onOpenTable(table),
-                  child: const Text('View'),
+                  child: Text('View', semanticsLabel: 'View ${table.name}'),
                 ),
               },
             ),
