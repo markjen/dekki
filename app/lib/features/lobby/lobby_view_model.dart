@@ -11,16 +11,24 @@
 /// The leader comes from the projection's `leader_member_id` (#570):
 /// the owner while connected, otherwise the acting leader, absent when
 /// nobody is connected. The model never approximates the leader as the
-/// owner. Until presence maintenance lands (#87 slice 4) the projected
-/// leader is the owner in practice, so this is a seam: no leader-only
-/// action keys off the projected id beyond replacing that approximation.
+/// owner. Until service-side presence maintenance lands (the rest of
+/// #87 slice 4) the projected leader is the owner in practice, so this
+/// is a seam: no leader-only action keys off the projected id beyond
+/// replacing that approximation.
 ///
-/// Two gaps remain explicit so they stay visible instead of guessed:
+/// Per-member presence comes from `MemberView.away` (#75, wired in
+/// #613): a member with no authenticated activity for 60 seconds is
+/// Away, and any activity clears it. Away is the only presence signal
+/// the projection carries, and `away == false` is not proof of
+/// connection — a never-seen member, or one the service forgot across
+/// a restart, also reads as not Away — so the lobby marks Away members
+/// ("Owner · Away", "On the rail · Away") and never claims a member
+/// is "Connected". The start gate uses the same signal to explain
+/// "filling seats": a waiting rail member and an away rail member hold
+/// the start for different reasons, and the help text says which.
 ///
-/// * Per-member presence: the projection carries no connection state,
-///   so per-member connection ("Connected · on the rail",
-///   "Owner · away") and the "filling seats" reason are approximations:
-///   any rail member counts as waiting.
+/// One gap remains explicit so it stays visible instead of guessed:
+///
 /// * [LobbyRailHand]: derived from `SessionView.active_hand` via
 ///   [LobbyRailHand.fromSession] (board, current play, pots and acting
 ///   member). `HandView` does not carry per-seat private card counts
@@ -209,6 +217,9 @@ class LobbyViewModel {
     required this.seatsFilled,
     required this.shareInviteVisible,
     required this.startGate,
+    required this.awayCount,
+    required this.waitingRailCount,
+    required this.awayRailCount,
   });
 
   /// Derives the model from a session snapshot.
@@ -286,13 +297,23 @@ class LobbyViewModel {
       readyCount: members.where((member) => member.ready).length,
       seatsFilled: filled,
       shareInviteVisible: !filled,
+      awayCount: members.where((member) => member.away).length,
+      waitingRailCount: railMembers.where((member) => !member.away).length,
+      awayRailCount: railMembers.where((member) => member.away).length,
       startGate: _startGate(
         hasGame: hasGame,
         game: game,
         seatedCount: seated.length,
         seatCount: count,
         openSeats: open,
-        railCount: railMembers.length,
+        waitingRail: [
+          for (final member in railMembers)
+            if (!member.away) member,
+        ],
+        awayRail: [
+          for (final member in railMembers)
+            if (member.away) member,
+        ],
       ),
     );
   }
@@ -327,6 +348,20 @@ class LobbyViewModel {
 
   /// Share invite stays visible until seats are filled.
   final bool shareInviteVisible;
+
+  /// Members currently marked Away (`MemberView.away`, #75).
+  final int awayCount;
+
+  /// Rail members not marked Away: waiting for an open seat.
+  final int waitingRailCount;
+
+  /// Rail members marked Away.
+  final int awayRailCount;
+
+  /// Whether the projected leader is marked Away. Until service-side
+  /// presence maintenance moves leadership, an away owner still leads
+  /// on paper, so the lobby says so instead of promising a start.
+  bool get leaderIsAway => leaderMember?.away ?? false;
 
   /// The client-side start gate. The server still re-checks at commit.
   final LobbyStartGate startGate;
@@ -435,19 +470,44 @@ class LobbyViewModel {
       : 'The leader';
 
   /// Short help beside the primary button: who starts the next hand.
+  /// An away leader cannot start anything until they are active
+  /// again, and no projected leader means nobody is connected to
+  /// lead, so neither case promises a start.
   String get startsText {
     if (viewerIsLeader) return 'You start the next hand';
+    if (leaderMemberId.isEmpty) return 'Waiting for a leader';
+    if (leaderIsAway) return '$leaderName is away';
     return '$leaderName starts the next hand';
   }
 
-  /// Role line for a member row, matching the mockups.
+  /// Role line for a member row, matching the mockups, with the Away
+  /// presence mark when the projection carries one ("Owner · Away").
   String roleFor(MemberView member) {
     final isLeader = member.memberId == leaderMemberId;
     final isOwner = member.memberId == session.ownerMemberId;
-    if (isOwner && isLeader) return 'Owner and leader';
-    if (isOwner) return 'Owner';
-    if (isLeader) return 'Acting leader';
-    return 'Member';
+    final role = switch ((isOwner, isLeader)) {
+      (true, true) => 'Owner and leader',
+      (true, false) => 'Owner',
+      (false, true) => 'Acting leader',
+      (false, false) => 'Member',
+    };
+    return member.away ? '$role · Away' : role;
+  }
+
+  /// Meta line for a member row: role, seat or rail, and Ready.
+  /// A plain rail member reads "On the rail" (or "On the rail ·
+  /// Away"); an owner or leader on the rail keeps their role first.
+  /// Presence is only ever the Away mark — never "Connected", which
+  /// `away == false` does not prove (see the library doc).
+  String metaLabelFor(MemberView member, {required int? seatNumber}) {
+    final isLeader = member.memberId == leaderMemberId;
+    final isOwner = member.memberId == session.ownerMemberId;
+    final base = switch (seatNumber) {
+      final seat? => '${roleFor(member)} · seat $seat',
+      null when isOwner || isLeader => '${roleFor(member)} · on the rail',
+      null => member.away ? 'On the rail · Away' : 'On the rail',
+    };
+    return member.ready ? '$base · Ready' : base;
   }
 
   static LobbyStartGate _startGate({
@@ -456,7 +516,8 @@ class LobbyViewModel {
     required int seatedCount,
     required int seatCount,
     required List<int> openSeats,
-    required int railCount,
+    required List<MemberView> waitingRail,
+    required List<MemberView> awayRail,
   }) {
     if (!hasGame) {
       return const LobbyStartGate.disabled(
@@ -474,18 +535,22 @@ class LobbyViewModel {
             'Seat members from the rail, or share the invite.',
       );
     }
-    final railWaits = openSeats.isNotEmpty && railCount > 0;
+    // A rail member waiting for an open seat holds the start while
+    // seats fill, and so does an away rail member: the server's
+    // seating check still counts them as waiting until service-side
+    // presence maintenance lands, so enabling Start here would only
+    // earn a refusal. The reason stays "Filling seats" either way;
+    // the help names who is waiting, who is away, and what unblocks
+    // it (seat them, or wait for them to return).
+    final railWaits =
+        openSeats.isNotEmpty && (waitingRail.isNotEmpty || awayRail.isNotEmpty);
+    if (railWaits) {
+      return LobbyStartGate.disabled(
+        reason: 'Filling seats',
+        help: _fillingSeatsHelp(waitingRail, awayRail),
+      );
+    }
     if (gameNeedsFullTable(game) && seatedCount < seatCount) {
-      if (railWaits) {
-        return const LobbyStartGate.disabled(
-          reason: 'Filling seats',
-          help:
-              'The table draws from the connected rail between hands. '
-              'Start becomes available once no connected rail member is '
-              'waiting for an open seat and the game’s other requirements '
-              'are met.',
-        );
-      }
       final name = gameLabel(game);
       return LobbyStartGate.disabled(
         reason: '$name needs four seated players',
@@ -494,16 +559,31 @@ class LobbyViewModel {
             'start. Seat members from the rail, or share the invite.',
       );
     }
-    if (railWaits) {
-      return const LobbyStartGate.disabled(
-        reason: 'Filling seats',
-        help:
-            'The table draws from the connected rail between hands. '
-            'Start becomes available once no connected rail member is '
-            'waiting for an open seat and the game’s other requirements '
-            'are met.',
-      );
-    }
     return const LobbyStartGate.enabled();
+  }
+
+  static String _fillingSeatsHelp(
+    List<MemberView> waitingRail,
+    List<MemberView> awayRail,
+  ) {
+    String names(List<MemberView> members) => members
+        .map(
+          (member) =>
+              member.displayName.isNotEmpty ? member.displayName : 'A member',
+        )
+        .join(', ');
+    final parts = <String>[
+      if (waitingRail.isNotEmpty)
+        '${names(waitingRail)} ${waitingRail.length == 1 ? 'is' : 'are'} '
+            'waiting on the rail for an open seat. Open seats fill '
+            'from the rail between hands, so Start becomes available '
+            'once nobody is waiting for a seat.',
+      if (awayRail.isNotEmpty)
+        '${names(awayRail)} ${awayRail.length == 1 ? 'is' : 'are'} '
+            'away on the rail. Start stays unavailable while a rail '
+            'member is still to be seated: seat them from the rail, '
+            'or wait for them to return.',
+    ];
+    return parts.join(' ');
   }
 }

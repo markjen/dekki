@@ -355,7 +355,10 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
             ListTile(
               leading: CircleAvatar(child: Text(_initials(member.displayName))),
               title: Text(member.displayName),
-              subtitle: Text('Stack ${formatChips(member.stack.toInt())}'),
+              subtitle: Text(
+                'Stack ${formatChips(member.stack.toInt())}'
+                '${member.away ? ' · Away' : ''}',
+              ),
               onTap: () => Navigator.of(sheetContext).pop(member.memberId),
             ),
         ],
@@ -1014,15 +1017,9 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
         : ValueKey('lobby-seat-$seatNumber');
     final name = StringBuffer(member.displayName);
     if (isViewer) name.write(' (you)');
-    final meta = StringBuffer();
-    if (seatNumber == null) {
-      meta.write('On the rail');
-    } else {
-      meta.write(model.roleFor(member));
-      meta.write(' · seat $seatNumber');
-    }
-    if (member.ready) meta.write(' · Ready');
-    if (member.away) meta.write(' · Away');
+    final meta = StringBuffer(
+      model.metaLabelFor(member, seatNumber: seatNumber),
+    );
     if (handSize != null) {
       meta.write(' · $handSize ${handSize == 1 ? 'card' : 'cards'}');
     }
@@ -1068,6 +1065,7 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
             sheetBody:
                 'Only the current leader starts a hand. Marking Ready '
                 'tells the leader you are set.'
+                '${model.leaderIsAway ? ' ${model.leaderName} is away, so the next hand waits until they are active again.' : ''}'
                 '${model.seatsFilled && model.rail.isNotEmpty ? ' The table is full, so ${_railSummary(model)} stay on the rail.' : ''}',
           );
     if (model.viewerIsLeader) {
@@ -1213,10 +1211,10 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
                 context: context,
                 title: 'How seating works',
                 bodyBuilder: (_) => const Text(
-                  'Between hands, the table draws from connected rail '
-                  'members to fill open seats. The current leader can '
-                  'also move a member into an open seat. Reconnecting '
-                  'makes you eligible for the draw again.',
+                  'Between hands, open seats fill from the rail. The '
+                  'current leader can also move a member into an open '
+                  'seat. A member with no activity for a minute is '
+                  'marked Away until they are active again.',
                 ),
               ),
             ),

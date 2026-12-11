@@ -223,6 +223,29 @@ void main() {
     await sync.dispose();
   });
 
+  testWidgets('away owner and rail member show Away presence', (tester) async {
+    // #87 slice 4: MemberView.away (#613) drives the lobby presence
+    // lines. The owner still projects as leader until service-side
+    // presence maintenance moves leadership, so who-starts reads as
+    // away instead of promising a start.
+    final transport = _Transport()
+      ..viewerId = 'sam'
+      ..members = _members(seated: 3, rail: ['ana'], away: {'priya', 'ana'});
+    final sync = _sync(transport);
+    await _show(tester, sync, _CommandTransport());
+
+    expect(
+      find.text('Owner and leader · Away · seat 1 · Ready'),
+      findsOneWidget,
+    );
+    expect(find.text('On the rail · Away'), findsOneWidget);
+    expect(find.text('Priya is away'), findsOneWidget);
+    expect(find.textContaining('Connected'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('acting leader sees the star, seats members, start waits', (
     tester,
   ) async {
@@ -1081,7 +1104,11 @@ GameRules _holdEmRules() {
   );
 }
 
-List<MemberView> _members({int seated = 4, List<String> rail = const []}) {
+List<MemberView> _members({
+  int seated = 4,
+  List<String> rail = const [],
+  Set<String> away = const {},
+}) {
   const names = ['Priya', 'Sam', 'Jo', 'Mia'];
   const ids = ['priya', 'sam', 'jo', 'mia'];
   return [
@@ -1092,12 +1119,14 @@ List<MemberView> _members({int seated = 4, List<String> rail = const []}) {
         seatNumber: i + 1,
         stack: Int64(1000 + i * 50),
         ready: i != 2,
+        away: away.contains(ids[i]),
       ),
     for (final id in rail)
       MemberView(
         memberId: id,
         displayName: id[0].toUpperCase() + id.substring(1),
         stack: Int64(760),
+        away: away.contains(id),
       ),
   ];
 }
