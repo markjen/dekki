@@ -214,7 +214,11 @@ pub enum TableCommand {
         rules: GameRules,
     },
     /// Move a member to a seat, or back to the rail when no seat is
-    /// given (leader only; `spec/TableSeating.tla`, `move` / `rail`).
+    /// given. Moving a member to a seat, or another member to the
+    /// rail, is leader only (`spec/TableSeating.tla`, `move` /
+    /// `rail`); a member naming themselves with no seat stands up
+    /// to the rail, which any seated member may do between hands
+    /// (`Stand`, #569).
     SetSeat {
         /// The member to move.
         member: MemberId,
@@ -733,6 +737,13 @@ impl TableMachine {
                         )))?;
                 match seat {
                     Some(to) => seating.move_seat(&lifecycle, actor, *member, *to)?,
+                    // Self-stand-up (#569): the model's `Stand` action
+                    // lets any seated member free their own seat
+                    // between hands, so a rail move naming the actor
+                    // routes through `stand_up`, not the leader-only
+                    // `move_to_rail`. Railing anyone else stays
+                    // leader-only, as does every move to a seat.
+                    None if *member == actor => seating.stand_up(&lifecycle, actor)?,
                     None => seating.move_to_rail(&lifecycle, actor, *member)?,
                 }
                 Ok(Applied {
@@ -1969,7 +1980,8 @@ mod tests {
         )
         .expect("select succeeds");
         state = selected.state;
-        // A non-leader cannot move seats, even their own.
+        // A non-leader cannot move to a seat, even their own seat.
+        // Standing up to the rail is the one exception (#569, below).
         let refused = apply(
             &machine,
             &state,
@@ -2041,6 +2053,140 @@ mod tests {
                 .seats()
                 .iter()
                 .all(|seat| *seat != Some(MemberId(2)))
+        );
+    }
+
+    /// #569: `Stand` in `spec/TableSeating.tla` — a seated non-leader
+    /// moves themselves to the rail between hands, while every other
+    /// seat move stays leader-only.
+    #[test]
+    fn non_leader_stands_up_but_cannot_move_other_seats() {
+        let machine = TableMachine;
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let mut state = SessionState::create(
+            "Table".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        let joined = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest".to_owned(),
+            },
+        )
+        .expect("join succeeds");
+        state = joined.state;
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        state = selected.state;
+        // The leader seats the guest in seat two.
+        let moved = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest");
+        state = moved.state;
+        // A non-leader cannot rail another member, not even the owner.
+        let refused = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::SetSeat {
+                member: OWNER_ID,
+                seat: None,
+            },
+        )
+        .expect_err("only the leader rails another member");
+        assert_eq!(refused.status(), StatusClass::PermissionDenied);
+        // A non-leader cannot move their own seat either.
+        let refused = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(3),
+            },
+        )
+        .expect_err("only the leader moves a member to a seat");
+        assert_eq!(refused.status(), StatusClass::PermissionDenied);
+        // But the guest can stand up to the rail themselves.
+        let stood = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: None,
+            },
+        )
+        .expect("non-leader stands up");
+        state = stood.state;
+        assert!(
+            state
+                .seating
+                .as_ref()
+                .unwrap()
+                .seats()
+                .iter()
+                .all(|seat| *seat != Some(MemberId(2))),
+            "standing up frees the guest's seat"
+        );
+        assert_eq!(
+            state.seating.as_ref().unwrap().seats()[0],
+            Some(OWNER_ID),
+            "the owner's seat is untouched"
+        );
+        // Standing up again from the rail is refused: no seat to free.
+        let refused = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: None,
+            },
+        )
+        .expect_err("already on the rail");
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+        // The leader standing up themselves still works, through the
+        // same self-rail route.
+        let stood = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: OWNER_ID,
+                seat: None,
+            },
+        )
+        .expect("leader stands up");
+        assert!(
+            stood
+                .state
+                .seating
+                .as_ref()
+                .unwrap()
+                .seats()
+                .iter()
+                .all(Option::is_none)
         );
     }
 

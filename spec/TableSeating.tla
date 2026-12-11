@@ -7,8 +7,10 @@
 \* when the owner reconnects, the owner leads again at once. The leader
 \* seats players: it moves a member to an open seat, and the table fills an
 \* open seat from the connected rail between hands. The leader can also move
-\* a seated member back to the rail. Seats are pinned while a
-\* hand is in play.
+\* a seated member back to the rail, and any seated member can stand up
+\* to the rail themselves between hands (Stand; #569 routes a member's
+\* own rail move there instead of through the leader-only rail request).
+\* Seats are pinned while a hand is in play.
 \*
 \* A host command is drafted from the leader's view and committed later, so
 \* leadership can change in between (the owner reconnects, the leader

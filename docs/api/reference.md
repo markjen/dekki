@@ -101,7 +101,9 @@ unauthenticated.
   the caller (a `LeaveSession` between hands): the receipt still proves
   the committed membership change (#354).
 - **`SeatChange`** — `member_id`, optional `seat_number` (omission
-  moves the member to the rail). Leader only.
+  moves the member to the rail). Leader only, except that a seated
+  member naming themselves with no seat stands up to the rail
+  between hands.
 - **`SetReady`** — `ready`.
 - **`RemoveMember`** — `member_id`. Owner only, between hands.
 - **`MoveDeal`** — `seat_number` (1-based flow seat). Leader only,

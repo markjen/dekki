@@ -143,7 +143,7 @@ TableSeating, TableLifecycle and ChipLedger host authority map to code as follow
 | `Draft`, `DraftHost` | client builds `MoveSeat`, `SelectGame`, `AdjustChips`, or `StartHand` from its view | No authoritative write. The protocol carries the expected state version. The models abstract the version and check current conditions at commit. |
 | `Commit`, `CommitHost` | `MoveSeat`, `SelectGame`, `AdjustChips`, `StartHand`, `EndHand` | One transaction re-checks that the caller is the current leader, the table is in the required phase (idle for seat moves, game switches, chip grants, and hand starts; playing for hand end), and domain preconditions hold (open seat, no waiting connected rail member, checked chip bounds), then applies; otherwise it refuses. |
 | `Rotate`, `SetArchived` | `RotateInvite`, `ArchiveTable`, `RestoreTable` | One transaction checks that the caller is the table owner (never delegated to an acting leader) and applies. |
-| `Stand` | `StandUp` | One transaction between hands frees the caller's seat. |
+| `Stand` | `set_seat` naming the caller with no seat number | One transaction between hands frees the caller's seat. Any seated member may stand up; it is not leader-only (#569). Moving a member to a seat, or another member to the rail, stays a leader `Commit` above. |
 | `FillFromRail` | between-hands seating step | One transaction seats a random connected rail member in an open seat. |
 | `EndHand` / `Settle` | hand settlement | Ends the hand, settles pots with checked conservation, and unpins seats in the settlement transaction. A finished hand settles (its winner is credited one run point); an unfinished hand aborts — void, no winner credited — and the dealer stays for the redeal. |
 
