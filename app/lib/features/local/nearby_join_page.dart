@@ -13,7 +13,9 @@
 /// Once paired, [onPaired] receives the host's join client. By default
 /// the page replaces itself with the join screen backed by the paired
 /// host ([LocalInviteServices]), so preview, display name and retries
-/// behave as they do online.
+/// behave as they do online, and a successful join lands in the lobby
+/// over the local host (#575) when [NearbyJoinPage.liveTableBuilderFor]
+/// is wired.
 ///
 /// The QR path ([NearbyQrPath]) skips discovery and the pairing-code
 /// check: the QR carries the host address, its fingerprint and the
@@ -31,6 +33,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../join/invite_code.dart';
 import '../join/join_page.dart';
+import '../table/live_table.dart' show LiveTableBuilder;
 import 'local_invite_services.dart';
 import 'pairing/discovery.dart';
 import 'pairing/local_join.dart';
@@ -104,6 +107,7 @@ class NearbyJoinPage extends StatefulWidget {
     required this.joinFor,
     this.onPaired,
     this.qr,
+    this.liveTableBuilderFor,
     super.key,
   });
 
@@ -122,6 +126,11 @@ class NearbyJoinPage extends StatefulWidget {
 
   /// The QR path, or null when the device has no scanner.
   final NearbyQrPath? qr;
+
+  /// Builds the lobby page over the paired host once the join
+  /// succeeds (#575). Null keeps the join confirmation landing
+  /// (unit tests).
+  final LiveTableBuilder Function(LocalJoinService join)? liveTableBuilderFor;
 
   @override
   State<NearbyJoinPage> createState() => _NearbyJoinPageState();
@@ -322,6 +331,8 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
         builder: (_) => JoinPage(
           inviteResolver: LocalInviteServices(join),
           tableJoiner: LocalInviteServices(join),
+          liveTableBuilder: widget.liveTableBuilderFor?.call(join),
+          isNearby: true,
         ),
       ),
     );

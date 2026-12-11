@@ -7,7 +7,8 @@
 /// the retry reuses the create attempt's `request_id` (#529), so a lost
 /// response replays the original receipt instead of creating a second
 /// table. Nearby uses [NearbyCreateFlow] where the device can host (it
-/// starts the embedded host and lands on the Nearby share screen);
+/// starts the embedded host and lands in the lobby over it (#575),
+/// with the Nearby share screen behind Share invite);
 /// without one, choosing Nearby explains that and offers Online instead
 /// of pretending to pair.
 ///
@@ -30,23 +31,35 @@ import '../table/live_table.dart';
 /// the reserved word 'dekki', so a blank title could never create.
 const defaultTableTitle = 'Card table';
 
-/// Create → Nearby: the creator that hosts the table on this device, and
-/// the share screen it lands on.
+/// Create → Nearby: the creator that hosts the table on this device,
+/// the lobby it lands in, and the share screen behind Share invite.
 final class NearbyCreateFlow {
   /// Creates the flow.
-  const NearbyCreateFlow({required this.creator, required this.shareBuilder});
+  const NearbyCreateFlow({
+    required this.creator,
+    required this.shareBuilder,
+    this.liveTableBuilder,
+  });
 
   /// Creates the table on this device's host.
   final TableCreator creator;
 
   /// The share screen for the created table; [hostName] is the
-  /// creator's display name, or null when left blank.
+  /// creator's display name, or null when left blank. With
+  /// [liveTableBuilder] wired it is reached from the lobby's Share
+  /// invite; without one it is the landing screen (unit tests).
   final Widget Function(
     BuildContext context,
     CreatedTable table,
     String? hostName,
   )
   shareBuilder;
+
+  /// Builds the lobby page over this device's host (#575), given the
+  /// created table and the creator's display name so Share invite can
+  /// show the pairing QR. Null keeps the share-screen landing.
+  final LiveTableBuilder Function(CreatedTable table, String? hostName)?
+  liveTableBuilder;
 }
 
 /// Creates a table and lands on its share invite.
@@ -88,8 +101,8 @@ class CreateTablePage extends StatefulWidget {
   final CrashReporter? reporter;
 
   /// Builds the lobby page an online create lands on (#541). Null
-  /// keeps the share-invite landing (unit tests, and Nearby until
-  /// #575 wires the local lobby).
+  /// keeps the share-invite landing (unit tests). Nearby lands in
+  /// its own lobby over the local host (#575).
   final LiveTableBuilder? liveTableBuilder;
 
   /// Notified with the created table so Home can show it on the
@@ -184,11 +197,20 @@ class _CreateTablePageState extends State<CreateTablePage> {
       if (!mounted) return;
       _pendingRequestId = null;
       final hostName = _hostNameController.text.trim();
-      final liveTableBuilder = widget.liveTableBuilder;
-      if (_mode == TableMode.online && liveTableBuilder != null) {
-        // Land in the lobby as host (#541): Share invite and Copy
-        // code live there, members update as they join, and the
-        // host picks the game and starts from the lobby.
+      final nearbyBuilder = _mode == TableMode.nearby
+          ? nearby?.liveTableBuilder?.call(
+              created,
+              hostName.isEmpty ? null : hostName,
+            )
+          : null;
+      final liveTableBuilder = nearbyBuilder ?? widget.liveTableBuilder;
+      if (liveTableBuilder != null &&
+          (_mode == TableMode.online || nearbyBuilder != null)) {
+        // Land in the lobby as host (#541 online, #575 Nearby):
+        // Share invite and Copy code live there, members update as
+        // they join, and the host picks the game and starts from
+        // the lobby. A Nearby table is marked Nearby (hold-to-peek)
+        // and reopens over its local host from the Table tab.
         final table = LiveTableHandle(
           sessionId: created.sessionId,
           title: created.title,
@@ -196,6 +218,8 @@ class _CreateTablePageState extends State<CreateTablePage> {
           displayName: hostName.isEmpty ? null : hostName,
           isHost: true,
           linkBase: widget.linkBase,
+          isNearby: nearbyBuilder != null,
+          builder: nearbyBuilder,
         );
         widget.onTableOpened?.call(table);
         await Navigator.of(context).pushReplacement<void, void>(

@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dekki/api/gen/dekki/card/v1/commands.pb.dart';
+import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart' as wire;
 import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
 import 'package:dekki/api/local_tls_error.dart';
+import 'package:dekki/api/table_command_sync.dart';
 import 'package:dekki/api/table_read_sync.dart';
 import 'package:dekki/features/local/local_table_read_transport.dart';
 import 'package:dekki/features/local/pairing/secure_credential_store.dart';
@@ -129,6 +132,71 @@ void main() {
     await expectFailure(
       (_) async => http.Response('[]', 200),
       TableReadFailure.unavailable,
+    );
+  });
+
+  test('commands apply over the paired host', () async {
+    host.override = (request) async {
+      expect(request.url.pathSegments.last, 'ApplyCommand');
+      final body = jsonDecode(request.body) as Map<String, Object?>;
+      expect(body['sessionId'], 's-1');
+      expect(body['requestId'], 'req-1');
+      return http.Response(
+        jsonEncode({'committedStateVersion': '4', 'committedEventCursor': '8'}),
+        200,
+      );
+    };
+    final payload = ApplyCommandRequest(
+      sessionId: 's-1',
+      requestId: 'req-1',
+      setReady: SetReady(ready: true),
+    ).writeToBuffer();
+    final receipt = await transport.applyCommand(payload, 'local-jwt');
+    expect(receipt.committedStateVersion, Int64(4));
+    expect(host.tokens.single, 'Bearer ${'local-jwt'}');
+  });
+
+  test('command failures mirror the online transport', () async {
+    final payload = ApplyCommandRequest(
+      sessionId: 's-1',
+      requestId: 'req-1',
+      startHand: wire.Empty(),
+    ).writeToBuffer();
+    Future<void> expectCommandFailure(
+      Future<http.Response> Function(http.Request) reply,
+      TableCommandFailure failure,
+    ) async {
+      host.override = reply;
+      await expectLater(
+        transport.applyCommand(payload, 'local-jwt'),
+        throwsA(failure),
+      );
+    }
+
+    // Unreachable: outcome unknown, payload stays pending for retry.
+    await expectCommandFailure(
+      (_) async => throw http.ClientException('Connection refused'),
+      TableCommandFailure.responseLost,
+    );
+    await expectCommandFailure(
+      (_) async => http.Response('{"code":"unauthenticated"}', 401),
+      TableCommandFailure.authExpired,
+    );
+    await expectCommandFailure(
+      (_) async => http.Response('{"code":"aborted"}', 409),
+      TableCommandFailure.aborted,
+    );
+    await expectCommandFailure(
+      (_) async => http.Response('{"code":"failed_precondition"}', 400),
+      TableCommandFailure.rejected,
+    );
+    await expectCommandFailure(
+      (_) async => http.Response('{"code":"internal"}', 500),
+      TableCommandFailure.responseLost,
+    );
+    await expectCommandFailure(
+      (_) async => http.Response('[]', 200),
+      TableCommandFailure.responseLost,
     );
   });
 
