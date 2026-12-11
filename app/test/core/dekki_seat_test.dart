@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:dekki/core/core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -118,6 +120,40 @@ void main() {
         findsOneWidget,
       );
       expect(find.bySemanticsLabel('Sam, folded'), findsOneWidget);
+    } finally {
+      handle.dispose();
+    }
+  });
+
+  // #115: excludeSemantics hides the InkWell's semantics, so the seat's
+  // own semantics node must carry the tap action — a screen-reader tap
+  // has to activate the seat, exactly once, and a physical tap must not
+  // double-fire through both paths.
+  testWidgets('DekkiSeat semantics tap activates exactly once', (tester) async {
+    var taps = 0;
+    final handle = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(
+        buildDekkiTestApp(
+          child: Center(
+            child: DekkiSeat(
+              playerName: 'Priya',
+              initials: 'P',
+              cardCount: 2,
+              onTap: () => taps++,
+            ),
+          ),
+        ),
+      );
+
+      final semantics = tester.getSemantics(find.byType(DekkiSeat));
+      semantics.owner!.performAction(semantics.id, ui.SemanticsAction.tap);
+      await tester.pump();
+      expect(taps, 1, reason: 'screen-reader tap must open the seat');
+
+      await tester.tap(find.byType(DekkiSeat));
+      await tester.pump();
+      expect(taps, 2, reason: 'physical tap must not double-activate');
     } finally {
       handle.dispose();
     }

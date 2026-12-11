@@ -19,6 +19,7 @@ library;
 
 import 'dart:ui' as ui;
 
+import 'package:dekki/core/core.dart';
 import 'package:dekki/features/home/create_table_page.dart';
 import 'package:dekki/features/home/recent_tables.dart';
 import 'package:dekki/features/join/invite_resolution.dart';
@@ -337,6 +338,61 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.text('Score'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await sync.dispose();
+    });
+
+    // #115 remainder: the details sheet must return focus to the seat
+    // that opened it (docs/ui-design.md), not merely to whatever held
+    // input focus before it opened. Activating the seat through its
+    // semantics tap action — the screen-reader path — does not move
+    // input focus to the seat first, so framework scope restoration
+    // alone would land back on seat 1; the explicit openerFocusNode
+    // is what lands on seat 2.
+    testWidgets('details sheet returns focus to the opening seat', (
+      tester,
+    ) async {
+      setPhoneSize(tester);
+      final transport = TableTestTransport();
+      final sync = tableSync(transport);
+      await showTableScreen(
+        tester,
+        sync,
+        TableTestAdapter(),
+        TableSeatCount.four,
+      );
+      final seat1 = find.byKey(const ValueKey('table-seat-1'));
+      final seat2 = find.byKey(const ValueKey('table-seat-2'));
+      // The table screen owns one focus node per seat and hands it to
+      // DekkiSeat; that node is the opener the sheet must return to.
+      final seat1Node = tester.widget<DekkiSeat>(seat1).focusNode;
+      final seat2Node = tester.widget<DekkiSeat>(seat2).focusNode;
+      expect(seat1Node, isNotNull);
+      expect(seat2Node, isNotNull);
+      expect(seat2Node, isNot(seat1Node));
+      seat1Node!.requestFocus();
+      await tester.pump();
+      expect(tester.binding.focusManager.primaryFocus, seat1Node);
+
+      final handle = tester.ensureSemantics();
+      final seat2Semantics = tester.getSemantics(seat2);
+      seat2Semantics.owner!.performAction(
+        seat2Semantics.id,
+        ui.SemanticsAction.tap,
+      );
+      handle.dispose();
+      await tester.pumpAndSettle();
+      expect(find.text('Score'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(find.text('Score'), findsNothing);
+      expect(
+        tester.binding.focusManager.primaryFocus,
+        seat2Node,
+        reason: 'focus must return to the seat that opened the sheet',
+      );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await sync.dispose();

@@ -117,6 +117,17 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
   /// (#461). Null while the sheet is closed.
   ValueNotifier<SwitchGameModel>? _switchModel;
 
+  /// One focus node per occupied seat number, so the player details
+  /// sheet can return focus to the seat that opened it (#115,
+  /// docs/ui-design.md: sheets "return focus to the opener"). Without
+  /// an explicit opener the sheet relied on framework scope
+  /// restoration, which returns focus to whatever held it before the
+  /// sheet opened — not necessarily the tapped seat.
+  final Map<int, FocusNode> _seatFocusNodes = {};
+
+  FocusNode _seatFocusNode(int number) =>
+      _seatFocusNodes.putIfAbsent(number, FocusNode.new);
+
   @override
   void initState() {
     super.initState();
@@ -194,6 +205,10 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     unawaited(_subscription.cancel());
     _switchModel?.dispose();
     _switchModel = null;
+    for (final node in _seatFocusNodes.values) {
+      node.dispose();
+    }
+    _seatFocusNodes.clear();
     widget.sync.hide();
     super.dispose();
   }
@@ -502,6 +517,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
       compact: widget.seatCount.value >= 9,
       status: status,
       customTag: status == SeatStatus.toAct ? null : details.tag,
+      focusNode: _seatFocusNode(number),
       onTap: () => unawaited(
         showDekkiDetailsSheet(
           context: context,
@@ -511,6 +527,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
           statusSummary: status.spokenName,
           rows: details.rows,
           actions: [?reportAction, ?blockAction],
+          openerFocusNode: _seatFocusNode(number),
         ),
       ),
     );
