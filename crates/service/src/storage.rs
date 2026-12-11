@@ -291,14 +291,15 @@ mod tests {
         let mut flow = dealt(Game::Holdem, ProtoGame::TexasHoldEm, 3);
         for _ in 0..2 {
             let seat = flow.run.acting_seat().expect("a seat is to act");
-            let (run, _) = flow
+            let run = flow
                 .run
                 .apply_game(
                     seat,
                     &TurnAction::Holdem(HoldemAction::Fold),
                     &mut RequestEntropy::from_seed([0; 32]),
                 )
-                .expect("folding is legal");
+                .expect("folding is legal")
+                .run;
             flow = FlowState { run, ..flow };
         }
         assert!(flow.run.acting_seat().is_none(), "the hand is over");

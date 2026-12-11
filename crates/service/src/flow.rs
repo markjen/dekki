@@ -40,11 +40,15 @@
 //!   refusal is mapped to a [`FlowRefusal`] with a fixed card-free
 //!   message, a wire status and an [`ErrorReason`].
 //!
-//! What this slice does not do: per-action event projection (an `act`
-//! commits one `TableEvent::SessionChanged`; the `cards_played` /
-//! `wager` event shapes are a history-projection follow-up, and adding a
-//! `TableEvent` variant would touch `history/mod.rs`, owned by #265's
-//! pending landing); shuffle-audit storage (the deal's `DeckShuffled`
+//! **Public card events (#452).** An `act` commits its public card
+//! actions — face-up plays, board deals and showdown reveals — as
+//! [`PublicCards`], derived through the shared rail projection (#55); see
+//! `public_cards`. Wagers still commit only `SessionChanged` and their
+//! chip entries.
+//!
+//! What this slice does not do: `wager` and `rule_progress` events;
+//! public card events at the deal (Euchre's upcard is in the snapshot,
+//! not an event); shuffle-audit storage (the deal's `DeckShuffled`
 //! record is dropped — no audit store exists yet, so the `HandStarted`
 //! shuffle commitment stays empty as before); the timer fallback
 //! (`automatic_action` wiring awaits the stored deadline in #75); and
@@ -57,17 +61,17 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use dekki_game_bigtwo::{
-    Action as BigTwoAction, BigTwo, BigTwoConfig, BigTwoError, BigTwoState, OpeningRule,
-    hand_result,
+    Action as BigTwoAction, BigTwo, BigTwoConfig, BigTwoError, BigTwoState, Event as BigTwoEvent,
+    OpeningRule, hand_result,
 };
 use dekki_game_euchre::{
     Action as EuchreAction, Config as EuchreConfig, Error as EuchreError, Euchre,
-    Phase as EuchrePhase, State as EuchreState,
+    Event as EuchreEvent, Phase as EuchrePhase, State as EuchreState,
     rules::{Team, score_hand, team_of},
 };
 use dekki_game_hearts::{
-    Action as HeartsAction, Error as HeartsError, Hearts, HeartsRules, Phase as HeartsPhase,
-    State as HeartsState,
+    Action as HeartsAction, Error as HeartsError, Event as HeartsEvent, Hearts, HeartsRules,
+    Phase as HeartsPhase, State as HeartsState,
 };
 use dekki_game_holdem::{
     Action as HoldemAction, Config as HoldemConfig, Error as HoldemError, Event as HoldemEvent,
@@ -499,6 +503,161 @@ fn holdem_movements(events: &[FlowEvent<Holdem>]) -> Vec<ChipMovement> {
     movements
 }
 
+/// The result of one game action: the next run, the chip movements its
+/// events produced (#288) and its public card actions (#452).
+#[derive(Debug)]
+pub struct GameStep {
+    /// The run after the action.
+    pub run: GameRun,
+    /// Chip movements, in event order. Hold'em only.
+    pub movements: Vec<ChipMovement>,
+    /// Public card actions, in event order: plays, then board, then
+    /// reveals.
+    pub public: Vec<PublicCards>,
+}
+
+/// The module events among a flow step's events.
+fn game_events<M: GameModule>(events: &[FlowEvent<M>]) -> impl Iterator<Item = &M::Event> {
+    events.iter().filter_map(|event| match event {
+        FlowEvent::Game(game) => Some(game),
+        _ => None,
+    })
+}
+
+/// One public card action a game step produced (#452), with only the
+/// faces the rail projection (#55) shows everyone. The live event read
+/// and the hand replay deliver these as they are, so a participant sees
+/// no face here that the table's public view does not already show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PublicCards {
+    /// `seat` played `cards` face up to the trick or the table, in play
+    /// order.
+    Played {
+        /// The playing seat.
+        seat: Seat,
+        /// The faces played.
+        cards: Vec<Card>,
+    },
+    /// Cards that stay in `seat`'s hand became public: a Hold'em showdown
+    /// shows a contender's hole cards. Canonical card order.
+    Revealed {
+        /// The seat whose cards were revealed.
+        seat: Seat,
+        /// The revealed faces.
+        cards: Vec<Card>,
+    },
+    /// Community cards were dealt face up, in deal order.
+    Board {
+        /// The new board faces.
+        cards: Vec<Card>,
+    },
+}
+
+/// The public card actions of one game step, derived through the shared
+/// visibility projection ([`dekki_rules_core::project`] with
+/// [`Viewer::Rail`]), never from the module's own idea of what is public.
+///
+/// * **Plays.** `plays` are the module's reported plays, `(seat, cards)`
+///   in event order. A play is projected at the moment the cards land in
+///   the trick: the pre-step cards with the played cards moved from the
+///   seat's hand to [`Zone::Trick`]. Only faces the rail sees there are
+///   kept. Looking only at the post-step cards would miss a trick's last
+///   card, which the same step sweeps into the hidden won pile.
+/// * **Reveals and board.** Faces the rail sees after the step but not
+///   before. A newly public card still in a seat's hand is a reveal
+///   (showdown); a newly public card on the board is a board deal. Any
+///   other newly public card is a play already reported above, or is
+///   ignored: deny by default.
+///
+/// Every face in the result is one the module's
+/// [`GameModule::card_visible`] authorizes for the rail, so private
+/// passes, burns, the kitty, discards and folded or mucked hole cards
+/// never appear.
+fn public_cards<M: GameModule>(
+    module: &M,
+    before: Option<(&M::State, &HandCards)>,
+    after: Option<(&M::State, &HandCards)>,
+    plays: Vec<(Seat, Vec<Card>)>,
+) -> Vec<PublicCards> {
+    use dekki_rules_core::{Viewer, project};
+    use std::collections::BTreeSet;
+
+    let Some((before_state, before_cards)) = before else {
+        return Vec::new();
+    };
+    let mut public = Vec::new();
+    let mut played = BTreeSet::new();
+    for (seat, cards) in plays {
+        let mut landed = before_cards.clone();
+        if cards.iter().any(|card| {
+            landed
+                .move_card(*card, Zone::Hand(seat), Zone::Trick)
+                .is_err()
+        }) {
+            // The module's report does not match the cards: show nothing.
+            continue;
+        }
+        let view = project(module, before_state, &landed, Viewer::Rail);
+        let visible: BTreeSet<Card> = view
+            .zone(Zone::Trick)
+            .map(|zone| zone.visible.iter().copied().collect())
+            .unwrap_or_default();
+        let faces: Vec<Card> = cards
+            .into_iter()
+            .filter(|card| visible.contains(card))
+            .collect();
+        if !faces.is_empty() {
+            played.extend(faces.iter().copied());
+            public.push(PublicCards::Played { seat, cards: faces });
+        }
+    }
+
+    let Some((after_state, after_cards)) = after else {
+        return public;
+    };
+    let seen: BTreeSet<Card> = project(module, before_state, before_cards, Viewer::Rail)
+        .visible_cards()
+        .collect();
+    let now = project(module, after_state, after_cards, Viewer::Rail);
+    let fresh = |card: &Card| !seen.contains(card) && !played.contains(card);
+    // Board faces in deal order: the board is dealt face up in order, so
+    // the order of the board's own cards is public.
+    let board_faces: BTreeSet<Card> = now
+        .zone(Zone::Board)
+        .map(|zone| zone.visible.iter().copied().filter(fresh).collect())
+        .unwrap_or_default();
+    let board: Vec<Card> = after_cards
+        .order()
+        .iter()
+        .copied()
+        .filter(|card| board_faces.contains(card))
+        .collect();
+    if !board.is_empty() {
+        public.push(PublicCards::Board { cards: board });
+    }
+    for zone in &now.zones {
+        if let Zone::Hand(seat) = zone.zone {
+            let cards: Vec<Card> = zone.visible.iter().copied().filter(fresh).collect();
+            if !cards.is_empty() {
+                public.push(PublicCards::Revealed { seat, cards });
+            }
+        }
+    }
+    public
+}
+
+/// The pre- and post-step module state and cards of a flow, for
+/// [`public_cards`].
+fn hand_of<M>(flow: &GameFlow<M>) -> Option<(&M::State, &HandCards)>
+where
+    M: GameModule,
+    M::Config: Clone,
+    M::State: Clone,
+{
+    let hand = flow.hand()?;
+    Some((hand.game_state()?, hand.cards()?))
+}
+
 /// One decoded turn action: the per-game wire slot, already mapped onto
 /// the module's action. The slot must match the hand's game; a mismatch
 /// is refused by [`GameRun::apply_game`].
@@ -864,10 +1023,10 @@ impl GameRun {
     /// Apply one game action by `seat` through the module: the
     /// `PlayStep` of `spec/GameFlow.tla`. The module enforces the turn
     /// and the legality; this only routes. A turn action whose slot does
-    /// not match the hand's game is refused. The second result is the
-    /// step's chip movements for the ledger write-through (#288): the
+    /// not match the hand's game is refused. The [`GameStep`] carries the
+    /// step's chip movements for the ledger write-through (#288) — the
     /// call or wager the action posted, and any uncalled excess the
-    /// street close returned.
+    /// street close returned — and its public card actions (#452).
     ///
     /// # Errors
     ///
@@ -879,7 +1038,7 @@ impl GameRun {
         seat: Seat,
         action: &TurnAction,
         entropy: &mut dyn Entropy,
-    ) -> Result<(Self, Vec<ChipMovement>), FlowRefusal> {
+    ) -> Result<GameStep, FlowRefusal> {
         match (self, action) {
             (Self::Hearts(flow), TurnAction::Hearts(action)) => {
                 let outcome = flow
@@ -892,7 +1051,18 @@ impl GameRun {
                         entropy,
                     )
                     .map_err(|error| flow_refusal(error, hearts_refusal))?;
-                Ok((Self::Hearts(outcome.state), Vec::new()))
+                let plays = game_events(&outcome.events)
+                    .filter_map(|event| match event {
+                        HeartsEvent::Played { seat, card } => Some((*seat, vec![*card])),
+                        _ => None,
+                    })
+                    .collect();
+                let public = public_cards(&Hearts, hand_of(&flow), hand_of(&outcome.state), plays);
+                Ok(GameStep {
+                    run: Self::Hearts(outcome.state),
+                    movements: Vec::new(),
+                    public,
+                })
             }
             (Self::Euchre(flow), TurnAction::Euchre(action)) => {
                 let outcome = flow
@@ -905,7 +1075,18 @@ impl GameRun {
                         entropy,
                     )
                     .map_err(|error| flow_refusal(error, euchre_refusal))?;
-                Ok((Self::Euchre(outcome.state), Vec::new()))
+                let plays = game_events(&outcome.events)
+                    .filter_map(|event| match event {
+                        EuchreEvent::Played { seat, card } => Some((*seat, vec![*card])),
+                        _ => None,
+                    })
+                    .collect();
+                let public = public_cards(&Euchre, hand_of(&flow), hand_of(&outcome.state), plays);
+                Ok(GameStep {
+                    run: Self::Euchre(outcome.state),
+                    movements: Vec::new(),
+                    public,
+                })
             }
             (Self::BigTwo(flow), TurnAction::BigTwo(action)) => {
                 let outcome = flow
@@ -918,10 +1099,21 @@ impl GameRun {
                         entropy,
                     )
                     .map_err(|error| flow_refusal(error, big_two_refusal))?;
-                Ok((Self::BigTwo(outcome.state), Vec::new()))
+                let plays = game_events(&outcome.events)
+                    .filter_map(|event| match event {
+                        BigTwoEvent::Played { seat, cards, .. } => Some((*seat, cards.clone())),
+                        _ => None,
+                    })
+                    .collect();
+                let public = public_cards(&BigTwo, hand_of(&flow), hand_of(&outcome.state), plays);
+                Ok(GameStep {
+                    run: Self::BigTwo(outcome.state),
+                    movements: Vec::new(),
+                    public,
+                })
             }
             (Self::Holdem(flow), TurnAction::Holdem(action)) => {
-                let outcome = (*flow)
+                let outcome = flow
                     .apply(
                         &Holdem,
                         FlowAction::Game {
@@ -932,7 +1124,15 @@ impl GameRun {
                     )
                     .map_err(|error| flow_refusal(error, holdem_refusal))?;
                 let movements = holdem_movements(&outcome.events);
-                Ok((Self::Holdem(Box::new(outcome.state)), movements))
+                // Hold'em plays no cards from a hand; the board and the
+                // showdown reveal come from the projection diff.
+                let public =
+                    public_cards(&Holdem, hand_of(&flow), hand_of(&outcome.state), Vec::new());
+                Ok(GameStep {
+                    run: Self::Holdem(Box::new(outcome.state)),
+                    movements,
+                    public,
+                })
             }
             _ => Err(FlowRefusal::wrong_game()),
         }
@@ -1996,14 +2196,15 @@ mod tests {
     /// The acting seat takes `action`.
     fn act(flow: FlowState, action: HoldemAction) -> FlowState {
         let seat = flow.run.acting_seat().expect("a seat is to act");
-        let (run, _) = flow
+        let run = flow
             .run
             .apply_game(
                 seat,
                 &TurnAction::Holdem(action),
                 &mut RequestEntropy::from_seed([0; 32]),
             )
-            .expect("the action is legal");
+            .expect("the action is legal")
+            .run;
         FlowState { run, ..flow }
     }
 
@@ -2134,7 +2335,10 @@ mod tests {
                 &mut RequestEntropy::from_seed([0; 32]),
             );
             flow = match shove {
-                Ok((run, _)) => FlowState { run, ..flow },
+                Ok(step) => FlowState {
+                    run: step.run,
+                    ..flow
+                },
                 Err(_) => act(flow, HoldemAction::Call),
             };
         }
@@ -2167,5 +2371,289 @@ mod tests {
             }
         }
         assert!(split.is_some(), "some seed splits a pot");
+    }
+}
+
+#[cfg(test)]
+mod public_card_tests {
+    //! Public card actions (#452): a seeded random walk through every
+    //! game checks that each step's public plays, board deals and reveals
+    //! match the cards that moved, and that every face is one the rail
+    //! projection (#55) shows everyone.
+
+    use super::*;
+    use dekki_proto::v1::Game as ProtoGame;
+    use dekki_rules_core::{Viewer, project};
+    use rand::{Rng, rngs::StdRng};
+    use std::collections::BTreeSet;
+
+    /// The module state and cards of a dealt run.
+    fn cards(run: &GameRun) -> HandCards {
+        match run {
+            GameRun::Hearts(flow) => hand_of(flow).map(|(_, c)| c.clone()),
+            GameRun::Euchre(flow) => hand_of(flow).map(|(_, c)| c.clone()),
+            GameRun::BigTwo(flow) => hand_of(flow).map(|(_, c)| c.clone()),
+            GameRun::Holdem(flow) => hand_of(flow.as_ref()).map(|(_, c)| c.clone()),
+        }
+        .expect("a hand is dealt")
+    }
+
+    /// The faces the rail sees in `run`'s current hand.
+    fn rail(run: &GameRun) -> BTreeSet<Card> {
+        fn of<M>(module: &M, flow: &GameFlow<M>) -> BTreeSet<Card>
+        where
+            M: GameModule,
+            M::Config: Clone,
+            M::State: Clone,
+        {
+            let (state, cards) = hand_of(flow).expect("a hand is dealt");
+            project(module, state, cards, Viewer::Rail)
+                .visible_cards()
+                .collect()
+        }
+        match run {
+            GameRun::Hearts(flow) => of(&Hearts, flow),
+            GameRun::Euchre(flow) => of(&Euchre, flow),
+            GameRun::BigTwo(flow) => of(&BigTwo, flow),
+            GameRun::Holdem(flow) => of(&Holdem, flow),
+        }
+    }
+
+    /// `seat`'s legal actions, as turn actions.
+    fn legal(run: &GameRun, seat: Seat) -> Vec<TurnAction> {
+        match run {
+            GameRun::Hearts(flow) => {
+                let (state, cards) = hand_of(flow).expect("a hand is dealt");
+                Hearts
+                    .legal_actions(state, cards, seat)
+                    .into_iter()
+                    .map(TurnAction::Hearts)
+                    .collect()
+            }
+            GameRun::Euchre(flow) => {
+                let (state, cards) = hand_of(flow).expect("a hand is dealt");
+                Euchre
+                    .legal_actions(state, cards, seat)
+                    .into_iter()
+                    .map(TurnAction::Euchre)
+                    .collect()
+            }
+            GameRun::BigTwo(flow) => {
+                let (state, cards) = hand_of(flow).expect("a hand is dealt");
+                BigTwo
+                    .legal_actions(state, cards, seat)
+                    .into_iter()
+                    .map(TurnAction::BigTwo)
+                    .collect()
+            }
+            GameRun::Holdem(flow) => {
+                let (state, cards) = hand_of(flow.as_ref()).expect("a hand is dealt");
+                Holdem
+                    .legal_actions(state, cards, seat)
+                    .into_iter()
+                    .map(TurnAction::Holdem)
+                    .collect()
+            }
+        }
+    }
+
+    fn deal(game: Game, wire: ProtoGame, version: u32, seats: u8, seed: u8) -> GameRun {
+        let rules = GameRules {
+            game: wire as i32,
+            rules_version: version.to_string(),
+            settings: None,
+        };
+        let run = GameRun::new(game, &rules).expect("known rules");
+        let stacks = (1..=seats).map(|seat| (Seat(seat), 200)).collect();
+        run.start_hand(seats, stacks, &mut RequestEntropy::from_seed([seed; 32]))
+            .expect("the hand deals")
+            .0
+    }
+
+    /// What a walk saw, for per-game assertions.
+    #[derive(Default)]
+    struct Seen {
+        played: Vec<Card>,
+        board: Vec<Card>,
+        revealed: Vec<(Seat, Vec<Card>)>,
+    }
+
+    /// Play `run` to completion with seeded random legal actions,
+    /// checking every step's public card actions against the cards.
+    fn walk(mut run: GameRun, seed: u64) -> Seen {
+        let mut rng = StdRng::seed_from_u64(seed);
+        let mut seen = Seen::default();
+        let mut steps = 0;
+        while let Some(seat) = run.acting_seat() {
+            steps += 1;
+            assert!(steps < 2_000, "seed {seed}: the hand ends");
+            let actions = legal(&run, seat);
+            let action = actions[rng.gen_range(0..actions.len())].clone();
+            let before = cards(&run);
+            let rail_before = rail(&run);
+            let step = run
+                .apply_game(seat, &action, &mut RequestEntropy::from_seed([0; 32]))
+                .expect("a legal action applies");
+            run = step.run;
+            let after = cards(&run);
+            let rail_after = rail(&run);
+
+            // Every card that left the actor's hand for the trick or the
+            // won pile in a trick game is a public play, and nothing else
+            // is; a Euchre dealer discard is the one private exit.
+            let left: BTreeSet<Card> = before
+                .cards_in(Zone::Hand(seat))
+                .into_iter()
+                .filter(|card| matches!(after.zone_of(*card), Some(Zone::Trick | Zone::Discard)))
+                .collect();
+            let private_exit = matches!(action, TurnAction::Euchre(EuchreAction::Discard(_)));
+            let mut played = BTreeSet::new();
+            for public in &step.public {
+                match public {
+                    PublicCards::Played { seat: by, cards } => {
+                        assert_eq!(*by, seat, "seed {seed}: only the actor plays");
+                        for card in cards {
+                            assert_eq!(before.zone_of(*card), Some(Zone::Hand(seat)));
+                            assert!(played.insert(*card), "seed {seed}: one play per card");
+                        }
+                        seen.played.extend(cards.iter().copied());
+                    }
+                    PublicCards::Board { cards } => {
+                        for card in cards {
+                            assert_eq!(after.zone_of(*card), Some(Zone::Board));
+                            assert!(rail_after.contains(card) && !rail_before.contains(card));
+                        }
+                        seen.board.extend(cards.iter().copied());
+                    }
+                    PublicCards::Revealed { seat: owner, cards } => {
+                        for card in cards {
+                            assert_eq!(after.zone_of(*card), Some(Zone::Hand(*owner)));
+                            assert!(rail_after.contains(card) && !rail_before.contains(card));
+                        }
+                        seen.revealed.push((*owner, cards.clone()));
+                    }
+                }
+            }
+            if private_exit {
+                assert!(step.public.is_empty(), "seed {seed}: a discard is private");
+            } else {
+                assert_eq!(played, left, "seed {seed}: plays match the cards that left");
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn hearts_plays_every_card_once_and_never_shows_a_pass() {
+        for seed in 0..16u8 {
+            let run = deal(
+                Game::Hearts,
+                ProtoGame::Hearts,
+                Hearts::RULES_VERSION,
+                4,
+                seed,
+            );
+            let seen = walk(run, u64::from(seed));
+            // All 52 cards are played, including each trick's last card,
+            // which the same step sweeps into the hidden won pile.
+            let distinct: BTreeSet<Card> = seen.played.iter().copied().collect();
+            assert_eq!(seen.played.len(), 52, "seed {seed}");
+            assert_eq!(distinct.len(), 52, "seed {seed}");
+            assert!(seen.board.is_empty() && seen.revealed.is_empty());
+        }
+    }
+
+    #[test]
+    fn euchre_plays_are_public_and_the_dealer_discard_is_not() {
+        for seed in 0..32u8 {
+            let run = deal(
+                Game::Euchre,
+                ProtoGame::Euchre,
+                Euchre::RULES_VERSION,
+                4,
+                seed,
+            );
+            let seen = walk(run, u64::from(seed));
+            assert!(seen.board.is_empty() && seen.revealed.is_empty());
+        }
+    }
+
+    #[test]
+    fn big_two_combinations_are_played_in_public() {
+        // The walk stops early when the turn reaches the module's seat 0
+        // (the Big Two module numbers seats from 0, the flow from 1: a
+        // separate bug), so only check that the plays it reaches match.
+        let mut played = 0;
+        for seed in 0..16u8 {
+            let run = deal(
+                Game::BigTwo,
+                ProtoGame::BigTwo,
+                BigTwo::RULES_VERSION,
+                4,
+                seed,
+            );
+            let seen = walk(run, u64::from(seed));
+            played += seen.played.len();
+            assert!(seen.board.is_empty() && seen.revealed.is_empty());
+        }
+        assert!(played > 0, "some walk plays a combination");
+    }
+
+    #[test]
+    fn holdem_shows_the_board_and_only_the_showdown_hands() {
+        let mut showdowns = 0;
+        for seed in 0..64u8 {
+            let run = deal(
+                Game::Holdem,
+                ProtoGame::TexasHoldEm,
+                Holdem::RULES_VERSION,
+                3,
+                seed,
+            );
+            let seen = walk(run, u64::from(seed));
+            assert!(
+                seen.played.is_empty(),
+                "seed {seed}: Hold'em plays no cards"
+            );
+            assert!(seen.board.len() <= 5, "seed {seed}");
+            let distinct: BTreeSet<Card> = seen.board.iter().copied().collect();
+            assert_eq!(distinct.len(), seen.board.len(), "seed {seed}");
+            for (_, cards) in &seen.revealed {
+                assert_eq!(cards.len(), 2, "seed {seed}: two hole cards");
+            }
+            if !seen.revealed.is_empty() {
+                showdowns += 1;
+                assert_eq!(
+                    seen.board.len(),
+                    5,
+                    "seed {seed}: a showdown has a full board"
+                );
+            }
+        }
+        assert!(showdowns > 0, "some walk reaches a showdown");
+    }
+
+    #[test]
+    fn a_folded_hand_is_never_revealed() {
+        // Everyone folds to the big blind: the hand ends with no board
+        // and no reveal.
+        let mut run = deal(
+            Game::Holdem,
+            ProtoGame::TexasHoldEm,
+            Holdem::RULES_VERSION,
+            3,
+            7,
+        );
+        while let Some(seat) = run.acting_seat() {
+            let step = run
+                .apply_game(
+                    seat,
+                    &TurnAction::Holdem(HoldemAction::Fold),
+                    &mut RequestEntropy::from_seed([0; 32]),
+                )
+                .expect("folding is legal");
+            assert!(step.public.is_empty());
+            run = step.run;
+        }
     }
 }

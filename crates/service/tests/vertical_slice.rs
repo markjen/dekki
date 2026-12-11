@@ -35,7 +35,7 @@ use dekki_invite::LocalKms;
 use dekki_proto::{
     prost::Message,
     v1::{
-        ApplyCommandRequest, ApplyCommandResponse, CardList, CreateSessionRequest,
+        ApplyCommandRequest, ApplyCommandResponse, Card, CardList, CreateSessionRequest,
         CreateSessionResponse, Empty, EventView, Game, GameRules, GetHandRequest, GetHandResponse,
         GetSessionRequest, GetSessionResponse, HeartsCommand, JoinSessionRequest,
         JoinSessionResponse, ListHandsRequest, ListHandsResponse, ReadEventsRequest,
@@ -392,9 +392,11 @@ impl Slice {
         Some(token_for(&acting))
     }
 
-    /// The acting member plays its first legal Hearts move.
-    async fn play(&mut self, token: &str, session_id: &str) {
+    /// The acting member plays its first legal Hearts move. Returns the
+    /// member and the card for a trick play, or `None` for a pass.
+    async fn play(&mut self, token: &str, session_id: &str) -> Option<(String, Card)> {
         let view = self.session(token, session_id).await;
+        let member = view.viewer_member_id.clone();
         let hand = view.active_hand.expect("a hand is in play");
         let action = hand
             .legal_actions
@@ -422,6 +424,10 @@ impl Slice {
             ),
             other => panic!("not a Hearts move: {other:?}"),
         };
+        let played = match &hearts {
+            hearts_command::Action::PlayCard(card) => Some((member, *card)),
+            _ => None,
+        };
         self.command(
             token,
             session_id,
@@ -433,6 +439,7 @@ impl Slice {
             }),
         )
         .await;
+        played
     }
 
     /// Every replay event of `hand_id` the client may see, page by page.
@@ -491,7 +498,7 @@ fn token_for(member_id: &str) -> &'static str {
 }
 
 /// An event as replay and live can agree on it: without the hand tag
-/// (live events carry none). Cursor, `state_version` (the version after the
+/// (live events carry one only for public card events, #452). Cursor, `state_version` (the version after the
 /// commit that produced the event, #387) and payload must match exactly.
 fn untagged(event: &EventView) -> EventView {
     EventView {
@@ -604,6 +611,7 @@ async fn run(restart: bool, backend: Backend) -> Baseline {
     //    for the first quarter, then disconnects until its turn comes
     //    round again past the halfway mark, and resumes from its cursor.
     let mut moves = 0u64;
+    let mut plays = Vec::new();
     let mut disconnected_at = None;
     let mut resumed_with = 0;
     while let Some(token) = slice.acting(&session_id).await {
@@ -615,9 +623,43 @@ async fn run(restart: bool, backend: Backend) -> Baseline {
             assert_eq!(guest.cursor, cursor, "the guest read nothing offline");
             resumed_with = slice.catch_up(&mut guest, &session_id).await;
         }
-        slice.play(token, &session_id).await;
+        let played = slice.play(token, &session_id).await;
         moves += 1;
+        let before = owner.events.len();
         slice.catch_up(&mut owner, &session_id).await;
+        // A trick play reaches the owner's live read as one public
+        // `cards_played` event naming the member and the card (#452); a
+        // private pass shows no card.
+        let cards_played: Vec<_> = owner.events[before..]
+            .iter()
+            .filter_map(|event| match &event.event {
+                Some(event_view::Event::CardsPlayed(play)) => Some((event, play)),
+                _ => None,
+            })
+            .collect();
+        match &played {
+            Some((member, card)) => {
+                assert_eq!(cards_played.len(), 1, "one play event per trick play");
+                let (event, play) = cards_played[0];
+                assert_eq!(&play.member_id, member);
+                assert_eq!(play.cards, vec![*card]);
+                assert_eq!(event.hand_id.as_deref(), Some(hand_id.as_str()));
+            }
+            None => assert!(cards_played.is_empty(), "a pass is never public"),
+        }
+        assert!(
+            owner.events[before..].iter().all(|event| !matches!(
+                event.event,
+                Some(
+                    event_view::Event::CardsRevealed(_)
+                        | event_view::Event::BoardRevealed(_)
+                        | event_view::Event::CardsDealt(_)
+                        | event_view::Event::PrivateCardMove(_)
+                )
+            )),
+            "Hearts reveals no hand"
+        );
+        plays.extend(played);
         if disconnected_at.is_none() {
             slice.catch_up(&mut guest, &session_id).await;
             if moves >= 14 {
@@ -635,6 +677,24 @@ async fn run(restart: bool, backend: Backend) -> Baseline {
     );
     // Four passes of three cards, then thirteen tricks of four cards.
     assert_eq!(moves, 56);
+    assert_eq!(plays.len(), 52, "every card is played once");
+    // The guest, who sees only its own hand and the public faces, read
+    // the same plays in the same cursor order, including the ones it
+    // caught up on after its disconnect.
+    let guest_plays: Vec<(String, Card)> = guest
+        .events
+        .iter()
+        .filter_map(|event| match &event.event {
+            Some(event_view::Event::CardsPlayed(play)) => {
+                Some((play.member_id.clone(), play.cards[0]))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        guest_plays, plays,
+        "the guest reads every public play in order"
+    );
     // The owner settles the finished hand.
     slice
         .command(
@@ -814,15 +874,21 @@ fn assert_baseline(spent: &Baseline) {
     );
 }
 
-/// Requests over the whole slice, at most.
-const BASELINE_REQUESTS: u64 = 354;
-/// Store reads over the whole slice, at most. Raised from 610 for
-/// member blocking (#71): each join checks the block index in both
-/// directions, and each view loads the viewer's block list for
-/// `blocked_by_viewer` — cached for 30s per instance, so a warm
-/// server spends ~620 reads, while the restart-between-steps variant
-/// (a cold cache on every request, the worst case) spends ~756-766.
-/// 772 is the largest observed run plus the deal variance above.
-const BASELINE_STORE_READS: u64 = 772;
+/// Requests over the whole slice, at most. Raised from 354 with #452:
+/// each trick play now commits a public `cards_played` event alongside
+/// its `session_changed`, so the guest's resume after its offline
+/// stretch reads up to one more page (one request, two store reads).
+/// Writes are unchanged: the events commit with the move.
+const BASELINE_REQUESTS: u64 = 356;
+/// Store reads over the whole slice, at most. 610 before #452 (614
+/// after: the extra resume page costs two store reads) and before
+/// member blocking (#71), which raised it to 772: each join checks
+/// the block index in both directions, and each view loads the
+/// viewer's block list for `blocked_by_viewer` — cached for 30s per
+/// instance, so a warm server spends ~620 reads, while the
+/// restart-between-steps variant (a cold cache on every request, the
+/// worst case) spends ~756-766. 776 = 772 plus #452's 4, the largest
+/// observed blocking run plus the deal variance above.
+const BASELINE_STORE_READS: u64 = 776;
 /// Store writes over the whole slice, exactly.
 const BASELINE_STORE_WRITES: u64 = 67;
