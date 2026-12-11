@@ -25,6 +25,11 @@
 ///
 /// When the device cannot browse the LAN (no permission, or no
 /// platform browser), the page explains it and points to the QR path.
+/// When browsing finds no host advertising the typed code within
+/// [NearbyJoinPage.searchTimeout] — client isolation on the access
+/// point, a different network, or a wrong code — the page says so and
+/// offers the QR path and a retry instead of spinning forever;
+/// browsing continues, so a host that appears late still lists.
 library;
 
 import 'dart:async';
@@ -108,6 +113,7 @@ class NearbyJoinPage extends StatefulWidget {
     this.onPaired,
     this.qr,
     this.liveTableBuilderFor,
+    this.searchTimeout = const Duration(seconds: 15),
     super.key,
   });
 
@@ -132,6 +138,11 @@ class NearbyJoinPage extends StatefulWidget {
   /// (unit tests).
   final LiveTableBuilder Function(LocalJoinService join)? liveTableBuilderFor;
 
+  /// How long to look for a host advertising the typed code before
+  /// showing the no-host fallback (client isolation, another network,
+  /// or a wrong code). Browsing continues past it.
+  final Duration searchTimeout;
+
   @override
   State<NearbyJoinPage> createState() => _NearbyJoinPageState();
 }
@@ -143,6 +154,8 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
   final _sasController = TextEditingController();
   final _records = <LocalServiceRecord>[];
   StreamSubscription<LocalServiceRecord>? _subscription;
+  Timer? _searchTimer;
+  bool _searchTimedOut = false;
 
   _Step _step = _Step.code;
   String? _code;
@@ -161,6 +174,7 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
 
   @override
   void dispose() {
+    _searchTimer?.cancel();
     unawaited(_subscription?.cancel());
     _pairing?.close();
     _codeController.dispose();
@@ -175,17 +189,32 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
       return;
     }
     unawaited(_subscription?.cancel());
+    _searchTimer?.cancel();
     _records.clear();
     setState(() {
       _code = code;
       _formatError = false;
       _message = null;
+      _searchTimedOut = false;
       _step = _Step.searching;
     });
+    _searchTimer = Timer(widget.searchTimeout, () {
+      if (!mounted || _step != _Step.searching || _matches.isNotEmpty) {
+        return;
+      }
+      setState(() => _searchTimedOut = true);
+    });
     _subscription = widget.browser.browse().listen(
-      (record) => setState(() => _records.add(record)),
+      (record) => setState(() {
+        _records.add(record);
+        if (_matches.isNotEmpty) {
+          _searchTimer?.cancel();
+          _searchTimedOut = false;
+        }
+      }),
       onError: (Object error) {
         if (!mounted) return;
+        _searchTimer?.cancel();
         setState(() {
           _step = error is LocalDiscoveryDenied
               ? _Step.denied
@@ -195,7 +224,17 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
     );
   }
 
+  void _stopSearching(_Step step) {
+    _searchTimer?.cancel();
+    setState(() {
+      _message = null;
+      _searchTimedOut = false;
+      _step = step;
+    });
+  }
+
   Future<void> _choose(DiscoveredLocalHost host) async {
+    _searchTimer?.cancel();
     _pairing?.close();
     final pairing = widget.pairingFor(host);
     setState(() {
@@ -311,6 +350,7 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
   }
 
   void _showQrMessage(String message) {
+    _searchTimer?.cancel();
     _pairing?.close();
     setState(() {
       _pairing = null;
@@ -370,6 +410,9 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
     appBar: AppBar(title: const Text('Join a nearby table')),
     body: SafeArea(
       child: ListView(
+        // A new step (or the no-host fallback, or a late host) starts
+        // at the top instead of keeping the previous step's scroll.
+        key: ValueKey((_step, _searchTimedOut, _matches.isNotEmpty)),
         padding: const EdgeInsets.all(16),
         children: switch (_step) {
           _Step.code => _codeStep(),
@@ -440,7 +483,22 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
         ),
       ],
       const SizedBox(height: 16),
-      if (matches.isEmpty)
+      if (matches.isEmpty && _searchTimedOut) ...[
+        const Text(
+          'No nearby table is showing this code. Check the code on '
+          'the host, and that both devices are on the same Wi-Fi — '
+          'some networks keep devices apart (client isolation), so '
+          'nearby tables cannot see each other.',
+          key: ValueKey('nearby-no-host'),
+        ),
+        ..._scanButton(),
+        const SizedBox(height: 8),
+        FilledButton(
+          key: const ValueKey('nearby-retry'),
+          onPressed: _search,
+          child: const Text('Try again'),
+        ),
+      ] else if (matches.isEmpty)
         const Center(child: CircularProgressIndicator())
       else ...[
         if (matches.length > 1)
@@ -462,10 +520,7 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
       ],
       const SizedBox(height: 16),
       TextButton(
-        onPressed: () => setState(() {
-          _message = null;
-          _step = _Step.code;
-        }),
+        onPressed: () => _stopSearching(_Step.code),
         child: const Text('Change code'),
       ),
     ];
@@ -514,17 +569,16 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
 
   List<Widget> _fallbackStep(String message) => [
     Text(message),
-    const SizedBox(height: 16),
-    const Text(
-      'You can still join by scanning the QR code on the host device.',
-    ),
-    ..._scanButton(),
+    if (widget.qr != null) ...[
+      const SizedBox(height: 16),
+      const Text(
+        'You can still join by scanning the QR code on the host device.',
+      ),
+      ..._scanButton(),
+    ],
     const SizedBox(height: 16),
     TextButton(
-      onPressed: () => setState(() {
-        _message = null;
-        _step = _Step.code;
-      }),
+      onPressed: () => _stopSearching(_Step.code),
       child: const Text('Back'),
     ),
   ];

@@ -183,7 +183,7 @@ void main() {
     expect(find.byType(LobbyScreen), findsNothing);
   });
 
-  testWidgets('live page forwards the block handler to the table (#71)', (
+  testWidgets('live page forwards the block handler to lobby and table (#71)', (
     tester,
   ) async {
     const table = LiveTableHandle(
@@ -225,6 +225,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+
+    // Between hands the lobby member sheet is the block entry, so the
+    // lobby must receive the exact handler the live page was given.
+    final lobby = tester.widget<LobbyScreen>(find.byType(LobbyScreen));
+    expect(lobby.onBlockPlayer, same(onBlockPlayer));
+
     await commands.submit(
       ApplyCommandRequest(
         selectGame: GameRules(

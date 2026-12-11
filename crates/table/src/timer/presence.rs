@@ -1,7 +1,10 @@
 //! Presence timeouts (#75, `spec/Presence.tla`): a member is shown Away
 //! after [`AWAY_THRESHOLD_MS`] with no authenticated activity (owner
-//! decision, Dec 7 2026). Away is a display state only — it never retires,
-//! seats or unseats anyone — and any authenticated activity clears it.
+//! decision, Dec 7 2026), and any authenticated activity clears it.
+//! Away also drives lifecycle presence (#87, `spec/PresenceLeadership.tla`):
+//! a delivered Away sweep disconnects the member for leadership and the
+//! seating connected-rail check, and activity reconnects them. Away
+//! still never retires, seats or unseats anyone, and never skips a turn.
 //!
 //! A sweep snapshots idle candidates and delivers the marking later, so
 //! delivery rechecks last-seen at delivery time: a member who acted
@@ -98,6 +101,48 @@ impl PresenceTracker {
     pub fn forget(&mut self, member: MemberId) {
         self.last_seen_ms.remove(&member);
         self.away.remove(&member);
+    }
+
+    /// The tracker's current evidence, for the lifecycle presence sync
+    /// (#87): who has been seen, and who is Away with the last-seen
+    /// time that started this Away episode. The caller records the
+    /// actor's activity and delivers a sweep first, so the actor is
+    /// seen and never Away in their own snapshot.
+    #[must_use]
+    pub fn snapshot(&self) -> PresenceSnapshot {
+        PresenceSnapshot {
+            seen: self.last_seen_ms.keys().copied().collect(),
+            away: self
+                .away
+                .iter()
+                .filter_map(|member| self.last_seen_ms.get(member).map(|seen| (*member, *seen)))
+                .collect(),
+        }
+    }
+}
+
+/// One presence snapshot: the evidence a lifecycle sync may act on
+/// (`spec/PresenceLeadership.tla`). Only evidence moves anyone — Away
+/// disconnects, seen-and-not-Away connects, and a member in neither
+/// set (never seen by this process) keeps their durable presence
+/// status, so a restart does not resurrect an Away owner as leader.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PresenceSnapshot {
+    /// Members with recorded authenticated activity.
+    pub seen: BTreeSet<MemberId>,
+    /// Away members, with the last-seen time (Unix milliseconds) that
+    /// started the current Away episode. The episode start is stable
+    /// while the member stays Away, so a leader pick derived from it
+    /// agrees between the view projection and the commit re-check and
+    /// re-draws on a later episode.
+    pub away: BTreeMap<MemberId, u64>,
+}
+
+impl PresenceSnapshot {
+    /// The Away members, without their episode starts.
+    #[must_use]
+    pub fn away_members(&self) -> BTreeSet<MemberId> {
+        self.away.keys().copied().collect()
     }
 }
 

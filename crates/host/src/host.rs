@@ -132,7 +132,7 @@ where
         let service = Service::new(shared.clone(), verifier);
         let (timer, _scheduler) = TimerLoop::new(
             Arc::new(shared),
-            TableMachine,
+            TableMachine::default(),
             system_principal(),
             config.timer_interval,
         );

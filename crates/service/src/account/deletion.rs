@@ -807,8 +807,14 @@ mod tests {
             authority_epoch: 0,
             command,
         };
-        let outcome = execute(service.store(), &TableMachine, table, &request, &ctx())
-            .expect("the store answers");
+        let outcome = execute(
+            service.store(),
+            &TableMachine::default(),
+            table,
+            &request,
+            &ctx(),
+        )
+        .expect("the store answers");
         assert!(
             matches!(outcome, dekki_store::Outcome::Committed(_)),
             "command commits: {outcome:?}"
@@ -844,7 +850,7 @@ mod tests {
         };
         let outcome = execute_indexed(
             service.store(),
-            &TableMachine,
+            &TableMachine::default(),
             table,
             &request,
             &ctx(),

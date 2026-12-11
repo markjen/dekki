@@ -15,6 +15,7 @@ import 'package:dekki/features/lobby/chips/chip_ledger_sheet.dart';
 import 'package:dekki/features/lobby/game_settings.dart';
 import 'package:dekki/features/lobby/lobby_screen.dart';
 import 'package:dekki/features/lobby/lobby_view_model.dart';
+import 'package:dekki/features/table/block_member_action.dart';
 import 'package:dekki/features/table/report_name_dialog.dart';
 import 'package:dekki/features/table/report_name_submitter.dart';
 import 'package:fixnum/fixnum.dart';
@@ -244,6 +245,119 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     await sync.dispose();
+  });
+
+  testWidgets('member sheet blocks a seated member between hands', (
+    tester,
+  ) async {
+    final sync = _sync(_Transport());
+    final calls = <({String sessionId, String memberId, bool blocked})>[];
+    await _show(
+      tester,
+      sync,
+      _CommandTransport(),
+      onBlockPlayer:
+          ({required sessionId, required memberId, required blocked}) async {
+            calls.add((
+              sessionId: sessionId,
+              memberId: memberId,
+              blocked: blocked,
+            ));
+          },
+    );
+
+    // Sam is seated; the lobby member sheet offers the block entry
+    // before any hand starts (#71).
+    await tester.tap(find.text('Sam'));
+    await tester.pumpAndSettle();
+    expect(find.text('Block player'), findsOneWidget);
+
+    await tester.tap(find.text('Block player'));
+    await tester.pumpAndSettle();
+    expect(find.text('Block Sam?'), findsOneWidget);
+    expect(find.textContaining('hidden from your'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Block'));
+    await tester.pumpAndSettle();
+
+    expect(calls, [(sessionId: 'table', memberId: 'sam', blocked: true)]);
+    expect(find.text('Sam blocked.'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('member sheet unblocks a rail member between hands', (
+    tester,
+  ) async {
+    final transport = _Transport()
+      ..members = _members(seated: 3, rail: ['ana'], blockedByViewer: {'ana'});
+    final sync = _sync(transport);
+    final calls = <bool>[];
+    await _show(
+      tester,
+      sync,
+      _CommandTransport(),
+      onBlockPlayer:
+          ({required sessionId, required memberId, required blocked}) async {
+            calls.add(blocked);
+          },
+    );
+
+    // The rail header summary also names Ana; tap her rail row.
+    await tester.tap(find.widgetWithText(ListTile, 'Ana'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unblock player'), findsOneWidget);
+    expect(find.text('Block player'), findsNothing);
+
+    await tester.tap(find.text('Unblock player'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unblock Ana?'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Unblock'));
+    await tester.pumpAndSettle();
+
+    expect(calls, [false]);
+    expect(find.text('Ana unblocked.'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('own sheet and unwired lobby show no block entry', (
+    tester,
+  ) async {
+    final sync = _sync(_Transport());
+    await _show(
+      tester,
+      sync,
+      _CommandTransport(),
+      onBlockPlayer: ({
+        required sessionId,
+        required memberId,
+        required blocked,
+      }) async {},
+    );
+
+    // Priya is the viewer: no block entry for yourself.
+    await tester.tap(find.text('Priya (you)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Block player'), findsNothing);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+
+    // Without a block handler, nobody gets a block entry.
+    final unwiredSync = _sync(_Transport());
+    await _show(tester, unwiredSync, _CommandTransport());
+    await tester.tap(find.text('Sam'));
+    await tester.pumpAndSettle();
+    expect(find.text('Block player'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await unwiredSync.dispose();
   });
 
   testWidgets('acting leader sees the star, seats members, start waits', (
@@ -1043,6 +1157,7 @@ Future<void> _show(
   String? inviteCode,
   VoidCallback? onShareInvite,
   Future<void> Function(ReportNameSubmission submission)? onReportTableName,
+  BlockPlayerHandler? onBlockPlayer,
   ChipLedgerSource? chipLedgerSource,
   LobbyRailHand? Function(SessionView session)? railHandOf,
   VoidCallback? onLeftTable,
@@ -1067,6 +1182,7 @@ Future<void> _show(
         inviteCode: inviteCode,
         onShareInvite: onShareInvite,
         onReportTableName: onReportTableName,
+        onBlockPlayer: onBlockPlayer,
         chipLedgerSource: chipLedgerSource,
         railHandOf: railHandOf,
         onLeftTable: onLeftTable,
@@ -1108,6 +1224,7 @@ List<MemberView> _members({
   int seated = 4,
   List<String> rail = const [],
   Set<String> away = const {},
+  Set<String> blockedByViewer = const {},
 }) {
   const names = ['Priya', 'Sam', 'Jo', 'Mia'];
   const ids = ['priya', 'sam', 'jo', 'mia'];
@@ -1120,6 +1237,7 @@ List<MemberView> _members({
         stack: Int64(1000 + i * 50),
         ready: i != 2,
         away: away.contains(ids[i]),
+        blockedByViewer: blockedByViewer.contains(ids[i]),
       ),
     for (final id in rail)
       MemberView(
@@ -1127,6 +1245,7 @@ List<MemberView> _members({
         displayName: id[0].toUpperCase() + id.substring(1),
         stack: Int64(760),
         away: away.contains(id),
+        blockedByViewer: blockedByViewer.contains(id),
       ),
   ];
 }

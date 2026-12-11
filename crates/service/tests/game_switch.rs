@@ -43,7 +43,7 @@ fn ctx() -> Context {
 }
 
 fn apply(state: &SessionState, who: &Principal, command: &TableCommand) -> SessionState {
-    TableMachine
+    TableMachine::default()
         .apply(state, who, command, &ctx())
         .expect("command applies")
         .state
@@ -243,7 +243,7 @@ fn one_table_walks_holdem_hearts_big_two_euchre_holdem() {
         },
     );
     assert_eq!(state.lifecycle().phase(), Phase::Playing);
-    let refused = TableMachine
+    let refused = TableMachine::default()
         .apply(
             &state,
             &owner,
@@ -309,7 +309,7 @@ fn one_table_walks_holdem_hearts_big_two_euchre_holdem() {
 
     // Only the leader switches: a member's switch is refused and
     // changes nothing.
-    let refused = TableMachine
+    let refused = TableMachine::default()
         .apply(
             &state,
             &guests[0],

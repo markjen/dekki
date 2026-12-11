@@ -7,6 +7,7 @@ import '../../api/gen/dekki/card/v1/common.pb.dart' as wire;
 import '../../api/gen/dekki/card/v1/table.pb.dart';
 import '../../api/table_read_sync.dart';
 import '../../core/core.dart';
+import 'block_member_action.dart';
 import 'report_name_dialog.dart';
 import 'switch/switch_game_sheet.dart';
 import 'switch/switch_preview.dart';
@@ -627,85 +628,15 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
   }
 
   /// The "Block player" / "Unblock player" entry for another
-  /// player's details sheet (#71).
-  ///
-  /// Null when the host did not wire a block handler, or for the
-  /// viewer's own seat: players do not block themselves. Blocking
-  /// asks first, because it hides the player from the viewer's
-  /// Recent tables and refuses shared new tables in either
-  /// direction; it never removes anyone already seated and the
-  /// blocked player is not told.
+  /// player's details sheet (#71), shared with the lobby member
+  /// sheet so the two phases cannot drift.
   Widget? _blockMemberAction(SessionView session, MemberView player) {
-    final onBlockPlayer = widget.onBlockPlayer;
-    if (onBlockPlayer == null) return null;
-    if (player.memberId == session.viewerMemberId) return null;
-    final blocked = player.blockedByViewer;
-    return OutlinedButton(
-      onPressed: () async {
-        Navigator.of(context).pop();
-        final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: Text(
-              blocked
-                  ? 'Unblock ${player.displayName}?'
-                  : 'Block ${player.displayName}?',
-            ),
-            content: Text(
-              blocked
-                  ? 'You will see tables with ${player.displayName} in '
-                        'your Recent tables again, and you can share new '
-                        'tables.'
-                  : '${player.displayName} will be hidden from your '
-                        'Recent tables, and neither of you can join a new '
-                        'table where the other is already a member. '
-                        'Nobody is removed from this table, and '
-                        '${player.displayName} is not told.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: Text(blocked ? 'Unblock' : 'Block'),
-              ),
-            ],
-          ),
-        );
-        if (confirmed != true || !mounted) return;
-        try {
-          await onBlockPlayer(
-            sessionId: session.sessionId,
-            memberId: player.memberId,
-            blocked: !blocked,
-          );
-        } catch (_) {
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                blocked
-                    ? 'Couldn’t unblock ${player.displayName}. Try again.'
-                    : 'Couldn’t block ${player.displayName}. Try again.',
-              ),
-            ),
-          );
-          return;
-        }
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              blocked
-                  ? '${player.displayName} unblocked.'
-                  : '${player.displayName} blocked.',
-            ),
-          ),
-        );
-      },
-      child: Text(blocked ? 'Unblock player' : 'Block player'),
+    return blockMemberAction(
+      context: context,
+      sessionId: session.sessionId,
+      viewerMemberId: session.viewerMemberId,
+      member: player,
+      onBlockPlayer: widget.onBlockPlayer,
     );
   }
 }

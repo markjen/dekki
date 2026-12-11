@@ -67,6 +67,10 @@ MODEL_STATE_BUDGET = {
     # Presence timeouts (#75): two members, threshold 2, clock 0..5,
     # 647 distinct states locally; 2,000 leaves headroom for a third member.
     "Presence": 2_000,
+    # Presence-driven leadership (#87): three members, owner + one
+    # seated + one rail, 51 distinct states locally; 500 leaves
+    # headroom for a fourth member.
+    "PresenceLeadership": 500,
     # #288 extended the integration check to the service path: BeginHand
     # pins the starting stacks, Bet steps escrow chips one at a time,
     # Settle pays the pot credits (or the fold-win winner-takes-all),

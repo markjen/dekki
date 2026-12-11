@@ -1,9 +1,11 @@
 ------------------------------ MODULE Presence ------------------------------
 \* Presence timeouts (#75): a member is shown Away after Threshold ticks
 \* with no authenticated activity (60 seconds in the engine; owner decision
-\* Dec 7, 2026). Away is a display state, not a membership change: it never
-\* retires, seats or unseats anyone, and any authenticated activity clears
-\* it at once.
+\* Dec 7, 2026). Away is not a membership change: it never retires,
+\* seats or unseats anyone, and any authenticated activity clears it at
+\* once. How Away drives lifecycle presence and leadership is composed
+\* in spec/PresenceLeadership.tla (#87); this model covers only the
+\* timing and the sweep recheck.
 \*
 \* A sweep runs in two steps, like a scheduled timer delivery: it first
 \* snapshots the idle candidates, then delivers the marking later. The
