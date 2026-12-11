@@ -17,7 +17,12 @@ Pre-hand table lobby, seating, and ready controls (owned by #87).
 No TLA+ model is needed for this feature: it presents modelled state and
 sends the commands #56/#58/#63 already model. The current leader comes
 from the projection's `leader_member_id` (#570), never approximated as
-the owner. Gaps where the #73 projection does not yet deliver what the
-mockups show (per-member presence, Hold'em seat count on the wire, the
-live hand view for the rail) are recorded in `lobby_view_model.dart`
-and the #87 PR, not guessed at in the UI.
+the owner. Per-member presence is the projection's `MemberView.away`
+mark (#75): the lobby shows "Owner · Away" / "On the rail · Away" and
+explains a filling-seats start gate by who is waiting and who is away,
+but never claims a member is "Connected" — `away == false` does not
+prove it. Service-side presence maintenance (leadership moving to an
+acting leader while the owner is away) remains open on #87; until it
+lands the projected leader is the owner in practice, and an away leader
+reads as away rather than as about to start. Remaining projection gaps
+are recorded in `lobby_view_model.dart`, not guessed at in the UI.

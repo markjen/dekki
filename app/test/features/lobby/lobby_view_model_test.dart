@@ -275,6 +275,178 @@ void main() {
     });
   });
 
+  group('presence from MemberView.away', () {
+    test('role and meta lines mark Away, never Connected', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'sam',
+          leaderId: 'sam',
+          members: [
+            _member('priya', 'Priya', 1, away: true),
+            _member('sam', 'Sam', 2, ready: true),
+            _member('jo', 'Jo', 3, away: true),
+            _member('ana', 'Ana', null, away: true),
+            _member('kim', 'Kim', null),
+          ],
+        ),
+      );
+      expect(
+        model.roleFor(_member('priya', 'Priya', 1, away: true)),
+        'Owner · Away',
+      );
+      expect(model.roleFor(_member('sam', 'Sam', 2)), 'Acting leader');
+      expect(
+        model.roleFor(_member('jo', 'Jo', 3, away: true)),
+        'Member · Away',
+      );
+      expect(
+        model.metaLabelFor(
+          _member('priya', 'Priya', 1, away: true),
+          seatNumber: 1,
+        ),
+        'Owner · Away · seat 1',
+      );
+      expect(
+        model.metaLabelFor(
+          _member('sam', 'Sam', 2, ready: true),
+          seatNumber: 2,
+        ),
+        'Acting leader · seat 2 · Ready',
+      );
+      expect(
+        model.metaLabelFor(
+          _member('ana', 'Ana', null, away: true),
+          seatNumber: null,
+        ),
+        'On the rail · Away',
+      );
+      expect(
+        model.metaLabelFor(_member('kim', 'Kim', null), seatNumber: null),
+        'On the rail',
+      );
+      expect(model.awayCount, 3);
+      expect(model.waitingRailCount, 1);
+      expect(model.awayRailCount, 1);
+      expect(model.leaderIsAway, isFalse);
+    });
+
+    test('an away owner-leader reads as away, not about to start', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'sam',
+          members: [
+            _member('priya', 'Priya', 1, away: true),
+            _member('sam', 'Sam', 2),
+            _member('jo', 'Jo', 3),
+            _member('mia', 'Mia', 4),
+          ],
+        ),
+      );
+      expect(model.leaderIsAway, isTrue);
+      expect(model.startsText, 'Priya is away');
+      expect(
+        model.roleFor(_member('priya', 'Priya', 1, away: true)),
+        'Owner and leader · Away',
+      );
+    });
+
+    test('no projected leader waits instead of naming the owner', () {
+      final model = LobbyViewModel.fromSession(
+        _session(viewerId: 'sam', leaderId: null),
+      );
+      expect(model.startsText, 'Waiting for a leader');
+    });
+
+    test('Hold’em with only an away rail member explains filling seats', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: [
+            _member('priya', 'Priya', 1),
+            _member('sam', 'Sam', 2),
+            _member('ana', 'Ana', null, away: true),
+          ],
+          rules: _holdEmRules(),
+        ),
+      );
+      expect(model.startGate.enabled, isFalse);
+      expect(model.startGate.reason, 'Filling seats');
+      expect(model.startGate.help, contains('Ana is away on the rail'));
+      expect(model.startGate.help, contains('seat them from the rail'));
+      expect(model.startGate.help, isNot(contains('waiting on the rail')));
+    });
+
+    test('Euchre short with an away rail member is filling seats', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: [
+            _member('priya', 'Priya', 1),
+            _member('sam', 'Sam', 2),
+            _member('jo', 'Jo', 3),
+            _member('ana', 'Ana', null, away: true),
+          ],
+          rules: _euchreRules(),
+        ),
+      );
+      expect(model.startGate.enabled, isFalse);
+      expect(model.startGate.reason, 'Filling seats');
+      expect(model.startGate.help, contains('Ana is away on the rail'));
+    });
+
+    test('mixed waiting and away rail members are both named', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: [
+            _member('priya', 'Priya', 1),
+            _member('sam', 'Sam', 2),
+            _member('kim', 'Kim', null),
+            _member('ana', 'Ana', null, away: true),
+          ],
+          rules: _holdEmRules(),
+        ),
+      );
+      expect(model.startGate.reason, 'Filling seats');
+      expect(model.startGate.help, contains('Kim is waiting on the rail'));
+      expect(model.startGate.help, contains('Ana is away on the rail'));
+    });
+
+    test('an away seated member does not block a full table', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: [
+            _member('priya', 'Priya', 1),
+            _member('sam', 'Sam', 2, away: true),
+            _member('jo', 'Jo', 3),
+            _member('mia', 'Mia', 4),
+          ],
+          rules: _euchreRules(),
+        ),
+      );
+      expect(model.startGate.enabled, isTrue);
+    });
+
+    test('an away rail member does not block a full table', () {
+      final model = LobbyViewModel.fromSession(
+        _session(
+          viewerId: 'priya',
+          members: [
+            _member('priya', 'Priya', 1),
+            _member('sam', 'Sam', 2),
+            _member('jo', 'Jo', 3),
+            _member('mia', 'Mia', 4),
+            _member('ana', 'Ana', null, away: true),
+          ],
+          rules: _euchreRules(),
+        ),
+      );
+      expect(model.seatsFilled, isTrue);
+      expect(model.startGate.enabled, isTrue);
+    });
+  });
+
   group('game labels and settings summaries', () {
     test('Hold’em shows blinds and starting stack', () {
       final model = LobbyViewModel.fromSession(
@@ -500,6 +672,7 @@ MemberView _member(
   int? seat, {
   int stack = 1000,
   bool ready = false,
+  bool away = false,
 }) {
   return MemberView(
     memberId: id,
@@ -507,6 +680,7 @@ MemberView _member(
     seatNumber: seat,
     stack: Int64(stack),
     ready: ready,
+    away: away,
   );
 }
 
