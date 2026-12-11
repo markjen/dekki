@@ -9,12 +9,11 @@
 /// read-only preview. During a hand the sheet is browsing only, with a
 /// note that switching is available when the hand ends.
 ///
-/// The sheet sends nothing itself: [onConfirm] hands the confirmed
-/// preview to the caller, which submits the `selectGame` command once
-/// the service routes it through #84's `switch_game` (#73) and returns
-/// everyone to the lobby. That wiring is the follow-up recorded in the
-/// PR — this sheet is the preview and the confirm control, not the
-/// commit.
+/// The sheet sends nothing itself: confirming closes the sheet and
+/// hands the preview to [onConfirm]; the caller submits the
+/// `selectGame` command, which the service commits through #84's
+/// switch path (#614), and everyone returns to the lobby on the new
+/// snapshot. Without a callback the sheet is browse-only.
 library;
 
 import 'dart:math' as math;
@@ -271,7 +270,14 @@ class _SwitchGameSheetState extends State<SwitchGameSheet> {
     }
     return [
       FilledButton(
-        onPressed: () => onConfirm(preview),
+        onPressed: () {
+          // Close first, from the sheet's own context: the caller
+          // submits asynchronously and its context may be gone by
+          // the time the commit lands (the table screen unmounts
+          // when the phase returns everyone to the lobby).
+          Navigator.of(context).maybePop();
+          onConfirm(preview);
+        },
         child: Text('Switch to $targetLabel'),
       ),
       const SizedBox(height: 8),

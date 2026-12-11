@@ -234,6 +234,24 @@ message SessionView {
   // in practice, and the field is the seam acting-leader behaviour
   // will arrive through.
   optional string leader_member_id = 17;
+  // Each game's most recent finished run scores on this table, saved
+  // when a switch leaves that game (#84, #116). One entry per game
+  // that has run and been switched away from; a game with no entry
+  // has no saved run. The live run's scores are `game_scores`; the
+  // switch preview shows these as the scores kept for the target
+  // game. Member ids name who earned the score, so the entry stays
+  // correct after the switch reseats the table.
+  repeated SavedRunScore saved_run_scores = 18;
+}
+
+// One game's saved run scores: the outgoing run's per-member scores,
+// kept under its game when a switch leaves it (#84 `HistoryKeptOnSwitch`).
+message SavedRunScore {
+  // The game whose run these scores belong to.
+  Game game = 1;
+  // The saved run's scores, grouped as `game_scores` groups them
+  // (teamed seats share one entry).
+  repeated GameScore scores = 2;
 }
 
 // One member of a session, as seen by the viewer.

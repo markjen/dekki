@@ -1619,6 +1619,7 @@ class SessionView extends $pb.GeneratedMessage {
     $core.String? gameRunId,
     $core.Iterable<$1.GameScore>? gameScores,
     $core.String? leaderMemberId,
+    $core.Iterable<SavedRunScore>? savedRunScores,
   }) {
     final $result = create();
     if (sessionId != null) {
@@ -1672,6 +1673,9 @@ class SessionView extends $pb.GeneratedMessage {
     if (leaderMemberId != null) {
       $result.leaderMemberId = leaderMemberId;
     }
+    if (savedRunScores != null) {
+      $result.savedRunScores.addAll(savedRunScores);
+    }
     return $result;
   }
   SessionView._() : super();
@@ -1722,6 +1726,9 @@ class SessionView extends $pb.GeneratedMessage {
         16, _omitFieldNames ? '' : 'gameScores', $pb.PbFieldType.PM,
         subBuilder: $1.GameScore.create)
     ..aOS(17, _omitFieldNames ? '' : 'leaderMemberId')
+    ..pc<SavedRunScore>(
+        18, _omitFieldNames ? '' : 'savedRunScores', $pb.PbFieldType.PM,
+        subBuilder: SavedRunScore.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -1958,6 +1965,94 @@ class SessionView extends $pb.GeneratedMessage {
   $core.bool hasLeaderMemberId() => $_has(16);
   @$pb.TagNumber(17)
   void clearLeaderMemberId() => clearField(17);
+
+  /// Each game's most recent finished run scores on this table, saved
+  /// when a switch leaves that game (#84, #116). One entry per game
+  /// that has run and been switched away from; a game with no entry
+  /// has no saved run. The live run's scores are `game_scores`; the
+  /// switch preview shows these as the scores kept for the target
+  /// game. Member ids name who earned the score, so the entry stays
+  /// correct after the switch reseats the table.
+  @$pb.TagNumber(18)
+  $core.List<SavedRunScore> get savedRunScores => $_getList(17);
+}
+
+/// One game's saved run scores: the outgoing run's per-member scores,
+/// kept under its game when a switch leaves it (#84 `HistoryKeptOnSwitch`).
+class SavedRunScore extends $pb.GeneratedMessage {
+  factory SavedRunScore({
+    $1.Game? game,
+    $core.Iterable<$1.GameScore>? scores,
+  }) {
+    final $result = create();
+    if (game != null) {
+      $result.game = game;
+    }
+    if (scores != null) {
+      $result.scores.addAll(scores);
+    }
+    return $result;
+  }
+  SavedRunScore._() : super();
+  factory SavedRunScore.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory SavedRunScore.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SavedRunScore',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..e<$1.Game>(1, _omitFieldNames ? '' : 'game', $pb.PbFieldType.OE,
+        defaultOrMaker: $1.Game.GAME_UNSPECIFIED,
+        valueOf: $1.Game.valueOf,
+        enumValues: $1.Game.values)
+    ..pc<$1.GameScore>(2, _omitFieldNames ? '' : 'scores', $pb.PbFieldType.PM,
+        subBuilder: $1.GameScore.create)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  SavedRunScore clone() => SavedRunScore()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  SavedRunScore copyWith(void Function(SavedRunScore) updates) =>
+      super.copyWith((message) => updates(message as SavedRunScore))
+          as SavedRunScore;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static SavedRunScore create() => SavedRunScore._();
+  SavedRunScore createEmptyInstance() => create();
+  static $pb.PbList<SavedRunScore> createRepeated() =>
+      $pb.PbList<SavedRunScore>();
+  @$core.pragma('dart2js:noInline')
+  static SavedRunScore getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SavedRunScore>(create);
+  static SavedRunScore? _defaultInstance;
+
+  /// The game whose run these scores belong to.
+  @$pb.TagNumber(1)
+  $1.Game get game => $_getN(0);
+  @$pb.TagNumber(1)
+  set game($1.Game v) {
+    setField(1, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasGame() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearGame() => clearField(1);
+
+  /// The saved run's scores, grouped as `game_scores` groups them
+  /// (teamed seats share one entry).
+  @$pb.TagNumber(2)
+  $core.List<$1.GameScore> get scores => $_getList(1);
 }
 
 /// One member of a session, as seen by the viewer.

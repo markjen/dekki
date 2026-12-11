@@ -21,8 +21,8 @@ use dekki_auth::Principal;
 use dekki_game_euchre::Config as EuchreConfig;
 use dekki_ledger::{AdjustKind, Entry, Limits, RequestId};
 use dekki_proto::v1::{
-    BigTwoRules, CardList, CardsRevealed, EuchreRules, GameRules, PlayedCards, event_view,
-    game_rules::Settings as WireSettings,
+    BigTwoRules, CardList, CardsRevealed, EuchreRules, GameRules, PlayedCards, SavedRunScore,
+    event_view, game_rules::Settings as WireSettings,
 };
 use dekki_rules_core::{Card, Seat};
 use dekki_table::{
@@ -104,6 +104,17 @@ pub struct SessionState {
     /// load with an empty history.
     #[serde(default)]
     pub run_history: RunHistory,
+    /// The same saved runs as [`Self::run_history`], keyed by member
+    /// instead of seat: one [`SavedRunScore`] per game that has run
+    /// and been switched away from, captured from the outgoing flow's
+    /// `game_scores()` at the switch. This is what the session view
+    /// projects (`saved_run_scores`, #116) so the switch sheet can
+    /// name who kept which score after the table reseats — the
+    /// per-seat history cannot, because the seats move. Stored as
+    /// protobuf bytes like [`Self::selected_rules`]; `serde(default)`
+    /// so heads stored before this field existed load with none.
+    #[serde(default, with = "crate::storage::proto_bytes::vec")]
+    pub saved_scores: Vec<SavedRunScore>,
     /// When the table last changed, as Unix milliseconds (#359): the
     /// larger of the stored time and the committing instance's clock,
     /// written in the same commit as every command (`spec/TableActivity.tla`).
@@ -169,6 +180,7 @@ impl SessionState {
             pending_deletion: BTreeSet::new(),
             flow: None,
             run_history: RunHistory::new(),
+            saved_scores: Vec::new(),
             last_activity_ms: 0,
             // No invite until the mint commit lands: `create_session`
             // mints it right after the create, and a retry returns the
@@ -720,6 +732,18 @@ impl TableMachine {
         }
     }
 
+    /// The wire game for a lifecycle game: the inverse of
+    /// [`Self::game_for`], for the saved-scores projection (#116).
+    fn wire_game(game: Game) -> i32 {
+        use dekki_proto::v1::Game as ProtoGame;
+        match game {
+            Game::Holdem => ProtoGame::TexasHoldEm,
+            Game::Hearts => ProtoGame::Hearts,
+            Game::BigTwo => ProtoGame::BigTwo,
+            Game::Euchre => ProtoGame::Euchre,
+        } as i32
+    }
+
     /// The seat count the selected run uses: the host's `max_seats`
     /// choice for Hold'em (6, 9 or 10; 0 means the 10-seat default, so
     /// older clients that omit the field keep the full table), else the
@@ -880,6 +904,15 @@ impl TableMachine {
                 // performs no chip operation.
                 if let (Some(outgoing), Some(flow)) = (outgoing, state.flow.as_ref()) {
                     next.run_history.save(outgoing, flow.run.scores());
+                    // The member-keyed copy the session view projects
+                    // (#116): replace any earlier saved run of the
+                    // outgoing game, keeping one entry per game.
+                    let wire_game = Self::wire_game(outgoing);
+                    next.saved_scores.retain(|saved| saved.game != wire_game);
+                    next.saved_scores.push(SavedRunScore {
+                        game: wire_game,
+                        scores: flow.game_scores(),
+                    });
                 }
                 // Readiness is per-run, so it resets; the flow resets
                 // as well, so the new run starts from a fresh flow.

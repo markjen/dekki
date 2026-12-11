@@ -67,6 +67,7 @@ class TableScreen extends StatefulWidget {
     this.onUnplayableCardTap,
     this.onReportPlayer,
     this.onBlockPlayer,
+    this.onSwitchGame,
     super.key,
   });
 
@@ -101,6 +102,14 @@ class TableScreen extends StatefulWidget {
     required bool blocked,
   })?
   onBlockPlayer;
+
+  /// Commits a confirmed game switch (#116): submits `selectGame` for
+  /// the preview's target through the service commit path (#614),
+  /// after which the new snapshot returns everyone to the lobby. The
+  /// live table page passes its command submitter; null keeps the
+  /// switch sheet browse-only, as before. Throwing reports the
+  /// failure to the viewer; the sheet has already closed.
+  final Future<void> Function(SwitchPreview preview)? onSwitchGame;
 
   @override
   State<TableScreen> createState() => _TableScreenState();
@@ -191,7 +200,10 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_subscription.cancel());
-    _switchModel?.dispose();
+    // An open switch sheet still listens to the notifier and disposes
+    // it on completion (see _openSwitchSheet); disposing here too
+    // would leave the sheet subscribed to a disposed notifier when
+    // this screen unmounts under it (hand ends, back to the lobby).
     _switchModel = null;
     widget.sync.hide();
     super.dispose();
@@ -531,34 +543,57 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
 
   /// Opens the switch preview for this table (#116).
   ///
-  /// Browse-only until #73 wires `selectGame` through `switch_game`:
-  /// no confirm callback is passed, so the sheet shows its browse-only
-  /// state for the leader too. The model is built from the latest
-  /// session snapshot, with the table's seat count and the default
-  /// button (the projection carries no button seat yet). While the
-  /// sheet is open, table updates rebuild the model through
+  /// The model is built from the latest session snapshot, with the
+  /// table's seat count, the projected leader and saved scores, and
+  /// the default button (the projection carries no button seat yet).
+  /// While the sheet is open, table updates rebuild the model through
   /// [_switchModel] (#461), so a concurrent start or switch refreshes
   /// the preview in place instead of leaving the old game, phase,
-  /// lineup and scores on screen.
+  /// lineup and scores on screen. Confirming (leader, between hands)
+  /// submits through [TableScreen.onSwitchGame]; without that handler
+  /// the sheet is browse-only. During a hand the sheet itself shows
+  /// the browse-only "available when the hand ends" state.
   Future<void> _openSwitchSheet(SessionView session) {
     final model = SwitchGameModel.fromSession(
       session,
       seatCount: widget.seatCount.value,
     );
     final notifier = _switchModel = ValueNotifier<SwitchGameModel>(model);
+    final onSwitchGame = widget.onSwitchGame;
     return showSwitchGameSheet(
       context,
       model: model,
       modelListenable: notifier,
+      onConfirm: onSwitchGame == null
+          ? null
+          : (preview) => unawaited(_confirmSwitch(onSwitchGame, preview)),
     ).whenComplete(() {
-      // The screen's dispose also disposes the notifier; only dispose
-      // here when this sheet still owns it, so neither path disposes
-      // twice.
-      if (identical(_switchModel, notifier)) {
-        _switchModel = null;
-        notifier.dispose();
-      }
+      // The sheet owns the notifier's disposal: this screen may
+      // unmount under the open sheet (hand ends, back to the lobby),
+      // and its dispose only drops the reference.
+      if (identical(_switchModel, notifier)) _switchModel = null;
+      notifier.dispose();
     });
+  }
+
+  /// Submits a confirmed switch (#116). The sheet has already
+  /// closed; success needs no message here — the committed snapshot
+  /// returns everyone to the lobby. A failure is reported when this
+  /// screen is still mounted to report it.
+  Future<void> _confirmSwitch(
+    Future<void> Function(SwitchPreview preview) onSwitchGame,
+    SwitchPreview preview,
+  ) async {
+    try {
+      await onSwitchGame(preview);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Couldn’t switch games. Try again.'),
+        ),
+      );
+    }
   }
 
   /// The "Report name" entry for another player's details sheet (#71).
