@@ -114,7 +114,7 @@ void main() {
 
     testWidgets('seconds, singular, and hours spell out', (tester) async {
       setPhoneSize(tester);
-      var now = DateTime(2026, 6, 1, 12);
+      final now = DateTime(2026, 6, 1, 12);
       Future<void> show(Duration remaining) async {
         await tester.pumpWidget(
           buildDekkiTestApp(
@@ -158,7 +158,6 @@ void main() {
         visible: '1:02:03 left',
         live: false,
       );
-      now = now.add(const Duration(seconds: 1));
       expect(tester.takeException(), isNull);
     });
 
