@@ -1658,9 +1658,15 @@ class _ChooseGameSheetState extends State<_ChooseGameSheet> {
           ],
           if (error != null) ...[
             const SizedBox(height: 12),
-            Text(
-              error,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            // The error appears (and Use disables) without focus
+            // moving, so a screen reader must announce it (#115).
+            Semantics(
+              container: true,
+              liveRegion: true,
+              child: Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
             ),
           ],
           const SizedBox(height: 16),
