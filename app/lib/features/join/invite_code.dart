@@ -15,6 +15,16 @@ library;
 String formatInviteCode(String normalized) =>
     '${normalized.substring(0, 4)}-${normalized.substring(4)}';
 
+/// [canonicalCode] spelled for a screen reader, group by group:
+/// `K7QX-4MND` reads as "K 7 Q X, 4 M N D". The bare token is read
+/// as a word (or with the grouping dropped), so a listener cannot
+/// transcribe it (#115). Codes are ASCII Crockford, so splitting on
+/// code units is exact.
+String spelledInviteCode(String canonicalCode) => canonicalCode
+    .split('-')
+    .map((group) => group.split('').join(' '))
+    .join(', ');
+
 /// Normalizes pasted or typed input to its canonical `XXXX-XXXX` form.
 ///
 /// Returns `null` when the input is not an 8-character Crockford code
