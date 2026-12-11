@@ -72,7 +72,8 @@ class ShareInvitePage extends StatelessWidget {
                   // Spelled group by group: the bare token is read
                   // as a word (or with the grouping dropped), so a
                   // listener cannot transcribe it (#115).
-                  semanticsLabel: 'Invite code ${_spelledCode(canonicalCode)}',
+                  semanticsLabel:
+                      'Invite code ${spelledInviteCode(canonicalCode)}',
                 ),
               ),
               const SizedBox(height: 16),
@@ -143,8 +144,3 @@ class ShareInvitePage extends StatelessWidget {
     );
   }
 }
-
-/// [code] spelled for a screen reader, group by group:
-/// `K7QX-4MND` reads as "K 7 Q X, 4 M N D".
-String _spelledCode(String code) =>
-    code.split('-').map((group) => group.characters.join(' ')).join(', ');

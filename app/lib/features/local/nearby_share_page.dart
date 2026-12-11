@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../join/invite_clipboard.dart';
+import '../join/invite_code.dart';
 import 'nearby_host.dart';
 
 /// Lists this device's LAN addresses, most likely first.
@@ -114,12 +115,29 @@ class _NearbySharePageState extends State<NearbySharePage> {
                       ],
                     );
                   }
+                  final payload = widget.host.qrFor(addresses.first).encode();
                   return Center(
-                    child: QrImageView(
-                      key: const ValueKey('nearby-share-qr'),
-                      data: widget.host.qrFor(addresses.first).encode(),
-                      size: 220,
-                      backgroundColor: Colors.white,
+                    // A named image, not the QR widget's bare
+                    // "qr code" default with no image flag (#115);
+                    // the instructions above and the codes below
+                    // carry the pairing details. The payload stays
+                    // on the node as its identifier — visible to
+                    // automation, never announced — so tests can
+                    // still pin which payload the QR encodes, as on
+                    // the Share invite page (#652).
+                    child: Semantics(
+                      container: true,
+                      image: true,
+                      label: 'Pairing QR code for ${widget.tableTitle}',
+                      identifier: payload,
+                      child: ExcludeSemantics(
+                        child: QrImageView(
+                          key: const ValueKey('nearby-share-qr'),
+                          data: payload,
+                          size: 220,
+                          backgroundColor: Colors.white,
+                        ),
+                      ),
                     ),
                   );
                 },
@@ -140,7 +158,13 @@ class _NearbySharePageState extends State<NearbySharePage> {
               ),
               if (widget.hostName case final name?) ...[
                 const SizedBox(height: 24),
-                Text('Players', style: theme.textTheme.titleSmall),
+                // A heading, so screen-reader heading navigation
+                // can reach the section (#115), as in Home and
+                // Settings.
+                Semantics(
+                  header: true,
+                  child: Text('Players', style: theme.textTheme.titleSmall),
+                ),
                 ListTile(
                   leading: const Icon(Icons.person),
                   title: Text('$name (you)'),
@@ -180,6 +204,12 @@ class _CodeRow extends StatelessWidget {
           code,
           key: valueKey,
           style: Theme.of(context).textTheme.titleMedium,
+          // Spelled group by group inside the merged row stop: the
+          // bare token is read as a word (or with the grouping
+          // dropped), so a listener cannot transcribe it (#115),
+          // as on the Share invite page (#652). The row title
+          // already names which code this is.
+          semanticsLabel: spelledInviteCode(code),
         ),
         IconButton(
           tooltip: 'Copy $label',

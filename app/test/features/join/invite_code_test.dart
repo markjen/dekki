@@ -32,6 +32,7 @@ void main() {
 
   test('formats and links a canonical code', () {
     expect(formatInviteCode('K7QX4MND'), 'K7QX-4MND');
+    expect(spelledInviteCode('K7QX-4MND'), 'K 7 Q X, 4 M N D');
     expect(
       joinLinkForCode('K7QX-4MND').toString(),
       'https://play.dekki.games/j/K7QX-4MND',
