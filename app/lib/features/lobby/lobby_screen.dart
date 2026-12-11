@@ -90,8 +90,8 @@ class LobbyScreen extends StatefulWidget {
   /// Loads the authenticated viewer's chip entries when available.
   final ChipLedgerSource? chipLedgerSource;
 
-  /// Public hand snapshot for the rail view during a hand, when the
-  /// caller has one. The projection carries no hand view yet (#55).
+  /// Public hand snapshot for the rail view during a hand, typically
+  /// [LobbyRailHand.fromSession] over `SessionView.active_hand`.
   final LobbyRailHand? Function(SessionView session)? railHandOf;
 
   /// Called after Leave table commits; otherwise the screen pops.

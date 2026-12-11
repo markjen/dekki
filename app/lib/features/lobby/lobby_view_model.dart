@@ -15,17 +15,16 @@
 /// leader is the owner in practice, so this is a seam: no leader-only
 /// action keys off the projected id beyond replacing that approximation.
 ///
-/// Two gaps remain explicit inputs so they stay visible instead of
-/// guessed:
+/// Two gaps remain explicit so they stay visible instead of guessed:
 ///
 /// * Per-member presence: the projection carries no connection state,
 ///   so per-member connection ("Connected · on the rail",
 ///   "Owner · away") and the "filling seats" reason are approximations:
 ///   any rail member counts as waiting.
-/// * [LobbyRailHand]: the projection always returns `active_hand: None`
-///   today (#55), so the rail view shows public plays only when the
-///   owner supplies a hand snapshot; without one it shows the watching
-///   state, seats and help.
+/// * [LobbyRailHand]: derived from `SessionView.active_hand` via
+///   [LobbyRailHand.fromSession] (board, current play, pots and acting
+///   member). `HandView` does not carry per-seat private card counts
+///   yet, so `handSizes` remains empty unless supplied by an override.
 library;
 
 import '../../api/gen/dekki/card/v1/common.pb.dart' as wire;
@@ -94,6 +93,31 @@ class LobbyRailHand {
     this.handSizes = const {},
   });
 
+  /// Derives the public rail hand from [session]'s `active_hand`, or
+  /// returns null when no hand is active.
+  ///
+  /// Reads only public fields (`board`, `current_play`, `pots`,
+  /// `acting_member_id`); `own_cards` is never read. `handSizes` stays
+  /// empty because `HandView` carries no per-seat private card counts.
+  static LobbyRailHand? fromSession(SessionView session) {
+    if (!session.hasActiveHand()) return null;
+    final hand = session.activeHand;
+    final board = <PlayingCard>[
+      for (final card in hand.board) ?_playingCard(card),
+      for (final play in hand.currentPlay)
+        for (final card in play.cards) ?_playingCard(card),
+    ];
+    var pot = 0;
+    for (final entry in hand.pots) {
+      pot += entry.amount.toInt();
+    }
+    return LobbyRailHand(
+      board: List.unmodifiable(board),
+      pot: pot,
+      actingMemberId: hand.hasActingMemberId() ? hand.actingMemberId : '',
+    );
+  }
+
   /// Public board cards, in play order.
   final List<PlayingCard> board;
 
@@ -105,6 +129,18 @@ class LobbyRailHand {
 
   /// Private-card counts by member id.
   final Map<String, int> handSizes;
+}
+
+PlayingCard? _playingCard(wire.Card card) {
+  final rank = card.rank.value - wire.Rank.RANK_TWO.value;
+  final suit = card.suit.value - wire.Suit.SUIT_CLUBS.value;
+  if (rank < 0 ||
+      rank >= CardRank.values.length ||
+      suit < 0 ||
+      suit >= CardSuit.values.length) {
+    return null;
+  }
+  return PlayingCard(CardRank.values[rank], CardSuit.values[suit]);
 }
 
 /// Whether the leader may start a hand, and why not when disabled.
