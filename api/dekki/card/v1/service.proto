@@ -40,6 +40,12 @@ service CardTableService {
   // Report a member's display name or a table title (#71). The report
   // queue is append-only and carries no game state.
   rpc ReportName(ReportNameRequest) returns (ReportNameResponse);
+  // Block a member (#71): per-account, hides them from the caller's
+  // Recent tables and refuses shared new tables in either direction.
+  // Never removes anyone already seated.
+  rpc BlockMember(BlockMemberRequest) returns (BlockMemberResponse);
+  // Unblock a member the caller previously blocked (#71).
+  rpc UnblockMember(UnblockMemberRequest) returns (UnblockMemberResponse);
   // List the caller's own sessions, newest first. Unimplemented until
   // the store gains enumeration (#86).
   rpc ListMySessions(ListMySessionsRequest) returns (ListMySessionsResponse);

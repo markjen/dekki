@@ -56,7 +56,7 @@ as service failures.
 | `invalid_argument` | 400 | `UNSPECIFIED` | Malformed request: bad encoding, bad enum value, a required field missing (for example a missing report reason), a name that fails validation (`INVALID_NAME`), or a bulk batch over 100 adjustments. |
 | `unauthenticated` | 401 | `NOT_AUTHORIZED` | Missing, expired or unverifiable credential. Also the answer for any auth failure — the service never distinguishes "no credential" from "bad credential". |
 | `not_found` | 404 | `UNSPECIFIED` | Unknown session, hand or member. |
-| `permission_denied` | 403 | `NOT_AUTHORIZED` | Non-member, or a member attempting a host- or owner-only action. |
+| `permission_denied` | 403 | `NOT_AUTHORIZED` | Non-member, or a member attempting a host- or owner-only action. A join refused by a member block (#71) is also `permission_denied`, with reason `BLOCKED_MEMBER`. |
 | `failed_precondition` | 400 | `UNSPECIFIED` (or `INVALID_PHASE` / `AUTHORITY_UNAVAILABLE` for domain refusals) | The command processor refused the request; nothing was written. The domain reason says why: not your turn, illegal card, illegal wager, invalid phase, invite inactive, host unavailable. A receipt older than the 24-hour retention window also lands here — reconcile and send a fresh request ID. |
 | `aborted` | 409 | `STALE_VERSION` | Version conflict or transaction contention. The client refetches, then either retries the exact request unchanged (same request ID and payload, to recover a lost receipt) or submits a refreshed command under a new request ID. |
 | `already_exists` | 409 | `IDEMPOTENCY_CONFLICT` | A request ID reused with a different payload, or a unique secondary-index key already held by another table. |
@@ -81,6 +81,7 @@ as service failures.
 | `ILLEGAL_WAGER` | `failed_precondition` | The wager is outside the legal range for the current action. |
 | `AUTHORITY_UNAVAILABLE` | `unavailable` | The authority is unreachable; the outcome is unknown. |
 | `INVALID_NAME` | `invalid_argument` | A display name or table title failed name validation. The specific failure is in `metadata.name_reason`. |
+| `BLOCKED_MEMBER` | `permission_denied` | A join was refused because a block stands between the joiner and a member of the table (#71). The direction is never revealed. |
 
 ## How to handle them
 

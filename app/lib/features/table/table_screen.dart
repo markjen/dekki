@@ -66,6 +66,7 @@ class TableScreen extends StatefulWidget {
     this.handSortOrder = HandSortOrder.suitHighToLow,
     this.onUnplayableCardTap,
     this.onReportPlayer,
+    this.onBlockPlayer,
     super.key,
   });
 
@@ -87,6 +88,19 @@ class TableScreen extends StatefulWidget {
   /// handler the RPC stays callable and the email fallback in
   /// `docs/legal/support.md` stays available.
   final Future<void> Function(ReportNameSubmission submission)? onReportPlayer;
+
+  /// Blocks ([blocked] true) or unblocks ([blocked] false) another
+  /// player for the viewer (#71). Null shows no block entry. The
+  /// lobby shell (#87) passes `BlockMemberSubmitter.call` (see
+  /// `block_member_submitter.dart`) once it hosts the screen. The
+  /// entry's label comes from `MemberView.blockedByViewer`, so only
+  /// the viewer's own blocks are ever shown.
+  final Future<void> Function({
+    required String sessionId,
+    required String memberId,
+    required bool blocked,
+  })?
+  onBlockPlayer;
 
   @override
   State<TableScreen> createState() => _TableScreenState();
@@ -474,6 +488,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
         .join()
         .toUpperCase();
     final reportAction = _reportNameAction(session, player);
+    final blockAction = _blockMemberAction(session, player);
     return DekkiSeat(
       key: key,
       playerName: player.displayName,
@@ -490,7 +505,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
           avatarColorIndex: number - 1,
           statusSummary: status.spokenName,
           rows: details.rows,
-          actions: [?reportAction],
+          actions: [?reportAction, ?blockAction],
         ),
       ),
     );
@@ -569,6 +584,89 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
         }
       },
       child: const Text('Report name'),
+    );
+  }
+
+  /// The "Block player" / "Unblock player" entry for another
+  /// player's details sheet (#71).
+  ///
+  /// Null when the host did not wire a block handler, or for the
+  /// viewer's own seat: players do not block themselves. Blocking
+  /// asks first, because it hides the player from the viewer's
+  /// Recent tables and refuses shared new tables in either
+  /// direction; it never removes anyone already seated and the
+  /// blocked player is not told.
+  Widget? _blockMemberAction(SessionView session, MemberView player) {
+    final onBlockPlayer = widget.onBlockPlayer;
+    if (onBlockPlayer == null) return null;
+    if (player.memberId == session.viewerMemberId) return null;
+    final blocked = player.blockedByViewer;
+    return OutlinedButton(
+      onPressed: () async {
+        Navigator.of(context).pop();
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(
+              blocked
+                  ? 'Unblock ${player.displayName}?'
+                  : 'Block ${player.displayName}?',
+            ),
+            content: Text(
+              blocked
+                  ? 'You will see tables with ${player.displayName} in '
+                        'your Recent tables again, and you can share new '
+                        'tables.'
+                  : '${player.displayName} will be hidden from your '
+                        'Recent tables, and neither of you can join a new '
+                        'table where the other is already a member. '
+                        'Nobody is removed from this table, and '
+                        '${player.displayName} is not told.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: Text(blocked ? 'Unblock' : 'Block'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true || !mounted) return;
+        try {
+          await onBlockPlayer(
+            sessionId: session.sessionId,
+            memberId: player.memberId,
+            blocked: !blocked,
+          );
+        } catch (_) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                blocked
+                    ? 'Couldn’t unblock ${player.displayName}. Try again.'
+                    : 'Couldn’t block ${player.displayName}. Try again.',
+              ),
+            ),
+          );
+          return;
+        }
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              blocked
+                  ? '${player.displayName} unblocked.'
+                  : '${player.displayName} blocked.',
+            ),
+          ),
+        );
+      },
+      child: Text(blocked ? 'Unblock player' : 'Block player'),
     );
   }
 }

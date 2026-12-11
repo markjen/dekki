@@ -32,16 +32,17 @@ use dekki_proto::{
     protojson,
     v1::{
         ApplyCommandRequest, ApplyCommandResponse, BeginAccountLinkRequest,
-        BeginAccountLinkResponse, CreateSessionRequest, CreateSessionResponse,
-        DeleteAccountRequest, DeleteAccountResponse, ErrorInfo, ErrorReason, Game, GameRules,
-        GetAccountDeletionStatusRequest, GetAccountDeletionStatusResponse,
+        BeginAccountLinkResponse, BlockMemberRequest, BlockMemberResponse, CreateSessionRequest,
+        CreateSessionResponse, DeleteAccountRequest, DeleteAccountResponse, ErrorInfo, ErrorReason,
+        Game, GameRules, GetAccountDeletionStatusRequest, GetAccountDeletionStatusResponse,
         GetAccountLinkStatusRequest, GetAccountLinkStatusResponse, GetHandRequest, GetHandResponse,
         GetRuleCatalogRequest, GetRuleCatalogResponse, GetSessionRequest, GetSessionResponse,
         HoldEmRules, JoinSessionRequest, JoinSessionResponse, ListChipEntriesRequest,
         ListChipEntriesResponse, ListHandsRequest, ListHandsResponse, ListMySessionsRequest,
         ListMySessionsResponse, ReadEventsRequest, ReadEventsResponse, ReportNameRequest,
         ReportNameResponse, ResolveAccountLinkConflictRequest, ResolveAccountLinkConflictResponse,
-        ResolveInviteRequest, ResolveInviteResponse, RuleOption, game_rules::Settings,
+        ResolveInviteRequest, ResolveInviteResponse, RuleOption, UnblockMemberRequest,
+        UnblockMemberResponse, game_rules::Settings,
     },
 };
 use dekki_store::Store;
@@ -112,6 +113,14 @@ where
         .route(
             &format!("{PATH_PREFIX}/ReportName"),
             post(report_name::<St, V>),
+        )
+        .route(
+            &format!("{PATH_PREFIX}/BlockMember"),
+            post(block_member::<St, V>),
+        )
+        .route(
+            &format!("{PATH_PREFIX}/UnblockMember"),
+            post(unblock_member::<St, V>),
         )
         .route(
             &format!("{PATH_PREFIX}/ListMySessions"),
@@ -585,6 +594,48 @@ where
         |request| Some(request.session_id.clone()),
         |request| Some(request.request_id.clone()),
         |service, principal, request| service.report_name(principal, request),
+    )
+    .await
+}
+
+async fn block_member<St, V>(
+    state: State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    unary::<St, V, BlockMemberRequest, BlockMemberResponse>(
+        state,
+        headers,
+        body,
+        "BlockMember",
+        |request| Some(request.session_id.clone()),
+        |request| Some(request.request_id.clone()),
+        |service, principal, request| service.block_member(principal, request),
+    )
+    .await
+}
+
+async fn unblock_member<St, V>(
+    state: State<Service<St, V>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response
+where
+    St: Store<SessionState, TableEvent, Principal> + Send + Sync + 'static,
+    V: Verifier + Send + Sync + 'static,
+{
+    unary::<St, V, UnblockMemberRequest, UnblockMemberResponse>(
+        state,
+        headers,
+        body,
+        "UnblockMember",
+        |request| Some(request.session_id.clone()),
+        |request| Some(request.request_id.clone()),
+        |service, principal, request| service.unblock_member(principal, request),
     )
     .await
 }

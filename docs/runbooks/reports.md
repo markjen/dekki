@@ -23,10 +23,10 @@ intake for them.
 - **Removal is live:** the owner can remove a member between hands
   (`RemoveMember`, #58, PR #225). The upheld action for a name report
   is now removal — see [Actions](#actions).
-- **Blocking is pinned, not implemented:** the scope is pinned in
-  [Blocking](#blocking) below. It needs `BlockMember` / `UnblockMember`
-  RPCs (proto) plus storage and enforcement; those are the follow-up,
-  recorded on #71 and flagged for the owner.
+- **Blocking is live:** `BlockMember` / `UnblockMember` record a
+  per-account block; see [Blocking](#blocking) below. The player
+  details sheet carries the entry (`BlockMemberSubmitter` is the
+  handler the lobby shell passes once it hosts the screen, #87).
 - **Durable storage is live when configured:** with
   `DEKKI_REPORTS_FIRESTORE_PROJECT` set, the queue is Firestore (see
   [Where reports live](#where-reports-live)). Without it the server
@@ -184,21 +184,28 @@ Available now:
 - **Escalate to the owner (Mark)** when the name is illegal content,
   targets a real person, or the table owner is unresponsive.
 - **Do not** edit the store, revoke an invite, or block a member by
-  hand. Those paths do not exist yet and hand-editing breaks the
-  invariants the store and the membership model rely on.
+  hand. Hand-editing breaks the invariants the store and the
+  membership model rely on; blocking is the player's own
+  `BlockMember` action, never an ops lever.
 
 ## Blocking
 
-Pinned scope (#71), not implemented: blocking is per-player. A blocked
-member is hidden from the blocker's Recent tables, and the blocker and
-the blocked member cannot join a new table together. Blocking does not
-remove anyone from a table already in progress, does not hide the
-blocked member from other players, and is not visible to the blocked
-member. It needs `BlockMember` / `UnblockMember` RPCs (proto — see the
-follow-up on #71; `api/dekki/card/v1/table.proto` is owned by the #63
-worker until that lands), storage, and enforcement at join time. Until
-those land, do not improvise blocking by editing the store or by
-telling players to avoid each other through invites.
+Blocking (#71) is per-account, not per-table, and is live. A player
+blocks another member from the player details sheet
+(`BlockMember` / `UnblockMember`); the blocked member may already have
+left or been removed. A table with a blocked active member is hidden
+from the blocker's Recent tables (`ListMySessions`), and neither side
+can join a new table where the other is already a member — the join
+answers `permission_denied` / `BLOCKED_MEMBER` without revealing the
+direction. Blocking does not remove anyone from a table already in
+progress, does not hide the blocked member from other players, and is
+not visible to the blocked member. The semantics are modeled in
+`spec/Membership.tla` (`Block` / `Unblock` / `BlockingRefused`);
+account deletion clears the deleted account's own block list. Storage
+is one keyed-index entry per (blocker, blocked) pair in the store's
+`blocks` index (hashed keys; unblocking tombstones the entry). Ops do
+not block or unblock on a player's behalf and do not hand-edit the
+index: if a player asks, point them at the sheet entry.
 
 ## Blocklist maintenance
 
@@ -225,7 +232,5 @@ are mirrored in `app/lib/features/lobby/report_name_validation.dart`
 - #87 — lobby shell: hosts the table screen (wiring the sheet's
   "Report name" entry to the `ReportName` transport) and adds the
   lobby table-menu entry. (PR #252.)
-- Blocking scope — pinned in [Blocking](#blocking); needs
-  `BlockMember` / `UnblockMember` RPCs in `api/dekki/card/v1/table.proto`
-  after #63 lands, plus storage and join-time enforcement. Recorded on
-  #71.
+- Lobby shell (#87) hosting the table screen with the block handler
+  wired, as with the report entry above.

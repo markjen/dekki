@@ -143,6 +143,47 @@ message ReportNameResponse {
   string report_id = 1;
 }
 
+// Block a member (#71). Blocking is per-account, not per-table: the
+// caller blocks the principal bound to `member_id` on this session
+// (the member may already have left or been removed). A blocked member
+// is hidden from the caller's Recent tables, and neither side can join
+// a new table where the other is already a member. Blocking never
+// removes anyone already seated and is not visible to the blocked
+// member. Re-blocking is a no-op.
+message BlockMemberRequest {
+  // Idempotency key for this request. Must be a UUID. The operation is
+  // naturally idempotent: retrying returns the same resulting state.
+  string request_id = 1;
+  // The session whose member is being blocked.
+  string session_id = 2;
+  // The member to block.
+  string member_id = 3;
+}
+
+// Response to blocking a member: the resulting block state.
+message BlockMemberResponse {
+  // Whether the member is now blocked by the caller.
+  bool blocked = 1;
+}
+
+// Unblock a member the caller previously blocked (#71). Unblocking a
+// member who is not blocked is a no-op.
+message UnblockMemberRequest {
+  // Idempotency key for this request. Must be a UUID. The operation is
+  // naturally idempotent: retrying returns the same resulting state.
+  string request_id = 1;
+  // The session whose member is being unblocked.
+  string session_id = 2;
+  // The member to unblock.
+  string member_id = 3;
+}
+
+// Response to unblocking a member: the resulting block state.
+message UnblockMemberResponse {
+  // Whether the member is now blocked by the caller.
+  bool blocked = 1;
+}
+
 // Response to fetching a session: the current session view.
 message GetSessionResponse {
   // The requested session.
@@ -200,6 +241,10 @@ message MemberView {
   uint64 stack = 4;
   // Whether the member is ready to play.
   bool ready = 5;
+  // Whether the viewer has blocked this member (#71). Only the viewer's
+  // own blocks are shown; whether this member blocked the viewer is
+  // never revealed.
+  bool blocked_by_viewer = 6;
 }
 
 // The view of the hand in progress, as seen by the requesting member.

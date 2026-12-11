@@ -24,8 +24,8 @@
 //! [`CardTableService`]: dekki_proto::v1
 
 use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dekki_auth::{AuthError, Principal, Verifier};
 use dekki_game_bigtwo::Action as BigTwoAction;
@@ -42,11 +42,12 @@ use dekki_proto::{
     prost::Message,
     v1::{
         AdjustKind as ProtoAdjustKind, AdjustStack, ApplyCommandRequest, ApplyCommandResponse,
-        Authority, CreateSessionRequest, CreateSessionResponse, ErrorInfo, ErrorReason, EventView,
-        GameSelected, GetSessionRequest, GetSessionResponse, HandStarted, JoinSessionRequest,
-        JoinSessionResponse, MemberView, ReadEventsRequest, ReadEventsResponse, ReportNameRequest,
-        ReportNameResponse, ReportReason, ResolveInviteRequest, ResolveInviteResponse, SessionView,
-        TurnCommand, apply_command_request, event_view,
+        Authority, BlockMemberRequest, BlockMemberResponse, CreateSessionRequest,
+        CreateSessionResponse, ErrorInfo, ErrorReason, EventView, GameSelected, GetSessionRequest,
+        GetSessionResponse, HandStarted, JoinSessionRequest, JoinSessionResponse, MemberView,
+        ReadEventsRequest, ReadEventsResponse, ReportNameRequest, ReportNameResponse, ReportReason,
+        ResolveInviteRequest, ResolveInviteResponse, SessionView, TurnCommand,
+        UnblockMemberRequest, UnblockMemberResponse, apply_command_request, event_view,
     },
 };
 use dekki_rules_core::{Card, Seat};
@@ -79,6 +80,7 @@ use crate::{
         MintedInvite, SessionState, TableCommand, TableError, TableEvent, TableMachine, wire_phase,
     },
     safety::{
+        blocks::{MAX_BLOCKS, blocked_principals, is_blocked, set_blocked},
         names::{NameKind, NameRejection, validate_name},
         reports::{
             MAX_REPORT_DETAIL_CHARS, MemoryReportStore, Report, ReportStore, ReportStoreError,
@@ -168,6 +170,12 @@ pub enum ServiceError {
     /// was charged.
     #[error("the invite is not active")]
     InviteInactive,
+    /// A join was refused because a block stands between the joiner
+    /// and a member of the table (#71). The direction is never
+    /// revealed: the same error answers whether the joiner blocked a
+    /// member or a member blocked the joiner.
+    #[error("you can't join this table")]
+    Blocked,
 }
 
 impl ServiceError {
@@ -185,6 +193,7 @@ impl ServiceError {
             Self::InvalidName { .. } => wire("invalid_argument", 400, ErrorReason::InvalidName),
             Self::Unimplemented(_) => wire("unimplemented", 501, ErrorReason::Unspecified),
             Self::InviteInactive => wire("failed_precondition", 400, ErrorReason::InviteInactive),
+            Self::Blocked => wire("permission_denied", 403, ErrorReason::BlockedMember),
         }
     }
 
@@ -365,7 +374,20 @@ pub struct Service<St, V> {
     /// The previous HMAC index key version, for lookups during a key
     /// rotation; `None` outside one.
     invite_index_previous_version: Option<u32>,
+    /// A short-lived per-viewer cache of block lists, for the
+    /// `blocked_by_viewer` view flag only (#71). Views are the hot
+    /// polling path, so they must not scan the block index on every
+    /// poll; the flag is a UI hint (which sheet entry to offer), and
+    /// a block filed through another instance shows up within the
+    /// TTL. Enforcement never reads this cache: join checks and
+    /// Recent-tables hiding read the store directly.
+    block_view_cache: Arc<Mutex<HashMap<Principal, (Instant, Vec<Principal>)>>>,
 }
+
+/// How long a viewer's block list may be served from the view cache.
+/// A block or unblock through this instance invalidates the caller's
+/// entry at once; the TTL bounds staleness from other instances.
+const BLOCK_VIEW_CACHE_TTL: Duration = Duration::from_secs(30);
 
 impl<St, V> Clone for Service<St, V> {
     fn clone(&self) -> Self {
@@ -379,6 +401,7 @@ impl<St, V> Clone for Service<St, V> {
             invite_kms: self.invite_kms.clone(),
             invite_index_version: self.invite_index_version,
             invite_index_previous_version: self.invite_index_previous_version,
+            block_view_cache: Arc::clone(&self.block_view_cache),
         }
     }
 }
@@ -416,6 +439,7 @@ where
             invite_kms: DynKms(Arc::new(ephemeral_invite_kms())),
             invite_index_version: 1,
             invite_index_previous_version: None,
+            block_view_cache: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -907,6 +931,25 @@ where
             );
             match decision {
                 GuessDecision::Admit { epoch, .. } => {
+                    // Blocking (#71, `spec/Membership.tla`
+                    // `BlockingRefused`): the join is refused when a
+                    // block stands between the joiner and any active
+                    // member, in either direction. The check reads
+                    // the block index against the head this attempt
+                    // commits against, inside the conflict-retry
+                    // loop, so a head that moved re-decides against
+                    // the fresh member list. A block filed in the
+                    // same instant as the commit can still slip past
+                    // — the relation lives outside the head, so no
+                    // commit can check it atomically — and then it
+                    // bites on the next join, as the model pins for
+                    // co-members. A replayed join never reaches here:
+                    // the receipt check above returns it first, so a
+                    // block filed after a join landed cannot refuse
+                    // its retry.
+                    if self.join_blocked(principal, &head.state)? {
+                        return Err(ServiceError::Blocked);
+                    }
                     let invite_epoch = u32::try_from(epoch).unwrap_or(u32::MAX);
                     let store_request = Request {
                         key: ReceiptKey {
@@ -1284,6 +1327,171 @@ where
         }
     }
 
+    /// Block a member (#71): record the caller's per-account block of
+    /// the principal bound to `member_id` on this session. The target
+    /// may already have left or been removed — blocking them is how a
+    /// player refuses a shared new table with someone no longer here.
+    /// Blocking never removes anyone already seated and is not visible
+    /// to the blocked member. Re-blocking is a no-op.
+    ///
+    /// # Errors
+    ///
+    /// [`ServiceError::InvalidArgument`] for a malformed request or
+    /// member ID, blocking oneself, or a deleted account;
+    /// [`ServiceError::NotFound`] for an unknown session;
+    /// `PERMISSION_DENIED` for a caller who is not an active member;
+    /// [`ServiceError::RateLimited`] at the block-list cap.
+    pub fn block_member(
+        &self,
+        principal: &Principal,
+        request: &BlockMemberRequest,
+    ) -> Result<BlockMemberResponse, ServiceError> {
+        let blocked = self.set_member_blocked(
+            principal,
+            &request.request_id,
+            &request.session_id,
+            &request.member_id,
+            true,
+        )?;
+        Ok(BlockMemberResponse { blocked })
+    }
+
+    /// Unblock a member the caller previously blocked (#71).
+    /// Unblocking a member who is not blocked is a no-op.
+    ///
+    /// # Errors
+    ///
+    /// As [`Service::block_member`], minus the block-list cap.
+    pub fn unblock_member(
+        &self,
+        principal: &Principal,
+        request: &UnblockMemberRequest,
+    ) -> Result<UnblockMemberResponse, ServiceError> {
+        let blocked = self.set_member_blocked(
+            principal,
+            &request.request_id,
+            &request.session_id,
+            &request.member_id,
+            false,
+        )?;
+        Ok(UnblockMemberResponse { blocked })
+    }
+
+    /// The shared `BlockMember` / `UnblockMember` body: resolve the
+    /// target principal through the session's membership binding and
+    /// record the caller's block state for it. Returns the resulting
+    /// state. The operation is naturally idempotent, so `request_id`
+    /// is validated for shape and a retry returns the same state
+    /// instead of needing a receipt.
+    fn set_member_blocked(
+        &self,
+        principal: &Principal,
+        request_id: &str,
+        session_id: &str,
+        member_id: &str,
+        blocked: bool,
+    ) -> Result<bool, ServiceError> {
+        let _ = parse_request_id(request_id)?;
+        // A deleted account keeps no block list and cannot block or
+        // unblock (`spec/Membership.tla` `Block` / `Unblock` are
+        // disabled for a deleted principal; deletion cleared the
+        // list). The identity step may still be pending, so the
+        // deletion record is the check, not the credential.
+        if self.account_deleted(principal)? {
+            return Err(ServiceError::InvalidArgument(
+                "a deleted account cannot block or unblock members".to_owned(),
+            ));
+        }
+        let table = TableId(session_id.to_owned());
+        let head = self.store.head(&table)?;
+        let state = &head.state;
+        let caller =
+            state
+                .active_member(principal)
+                .ok_or(ServiceError::Refused(CommandError::Domain(
+                    TableError::NotMember,
+                )))?;
+        let target_id: u64 = member_id.parse().map_err(|_| {
+            ServiceError::InvalidArgument("member_id must be a member ID".to_owned())
+        })?;
+        if MemberId(target_id) == caller {
+            return Err(ServiceError::InvalidArgument(
+                "you cannot block yourself".to_owned(),
+            ));
+        }
+        let target = state
+            .membership
+            .principal_for(MemberId(target_id))
+            .ok_or_else(|| ServiceError::InvalidArgument("member is not on this table".to_owned()))?
+            .clone();
+        if target == *principal {
+            return Err(ServiceError::InvalidArgument(
+                "you cannot block yourself".to_owned(),
+            ));
+        }
+        if blocked
+            && !is_blocked(self.store.as_ref(), principal, &target)?
+            && blocked_principals(self.store.as_ref(), principal)?.len() >= MAX_BLOCKS
+        {
+            return Err(ServiceError::RateLimited("blocks".to_owned()));
+        }
+        set_blocked(self.store.as_ref(), principal, &target, blocked, now_ms())?;
+        self.invalidate_block_view_cache(principal);
+        Ok(blocked)
+    }
+
+    /// The viewer's block list for the `blocked_by_viewer` flag,
+    /// served from the short-lived view cache when fresh. See the
+    /// `block_view_cache` field: enforcement never reads this.
+    fn viewer_blocks(&self, viewer: &Principal) -> Result<Vec<Principal>, ServiceError> {
+        if let Ok(cache) = self.block_view_cache.lock()
+            && let Some((loaded_at, blocks)) = cache.get(viewer)
+            && loaded_at.elapsed() < BLOCK_VIEW_CACHE_TTL
+        {
+            return Ok(blocks.clone());
+        }
+        let blocks = blocked_principals(self.store.as_ref(), viewer)?;
+        if let Ok(mut cache) = self.block_view_cache.lock() {
+            // Bound the cache: a full clear is cheaper than tracking
+            // eviction for a 30-second hint.
+            if cache.len() >= 1_024 {
+                cache.clear();
+            }
+            cache.insert(viewer.clone(), (Instant::now(), blocks.clone()));
+        }
+        Ok(blocks)
+    }
+
+    /// Drop `principal`'s cached block list, after a block, unblock
+    /// or deletion through this instance changes it.
+    pub(crate) fn invalidate_block_view_cache(&self, principal: &Principal) {
+        if let Ok(mut cache) = self.block_view_cache.lock() {
+            cache.remove(principal);
+        }
+    }
+
+    /// Whether a block stands between `joiner` and any active member
+    /// of `state`, in either direction (`spec/Membership.tla`
+    /// `BlockingRefused`). The joiner's own membership, if they are
+    /// somehow already on the table, is not a block pair: the machine
+    /// refuses that join as a duplicate membership instead.
+    fn join_blocked(&self, joiner: &Principal, state: &SessionState) -> Result<bool, ServiceError> {
+        for member in state.lifecycle().members() {
+            let Some(member_principal) = state.membership.principal_for(*member) else {
+                continue;
+            };
+            if member_principal == joiner {
+                continue;
+            }
+            if is_blocked(self.store.as_ref(), joiner, member_principal)?
+                || is_blocked(self.store.as_ref(), member_principal, joiner)?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Apply one command to a session, with receipt replay on retry.
     ///
     /// A committed command always returns its receipt, even when the
@@ -1470,6 +1678,10 @@ where
                 .ok_or(ServiceError::Refused(CommandError::Domain(
                     TableError::NotMember,
                 )))?;
+        // The viewer's own blocks (#71), so the player details sheet
+        // can offer Block or Unblock. Whether a member blocked the
+        // viewer is never revealed.
+        let viewer_blocks = self.viewer_blocks(viewer)?;
         let members = lifecycle
             .members()
             .iter()
@@ -1486,6 +1698,10 @@ where
                 // Stacks land with chips (#63): the ledger holds them.
                 stack: state.chips.stack(*member),
                 ready: state.ready.get(member).copied().unwrap_or(false),
+                blocked_by_viewer: state
+                    .membership
+                    .principal_for(*member)
+                    .is_some_and(|principal| viewer_blocks.contains(principal)),
             })
             .collect();
         Ok(SessionView {
@@ -1609,7 +1825,7 @@ pub(crate) fn new_context() -> Context {
 
 /// Wall-clock time in milliseconds since the Unix epoch; 0 when the
 /// clock is unavailable (tests inject their own time instead).
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -3260,6 +3476,307 @@ mod tests {
             .unwrap();
         assert_eq!(page.entries.len(), 1);
         assert_eq!(page.entries[0].0, key);
+    }
+
+    // --- Member blocking (#71) ---
+
+    fn block_request(request_id: &str, session_id: &str, member_id: &str) -> BlockMemberRequest {
+        BlockMemberRequest {
+            request_id: request_id.to_owned(),
+            session_id: session_id.to_owned(),
+            member_id: member_id.to_owned(),
+        }
+    }
+
+    fn unblock_request(
+        request_id: &str,
+        session_id: &str,
+        member_id: &str,
+    ) -> UnblockMemberRequest {
+        UnblockMemberRequest {
+            request_id: request_id.to_owned(),
+            session_id: session_id.to_owned(),
+            member_id: member_id.to_owned(),
+        }
+    }
+
+    /// A second table for `owner`, with its join code.
+    fn create_another_session(
+        service: &TestService,
+        owner: &Principal,
+        request_id: &str,
+        title: &str,
+    ) -> (String, String) {
+        let created = service
+            .create_session(
+                owner,
+                &CreateSessionRequest {
+                    request_id: request_id.to_owned(),
+                    title: title.to_owned(),
+                    display_name: "Owner".to_owned(),
+                },
+            )
+            .expect("create succeeds");
+        let view = created.session.expect("create returns a view");
+        let code = view.join_code.expect("the owner sees the code");
+        (view.session_id, code)
+    }
+
+    #[test]
+    fn blocking_refuses_shared_new_tables_in_both_directions() {
+        let service = test_service();
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let (session_id, code) = create_owned_session(&service);
+        service
+            .join_session(
+                &guest,
+                &join_request("123e4567-e89b-12d3-a456-426614174001", &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("guest joins");
+
+        // The owner blocks the guest (member 2). Re-blocking is a no-op.
+        for request_id in [
+            "123e4567-e89b-12d3-a456-426614174002",
+            "123e4567-e89b-12d3-a456-426614174003",
+        ] {
+            let blocked = service
+                .block_member(&owner, &block_request(request_id, &session_id, "2"))
+                .expect("block succeeds");
+            assert!(blocked.blocked);
+        }
+        // The owner's view marks the guest; the guest's view reveals
+        // nothing about being blocked.
+        let owner_view = service
+            .get_session(
+                &owner,
+                &GetSessionRequest {
+                    session_id: session_id.clone(),
+                },
+            )
+            .expect("owner reads")
+            .session
+            .expect("view");
+        assert!(
+            owner_view
+                .members
+                .iter()
+                .find(|member| member.member_id == "2")
+                .expect("guest listed")
+                .blocked_by_viewer
+        );
+        let guest_view = service
+            .get_session(
+                &guest,
+                &GetSessionRequest {
+                    session_id: session_id.clone(),
+                },
+            )
+            .expect("blocking never removes a co-member")
+            .session
+            .expect("view");
+        assert!(
+            guest_view
+                .members
+                .iter()
+                .all(|member| !member.blocked_by_viewer),
+            "the blocked member sees no block"
+        );
+
+        // Direction one: the blocked guest cannot join the owner's
+        // new table.
+        let (_second_id, second_code) = create_another_session(
+            &service,
+            &owner,
+            "123e4567-e89b-12d3-a456-426614174004",
+            "Saturday game",
+        );
+        let refused = service.join_session(
+            &guest,
+            &join_request(
+                "123e4567-e89b-12d3-a456-426614174005",
+                &second_code,
+                "Guest",
+            ),
+            "203.0.113.7",
+        );
+        assert_eq!(refused, Err(ServiceError::Blocked));
+        assert_eq!(
+            refused.expect_err("blocked").wire().code,
+            "permission_denied"
+        );
+        assert_eq!(
+            ServiceError::Blocked.error_info("JoinSession").reason,
+            ErrorReason::BlockedMember as i32
+        );
+
+        // Direction two: the owner cannot join a new table where the
+        // guest they blocked is already a member. Same error, so the
+        // direction is never revealed.
+        let (_guest_id, guest_code) = create_another_session(
+            &service,
+            &guest,
+            "123e4567-e89b-12d3-a456-426614174006",
+            "Guest game",
+        );
+        let refused = service.join_session(
+            &owner,
+            &join_request("123e4567-e89b-12d3-a456-426614174007", &guest_code, "Owner"),
+            "203.0.113.7",
+        );
+        assert_eq!(refused, Err(ServiceError::Blocked));
+
+        // Unblocking readmits: the guest joins the second table.
+        let unblocked = service
+            .unblock_member(
+                &owner,
+                &unblock_request("123e4567-e89b-12d3-a456-426614174008", &session_id, "2"),
+            )
+            .expect("unblock succeeds");
+        assert!(!unblocked.blocked);
+        service
+            .join_session(
+                &guest,
+                &join_request(
+                    "123e4567-e89b-12d3-a456-426614174009",
+                    &second_code,
+                    "Guest",
+                ),
+                "203.0.113.7",
+            )
+            .expect("unblocked guest joins");
+    }
+
+    #[test]
+    fn block_member_validates_caller_and_target() {
+        let service = test_service();
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let (session_id, code) = create_owned_session(&service);
+        service
+            .join_session(
+                &guest,
+                &join_request("123e4567-e89b-12d3-a456-426614174001", &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("guest joins");
+
+        // Blocking oneself is refused.
+        assert!(matches!(
+            service.block_member(
+                &owner,
+                &block_request("123e4567-e89b-12d3-a456-426614174002", &session_id, "1"),
+            ),
+            Err(ServiceError::InvalidArgument(_))
+        ));
+        // A stranger cannot block through a table they are not on.
+        assert!(matches!(
+            service.block_member(
+                &principal("stranger"),
+                &block_request("123e4567-e89b-12d3-a456-426614174003", &session_id, "2"),
+            ),
+            Err(ServiceError::Refused(CommandError::Domain(
+                TableError::NotMember
+            )))
+        ));
+        // Unknown and malformed member IDs are refused.
+        for member_id in ["99", "guest", ""] {
+            assert!(
+                matches!(
+                    service.block_member(
+                        &owner,
+                        &block_request(
+                            "123e4567-e89b-12d3-a456-426614174004",
+                            &session_id,
+                            member_id,
+                        ),
+                    ),
+                    Err(ServiceError::InvalidArgument(_))
+                ),
+                "member_id {member_id:?} is refused"
+            );
+        }
+        // An unknown session is not found.
+        assert!(matches!(
+            service.block_member(
+                &owner,
+                &block_request("123e4567-e89b-12d3-a456-426614174005", "nope", "2"),
+            ),
+            Err(ServiceError::NotFound)
+        ));
+        // Unblocking someone never blocked is a no-op.
+        let unblocked = service
+            .unblock_member(
+                &owner,
+                &unblock_request("123e4567-e89b-12d3-a456-426614174006", &session_id, "2"),
+            )
+            .expect("unblock no-op succeeds");
+        assert!(!unblocked.blocked);
+    }
+
+    #[test]
+    fn a_removed_member_can_still_be_blocked() {
+        let service = test_service();
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let (session_id, code) = create_owned_session(&service);
+        service
+            .join_session(
+                &guest,
+                &join_request("123e4567-e89b-12d3-a456-426614174001", &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("guest joins");
+        // The owner removes the guest (#58), then blocks them: the
+        // binding survives retirement, so the block still resolves.
+        let view = service
+            .get_session(
+                &owner,
+                &GetSessionRequest {
+                    session_id: session_id.clone(),
+                },
+            )
+            .expect("owner reads")
+            .session
+            .expect("view");
+        apply(
+            &service,
+            &owner,
+            &session_id,
+            "123e4567-e89b-12d3-a456-426614174002",
+            view.state_version,
+            0,
+            apply_command_request::Command::RemoveMember(dekki_proto::v1::RemoveMember {
+                member_id: "2".to_owned(),
+            }),
+        );
+        let blocked = service
+            .block_member(
+                &owner,
+                &block_request("123e4567-e89b-12d3-a456-426614174003", &session_id, "2"),
+            )
+            .expect("a removed member can be blocked");
+        assert!(blocked.blocked);
+        // And the block refuses the removed guest a shared new table.
+        let (_second_id, second_code) = create_another_session(
+            &service,
+            &owner,
+            "123e4567-e89b-12d3-a456-426614174004",
+            "Saturday game",
+        );
+        assert_eq!(
+            service.join_session(
+                &guest,
+                &join_request(
+                    "123e4567-e89b-12d3-a456-426614174005",
+                    &second_code,
+                    "Guest",
+                ),
+                "203.0.113.7",
+            ),
+            Err(ServiceError::Blocked)
+        );
     }
 
     #[test]

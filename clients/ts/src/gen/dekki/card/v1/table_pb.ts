@@ -20,7 +20,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file dekki/card/v1/table.proto.
  */
 export const file_dekki_card_v1_table: GenFile = /*@__PURE__*/
-  fileDesc("ChlkZWtraS9jYXJkL3YxL3RhYmxlLnByb3RvEg1kZWtraS5jYXJkLnYxIosCCglHYW1lUnVsZXMSIQoEZ2FtZRgBIAEoDjITLmRla2tpLmNhcmQudjEuR2FtZRIVCg1ydWxlc192ZXJzaW9uGAIgASgJEi0KB2hvbGRfZW0YAyABKAsyGi5kZWtraS5jYXJkLnYxLkhvbGRFbVJ1bGVzSAASLAoGaGVhcnRzGAQgASgLMhouZGVra2kuY2FyZC52MS5IZWFydHNSdWxlc0gAEi0KB2JpZ190d28YBSABKAsyGi5kZWtraS5jYXJkLnYxLkJpZ1R3b1J1bGVzSAASLAoGZXVjaHJlGAYgASgLMhouZGVra2kuY2FyZC52MS5FdWNocmVSdWxlc0gAQgoKCHNldHRpbmdzIk8KFENyZWF0ZVNlc3Npb25SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDQoFdGl0bGUYAiABKAkSFAoMZGlzcGxheV9uYW1lGAMgASgJIlcKFUNyZWF0ZVNlc3Npb25SZXNwb25zZRIrCgdzZXNzaW9uGAEgASgLMhouZGVra2kuY2FyZC52MS5TZXNzaW9uVmlldxIRCglqb2luX2NvZGUYAiABKAkiKQoUUmVzb2x2ZUludml0ZVJlcXVlc3QSEQoJam9pbl9jb2RlGAEgASgJIlMKFVJlc29sdmVJbnZpdGVSZXNwb25zZRINCgV0aXRsZRgBIAEoCRIrCglhdXRob3JpdHkYAiABKA4yGC5kZWtraS5jYXJkLnYxLkF1dGhvcml0eSJRChJKb2luU2Vzc2lvblJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRIRCglqb2luX2NvZGUYAiABKAkSFAoMZGlzcGxheV9uYW1lGAMgASgJIkIKE0pvaW5TZXNzaW9uUmVzcG9uc2USKwoHc2Vzc2lvbhgBIAEoCzIaLmRla2tpLmNhcmQudjEuU2Vzc2lvblZpZXciFwoVR2V0UnVsZUNhdGFsb2dSZXF1ZXN0IkQKFkdldFJ1bGVDYXRhbG9nUmVzcG9uc2USKgoHb3B0aW9ucxgBIAMoCzIZLmRla2tpLmNhcmQudjEuUnVsZU9wdGlvbiJ4CgpSdWxlT3B0aW9uEioKCGRlZmF1bHRzGAEgASgLMhguZGVra2kuY2FyZC52MS5HYW1lUnVsZXMSEwoLbWluX3BsYXllcnMYAiABKA0SEwoLbWF4X3BsYXllcnMYAyABKA0SFAoMdXNlc19iZXR0aW5nGAQgASgIIicKEUdldFNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkilAEKEVJlcG9ydE5hbWVSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRIaChJyZXBvcnRlZF9tZW1iZXJfaWQYAyABKAkSKwoGcmVhc29uGAQgASgOMhsuZGVra2kuY2FyZC52MS5SZXBvcnRSZWFzb24SDgoGZGV0YWlsGAUgASgJIicKElJlcG9ydE5hbWVSZXNwb25zZRIRCglyZXBvcnRfaWQYASABKAkiQQoSR2V0U2Vzc2lvblJlc3BvbnNlEisKB3Nlc3Npb24YASABKAsyGi5kZWtraS5jYXJkLnYxLlNlc3Npb25WaWV3Ip0ECgtTZXNzaW9uVmlldxISCgpzZXNzaW9uX2lkGAEgASgJEg0KBXRpdGxlGAIgASgJEhUKDXN0YXRlX3ZlcnNpb24YAyABKAQSFAoMZXZlbnRfY3Vyc29yGAQgASgEEhcKD2F1dGhvcml0eV9lcG9jaBgFIAEoBBIrCglhdXRob3JpdHkYBiABKA4yGC5kZWtraS5jYXJkLnYxLkF1dGhvcml0eRIjCgVwaGFzZRgHIAEoDjIULmRla2tpLmNhcmQudjEuUGhhc2USFwoPb3duZXJfbWVtYmVyX2lkGAggASgJEhgKEHZpZXdlcl9tZW1iZXJfaWQYCSABKAkSKgoHbWVtYmVycxgKIAMoCzIZLmRla2tpLmNhcmQudjEuTWVtYmVyVmlldxIwCg5zZWxlY3RlZF9ydWxlcxgLIAEoCzIYLmRla2tpLmNhcmQudjEuR2FtZVJ1bGVzEiwKC2FjdGl2ZV9oYW5kGAwgASgLMhcuZGVra2kuY2FyZC52MS5IYW5kVmlldxIWCglqb2luX2NvZGUYDSABKAlIAIgBARIVCg1kZWZhdWx0X3N0YWNrGA4gASgEEhgKC2dhbWVfcnVuX2lkGA8gASgJSAGIAQESLQoLZ2FtZV9zY29yZXMYECADKAsyGC5kZWtraS5jYXJkLnYxLkdhbWVTY29yZUIMCgpfam9pbl9jb2RlQg4KDF9nYW1lX3J1bl9pZCJ9CgpNZW1iZXJWaWV3EhEKCW1lbWJlcl9pZBgBIAEoCRIUCgxkaXNwbGF5X25hbWUYAiABKAkSGAoLc2VhdF9udW1iZXIYAyABKA1IAIgBARINCgVzdGFjaxgEIAEoBBINCgVyZWFkeRgFIAEoCEIOCgxfc2VhdF9udW1iZXIigAUKCEhhbmRWaWV3Eg8KB2hhbmRfaWQYASABKAkSJwoFcnVsZXMYAiABKAsyGC5kZWtraS5jYXJkLnYxLkdhbWVSdWxlcxINCgVzdGFnZRgDIAEoCRIdChBhY3RpbmdfbWVtYmVyX2lkGAQgASgJSACIAQESJgoJb3duX2NhcmRzGAUgAygLMhMuZGVra2kuY2FyZC52MS5DYXJkEiIKBWJvYXJkGAYgAygLMhMuZGVra2kuY2FyZC52MS5DYXJkEjAKDGN1cnJlbnRfcGxheRgHIAMoCzIaLmRla2tpLmNhcmQudjEuUGxheWVkQ2FyZHMSMQoNbGVnYWxfYWN0aW9ucxgIIAMoCzIaLmRla2tpLmNhcmQudjEuTGVnYWxBY3Rpb24SIAoEcG90cxgJIAMoCzISLmRla2tpLmNhcmQudjEuUG90EhoKEnNodWZmbGVfY29tbWl0bWVudBgKIAEoDBI3ChJzdHJlZXRfY29tbWl0bWVudHMYCyADKAsyGy5kZWtraS5jYXJkLnYxLk1lbWJlckFtb3VudBIoCgZzY29yZXMYDCADKAsyGC5kZWtraS5jYXJkLnYxLkdhbWVTY29yZRITCgtnYW1lX3J1bl9pZBgNIAEoCRIiChV0dXJuX2RlYWRsaW5lX3VuaXhfbXMYDiABKARIAYgBARIZChFmb2xkZWRfbWVtYmVyX2lkcxgPIAMoCRI3ChJoYW5kX2NvbnRyaWJ1dGlvbnMYECADKAsyGy5kZWtraS5jYXJkLnYxLk1lbWJlckFtb3VudEITChFfYWN0aW5nX21lbWJlcl9pZEIYChZfdHVybl9kZWFkbGluZV91bml4X21zIuMDCgtMZWdhbEFjdGlvbhIyCgpwbGF5X2NhcmRzGAEgASgLMhwuZGVra2kuY2FyZC52MS5DYXJkU2VsZWN0aW9uSAASMgoKcGFzc19jYXJkcxgCIAEoCzIcLmRla2tpLmNhcmQudjEuQ2FyZFNlbGVjdGlvbkgAEikKCXBhc3NfdHVybhgDIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABIzCgxjaG9vc2VfdHJ1bXAYBCABKAsyGy5kZWtraS5jYXJkLnYxLlRydW1wT3B0aW9uc0gAEi8KB2Rpc2NhcmQYBSABKAsyHC5kZWtraS5jYXJkLnYxLkNhcmRTZWxlY3Rpb25IABIlCgVjaGVjaxgGIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABIpCgRjYWxsGAcgASgLMhkuZGVra2kuY2FyZC52MS5DYWxsT3B0aW9uSAASKwoFd2FnZXIYCCABKAsyGi5kZWtraS5jYXJkLnYxLldhZ2VyT3B0aW9uSAASJAoEZm9sZBgJIAEoCzIULmRla2tpLmNhcmQudjEuRW1wdHlIABIsCgZhbGxfaW4YCiABKAsyGi5kZWtraS5jYXJkLnYxLkFsbEluT3B0aW9uSABCCAoGYWN0aW9uKqEBCgxSZXBvcnRSZWFzb24SHQoZUkVQT1JUX1JFQVNPTl9VTlNQRUNJRklFRBAAEiAKHFJFUE9SVF9SRUFTT05fT0ZGRU5TSVZFX05BTUUQARIfChtSRVBPUlRfUkVBU09OX0lNUEVSU09OQVRJT04QAhIWChJSRVBPUlRfUkVBU09OX1NQQU0QAxIXChNSRVBPUlRfUkVBU09OX09USEVSEARiBnByb3RvMw", [file_dekki_card_v1_big_two, file_dekki_card_v1_common, file_dekki_card_v1_euchre, file_dekki_card_v1_hearts, file_dekki_card_v1_holdem]);
+  fileDesc("ChlkZWtraS9jYXJkL3YxL3RhYmxlLnByb3RvEg1kZWtraS5jYXJkLnYxIosCCglHYW1lUnVsZXMSIQoEZ2FtZRgBIAEoDjITLmRla2tpLmNhcmQudjEuR2FtZRIVCg1ydWxlc192ZXJzaW9uGAIgASgJEi0KB2hvbGRfZW0YAyABKAsyGi5kZWtraS5jYXJkLnYxLkhvbGRFbVJ1bGVzSAASLAoGaGVhcnRzGAQgASgLMhouZGVra2kuY2FyZC52MS5IZWFydHNSdWxlc0gAEi0KB2JpZ190d28YBSABKAsyGi5kZWtraS5jYXJkLnYxLkJpZ1R3b1J1bGVzSAASLAoGZXVjaHJlGAYgASgLMhouZGVra2kuY2FyZC52MS5FdWNocmVSdWxlc0gAQgoKCHNldHRpbmdzIk8KFENyZWF0ZVNlc3Npb25SZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSDQoFdGl0bGUYAiABKAkSFAoMZGlzcGxheV9uYW1lGAMgASgJIlcKFUNyZWF0ZVNlc3Npb25SZXNwb25zZRIrCgdzZXNzaW9uGAEgASgLMhouZGVra2kuY2FyZC52MS5TZXNzaW9uVmlldxIRCglqb2luX2NvZGUYAiABKAkiKQoUUmVzb2x2ZUludml0ZVJlcXVlc3QSEQoJam9pbl9jb2RlGAEgASgJIlMKFVJlc29sdmVJbnZpdGVSZXNwb25zZRINCgV0aXRsZRgBIAEoCRIrCglhdXRob3JpdHkYAiABKA4yGC5kZWtraS5jYXJkLnYxLkF1dGhvcml0eSJRChJKb2luU2Vzc2lvblJlcXVlc3QSEgoKcmVxdWVzdF9pZBgBIAEoCRIRCglqb2luX2NvZGUYAiABKAkSFAoMZGlzcGxheV9uYW1lGAMgASgJIkIKE0pvaW5TZXNzaW9uUmVzcG9uc2USKwoHc2Vzc2lvbhgBIAEoCzIaLmRla2tpLmNhcmQudjEuU2Vzc2lvblZpZXciFwoVR2V0UnVsZUNhdGFsb2dSZXF1ZXN0IkQKFkdldFJ1bGVDYXRhbG9nUmVzcG9uc2USKgoHb3B0aW9ucxgBIAMoCzIZLmRla2tpLmNhcmQudjEuUnVsZU9wdGlvbiJ4CgpSdWxlT3B0aW9uEioKCGRlZmF1bHRzGAEgASgLMhguZGVra2kuY2FyZC52MS5HYW1lUnVsZXMSEwoLbWluX3BsYXllcnMYAiABKA0SEwoLbWF4X3BsYXllcnMYAyABKA0SFAoMdXNlc19iZXR0aW5nGAQgASgIIicKEUdldFNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkilAEKEVJlcG9ydE5hbWVSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRIaChJyZXBvcnRlZF9tZW1iZXJfaWQYAyABKAkSKwoGcmVhc29uGAQgASgOMhsuZGVra2kuY2FyZC52MS5SZXBvcnRSZWFzb24SDgoGZGV0YWlsGAUgASgJIicKElJlcG9ydE5hbWVSZXNwb25zZRIRCglyZXBvcnRfaWQYASABKAkiTwoSQmxvY2tNZW1iZXJSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRIRCgltZW1iZXJfaWQYAyABKAkiJgoTQmxvY2tNZW1iZXJSZXNwb25zZRIPCgdibG9ja2VkGAEgASgIIlEKFFVuYmxvY2tNZW1iZXJSZXF1ZXN0EhIKCnJlcXVlc3RfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRIRCgltZW1iZXJfaWQYAyABKAkiKAoVVW5ibG9ja01lbWJlclJlc3BvbnNlEg8KB2Jsb2NrZWQYASABKAgiQQoSR2V0U2Vzc2lvblJlc3BvbnNlEisKB3Nlc3Npb24YASABKAsyGi5kZWtraS5jYXJkLnYxLlNlc3Npb25WaWV3Ip0ECgtTZXNzaW9uVmlldxISCgpzZXNzaW9uX2lkGAEgASgJEg0KBXRpdGxlGAIgASgJEhUKDXN0YXRlX3ZlcnNpb24YAyABKAQSFAoMZXZlbnRfY3Vyc29yGAQgASgEEhcKD2F1dGhvcml0eV9lcG9jaBgFIAEoBBIrCglhdXRob3JpdHkYBiABKA4yGC5kZWtraS5jYXJkLnYxLkF1dGhvcml0eRIjCgVwaGFzZRgHIAEoDjIULmRla2tpLmNhcmQudjEuUGhhc2USFwoPb3duZXJfbWVtYmVyX2lkGAggASgJEhgKEHZpZXdlcl9tZW1iZXJfaWQYCSABKAkSKgoHbWVtYmVycxgKIAMoCzIZLmRla2tpLmNhcmQudjEuTWVtYmVyVmlldxIwCg5zZWxlY3RlZF9ydWxlcxgLIAEoCzIYLmRla2tpLmNhcmQudjEuR2FtZVJ1bGVzEiwKC2FjdGl2ZV9oYW5kGAwgASgLMhcuZGVra2kuY2FyZC52MS5IYW5kVmlldxIWCglqb2luX2NvZGUYDSABKAlIAIgBARIVCg1kZWZhdWx0X3N0YWNrGA4gASgEEhgKC2dhbWVfcnVuX2lkGA8gASgJSAGIAQESLQoLZ2FtZV9zY29yZXMYECADKAsyGC5kZWtraS5jYXJkLnYxLkdhbWVTY29yZUIMCgpfam9pbl9jb2RlQg4KDF9nYW1lX3J1bl9pZCKYAQoKTWVtYmVyVmlldxIRCgltZW1iZXJfaWQYASABKAkSFAoMZGlzcGxheV9uYW1lGAIgASgJEhgKC3NlYXRfbnVtYmVyGAMgASgNSACIAQESDQoFc3RhY2sYBCABKAQSDQoFcmVhZHkYBSABKAgSGQoRYmxvY2tlZF9ieV92aWV3ZXIYBiABKAhCDgoMX3NlYXRfbnVtYmVyIoAFCghIYW5kVmlldxIPCgdoYW5kX2lkGAEgASgJEicKBXJ1bGVzGAIgASgLMhguZGVra2kuY2FyZC52MS5HYW1lUnVsZXMSDQoFc3RhZ2UYAyABKAkSHQoQYWN0aW5nX21lbWJlcl9pZBgEIAEoCUgAiAEBEiYKCW93bl9jYXJkcxgFIAMoCzITLmRla2tpLmNhcmQudjEuQ2FyZBIiCgVib2FyZBgGIAMoCzITLmRla2tpLmNhcmQudjEuQ2FyZBIwCgxjdXJyZW50X3BsYXkYByADKAsyGi5kZWtraS5jYXJkLnYxLlBsYXllZENhcmRzEjEKDWxlZ2FsX2FjdGlvbnMYCCADKAsyGi5kZWtraS5jYXJkLnYxLkxlZ2FsQWN0aW9uEiAKBHBvdHMYCSADKAsyEi5kZWtraS5jYXJkLnYxLlBvdBIaChJzaHVmZmxlX2NvbW1pdG1lbnQYCiABKAwSNwoSc3RyZWV0X2NvbW1pdG1lbnRzGAsgAygLMhsuZGVra2kuY2FyZC52MS5NZW1iZXJBbW91bnQSKAoGc2NvcmVzGAwgAygLMhguZGVra2kuY2FyZC52MS5HYW1lU2NvcmUSEwoLZ2FtZV9ydW5faWQYDSABKAkSIgoVdHVybl9kZWFkbGluZV91bml4X21zGA4gASgESAGIAQESGQoRZm9sZGVkX21lbWJlcl9pZHMYDyADKAkSNwoSaGFuZF9jb250cmlidXRpb25zGBAgAygLMhsuZGVra2kuY2FyZC52MS5NZW1iZXJBbW91bnRCEwoRX2FjdGluZ19tZW1iZXJfaWRCGAoWX3R1cm5fZGVhZGxpbmVfdW5peF9tcyLjAwoLTGVnYWxBY3Rpb24SMgoKcGxheV9jYXJkcxgBIAEoCzIcLmRla2tpLmNhcmQudjEuQ2FyZFNlbGVjdGlvbkgAEjIKCnBhc3NfY2FyZHMYAiABKAsyHC5kZWtraS5jYXJkLnYxLkNhcmRTZWxlY3Rpb25IABIpCglwYXNzX3R1cm4YAyABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASMwoMY2hvb3NlX3RydW1wGAQgASgLMhsuZGVra2kuY2FyZC52MS5UcnVtcE9wdGlvbnNIABIvCgdkaXNjYXJkGAUgASgLMhwuZGVra2kuY2FyZC52MS5DYXJkU2VsZWN0aW9uSAASJQoFY2hlY2sYBiABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASKQoEY2FsbBgHIAEoCzIZLmRla2tpLmNhcmQudjEuQ2FsbE9wdGlvbkgAEisKBXdhZ2VyGAggASgLMhouZGVra2kuY2FyZC52MS5XYWdlck9wdGlvbkgAEiQKBGZvbGQYCSABKAsyFC5kZWtraS5jYXJkLnYxLkVtcHR5SAASLAoGYWxsX2luGAogASgLMhouZGVra2kuY2FyZC52MS5BbGxJbk9wdGlvbkgAQggKBmFjdGlvbiqhAQoMUmVwb3J0UmVhc29uEh0KGVJFUE9SVF9SRUFTT05fVU5TUEVDSUZJRUQQABIgChxSRVBPUlRfUkVBU09OX09GRkVOU0lWRV9OQU1FEAESHwobUkVQT1JUX1JFQVNPTl9JTVBFUlNPTkFUSU9OEAISFgoSUkVQT1JUX1JFQVNPTl9TUEFNEAMSFwoTUkVQT1JUX1JFQVNPTl9PVEhFUhAEYgZwcm90bzM", [file_dekki_card_v1_big_two, file_dekki_card_v1_common, file_dekki_card_v1_euchre, file_dekki_card_v1_hearts, file_dekki_card_v1_holdem]);
 
 /**
  * The rules for one game run: which game, which pinned rules version,
@@ -434,6 +434,127 @@ export const ReportNameResponseSchema: GenMessage<ReportNameResponse> = /*@__PUR
   messageDesc(file_dekki_card_v1_table, 12);
 
 /**
+ * Block a member (#71). Blocking is per-account, not per-table: the
+ * caller blocks the principal bound to `member_id` on this session
+ * (the member may already have left or been removed). A blocked member
+ * is hidden from the caller's Recent tables, and neither side can join
+ * a new table where the other is already a member. Blocking never
+ * removes anyone already seated and is not visible to the blocked
+ * member. Re-blocking is a no-op.
+ *
+ * @generated from message dekki.card.v1.BlockMemberRequest
+ */
+export type BlockMemberRequest = Message<"dekki.card.v1.BlockMemberRequest"> & {
+  /**
+   * Idempotency key for this request. Must be a UUID. The operation is
+   * naturally idempotent: retrying returns the same resulting state.
+   *
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+
+  /**
+   * The session whose member is being blocked.
+   *
+   * @generated from field: string session_id = 2;
+   */
+  sessionId: string;
+
+  /**
+   * The member to block.
+   *
+   * @generated from field: string member_id = 3;
+   */
+  memberId: string;
+};
+
+/**
+ * Describes the message dekki.card.v1.BlockMemberRequest.
+ * Use `create(BlockMemberRequestSchema)` to create a new message.
+ */
+export const BlockMemberRequestSchema: GenMessage<BlockMemberRequest> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_table, 13);
+
+/**
+ * Response to blocking a member: the resulting block state.
+ *
+ * @generated from message dekki.card.v1.BlockMemberResponse
+ */
+export type BlockMemberResponse = Message<"dekki.card.v1.BlockMemberResponse"> & {
+  /**
+   * Whether the member is now blocked by the caller.
+   *
+   * @generated from field: bool blocked = 1;
+   */
+  blocked: boolean;
+};
+
+/**
+ * Describes the message dekki.card.v1.BlockMemberResponse.
+ * Use `create(BlockMemberResponseSchema)` to create a new message.
+ */
+export const BlockMemberResponseSchema: GenMessage<BlockMemberResponse> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_table, 14);
+
+/**
+ * Unblock a member the caller previously blocked (#71). Unblocking a
+ * member who is not blocked is a no-op.
+ *
+ * @generated from message dekki.card.v1.UnblockMemberRequest
+ */
+export type UnblockMemberRequest = Message<"dekki.card.v1.UnblockMemberRequest"> & {
+  /**
+   * Idempotency key for this request. Must be a UUID. The operation is
+   * naturally idempotent: retrying returns the same resulting state.
+   *
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+
+  /**
+   * The session whose member is being unblocked.
+   *
+   * @generated from field: string session_id = 2;
+   */
+  sessionId: string;
+
+  /**
+   * The member to unblock.
+   *
+   * @generated from field: string member_id = 3;
+   */
+  memberId: string;
+};
+
+/**
+ * Describes the message dekki.card.v1.UnblockMemberRequest.
+ * Use `create(UnblockMemberRequestSchema)` to create a new message.
+ */
+export const UnblockMemberRequestSchema: GenMessage<UnblockMemberRequest> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_table, 15);
+
+/**
+ * Response to unblocking a member: the resulting block state.
+ *
+ * @generated from message dekki.card.v1.UnblockMemberResponse
+ */
+export type UnblockMemberResponse = Message<"dekki.card.v1.UnblockMemberResponse"> & {
+  /**
+   * Whether the member is now blocked by the caller.
+   *
+   * @generated from field: bool blocked = 1;
+   */
+  blocked: boolean;
+};
+
+/**
+ * Describes the message dekki.card.v1.UnblockMemberResponse.
+ * Use `create(UnblockMemberResponseSchema)` to create a new message.
+ */
+export const UnblockMemberResponseSchema: GenMessage<UnblockMemberResponse> = /*@__PURE__*/
+  messageDesc(file_dekki_card_v1_table, 16);
+
+/**
  * Response to fetching a session: the current session view.
  *
  * @generated from message dekki.card.v1.GetSessionResponse
@@ -452,7 +573,7 @@ export type GetSessionResponse = Message<"dekki.card.v1.GetSessionResponse"> & {
  * Use `create(GetSessionResponseSchema)` to create a new message.
  */
 export const GetSessionResponseSchema: GenMessage<GetSessionResponse> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_table, 13);
+  messageDesc(file_dekki_card_v1_table, 17);
 
 /**
  * The current view of a session, as seen by the requesting member. Hidden
@@ -581,7 +702,7 @@ export type SessionView = Message<"dekki.card.v1.SessionView"> & {
  * Use `create(SessionViewSchema)` to create a new message.
  */
 export const SessionViewSchema: GenMessage<SessionView> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_table, 14);
+  messageDesc(file_dekki_card_v1_table, 18);
 
 /**
  * One member of a session, as seen by the viewer.
@@ -623,6 +744,15 @@ export type MemberView = Message<"dekki.card.v1.MemberView"> & {
    * @generated from field: bool ready = 5;
    */
   ready: boolean;
+
+  /**
+   * Whether the viewer has blocked this member (#71). Only the viewer's
+   * own blocks are shown; whether this member blocked the viewer is
+   * never revealed.
+   *
+   * @generated from field: bool blocked_by_viewer = 6;
+   */
+  blockedByViewer: boolean;
 };
 
 /**
@@ -630,7 +760,7 @@ export type MemberView = Message<"dekki.card.v1.MemberView"> & {
  * Use `create(MemberViewSchema)` to create a new message.
  */
 export const MemberViewSchema: GenMessage<MemberView> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_table, 15);
+  messageDesc(file_dekki_card_v1_table, 19);
 
 /**
  * The view of the hand in progress, as seen by the requesting member.
@@ -769,7 +899,7 @@ export type HandView = Message<"dekki.card.v1.HandView"> & {
  * Use `create(HandViewSchema)` to create a new message.
  */
 export const HandViewSchema: GenMessage<HandView> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_table, 16);
+  messageDesc(file_dekki_card_v1_table, 20);
 
 /**
  * One action the acting member may take. Exactly one field is set.
@@ -870,7 +1000,7 @@ export type LegalAction = Message<"dekki.card.v1.LegalAction"> & {
  * Use `create(LegalActionSchema)` to create a new message.
  */
 export const LegalActionSchema: GenMessage<LegalAction> = /*@__PURE__*/
-  messageDesc(file_dekki_card_v1_table, 17);
+  messageDesc(file_dekki_card_v1_table, 21);
 
 /**
  * Why a name was reported (#71).

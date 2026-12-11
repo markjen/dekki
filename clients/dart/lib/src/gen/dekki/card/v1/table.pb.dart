@@ -1195,6 +1195,342 @@ class ReportNameResponse extends $pb.GeneratedMessage {
   void clearReportId() => clearField(1);
 }
 
+/// Block a member (#71). Blocking is per-account, not per-table: the
+/// caller blocks the principal bound to `member_id` on this session
+/// (the member may already have left or been removed). A blocked member
+/// is hidden from the caller's Recent tables, and neither side can join
+/// a new table where the other is already a member. Blocking never
+/// removes anyone already seated and is not visible to the blocked
+/// member. Re-blocking is a no-op.
+class BlockMemberRequest extends $pb.GeneratedMessage {
+  factory BlockMemberRequest({
+    $core.String? requestId,
+    $core.String? sessionId,
+    $core.String? memberId,
+  }) {
+    final $result = create();
+    if (requestId != null) {
+      $result.requestId = requestId;
+    }
+    if (sessionId != null) {
+      $result.sessionId = sessionId;
+    }
+    if (memberId != null) {
+      $result.memberId = memberId;
+    }
+    return $result;
+  }
+  BlockMemberRequest._() : super();
+  factory BlockMemberRequest.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory BlockMemberRequest.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'BlockMemberRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'requestId')
+    ..aOS(2, _omitFieldNames ? '' : 'sessionId')
+    ..aOS(3, _omitFieldNames ? '' : 'memberId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  BlockMemberRequest clone() => BlockMemberRequest()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  BlockMemberRequest copyWith(void Function(BlockMemberRequest) updates) =>
+      super.copyWith((message) => updates(message as BlockMemberRequest))
+          as BlockMemberRequest;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static BlockMemberRequest create() => BlockMemberRequest._();
+  BlockMemberRequest createEmptyInstance() => create();
+  static $pb.PbList<BlockMemberRequest> createRepeated() =>
+      $pb.PbList<BlockMemberRequest>();
+  @$core.pragma('dart2js:noInline')
+  static BlockMemberRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<BlockMemberRequest>(create);
+  static BlockMemberRequest? _defaultInstance;
+
+  /// Idempotency key for this request. Must be a UUID. The operation is
+  /// naturally idempotent: retrying returns the same resulting state.
+  @$pb.TagNumber(1)
+  $core.String get requestId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set requestId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasRequestId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearRequestId() => clearField(1);
+
+  /// The session whose member is being blocked.
+  @$pb.TagNumber(2)
+  $core.String get sessionId => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set sessionId($core.String v) {
+    $_setString(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasSessionId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSessionId() => clearField(2);
+
+  /// The member to block.
+  @$pb.TagNumber(3)
+  $core.String get memberId => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set memberId($core.String v) {
+    $_setString(2, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasMemberId() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearMemberId() => clearField(3);
+}
+
+/// Response to blocking a member: the resulting block state.
+class BlockMemberResponse extends $pb.GeneratedMessage {
+  factory BlockMemberResponse({
+    $core.bool? blocked,
+  }) {
+    final $result = create();
+    if (blocked != null) {
+      $result.blocked = blocked;
+    }
+    return $result;
+  }
+  BlockMemberResponse._() : super();
+  factory BlockMemberResponse.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory BlockMemberResponse.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'BlockMemberResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOB(1, _omitFieldNames ? '' : 'blocked')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  BlockMemberResponse clone() => BlockMemberResponse()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  BlockMemberResponse copyWith(void Function(BlockMemberResponse) updates) =>
+      super.copyWith((message) => updates(message as BlockMemberResponse))
+          as BlockMemberResponse;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static BlockMemberResponse create() => BlockMemberResponse._();
+  BlockMemberResponse createEmptyInstance() => create();
+  static $pb.PbList<BlockMemberResponse> createRepeated() =>
+      $pb.PbList<BlockMemberResponse>();
+  @$core.pragma('dart2js:noInline')
+  static BlockMemberResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<BlockMemberResponse>(create);
+  static BlockMemberResponse? _defaultInstance;
+
+  /// Whether the member is now blocked by the caller.
+  @$pb.TagNumber(1)
+  $core.bool get blocked => $_getBF(0);
+  @$pb.TagNumber(1)
+  set blocked($core.bool v) {
+    $_setBool(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasBlocked() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearBlocked() => clearField(1);
+}
+
+/// Unblock a member the caller previously blocked (#71). Unblocking a
+/// member who is not blocked is a no-op.
+class UnblockMemberRequest extends $pb.GeneratedMessage {
+  factory UnblockMemberRequest({
+    $core.String? requestId,
+    $core.String? sessionId,
+    $core.String? memberId,
+  }) {
+    final $result = create();
+    if (requestId != null) {
+      $result.requestId = requestId;
+    }
+    if (sessionId != null) {
+      $result.sessionId = sessionId;
+    }
+    if (memberId != null) {
+      $result.memberId = memberId;
+    }
+    return $result;
+  }
+  UnblockMemberRequest._() : super();
+  factory UnblockMemberRequest.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory UnblockMemberRequest.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'UnblockMemberRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOS(1, _omitFieldNames ? '' : 'requestId')
+    ..aOS(2, _omitFieldNames ? '' : 'sessionId')
+    ..aOS(3, _omitFieldNames ? '' : 'memberId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  UnblockMemberRequest clone() =>
+      UnblockMemberRequest()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  UnblockMemberRequest copyWith(void Function(UnblockMemberRequest) updates) =>
+      super.copyWith((message) => updates(message as UnblockMemberRequest))
+          as UnblockMemberRequest;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static UnblockMemberRequest create() => UnblockMemberRequest._();
+  UnblockMemberRequest createEmptyInstance() => create();
+  static $pb.PbList<UnblockMemberRequest> createRepeated() =>
+      $pb.PbList<UnblockMemberRequest>();
+  @$core.pragma('dart2js:noInline')
+  static UnblockMemberRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<UnblockMemberRequest>(create);
+  static UnblockMemberRequest? _defaultInstance;
+
+  /// Idempotency key for this request. Must be a UUID. The operation is
+  /// naturally idempotent: retrying returns the same resulting state.
+  @$pb.TagNumber(1)
+  $core.String get requestId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set requestId($core.String v) {
+    $_setString(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasRequestId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearRequestId() => clearField(1);
+
+  /// The session whose member is being unblocked.
+  @$pb.TagNumber(2)
+  $core.String get sessionId => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set sessionId($core.String v) {
+    $_setString(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasSessionId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSessionId() => clearField(2);
+
+  /// The member to unblock.
+  @$pb.TagNumber(3)
+  $core.String get memberId => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set memberId($core.String v) {
+    $_setString(2, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasMemberId() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearMemberId() => clearField(3);
+}
+
+/// Response to unblocking a member: the resulting block state.
+class UnblockMemberResponse extends $pb.GeneratedMessage {
+  factory UnblockMemberResponse({
+    $core.bool? blocked,
+  }) {
+    final $result = create();
+    if (blocked != null) {
+      $result.blocked = blocked;
+    }
+    return $result;
+  }
+  UnblockMemberResponse._() : super();
+  factory UnblockMemberResponse.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory UnblockMemberResponse.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'UnblockMemberResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..aOB(1, _omitFieldNames ? '' : 'blocked')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  UnblockMemberResponse clone() =>
+      UnblockMemberResponse()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  UnblockMemberResponse copyWith(
+          void Function(UnblockMemberResponse) updates) =>
+      super.copyWith((message) => updates(message as UnblockMemberResponse))
+          as UnblockMemberResponse;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static UnblockMemberResponse create() => UnblockMemberResponse._();
+  UnblockMemberResponse createEmptyInstance() => create();
+  static $pb.PbList<UnblockMemberResponse> createRepeated() =>
+      $pb.PbList<UnblockMemberResponse>();
+  @$core.pragma('dart2js:noInline')
+  static UnblockMemberResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<UnblockMemberResponse>(create);
+  static UnblockMemberResponse? _defaultInstance;
+
+  /// Whether the member is now blocked by the caller.
+  @$pb.TagNumber(1)
+  $core.bool get blocked => $_getBF(0);
+  @$pb.TagNumber(1)
+  set blocked($core.bool v) {
+    $_setBool(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasBlocked() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearBlocked() => clearField(1);
+}
+
 /// Response to fetching a session: the current session view.
 class GetSessionResponse extends $pb.GeneratedMessage {
   factory GetSessionResponse({
@@ -1609,6 +1945,7 @@ class MemberView extends $pb.GeneratedMessage {
     $core.int? seatNumber,
     $fixnum.Int64? stack,
     $core.bool? ready,
+    $core.bool? blockedByViewer,
   }) {
     final $result = create();
     if (memberId != null) {
@@ -1625,6 +1962,9 @@ class MemberView extends $pb.GeneratedMessage {
     }
     if (ready != null) {
       $result.ready = ready;
+    }
+    if (blockedByViewer != null) {
+      $result.blockedByViewer = blockedByViewer;
     }
     return $result;
   }
@@ -1646,6 +1986,7 @@ class MemberView extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(4, _omitFieldNames ? '' : 'stack', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
     ..aOB(5, _omitFieldNames ? '' : 'ready')
+    ..aOB(6, _omitFieldNames ? '' : 'blockedByViewer')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -1733,6 +2074,21 @@ class MemberView extends $pb.GeneratedMessage {
   $core.bool hasReady() => $_has(4);
   @$pb.TagNumber(5)
   void clearReady() => clearField(5);
+
+  /// Whether the viewer has blocked this member (#71). Only the viewer's
+  /// own blocks are shown; whether this member blocked the viewer is
+  /// never revealed.
+  @$pb.TagNumber(6)
+  $core.bool get blockedByViewer => $_getBF(5);
+  @$pb.TagNumber(6)
+  set blockedByViewer($core.bool v) {
+    $_setBool(5, v);
+  }
+
+  @$pb.TagNumber(6)
+  $core.bool hasBlockedByViewer() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearBlockedByViewer() => clearField(6);
 }
 
 /// The view of the hand in progress, as seen by the requesting member.

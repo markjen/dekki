@@ -181,6 +181,11 @@ enum ErrorReason {
   // specific failure is in ErrorInfo metadata under `name_reason`
   // (e.g. `too_long`, `blocked_word`, `confusable`).
   ERROR_REASON_INVALID_NAME = 11;
+  // A join was refused because a block stands between the joiner and a
+  // member of the table (#71). The direction is never revealed: the
+  // same reason answers whether the joiner blocked a member or a
+  // member blocked the joiner.
+  ERROR_REASON_BLOCKED_MEMBER = 12;
 }
 
 // Structured domain error detail attached to gRPC and Connect error responses.

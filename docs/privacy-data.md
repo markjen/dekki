@@ -74,7 +74,10 @@ of retirement:
    name was.
 3. **Delete the account index entry and the credentials.** The
    per-user membership references, latest activity and resumable-table
-   list are removed from the account table index, and the Identity
+   list are removed from the account table index, the account's own
+   block list is cleared (#71; entries naming the deleted account in
+   other players' block lists are inert and stay, since a deleted
+   account can never join), and the Identity
    Platform user is deleted. The Identity Platform deletion happens
    **after** the table-side retirement commits, in that order, so a
    retry or crash between the two steps can resume from the committed
