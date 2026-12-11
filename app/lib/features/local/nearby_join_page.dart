@@ -474,7 +474,15 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
   List<Widget> _searchingStep(BuildContext context) {
     final matches = _matches;
     return [
-      Text('Looking for $_code on this network…'),
+      // A live region, not plain text: this step replaces the code
+      // entry without moving focus, so a screen reader otherwise
+      // never hears that the search started (#115). The spinner
+      // below carries no semantics of its own.
+      Semantics(
+        container: true,
+        liveRegion: true,
+        child: Text('Looking for $_code on this network…'),
+      ),
       if (_message case final message?) ...[
         const SizedBox(height: 12),
         Text(
@@ -532,7 +540,20 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
       Text(_host?.name ?? '', style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 16),
       if (sas == null)
-        const Center(child: CircularProgressIndicator())
+        // Named live region, not a bare spinner: there is no visible
+        // text while the host answers, so a screen reader otherwise
+        // hears only the host name above (#115).
+        Center(
+          child: Semantics(
+            container: true,
+            liveRegion: true,
+            label:
+                'Waiting for the pairing code from '
+                '${_host?.name ?? 'the host'}',
+            excludeSemantics: true,
+            child: const CircularProgressIndicator(),
+          ),
+        )
       else ...[
         const Text('This device shows the pairing code'),
         const SizedBox(height: 8),
