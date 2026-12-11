@@ -411,6 +411,26 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await sync.dispose();
   });
+
+  testWidgets('away member shows the Away seat tag', (tester) async {
+    // #75: MemberView.away projects to SeatStatus.away (dotted ring +
+    // "Away" tag) when the seat has no hand state of its own.
+    final transport = _Transport()
+      ..members = [
+        MemberView(memberId: 'viewer', displayName: 'Jordan', seatNumber: 1),
+        MemberView(
+          memberId: 'other',
+          displayName: 'Taylor',
+          seatNumber: 2,
+          away: true,
+        ),
+      ];
+    final sync = _sync(transport);
+    await _show(tester, sync, _Adapter(), TableSeatCount.four);
+    expect(find.text('Away'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
 }
 
 TableReadSync _sync(_Transport transport) =>

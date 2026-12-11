@@ -1632,6 +1632,7 @@ class MemberView extends $pb.GeneratedMessage {
     $core.int? seatNumber,
     $fixnum.Int64? stack,
     $core.bool? ready,
+    $core.bool? away,
   }) {
     final $result = create();
     if (memberId != null) {
@@ -1648,6 +1649,9 @@ class MemberView extends $pb.GeneratedMessage {
     }
     if (ready != null) {
       $result.ready = ready;
+    }
+    if (away != null) {
+      $result.away = away;
     }
     return $result;
   }
@@ -1669,6 +1673,7 @@ class MemberView extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(4, _omitFieldNames ? '' : 'stack', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
     ..aOB(5, _omitFieldNames ? '' : 'ready')
+    ..aOB(6, _omitFieldNames ? '' : 'away')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -1756,6 +1761,22 @@ class MemberView extends $pb.GeneratedMessage {
   $core.bool hasReady() => $_has(4);
   @$pb.TagNumber(5)
   void clearReady() => clearField(5);
+
+  /// Whether the member is Away: no authenticated activity for 60 seconds
+  /// (#75, spec/Presence.tla). Display only — Away never retires, seats or
+  /// unseats anyone, and any authenticated activity clears it at once.
+  /// Clients show the dotted-ring Away seat tag.
+  @$pb.TagNumber(6)
+  $core.bool get away => $_getBF(5);
+  @$pb.TagNumber(6)
+  set away($core.bool v) {
+    $_setBool(5, v);
+  }
+
+  @$pb.TagNumber(6)
+  $core.bool hasAway() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearAway() => clearField(6);
 }
 
 /// The view of the hand in progress, as seen by the requesting member.

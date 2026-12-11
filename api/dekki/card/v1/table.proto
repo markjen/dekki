@@ -207,6 +207,11 @@ message MemberView {
   uint64 stack = 4;
   // Whether the member is ready to play.
   bool ready = 5;
+  // Whether the member is Away: no authenticated activity for 60 seconds
+  // (#75, spec/Presence.tla). Display only — Away never retires, seats or
+  // unseats anyone, and any authenticated activity clears it at once.
+  // Clients show the dotted-ring Away seat tag.
+  bool away = 6;
 }
 
 // The view of the hand in progress, as seen by the requesting member.

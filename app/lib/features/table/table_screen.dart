@@ -464,8 +464,12 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
       );
     }
     final details = widget.adapter.playerDetails(session, player);
+    // Away (#75) is presence, shown with the dotted ring when the seat
+    // has no hand state of its own: to-act, folded and all-in win.
     final status = actorId.isNotEmpty && player.memberId == actorId
         ? SeatStatus.toAct
+        : details.status == SeatStatus.normal && player.away
+        ? SeatStatus.away
         : details.status;
     final initials = player.displayName
         .trim()

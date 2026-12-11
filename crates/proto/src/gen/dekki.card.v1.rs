@@ -2168,6 +2168,12 @@ pub struct MemberView {
     /// Whether the member is ready to play.
     #[prost(bool, tag="5")]
     pub ready: bool,
+    /// Whether the member is Away: no authenticated activity for 60 seconds
+    /// (#75, spec/Presence.tla). Display only — Away never retires, seats or
+    /// unseats anyone, and any authenticated activity clears it at once.
+    /// Clients show the dotted-ring Away seat tag.
+    #[prost(bool, tag="6")]
+    pub away: bool,
 }
 impl ::prost::Name for MemberView {
 const NAME: &'static str = "MemberView";
