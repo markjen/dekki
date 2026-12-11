@@ -168,10 +168,13 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
     await tester.pumpAndSettle();
 
+    // The QR encodes the staging join link (#540), carried as the
+    // semantics identifier; its label names the image instead of
+    // reading the URL out (#115).
     final semantics = tester.ensureSemantics();
     expect(
-      find.bySemanticsLabel(
-        'QR code for https://play.staging.dekki.games/j/K7QX-4MND',
+      find.bySemanticsIdentifier(
+        'https://play.staging.dekki.games/j/K7QX-4MND',
       ),
       findsOneWidget,
     );

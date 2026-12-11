@@ -72,9 +72,12 @@ void main() {
 
     expect(find.text('K7QX-4MND'), findsOneWidget);
     expect(find.byType(QrImageView), findsOneWidget);
+    // The QR encodes the join link, carried as the semantics
+    // identifier; its label names the image instead of reading the
+    // URL out (#115).
     final semantics = tester.ensureSemantics();
     expect(
-      find.bySemanticsLabel('QR code for https://play.dekki.games/j/K7QX-4MND'),
+      find.bySemanticsIdentifier('https://play.dekki.games/j/K7QX-4MND'),
       findsOneWidget,
     );
     semantics.dispose();
@@ -107,8 +110,8 @@ void main() {
 
     final semantics = tester.ensureSemantics();
     expect(
-      find.bySemanticsLabel(
-        'QR code for https://play.staging.dekki.games/j/K7QX-4MND',
+      find.bySemanticsIdentifier(
+        'https://play.staging.dekki.games/j/K7QX-4MND',
       ),
       findsOneWidget,
     );

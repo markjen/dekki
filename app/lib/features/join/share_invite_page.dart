@@ -69,7 +69,10 @@ class ShareInvitePage extends StatelessWidget {
                   canonicalCode,
                   style: Theme.of(context).textTheme.headlineMedium
                       ?.copyWith(letterSpacing: 2),
-                  semanticsLabel: 'Invite code $canonicalCode',
+                  // Spelled group by group: the bare token is read
+                  // as a word (or with the grouping dropped), so a
+                  // listener cannot transcribe it (#115).
+                  semanticsLabel: 'Invite code ${_spelledCode(canonicalCode)}',
                 ),
               ),
               const SizedBox(height: 16),
@@ -92,10 +95,20 @@ class ShareInvitePage extends StatelessWidget {
               ),
               const SizedBox(height: 24),
               Center(
-                child: QrImageView(
-                  data: link.toString(),
-                  size: 200,
-                  semanticsLabel: 'QR code for $link',
+                // A named image, not the raw join URL read out as
+                // character soup (#115); the code above and the
+                // caption below carry the join details. The link
+                // stays on the node as its identifier — visible to
+                // automation, never announced — so tests can still
+                // pin which link the QR encodes (#540).
+                child: Semantics(
+                  container: true,
+                  image: true,
+                  label: 'QR code to join $tableTitle',
+                  identifier: link.toString(),
+                  child: ExcludeSemantics(
+                    child: QrImageView(data: link.toString(), size: 200),
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -130,3 +143,8 @@ class ShareInvitePage extends StatelessWidget {
     );
   }
 }
+
+/// [code] spelled for a screen reader, group by group:
+/// `K7QX-4MND` reads as "K 7 Q X, 4 M N D".
+String _spelledCode(String code) =>
+    code.split('-').map((group) => group.characters.join(' ')).join(', ');
