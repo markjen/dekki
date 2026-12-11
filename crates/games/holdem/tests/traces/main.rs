@@ -160,3 +160,68 @@ fn heads_up_button_posts_small_blind_and_acts_last_after_flop() {
     );
     assert_eq!(hand.state.stacks[..2], [106, 94]);
 }
+
+#[test]
+fn two_short_all_ins_cumulatively_reopen_betting_for_original_raiser() {
+    use Action::{AllIn, Call, Fold, WagerTo};
+
+    // Button seat 4; seat 1 posts the 1 small blind, seat 2 the 2 big
+    // blind. Seat 3 raises to 6 (a full raise of 4). Seat 4 is all-in
+    // for 8 and seat 1 all-in for 10: each is individually a short
+    // all-in raise of 2, so neither changes the last full raise size.
+    let mut hand = deal(0, 4, &[10, 100, 100, 8]);
+    play(&mut hand, &[(3, WagerTo(6)), (4, AllIn)]);
+    assert!(hand.events.contains(&Event::Wagered {
+        seat: Seat(4),
+        amount: 8,
+        street_total: 8,
+        full_raise: false,
+        all_in: true,
+    }));
+    play(&mut hand, &[(1, AllIn)]);
+    assert!(hand.events.contains(&Event::Wagered {
+        seat: Seat(1),
+        amount: 9,
+        street_total: 10,
+        full_raise: false,
+        all_in: true,
+    }));
+    assert_eq!(hand.state.last_full_raise, 4);
+    play(&mut hand, &[(2, Call)]);
+
+    // Together the two short all-ins have raised the bet by 4 since
+    // seat 3 last acted — a full raise's worth — so betting reopens
+    // for seat 3, unlike the single short all-in trace above. The
+    // minimum re-raise is sized from the current bet: 10 + 4 = 14.
+    let response = Holdem.legal_options(&hand.state, Seat(3));
+    assert_eq!(response.call_amount, Some(4));
+    assert!(response.fold);
+    assert_eq!(response.wager, Some((14, 100)));
+    assert_eq!(response.all_in_total, Some(100));
+    play(&mut hand, &[(3, WagerTo(14)), (2, Fold)]);
+
+    // Seat 2's called 10 stays in as dead money; seat 3's extra 4 was
+    // never called and returns. Final contributions are therefore
+    // 10 / 10 (folded) / 10 / 8, slicing into a 32 main pot
+    // (8 x 4, seats 1, 3 and 4 eligible) and a 6 side pot
+    // (2 x 3, seats 1 and 3 eligible). The board
+    // 2c 8c 9c Qc Ah gives seat 4 (Jc) the jack-high flush and
+    // seat 3 (Tc) the ten-high flush, ahead of seat 1's pair of
+    // nines, so seat 4 takes the main pot and seat 3 the side pot.
+    assert!(hand.events.contains(&Event::StreetClosed {
+        street: Street::Preflop,
+        uncalled_return: Some((Seat(3), 4)),
+    }));
+    let Some(Outcome::Showdown(showdown)) = &hand.state.outcome else {
+        panic!("all-in runout should reach showdown");
+    };
+    assert_eq!(showdown.pots.len(), 2);
+    assert_eq!(showdown.pots[0].amount, 32);
+    assert_eq!(showdown.pots[0].eligible, [Seat(1), Seat(3), Seat(4)]);
+    assert_eq!(showdown.pots[0].winners, [Seat(4)]);
+    assert_eq!(showdown.pots[1].amount, 6);
+    assert_eq!(showdown.pots[1].eligible, [Seat(1), Seat(3)]);
+    assert_eq!(showdown.pots[1].winners, [Seat(3)]);
+    assert_eq!(showdown.awards, [(Seat(3), 6), (Seat(4), 32)]);
+    assert_eq!(hand.state.stacks[..4], [0, 90, 96, 32]);
+}
