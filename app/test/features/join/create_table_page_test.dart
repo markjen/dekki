@@ -4,6 +4,7 @@ import 'package:dekki/core/crash_reporting.dart';
 import 'package:dekki/features/home/create_table_page.dart';
 import 'package:dekki/features/join/invite_resolution.dart';
 import 'package:dekki/features/lobby/report_name_validation.dart';
+import 'package:dekki/features/table/live_table.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -227,6 +228,38 @@ void main() {
     expect(nearby.requestIds.single, isNotNull);
     expect(find.text('Nearby share K7QX-4MND'), findsOneWidget);
     expect(sharedHost, 'Ada');
+  });
+
+  testWidgets('Nearby with a lobby wired lands in it, marked Nearby', (
+    tester,
+  ) async {
+    final nearby = _TestCreator();
+    LiveTableHandle? opened;
+    await _pumpCreatePage(
+      tester,
+      nearby: NearbyCreateFlow(
+        creator: nearby,
+        shareBuilder: (context, table, hostName) =>
+            Scaffold(body: Text('Nearby share ${table.joinCode}')),
+        liveTableBuilder: (table, hostName) => (context, handle, {onClosed}) {
+          opened = handle;
+          return Scaffold(body: Text('Local lobby ${handle.title}'));
+        },
+      ),
+    );
+    await tester.enterText(find.byType(TextField).first, 'Friday cards');
+    await tester.enterText(find.byType(TextField).at(1), 'Ada');
+    await tester.tap(find.text('Nearby'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
+    await tester.pumpAndSettle();
+
+    // The lobby over the local host, not the share screen (#575).
+    expect(find.text('Local lobby Friday cards'), findsOneWidget);
+    expect(find.textContaining('Nearby share'), findsNothing);
+    expect(opened?.isNearby, isTrue);
+    expect(opened?.isHost, isTrue);
+    expect(opened?.builder, isNotNull);
   });
 
   testWidgets('a failed Nearby create keeps the values for retry', (
