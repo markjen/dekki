@@ -254,11 +254,18 @@ class _SettingsPageState extends State<SettingsPage> {
                   const SizedBox(height: 24),
                   _sectionLabel(context, 'About'),
                   for (final page in InfoSitePage.values)
-                    ListTile(
-                      leading: const Icon(Icons.open_in_new),
-                      title: Text(page.label),
-                      onTap: () => _openLink(
-                        InfoSiteLinks.url(widget.config.flavor, page),
+                    // The open-in-new icon says visually that the row
+                    // leaves the app; give screen readers the same
+                    // warning as a link with a hint (#115).
+                    Semantics(
+                      link: true,
+                      hint: 'Opens in browser',
+                      child: ListTile(
+                        leading: const Icon(Icons.open_in_new),
+                        title: Text(page.label),
+                        onTap: () => _openLink(
+                          InfoSiteLinks.url(widget.config.flavor, page),
+                        ),
                       ),
                     ),
                   if (widget.config.flavor == AppFlavor.dev)
@@ -290,7 +297,12 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _sectionLabel(BuildContext context, String label) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Text(label, style: Theme.of(context).textTheme.titleMedium),
+      // A heading, not plain text, so screen-reader heading
+      // navigation can jump between sections (#115).
+      child: Semantics(
+        header: true,
+        child: Text(label, style: Theme.of(context).textTheme.titleMedium),
+      ),
     );
   }
 }
