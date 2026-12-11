@@ -129,8 +129,10 @@ class LiveTablePage extends StatefulWidget {
   /// Files a name report from the lobby menu / seat details (#71).
   final Future<void> Function(ReportNameSubmission submission)? onReportName;
 
-  /// Blocks or unblocks another player from the seat details sheet
-  /// (#71); forwarded to [TableScreen] while a hand runs.
+  /// Blocks or unblocks another player from the player details
+  /// sheet (#71); forwarded to [TableScreen] while a hand runs and
+  /// to [LobbyScreen] between hands, so the entry exists in both
+  /// phases.
   final Future<void> Function({
     required String sessionId,
     required String memberId,
@@ -274,6 +276,7 @@ class _LiveTablePageState extends State<LiveTablePage> {
           ? null
           : () => _shareInvite(inviteCode ?? ''),
       onReportTableName: widget.onReportName,
+      onBlockPlayer: widget.onBlockPlayer,
       railHandOf: LobbyRailHand.fromSession,
       onLeftTable: _closed,
       onTableArchived: _closed,
