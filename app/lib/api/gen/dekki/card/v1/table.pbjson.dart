@@ -313,6 +313,63 @@ final $typed_data.Uint8List reportNameResponseDescriptor =
     $convert.base64Decode(
         'ChJSZXBvcnROYW1lUmVzcG9uc2USGwoJcmVwb3J0X2lkGAEgASgJUghyZXBvcnRJZA==');
 
+@$core.Deprecated('Use blockMemberRequestDescriptor instead')
+const BlockMemberRequest$json = {
+  '1': 'BlockMemberRequest',
+  '2': [
+    {'1': 'request_id', '3': 1, '4': 1, '5': 9, '10': 'requestId'},
+    {'1': 'session_id', '3': 2, '4': 1, '5': 9, '10': 'sessionId'},
+    {'1': 'member_id', '3': 3, '4': 1, '5': 9, '10': 'memberId'},
+  ],
+};
+
+/// Descriptor for `BlockMemberRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List blockMemberRequestDescriptor = $convert.base64Decode(
+    'ChJCbG9ja01lbWJlclJlcXVlc3QSHQoKcmVxdWVzdF9pZBgBIAEoCVIJcmVxdWVzdElkEh0KCn'
+    'Nlc3Npb25faWQYAiABKAlSCXNlc3Npb25JZBIbCgltZW1iZXJfaWQYAyABKAlSCG1lbWJlcklk');
+
+@$core.Deprecated('Use blockMemberResponseDescriptor instead')
+const BlockMemberResponse$json = {
+  '1': 'BlockMemberResponse',
+  '2': [
+    {'1': 'blocked', '3': 1, '4': 1, '5': 8, '10': 'blocked'},
+  ],
+};
+
+/// Descriptor for `BlockMemberResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List blockMemberResponseDescriptor =
+    $convert.base64Decode(
+        'ChNCbG9ja01lbWJlclJlc3BvbnNlEhgKB2Jsb2NrZWQYASABKAhSB2Jsb2NrZWQ=');
+
+@$core.Deprecated('Use unblockMemberRequestDescriptor instead')
+const UnblockMemberRequest$json = {
+  '1': 'UnblockMemberRequest',
+  '2': [
+    {'1': 'request_id', '3': 1, '4': 1, '5': 9, '10': 'requestId'},
+    {'1': 'session_id', '3': 2, '4': 1, '5': 9, '10': 'sessionId'},
+    {'1': 'member_id', '3': 3, '4': 1, '5': 9, '10': 'memberId'},
+  ],
+};
+
+/// Descriptor for `UnblockMemberRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List unblockMemberRequestDescriptor = $convert.base64Decode(
+    'ChRVbmJsb2NrTWVtYmVyUmVxdWVzdBIdCgpyZXF1ZXN0X2lkGAEgASgJUglyZXF1ZXN0SWQSHQ'
+    'oKc2Vzc2lvbl9pZBgCIAEoCVIJc2Vzc2lvbklkEhsKCW1lbWJlcl9pZBgDIAEoCVIIbWVtYmVy'
+    'SWQ=');
+
+@$core.Deprecated('Use unblockMemberResponseDescriptor instead')
+const UnblockMemberResponse$json = {
+  '1': 'UnblockMemberResponse',
+  '2': [
+    {'1': 'blocked', '3': 1, '4': 1, '5': 8, '10': 'blocked'},
+  ],
+};
+
+/// Descriptor for `UnblockMemberResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List unblockMemberResponseDescriptor =
+    $convert.base64Decode(
+        'ChVVbmJsb2NrTWVtYmVyUmVzcG9uc2USGAoHYmxvY2tlZBgBIAEoCFIHYmxvY2tlZA==');
+
 @$core.Deprecated('Use getSessionResponseDescriptor instead')
 const GetSessionResponse$json = {
   '1': 'GetSessionResponse',
@@ -464,6 +521,7 @@ const MemberView$json = {
     {'1': 'stack', '3': 4, '4': 1, '5': 4, '10': 'stack'},
     {'1': 'ready', '3': 5, '4': 1, '5': 8, '10': 'ready'},
     {'1': 'away', '3': 6, '4': 1, '5': 8, '10': 'away'},
+    {'1': 'blocked_by_viewer', '3': 7, '4': 1, '5': 8, '10': 'blockedByViewer'},
   ],
   '8': [
     {'1': '_seat_number'},
@@ -475,7 +533,8 @@ final $typed_data.Uint8List memberViewDescriptor = $convert.base64Decode(
     'CgpNZW1iZXJWaWV3EhsKCW1lbWJlcl9pZBgBIAEoCVIIbWVtYmVySWQSIQoMZGlzcGxheV9uYW'
     '1lGAIgASgJUgtkaXNwbGF5TmFtZRIkCgtzZWF0X251bWJlchgDIAEoDUgAUgpzZWF0TnVtYmVy'
     'iAEBEhQKBXN0YWNrGAQgASgEUgVzdGFjaxIUCgVyZWFkeRgFIAEoCFIFcmVhZHkSEgoEYXdheR'
-    'gGIAEoCFIEYXdheUIOCgxfc2VhdF9udW1iZXI=');
+    'gGIAEoCFIEYXdheRIqChFibG9ja2VkX2J5X3ZpZXdlchgHIAEoCFIPYmxvY2tlZEJ5Vmlld2Vy'
+    'Qg4KDF9zZWF0X251bWJlcg==');
 
 @$core.Deprecated('Use handViewDescriptor instead')
 const HandView$json = {

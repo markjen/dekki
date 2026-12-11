@@ -880,7 +880,15 @@ fn assert_baseline(spent: &Baseline) {
 /// stretch reads up to one more page (one request, two store reads).
 /// Writes are unchanged: the events commit with the move.
 const BASELINE_REQUESTS: u64 = 356;
-/// Store reads over the whole slice, at most (610 before #452).
-const BASELINE_STORE_READS: u64 = 614;
+/// Store reads over the whole slice, at most. 610 before #452 (614
+/// after: the extra resume page costs two store reads) and before
+/// member blocking (#71), which raised it to 772: each join checks
+/// the block index in both directions, and each view loads the
+/// viewer's block list for `blocked_by_viewer` — cached for 30s per
+/// instance, so a warm server spends ~620 reads, while the
+/// restart-between-steps variant (a cold cache on every request, the
+/// worst case) spends ~756-766. 776 = 772 plus #452's 4, the largest
+/// observed blocking run plus the deal variance above.
+const BASELINE_STORE_READS: u64 = 776;
 /// Store writes over the whole slice, exactly.
 const BASELINE_STORE_WRITES: u64 = 67;

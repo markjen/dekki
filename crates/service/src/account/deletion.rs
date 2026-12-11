@@ -55,7 +55,8 @@ use crate::{
     Service, ServiceError,
     accounts::{account_key, account_key_prefix},
     machine::{SessionState, TableCommand, TableEvent},
-    service::{new_context, parse_request_id},
+    safety::blocks::clear_blocks,
+    service::{new_context, now_ms, parse_request_id},
 };
 
 /// The keyed index holding per-user account records: the deletion
@@ -177,6 +178,16 @@ where
                     return Err(ServiceError::InvalidArgument(
                         "another account deletion is already in progress".to_owned(),
                     ));
+                }
+                // A drive that crashed after the last retirement
+                // committed but before clearing the block list (#71)
+                // is finished here: clearing is idempotent.
+                if matches!(
+                    record.phase,
+                    DeletionPhase::Retired | DeletionPhase::Complete
+                ) {
+                    clear_blocks(self.store(), principal, now_ms())?;
+                    self.invalidate_block_view_cache(principal);
                 }
                 Ok(DeleteAccountResponse {
                     status: Some(status_from_record(&record)),
@@ -437,6 +448,15 @@ where
                 identity_deleted: false,
             });
         }
+        // Every membership has retired: the account's own block list
+        // goes with it (#71, `spec/Membership.tla` `CompleteDelete`
+        // clears `blocked[p]`). Entries naming this principal in
+        // other principals' lists are inert and left alone. Clearing
+        // is idempotent, so a retry after a crash here — including
+        // the `delete_account` replay of a `Retired` record — simply
+        // clears again.
+        clear_blocks(self.store(), principal, now_ms())?;
+        self.invalidate_block_view_cache(principal);
         let Some(deleter) = deleter else {
             // No Identity Platform deleter is attached yet: the
             // retirements stand, the record stays `Retired`, and the
@@ -667,6 +687,25 @@ where
             ),
             None => Ok(None),
         }
+    }
+
+    /// Whether `principal`'s account deletion has completed its
+    /// table-side retirement (`Retired` or `Complete`): the account
+    /// is deleted for policy purposes even while the identity step
+    /// is still pending. Member blocking reads this (#71): a deleted
+    /// account keeps no block list and cannot block or unblock
+    /// (`spec/Membership.tla` `Block` / `Unblock`).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::load_deletion_record`].
+    pub(crate) fn account_deleted(&self, principal: &Principal) -> Result<bool, ServiceError> {
+        Ok(self.load_deletion_record(principal)?.is_some_and(|record| {
+            matches!(
+                record.phase,
+                DeletionPhase::Retired | DeletionPhase::Complete
+            )
+        }))
     }
 }
 
@@ -1573,6 +1612,53 @@ mod tests {
                 .len(),
             2,
             "the idempotent identity delete may run again; it must be a no-op there"
+        );
+    }
+    #[test]
+    fn deletion_clears_the_own_block_list_and_refuses_new_blocks() {
+        use crate::safety::blocks::{blocked_principals, is_blocked, set_blocked};
+
+        let service = service();
+        let member = principal("member");
+        let other = principal("other");
+        // The member blocks someone, and someone blocks the member.
+        set_blocked(service.store(), &member, &other, true, 1_000).expect("block records");
+        set_blocked(service.store(), &other, &member, true, 1_000).expect("block records");
+
+        service
+            .delete_account(
+                &member,
+                &DeleteAccountRequest {
+                    request_id: REQUEST_ID.to_owned(),
+                },
+            )
+            .expect("deletion drives");
+
+        // The deleted account's own list is cleared (#71,
+        // `CompleteDelete`); the entry naming them in the other
+        // principal's list is inert and left alone.
+        assert!(
+            blocked_principals(service.store(), &member)
+                .expect("list reads")
+                .is_empty()
+        );
+        assert!(is_blocked(service.store(), &other, &member).expect("entry reads"));
+
+        // And the deleted account cannot block again, even though
+        // the identity step is still pending (no deleter attached).
+        let table = create_table(&service, &other, "223e4567-e89b-12d3-a456-426614174000");
+        join_table(&service, &table, &principal("third"), "Third", 1);
+        let refused = service.block_member(
+            &member,
+            &dekki_proto::v1::BlockMemberRequest {
+                request_id: "323e4567-e89b-12d3-a456-426614174000".to_owned(),
+                session_id: table.0.clone(),
+                member_id: "2".to_owned(),
+            },
+        );
+        assert!(
+            matches!(refused, Err(ServiceError::InvalidArgument(_))),
+            "a deleted account cannot block: {refused:?}"
         );
     }
 }

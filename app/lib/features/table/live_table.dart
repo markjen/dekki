@@ -116,6 +116,7 @@ class LiveTablePage extends StatefulWidget {
     required this.sync,
     required this.commands,
     this.onReportName,
+    this.onBlockPlayer,
     this.onClosed,
     this.sharePageBuilder,
     super.key,
@@ -127,6 +128,15 @@ class LiveTablePage extends StatefulWidget {
 
   /// Files a name report from the lobby menu / seat details (#71).
   final Future<void> Function(ReportNameSubmission submission)? onReportName;
+
+  /// Blocks or unblocks another player from the seat details sheet
+  /// (#71); forwarded to [TableScreen] while a hand runs.
+  final Future<void> Function({
+    required String sessionId,
+    required String memberId,
+    required bool blocked,
+  })?
+  onBlockPlayer;
 
   /// Called after Leave/Archive commits, before popping when pushed.
   /// Embedded on the Table tab there is nothing to pop, so the host
@@ -248,6 +258,7 @@ class _LiveTablePageState extends State<LiveTablePage> {
             ? TablePeekMode.always
             : TablePeekMode.nearby,
         onReportPlayer: widget.onReportName,
+        onBlockPlayer: widget.onBlockPlayer,
       );
     }
     // The owner sees the join code in the session view; the creator

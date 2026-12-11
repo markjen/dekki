@@ -24,6 +24,8 @@ unauthenticated.
 | `ApplyCommand` | `ApplyCommandRequest` | `ApplyCommandResponse` | Apply one command, atomically and idempotently. |
 | `ReadEvents` | `ReadEventsRequest` | `ReadEventsResponse` | Events after a cursor; a stale cursor returns a snapshot. |
 | `ReportName` | `ReportNameRequest` | `ReportNameResponse` | Report a display name or table title (#71). |
+| `BlockMember` | `BlockMemberRequest` | `BlockMemberResponse` | Block a member, per-account (#71). |
+| `UnblockMember` | `UnblockMemberRequest` | `UnblockMemberResponse` | Unblock a member (#71). |
 | `ListMySessions` | `ListMySessionsRequest` | `ListMySessionsResponse` | The caller's sessions, resumable and archived (history-only for a member who left), in session-ID order. |
 | `ListHands` | `ListHandsRequest` | `ListHandsResponse` | Hand summaries for one session. |
 | `GetHand` | `GetHandRequest` | `GetHandResponse` | One hand's summary and events. |
@@ -55,13 +57,23 @@ unauthenticated.
   `reported_member_id` (empty means the report targets the table title),
   `reason`, `detail` (free text, at most 500 characters).
 - **`ReportNameResponse`** — `report_id`.
+- **`BlockMemberRequest`** — `request_id`, `session_id`, `member_id`
+  (the member to block; they may already have left or been removed).
+  Blocking is per-account: it hides the blocked member from the
+  caller's Recent tables and refuses shared new tables in either
+  direction, without removing anyone already seated.
+- **`BlockMemberResponse`** — `blocked` (the resulting state).
+- **`UnblockMemberRequest`** — `request_id`, `session_id`, `member_id`.
+- **`UnblockMemberResponse`** — `blocked` (the resulting state).
 - **`SessionView`** — `session_id`, `title`, `state_version`,
   `event_cursor`, `authority_epoch`, `authority`, `phase`,
   `owner_member_id`, `viewer_member_id`, `members`, `selected_rules`,
   `active_hand`, `join_code` (owner only),
   `default_stack`, `game_run_id`, `game_scores`.
 - **`MemberView`** — `member_id`, `display_name`, `seat_number`
-  (absent on the rail), `stack`, `ready`.
+  (absent on the rail), `stack`, `ready`, `blocked_by_viewer`
+  (whether the viewer blocked this member, #71; the reverse is never
+  revealed).
 - **`HandView`** — `hand_id`, `rules`, `stage`, `acting_member_id`,
   `own_cards`, `board`, `current_play`, `legal_actions`, `pots`,
   `shuffle_commitment` (commitment only, never the order),
@@ -196,7 +208,8 @@ unauthenticated.
 - **`ErrorReason`** — `UNSPECIFIED`, `STALE_VERSION`, `NOT_YOUR_TURN`,
   `ILLEGAL_CARD`, `INVITE_INACTIVE`, `RATE_LIMITED`, `INVALID_PHASE`,
   `NOT_AUTHORIZED`, `IDEMPOTENCY_CONFLICT`, `ILLEGAL_WAGER`,
-  `AUTHORITY_UNAVAILABLE`, `INVALID_NAME`. See [errors](errors.md).
+  `AUTHORITY_UNAVAILABLE`, `INVALID_NAME`, `BLOCKED_MEMBER`. See
+  [errors](errors.md).
 - **`ErrorInfo`** — `reason`, `domain` (always `dekki.card.v1`),
   `metadata` (always includes `method`; stale-version errors add
   `current_version`; name errors add `name_kind` and `name_reason`).

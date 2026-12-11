@@ -54,6 +54,14 @@ class CardTableServiceApi {
           $pb.ClientContext? ctx, $6.ReportNameRequest request) =>
       _client.invoke<$6.ReportNameResponse>(ctx, 'CardTableService',
           'ReportName', request, $6.ReportNameResponse());
+  $async.Future<$6.BlockMemberResponse> blockMember(
+          $pb.ClientContext? ctx, $6.BlockMemberRequest request) =>
+      _client.invoke<$6.BlockMemberResponse>(ctx, 'CardTableService',
+          'BlockMember', request, $6.BlockMemberResponse());
+  $async.Future<$6.UnblockMemberResponse> unblockMember(
+          $pb.ClientContext? ctx, $6.UnblockMemberRequest request) =>
+      _client.invoke<$6.UnblockMemberResponse>(ctx, 'CardTableService',
+          'UnblockMember', request, $6.UnblockMemberResponse());
   $async.Future<$8.ListMySessionsResponse> listMySessions(
           $pb.ClientContext? ctx, $8.ListMySessionsRequest request) =>
       _client.invoke<$8.ListMySessionsResponse>(ctx, 'CardTableService',

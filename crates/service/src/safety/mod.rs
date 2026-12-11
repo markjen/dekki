@@ -1,14 +1,17 @@
-//! Safety for user-provided names (#71): server-side name validation and
-//! the append-only report queue.
+//! Safety for user-provided names (#71): server-side name validation,
+//! the append-only report queue, and member blocking.
 //!
 //! Name filtering lives in [`names`]; the report queue in [`reports`]
 //! (in-memory) and `firestore` (durable, when configured; behind the
 //! default `firestore` feature); the word
-//! lists in [`blocklist`]. None of this touches game state: validation
-//! is a precondition on names the service already stores, and reports
-//! carry identifiers and the reported name only.
+//! lists in [`blocklist`]; the per-account blocked relation in
+//! [`blocks`]. None of this touches game state: validation is a
+//! precondition on names the service already stores, reports carry
+//! identifiers and the reported name only, and blocking lives outside
+//! every table head (see `spec/Membership.tla`).
 
 pub mod blocklist;
+pub mod blocks;
 #[cfg(feature = "firestore")]
 pub mod firestore;
 pub mod names;

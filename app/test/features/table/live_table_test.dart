@@ -183,6 +183,81 @@ void main() {
     expect(find.byType(LobbyScreen), findsNothing);
   });
 
+  testWidgets('live page forwards the block handler to the table (#71)', (
+    tester,
+  ) async {
+    const table = LiveTableHandle(
+      sessionId: 'friday-cards',
+      title: 'Friday cards',
+      inviteCode: 'K7QX-4MND',
+      displayName: 'Alice',
+      isHost: true,
+    );
+    final transport = FakeLiveTableTransport(table);
+    final sync = TableReadSync(
+      sessionId: table.sessionId,
+      transport: transport,
+      tokens: _Tokens(),
+    );
+    final commands = TableCommandSync(
+      reads: sync,
+      transport: transport,
+      tokens: _Tokens(),
+    );
+    final calls = <({String sessionId, String memberId, bool blocked})>[];
+    Future<void> onBlockPlayer({
+      required String sessionId,
+      required String memberId,
+      required bool blocked,
+    }) async {
+      calls.add((sessionId: sessionId, memberId: memberId, blocked: blocked));
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: DekkiTheme.light(),
+        home: LiveTablePage(
+          table: table,
+          sync: sync,
+          commands: commands,
+          onBlockPlayer: onBlockPlayer,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await commands.submit(
+      ApplyCommandRequest(
+        selectGame: GameRules(
+          game: wire.Game.GAME_HEARTS,
+          hearts: HeartsRules(targetScore: 100),
+        ),
+      ),
+    );
+    await sync.refresh();
+    await commands.submit(
+      ApplyCommandRequest(setSeat: SeatChange(memberId: 'you', seatNumber: 1)),
+    );
+    await sync.refresh();
+    await commands.submit(ApplyCommandRequest(setReady: SetReady(ready: true)));
+    await sync.refresh();
+    await commands.submit(ApplyCommandRequest(startHand: wire.Empty()));
+    await sync.refresh();
+    await tester.pumpAndSettle();
+
+    // The sheet entry renders only with a handler, so the table must
+    // receive the exact handler the live page was given.
+    final screen = tester.widget<TableScreen>(find.byType(TableScreen));
+    expect(screen.onBlockPlayer, same(onBlockPlayer));
+    await screen.onBlockPlayer!(
+      sessionId: table.sessionId,
+      memberId: 'priya',
+      blocked: true,
+    );
+    expect(calls, [
+      (sessionId: 'friday-cards', memberId: 'priya', blocked: true),
+    ]);
+  });
+
   group('live game views', () {
     SessionView sessionWith(HandView hand, wire.Game game) {
       return SessionView(

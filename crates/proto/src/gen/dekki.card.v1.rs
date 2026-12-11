@@ -709,6 +709,11 @@ pub enum ErrorReason {
     /// specific failure is in ErrorInfo metadata under `name_reason`
     /// (e.g. `too_long`, `blocked_word`, `confusable`).
     InvalidName = 11,
+    /// A join was refused because a block stands between the joiner and a
+    /// member of the table (#71). The direction is never revealed: the
+    /// same reason answers whether the joiner blocked a member or a
+    /// member blocked the joiner.
+    BlockedMember = 12,
 }
 impl ErrorReason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -729,6 +734,7 @@ impl ErrorReason {
             ErrorReason::IllegalWager => "ERROR_REASON_ILLEGAL_WAGER",
             ErrorReason::AuthorityUnavailable => "ERROR_REASON_AUTHORITY_UNAVAILABLE",
             ErrorReason::InvalidName => "ERROR_REASON_INVALID_NAME",
+            ErrorReason::BlockedMember => "ERROR_REASON_BLOCKED_MEMBER",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -746,6 +752,7 @@ impl ErrorReason {
             "ERROR_REASON_ILLEGAL_WAGER" => Some(Self::IllegalWager),
             "ERROR_REASON_AUTHORITY_UNAVAILABLE" => Some(Self::AuthorityUnavailable),
             "ERROR_REASON_INVALID_NAME" => Some(Self::InvalidName),
+            "ERROR_REASON_BLOCKED_MEMBER" => Some(Self::BlockedMember),
             _ => None,
         }
     }
@@ -2069,6 +2076,75 @@ impl ::prost::Name for ReportNameResponse {
 const NAME: &'static str = "ReportNameResponse";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ReportNameResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ReportNameResponse".into() }}
+/// Block a member (#71). Blocking is per-account, not per-table: the
+/// caller blocks the principal bound to `member_id` on this session
+/// (the member may already have left or been removed). A blocked member
+/// is hidden from the caller's Recent tables, and neither side can join
+/// a new table where the other is already a member. Blocking never
+/// removes anyone already seated and is not visible to the blocked
+/// member. Re-blocking is a no-op.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct BlockMemberRequest {
+    /// Idempotency key for this request. Must be a UUID. The operation is
+    /// naturally idempotent: retrying returns the same resulting state.
+    #[prost(string, tag="1")]
+    pub request_id: ::prost::alloc::string::String,
+    /// The session whose member is being blocked.
+    #[prost(string, tag="2")]
+    pub session_id: ::prost::alloc::string::String,
+    /// The member to block.
+    #[prost(string, tag="3")]
+    pub member_id: ::prost::alloc::string::String,
+}
+impl ::prost::Name for BlockMemberRequest {
+const NAME: &'static str = "BlockMemberRequest";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.BlockMemberRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.BlockMemberRequest".into() }}
+/// Response to blocking a member: the resulting block state.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct BlockMemberResponse {
+    /// Whether the member is now blocked by the caller.
+    #[prost(bool, tag="1")]
+    pub blocked: bool,
+}
+impl ::prost::Name for BlockMemberResponse {
+const NAME: &'static str = "BlockMemberResponse";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.BlockMemberResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.BlockMemberResponse".into() }}
+/// Unblock a member the caller previously blocked (#71). Unblocking a
+/// member who is not blocked is a no-op.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct UnblockMemberRequest {
+    /// Idempotency key for this request. Must be a UUID. The operation is
+    /// naturally idempotent: retrying returns the same resulting state.
+    #[prost(string, tag="1")]
+    pub request_id: ::prost::alloc::string::String,
+    /// The session whose member is being unblocked.
+    #[prost(string, tag="2")]
+    pub session_id: ::prost::alloc::string::String,
+    /// The member to unblock.
+    #[prost(string, tag="3")]
+    pub member_id: ::prost::alloc::string::String,
+}
+impl ::prost::Name for UnblockMemberRequest {
+const NAME: &'static str = "UnblockMemberRequest";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.UnblockMemberRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.UnblockMemberRequest".into() }}
+/// Response to unblocking a member: the resulting block state.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct UnblockMemberResponse {
+    /// Whether the member is now blocked by the caller.
+    #[prost(bool, tag="1")]
+    pub blocked: bool,
+}
+impl ::prost::Name for UnblockMemberResponse {
+const NAME: &'static str = "UnblockMemberResponse";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.UnblockMemberResponse".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.UnblockMemberResponse".into() }}
 /// Response to fetching a session: the current session view.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -2174,6 +2250,11 @@ pub struct MemberView {
     /// Clients show the dotted-ring Away seat tag.
     #[prost(bool, tag="6")]
     pub away: bool,
+    /// Whether the viewer has blocked this member (#71). Only the viewer's
+    /// own blocks are shown; whether this member blocked the viewer is
+    /// never revealed.
+    #[prost(bool, tag="7")]
+    pub blocked_by_viewer: bool,
 }
 impl ::prost::Name for MemberView {
 const NAME: &'static str = "MemberView";

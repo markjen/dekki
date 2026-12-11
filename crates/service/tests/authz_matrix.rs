@@ -22,10 +22,10 @@ use dekki_auth::TestVerifier;
 use dekki_proto::{
     prost::Message,
     v1::{
-        ApplyCommandRequest, GetHandRequest, GetRuleCatalogRequest, GetSessionRequest,
-        JoinSessionRequest, ListChipEntriesRequest, ListHandsRequest, ListMySessionsRequest,
-        ReadEventsRequest, ReportNameRequest, ReportReason, ResolveInviteRequest,
-        apply_command_request,
+        ApplyCommandRequest, BlockMemberRequest, GetHandRequest, GetRuleCatalogRequest,
+        GetSessionRequest, JoinSessionRequest, ListChipEntriesRequest, ListHandsRequest,
+        ListMySessionsRequest, ReadEventsRequest, ReportNameRequest, ReportReason,
+        ResolveInviteRequest, UnblockMemberRequest, apply_command_request,
     },
 };
 use dekki_service::{
@@ -245,6 +245,50 @@ async fn authz_matrix_member_rpcs() {
             .await,
             expected,
             "ReportName as {token:?}"
+        );
+    }
+
+    // BlockMember / UnblockMember (#71): the caller must be an active
+    // member before the target is even resolved, so a stranger gets
+    // 403 and no credential 401; the owner naming a member who is not
+    // on the table gets 400 (this matrix has no second member to
+    // block — the service tests cover the success path).
+    for (token, expected) in [
+        (Some(OWNER), StatusCode::BAD_REQUEST),
+        (Some(STRANGER), StatusCode::FORBIDDEN),
+        (None, StatusCode::UNAUTHORIZED),
+    ] {
+        assert_eq!(
+            call(
+                app.clone(),
+                &format!("{PREFIX}/BlockMember"),
+                token,
+                BlockMemberRequest {
+                    session_id: session_id.clone(),
+                    request_id: "123e4567-e89b-12d3-a456-426614174011".to_owned(),
+                    member_id: "2".to_owned(),
+                }
+                .encode_to_vec(),
+            )
+            .await,
+            expected,
+            "BlockMember as {token:?}"
+        );
+        assert_eq!(
+            call(
+                app.clone(),
+                &format!("{PREFIX}/UnblockMember"),
+                token,
+                UnblockMemberRequest {
+                    session_id: session_id.clone(),
+                    request_id: "123e4567-e89b-12d3-a456-426614174012".to_owned(),
+                    member_id: "2".to_owned(),
+                }
+                .encode_to_vec(),
+            )
+            .await,
+            expected,
+            "UnblockMember as {token:?}"
         );
     }
 

@@ -47,6 +47,7 @@ use crate::{
     Service, ServiceError,
     accounts::{ACCOUNTS_INDEX, account_key_prefix},
     machine::{SessionState, TableError, TableEvent, wire_phase},
+    safety::blocks::blocked_principals,
 };
 
 impl<St, V> Service<St, V>
@@ -205,6 +206,13 @@ where
     /// leaving member still sees the table (history-only, per #70), with
     /// the table's own phase.
     ///
+    /// Blocking (#71) hides a table from this list — the Recent
+    /// tables — while a member the caller blocked is active on it.
+    /// Only the caller's own blocks hide: a member who blocked the
+    /// caller is never revealed here, and unblocking brings the table
+    /// back. The table itself, its history reads and the caller's
+    /// membership are untouched.
+    ///
     /// The page token names the last table scanned, so skipped entries
     /// never repeat or stall paging. A page can hold fewer sessions than
     /// the page size only when entries were skipped or the list ended.
@@ -221,6 +229,7 @@ where
         request: &ListMySessionsRequest,
     ) -> Result<ListMySessionsResponse, ServiceError> {
         let prefix = account_key_prefix(principal);
+        let caller_blocks = blocked_principals(self.store(), principal)?;
         let page_size = clamp_page_size(request.page_size) as usize;
         let mut after = match request.page_token.as_str() {
             "" => None,
@@ -240,7 +249,7 @@ where
                 };
                 last_scanned = Some(table.to_owned());
                 if let Some(summary) =
-                    self.verified_summary(&TableId(table.to_owned()), principal)?
+                    self.verified_summary(&TableId(table.to_owned()), principal, &caller_blocks)?
                 {
                     sessions.push(summary);
                 }
@@ -273,11 +282,14 @@ where
     }
 
     /// The caller's summary of `table`, or `None` when the index entry is
-    /// stale: the table is gone or its membership never knew the caller.
+    /// stale (the table is gone or its membership never knew the
+    /// caller) or when blocking hides the table: a member the caller
+    /// blocked is active on it (#71).
     fn verified_summary(
         &self,
         table: &TableId,
         principal: &Principal,
+        caller_blocks: &[Principal],
     ) -> Result<Option<SessionSummary>, ServiceError> {
         let head = match self.store().head(table) {
             Ok(head) => head,
@@ -285,6 +297,18 @@ where
             Err(error) => return Err(error.into()),
         };
         if head.state.membership.member_for(principal).is_none() {
+            return Ok(None);
+        }
+        let hidden_by_block = !caller_blocks.is_empty()
+            && head.state.lifecycle().members().iter().any(|member| {
+                head.state
+                    .membership
+                    .principal_for(*member)
+                    .is_some_and(|member_principal| {
+                        member_principal != principal && caller_blocks.contains(member_principal)
+                    })
+            });
+        if hidden_by_block {
             return Ok(None);
         }
         Ok(Some(SessionSummary {
@@ -1605,6 +1629,54 @@ mod tests {
                 .collect::<Vec<_>>(),
             [session.as_str()],
             "a member the head knows keeps the table, history-only"
+        );
+    }
+
+    #[test]
+    fn list_my_sessions_hides_tables_with_a_blocked_member() {
+        use crate::safety::blocks::set_blocked;
+
+        let service = service();
+        let owner = principal("owner");
+        let guest = principal("guest-one");
+        let session = session_with_hand(&service);
+        // The helper joins through the machine alone, so record the
+        // guest's entry as the service's join path would.
+        service
+            .store()
+            .put_entry(
+                ACCOUNTS_INDEX,
+                &account_key(&guest, &TableId(session.clone())),
+                AccountMembership::Member.as_bytes(),
+            )
+            .expect("put succeeds");
+        assert_eq!(
+            list(&service, &owner, "", 0).expect("list").sessions.len(),
+            1
+        );
+
+        // The owner blocks the guest (#71): the table leaves the
+        // owner's Recent tables, but stays in the guest's — being
+        // blocked is never revealed.
+        set_blocked(service.store(), &owner, &guest, true, 1_000).expect("block records");
+        assert!(
+            list(&service, &owner, "", 0)
+                .expect("list")
+                .sessions
+                .is_empty(),
+            "a table with a blocked active member is hidden"
+        );
+        assert_eq!(
+            list(&service, &guest, "", 0).expect("list").sessions.len(),
+            1,
+            "the blocked member's list is unchanged"
+        );
+
+        // Unblocking brings the table back.
+        set_blocked(service.store(), &owner, &guest, false, 2_000).expect("unblock records");
+        assert_eq!(
+            list(&service, &owner, "", 0).expect("list").sessions.len(),
+            1
         );
     }
 

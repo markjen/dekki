@@ -470,6 +470,7 @@ reach instead: the owner's `LeaveSession` is refused with 403.
 | ApplyCommand | 200 | 403 | 401 | 403 |
 | ReadEvents | 200 | 403 | 401 | 403 |
 | ReportName | 200 | 403 | 401 | 403 |
+| BlockMember / UnblockMember | 400 (no second member in the matrix; 200 in service tests) | 403 | 401 | 403 |
 | ListHands | 200 | 403 | 401 | 200 |
 | GetHand | 200 / 404 unknown hand | 403 | 401 | 200 / 404 unknown hand |
 | ListChipEntries | 200 | 403 | 401 | 200 |

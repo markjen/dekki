@@ -39,6 +39,10 @@ abstract class CardTableServiceBase extends $pb.GeneratedService {
       $pb.ServerContext ctx, $8.ReadEventsRequest request);
   $async.Future<$6.ReportNameResponse> reportName(
       $pb.ServerContext ctx, $6.ReportNameRequest request);
+  $async.Future<$6.BlockMemberResponse> blockMember(
+      $pb.ServerContext ctx, $6.BlockMemberRequest request);
+  $async.Future<$6.UnblockMemberResponse> unblockMember(
+      $pb.ServerContext ctx, $6.UnblockMemberRequest request);
   $async.Future<$8.ListMySessionsResponse> listMySessions(
       $pb.ServerContext ctx, $8.ListMySessionsRequest request);
   $async.Future<$8.ListHandsResponse> listHands(
@@ -66,6 +70,10 @@ abstract class CardTableServiceBase extends $pb.GeneratedService {
         return $8.ReadEventsRequest();
       case 'ReportName':
         return $6.ReportNameRequest();
+      case 'BlockMember':
+        return $6.BlockMemberRequest();
+      case 'UnblockMember':
+        return $6.UnblockMemberRequest();
       case 'ListMySessions':
         return $8.ListMySessionsRequest();
       case 'ListHands':
@@ -98,6 +106,10 @@ abstract class CardTableServiceBase extends $pb.GeneratedService {
         return this.readEvents(ctx, request as $8.ReadEventsRequest);
       case 'ReportName':
         return this.reportName(ctx, request as $6.ReportNameRequest);
+      case 'BlockMember':
+        return this.blockMember(ctx, request as $6.BlockMemberRequest);
+      case 'UnblockMember':
+        return this.unblockMember(ctx, request as $6.UnblockMemberRequest);
       case 'ListMySessions':
         return this.listMySessions(ctx, request as $8.ListMySessionsRequest);
       case 'ListHands':

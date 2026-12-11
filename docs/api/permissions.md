@@ -51,6 +51,7 @@ has no effect.
 | Remove a member | `ApplyCommand` → `remove_member` | **Owner only**, between hands. The removed member becomes retired; rejoining needs a fresh invite and a new ID. |
 | Leave | `ApplyCommand` → `leave_session` | Any member. Leaves now if idle, or retires when the current hand ends. |
 | Report a name | `ReportName` | Any member. Reports carry no game state. |
+| Block / unblock a member | `BlockMember`, `UnblockMember` | Any active member, targeting a member of the same table (who may already have left or been removed). Per-account; never visible to the blocked member. |
 | Read history | `ListHands`, `GetHand`, `ListChipEntries` | Members, including retired members, for tables they belonged to. |
 
 A non-member attempting a member action, or a member attempting a
