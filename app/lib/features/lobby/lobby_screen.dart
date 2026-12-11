@@ -67,8 +67,9 @@ class LobbyScreen extends StatefulWidget {
   final TableReadSync sync;
   final TableCommandSync commands;
 
-  /// Current leader id when the caller knows it. Null marks the owner
-  /// as the leader; see `lobby_view_model.dart` for the gap that leaves.
+  /// Overrides the projected leader id for previews and tests. Null
+  /// (the production path) uses the session view's `leader_member_id`
+  /// (#570); the leader is never approximated as the owner.
   final String? leaderMemberId;
 
   /// Invite code to copy, when the caller holds one. The session view
@@ -161,7 +162,11 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     final session = state.session!;
     return LobbyViewModel.fromSession(
       session,
-      leaderMemberId: widget.leaderMemberId,
+      // The projected leader (#570), unless a preview/test overrides
+      // it through the widget. Absent means no leader, never owner.
+      leaderMemberId:
+          widget.leaderMemberId ??
+          (session.hasLeaderMemberId() ? session.leaderMemberId : null),
       railHand: widget.railHandOf?.call(session),
     );
   }

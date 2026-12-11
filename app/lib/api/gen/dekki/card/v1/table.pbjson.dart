@@ -411,10 +411,20 @@ const SessionView$json = {
       '6': '.dekki.card.v1.GameScore',
       '10': 'gameScores'
     },
+    {
+      '1': 'leader_member_id',
+      '3': 17,
+      '4': 1,
+      '5': 9,
+      '9': 2,
+      '10': 'leaderMemberId',
+      '17': true
+    },
   ],
   '8': [
     {'1': '_join_code'},
     {'1': '_game_run_id'},
+    {'1': '_leader_member_id'},
   ],
 };
 
@@ -432,8 +442,9 @@ final $typed_data.Uint8List sessionViewDescriptor = $convert.base64Decode(
     'syFy5kZWtraS5jYXJkLnYxLkhhbmRWaWV3UgphY3RpdmVIYW5kEiAKCWpvaW5fY29kZRgNIAEo'
     'CUgAUghqb2luQ29kZYgBARIjCg1kZWZhdWx0X3N0YWNrGA4gASgEUgxkZWZhdWx0U3RhY2sSIw'
     'oLZ2FtZV9ydW5faWQYDyABKAlIAVIJZ2FtZVJ1bklkiAEBEjkKC2dhbWVfc2NvcmVzGBAgAygL'
-    'MhguZGVra2kuY2FyZC52MS5HYW1lU2NvcmVSCmdhbWVTY29yZXNCDAoKX2pvaW5fY29kZUIOCg'
-    'xfZ2FtZV9ydW5faWQ=');
+    'MhguZGVra2kuY2FyZC52MS5HYW1lU2NvcmVSCmdhbWVTY29yZXMSLQoQbGVhZGVyX21lbWJlcl'
+    '9pZBgRIAEoCUgCUg5sZWFkZXJNZW1iZXJJZIgBAUIMCgpfam9pbl9jb2RlQg4KDF9nYW1lX3J1'
+    'bl9pZEITChFfbGVhZGVyX21lbWJlcl9pZA==');
 
 @$core.Deprecated('Use memberViewDescriptor instead')
 const MemberView$json = {

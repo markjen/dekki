@@ -2136,6 +2136,14 @@ pub struct SessionView {
     /// Scores per game, shared by the members listed in each score.
     #[prost(message, repeated, tag="16")]
     pub game_scores: ::prost::alloc::vec::Vec<GameScore>,
+    /// The member id of the current leader: the owner while connected,
+    /// otherwise a connected member acting as leader. Absent when nobody
+    /// is connected. Clients must not assume the leader is the owner;
+    /// until presence maintenance lands (#87 slice 4) this is the owner
+    /// in practice, and the field is the seam acting-leader behaviour
+    /// will arrive through.
+    #[prost(string, optional, tag="17")]
+    pub leader_member_id: ::core::option::Option<::prost::alloc::string::String>,
 }
 impl ::prost::Name for SessionView {
 const NAME: &'static str = "SessionView";

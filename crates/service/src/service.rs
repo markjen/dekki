@@ -1525,6 +1525,14 @@ where
                 .as_ref()
                 .map(|flow| flow.game_scores())
                 .unwrap_or_default(),
+            // The current leader from the lifecycle (#570): the owner
+            // while connected, otherwise the acting leader, absent
+            // when nobody is connected. Presence maintenance (#87
+            // slice 4) has not landed, so this is the owner in
+            // practice; projecting `leader()` now is the seam, and no
+            // leader-only action keys off the projected id beyond
+            // replacing the client's owner approximation.
+            leader_member_id: lifecycle.leader().map(|member| member.0.to_string()),
         })
     }
 }
