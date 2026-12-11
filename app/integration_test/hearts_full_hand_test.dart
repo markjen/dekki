@@ -57,9 +57,9 @@ final class _ConnectError implements Exception {
 }
 
 /// A test-only HTTPS client for one embedded host: the host's
-/// certificate is self-signed, so the client accepts it and pins the
-/// host by the fingerprint the FFI reports instead (see
-/// `embedded_host_test.dart`).
+/// certificate is self-signed, so the client accepts it on loopback.
+/// Fingerprint pinning of the host identity is covered by
+/// `embedded_host_test.dart`, not repeated here.
 final class _HostClient {
   final http.Client _client = IOClient(
     HttpClient()..badCertificateCallback = (_, _, _) => true,

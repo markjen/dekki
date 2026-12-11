@@ -7,7 +7,7 @@ name: Mobile native
 #
 # This is not a required check: the emulator/simulator jobs are slow
 # and flaky-prone, and the workflow only runs when the native code, the
-# plugin, or the embedded-host test changes. The required Flutter jobs
+# plugin, or the integration tests change. The required Flutter jobs
 # (`flutter-checks`, `flutter-ios`) still build the app without the
 # native libraries (see the podspec note) and stay fast.
 
