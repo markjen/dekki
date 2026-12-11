@@ -133,6 +133,13 @@ jobs:
           echo "$headers" | grep -qi '^strict-transport-security:' || { echo '::error::HSTS header missing on the default Hosting URL.'; exit 1; }
           echo "$headers" | grep -qi '^content-security-policy:' || { echo '::error::CSP header missing on the default Hosting URL.'; exit 1; }
           echo 'HSTS + CSP headers present on the default Hosting URL.'
+          # Cache policy (#590): main.dart.js has a fixed URL, so the
+          # browser must revalidate instead of holding the previous
+          # build for Hosting's default max-age=3600.
+          main_headers=$(curl -sI "https://$STAGING_PROJECT.web.app/main.dart.js")
+          echo "$main_headers" | grep -qi '^cache-control:.*max-age=0' || { echo '::error::main.dart.js Cache-Control does not force browser revalidation (max-age=0).'; exit 1; }
+          echo "$main_headers" | grep -qi '^cache-control:.*must-revalidate' || { echo '::error::main.dart.js Cache-Control is missing must-revalidate.'; exit 1; }
+          echo 'main.dart.js forces browser revalidation.'
           # The play. custom domain serves the same release once its
           # DNS + custom-domain wiring lands (Terraform). Until the
           # hostname resolves, note it and move on — the custom

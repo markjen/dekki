@@ -38,7 +38,9 @@ message ApplyCommandRequest {
   oneof command {
     // Starts a new run, including when selecting the same version again.
     GameRules select_game = 5;
-    // Move a member to a seat, or to the rail. Leader only.
+    // Move a member to a seat, or to the rail. Leader only, except
+    // that a seated member may move themselves to the rail
+    // (stand up) between hands.
     SeatChange set_seat = 6;
     // Mark the caller ready (or not) for the next hand. A lobby signal
     // only; it never gates a hand start.
@@ -121,7 +123,10 @@ message SetBigTwoConfig {
   bool stop_on_first_out = 2;
 }
 
-// Move a member to a seat, or back to the rail. Leader only.
+// Move a member to a seat, or back to the rail. Leader only, except
+// that a seated member naming themselves with no seat stands up to
+// the rail between hands; moving anyone to a seat, or another member
+// to the rail, stays leader only.
 message SeatChange {
   // The member to move.
   string member_id = 1;

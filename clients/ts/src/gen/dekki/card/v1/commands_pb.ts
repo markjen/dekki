@@ -93,7 +93,9 @@ export type ApplyCommandRequest = Message<"dekki.card.v1.ApplyCommandRequest"> &
     case: "selectGame";
   } | {
     /**
-     * Move a member to a seat, or to the rail. Leader only.
+     * Move a member to a seat, or to the rail. Leader only, except
+     * that a seated member may move themselves to the rail
+     * (stand up) between hands.
      *
      * @generated from field: dekki.card.v1.SeatChange set_seat = 6;
      */
@@ -324,7 +326,10 @@ export const SetBigTwoConfigSchema: GenMessage<SetBigTwoConfig> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_commands, 2);
 
 /**
- * Move a member to a seat, or back to the rail. Leader only.
+ * Move a member to a seat, or back to the rail. Leader only, except
+ * that a seated member naming themselves with no seat stands up to
+ * the rail between hands; moving anyone to a seat, or another member
+ * to the rail, stays leader only.
  *
  * @generated from message dekki.card.v1.SeatChange
  */
