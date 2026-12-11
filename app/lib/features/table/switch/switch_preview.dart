@@ -18,23 +18,12 @@
 /// seat map open for the rail to fill. Stacks are untouched by the switch,
 /// each game's own score history is kept, and the new run starts at zero.
 ///
-/// Three fields the wire view does not carry yet are explicit inputs so
+/// Two fields the wire view does not carry yet are explicit inputs so
 /// the gap is visible instead of guessed:
 ///
-/// * [SwitchGameModel.fromSession]'s `leaderMemberId`: the projection
-///   carries `owner_member_id` but no current-leader id, so without an
-///   override the model marks the owner as the leader. The owner leads
-///   while connected, so gating leader controls on the owner is sound but
-///   incomplete: a non-owner acting leader cannot be identified (or
-///   offered the controls) until the projection carries the leader id.
 /// * `buttonSeatNumber`: the projection carries no button seat, so the
 ///   prefill walks clockwise from seat 1 unless the caller passes the
 ///   button. The table screen knows the button for the current game.
-/// * `savedScores`: the projection carries only the live run's
-///   `gameScores`, not the per-game saved runs (`RunHistory` in #84),
-///   so kept scores show only when the caller supplies them (from the
-///   history APIs, #86). Without them the preview still states the new
-///   run starts at zero.
 /// * `seatCount`: the projection carries no table seat count — Hold'em
 ///   seats 10 today in the lobby's fallback, but the 6/9 choice has no
 ///   wire field — so callers that know the table's size pass it. The
@@ -509,12 +498,16 @@ class SwitchGameModel {
 
   /// Derives the model from a session snapshot.
   ///
-  /// Pass the current leader id when the caller knows it; otherwise the
-  /// owner is treated as the leader (see the library doc comment for
-  /// why that is only an approximation while the owner is away). Pass
-  /// the table's seat count when the caller knows it; otherwise the
-  /// lobby's game-based fallback is used. Omit [savedScores] when
-  /// history is unavailable. An empty map represents known empty history.
+  /// The leader is the projection's `leaderMemberId` (#570) — the
+  /// owner while connected, else the acting leader — falling back to
+  /// the owner when the projection carries none; pass [leaderMemberId]
+  /// to override. Saved scores come from the projection's
+  /// `savedRunScores` (#116), so kept scores are known (possibly
+  /// empty) without the caller supplying them; pass [savedScores] to
+  /// override, or null history stays distinguishable in tests that
+  /// construct the model directly. Pass the table's seat count when
+  /// the caller knows it; otherwise the lobby's game-based fallback
+  /// is used.
   factory SwitchGameModel.fromSession(
     SessionView session, {
     String? leaderMemberId,
@@ -522,7 +515,19 @@ class SwitchGameModel {
     int buttonSeatNumber = 1,
     Map<wire.Game, Map<String, int>>? savedScores,
   }) {
-    final leaderId = leaderMemberId ?? session.ownerMemberId;
+    final leaderId =
+        leaderMemberId ??
+        (session.hasLeaderMemberId()
+            ? session.leaderMemberId
+            : session.ownerMemberId);
+    savedScores ??= {
+      for (final saved in session.savedRunScores)
+        saved.game: {
+          for (final score in saved.scores)
+            for (final memberId in score.memberIds)
+              memberId: score.points.toInt(),
+        },
+    };
     final game = session.selectedRules.game;
     final hasGame =
         session.hasSelectedRules() && game != wire.Game.GAME_UNSPECIFIED;

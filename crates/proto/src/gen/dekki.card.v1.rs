@@ -2220,11 +2220,37 @@ pub struct SessionView {
     /// lead the moment they act again.
     #[prost(string, optional, tag="17")]
     pub leader_member_id: ::core::option::Option<::prost::alloc::string::String>,
+    /// Each game's most recent finished run scores on this table, saved
+    /// when a switch leaves that game (#84, #116). One entry per game
+    /// that has run and been switched away from; a game with no entry
+    /// has no saved run. The live run's scores are `game_scores`; the
+    /// switch preview shows these as the scores kept for the target
+    /// game. Member ids name who earned the score, so the entry stays
+    /// correct after the switch reseats the table.
+    #[prost(message, repeated, tag="18")]
+    pub saved_run_scores: ::prost::alloc::vec::Vec<SavedRunScore>,
 }
 impl ::prost::Name for SessionView {
 const NAME: &'static str = "SessionView";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SessionView".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SessionView".into() }}
+/// One game's saved run scores: the outgoing run's per-member scores,
+/// kept under its game when a switch leaves it (#84 `HistoryKeptOnSwitch`).
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SavedRunScore {
+    /// The game whose run these scores belong to.
+    #[prost(enumeration="Game", tag="1")]
+    pub game: i32,
+    /// The saved run's scores, grouped as `game_scores` groups them
+    /// (teamed seats share one entry).
+    #[prost(message, repeated, tag="2")]
+    pub scores: ::prost::alloc::vec::Vec<GameScore>,
+}
+impl ::prost::Name for SavedRunScore {
+const NAME: &'static str = "SavedRunScore";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SavedRunScore".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SavedRunScore".into() }}
 /// One member of a session, as seen by the viewer.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

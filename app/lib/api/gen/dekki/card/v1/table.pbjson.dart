@@ -477,6 +477,14 @@ const SessionView$json = {
       '10': 'leaderMemberId',
       '17': true
     },
+    {
+      '1': 'saved_run_scores',
+      '3': 18,
+      '4': 3,
+      '5': 11,
+      '6': '.dekki.card.v1.SavedRunScore',
+      '10': 'savedRunScores'
+    },
   ],
   '8': [
     {'1': '_join_code'},
@@ -500,8 +508,37 @@ final $typed_data.Uint8List sessionViewDescriptor = $convert.base64Decode(
     'CUgAUghqb2luQ29kZYgBARIjCg1kZWZhdWx0X3N0YWNrGA4gASgEUgxkZWZhdWx0U3RhY2sSIw'
     'oLZ2FtZV9ydW5faWQYDyABKAlIAVIJZ2FtZVJ1bklkiAEBEjkKC2dhbWVfc2NvcmVzGBAgAygL'
     'MhguZGVra2kuY2FyZC52MS5HYW1lU2NvcmVSCmdhbWVTY29yZXMSLQoQbGVhZGVyX21lbWJlcl'
-    '9pZBgRIAEoCUgCUg5sZWFkZXJNZW1iZXJJZIgBAUIMCgpfam9pbl9jb2RlQg4KDF9nYW1lX3J1'
-    'bl9pZEITChFfbGVhZGVyX21lbWJlcl9pZA==');
+    '9pZBgRIAEoCUgCUg5sZWFkZXJNZW1iZXJJZIgBARJGChBzYXZlZF9ydW5fc2NvcmVzGBIgAygL'
+    'MhwuZGVra2kuY2FyZC52MS5TYXZlZFJ1blNjb3JlUg5zYXZlZFJ1blNjb3Jlc0IMCgpfam9pbl'
+    '9jb2RlQg4KDF9nYW1lX3J1bl9pZEITChFfbGVhZGVyX21lbWJlcl9pZA==');
+
+@$core.Deprecated('Use savedRunScoreDescriptor instead')
+const SavedRunScore$json = {
+  '1': 'SavedRunScore',
+  '2': [
+    {
+      '1': 'game',
+      '3': 1,
+      '4': 1,
+      '5': 14,
+      '6': '.dekki.card.v1.Game',
+      '10': 'game'
+    },
+    {
+      '1': 'scores',
+      '3': 2,
+      '4': 3,
+      '5': 11,
+      '6': '.dekki.card.v1.GameScore',
+      '10': 'scores'
+    },
+  ],
+};
+
+/// Descriptor for `SavedRunScore`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List savedRunScoreDescriptor = $convert.base64Decode(
+    'Cg1TYXZlZFJ1blNjb3JlEicKBGdhbWUYASABKA4yEy5kZWtraS5jYXJkLnYxLkdhbWVSBGdhbW'
+    'USMAoGc2NvcmVzGAIgAygLMhguZGVra2kuY2FyZC52MS5HYW1lU2NvcmVSBnNjb3Jlcw==');
 
 @$core.Deprecated('Use memberViewDescriptor instead')
 const MemberView$json = {

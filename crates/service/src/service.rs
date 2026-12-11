@@ -1813,6 +1813,10 @@ where
             // moment the owner acts; leader-only commands re-check
             // the same synced leader at commit.
             leader_member_id: leader.map(|member| member.0.to_string()),
+            // Each game's saved run scores (#116), captured
+            // member-keyed at the switch that left the game, so the
+            // switch sheet can show the target game's kept scores.
+            saved_run_scores: state.saved_scores.clone(),
         })
     }
 }

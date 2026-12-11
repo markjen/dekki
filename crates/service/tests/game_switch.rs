@@ -232,6 +232,28 @@ fn one_table_walks_holdem_hearts_big_two_euchre_holdem() {
     assert!(state.flow.is_none(), "the new run starts from a fresh flow");
     assert_eq!(state.run_history.scores(Game::Holdem), holdem_scores);
     assert_eq!(state.run_history.scores(Game::Hearts), [0; MAX_SEATS]);
+    // The member-keyed copy the session view projects (#116): one
+    // Hold'em entry naming the members who earned the run's point,
+    // so it stays correct after the reseat above.
+    assert_eq!(state.saved_scores.len(), 1);
+    let saved_holdem = &state.saved_scores[0];
+    assert_eq!(saved_holdem.game, ProtoGame::TexasHoldEm as i32);
+    assert_eq!(
+        saved_holdem
+            .scores
+            .iter()
+            .map(|score| score.points)
+            .sum::<i64>(),
+        1,
+        "the saved Hold'em run keeps its one point"
+    );
+    assert!(
+        saved_holdem
+            .scores
+            .iter()
+            .all(|score| !score.member_ids.is_empty()),
+        "saved scores name their members"
+    );
 
     // A Hearts hand starts with the rail waiting, and switching
     // mid-hand is refused: browsing only until the hand ends.
@@ -306,6 +328,17 @@ fn one_table_walks_holdem_hearts_big_two_euchre_holdem() {
         "stacks are preserved across the poker gap"
     );
     assert_eq!(state.run_history.scores(Game::Holdem), holdem_scores);
+    // One saved entry per game whose run actually began (Hold'em and
+    // Hearts here; the Big Two and Euchre selections never dealt, so
+    // they saved nothing), and no duplicates.
+    let mut saved_games: Vec<i32> = state.saved_scores.iter().map(|saved| saved.game).collect();
+    saved_games.sort_unstable();
+    saved_games.dedup();
+    assert_eq!(saved_games.len(), state.saved_scores.len());
+    assert_eq!(
+        saved_games,
+        [ProtoGame::TexasHoldEm as i32, ProtoGame::Hearts as i32]
+    );
 
     // Only the leader switches: a member's switch is refused and
     // changes nothing.
@@ -328,13 +361,14 @@ fn one_table_walks_holdem_hearts_big_two_euchre_holdem() {
     let json = serde_json::to_vec(&state).expect("the head encodes");
     let back: SessionState = serde_json::from_slice(&json).expect("the head decodes");
     assert_eq!(back.run_history.scores(Game::Holdem), holdem_scores);
+    assert_eq!(back.saved_scores, state.saved_scores);
     let mut value = serde_json::to_value(&state).expect("the head encodes");
-    value
-        .as_object_mut()
-        .expect("the head is an object")
-        .remove("run_history");
+    let object = value.as_object_mut().expect("the head is an object");
+    object.remove("run_history");
+    object.remove("saved_scores");
     let old: SessionState = serde_json::from_value(value).expect("an old head decodes");
     assert_eq!(old.run_history.scores(Game::Holdem), [0; MAX_SEATS]);
+    assert!(old.saved_scores.is_empty());
 }
 
 #[test]

@@ -58,6 +58,48 @@ pub mod proto_bytes {
         M::decode(bytes.as_slice()).map_err(D::Error::custom)
     }
 
+    /// The same encoding for a list of messages (a JSON array of
+    /// base64 protobuf bytes, in order).
+    pub mod vec {
+        use prost::Message;
+        use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+        /// Serialize each message as base64 protobuf bytes.
+        ///
+        /// # Errors
+        ///
+        /// Returns the serializer's error; encoding never fails.
+        pub fn serialize<M: Message, S: Serializer>(
+            messages: &[M],
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
+            use base64::{Engine as _, engine::general_purpose::STANDARD};
+            let encoded: Vec<String> = messages
+                .iter()
+                .map(|message| STANDARD.encode(message.encode_to_vec()))
+                .collect();
+            encoded.serialize(serializer)
+        }
+
+        /// Deserialize messages stored by [`serialize`].
+        ///
+        /// # Errors
+        ///
+        /// Fails on invalid base64 or a protobuf decode error.
+        pub fn deserialize<'de, M: Message + Default, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Vec<M>, D::Error> {
+            #[derive(Deserialize)]
+            struct Wrapped<M: Message + Default>(
+                #[serde(deserialize_with = "super::deserialize")] M,
+            );
+            Ok(Vec::<Wrapped<M>>::deserialize(deserializer)?
+                .into_iter()
+                .map(|Wrapped(message)| message)
+                .collect())
+        }
+    }
+
     /// The same encoding for an optional message (`null` when absent).
     pub mod option {
         use prost::Message;

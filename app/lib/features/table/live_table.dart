@@ -36,11 +36,13 @@ import '../../games/euchre/euchre_table_adapter.dart';
 import '../../games/hearts/hearts_table_adapter.dart';
 import '../../games/holdem/holdem_table_adapter.dart';
 import '../join/share_invite_page.dart';
+import '../lobby/game_settings.dart';
 import '../lobby/lobby_screen.dart';
 import '../lobby/lobby_view_model.dart'
     show LobbyRailHand, LobbyViewModel, seatCountForGame;
 import 'live_game_views.dart';
 import 'report_name_dialog.dart';
+import 'switch/switch_preview.dart';
 import 'table_screen.dart';
 
 /// A table the player just created, joined, or reopened.
@@ -203,6 +205,44 @@ class _LiveTablePageState extends State<LiveTablePage> {
     );
   }
 
+  /// Commits a confirmed switch from the table screen (#116):
+  /// `selectGame` for the preview's target, which the service routes
+  /// through the #84 switch commit (#614 — prefill reseat, saved
+  /// scores, stacks preserved). Settings are the lobby defaults for
+  /// the target game, except Hold'em seats, which must match the
+  /// preview the leader confirmed (a four-seat table previews six,
+  /// not the lobby's ten-seat default). The committed snapshot is
+  /// between hands, so this page swaps back to the lobby — everyone
+  /// returns there. Throws when the command does not commit, so the
+  /// table screen can report it.
+  Future<void> _switchGame(SwitchPreview preview) async {
+    final session = _state.session;
+    final game = LobbyGame.fromProto(preview.game);
+    if (session == null || game == null) {
+      throw StateError('No table to switch');
+    }
+    var settings = LobbyGameSettings.defaultsFor(
+      game,
+      session.hasSelectedRules() ? session.selectedRules : null,
+      currentDefaultStack: session.defaultStack.toInt(),
+    );
+    if (game == LobbyGame.texasHoldEm &&
+        settings.seats != preview.targetSeatCount) {
+      settings = LobbyGameSettings.holdEm(
+        seats: preview.targetSeatCount,
+        smallBlind: settings.smallBlind,
+        bigBlind: settings.bigBlind,
+        startingStack: settings.startingStack,
+      );
+    }
+    final result = await widget.commands.submit(
+      ApplyCommandRequest(selectGame: settings.toRules()),
+    );
+    if (result.outcome != TableCommandOutcome.committed) {
+      throw StateError('Switch did not commit: ${result.outcome}');
+    }
+  }
+
   void _closed() {
     widget.onClosed?.call();
     final navigator = Navigator.of(context);
@@ -261,6 +301,7 @@ class _LiveTablePageState extends State<LiveTablePage> {
             : TablePeekMode.nearby,
         onReportPlayer: widget.onReportName,
         onBlockPlayer: widget.onBlockPlayer,
+        onSwitchGame: _switchGame,
       );
     }
     // The owner sees the join code in the session view; the creator
