@@ -24,6 +24,30 @@ String formatTurnRemaining(Duration remaining) {
   return '$hours:${restMinutes.toString().padLeft(2, '0')}:${rest.toString().padLeft(2, '0')} left';
 }
 
+/// Spells the time left on a turn deadline out for a screen reader
+/// (#115): `Time left to act: 1 minute 30 seconds`, with the same
+/// round-up as [formatTurnRemaining] so the two never disagree. A
+/// deadline that has passed reads `Time's up`, as the visible label
+/// does. The visible `1:30 left` carries no context and reads as a
+/// bare clock time, so the timer announces this instead.
+String describeTurnRemaining(Duration remaining) {
+  if (remaining <= Duration.zero) {
+    return "Time's up";
+  }
+  final totalSeconds =
+      (remaining.inMicroseconds - 1) ~/ Duration.microsecondsPerSecond + 1;
+  final hours = totalSeconds ~/ 3600;
+  final minutes = (totalSeconds % 3600) ~/ 60;
+  final seconds = totalSeconds % 60;
+  String part(int value, String unit) => '$value $unit${value == 1 ? '' : 's'}';
+  final parts = [
+    if (hours > 0) part(hours, 'hour'),
+    if (minutes > 0) part(minutes, 'minute'),
+    if (seconds > 0) part(seconds, 'second'),
+  ];
+  return 'Time left to act: ${parts.join(' ')}';
+}
+
 /// A ticking countdown for the acting member's turn deadline (#231).
 ///
 /// The parent renders this only when the hand carries
@@ -89,9 +113,22 @@ class _TurnTimerState extends State<TurnTimer> {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      formatTurnRemaining(widget.deadline.difference(_now())),
-      style: Theme.of(context).textTheme.bodyMedium,
+    final remaining = widget.deadline.difference(_now());
+    // Screen readers get the spelled-out label, not the bare visible
+    // countdown (#115). While ticking this is deliberately not a live
+    // region — announcing every second would talk over the hand — so
+    // the time is there on demand; expiry is the one transition that
+    // announces, by becoming a live region as it lands on "Time's up".
+    return Semantics(
+      container: true,
+      liveRegion: remaining <= Duration.zero,
+      label: describeTurnRemaining(remaining),
+      child: ExcludeSemantics(
+        child: Text(
+          formatTurnRemaining(remaining),
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+      ),
     );
   }
 }
