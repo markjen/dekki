@@ -13,8 +13,8 @@
 /// the hand starts. Members update through the lobby poll.
 ///
 /// Callers build the page through a [LiveTableBuilder] so the app can
-/// wire the online transport (staging/prod), the dev fake, or — with
-/// #575 — the local host, without the create/join/home screens knowing
+/// wire the online transport (staging/prod), the dev fake, or the
+/// local host (#575), without the create/join/home screens knowing
 /// which. Without a builder those screens keep their old behaviour,
 /// which is what their unit tests exercise.
 library;
@@ -52,6 +52,8 @@ final class LiveTableHandle {
     this.displayName,
     this.isHost = false,
     this.linkBase,
+    this.isNearby = false,
+    this.builder,
   });
 
   final String sessionId;
@@ -70,6 +72,20 @@ final class LiveTableHandle {
 
   /// Base URL for invite join links; null keeps the prod default.
   final Uri? linkBase;
+
+  /// Whether this table is hosted on a nearby device (#575). A Nearby
+  /// table applies the hold-to-peek default (`HoldToPeek.nearby`):
+  /// cards stay face down until held, because the other players are
+  /// in the room. The session view's authority does not carry this
+  /// yet (the service reports cloud authority for local sessions), so
+  /// the flow that opened the table marks it here.
+  final bool isNearby;
+
+  /// The builder that opened this table, when it is not Home's online
+  /// builder — a Nearby table must reopen over its local host, not
+  /// the cloud (#575). The Table tab prefers this over its own
+  /// builder; null keeps Home's.
+  final LiveTableBuilder? builder;
 
   @override
   bool operator ==(Object other) =>
@@ -101,6 +117,7 @@ class LiveTablePage extends StatefulWidget {
     required this.commands,
     this.onReportName,
     this.onClosed,
+    this.sharePageBuilder,
     super.key,
   });
 
@@ -115,6 +132,11 @@ class LiveTablePage extends StatefulWidget {
   /// Embedded on the Table tab there is nothing to pop, so the host
   /// uses this to clear the active table.
   final VoidCallback? onClosed;
+
+  /// What Share invite opens, when the default online share page is
+  /// wrong — the Nearby creator passes the pairing-QR share screen
+  /// (#575). Null keeps [ShareInvitePage] over the invite code.
+  final WidgetBuilder? sharePageBuilder;
 
   @override
   State<LiveTablePage> createState() => _LiveTablePageState();
@@ -176,6 +198,14 @@ class _LiveTablePageState extends State<LiveTablePage> {
   }
 
   void _shareInvite(String code) {
+    final sharePageBuilder = widget.sharePageBuilder;
+    if (sharePageBuilder != null) {
+      unawaited(
+        Navigator.of(context)
+            .push<void>(MaterialPageRoute(builder: sharePageBuilder)),
+      );
+      return;
+    }
     final title = _state.session?.title ?? widget.table.title;
     unawaited(
       Navigator.of(context).push<void>(
@@ -211,6 +241,12 @@ class _LiveTablePageState extends State<LiveTablePage> {
           _ => TableSeatCount.ten,
         },
         adapter: _adapterFor(game),
+        // A table marked Nearby holds cards face down until held
+        // (#575, the HoldToPeek.nearby default); online tables keep
+        // the authority-based default.
+        peekMode: widget.table.isNearby
+            ? TablePeekMode.always
+            : TablePeekMode.nearby,
         onReportPlayer: widget.onReportName,
       );
     }
@@ -223,7 +259,9 @@ class _LiveTablePageState extends State<LiveTablePage> {
       sync: widget.sync,
       commands: widget.commands,
       inviteCode: inviteCode,
-      onShareInvite: inviteCode == null ? null : () => _shareInvite(inviteCode),
+      onShareInvite: inviteCode == null && widget.sharePageBuilder == null
+          ? null
+          : () => _shareInvite(inviteCode ?? ''),
       onReportTableName: widget.onReportName,
       railHandOf: LobbyRailHand.fromSession,
       onLeftTable: _closed,

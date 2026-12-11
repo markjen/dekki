@@ -232,7 +232,9 @@ class _HomeShellState extends State<HomeShell> {
 
   Widget _buildTableTab(BuildContext context) {
     final table = _activeTable;
-    final builder = widget.liveTableBuilder;
+    // A table opened over a local host reopens over that host, not
+    // the cloud builder (#575).
+    final builder = table?.builder ?? widget.liveTableBuilder;
     if (table == null || builder == null) {
       return const Center(child: Text('No active table'));
     }
