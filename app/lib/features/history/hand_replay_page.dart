@@ -237,10 +237,9 @@ class _ReplayFelt extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
+            _FeltHeading(
               step == 0 ? 'Before the hand' : 'Board',
               style: headingStyle,
-              textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
             SizedBox(
@@ -259,11 +258,7 @@ class _ReplayFelt extends StatelessWidget {
             ),
             if (state.ownCards.isNotEmpty) ...[
               const SizedBox(height: 12),
-              Text(
-                'Your cards',
-                style: headingStyle,
-                textAlign: TextAlign.center,
-              ),
+              _FeltHeading('Your cards', style: headingStyle),
               const SizedBox(height: 8),
               Center(
                 child: Wrap(
@@ -277,7 +272,7 @@ class _ReplayFelt extends StatelessWidget {
             ],
             if (dealt.isNotEmpty) ...[
               const SizedBox(height: 12),
-              Text('Dealt', style: headingStyle, textAlign: TextAlign.center),
+              _FeltHeading('Dealt', style: headingStyle),
               const SizedBox(height: 8),
               Wrap(
                 alignment: WrapAlignment.center,
@@ -291,11 +286,7 @@ class _ReplayFelt extends StatelessWidget {
             ],
             if (revealed.isNotEmpty) ...[
               const SizedBox(height: 12),
-              Text(
-                'Shown at showdown',
-                style: headingStyle,
-                textAlign: TextAlign.center,
-              ),
+              _FeltHeading('Shown at showdown', style: headingStyle),
               const SizedBox(height: 8),
               Wrap(
                 alignment: WrapAlignment.center,
@@ -320,6 +311,25 @@ class _ReplayFelt extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A felt section label as a heading a screen reader can navigate to;
+/// as plain text it was unreachable by heading navigation (#115), the
+/// gap fixed for Settings sections in #639 and History sections in
+/// #641.
+class _FeltHeading extends StatelessWidget {
+  const _FeltHeading(this.label, {required this.style});
+
+  final String label;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      header: true,
+      child: Text(label, style: style, textAlign: TextAlign.center),
     );
   }
 }
@@ -436,11 +446,24 @@ class _StepList extends StatelessWidget {
       itemBuilder: (context, index) {
         final event = events[index];
         final current = index + 1 == step;
+        final description = replayEventDescription(
+          event,
+          viewerMemberId: viewerMemberId,
+        );
         return ListTile(
           selected: current,
-          leading: CircleAvatar(radius: 14, child: Text('${index + 1}')),
+          // The step number is carried by the row's semantic label
+          // below; left in, the bare number merges into the label as
+          // a prefix ("1\nHand started") with no "Step N of M"
+          // context for screen readers (#115), as with the avatar
+          // initials on the lobby/Home/History rows.
+          leading: ExcludeSemantics(
+            child: CircleAvatar(radius: 14, child: Text('${index + 1}')),
+          ),
           title: Text(
-            replayEventDescription(event, viewerMemberId: viewerMemberId),
+            description,
+            semanticsLabel:
+                'Step ${index + 1} of ${events.length}: $description',
             style: Theme.of(context).textTheme.bodyMedium
                 ?.copyWith(fontWeight: current ? FontWeight.bold : null),
           ),
