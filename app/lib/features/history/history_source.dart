@@ -13,8 +13,11 @@ import 'package:fixnum/fixnum.dart';
 ///
 /// The service implements all four history RPCs. [GrpcHistorySource]
 /// wraps the generated client and relies on its caller for transport and
-/// authentication. The app currently uses [FakeHistorySource] in the dev
-/// flavor and [UnavailableHistorySource] in other builds.
+/// authentication. The app uses [FakeHistorySource] in the dev flavor
+/// and a live `HistorySource` over the authenticated table-service
+/// client in staging/prod (wired in `app/lib/app.dart`);
+/// [UnavailableHistorySource] is only the fallback for a shell built
+/// without a history source.
 abstract interface class HistorySource {
   Future<ListMySessionsResponse> listMySessions({
     String pageToken = '',
@@ -171,8 +174,8 @@ final class UnavailableHistorySource implements HistorySource {
 /// Used in the dev flavor and in tests. The rows mirror the
 /// `docs/ui-mockups/index.html` "History & chips" screen (Friday cards,
 /// hand 12, the +510 / −140 / −220 / +240 ledger ending at a 1,150
-/// balance) so the screens render the same rows the real service will
-/// return once it is wired in.
+/// balance) so the screens render the same shape of rows the live
+/// service returns in staging/prod.
 ///
 /// Page tokens are opaque to callers; this fake encodes the offset as a
 /// decimal string, which is its own local format — never construct or

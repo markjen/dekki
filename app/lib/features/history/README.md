@@ -6,7 +6,8 @@ Hand history, replay viewer, and ledger history UI (owned by #99).
   (`ListMySessions`, `ListHands`, `GetHand`, `ListChipEntries`), the
   `GrpcHistorySource` adapter over the generated client, the
   `FakeHistorySource` (dev flavor + tests), and the
-  `UnavailableHistorySource` (production until a live transport exists).
+  `UnavailableHistorySource` fallback for a shell built without a
+  history source.
 - `history_formatting.dart` — pure display helpers: game names, dates,
   chip deltas, ledger titles, hand grouping, replay step descriptions.
 - `replay_state.dart` — pure fold of replay `EventView`s into the public
@@ -26,9 +27,15 @@ Hand history, replay viewer, and ledger history UI (owned by #99).
 ## Seams and limits
 
 - All four history RPCs are implemented server-side. `ListMySessions`
-  uses the account index added in #257. The app shows its unavailable
-  state outside the dev flavor until it supplies an authenticated
-  `CardTableServiceApi` to `GrpcHistorySource` (#99).
+  uses the account index added in #257, and `GetHand` replays through
+  the #55 visibility function. The app wires the live source in
+  staging/prod (`TableServiceInviteServices` implements
+  `HistorySource` over the authenticated table-service client; see
+  `app/lib/app.dart`) and `FakeHistorySource` in the dev flavor. A
+  participant's own dealt cards still depend on authoritative
+  card-movement recording in game flow (#73, via #86): until then the
+  replay shows the public faces the API returns and counts for the
+  rest, with no client-side reveal.
 - The history API carries no member display names, so actors are
   labelled by member ID throughout. A member directory (or names in
   the hand response) is a follow-up.
