@@ -2244,10 +2244,16 @@ pub struct MemberView {
     /// Whether the member is ready to play.
     #[prost(bool, tag="5")]
     pub ready: bool,
+    /// Whether the member is Away: no authenticated activity for 60 seconds
+    /// (#75, spec/Presence.tla). Display only — Away never retires, seats or
+    /// unseats anyone, and any authenticated activity clears it at once.
+    /// Clients show the dotted-ring Away seat tag.
+    #[prost(bool, tag="6")]
+    pub away: bool,
     /// Whether the viewer has blocked this member (#71). Only the viewer's
     /// own blocks are shown; whether this member blocked the viewer is
     /// never revealed.
-    #[prost(bool, tag="6")]
+    #[prost(bool, tag="7")]
     pub blocked_by_viewer: bool,
 }
 impl ::prost::Name for MemberView {

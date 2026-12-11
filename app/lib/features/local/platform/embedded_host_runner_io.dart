@@ -19,9 +19,15 @@ final class EmbeddedHostRunner implements LocalHostRunner {
   /// building the app never touches native code until a Nearby table
   /// is created.
   EmbeddedHostRunner({DekkiHost Function()? host})
-    : _newHost = host ?? DekkiHost.new;
+    : _newHost = host ?? DekkiHost.new,
+      _platformHost = host == null;
 
   final DekkiHost Function() _newHost;
+
+  /// Whether [_newHost] is the platform FFI host, which exists only
+  /// on Android and iOS. An injected host is a test seam and runs
+  /// anywhere.
+  final bool _platformHost;
   Future<LocalHostInfo>? _started;
 
   @override
@@ -41,6 +47,15 @@ final class EmbeddedHostRunner implements LocalHostRunner {
   }
 
   Future<LocalHostInfo> _start() async {
+    // The FFI host ships only on Android and iOS; elsewhere (desktop,
+    // and widget tests, where the target platform defaults to Android
+    // on a desktop host) report unavailable at once, like the web
+    // stub, instead of hanging on platform channels that never answer
+    // (#576: offline Home auto-starts the host, so a hang there left
+    // its loading state up forever).
+    if (_platformHost && !Platform.isAndroid && !Platform.isIOS) {
+      throw UnsupportedError('no embedded host on this platform');
+    }
     final support = await getApplicationSupportDirectory();
     final dir = Directory('${support.path}/local-host');
     await dir.create(recursive: true);

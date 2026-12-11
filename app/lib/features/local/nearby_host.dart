@@ -145,27 +145,45 @@ final class NearbyTableCreator implements TableCreator {
 
   /// This device's credential on its own host, pairing first if none
   /// is stored.
-  Future<String> _pairedToken(LocalHostInfo host) async {
-    final stored = await _credentialStore.read(host.fingerprint);
-    if (stored != null) return stored.credential;
-    final pairing = pairingFromQr(
-      LocalPairQrPayload(
-        host: '127.0.0.1:${host.port}',
-        fingerprint: host.fingerprint,
-        code: host.localCode,
-      ),
-      clientFactory: _clientFactory,
-      credentialStore: _credentialStore,
-    );
-    try {
-      await pairing.pair(code: host.localCode);
-    } finally {
-      pairing.close();
-    }
-    final paired = await _credentialStore.read(host.fingerprint);
-    if (paired == null) {
-      throw const InviteException(InviteFailure.unavailable);
-    }
-    return paired.credential;
+  Future<String> _pairedToken(LocalHostInfo host) => pairedLocalToken(
+    host,
+    clientFactory: _clientFactory,
+    credentialStore: _credentialStore,
+  );
+}
+
+/// This device's credential on its own [host], pairing first if none
+/// is stored.
+///
+/// Pairing runs over loopback with the host's own code and pin (the QR
+/// trust path), so the paired principal is the one Create → Nearby
+/// created tables as — the principal offline Resume lists and reopens
+/// them as (#576). Throws [InviteException] (`unavailable`) when
+/// pairing stores no credential.
+Future<String> pairedLocalToken(
+  LocalHostInfo host, {
+  required PinnedClientFactory clientFactory,
+  required LocalCredentialStore credentialStore,
+}) async {
+  final stored = await credentialStore.read(host.fingerprint);
+  if (stored != null) return stored.credential;
+  final pairing = pairingFromQr(
+    LocalPairQrPayload(
+      host: '127.0.0.1:${host.port}',
+      fingerprint: host.fingerprint,
+      code: host.localCode,
+    ),
+    clientFactory: clientFactory,
+    credentialStore: credentialStore,
+  );
+  try {
+    await pairing.pair(code: host.localCode);
+  } finally {
+    pairing.close();
   }
+  final paired = await credentialStore.read(host.fingerprint);
+  if (paired == null) {
+    throw const InviteException(InviteFailure.unavailable);
+  }
+  return paired.credential;
 }

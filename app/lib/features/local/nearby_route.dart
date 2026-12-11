@@ -1,6 +1,6 @@
-/// The production wiring for Nearby play (#111): Join nearby and
-/// Create → Nearby, both landing in the lobby over the local host
-/// (#575).
+/// The production wiring for Nearby play (#111): Join nearby,
+/// Create → Nearby and offline Resume, all landing in the lobby over
+/// the local host (#575, #576).
 ///
 /// Home shows **Join nearby** only where [nearbyJoinBuilder] is
 /// non-null: Android and iOS, the platforms with a LAN browser, a
@@ -13,7 +13,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/local_tls.dart';
 import '../home/create_table_page.dart';
+import '../home/home_shell.dart' show LocalTablesFlow;
 import 'local_live_table.dart';
+import 'local_resume.dart';
 import 'nearby_host.dart';
 import 'nearby_join_page.dart';
 import 'nearby_share_page.dart';
@@ -63,18 +65,43 @@ Widget buildNearbyJoinPage(BuildContext context) {
   );
 }
 
-/// Create → Nearby for Home, or null where nearby play is not offered
-/// on [platform] (defaults to this device).
-NearbyCreateFlow? nearbyCreateFlow({TargetPlatform? platform, bool? isWeb}) {
+/// Create → Nearby and offline Resume over one embedded host (#576).
+///
+/// Both flows share the app run's one [LocalHostRunner] and credential
+/// store, so the host starts at most once and Resume reopens tables
+/// as the principal Create paired. Build once per app run.
+final class NearbyFlows {
+  /// Creates the flows.
+  const NearbyFlows({required this.create, required this.resume});
+
+  /// Create → Nearby for Home's create flow.
+  final NearbyCreateFlow create;
+
+  /// Tables on this device for offline Home.
+  final LocalTablesFlow resume;
+}
+
+/// The Nearby flows for Home, or null where nearby play is not
+/// offered on [platform] (defaults to this device).
+NearbyFlows? nearbyFlows({TargetPlatform? platform, bool? isWeb}) {
   if (nearbyJoinBuilder(platform: platform, isWeb: isWeb) == null) {
     return null;
   }
   final store = LocalCredentialStore();
-  return buildNearbyCreateFlow(
-    NearbyTableCreator(runner: EmbeddedHostRunner(), credentialStore: store),
-    credentialStore: store,
+  final runner = EmbeddedHostRunner();
+  return NearbyFlows(
+    create: buildNearbyCreateFlow(
+      NearbyTableCreator(runner: runner, credentialStore: store),
+      credentialStore: store,
+    ),
+    resume: LocalTableResumer(runner: runner, credentialStore: store),
   );
 }
+
+/// Create → Nearby for Home, or null where nearby play is not offered
+/// on [platform] (defaults to this device).
+NearbyCreateFlow? nearbyCreateFlow({TargetPlatform? platform, bool? isWeb}) =>
+    nearbyFlows(platform: platform, isWeb: isWeb)?.create;
 
 /// The Create → Nearby flow over [creator]: create on this device's
 /// host, then land in the lobby over it (#575), with the Nearby share

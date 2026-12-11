@@ -1968,6 +1968,7 @@ class MemberView extends $pb.GeneratedMessage {
     $core.int? seatNumber,
     $fixnum.Int64? stack,
     $core.bool? ready,
+    $core.bool? away,
     $core.bool? blockedByViewer,
   }) {
     final $result = create();
@@ -1985,6 +1986,9 @@ class MemberView extends $pb.GeneratedMessage {
     }
     if (ready != null) {
       $result.ready = ready;
+    }
+    if (away != null) {
+      $result.away = away;
     }
     if (blockedByViewer != null) {
       $result.blockedByViewer = blockedByViewer;
@@ -2009,7 +2013,8 @@ class MemberView extends $pb.GeneratedMessage {
     ..a<$fixnum.Int64>(4, _omitFieldNames ? '' : 'stack', $pb.PbFieldType.OU6,
         defaultOrMaker: $fixnum.Int64.ZERO)
     ..aOB(5, _omitFieldNames ? '' : 'ready')
-    ..aOB(6, _omitFieldNames ? '' : 'blockedByViewer')
+    ..aOB(6, _omitFieldNames ? '' : 'away')
+    ..aOB(7, _omitFieldNames ? '' : 'blockedByViewer')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -2098,20 +2103,36 @@ class MemberView extends $pb.GeneratedMessage {
   @$pb.TagNumber(5)
   void clearReady() => clearField(5);
 
-  /// Whether the viewer has blocked this member (#71). Only the viewer's
-  /// own blocks are shown; whether this member blocked the viewer is
-  /// never revealed.
+  /// Whether the member is Away: no authenticated activity for 60 seconds
+  /// (#75, spec/Presence.tla). Display only — Away never retires, seats or
+  /// unseats anyone, and any authenticated activity clears it at once.
+  /// Clients show the dotted-ring Away seat tag.
   @$pb.TagNumber(6)
-  $core.bool get blockedByViewer => $_getBF(5);
+  $core.bool get away => $_getBF(5);
   @$pb.TagNumber(6)
-  set blockedByViewer($core.bool v) {
+  set away($core.bool v) {
     $_setBool(5, v);
   }
 
   @$pb.TagNumber(6)
-  $core.bool hasBlockedByViewer() => $_has(5);
+  $core.bool hasAway() => $_has(5);
   @$pb.TagNumber(6)
-  void clearBlockedByViewer() => clearField(6);
+  void clearAway() => clearField(6);
+
+  /// Whether the viewer has blocked this member (#71). Only the viewer's
+  /// own blocks are shown; whether this member blocked the viewer is
+  /// never revealed.
+  @$pb.TagNumber(7)
+  $core.bool get blockedByViewer => $_getBF(6);
+  @$pb.TagNumber(7)
+  set blockedByViewer($core.bool v) {
+    $_setBool(6, v);
+  }
+
+  @$pb.TagNumber(7)
+  $core.bool hasBlockedByViewer() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearBlockedByViewer() => clearField(7);
 }
 
 /// The view of the hand in progress, as seen by the requesting member.

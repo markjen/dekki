@@ -520,7 +520,8 @@ const MemberView$json = {
     },
     {'1': 'stack', '3': 4, '4': 1, '5': 4, '10': 'stack'},
     {'1': 'ready', '3': 5, '4': 1, '5': 8, '10': 'ready'},
-    {'1': 'blocked_by_viewer', '3': 6, '4': 1, '5': 8, '10': 'blockedByViewer'},
+    {'1': 'away', '3': 6, '4': 1, '5': 8, '10': 'away'},
+    {'1': 'blocked_by_viewer', '3': 7, '4': 1, '5': 8, '10': 'blockedByViewer'},
   ],
   '8': [
     {'1': '_seat_number'},
@@ -531,8 +532,9 @@ const MemberView$json = {
 final $typed_data.Uint8List memberViewDescriptor = $convert.base64Decode(
     'CgpNZW1iZXJWaWV3EhsKCW1lbWJlcl9pZBgBIAEoCVIIbWVtYmVySWQSIQoMZGlzcGxheV9uYW'
     '1lGAIgASgJUgtkaXNwbGF5TmFtZRIkCgtzZWF0X251bWJlchgDIAEoDUgAUgpzZWF0TnVtYmVy'
-    'iAEBEhQKBXN0YWNrGAQgASgEUgVzdGFjaxIUCgVyZWFkeRgFIAEoCFIFcmVhZHkSKgoRYmxvY2'
-    'tlZF9ieV92aWV3ZXIYBiABKAhSD2Jsb2NrZWRCeVZpZXdlckIOCgxfc2VhdF9udW1iZXI=');
+    'iAEBEhQKBXN0YWNrGAQgASgEUgVzdGFjaxIUCgVyZWFkeRgFIAEoCFIFcmVhZHkSEgoEYXdheR'
+    'gGIAEoCFIEYXdheRIqChFibG9ja2VkX2J5X3ZpZXdlchgHIAEoCFIPYmxvY2tlZEJ5Vmlld2Vy'
+    'Qg4KDF9zZWF0X251bWJlcg==');
 
 @$core.Deprecated('Use handViewDescriptor instead')
 const HandView$json = {

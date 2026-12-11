@@ -13,5 +13,11 @@ uses `FakeRecentTablesSource` in the dev flavor and
 `EmptyRecentTablesSource` elsewhere, so no fake tables appear in production
 builds. Swapping in the real call is a one-line change in `app.dart`.
 
+When the cloud Recent tables list is unavailable, Home also shows the
+tables hosted on this device with Resume (#576), through the
+`LocalTablesFlow` hook in `home_shell.dart`; the local feature
+implements it over the embedded host, and `app.dart` wires it where the
+device can host.
+
 `router.dart` (in `app/`) holds the `/j/<code>` invite route and the join
 preview page; the create/join flow itself is #81.

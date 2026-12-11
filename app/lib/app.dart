@@ -40,9 +40,10 @@ class _DekkiAppState extends State<DekkiApp> {
   /// Leave/Archive (#541).
   LiveTableHandle? _activeTable;
 
-  /// Create → Nearby (#111), built once per app run: it owns the
-  /// embedded host runner, which must start at most once.
-  final _nearbyCreate = nearbyCreateFlow();
+  /// Create → Nearby and offline Resume (#111, #576), built once per
+  /// app run: they share the embedded host runner, which must start
+  /// at most once.
+  final _nearby = nearbyFlows();
 
   @override
   void initState() {
@@ -141,7 +142,10 @@ class _DekkiAppState extends State<DekkiApp> {
         // Join nearby (#111): Android and iOS only.
         nearbyJoinBuilder: nearbyJoinBuilder(),
         // Create → Nearby (#111): Android and iOS only.
-        nearbyCreate: _nearbyCreate,
+        nearbyCreate: _nearby?.create,
+        // Offline Resume (#576): tables on this device when the
+        // cloud list is unavailable; Android and iOS only.
+        localTables: _nearby?.resume,
         settingsBuilder: (context) => SettingsPage(
           controller: _settingsController,
           config: widget.config,

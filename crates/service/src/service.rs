@@ -1,7 +1,8 @@
 //! The table service: authenticated [`CardTableService`] RPCs over the
 //! store and the command processor.
 //!
-//! The service owns no durable state beyond the store: every mutation goes
+//! The service owns no durable state beyond the store (presence/Away
+//! marks, #75, are per-process display state): every mutation goes
 //! through [`dekki_store::execute`] against [`TableMachine`], so a lost
 //! response is recovered by retrying the exact request (the receipt replays
 //! it). Session IDs are derived deterministically from the creator and
@@ -64,6 +65,7 @@ use dekki_table::{
     },
     lifecycle::MemberId,
     projection::{chip_entry, hand_id_for},
+    timer::presence::PresenceTracker,
 };
 use rand::RngCore;
 use serde_json::json;
@@ -382,6 +384,16 @@ pub struct Service<St, V> {
     /// TTL. Enforcement never reads this cache: join checks and
     /// Recent-tables hiding read the store directly.
     block_view_cache: BlockViewCache,
+    /// Per-table presence trackers (#75 slice 2): last authenticated
+    /// activity per member and the delivered Away marks
+    /// (`spec/Presence.tla`). Display state only, held per process: a
+    /// restart forgets it (never-seen members are not Away) and each
+    /// instance sees only the activity it served, so Away can lag or
+    /// lead across instances — it never gates a command, so that is
+    /// acceptable for a seat tag. Every authorized view records the
+    /// viewer's activity and runs the sweep before projecting, so the
+    /// poll cadence is the sweep cadence; no background task.
+    presence: Arc<Mutex<HashMap<TableId, PresenceTracker>>>,
 }
 
 /// Per-viewer block lists with their load times; see the
@@ -406,6 +418,7 @@ impl<St, V> Clone for Service<St, V> {
             invite_index_version: self.invite_index_version,
             invite_index_previous_version: self.invite_index_previous_version,
             block_view_cache: Arc::clone(&self.block_view_cache),
+            presence: Arc::clone(&self.presence),
         }
     }
 }
@@ -444,6 +457,7 @@ where
             invite_index_version: 1,
             invite_index_previous_version: None,
             block_view_cache: Arc::new(Mutex::new(HashMap::new())),
+            presence: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -1686,6 +1700,33 @@ where
         // can offer Block or Unblock. Whether a member blocked the
         // viewer is never revealed.
         let viewer_blocks = self.viewer_blocks(viewer)?;
+        // Presence (#75): this authorized view is authenticated
+        // activity for the viewer, so record it (clearing any Away
+        // mark at once), then sweep at the same instant — snapshot and
+        // delivery together, with the tracker's delivery recheck — and
+        // project the marks. Members the lifecycle no longer lists
+        // (retired) are forgotten so a reused ID starts unseen.
+        let away = {
+            let now = now_ms();
+            let mut presence = self
+                .presence
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let tracker = presence.entry(table.clone()).or_default();
+            tracker.record_activity(viewer_member, now);
+            let candidates = tracker.begin_sweep(now);
+            tracker.deliver_sweep(&candidates, now);
+            let current: std::collections::BTreeSet<MemberId> =
+                lifecycle.members().iter().copied().collect();
+            for member in tracker.seen_members().collect::<Vec<_>>() {
+                if !current.contains(&member) {
+                    tracker.forget(member);
+                }
+            }
+            tracker
+                .away_members()
+                .collect::<std::collections::BTreeSet<_>>()
+        };
         let members = lifecycle
             .members()
             .iter()
@@ -1706,6 +1747,7 @@ where
                     .membership
                     .principal_for(*member)
                     .is_some_and(|principal| viewer_blocks.contains(principal)),
+                away: away.contains(member),
             })
             .collect();
         Ok(SessionView {
@@ -3436,6 +3478,75 @@ mod tests {
         let view = replayed.session.expect("a retry returns a view");
         assert_eq!(view.session_id, session_id);
         assert_eq!(view.members.len(), 2, "no duplicate member");
+    }
+
+    #[test]
+    fn idle_member_is_projected_away_and_activity_clears_it() {
+        // #75 slice 2: views record the viewer's authenticated
+        // activity, sweep, and project MemberView.away.
+        let service = test_service();
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let (session_id, code) = create_owned_session(&service);
+        let joined = service
+            .join_session(
+                &guest,
+                &join_request("123e4567-e89b-12d3-a456-426614174001", &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("guest joins");
+        let view = joined.session.expect("join returns a view");
+        assert!(
+            view.members.iter().all(|member| !member.away),
+            "nobody is Away right after joining"
+        );
+        let guest_id: u64 = view.viewer_member_id.parse().expect("numeric member id");
+        // Backdate the guest past the 60s threshold, as if their last
+        // authenticated activity was then and they went silent.
+        {
+            let mut tracker = PresenceTracker::new();
+            tracker.record_activity(
+                MemberId(guest_id),
+                now_ms() - dekki_table::timer::presence::AWAY_THRESHOLD_MS - 1_000,
+            );
+            service
+                .presence
+                .lock()
+                .expect("presence lock")
+                .insert(TableId(session_id.clone()), tracker);
+        }
+        let view = service
+            .get_session(
+                &owner,
+                &GetSessionRequest {
+                    session_id: session_id.clone(),
+                },
+            )
+            .expect("owner reads")
+            .session
+            .expect("view");
+        let away_of = |view: &SessionView, member_id: &str| {
+            view.members
+                .iter()
+                .find(|member| member.member_id == member_id)
+                .expect("member listed")
+                .away
+        };
+        assert!(away_of(&view, &guest_id.to_string()), "idle guest is Away");
+        assert!(
+            !away_of(&view, &view.viewer_member_id.clone()),
+            "the viewing owner just acted, never Away"
+        );
+        // The guest's own next authenticated view clears Away at once.
+        let view = service
+            .get_session(&guest, &GetSessionRequest { session_id })
+            .expect("guest reads")
+            .session
+            .expect("view");
+        assert!(
+            !away_of(&view, &guest_id.to_string()),
+            "activity clears Away"
+        );
     }
 
     #[test]

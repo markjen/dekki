@@ -119,6 +119,7 @@ fn session_view(member_count: usize) -> SessionView {
                 stack: 1_000,
                 ready: true,
                 blocked_by_viewer: false,
+                away: false,
             })
             .collect(),
         selected_rules: Some(rules()),
