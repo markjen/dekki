@@ -186,6 +186,13 @@ message SessionView {
   optional string game_run_id = 15;
   // Scores per game, shared by the members listed in each score.
   repeated GameScore game_scores = 16;
+  // The member id of the current leader: the owner while connected,
+  // otherwise a connected member acting as leader. Absent when nobody
+  // is connected. Clients must not assume the leader is the owner;
+  // until presence maintenance lands (#87 slice 4) this is the owner
+  // in practice, and the field is the seam acting-leader behaviour
+  // will arrive through.
+  optional string leader_member_id = 17;
 }
 
 // One member of a session, as seen by the viewer.

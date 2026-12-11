@@ -62,7 +62,8 @@ class HostChipsSheet extends StatefulWidget {
 
   final String viewerMemberId;
 
-  /// Current leader id (the owner when the caller knows no override).
+  /// Current leader id from the projection's `leader_member_id`
+  /// (#570); '' when the projection names no leader.
   final String leaderMemberId;
 
   /// True while a hand is in play: editing is disabled, with a note on

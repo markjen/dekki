@@ -415,6 +415,9 @@ async fn create_get_select_read_round_trip() {
     assert_eq!(session.title, "Friday game");
     assert_eq!(session.owner_member_id, "1");
     assert_eq!(session.viewer_member_id, "1");
+    // The projection carries the current leader (#570): the owner
+    // leads a fresh table.
+    assert_eq!(session.leader_member_id.as_deref(), Some("1"));
     assert_eq!(session.state_version, 1);
     let session_id = session.session_id.clone();
 
@@ -1042,6 +1045,16 @@ async fn invite_create_resolve_join_round_trip() {
     assert_eq!(view.session_id, session_id);
     assert_eq!(view.members.len(), 2);
     assert_eq!(view.join_code, None, "a member never sees the code");
+    // A non-owner viewer sees the projected leader (#570), not
+    // themselves: the owner leads while connected.
+    assert_eq!(
+        view.leader_member_id.as_deref(),
+        Some(view.owner_member_id.as_str())
+    );
+    assert_ne!(
+        view.leader_member_id.as_deref(),
+        Some(view.viewer_member_id.as_str())
+    );
 
     // Retrying the join replays: same session, no duplicate member.
     let (status, replayed) = proto::<JoinSessionRequest, JoinSessionResponse>(

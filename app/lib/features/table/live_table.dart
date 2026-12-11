@@ -282,6 +282,9 @@ final class FakeLiveTableTransport
         authority: wire.Authority.AUTHORITY_CLOUD,
         phase: wire.Phase.PHASE_BETWEEN_HANDS,
         ownerMemberId: table.isHost ? 'you' : 'priya',
+        // The owner leads the fake table, as the real projection
+        // reports while the owner is connected (#570).
+        leaderMemberId: table.isHost ? 'you' : 'priya',
         viewerMemberId: 'you',
         members: [
           if (!table.isHost)
