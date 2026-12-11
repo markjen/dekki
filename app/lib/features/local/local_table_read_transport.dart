@@ -6,6 +6,8 @@
 /// bearer token ([LocalTableTokens]):
 ///
 /// * `getSession` is `GetSession`;
+/// * `listMySessions` is `ListMySessions`, the tables this device
+///   hosts for the paired principal (offline Resume, #576);
 /// * `readEvents` is `ReadEvents`;
 /// * `readHead` is `GetSession`'s event cursor and state version (the
 ///   local host has no separate head read);
@@ -72,6 +74,16 @@ final class LocalTableReadTransport
     if (!response.hasSession()) throw TableReadFailure.unavailable;
     return response.session;
   }
+
+  /// `ListMySessions` for the paired principal: every table this
+  /// host holds for it, newest activity first (#576). Failures map
+  /// like reads ([TableReadFailure]).
+  Future<ListMySessionsResponse> listMySessions(String? token) => _call(
+    'ListMySessions',
+    ListMySessionsRequest(pageSize: 50),
+    ListMySessionsResponse(),
+    token,
+  );
 
   @override
   Future<ReadEventsResponse> readEvents(

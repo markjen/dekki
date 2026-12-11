@@ -36,6 +36,26 @@ class RecentTable {
   final RecentTableStatus status;
 }
 
+/// Tables hosted on this device, for offline Home (#576).
+///
+/// Home shows these only when the cloud Recent tables list is
+/// unavailable: the device may be offline, but a table it hosts
+/// itself can still be resumed. The implementation (the local
+/// feature) starts this device's embedded host if needed — once per
+/// app run — and lists/reopens its tables as the paired principal,
+/// so Resume works with no internet. Both calls throw when the host
+/// cannot start or answer; Home keeps the cloud error and its Retry
+/// alongside either way.
+abstract interface class LocalTablesFlow {
+  /// The resumable tables on this device's host, in-hand first.
+  Future<List<RecentTable>> listLocalTables();
+
+  /// Reopens [table] over this device's host, starting the host
+  /// first if needed. The returned handle carries its own builder,
+  /// so the lobby and the Table tab stay on the local transport.
+  Future<LiveTableHandle> resumeLocalTable(RecentTable table);
+}
+
 /// Top-level navigation shell: Home · Table · History.
 ///
 /// Home reads its recent tables from a [RecentTablesSource] — the
@@ -54,6 +74,7 @@ class HomeShell extends StatefulWidget {
     this.linkBase,
     this.nearbyJoinBuilder,
     this.nearbyCreate,
+    this.localTables,
     this.liveTableBuilder,
     this.activeTable,
     this.onActiveTableChanged,
@@ -88,6 +109,11 @@ class HomeShell extends StatefulWidget {
   /// Create → Nearby on this device's embedded host, or null where the
   /// device cannot host (Create then explains Nearby is unavailable).
   final NearbyCreateFlow? nearbyCreate;
+
+  /// Tables hosted on this device (#576), shown with Resume when the
+  /// cloud Recent tables list is unavailable. Null where the device
+  /// cannot host: the error state then shows only its Retry.
+  final LocalTablesFlow? localTables;
 
   /// Builds the lobby/table page for Create, Join, Recent rows and
   /// the Table tab (#541). Null keeps the placeholder behaviour.
@@ -186,6 +212,31 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  /// Resumes a table hosted on this device (#576): the flow starts
+  /// the embedded host if needed and returns a handle whose builder
+  /// opens the lobby over the local transport. A start failure
+  /// throws to the local section, which reports it inline and stays
+  /// on Home.
+  Future<void> _openLocalTable(RecentTable table) async {
+    final flow = widget.localTables;
+    if (flow == null) return;
+    final handle = await flow.resumeLocalTable(table);
+    if (!mounted) return;
+    _setActiveTable(handle);
+    final builder = handle.builder;
+    if (builder == null) {
+      setState(() => _selected = _Destination.table);
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) =>
+            builder(context, handle, onClosed: () => _setActiveTable(null)),
+      ),
+    );
+    if (mounted) _retryRecentTables();
+  }
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<List<RecentTable>>(
@@ -208,6 +259,8 @@ class _HomeShellState extends State<HomeShell> {
           ),
           _ when recentTables.hasError => _RecentTablesError(
             onRetry: _retryRecentTables,
+            localTables: widget.localTables,
+            onResumeLocal: _openLocalTable,
           ),
           _ => _RecentTablesList(
             recentTables: recentTables.data ?? const [],
@@ -346,15 +399,29 @@ class _MountedTableTabState extends State<_MountedTableTab> {
 }
 
 class _RecentTablesError extends StatelessWidget {
-  const _RecentTablesError({required this.onRetry});
+  const _RecentTablesError({
+    required this.onRetry,
+    this.localTables,
+    this.onResumeLocal,
+  });
 
   final VoidCallback onRetry;
 
+  /// Tables on this device (#576); null hides the local section.
+  final LocalTablesFlow? localTables;
+
+  /// Resumes one local table; throws when its host cannot start.
+  final Future<void> Function(RecentTable table)? onResumeLocal;
+
   /// Centered when the section has room; scrolls when the Create/Join
   /// footer leaves less height than the message and Retry need, so Retry
-  /// stays reachable on short viewports.
+  /// stays reachable on short viewports. The local tables (#576) sit
+  /// under the cloud error: offline, they are the tables that can
+  /// still be resumed.
   @override
   Widget build(BuildContext context) {
+    final local = localTables;
+    final resume = onResumeLocal;
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -363,19 +430,199 @@ class _RecentTablesError extends StatelessWidget {
           child: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Semantics(
                   container: true,
                   liveRegion: true,
-                  child: const Text("Couldn't load your recent tables."),
+                  child: const Text(
+                    "Couldn't load your recent tables.",
+                    textAlign: TextAlign.center,
+                  ),
                 ),
                 const SizedBox(height: 12),
-                FilledButton(onPressed: onRetry, child: const Text('Retry')),
+                Center(
+                  child: FilledButton(
+                    onPressed: onRetry,
+                    child: const Text('Retry'),
+                  ),
+                ),
+                if (local != null && resume != null) ...[
+                  const SizedBox(height: 24),
+                  _LocalTablesSection(flow: local, onResume: resume),
+                ],
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The tables hosted on this device, under the cloud error (#576).
+///
+/// Loading the list starts the embedded host (once per app run), so
+/// the section shows its own loading and failure states without
+/// disturbing the cloud error above it: a host that cannot start
+/// says so here, with its own retry, and Create/Join stay usable.
+class _LocalTablesSection extends StatefulWidget {
+  const _LocalTablesSection({required this.flow, required this.onResume});
+
+  final LocalTablesFlow flow;
+  final Future<void> Function(RecentTable table) onResume;
+
+  @override
+  State<_LocalTablesSection> createState() => _LocalTablesSectionState();
+}
+
+class _LocalTablesSectionState extends State<_LocalTablesSection> {
+  late Future<List<RecentTable>> _tables;
+
+  /// The table whose Resume is in flight; disables every Resume so a
+  /// double tap cannot start the host twice or push two lobbies.
+  String? _resumingId;
+
+  /// Why the last Resume failed, shown inline under the list.
+  String? _resumeError;
+
+  @override
+  void initState() {
+    super.initState();
+    _tables = widget.flow.listLocalTables();
+  }
+
+  void _retry() {
+    final reloaded = widget.flow.listLocalTables();
+    // As with Recent tables: ignore() keeps a failure that lands
+    // before the FutureBuilder subscribes from going unhandled.
+    reloaded.ignore();
+    setState(() {
+      _tables = reloaded;
+      _resumeError = null;
+    });
+  }
+
+  Future<void> _resume(RecentTable table) async {
+    setState(() {
+      _resumingId = table.sessionId;
+      _resumeError = null;
+    });
+    try {
+      await widget.onResume(table);
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _resumeError =
+              "Couldn't reopen that table. This device's host "
+              'could not start.';
+        });
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => _resumingId = null);
+    }
+    // Back from the lobby: the table may have been archived or
+    // finished meanwhile, so list again.
+    if (mounted) _retry();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      key: const ValueKey('home-local-tables'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Tables on this device', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        FutureBuilder<List<RecentTable>>(
+          future: _tables,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting ||
+                snapshot.connectionState == ConnectionState.active) {
+              return const Row(
+                children: [
+                  SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  SizedBox(width: 12),
+                  Expanded(child: Text("Starting this device's host…")),
+                ],
+              );
+            }
+            if (snapshot.hasError) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    container: true,
+                    liveRegion: true,
+                    child: const Text("Couldn't start this device's host."),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    onPressed: _retry,
+                    child: const Text('Try again'),
+                  ),
+                ],
+              );
+            }
+            final tables = snapshot.data ?? const <RecentTable>[];
+            if (tables.isEmpty) {
+              return const Text('No tables on this device.');
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final table in tables)
+                  Card(
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        child: Text(
+                          table.name.isEmpty
+                              ? '?'
+                              : table.name.characters.first,
+                        ),
+                      ),
+                      title: Text(table.name),
+                      subtitle: Text(table.summary),
+                      trailing: switch (table.status) {
+                        RecentTableStatus.inHand => FilledButton(
+                          key: ValueKey('home-local-resume-${table.sessionId}'),
+                          onPressed: _resumingId == null
+                              ? () => _resume(table)
+                              : null,
+                          child: const Text('Rejoin'),
+                        ),
+                        _ => OutlinedButton(
+                          key: ValueKey('home-local-resume-${table.sessionId}'),
+                          onPressed: _resumingId == null
+                              ? () => _resume(table)
+                              : null,
+                          child: const Text('Resume'),
+                        ),
+                      },
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        if (_resumeError case final error?) ...[
+          const SizedBox(height: 8),
+          Semantics(
+            container: true,
+            liveRegion: true,
+            child: Text(
+              error,
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
