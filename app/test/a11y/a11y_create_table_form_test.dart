@@ -10,9 +10,11 @@
 /// rejected name appeared under its field with no live region so
 /// nothing announced it while focus stayed on the button, and the
 /// busy state only swapped the disabled button's label to
-/// "Creating…" with no announcement (a live region cannot merge
-/// onto the button node, whose semantics is a container boundary,
-/// so entering busy sends an explicit announcement). The mode
+/// "Creating…" with no announcement. Busy is announced by a
+/// live-region status node that exists only while busy, not an
+/// explicit announcement: Android has deprecated announcement
+/// events and TalkBack may ignore them, so a channel message would
+/// not prove anything is spoken there. The mode
 /// segments already expose their selected state; that is pinned
 /// here as a guard.
 library;
@@ -172,9 +174,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a rejected host name is announced as a live region', (
+    tester,
+  ) async {
+    await showForm(tester);
+    await tester.enterText(find.byType(TextField).last, 'Dekki');
+    await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
+    await tester.pumpAndSettle();
+
+    const error = 'That name looks like Dekki or support — pick another.';
+    expect(find.text(error), findsOneWidget);
+    final nodes = await _semantics(tester);
+    // As with the table name, the host-name field node itself is
+    // the live region while it carries the error, so a future edit
+    // to either field's wrapper stays pinned.
+    final field = nodes.where(
+      (node) =>
+          node.label == 'Your name at this table' &&
+          node.flagsCollection.isTextField,
+    );
+    expect(field, hasLength(1), reason: _labels(nodes));
+    expect(field.single.hint, contains(error));
+    expect(
+      field.single.flagsCollection.isLiveRegion,
+      isTrue,
+      reason: 'rejected host name must announce; labels: ${_labels(nodes)}',
+    );
+
+    await checkA11yGuidelines(tester);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('entering the busy state announces Creating', (tester) async {
-    // Capture accessibility announcements: entering busy must send
-    // one, since the label swap and form disabling move no focus.
+    // Capture accessibility announcements: entering busy must NOT
+    // rely on an explicit announcement, which Android/TalkBack may
+    // ignore; the live-region status node below is the mechanism.
     final announcements = <Object?>[];
     tester.binding.defaultBinaryMessenger.setMockMessageHandler(
       'flutter/accessibility',
@@ -195,15 +229,32 @@ void main() {
 
     final creator = _PendingCreator();
     await showForm(tester, tableCreator: creator);
+    // No busy status before the attempt starts.
+    expect(_labelled(await _semantics(tester), 'Creating…'), isEmpty);
     await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
     // Let the button's disabled-state colour animation finish so the
     // contrast check reads the settled disabled colours.
     await tester.pumpAndSettle();
 
     expect(find.text('Creating…'), findsOneWidget);
-    expect(announcements, ['Creating…']);
+    expect(
+      announcements,
+      isEmpty,
+      reason: 'busy must announce via live region, not the channel',
+    );
     final nodes = await _semantics(tester);
     final creating = _labelled(nodes, 'Creating…');
+    // A live-region status node exists only while busy; its
+    // insertion is what TalkBack/VoiceOver announce.
+    final status = creating.where(
+      (node) =>
+          node.flagsCollection.isLiveRegion && !node.flagsCollection.isButton,
+    );
+    expect(
+      status,
+      hasLength(1),
+      reason: 'busy live-region status missing; labels: ${_labels(nodes)}',
+    );
     // Still one disabled button, not a second tappable stop.
     expect(
       creating.where((node) => node.flagsCollection.isButton),

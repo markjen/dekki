@@ -16,9 +16,6 @@
 /// `CreateSession` and the "you" row on the share screen.
 library;
 
-import 'dart:async' show unawaited;
-
-import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:material_ui/material_ui.dart';
 
 import '../../api/transport/invite_client.dart';
@@ -187,17 +184,13 @@ class _CreateTablePageState extends State<CreateTablePage> {
       _nearbyUnavailable = false;
     });
     // The button label swaps to "Creating…" and the form disables
-    // without focus moving, so announce that creation started
-    // (#115). A live region cannot merge onto the button node (its
-    // semantics is a container boundary), so this is an explicit
-    // announcement, sent once per attempt.
-    unawaited(
-      SemanticsService.sendAnnouncement(
-        View.of(context),
-        'Creating\u2026',
-        Directionality.of(context),
-      ),
-    );
+    // without focus moving, so entering busy must announce itself
+    // (#115): build adds a live-region status node that exists only
+    // while busy (below), and its insertion is the announcement. An
+    // explicit SemanticsService.sendAnnouncement is not used:
+    // Android has deprecated announcement events and TalkBack may
+    // ignore them (or clear its speech queue), so the implicit
+    // live-region mechanism is the reliable one there.
     // Minted once per attempt, outside the call, so a screen-level
     // retry after a lost response replays the original receipt with
     // the same ID instead of creating a second table (#529).
@@ -445,11 +438,28 @@ class _CreateTablePageState extends State<CreateTablePage> {
                 ),
               ],
               const SizedBox(height: 16),
-              FilledButton(
-                onPressed: _busy ? null : _create,
-                child: _busy
-                    ? const Text('Creating\u2026')
-                    : Text(_failed ? 'Try again' : 'Create table'),
+              // Busy status for screen readers (#115): while busy, a
+              // live-region status node wraps the button, in the
+              // shape of _CreateNote and the History/Home loading
+              // states, so its appearance announces "Creating…" on
+              // TalkBack and VoiceOver alike — explicit
+              // announcements may be ignored on Android. It carries
+              // no visible UI (the button label already shows the
+              // state) and is not a second button stop: the disabled
+              // button inside stays the only button node. A retry
+              // re-creates it, so each attempt announces once. (A
+              // zero-size sibling node is pruned from the semantics
+              // tree, hence wrapping the button for real bounds.)
+              Semantics(
+                container: _busy,
+                liveRegion: _busy,
+                label: _busy ? 'Creating\u2026' : null,
+                child: FilledButton(
+                  onPressed: _busy ? null : _create,
+                  child: _busy
+                      ? const Text('Creating\u2026')
+                      : Text(_failed ? 'Try again' : 'Create table'),
+                ),
               ),
               const SizedBox(height: 8),
               Text(
