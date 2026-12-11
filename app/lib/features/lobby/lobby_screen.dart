@@ -150,7 +150,7 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     if (state == null || state == AppLifecycleState.resumed) {
       unawaited(widget.sync.show(TablePollMode.lobby));
     } else {
-      widget.sync.hide();
+      widget.sync.hide(TablePollMode.lobby);
     }
   }
 
@@ -165,7 +165,9 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_subscription.cancel());
-    widget.sync.hide();
+    // Mode-scoped: on a phase swap the table successor has already
+    // shown the sync in playing mode before this dispose runs (#116).
+    widget.sync.hide(TablePollMode.lobby);
     super.dispose();
   }
 
