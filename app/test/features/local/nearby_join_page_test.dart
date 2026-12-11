@@ -33,7 +33,7 @@ LocalServiceRecord _record({
 class _Browser implements LocalHostBrowser {
   // Closed in tearDown.
   // ignore: close_sinks
-  final controller = StreamController<LocalServiceRecord>();
+  final controller = StreamController<LocalServiceRecord>.broadcast();
 
   @override
   Stream<LocalServiceRecord> browse() => controller.stream;
@@ -96,6 +96,7 @@ void main() {
     LocalHostBrowser? using,
     LocalQrScan? scan,
     bool tlsRejects = false,
+    Duration searchTimeout = const Duration(seconds: 15),
   }) async {
     final store = LocalCredentialStore(store: memory);
     http.Client qrClient(String fingerprint) => tlsRejects
@@ -117,6 +118,7 @@ void main() {
             credentialStore: store,
           ),
           onPaired: (join) => paired = join,
+          searchTimeout: searchTimeout,
           qr: scan == null
               ? null
               : NearbyQrPath(
@@ -259,7 +261,7 @@ void main() {
   testWidgets('a permission denial explains it and offers the QR path', (
     tester,
   ) async {
-    await pump(tester);
+    await pump(tester, scan: (_) async => _qr);
     await search(tester, 'ABCD-EFGH');
     browser.controller.addError(const LocalDiscoveryDenied());
     await tester.pump();
@@ -268,7 +270,11 @@ void main() {
   });
 
   testWidgets('a device without discovery offers the QR path', (tester) async {
-    await pump(tester, using: const UnavailableLocalHostBrowser());
+    await pump(
+      tester,
+      using: const UnavailableLocalHostBrowser(),
+      scan: (_) async => _qr,
+    );
     await search(tester, 'ABCD-EFGH');
     await tester.pump();
     expect(
@@ -276,6 +282,73 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('scanning the QR code'), findsOneWidget);
+  });
+
+  testWidgets('no host found shows the client-isolation fallback', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      scan: (_) async => _qr,
+      searchTimeout: const Duration(seconds: 5),
+    );
+    await search(tester, 'ABCD-EFGH');
+    expect(find.byKey(const ValueKey('nearby-no-host')), findsNothing);
+
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.byKey(const ValueKey('nearby-no-host')), findsOneWidget);
+    expect(find.textContaining('client isolation'), findsOneWidget);
+    expect(find.textContaining('same Wi-Fi'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    // The QR path and a retry are both offered from the fallback.
+    expect(find.byKey(const ValueKey('nearby-scan')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nearby-retry')), findsOneWidget);
+  });
+
+  testWidgets('a host appearing after the fallback still lists', (
+    tester,
+  ) async {
+    await pump(tester, searchTimeout: const Duration(seconds: 5));
+    await search(tester, 'ABCD-EFGH');
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.byKey(const ValueKey('nearby-no-host')), findsOneWidget);
+    // No scanner on this device: the fallback must not promise one.
+    expect(find.byKey(const ValueKey('nearby-scan')), findsNothing);
+
+    await announce(tester, _record(name: 'Other table', code: 'WXYZ-2345'));
+    expect(find.byKey(const ValueKey('nearby-no-host')), findsOneWidget);
+
+    await announce(tester, _record());
+    // A second pump: the broadcast record lands after the first frame.
+    await tester.pump();
+    expect(find.text('Kitchen host'), findsOneWidget);
+    expect(find.byKey(const ValueKey('nearby-no-host')), findsNothing);
+  });
+
+  testWidgets('try again restarts the search', (tester) async {
+    await pump(tester, searchTimeout: const Duration(seconds: 5));
+    await search(tester, 'ABCD-EFGH');
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.byKey(const ValueKey('nearby-no-host')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('nearby-retry')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('nearby-no-host')), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    await announce(tester, _record());
+    expect(find.text('Kitchen host'), findsOneWidget);
+  });
+
+  testWidgets('permission denial without a scanner promises no QR', (
+    tester,
+  ) async {
+    await pump(tester);
+    await search(tester, 'ABCD-EFGH');
+    browser.controller.addError(const LocalDiscoveryDenied());
+    await tester.pump();
+    expect(find.textContaining('needs permission'), findsOneWidget);
+    expect(find.textContaining('scanning the QR code'), findsNothing);
   });
 
   group('QR path', () {
