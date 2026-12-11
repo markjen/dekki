@@ -17,6 +17,7 @@ import 'package:dekki/features/table/table_screen.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:protobuf/protobuf.dart';
 
 void main() {
   const narrow = Size(390, 844);
@@ -414,6 +415,44 @@ void main() {
     });
   });
 
+  // #116 remainder: the live confirm glue from #620 had no automated
+  // test. The leader browses the switch sheet during a Hearts hand;
+  // when the hand ends the open preview becomes confirmable, and
+  // confirming must submit selectGame for the preview target with the
+  // preview seat count — Hold'em from a four-seat table previews six
+  // seats, not the ten-seat lobby default.
+  testWidgets('leader confirms a switch from the live table (#116)', (
+    tester,
+  ) async {
+    final transport = _SwitchTableTransport();
+    await _openSwitchSheetAtHandEnd(tester, transport);
+
+    await tester.tap(find.text('Switch to Hold’em'));
+    await tester.pumpAndSettle();
+
+    expect(transport.submitted, hasLength(1));
+    final select = transport.submitted.single;
+    expect(select.whichCommand(), ApplyCommandRequest_Command.selectGame);
+    expect(select.selectGame.game, wire.Game.GAME_TEXAS_HOLD_EM);
+    expect(select.selectGame.holdEm.maxSeats, 6);
+    // The committed switch returns everyone to the lobby.
+    expect(find.byType(LobbyScreen), findsOneWidget);
+    expect(find.byType(TableScreen), findsNothing);
+  });
+
+  testWidgets('a failed live switch confirmation shows a snackbar (#116)', (
+    tester,
+  ) async {
+    final transport = _SwitchTableTransport()..failSwitch = true;
+    await _openSwitchSheetAtHandEnd(tester, transport);
+
+    await tester.tap(find.text('Switch to Hold’em'));
+    await tester.pumpAndSettle();
+
+    expect(transport.submitted, hasLength(1));
+    expect(find.text('Couldn’t switch games. Try again.'), findsOneWidget);
+  });
+
   testWidgets(
     'rail viewer stays on LobbyScreen and sees public rail hand during play',
     (tester) async {
@@ -490,6 +529,189 @@ void main() {
       expect(find.byType(DekkiPlayingCard), findsNWidgets(3));
     },
   );
+}
+
+/// Pumps the live page on a four-seat Hearts table where Alice leads,
+/// opens the switch sheet during the hand (browse-only), then ends the
+/// hand so the open preview refreshes to the confirmable between-hands
+/// state with Hold'em as the preview target.
+Future<void> _openSwitchSheetAtHandEnd(
+  WidgetTester tester,
+  _SwitchTableTransport transport,
+) async {
+  // Phone-sized viewport: the switch sheet is tall, and the default
+  // 800x600 test surface leaves it short.
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  const table = LiveTableHandle(
+    sessionId: 'friday-cards',
+    title: 'Friday cards',
+    displayName: 'Alice',
+    isHost: true,
+  );
+  final sync = TableReadSync(
+    sessionId: table.sessionId,
+    transport: transport,
+    tokens: _Tokens(),
+  );
+  final commands = TableCommandSync(
+    reads: sync,
+    transport: transport,
+    tokens: _Tokens(),
+  );
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: DekkiTheme.light(),
+      home: LiveTablePage(table: table, sync: sync, commands: commands),
+    ),
+  );
+  await tester.pumpAndSettle();
+  expect(find.byType(TableScreen), findsOneWidget);
+  // The lobby-to-table swap must leave the sync connected, not
+  // reconnecting with actions paused (#116).
+  expect(find.text('Reconnecting… actions paused'), findsNothing);
+
+  await tester.tap(find.text('Change game'));
+  await tester.pumpAndSettle();
+  expect(find.text('Switch game'), findsOneWidget);
+  expect(find.text('From Hearts · 4 seats'), findsOneWidget);
+  // Hold'em is the first available target; from this four-seat table
+  // the preview seats six.
+  expect(find.text('Playing Hold’em · 4 of 6'), findsOneWidget);
+  expect(
+    find.text('Available when the hand ends — browse the games for now.'),
+    findsOneWidget,
+  );
+
+  // The hand ends: the live page swaps the table for the lobby under
+  // the open sheet, and the preview refreshes to between hands.
+  transport.endHand();
+  await sync.refresh();
+  await tester.pumpAndSettle();
+  // The table-to-lobby swap likewise keeps the sync connected, so the
+  // confirm below can actually submit (#116).
+  expect(find.text('Reconnecting… actions paused'), findsNothing);
+
+  final confirm = find.text('Switch to Hold’em');
+  await tester.scrollUntilVisible(
+    confirm,
+    100,
+    scrollable: find.byType(Scrollable).last,
+  );
+  await tester.pumpAndSettle();
+  expect(confirm, findsOneWidget);
+}
+
+/// A four-seat Hearts table Alice leads, recording submitted commands.
+/// [endHand] moves it between hands; a submitted `selectGame` commits
+/// (or is rejected when [failSwitch] is set).
+final class _SwitchTableTransport
+    implements TableReadTransport, TableCommandTransport {
+  var failSwitch = false;
+  final submitted = <ApplyCommandRequest>[];
+
+  SessionView _session = SessionView(
+    sessionId: 'friday-cards',
+    title: 'Friday cards',
+    stateVersion: Int64(4),
+    eventCursor: Int64(4),
+    authorityEpoch: Int64.ONE,
+    authority: wire.Authority.AUTHORITY_CLOUD,
+    phase: wire.Phase.PHASE_PLAYING,
+    ownerMemberId: 'alice',
+    leaderMemberId: 'alice',
+    viewerMemberId: 'alice',
+    members: [
+      MemberView(
+        memberId: 'alice',
+        displayName: 'Alice',
+        seatNumber: 1,
+        stack: Int64(1000),
+        ready: true,
+      ),
+      MemberView(
+        memberId: 'bob',
+        displayName: 'Bob',
+        seatNumber: 2,
+        stack: Int64(1000),
+        ready: true,
+      ),
+      MemberView(
+        memberId: 'carol',
+        displayName: 'Carol',
+        seatNumber: 3,
+        stack: Int64(1000),
+        ready: true,
+      ),
+      MemberView(
+        memberId: 'dan',
+        displayName: 'Dan',
+        seatNumber: 4,
+        stack: Int64(1000),
+        ready: true,
+      ),
+    ],
+    selectedRules: GameRules(
+      game: wire.Game.GAME_HEARTS,
+      hearts: HeartsRules(targetScore: 100),
+    ),
+    activeHand: HandView(
+      handId: 'h-1',
+      stage: 'passing',
+      actingMemberId: 'alice',
+      ownCards: [
+        wire.Card(rank: wire.Rank.RANK_ACE, suit: wire.Suit.SUIT_SPADES),
+        wire.Card(rank: wire.Rank.RANK_KING, suit: wire.Suit.SUIT_SPADES),
+      ],
+    ),
+    defaultStack: Int64(1000),
+  );
+
+  void endHand() {
+    _session = _session.deepCopy()
+      ..phase = wire.Phase.PHASE_BETWEEN_HANDS
+      ..clearActiveHand()
+      ..stateVersion = _session.stateVersion + Int64.ONE
+      ..eventCursor = _session.eventCursor + Int64.ONE;
+  }
+
+  @override
+  Future<SessionView> getSession(String sessionId, String? token) async =>
+      _session.deepCopy();
+
+  @override
+  Future<ReadEventsResponse> readEvents(
+    ReadEventsRequest request,
+    String? token,
+  ) async => ReadEventsResponse(headView: _session.deepCopy());
+
+  @override
+  Future<({Int64 cursor, Int64 version})> readHead(
+    String sessionId,
+    String? token,
+  ) async => (cursor: _session.eventCursor, version: _session.stateVersion);
+
+  @override
+  Future<ApplyCommandResponse> applyCommand(
+    List<int> payload,
+    String? token,
+  ) async {
+    final request = ApplyCommandRequest.fromBuffer(payload);
+    submitted.add(request);
+    if (failSwitch) throw TableCommandFailure.rejected;
+    _session = _session.deepCopy()
+      ..selectedRules = request.selectGame
+      ..phase = wire.Phase.PHASE_BETWEEN_HANDS
+      ..clearActiveHand()
+      ..stateVersion = _session.stateVersion + Int64.ONE
+      ..eventCursor = _session.eventCursor + Int64.ONE;
+    return ApplyCommandResponse(
+      committedStateVersion: _session.stateVersion,
+      committedEventCursor: _session.eventCursor,
+      session: _session.deepCopy(),
+    );
+  }
 }
 
 final class _StaticTableTransport

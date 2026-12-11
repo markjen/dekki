@@ -112,7 +112,15 @@ final class TableReadSync {
     return refresh();
   }
 
-  void hide() {
+  /// Stops polling and marks the view stale. With [mode], hides only
+  /// while that mode is still the active one: when the live page swaps
+  /// the lobby and table screens on a phase change, the successor's
+  /// [show] runs before the predecessor's dispose, and an unconditional
+  /// hide from the predecessor would kill the successor's polling and
+  /// leave the swapped-in screen reconnecting with actions paused
+  /// (#116).
+  void hide([TablePollMode? mode]) {
+    if (mode != null && _mode != mode) return;
     _mode = null;
     _generation++;
     _timer?.cancel();

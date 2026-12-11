@@ -250,6 +250,21 @@ void main() {
     expect(transport.commands, isEmpty);
   });
 
+  test('mode-scoped hide leaves a successor mode polling (#116)', () async {
+    // The live page swaps lobby/table screens on a phase change: the
+    // successor shows its mode before the predecessor disposes and
+    // hides its own. That stale hide must not kill the successor.
+    await sync.show(TablePollMode.lobby);
+    await sync.show(TablePollMode.playing);
+    sync.hide(TablePollMode.lobby);
+    expect(sync.current.connection, TableConnection.connected);
+    expect(sync.current.canAct, isTrue);
+
+    // Hiding the active mode still stops polling and stales the view.
+    sync.hide(TablePollMode.playing);
+    expect(sync.current.canAct, isFalse);
+  });
+
   test('publishes the turn deadline when the snapshot carries one', () async {
     // #231: the optional deadline survives the snapshot copy/freeze so the
     // table screen can render the turn timer from the synced view.

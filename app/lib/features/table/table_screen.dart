@@ -165,7 +165,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     if (state == null || state == AppLifecycleState.resumed) {
       unawaited(widget.sync.show(TablePollMode.playing));
     } else {
-      widget.sync.hide();
+      widget.sync.hide(TablePollMode.playing);
     }
   }
 
@@ -221,7 +221,9 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
       node.dispose();
     }
     _seatFocusNodes.clear();
-    widget.sync.hide();
+    // Mode-scoped: on a phase swap the lobby successor has already
+    // shown the sync in lobby mode before this dispose runs (#116).
+    widget.sync.hide(TablePollMode.playing);
     super.dispose();
   }
 
@@ -578,13 +580,19 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     );
     final notifier = _switchModel = ValueNotifier<SwitchGameModel>(model);
     final onSwitchGame = widget.onSwitchGame;
+    // Capture the messenger now, while this screen is mounted: by the
+    // time the leader can confirm (between hands) this screen has
+    // unmounted under the sheet and the lobby is showing, so a failure
+    // reported through this screen's context would never appear (#116).
+    final messenger = ScaffoldMessenger.of(context);
     return showSwitchGameSheet(
       context,
       model: model,
       modelListenable: notifier,
       onConfirm: onSwitchGame == null
           ? null
-          : (preview) => unawaited(_confirmSwitch(onSwitchGame, preview)),
+          : (preview) =>
+                unawaited(_confirmSwitch(onSwitchGame, preview, messenger)),
     ).whenComplete(() {
       // The sheet owns the notifier's disposal: this screen may
       // unmount under the open sheet (hand ends, back to the lobby),
@@ -596,17 +604,19 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
 
   /// Submits a confirmed switch (#116). The sheet has already
   /// closed; success needs no message here — the committed snapshot
-  /// returns everyone to the lobby. A failure is reported when this
-  /// screen is still mounted to report it.
+  /// returns everyone to the lobby. A failure is reported through the
+  /// [messenger] captured when the sheet opened, which outlives this
+  /// screen unmounting under the sheet at hand end.
   Future<void> _confirmSwitch(
     Future<void> Function(SwitchPreview preview) onSwitchGame,
     SwitchPreview preview,
+    ScaffoldMessengerState messenger,
   ) async {
     try {
       await onSwitchGame(preview);
     } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      if (!messenger.mounted) return;
+      messenger.showSnackBar(
         const SnackBar(content: Text('Couldn’t switch games. Try again.')),
       );
     }
