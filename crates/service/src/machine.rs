@@ -3768,19 +3768,18 @@ mod tests {
         )
         .expect("select succeeds");
         state = selected.state;
-        for (seat, member) in [(2, MemberId(2)), (3, MemberId(3)), (4, MemberId(4))] {
-            state = apply(
-                &machine,
-                &state,
-                &owner,
-                &TableCommand::SetSeat {
-                    member,
-                    seat: Some(seat),
-                },
-            )
-            .expect("leader seats a guest")
-            .state;
-        }
+        // The switch prefills the Big Two seats from the Euchre lineup
+        // (#116), so all four members are already seated in order; no
+        // manual reseating is needed (or possible) before the hand.
+        assert_eq!(
+            state.seating.as_ref().expect("seating exists").seats(),
+            &[
+                Some(MemberId(1)),
+                Some(MemberId(2)),
+                Some(MemberId(3)),
+                Some(MemberId(4)),
+            ]
+        );
 
         // A non-owner, non-leader member is refused.
         let denied = apply(
