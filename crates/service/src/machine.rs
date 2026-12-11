@@ -30,7 +30,10 @@ use dekki_table::{
     account::{KeepMembership, LinkDecision, delete::TOMBSTONE_NAME},
     chips::{Adjustment, ChipCommand, ChipError, ChipEvent, Chips},
     command::{Applied, Context, Machine},
-    flow::FlowPhase,
+    flow::{
+        FlowPhase,
+        switch::{RunHistory, SwitchError, preview as switch_preview},
+    },
     lifecycle::{
         Capability, DeleteOutcome, Game, LifecycleAction, LifecycleError, MemberId, MemberState,
         Membership, Mode, Phase, TableLifecycle, authorize,
@@ -63,9 +66,10 @@ pub struct SessionState {
     pub selected_rules: Option<GameRules>,
     /// The current game run's ID, set when a game is selected.
     pub game_run_id: Option<String>,
-    /// The seat map for the current game run, created on game selection
-    /// with the game's maximum seat count (owner in seat one); `None`
-    /// until a game is selected.
+    /// The seat map for the current game run: created on first game
+    /// selection with the run's seat count (owner in seat one), and
+    /// reseated by the #84 prefill on a switch (#116); `None` until
+    /// a game is selected.
     pub seating: Option<Seating>,
     /// Ready flags per member. A member marks only themselves ready; the
     /// flag is a lobby signal shown in the member view and never gates a
@@ -91,6 +95,15 @@ pub struct SessionState {
     /// `None` until the first hand of a run begins; cleared on game
     /// selection, so a new run starts from a fresh flow.
     pub flow: Option<FlowState>,
+    /// Each game's most recent run scores, saved when a switch leaves
+    /// that game (#84 `HistoryKeptOnSwitch`, wired at the service
+    /// commit boundary in #116). The live run's scores live on
+    /// [`Self::flow`]; this keeps the outgoing run's per-seat scores
+    /// under its game so returning to it finds them still there.
+    /// `serde(default)` so heads stored before this field existed
+    /// load with an empty history.
+    #[serde(default)]
+    pub run_history: RunHistory,
     /// When the table last changed, as Unix milliseconds (#359): the
     /// larger of the stored time and the committing instance's clock,
     /// written in the same commit as every command (`spec/TableActivity.tla`).
@@ -155,6 +168,7 @@ impl SessionState {
                 .expect("default chip limits are valid"),
             pending_deletion: BTreeSet::new(),
             flow: None,
+            run_history: RunHistory::new(),
             last_activity_ms: 0,
             // No invite until the mint commit lands: `create_session`
             // mints it right after the create, and a retry returns the
@@ -804,26 +818,71 @@ impl TableMachine {
             }
             TableCommand::SelectGame { rules } => {
                 let game = Self::game_for(rules)?;
+                let seat_count = Self::seat_count_for(rules, game)?;
                 let actor = state
                     .active_member(principal)
                     .ok_or(TableError::NotMember)?;
+                let outgoing = state.lifecycle().game();
                 let mut next = state.clone();
                 // SelectGame never settles a hand, so nothing retires.
+                // The lifecycle re-checks the leader, the idle phase
+                // and the game change at commit (#84 `Commit`): a
+                // switch drafted mid-hand or by a deposed leader is
+                // refused here, however the preview was browsed.
                 next.membership
                     .apply(LifecycleAction::SelectGame { actor, game }, entropy(ctx))?;
                 let run_id = Self::run_id(ctx);
                 next.selected_rules = Some(rules.clone());
                 next.game_run_id = Some(run_id.clone());
-                // A new run starts from a fresh seat map at the run's
-                // seat count — the host's `max_seats` choice for Hold'em,
-                // else the game's maximum — owner in seat one; readiness
-                // is per-run, so it resets too. The flow resets as well:
-                // the new run starts from a fresh flow, and the old
-                // run's scores do not carry over.
-                next.seating = Some(Seating::new(
-                    next.lifecycle(),
-                    Self::seat_count_for(rules, game)?,
-                )?);
+                // A switch on a table that already has a game reseats
+                // by the #84 prefill (#116): seated members in
+                // clockwise order from the button fill the new seat
+                // map, everyone else goes to the rail, and switching
+                // to Hold'em keeps every seated member with the rest
+                // of the larger map open. The service stores no
+                // button seat (the projection carries none either),
+                // so the walk starts at seat 1 — the same default
+                // the switch sheet previews from. A first selection
+                // starts from a fresh seat map at the run's seat
+                // count — the host's `max_seats` choice for Hold'em,
+                // else the game's maximum — owner in seat one.
+                //
+                // Unlike `switch_game`'s commit, a short four-seat
+                // lineup does not refuse here: this same command is
+                // the lobby's choose-game path, where the leader
+                // picks the game before seating is complete and then
+                // fills the open seats from the rail. The switch
+                // sheet's confirm gate explains the shortfall; the
+                // committed seats are still exactly the preview's.
+                next.seating = Some(match (outgoing, state.seating.as_ref()) {
+                    (Some(_), Some(seating)) => {
+                        let preview =
+                            switch_preview(state.lifecycle(), seating, Seat(1), game, seat_count)
+                                .map_err(|error| match error {
+                                SwitchError::Lifecycle(error) => TableError::Lifecycle(error),
+                                SwitchError::Seating(error) => TableError::Seating(error),
+                            })?;
+                        Seating::from_selection(
+                            next.lifecycle(),
+                            game,
+                            seat_count,
+                            &preview.playing,
+                        )?
+                    }
+                    _ => Seating::new(next.lifecycle(), seat_count)?,
+                });
+                // The outgoing run's scores are kept under its game
+                // (#84 `HistoryKeptOnSwitch`); the new run starts at
+                // zero. Only a run that actually began (a flow
+                // exists) saves: switching away from a game nobody
+                // played must not overwrite its earlier saved run
+                // with zeros. Stacks are untouched — the switch
+                // performs no chip operation.
+                if let (Some(outgoing), Some(flow)) = (outgoing, state.flow.as_ref()) {
+                    next.run_history.save(outgoing, flow.run.scores());
+                }
+                // Readiness is per-run, so it resets; the flow resets
+                // as well, so the new run starts from a fresh flow.
                 next.ready.clear();
                 next.flow = None;
                 Ok(Applied {
