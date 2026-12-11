@@ -460,13 +460,16 @@ enum LobbyViewpoint { owner, actingLeader, member, rail }
 /// Pumps [LobbyScreen] for [viewpoint] at the current test surface size.
 /// Uses taller-than-phone 390x1200 by default so the whole lobby,
 /// including the bottom action bar, is on screen (as in the lobby golden
-/// tests); pass [size] to override.
+/// tests); pass [size] to override. [rules] selects the table's game
+/// (Hearts by default), for surfaces only another game offers, such as
+/// the Euchre and Big Two variant settings sheets.
 Future<void> showLobby(
   WidgetTester tester,
   LobbyViewpoint viewpoint, {
   Brightness brightness = Brightness.light,
   double textScaleFactor = 1.0,
   Size size = const Size(390, 1200),
+  GameRules? rules,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -474,7 +477,7 @@ Future<void> showLobby(
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   final sync = TableReadSync(
     sessionId: 'a11y-lobby',
-    transport: LobbyTestTransport(viewpoint),
+    transport: LobbyTestTransport(viewpoint, rules: rules),
     tokens: LobbyTestTokens(),
   );
   addTearDown(sync.dispose);
@@ -538,9 +541,12 @@ class LobbyTestCommandTransport implements TableCommandTransport {
 }
 
 class LobbyTestTransport implements TableReadTransport {
-  LobbyTestTransport(this.viewpoint);
+  LobbyTestTransport(this.viewpoint, {this.rules});
 
   final LobbyViewpoint viewpoint;
+
+  /// The selected game; Hearts when null.
+  final GameRules? rules;
 
   static List<MemberView> _members({
     int seated = 4,
@@ -584,7 +590,7 @@ class LobbyTestTransport implements TableReadTransport {
         ownerMemberId: 'priya',
         viewerMemberId: 'priya',
         members: _members(),
-        selectedRules: _heartsRules(),
+        selectedRules: rules ?? _heartsRules(),
         defaultStack: Int64(1000),
         leaderMemberId: 'priya',
       ),
@@ -595,7 +601,7 @@ class LobbyTestTransport implements TableReadTransport {
         ownerMemberId: 'priya',
         viewerMemberId: 'sam',
         members: _members(seated: 3, rail: ['ana']),
-        selectedRules: _heartsRules(),
+        selectedRules: rules ?? _heartsRules(),
         defaultStack: Int64(1000),
         leaderMemberId: 'sam',
       ),
@@ -606,7 +612,7 @@ class LobbyTestTransport implements TableReadTransport {
         ownerMemberId: 'priya',
         viewerMemberId: 'jo',
         members: _members(),
-        selectedRules: _heartsRules(),
+        selectedRules: rules ?? _heartsRules(),
         defaultStack: Int64(1000),
         leaderMemberId: 'priya',
       ),
@@ -617,7 +623,7 @@ class LobbyTestTransport implements TableReadTransport {
         ownerMemberId: 'priya',
         viewerMemberId: 'ana',
         members: _members(seated: 3, rail: ['ana']),
-        selectedRules: _heartsRules(),
+        selectedRules: rules ?? _heartsRules(),
         defaultStack: Int64(1000),
         leaderMemberId: 'priya',
       ),
