@@ -93,7 +93,7 @@ The operations dashboard (`infra/modules/observability`, one per environment) sh
 | Metric | Definition | Source series |
 | --- | --- | --- |
 | Dollars per 1,000 hands | (Firestore + Cloud Run + egress cost over the period) / (hands started / 1,000) | `dekki_hands_started` log-based metric (committed hand starts only; replays do not count twice) |
-| Cost per idle table-hour | Cloud Run cost while instances are up with no hand in progress | No dedicated series yet: approximate from instance count × request rate near zero; add a table-liveness series once the service reports it |
+| Cost per idle table-hour | Cloud Run cost while instances are up with no hand in progress, divided by idle table-hours | `dekki_table_liveness_idle` log-based metric over the `event="table_liveness"` lines the service emits per authorized member view with the phase at view time (`dekki_table_liveness_playing` is the in-hand counterpart; archived views emit but are not counted). Clients poll the view while a table is live, so idle table-hours ≈ idle liveness lines / (polls per hour per watching client × watching clients per table); the hashed `table` field gives an exact distinct-table count from the logs |
 | Active wait p95 | p95 time a client waits for opponents (lobby poll) and for its turn | RPC log latency distribution (`dekki_rpc_latency_ms`) and Cloud Run request latencies, both p95 on the dashboard |
 | Commit p95 | p95 store commit latency (successful commits) | `dekki_commit_latency_ms` log-based distribution over the `event="store_commit"` lines the shared store wrapper emits per commit attempt, kept to `outcome="ok"` |
 | Error rate | Non-`ok` RPCs / all RPCs | `dekki_rpc_errors` / `dekki_rpc_total` log-based metrics |

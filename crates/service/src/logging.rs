@@ -425,6 +425,27 @@ pub fn log_store_commit(table_id: &str, outcome: &str, latency_ms: u128) {
     );
 }
 
+/// A structured log line for one served table view: the table as a
+/// truncated hash and the lifecycle phase at view time (`idle`,
+/// `playing`, or `archived`). This is the table-liveness series behind
+/// the cost-per-idle-table-hour denominator (`dekki_table_liveness_idle`
+/// / `dekki_table_liveness_playing`, #101): clients poll the view while
+/// a table is live, so the idle-phase rate tracks live idle tables at
+/// the known poll cadence, and the hashed `table` field lets a log
+/// query count distinct live tables exactly. Emitted only for an
+/// authorized member view, so non-member probes never count as
+/// liveness. No member, title, code, card, or state data is ever in
+/// the line.
+pub fn log_table_liveness(table_id: &str, phase: &str) {
+    emit(
+        "table_liveness",
+        &[
+            ("table", json!(table_hash(table_id))),
+            ("phase", json!(phase)),
+        ],
+    );
+}
+
 /// The truncated-hash correlation form for a table or session ID: the
 /// first 12 hex characters of its SHA-256. Raw IDs never reach a log
 /// line; this hash is what lets ops correlate the RPC log with the
@@ -554,6 +575,38 @@ mod tests {
                 .lines()
                 .iter()
                 .any(|line| line.contains("store-commit-fixture-table")),
+            "the raw table ID never reaches a log line"
+        );
+    }
+
+    #[test]
+    fn table_liveness_line_is_redacted_and_allowlisted() {
+        let capture = capture_logs();
+        log_table_liveness("table-liveness-fixture-table", "idle");
+        // Other service tests can emit lines while the process-wide sink
+        // is installed; keep only this fixture's table hash.
+        let expected_table = table_hash("table-liveness-fixture-table");
+        let lines: Vec<Value> = capture
+            .lines()
+            .iter()
+            .map(|line| serde_json::from_str::<Value>(line).expect("captured line is JSON"))
+            .filter(|line| line["event"] == "table_liveness" && line["table"] == expected_table)
+            .collect();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(
+            lines[0],
+            json!({
+                "severity": "INFO",
+                "event": "table_liveness",
+                "table": expected_table,
+                "phase": "idle",
+            })
+        );
+        assert!(
+            !capture
+                .lines()
+                .iter()
+                .any(|line| line.contains("table-liveness-fixture-table")),
             "the raw table ID never reaches a log line"
         );
     }

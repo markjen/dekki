@@ -35,7 +35,7 @@ resource "google_monitoring_dashboard" "dekki" {
               content = <<-EOT
                 **Dollars per 1,000 hands** = (Firestore + Cloud Run + egress cost over the period) / (hands started / 1,000). Hands started is the `logging.googleapis.com/user/dekki_hands_started` series below; the spend side comes from the billing budget and the Cloud Billing reports until a cost-export query exists.
 
-                **Cost per idle table-hour** = Cloud Run cost while instances are up with no hand in progress. No idle series exists yet: approximate it from instance count × request rate near zero, and add a dedicated idle series once the service reports table liveness.
+                **Cost per idle table-hour** = Cloud Run cost while instances are up with no hand in progress, divided by idle table-hours. The denominator comes from the table-liveness series below: the service emits one `table_liveness` line per authorized member view with the phase at view time, and clients poll the view while a table is live, so idle table-hours ≈ idle liveness lines / (polls per hour per watching client × watching clients per table). For an exact distinct-table count, query the logs on the hashed `table` field.
 
                 **PLACEHOLDER:** no cost figure on this dashboard is measured yet. Fill the denominators from staging traffic first (see docs/architecture.md cost metrics); do not quote a dollars-per-hand number until then.
               EOT
@@ -227,6 +227,51 @@ resource "google_monitoring_dashboard" "dekki" {
                   }
                   plotType       = "LINE"
                   legendTemplate = "lockouts/s"
+                },
+              ]
+              yAxis = {
+                label = "per second"
+                scale = "LINEAR"
+              }
+            }
+          }
+        },
+        {
+          xPos   = 0
+          yPos   = 10
+          width  = 12
+          height = 4
+          widget = {
+            title = "Table liveness — authorized views by phase"
+            xyChart = {
+              dataSets = [
+                {
+                  timeSeriesQuery = {
+                    timeSeriesFilter = {
+                      filter = "metric.type=\"logging.googleapis.com/user/dekki_table_liveness_idle\" ${local.log_filter}"
+                      aggregation = {
+                        alignmentPeriod    = "300s"
+                        perSeriesAligner   = "ALIGN_RATE"
+                        crossSeriesReducer = "REDUCE_SUM"
+                      }
+                    }
+                  }
+                  plotType       = "LINE"
+                  legendTemplate = "idle views/s"
+                },
+                {
+                  timeSeriesQuery = {
+                    timeSeriesFilter = {
+                      filter = "metric.type=\"logging.googleapis.com/user/dekki_table_liveness_playing\" ${local.log_filter}"
+                      aggregation = {
+                        alignmentPeriod    = "300s"
+                        perSeriesAligner   = "ALIGN_RATE"
+                        crossSeriesReducer = "REDUCE_SUM"
+                      }
+                    }
+                  }
+                  plotType       = "LINE"
+                  legendTemplate = "playing views/s"
                 },
               ]
               yAxis = {

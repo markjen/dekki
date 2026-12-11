@@ -998,10 +998,12 @@ hosts. What it creates:
   `dekki_invite_lockouts` (code and IP lockouts that start),
   `dekki_create_session_errors` (CreateSession failures excluding
   `invalid_argument`, #587), `dekki_commit_latency_ms` (distribution,
-  successful store commits only).
+  successful store commits only), `dekki_table_liveness_idle` and
+  `dekki_table_liveness_playing` (authorized table views by lifecycle
+  phase; the idle rate is the cost-per-idle-table-hour denominator).
 - **Operations dashboard** per environment: RPC rate/errors, latency
   p95 (Cloud Run, RPC log and store commit), Firestore reads/writes,
-  hands started and invite lockouts,
+  hands started and invite lockouts, table liveness by phase,
   plus the cost-metric formulas (dollars per 1,000 hands, cost per
   idle table-hour) as a text tile. No cost figure on it is measured
   until staging traffic produces one — see the cost metrics section
