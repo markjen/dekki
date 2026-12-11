@@ -1879,6 +1879,16 @@ fn event_view(
     session_id: &str,
 ) -> EventView {
     use event_view::Event as Wire;
+    // Public card events (#452) carry their hand; their faces are the
+    // rail projection's, the same for every reader.
+    if let Some((event, hand_id)) = sequenced.event.public_card_wire() {
+        return EventView {
+            cursor: sequenced.cursor,
+            state_version: sequenced.version,
+            hand_id: Some(hand_id.to_owned()),
+            event: Some(event),
+        };
+    }
     let event = match &sequenced.event {
         TableEvent::SessionChanged => Wire::SessionChanged(dekki_proto::v1::SessionChanged {}),
         TableEvent::GameSelected { rules, game_run_id } => Wire::GameSelected(GameSelected {
@@ -1897,6 +1907,11 @@ fn event_view(
         // The default stack moves no chips; the session view carries it.
         TableEvent::DefaultStackSet { .. } => {
             Wire::SessionChanged(dekki_proto::v1::SessionChanged {})
+        }
+        TableEvent::CardsPlayed { .. }
+        | TableEvent::CardsRevealed { .. }
+        | TableEvent::BoardRevealed { .. } => {
+            unreachable!("public card events are projected above")
         }
     };
     EventView {
