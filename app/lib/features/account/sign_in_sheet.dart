@@ -121,10 +121,16 @@ class _SignInSheetBodyState extends State<_SignInSheetBody> {
           if (_error != null) ...[
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: Text(
-                _error!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
+              // Live region: the error appears in place without moving
+              // focus, so a screen reader must announce it (#115).
+              child: Semantics(
+                container: true,
+                liveRegion: true,
+                child: Text(
+                  _error!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
                 ),
               ),
             ),
