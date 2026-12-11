@@ -372,7 +372,13 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
           ListTile(
             key: ValueKey('host-chips-member-${member.memberId}'),
             contentPadding: EdgeInsets.zero,
-            leading: CircleAvatar(child: Text(_initials(member.displayName))),
+            // The initials are decoration beside the name; without
+            // this they merge into the row's label as a gibberish
+            // prefix ("LE\nLeo\nSeat 3") for screen readers (#115),
+            // as in the lobby seat rows.
+            leading: ExcludeSemantics(
+              child: CircleAvatar(child: Text(_initials(member.displayName))),
+            ),
             title: Text(
               member.memberId == widget.viewerMemberId
                   ? '${member.displayName} (you)'
@@ -523,7 +529,13 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
             ),
             if (error != null) ...[
               const SizedBox(height: 12),
-              Text(error, style: TextStyle(color: scheme.error)),
+              // The error appears (and Apply disables) without focus
+              // moving, so a screen reader must announce it (#115).
+              Semantics(
+                container: true,
+                liveRegion: true,
+                child: Text(error, style: TextStyle(color: scheme.error)),
+              ),
             ],
             const SizedBox(height: 16),
             FilledButton(
