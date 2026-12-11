@@ -23,6 +23,12 @@ class PostHandSignInPrompt extends StatelessWidget {
     final colors = theme.colorScheme;
     return Semantics(
       container: true,
+      // Announce the prompt when it appears between hands: it is
+      // inserted without moving focus (quiet by design), so without a
+      // live region a screen-reader guest would never learn it is
+      // there. The container label merges with the message text into
+      // the announced node; the actions stay separate nodes.
+      liveRegion: true,
       label: 'Optional sign in prompt',
       child: Material(
         color: colors.surfaceContainerLow,
