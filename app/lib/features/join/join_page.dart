@@ -41,6 +41,7 @@ class JoinPage extends StatefulWidget {
     this.liveTableBuilder,
     this.onTableOpened,
     this.onTableClosed,
+    this.isNearby = false,
     super.key,
   });
 
@@ -61,6 +62,11 @@ class JoinPage extends StatefulWidget {
   /// Notified after Leave/Archive in the lobby, to clear the
   /// Table tab.
   final VoidCallback? onTableClosed;
+
+  /// Whether the table is hosted on a nearby device (#575): the
+  /// joined table is marked Nearby (hold-to-peek) and reopens over
+  /// its local host from the Table tab.
+  final bool isNearby;
 
   @override
   State<JoinPage> createState() => _JoinPageState();
@@ -195,6 +201,8 @@ class _JoinPageState extends State<JoinPage> {
           sessionId: joined.sessionId,
           title: joined.title,
           displayName: name,
+          isNearby: widget.isNearby,
+          builder: widget.isNearby ? liveTableBuilder : null,
         );
         widget.onTableOpened?.call(table);
         await Navigator.of(context).pushReplacement<void, void>(
