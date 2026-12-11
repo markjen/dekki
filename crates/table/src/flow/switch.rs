@@ -82,7 +82,9 @@ pub fn prefill_selection(
 /// Each game's own score history: the most recent run's per-seat
 /// scores, kept across switches so returning to a game finds its
 /// last run's scores still there. The live run starts at zero.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Stored in the session head by the table service (#116), so it
+/// carries the same serde bounds as the rest of the head.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RunHistory {
     saved: BTreeMap<Game, [u32; MAX_SEATS]>,
 }
