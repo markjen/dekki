@@ -432,29 +432,63 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
 
   List<Widget> _codeStep() => [
     if (_message case final message?) ...[
-      Text(
-        message,
-        key: const ValueKey('nearby-message'),
-        style: TextStyle(color: Theme.of(context).colorScheme.error),
+      // A live region, not plain text: a QR or pairing failure
+      // lands here without moving focus, so a screen reader
+      // otherwise never hears it (#115).
+      Semantics(
+        container: true,
+        liveRegion: true,
+        child: Text(
+          message,
+          key: const ValueKey('nearby-message'),
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
       ),
       const SizedBox(height: 12),
     ],
-    const Text('Enter the code shown on the host device.'),
-    const SizedBox(height: 16),
-    TextField(
-      key: const ValueKey('nearby-code'),
-      controller: _codeController,
-      decoration: InputDecoration(
-        labelText: 'Host code',
-        errorText: _formatError ? 'Enter the 8-character code' : null,
-      ),
-      textCapitalization: TextCapitalization.characters,
-      onSubmitted: (_) => _search(),
+    // A heading, so screen-reader heading navigation can reach
+    // the step (#115), as on the Join form.
+    Semantics(
+      container: true,
+      header: true,
+      child: const Text('Enter the code shown on the host device.'),
     ),
     const SizedBox(height: 16),
-    FilledButton(
-      onPressed: _busy ? null : _search,
-      child: const Text('Find table'),
+    // Live region only while the field carries an error: the
+    // rejection appears without focus moving off the button, so
+    // it must announce (#115); editing clears the error, so
+    // typing is never announced.
+    Semantics(
+      container: true,
+      liveRegion: _formatError,
+      child: TextField(
+        key: const ValueKey('nearby-code'),
+        controller: _codeController,
+        decoration: InputDecoration(
+          labelText: 'Host code',
+          errorText: _formatError ? 'Enter the 8-character code' : null,
+        ),
+        textCapitalization: TextCapitalization.characters,
+        onChanged: (_) {
+          if (_formatError) setState(() => _formatError = false);
+        },
+        onSubmitted: (_) => _search(),
+      ),
+    ),
+    const SizedBox(height: 16),
+    // Busy status live region, as on the Join form (#115): QR
+    // pairing disables both buttons with no other sign, so the
+    // status node exists only while busy and announces
+    // "Pairing…". It is not a second button stop: the disabled
+    // button inside stays the only button node.
+    Semantics(
+      container: _busy,
+      liveRegion: _busy,
+      label: _busy ? 'Pairing…' : null,
+      child: FilledButton(
+        onPressed: _busy ? null : _search,
+        child: const Text('Find table'),
+      ),
     ),
     ..._scanButton(),
   ];
@@ -477,27 +511,48 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
       // A live region, not plain text: this step replaces the code
       // entry without moving focus, so a screen reader otherwise
       // never hears that the search started (#115). The spinner
-      // below carries no semantics of its own.
+      // below carries no semantics of its own. The announcement
+      // spells the code group by group — the bare token is read
+      // as a word, so a listener cannot check it against the
+      // host screen (#115), as on the Nearby share page. The
+      // visible line keeps the bare code.
       Semantics(
         container: true,
         liveRegion: true,
+        label:
+            'Looking for ${spelledInviteCode(_code ?? '')} '
+            'on this network…',
+        excludeSemantics: true,
         child: Text('Looking for $_code on this network…'),
       ),
       if (_message case final message?) ...[
         const SizedBox(height: 12),
-        Text(
-          message,
-          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        // A live region, as on the code step: pairing failures
+        // return here without moving focus (#115).
+        Semantics(
+          container: true,
+          liveRegion: true,
+          child: Text(
+            message,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
         ),
       ],
       const SizedBox(height: 16),
       if (matches.isEmpty && _searchTimedOut) ...[
-        const Text(
-          'No nearby table is showing this code. Check the code on '
-          'the host, and that both devices are on the same Wi-Fi — '
-          'some networks keep devices apart (client isolation), so '
-          'nearby tables cannot see each other.',
-          key: ValueKey('nearby-no-host'),
+        // A live region: the fallback replaces the spinner after
+        // the timeout without moving focus, so it must announce
+        // itself (#115).
+        Semantics(
+          container: true,
+          liveRegion: true,
+          child: const Text(
+            'No nearby table is showing this code. Check the code on '
+            'the host, and that both devices are on the same Wi-Fi — '
+            'some networks keep devices apart (client isolation), so '
+            'nearby tables cannot see each other.',
+            key: ValueKey('nearby-no-host'),
+          ),
         ),
         ..._scanButton(),
         const SizedBox(height: 8),
@@ -537,7 +592,16 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
   List<Widget> _confirmStep(BuildContext context) {
     final sas = _sas;
     return [
-      Text(_host?.name ?? '', style: Theme.of(context).textTheme.titleLarge),
+      // A heading, so heading navigation reaches the host being
+      // confirmed (#115), as on the code step.
+      Semantics(
+        container: true,
+        header: true,
+        child: Text(
+          _host?.name ?? '',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+      ),
       const SizedBox(height: 16),
       if (sas == null)
         // Named live region, not a bare spinner: there is no visible
@@ -561,6 +625,12 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
           sas,
           key: const ValueKey('nearby-sas'),
           style: Theme.of(context).textTheme.headlineMedium,
+          // Spelled digit by digit, group by group: the bare
+          // `NNN-NNN` is read as numbers, so a listener cannot
+          // compare it against the host screen group by group
+          // (#115), as with the invite codes. The visible code
+          // is unchanged.
+          semanticsLabel: spelledInviteCode(sas),
         ),
         const SizedBox(height: 16),
         const Text(
@@ -576,9 +646,16 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
           onSubmitted: (_) => unawaited(_confirm()),
         ),
         const SizedBox(height: 16),
-        FilledButton(
-          onPressed: _busy ? null : () => unawaited(_confirm()),
-          child: const Text('Pair'),
+        // Busy status live region, as on the code step (#115):
+        // pairing disables both buttons with no other sign.
+        Semantics(
+          container: _busy,
+          liveRegion: _busy,
+          label: _busy ? 'Pairing…' : null,
+          child: FilledButton(
+            onPressed: _busy ? null : () => unawaited(_confirm()),
+            child: const Text('Pair'),
+          ),
         ),
         TextButton(
           onPressed: _busy ? null : () => _backToList('Pairing cancelled.'),
@@ -589,7 +666,15 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
   }
 
   List<Widget> _fallbackStep(String message) => [
-    Text(message),
+    // A live heading: this step replaces the searching step
+    // without moving focus, so it must announce itself, and
+    // heading navigation must be able to return to it (#115).
+    Semantics(
+      container: true,
+      header: true,
+      liveRegion: true,
+      child: Text(message),
+    ),
     if (widget.qr != null) ...[
       const SizedBox(height: 16),
       const Text(

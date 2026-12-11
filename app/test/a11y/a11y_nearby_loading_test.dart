@@ -159,10 +159,11 @@ void main() {
       await search(tester);
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
-      // The visible line is the announcement, exactly once.
+      // The visible line is the announcement, exactly once, with
+      // the code spelled group by group (#115).
       _expectLive(
         await _semantics(tester),
-        'Looking for ABCD-EFGH on this network…',
+        'Looking for A B C D, E F G H on this network…',
       );
       await checkA11yGuidelines(tester);
       expect(tester.takeException(), isNull);
