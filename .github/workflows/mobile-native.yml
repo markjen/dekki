@@ -3,7 +3,7 @@ name: Mobile native
 # Builds the embedded-host native libraries (Android `.so` via cargo-ndk,
 # iOS `xcframework`), runs the plugin unit tests against the host
 # `cdylib`, measures the app-size impact, and runs the on-device
-# integration test on an emulator and a simulator (#104).
+# integration tests on an emulator and a simulator (#104, #110).
 #
 # This is not a required check: the emulator/simulator jobs are slow
 # and flaky-prone, and the workflow only runs when the native code, the
@@ -23,6 +23,7 @@ on:
       - 'crates/service/Cargo.toml'
       - 'app/packages/dekki_host/**'
       - 'app/integration_test/embedded_host_test.dart'
+      - 'app/integration_test/hearts_full_hand_test.dart'
       - 'app/pubspec.yaml'
       - 'app/pubspec.lock'
       - 'app/ios/Runner/Info.plist'
@@ -41,6 +42,7 @@ on:
       - 'crates/service/Cargo.toml'
       - 'app/packages/dekki_host/**'
       - 'app/integration_test/embedded_host_test.dart'
+      - 'app/integration_test/hearts_full_hand_test.dart'
       - 'app/pubspec.yaml'
       - 'app/pubspec.lock'
       - 'app/ios/Runner/Info.plist'
@@ -276,7 +278,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Run embedded-host integration test on the emulator
+      - name: Run embedded-host and Hearts integration tests on the emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 34
@@ -293,7 +295,7 @@ jobs:
           # app-{dev,staging,prod}-debug.apk and flutter looks for
           # app-debug.apk, which does not exist ("Gradle build failed to
           # produce an .apk file" with no Gradle error).
-          script: cd app && flutter pub get && flutter test --flavor dev integration_test/embedded_host_test.dart
+          script: cd app && flutter pub get && flutter test --flavor dev integration_test/embedded_host_test.dart integration_test/hearts_full_hand_test.dart
 
   ios-native:
     runs-on: macos-15
@@ -349,7 +351,7 @@ jobs:
             echo "| Runner.app (with plugin) | $(du -sh build/ios/iphoneos/Runner.app | cut -f1) |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Run embedded-host integration test on the simulator
+      - name: Run embedded-host and Hearts integration tests on the simulator
         shell: bash
         working-directory: app
         run: |
@@ -358,4 +360,4 @@ jobs:
           echo "Simulator: $device"
           xcrun simctl boot "$device" || true
           xcrun simctl bootstatus "$device" -b
-          flutter test integration_test/embedded_host_test.dart -d "$device"
+          flutter test integration_test/embedded_host_test.dart integration_test/hearts_full_hand_test.dart -d "$device"
