@@ -33,6 +33,7 @@ import '../../app_config.dart';
 import '../history/history_source.dart';
 import '../home/recent_tables.dart';
 import '../lobby/report_name_validation.dart';
+import '../table/block_member_submitter.dart';
 import '../table/live_table.dart';
 import '../table/report_name_submitter.dart';
 import 'invite_resolution.dart';
@@ -75,8 +76,8 @@ final class TableServiceInviteServices extends InviteServices
   );
 
   /// [LiveTableBuilder] for Create/Join/Home: the lobby/table page
-  /// over the live read+command syncs, with name reports filed over
-  /// the same service (#71).
+  /// over the live read+command syncs, with name reports and member
+  /// blocks filed over the same service (#71).
   Widget liveTable(
     BuildContext context,
     LiveTableHandle table, {
@@ -97,6 +98,11 @@ final class TableServiceInviteServices extends InviteServices
         tokens: tokens,
       ),
       onReportName: ReportNameSubmitter(
+        client: _client,
+        base: apiBaseUrl,
+        tokens: tokens,
+      ).call,
+      onBlockPlayer: BlockMemberSubmitter(
         client: _client,
         base: apiBaseUrl,
         tokens: tokens,

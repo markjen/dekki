@@ -187,6 +187,7 @@ where
                     DeletionPhase::Retired | DeletionPhase::Complete
                 ) {
                     clear_blocks(self.store(), principal, now_ms())?;
+                    self.invalidate_block_view_cache(principal);
                 }
                 Ok(DeleteAccountResponse {
                     status: Some(status_from_record(&record)),

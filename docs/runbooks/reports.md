@@ -13,20 +13,21 @@ intake for them.
   `ErrorReason` `INVALID_NAME` and `name_kind` / `name_reason` metadata.
   The same rules run client-side for instant feedback (the create-table
   page validates the title and host name before sending).
-- **Reporting is wired, pending the lobby shell (#87):** `ReportName`
-  files a report from the player details sheet (a "Report name" entry
-  in the table screen) and from the lobby table menu for the table
-  title. `ReportNameSubmitter` (see
+- **Reporting is live:** `ReportName` files a report from the player
+  details sheet (a "Report name" entry in the table screen) and from
+  the lobby table menu for the table title. `ReportNameSubmitter` (see
   `app/lib/features/table/report_name_submitter.dart`) is the handler
-  the lobby shell passes to both screens once it hosts them. The report
-  dialog collects a reason and optional detail.
+  `TableServiceInviteServices.liveTable` passes through
+  `LiveTablePage.onReportName` to both screens. The report dialog
+  collects a reason and optional detail.
 - **Removal is live:** the owner can remove a member between hands
   (`RemoveMember`, #58, PR #225). The upheld action for a name report
   is now removal — see [Actions](#actions).
 - **Blocking is live:** `BlockMember` / `UnblockMember` record a
   per-account block; see [Blocking](#blocking) below. The player
   details sheet carries the entry (`BlockMemberSubmitter` is the
-  handler the lobby shell passes once it hosts the screen, #87).
+  handler `TableServiceInviteServices.liveTable` passes through
+  `LiveTablePage.onBlockPlayer` to the table screen).
 - **Durable storage is live when configured:** with
   `DEKKI_REPORTS_FIRESTORE_PROJECT` set, the queue is Firestore (see
   [Where reports live](#where-reports-live)). Without it the server
@@ -229,8 +230,6 @@ are mirrored in `app/lib/features/lobby/report_name_validation.dart`
 - Admin read endpoint for the report queue — the Firestore console
   query (or the Cloud Logging query) is the triage surface until one
   exists; neither queue has a read API yet.
-- #87 — lobby shell: hosts the table screen (wiring the sheet's
-  "Report name" entry to the `ReportName` transport) and adds the
-  lobby table-menu entry. (PR #252.)
-- Lobby shell (#87) hosting the table screen with the block handler
-  wired, as with the report entry above.
+- The sheet's "Report name" and "Block player" entries and the lobby
+  table-menu report entry are wired through `LiveTablePage` (report:
+  PR #252; block: PR #605).

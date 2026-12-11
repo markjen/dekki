@@ -3807,6 +3807,63 @@ mod tests {
     }
 
     #[test]
+    fn blocking_at_the_cap_is_rate_limited_but_reblocking_succeeds() {
+        let service = test_service();
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let third = principal("third");
+        let (session_id, code) = create_owned_session(&service);
+        service
+            .join_session(
+                &guest,
+                &join_request("123e4567-e89b-12d3-a456-426614174001", &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("guest joins");
+        service
+            .join_session(
+                &third,
+                &join_request("123e4567-e89b-12d3-a456-426614174002", &code, "Third"),
+                "203.0.113.8",
+            )
+            .expect("third joins");
+        // Seed the owner's list to the cap, the guest included.
+        set_blocked(service.store(), &owner, &guest, true, 1_000).expect("seed guest");
+        for index in 1..MAX_BLOCKS {
+            set_blocked(
+                service.store(),
+                &owner,
+                &principal(&format!("blocked-{index}")),
+                true,
+                1_000,
+            )
+            .expect("seed block list");
+        }
+        assert_eq!(
+            blocked_principals(service.store(), &owner)
+                .expect("list blocks")
+                .len(),
+            MAX_BLOCKS
+        );
+        // One more distinct member (the third, member 3) is refused.
+        assert_eq!(
+            service.block_member(
+                &owner,
+                &block_request("123e4567-e89b-12d3-a456-426614174003", &session_id, "3"),
+            ),
+            Err(ServiceError::RateLimited("blocks".to_owned()))
+        );
+        // Re-blocking an already-blocked member at the cap succeeds.
+        let blocked = service
+            .block_member(
+                &owner,
+                &block_request("123e4567-e89b-12d3-a456-426614174004", &session_id, "2"),
+            )
+            .expect("re-block at the cap succeeds");
+        assert!(blocked.blocked);
+    }
+
+    #[test]
     fn a_join_retry_replays_while_the_ip_is_locked() {
         let service = test_service();
         let guest = principal("guest");

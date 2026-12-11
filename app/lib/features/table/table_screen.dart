@@ -82,18 +82,18 @@ class TableScreen extends StatefulWidget {
   final ValueChanged<PlayingCard>? onUnplayableCardTap;
 
   /// Files a report for another player's display name (#71). Null shows
-  /// no report entry: the sheet keeps its current rows only. The lobby
-  /// shell (#87) passes `ReportNameSubmitter.call` (see
-  /// `report_name_submitter.dart`) once it hosts the screen; without a
-  /// handler the RPC stays callable and the email fallback in
+  /// no report entry: the sheet keeps its current rows only. The live
+  /// table page passes `ReportNameSubmitter.call` (see
+  /// `report_name_submitter.dart`) through `LiveTablePage.onReportName`;
+  /// without a handler the RPC stays callable and the email fallback in
   /// `docs/legal/support.md` stays available.
   final Future<void> Function(ReportNameSubmission submission)? onReportPlayer;
 
   /// Blocks ([blocked] true) or unblocks ([blocked] false) another
-  /// player for the viewer (#71). Null shows no block entry. The
-  /// lobby shell (#87) passes `BlockMemberSubmitter.call` (see
-  /// `block_member_submitter.dart`) once it hosts the screen. The
-  /// entry's label comes from `MemberView.blockedByViewer`, so only
+  /// player for the viewer (#71). Null shows no block entry. The live
+  /// table page passes `BlockMemberSubmitter.call` (see
+  /// `block_member_submitter.dart`) through `LiveTablePage.onBlockPlayer`.
+  /// The entry's label comes from `MemberView.blockedByViewer`, so only
   /// the viewer's own blocks are ever shown.
   final Future<void> Function({
     required String sessionId,
