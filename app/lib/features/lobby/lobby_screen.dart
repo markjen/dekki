@@ -391,7 +391,13 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
         children: [
           for (final member in model.rail)
             ListTile(
-              leading: CircleAvatar(child: Text(_initials(member.displayName))),
+              // The initials are decoration beside the name; without
+              // this they merge into the row's label as a gibberish
+              // prefix ("AN\nAna\nStack 760") for screen readers
+              // (#115), as in the Move deal picker.
+              leading: ExcludeSemantics(
+                child: CircleAvatar(child: Text(_initials(member.displayName))),
+              ),
               title: Text(member.displayName),
               subtitle: Text(
                 'Stack ${formatChips(member.stack.toInt())}'
@@ -1014,7 +1020,10 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     if (member == null) {
       return ListTile(
         key: ValueKey('lobby-seat-${seat.seatNumber}'),
-        leading: const CircleAvatar(child: Text('·')),
+        // The placeholder dot is decoration; without this it merges
+        // into the row's label as a prefix ("·\nSeat 4 open") for
+        // screen readers (#115).
+        leading: const ExcludeSemantics(child: CircleAvatar(child: Text('·'))),
         title: Text('Seat ${seat.seatNumber} open'),
         subtitle: const Text('Open seat'),
         onTap: interactive && model.viewerIsLeader
@@ -1069,7 +1078,13 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     return ListTile(
       key: key,
       focusNode: interactive ? _memberFocusNode(member.memberId) : null,
-      leading: CircleAvatar(child: Text(_initials(member.displayName))),
+      // The initials are decoration beside the name; without this
+      // they merge into the row's label as a gibberish prefix
+      // ("PR\nPriya\nOwner · seat 1 · Ready") for screen readers
+      // (#115), as in the Move deal picker.
+      leading: ExcludeSemantics(
+        child: CircleAvatar(child: Text(_initials(member.displayName))),
+      ),
       title: Row(
         children: [
           Flexible(child: Text(name.toString())),
