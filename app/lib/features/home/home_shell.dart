@@ -144,6 +144,11 @@ class _HomeShellState extends State<HomeShell> {
     // Load outside setState: the async call returns a Future, and a
     // setState closure must not return one.
     final reloaded = _loadRecentTables();
+    // The reload can fail before the next frame's FutureBuilder
+    // subscribes (e.g. navigating back to Home); ignore() keeps that
+    // from surfacing as an unhandled async error, while the
+    // FutureBuilder still receives the error for its error state.
+    reloaded.ignore();
     setState(() {
       _recentTables = reloaded;
     });
