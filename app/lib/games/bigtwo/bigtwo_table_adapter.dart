@@ -599,25 +599,45 @@ class _GroupByPatternSheetState extends State<_GroupByPatternSheet> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                if (grouped.contains(i))
-                  FilledButton.tonal(
-                    onPressed: () => _toggle(i),
-                    child: const Text('Grouped ✓'),
-                  )
-                else
-                  OutlinedButton(
-                    onPressed: () => _toggle(i),
-                    child: const Text('Group'),
+                // The visible chip text is the same on every row, so
+                // the accessible name names the group it toggles and
+                // the toggled flag carries the grouped state; without
+                // this a screen reader meets five identical "Group"
+                // buttons and a "Grouped ✓" with no group named.
+                Semantics(
+                  button: true,
+                  enabled: true,
+                  toggled: grouped.contains(i),
+                  label:
+                      '${grouped.contains(i) ? 'Ungroup' : 'Group'} '
+                      '${bigtwoPatternGroupName(groups[i])}',
+                  onTap: () => _toggle(i),
+                  child: ExcludeSemantics(
+                    child: grouped.contains(i)
+                        ? FilledButton.tonal(
+                            onPressed: () => _toggle(i),
+                            child: const Text('Grouped ✓'),
+                          )
+                        : OutlinedButton(
+                            onPressed: () => _toggle(i),
+                            child: const Text('Group'),
+                          ),
                   ),
+                ),
               ],
             ),
           ),
         if (grouped.isNotEmpty) ...[
           const SizedBox(height: 4),
-          Text(
-            '${grouped.length} ${grouped.length == 1 ? 'group' : 'groups'} set: '
-            '${[for (final index in grouped.toList()..sort())
-              if (index >= 0 && index < groups.length) bigtwoPatternGroupName(groups[index])].join(', ')}',
+          // Live region: toggling a chip changes this summary away
+          // from the focused button, so announce the new set.
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              '${grouped.length} ${grouped.length == 1 ? 'group' : 'groups'} set: '
+              '${[for (final index in grouped.toList()..sort())
+                if (index >= 0 && index < groups.length) bigtwoPatternGroupName(groups[index])].join(', ')}',
+            ),
           ),
         ],
       ],
