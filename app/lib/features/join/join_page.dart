@@ -20,6 +20,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/transport/invite_client.dart';
 import '../lobby/report_name_validation.dart';
+import '../table/live_table.dart';
 import 'invite_code.dart';
 import 'invite_resolution.dart';
 
@@ -27,15 +28,19 @@ import 'invite_resolution.dart';
 ///
 /// [inviteResolver] and [tableJoiner] default to
 /// [UnavailableInviteServices]; the app wires the dev fakes in the dev
-/// flavor and the table-service client once #73 lands. [onJoined] fires
-/// after a successful join so #87 can route into the lobby without
-/// changing this page; without it the page shows a confirmation.
+/// flavor and the table-service client in staging/prod. After a
+/// successful join the guest lands in the lobby (#541) when
+/// [liveTableBuilder] is wired; without it the page shows a
+/// confirmation. [onJoined] fires either way.
 class JoinPage extends StatefulWidget {
   const JoinPage({
     this.initialCode,
     this.inviteResolver = const UnavailableInviteServices(),
     this.tableJoiner = const UnavailableInviteServices(),
     this.onJoined,
+    this.liveTableBuilder,
+    this.onTableOpened,
+    this.onTableClosed,
     super.key,
   });
 
@@ -45,6 +50,17 @@ class JoinPage extends StatefulWidget {
 
   /// Called with the joined table; defaults to an in-page confirmation.
   final ValueChanged<JoinedTable>? onJoined;
+
+  /// Builds the lobby page a successful join lands on (#541).
+  final LiveTableBuilder? liveTableBuilder;
+
+  /// Notified with the joined table so Home can show it on the
+  /// Table tab.
+  final LiveTableOpened? onTableOpened;
+
+  /// Notified after Leave/Archive in the lobby, to clear the
+  /// Table tab.
+  final VoidCallback? onTableClosed;
 
   @override
   State<JoinPage> createState() => _JoinPageState();
@@ -171,6 +187,27 @@ class _JoinPageState extends State<JoinPage> {
       _pendingRequestId = null;
       widget.onJoined?.call(joined);
       if (!mounted) return;
+      final liveTableBuilder = widget.liveTableBuilder;
+      if (liveTableBuilder != null) {
+        // Land in the same lobby as the host (#541), not on a
+        // confirmation placeholder.
+        final table = LiveTableHandle(
+          sessionId: joined.sessionId,
+          title: joined.title,
+          displayName: name,
+        );
+        widget.onTableOpened?.call(table);
+        await Navigator.of(context).pushReplacement<void, void>(
+          MaterialPageRoute(
+            builder: (context) => liveTableBuilder(
+              context,
+              table,
+              onClosed: widget.onTableClosed,
+            ),
+          ),
+        );
+        return;
+      }
       setState(() {
         _busy = false;
         _joined = joined;
@@ -390,8 +427,7 @@ class _JoinPageState extends State<JoinPage> {
         ),
         const SizedBox(height: 8),
         Text(
-          // The lobby is #87; players never see issue numbers (#542).
-          'The table lobby isn\u2019t ready yet. For now, head back Home.',
+          'Head back Home to see it under Recent tables.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 16),

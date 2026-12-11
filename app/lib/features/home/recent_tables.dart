@@ -5,12 +5,10 @@ import 'home_shell.dart';
 
 /// The source Home reads recent tables from.
 ///
-/// This mirrors the `ListMySessions` RPC in `dekki.card.v1` history: the
-/// sync layer (#67) owns the transport, so until the table service (#73)
-/// lands, features use a fake implementation of this interface. The fake
-/// returns [SessionSummary] protos shaped exactly like a
-/// `ListMySessionsResponse`, so swapping in the real call is a one-line
-/// change in [DekkiApp].
+/// This mirrors the `ListMySessions` RPC in `dekki.card.v1` history.
+/// Staging/prod wire the live table-service client (#541); the dev
+/// flavor uses [FakeRecentTablesSource], whose [SessionSummary] protos
+/// are shaped exactly like a `ListMySessionsResponse`.
 abstract interface class RecentTablesSource {
   Future<ListMySessionsResponse> listMySessions({int pageSize = 50});
 }
@@ -30,14 +28,18 @@ RecentTable recentTableFromSummary(SessionSummary summary) {
     RecentTableStatus.waiting => 'Waiting for host',
     RecentTableStatus.finished => 'Finished',
   };
-  return RecentTable(name: summary.title, summary: action, status: status);
+  return RecentTable(
+    sessionId: summary.sessionId,
+    name: summary.title,
+    summary: action,
+    status: status,
+  );
 }
 
 /// A [RecentTablesSource] backed by canned [SessionSummary] values.
 ///
-/// Used until the table service lands (#73). The summaries use the same
-/// titles the mockup shows, so Home renders the same rows the real service
-/// will return once it is wired in.
+/// Dev flavor and tests. The summaries use the same titles the mockup
+/// shows, so Home renders the same rows the real service returns.
 final class FakeRecentTablesSource implements RecentTablesSource {
   FakeRecentTablesSource([List<SessionSummary>? sessions])
     : _sessions = sessions ?? _exampleSessions;
@@ -68,10 +70,8 @@ final class FakeRecentTablesSource implements RecentTablesSource {
   }
 }
 
-/// A [RecentTablesSource] that returns no sessions.
-///
-/// Used outside the dev flavor until the table service lands: Home must not
-/// show fake tables in production builds.
+/// A [RecentTablesSource] that returns no sessions, for tests and
+/// shells wired without a live source.
 final class EmptyRecentTablesSource implements RecentTablesSource {
   const EmptyRecentTablesSource();
 
