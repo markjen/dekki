@@ -108,11 +108,6 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   _Destination _selected = _Destination.home;
   LiveTableHandle? _activeTable;
-
-  /// Cached Table-tab page: rebuilding the shell must not rebuild the
-  /// page, or its read sync would restart on every frame.
-  LiveTableHandle? _tableTabFor;
-  Widget? _tableTabPage;
   late Future<List<RecentTable>> _recentTables;
 
   @override
@@ -241,14 +236,18 @@ class _HomeShellState extends State<HomeShell> {
     if (table == null || builder == null) {
       return const Center(child: Text('No active table'));
     }
-    if (_tableTabFor != table || _tableTabPage == null) {
-      _tableTabFor = table;
-      _tableTabPage = KeyedSubtree(
-        key: ValueKey('active-table-${table.sessionId}'),
-        child: builder(context, table, onClosed: () => _setActiveTable(null)),
-      );
-    }
-    return _tableTabPage!;
+    // Keyed by session so switching the active table remounts, and
+    // built per mount (see _MountedTableTab): leaving the tab
+    // unmounts the page and disposes its read sync, so the page must
+    // never be cached in this State across unmounts — a cached page
+    // would remount on the disposed sync and sit on "Reconnecting…
+    // actions paused" forever (#601 review).
+    return _MountedTableTab(
+      key: ValueKey('active-table-${table.sessionId}'),
+      builder: builder,
+      table: table,
+      onClosed: () => _setActiveTable(null),
+    );
   }
 
   Widget _buildShell(BuildContext context, Widget body) {
@@ -302,6 +301,44 @@ class _HomeShellState extends State<HomeShell> {
                   ),
               ],
             ),
+    );
+  }
+}
+
+/// The Table tab's page for one mount.
+///
+/// The builder creates a fresh read sync, and the page disposes that
+/// sync when it unmounts (leaving the tab, Leave/Archive clearing the
+/// active table). Building the page once per State — lazily on first
+/// build, so the builder gets a fully mounted context — means shell
+/// rebuilds reuse the same page and sync, while a remount after
+/// switching away (or reopening the same session) builds a fresh page
+/// on a live sync instead of reviving the disposed one.
+class _MountedTableTab extends StatefulWidget {
+  const _MountedTableTab({
+    required this.builder,
+    required this.table,
+    required this.onClosed,
+    super.key,
+  });
+
+  final LiveTableBuilder builder;
+  final LiveTableHandle table;
+  final VoidCallback onClosed;
+
+  @override
+  State<_MountedTableTab> createState() => _MountedTableTabState();
+}
+
+class _MountedTableTabState extends State<_MountedTableTab> {
+  Widget? _page;
+
+  @override
+  Widget build(BuildContext context) {
+    return _page ??= widget.builder(
+      context,
+      widget.table,
+      onClosed: widget.onClosed,
     );
   }
 }

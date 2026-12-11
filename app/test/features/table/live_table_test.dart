@@ -62,6 +62,52 @@ void main() {
     expect(find.text('No active table'), findsNothing);
   });
 
+  testWidgets(
+    'Table tab stays live after switching away and back (#601 review)',
+    (tester) async {
+      await openDevApp(tester);
+
+      await tester.tap(find.text('Create table'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'Game night');
+      await tester.enterText(find.byType(TextField).last, 'Alice');
+      await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LobbyScreen), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      Finder navLabel(String label) => find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text(label),
+      );
+
+      // First Table-tab visit: the active table's lobby, live.
+      await tester.tap(navLabel('Table'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LobbyScreen), findsOneWidget);
+      expect(find.textContaining('Alice (you)'), findsWidgets);
+      expect(find.text('Reconnecting… actions paused'), findsNothing);
+
+      // Leaving the tab unmounts the page and disposes its read sync;
+      // returning must build a fresh page/sync, not remount the cached
+      // page on the disposed sync (permanent reconnecting banner).
+      await tester.tap(navLabel('Home'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LobbyScreen), findsNothing);
+
+      await tester.tap(navLabel('Table'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LobbyScreen), findsOneWidget);
+      expect(find.text('Game night'), findsOneWidget);
+      expect(find.textContaining('Alice (you)'), findsWidgets);
+      expect(find.text('Choose game'), findsOneWidget);
+      expect(find.text('Reconnecting… actions paused'), findsNothing);
+      expect(find.text('No active table'), findsNothing);
+    },
+  );
+
   testWidgets('join lands in the same lobby instead of a placeholder', (
     tester,
   ) async {

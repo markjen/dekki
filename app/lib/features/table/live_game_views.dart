@@ -11,11 +11,13 @@
 /// seats come from the member list.
 ///
 /// What the generic view does not carry stays at its zero value rather
-/// than being invented, and the adapters already guard those fields:
-/// Hearts pass direction and taken points, Hold'em button/blind seats
-/// and last full raise, Big Two other seats' card counts and pattern
-/// groups, Euchre trump (after bidding), dealer/maker seats outside
-/// the phases where the acting seat is that seat, and team tricks.
+/// than being invented: Hearts pass direction and taken points,
+/// Hold'em button/blind seats and last full raise, Big Two other
+/// seats' card counts and pattern groups, Euchre trump (after
+/// bidding), dealer/maker seats outside the phases where the acting
+/// seat is that seat, and team tricks. Some of those zeroes are
+/// displayed as-is (e.g. Big Two cards left, Hearts taken points) —
+/// a disclosed interim derivation, not a guarded one.
 /// When the service projection delivers the per-game views directly
 /// (#55), these derivations go away and `viewOf` reads the wire view.
 library;
