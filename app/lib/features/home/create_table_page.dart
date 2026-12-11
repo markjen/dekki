@@ -2,8 +2,8 @@
 ///
 /// Follows the mockup in `docs/ui-design.md` ("Create table") and
 /// `docs/user-flows.md`: the game and its settings are picked in the lobby
-/// (#87), not here — creating lands on the share invite with Copy code and
-/// a QR code. An online failure keeps the entered values for retry, and
+/// (#87), not here — creating lands in the lobby (#541), where Share invite
+/// and Copy code live. An online failure keeps the entered values for retry, and
 /// the retry reuses the create attempt's `request_id` (#529), so a lost
 /// response replays the original receipt instead of creating a second
 /// table. Nearby uses [NearbyCreateFlow] where the device can host (it
@@ -22,6 +22,7 @@ import '../../core/crash_reporting.dart';
 import '../join/invite_resolution.dart';
 import '../join/share_invite_page.dart';
 import '../lobby/report_name_validation.dart';
+import '../table/live_table.dart';
 
 /// Default table title when the name is left blank.
 ///
@@ -67,6 +68,9 @@ class CreateTablePage extends StatefulWidget {
     this.linkBase,
     this.nearby,
     this.reporter,
+    this.liveTableBuilder,
+    this.onTableOpened,
+    this.onTableClosed,
     super.key,
   });
 
@@ -82,6 +86,19 @@ class CreateTablePage extends StatefulWidget {
 
   /// Reports handled create failures; null uses the installed reporter.
   final CrashReporter? reporter;
+
+  /// Builds the lobby page an online create lands on (#541). Null
+  /// keeps the share-invite landing (unit tests, and Nearby until
+  /// #575 wires the local lobby).
+  final LiveTableBuilder? liveTableBuilder;
+
+  /// Notified with the created table so Home can show it on the
+  /// Table tab.
+  final LiveTableOpened? onTableOpened;
+
+  /// Notified after Leave/Archive in the lobby, to clear the
+  /// Table tab.
+  final VoidCallback? onTableClosed;
 
   @override
   State<CreateTablePage> createState() => _CreateTablePageState();
@@ -167,6 +184,31 @@ class _CreateTablePageState extends State<CreateTablePage> {
       if (!mounted) return;
       _pendingRequestId = null;
       final hostName = _hostNameController.text.trim();
+      final liveTableBuilder = widget.liveTableBuilder;
+      if (_mode == TableMode.online && liveTableBuilder != null) {
+        // Land in the lobby as host (#541): Share invite and Copy
+        // code live there, members update as they join, and the
+        // host picks the game and starts from the lobby.
+        final table = LiveTableHandle(
+          sessionId: created.sessionId,
+          title: created.title,
+          inviteCode: created.joinCode,
+          displayName: hostName.isEmpty ? null : hostName,
+          isHost: true,
+          linkBase: widget.linkBase,
+        );
+        widget.onTableOpened?.call(table);
+        await Navigator.of(context).pushReplacement<void, void>(
+          MaterialPageRoute(
+            builder: (context) => liveTableBuilder(
+              context,
+              table,
+              onClosed: widget.onTableClosed,
+            ),
+          ),
+        );
+        return;
+      }
       await Navigator.of(context).pushReplacement<void, void>(
         MaterialPageRoute(
           builder: (context) => _mode == TableMode.nearby && nearby != null

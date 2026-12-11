@@ -4,6 +4,7 @@ import '../history/history_page.dart';
 import '../history/history_source.dart';
 import '../join/invite_resolution.dart';
 import '../join/join_page.dart';
+import '../table/live_table.dart';
 import 'create_table_page.dart';
 import 'recent_tables.dart';
 
@@ -25,8 +26,11 @@ class RecentTable {
     required this.name,
     required this.summary,
     required this.status,
+    this.sessionId = '',
   });
 
+  /// Session to reopen in the lobby/table; empty in canned rows.
+  final String sessionId;
   final String name;
   final String summary;
   final RecentTableStatus status;
@@ -35,8 +39,9 @@ class RecentTable {
 /// Top-level navigation shell: Home · Table · History.
 ///
 /// Home reads its recent tables from a [RecentTablesSource] — the
-/// `ListMySessions` shape from the sync layer (#67) — so the rows update
-/// once the table service (#73) lands without changing this widget.
+/// `ListMySessions` shape (#257), live in staging/prod (#541). The
+/// Table tab shows the active table's lobby/table page once Create,
+/// Join, or a Recent row opens one.
 class HomeShell extends StatefulWidget {
   const HomeShell({
     required this.appName,
@@ -49,6 +54,9 @@ class HomeShell extends StatefulWidget {
     this.linkBase,
     this.nearbyJoinBuilder,
     this.nearbyCreate,
+    this.liveTableBuilder,
+    this.activeTable,
+    this.onActiveTableChanged,
     super.key,
   });
 
@@ -81,19 +89,45 @@ class HomeShell extends StatefulWidget {
   /// device cannot host (Create then explains Nearby is unavailable).
   final NearbyCreateFlow? nearbyCreate;
 
+  /// Builds the lobby/table page for Create, Join, Recent rows and
+  /// the Table tab (#541). Null keeps the placeholder behaviour.
+  final LiveTableBuilder? liveTableBuilder;
+
+  /// The table shown on the Table tab, when the app owns it (a deep
+  /// link join lands outside this shell). Null lets the shell track
+  /// the last table it opened itself.
+  final LiveTableHandle? activeTable;
+
+  /// Notified when the active table changes (opened, left, archived).
+  final ValueChanged<LiveTableHandle?>? onActiveTableChanged;
+
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
 
 class _HomeShellState extends State<HomeShell> {
   _Destination _selected = _Destination.home;
-  RecentTable? _currentTable;
+  LiveTableHandle? _activeTable;
   late Future<List<RecentTable>> _recentTables;
 
   @override
   void initState() {
     super.initState();
+    _activeTable = widget.activeTable;
     _recentTables = _loadRecentTables();
+  }
+
+  @override
+  void didUpdateWidget(HomeShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.activeTable != oldWidget.activeTable) {
+      _activeTable = widget.activeTable;
+    }
+  }
+
+  void _setActiveTable(LiveTableHandle? table) {
+    if (mounted) setState(() => _activeTable = table);
+    widget.onActiveTableChanged?.call(table);
   }
 
   Future<List<RecentTable>> _loadRecentTables() async {
@@ -105,30 +139,48 @@ class _HomeShellState extends State<HomeShell> {
     // Load outside setState: the async call returns a Future, and a
     // setState closure must not return one.
     final reloaded = _loadRecentTables();
+    // The reload can fail before the next frame's FutureBuilder
+    // subscribes (e.g. navigating back to Home); ignore() keeps that
+    // from surfacing as an unhandled async error, while the
+    // FutureBuilder still receives the error for its error state.
+    reloaded.ignore();
     setState(() {
       _recentTables = reloaded;
     });
   }
 
-  void _select(int index) =>
-      setState(() => _selected = _Destination.values[index]);
+  void _select(int index) {
+    setState(() => _selected = _Destination.values[index]);
+    if (_selected == _Destination.home) {
+      // A table created/joined since the last load belongs in the
+      // list; ListMySessions is the source of truth.
+      _retryRecentTables();
+    }
+  }
 
-  void _openTable(RecentTable table) {
+  Future<void> _openTable(RecentTable table) async {
+    final builder = widget.liveTableBuilder;
     switch (table.status) {
-      case RecentTableStatus.inHand:
-        Navigator.of(context).push<void>(
+      case RecentTableStatus.inHand || RecentTableStatus.waiting:
+        if (builder == null || table.sessionId.isEmpty) {
+          setState(() => _selected = _Destination.table);
+          return;
+        }
+        // Reopen the live lobby/table (#541) instead of a summary
+        // placeholder; it also becomes the Table tab's table.
+        final handle = LiveTableHandle(
+          sessionId: table.sessionId,
+          title: table.name,
+          linkBase: widget.linkBase,
+        );
+        _setActiveTable(handle);
+        await Navigator.of(context).push<void>(
           MaterialPageRoute(
-            builder: (context) => Scaffold(
-              appBar: AppBar(title: Text(table.name)),
-              body: Center(child: Text(table.summary)),
-            ),
+            builder: (context) =>
+                builder(context, handle, onClosed: () => _setActiveTable(null)),
           ),
         );
-      case RecentTableStatus.waiting:
-        setState(() {
-          _currentTable = table;
-          _selected = _Destination.table;
-        });
+        if (mounted) _retryRecentTables();
       case RecentTableStatus.finished:
         setState(() => _selected = _Destination.history);
     }
@@ -168,12 +220,34 @@ class _HomeShellState extends State<HomeShell> {
         nearbyJoinBuilder: widget.nearbyJoinBuilder,
         nearbyCreate: widget.nearbyCreate,
         linkBase: widget.linkBase,
+        liveTableBuilder: widget.liveTableBuilder,
+        onTableOpened: _setActiveTable,
+        onTableClosed: () => _setActiveTable(null),
+        onFlowReturned: _retryRecentTables,
       ),
-      _Destination.table => Center(
-        child: Text(_currentTable?.name ?? 'No active table'),
-      ),
+      _Destination.table => _buildTableTab(context),
       _Destination.history => HistoryPage(source: widget.historySource),
     };
+  }
+
+  Widget _buildTableTab(BuildContext context) {
+    final table = _activeTable;
+    final builder = widget.liveTableBuilder;
+    if (table == null || builder == null) {
+      return const Center(child: Text('No active table'));
+    }
+    // Keyed by session so switching the active table remounts, and
+    // built per mount (see _MountedTableTab): leaving the tab
+    // unmounts the page and disposes its read sync, so the page must
+    // never be cached in this State across unmounts — a cached page
+    // would remount on the disposed sync and sit on "Reconnecting…
+    // actions paused" forever (#601 review).
+    return _MountedTableTab(
+      key: ValueKey('active-table-${table.sessionId}'),
+      builder: builder,
+      table: table,
+      onClosed: () => _setActiveTable(null),
+    );
   }
 
   Widget _buildShell(BuildContext context, Widget body) {
@@ -231,6 +305,44 @@ class _HomeShellState extends State<HomeShell> {
   }
 }
 
+/// The Table tab's page for one mount.
+///
+/// The builder creates a fresh read sync, and the page disposes that
+/// sync when it unmounts (leaving the tab, Leave/Archive clearing the
+/// active table). Building the page once per State — lazily on first
+/// build, so the builder gets a fully mounted context — means shell
+/// rebuilds reuse the same page and sync, while a remount after
+/// switching away (or reopening the same session) builds a fresh page
+/// on a live sync instead of reviving the disposed one.
+class _MountedTableTab extends StatefulWidget {
+  const _MountedTableTab({
+    required this.builder,
+    required this.table,
+    required this.onClosed,
+    super.key,
+  });
+
+  final LiveTableBuilder builder;
+  final LiveTableHandle table;
+  final VoidCallback onClosed;
+
+  @override
+  State<_MountedTableTab> createState() => _MountedTableTabState();
+}
+
+class _MountedTableTabState extends State<_MountedTableTab> {
+  Widget? _page;
+
+  @override
+  Widget build(BuildContext context) {
+    return _page ??= widget.builder(
+      context,
+      widget.table,
+      onClosed: widget.onClosed,
+    );
+  }
+}
+
 class _RecentTablesError extends StatelessWidget {
   const _RecentTablesError({required this.onRetry});
 
@@ -275,6 +387,10 @@ class _HomePage extends StatelessWidget {
     this.linkBase,
     this.nearbyJoinBuilder,
     this.nearbyCreate,
+    this.liveTableBuilder,
+    this.onTableOpened,
+    this.onTableClosed,
+    this.onFlowReturned,
   });
 
   /// The Recent tables section: loading spinner, retryable error, or the
@@ -293,6 +409,18 @@ class _HomePage extends StatelessWidget {
 
   /// Create → Nearby, passed to the create flow.
   final NearbyCreateFlow? nearbyCreate;
+
+  /// Lobby/table builder for Create and Join (#541).
+  final LiveTableBuilder? liveTableBuilder;
+
+  /// Notified when Create/Join opens a table (Table tab).
+  final LiveTableOpened? onTableOpened;
+
+  /// Notified after Leave/Archive in the lobby (clears Table tab).
+  final VoidCallback? onTableClosed;
+
+  /// Called when a Create/Join flow returns, to refresh Recent tables.
+  final VoidCallback? onFlowReturned;
 
   @override
   Widget build(BuildContext context) {
@@ -323,26 +451,38 @@ class _HomePage extends StatelessWidget {
                       label: const Text('Join nearby'),
                     ),
                   FilledButton.tonal(
-                    onPressed: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (context) => JoinPage(
-                          inviteResolver: inviteResolver,
-                          tableJoiner: tableJoiner,
+                    onPressed: () async {
+                      await Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (context) => JoinPage(
+                            inviteResolver: inviteResolver,
+                            tableJoiner: tableJoiner,
+                            liveTableBuilder: liveTableBuilder,
+                            onTableOpened: onTableOpened,
+                            onTableClosed: onTableClosed,
+                          ),
                         ),
-                      ),
-                    ),
+                      );
+                      onFlowReturned?.call();
+                    },
                     child: const Text('Join table'),
                   ),
                   FilledButton.icon(
-                    onPressed: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (context) => CreateTablePage(
-                          tableCreator: tableCreator,
-                          linkBase: linkBase,
-                          nearby: nearbyCreate,
+                    onPressed: () async {
+                      await Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (context) => CreateTablePage(
+                            tableCreator: tableCreator,
+                            linkBase: linkBase,
+                            nearby: nearbyCreate,
+                            liveTableBuilder: liveTableBuilder,
+                            onTableOpened: onTableOpened,
+                            onTableClosed: onTableClosed,
+                          ),
                         ),
-                      ),
-                    ),
+                      );
+                      onFlowReturned?.call();
+                    },
                     icon: const Icon(Icons.add),
                     label: const Text('Create table'),
                   ),

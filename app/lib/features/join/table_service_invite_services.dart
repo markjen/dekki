@@ -19,21 +19,36 @@ library;
 import 'dart:async';
 
 import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
 
 import '../../api/gen/dekki/card/v1/common.pb.dart';
+import '../../api/gen/dekki/card/v1/history.pb.dart';
 import '../../api/gen/dekki/card/v1/table.pb.dart';
 import '../../api/identity_auth.dart';
+import '../../api/table_command_sync.dart';
 import '../../api/table_read_sync.dart';
 import '../../api/transport/invite_client.dart' as transport;
+import '../../api/transport/table_client.dart';
 import '../../app_config.dart';
+import '../history/history_source.dart';
+import '../home/recent_tables.dart';
 import '../lobby/report_name_validation.dart';
+import '../table/live_table.dart';
+import '../table/report_name_submitter.dart';
 import 'invite_resolution.dart';
 
 /// Display name sent when the player leaves the name blank.
 const defaultGuestDisplayName = 'Guest';
 
 /// [InviteServices] backed by the live table service.
-final class TableServiceInviteServices extends InviteServices {
+///
+/// Also the live [RecentTablesSource] and [HistorySource] (#541):
+/// Recent tables and the History tab read `ListMySessions` (and the
+/// hand/chip history RPCs) from the same service instead of the empty
+/// / unavailable placeholders, and [liveTable] builds the lobby/table
+/// page Create and Join land on.
+final class TableServiceInviteServices extends InviteServices
+    implements RecentTablesSource, HistorySource {
   TableServiceInviteServices({
     required this.apiBaseUrl,
     required this.tokens,
@@ -52,6 +67,42 @@ final class TableServiceInviteServices extends InviteServices {
   final Uri apiBaseUrl;
   final TableTokenProvider tokens;
   final http.Client _client;
+
+  /// Live table reads/commands/history over the same client and base.
+  late final ConnectTableTransport _table = ConnectTableTransport(
+    apiBaseUrl: apiBaseUrl,
+    client: _client,
+  );
+
+  /// [LiveTableBuilder] for Create/Join/Home: the lobby/table page
+  /// over the live read+command syncs, with name reports filed over
+  /// the same service (#71).
+  Widget liveTable(
+    BuildContext context,
+    LiveTableHandle table, {
+    VoidCallback? onClosed,
+  }) {
+    final sync = TableReadSync(
+      sessionId: table.sessionId,
+      transport: _table,
+      tokens: tokens,
+    );
+    return LiveTablePage(
+      table: table,
+      onClosed: onClosed,
+      sync: sync,
+      commands: TableCommandSync(
+        reads: sync,
+        transport: _table,
+        tokens: tokens,
+      ),
+      onReportName: ReportNameSubmitter(
+        client: _client,
+        base: apiBaseUrl,
+        tokens: tokens,
+      ).call,
+    );
+  }
 
   /// Delay before the single retry of a transient failure (#579): long
   /// enough for a momentary network blip to clear, short enough to
@@ -124,6 +175,14 @@ final class TableServiceInviteServices extends InviteServices {
     try {
       return await attempt(token);
     } on transport.InviteConnectError catch (error) {
+      if (error.code != 'unauthenticated') rethrow;
+      final refreshed = await tokens.token(refresh: true);
+      if (refreshed == null) {
+        throw const InviteException(InviteFailure.unavailable);
+      }
+      return attempt(refreshed);
+    } on TableConnectError catch (error) {
+      // History/recent reads share this path (#541).
       if (error.code != 'unauthenticated') rethrow;
       final refreshed = await tokens.token(refresh: true);
       if (refreshed == null) {
@@ -322,4 +381,65 @@ final class TableServiceInviteServices extends InviteServices {
       throw _exceptionFromError(error);
     }
   }
+
+  @override
+  Future<ListMySessionsResponse> listMySessions({
+    String pageToken = '',
+    int pageSize = 50,
+  }) => _call(
+    (token) => _table.listMySessions(
+      ListMySessionsRequest(pageToken: pageToken, pageSize: pageSize),
+      token,
+    ),
+  );
+
+  @override
+  Future<ListHandsResponse> listHands({
+    required String sessionId,
+    String pageToken = '',
+    int pageSize = 50,
+  }) => _call(
+    (token) => _table.listHands(
+      ListHandsRequest(
+        sessionId: sessionId,
+        pageToken: pageToken,
+        pageSize: pageSize,
+      ),
+      token,
+    ),
+  );
+
+  @override
+  Future<GetHandResponse> getHand({
+    required String sessionId,
+    required String handId,
+    String pageToken = '',
+    int pageSize = 50,
+  }) => _call(
+    (token) => _table.getHand(
+      GetHandRequest(
+        sessionId: sessionId,
+        handId: handId,
+        pageToken: pageToken,
+        pageSize: pageSize,
+      ),
+      token,
+    ),
+  );
+
+  @override
+  Future<ListChipEntriesResponse> listChipEntries({
+    required String sessionId,
+    String pageToken = '',
+    int pageSize = 50,
+  }) => _call(
+    (token) => _table.listChipEntries(
+      ListChipEntriesRequest(
+        sessionId: sessionId,
+        pageToken: pageToken,
+        pageSize: pageSize,
+      ),
+      token,
+    ),
+  );
 }

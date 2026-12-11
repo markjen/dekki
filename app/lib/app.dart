@@ -11,6 +11,7 @@ import 'features/join/invite_resolution.dart';
 import 'features/join/table_service_invite_services.dart';
 import 'features/local/nearby_route.dart';
 import 'features/settings/settings.dart';
+import 'features/table/live_table.dart';
 
 /// Root widget for the Dekki Flutter client.
 ///
@@ -33,6 +34,11 @@ class DekkiApp extends StatefulWidget {
 class _DekkiAppState extends State<DekkiApp> {
   late DekkiThemeMode _themeMode;
   late final SettingsController _settingsController;
+
+  /// Table shown on Home's Table tab; set by Create, Join (including
+  /// a `/j/<code>` deep link) and Recent rows, cleared on
+  /// Leave/Archive (#541).
+  LiveTableHandle? _activeTable;
 
   /// Create → Nearby (#111), built once per app run: it owns the
   /// embedded host runner, which must start at most once.
@@ -78,6 +84,19 @@ class _DekkiAppState extends State<DekkiApp> {
     final inviteServices = isDev
         ? const FakeInviteServices()
         : TableServiceInviteServices.forConfig(widget.config);
+    // Create/Join land in the live lobby (#541): the dev fake table
+    // in dev, the table-service syncs in staging/prod.
+    final liveTableBuilder = inviteServices is TableServiceInviteServices
+        ? inviteServices.liveTable
+        : fakeLiveTable;
+    void onTableOpened(LiveTableHandle table) {
+      if (mounted) setState(() => _activeTable = table);
+    }
+
+    void onTableClosed() {
+      if (mounted) setState(() => _activeTable = null);
+    }
+
     return MaterialApp(
       title: widget.config.appName,
       theme: DekkiTheme.light(),
@@ -94,20 +113,28 @@ class _DekkiAppState extends State<DekkiApp> {
         settings,
         inviteResolver: inviteServices,
         tableJoiner: inviteServices,
+        liveTableBuilder: liveTableBuilder,
+        onTableOpened: onTableOpened,
+        onTableClosed: onTableClosed,
       ),
       home: HomeShell(
         appName: widget.config.appName,
         linkBase: widget.config.joinLinkBase,
-        // Fake ListMySessions data until the table service (#73) lands.
-        // Outside dev, Home shows no recent tables rather than fake ones.
-        recentTablesSource: isDev
-            ? FakeRecentTablesSource()
-            : const EmptyRecentTablesSource(),
-        // History reads (#99): fake data in dev, unavailable elsewhere
-        // until a live transport exists and ListMySessions lands (#257).
-        historySource: isDev
-            ? FakeHistorySource()
-            : const UnavailableHistorySource(),
+        // Recent tables (#541): fake data in dev, live
+        // ListMySessions (#257) in staging/prod.
+        recentTablesSource: inviteServices is TableServiceInviteServices
+            ? inviteServices
+            : FakeRecentTablesSource(),
+        // History reads (#99): fake data in dev, live in
+        // staging/prod.
+        historySource: inviteServices is TableServiceInviteServices
+            ? inviteServices
+            : FakeHistorySource(),
+        liveTableBuilder: liveTableBuilder,
+        activeTable: _activeTable,
+        onActiveTableChanged: (table) {
+          if (mounted) setState(() => _activeTable = table);
+        },
         inviteResolver: inviteServices,
         tableCreator: inviteServices,
         tableJoiner: inviteServices,
