@@ -31,8 +31,11 @@ pub const REDACTED_TOKEN: &str = "[redacted]";
 /// Substituted for a scrubbed JWT.
 pub const REDACTED_JWT: &str = "[redacted-jwt]";
 
-/// The in-memory sink installed by [`capture_logs`], if any.
-static SINK: Mutex<Option<Arc<Mutex<Vec<String>>>>> = Mutex::new(None);
+/// The in-memory sinks installed by [`capture_logs`]. Every installed
+/// sink receives every line: tests run in parallel and each filters for
+/// the lines it alone produces, so one test's capture must not steal
+/// another's lines by replacing a single shared sink.
+static SINKS: Mutex<Vec<Arc<Mutex<Vec<String>>>>> = Mutex::new(Vec::new());
 
 /// Removes bearer tokens, JWTs, invite codes and card faces from free
 /// text. The replacements are fixed literals that carry no private data,
@@ -332,11 +335,14 @@ fn emit_with_severity(severity: &str, event: &str, fields: &[(&str, Value)]) {
 }
 
 fn write_line(line: &str) {
-    if let Ok(sink) = SINK.lock()
-        && let Some(sink) = sink.as_ref()
-        && let Ok(mut lines) = sink.lock()
+    if let Ok(sinks) = SINKS.lock()
+        && !sinks.is_empty()
     {
-        lines.push(line.to_owned());
+        for sink in sinks.iter() {
+            if let Ok(mut lines) = sink.lock() {
+                lines.push(line.to_owned());
+            }
+        }
         return;
     }
     println!("{line}");
@@ -401,6 +407,24 @@ pub fn rpc_log_line(
     })
 }
 
+/// A structured log line for one store commit attempt: the table as a
+/// truncated hash, the outcome (`ok`, `conflict`, or `error`), and the
+/// wall-clock latency of the commit call. This is the series behind the
+/// commit-p95 dashboard tile (`dekki_commit_latency_ms`, #101): the
+/// log-based metric keeps only `ok` lines, so conflict retries — which
+/// wrote nothing — do not dilute the committed-write latency. No state,
+/// event, receipt, or credential data is ever in the line.
+pub fn log_store_commit(table_id: &str, outcome: &str, latency_ms: u128) {
+    emit(
+        "store_commit",
+        &[
+            ("table", json!(table_hash(table_id))),
+            ("outcome", json!(outcome)),
+            ("latency_ms", json!(latency_ms)),
+        ],
+    );
+}
+
 /// The truncated-hash correlation form for a table or session ID: the
 /// first 12 hex characters of its SHA-256. Raw IDs never reach a log
 /// line; this hash is what lets ops correlate the RPC log with the
@@ -414,8 +438,9 @@ pub fn table_hash(table_id: &str) -> String {
     }
     hash
 }
-/// at most one capture may be held at a time, and lines emitted by other
-/// threads in the same process are captured too.
+/// A handle on one installed capture sink. Captures may overlap: every
+/// installed sink receives every line emitted by any thread in the
+/// process, and callers filter for the lines they alone produce.
 pub struct LogCapture {
     lines: Arc<Mutex<Vec<String>>>,
 }
@@ -433,22 +458,20 @@ impl LogCapture {
 
 impl Drop for LogCapture {
     fn drop(&mut self) {
-        if let Ok(mut sink) = SINK.lock()
-            && let Some(current) = sink.as_ref()
-            && Arc::ptr_eq(current, &self.lines)
-        {
-            *sink = None;
+        if let Ok(mut sinks) = SINKS.lock() {
+            sinks.retain(|sink| !Arc::ptr_eq(sink, &self.lines));
         }
     }
 }
 
-/// Install the in-memory log sink and return its capture handle.
-/// Dropping the handle restores stdout logging.
+/// Install an in-memory log sink and return its capture handle.
+/// Dropping the handle removes that sink; stdout logging resumes once
+/// no capture remains installed.
 #[must_use]
 pub fn capture_logs() -> LogCapture {
     let lines = Arc::new(Mutex::new(Vec::new()));
-    if let Ok(mut sink) = SINK.lock() {
-        *sink = Some(Arc::clone(&lines));
+    if let Ok(mut sinks) = SINKS.lock() {
+        sinks.push(Arc::clone(&lines));
     }
     LogCapture { lines }
 }
@@ -502,6 +525,39 @@ mod tests {
         assert_eq!(scrub_text(&once), once);
     }
 
+    #[test]
+    fn store_commit_line_is_redacted_and_allowlisted() {
+        let capture = capture_logs();
+        log_store_commit("store-commit-fixture-table", "ok", 7);
+        // Other service tests can emit lines while the process-wide sink
+        // is installed; keep only this fixture's table hash.
+        let expected_table = table_hash("store-commit-fixture-table");
+        let lines: Vec<Value> = capture
+            .lines()
+            .iter()
+            .map(|line| serde_json::from_str::<Value>(line).expect("captured line is JSON"))
+            .filter(|line| line["event"] == "store_commit" && line["table"] == expected_table)
+            .collect();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(
+            lines[0],
+            json!({
+                "severity": "INFO",
+                "event": "store_commit",
+                "table": expected_table,
+                "outcome": "ok",
+                "latency_ms": 7,
+            })
+        );
+        assert!(
+            !capture
+                .lines()
+                .iter()
+                .any(|line| line.contains("store-commit-fixture-table")),
+            "the raw table ID never reaches a log line"
+        );
+    }
+
     #[tokio::test]
     async fn captured_lines_round_trip_through_the_sink() {
         let capture = capture_logs();
@@ -549,7 +605,15 @@ mod tests {
                 })
             );
         }
+        let own_sink = Arc::clone(&capture.lines);
         drop(capture);
-        assert!(SINK.lock().expect("capture sink lock").is_none());
+        assert!(
+            !SINKS
+                .lock()
+                .expect("capture sinks lock")
+                .iter()
+                .any(|sink| Arc::ptr_eq(sink, &own_sink)),
+            "dropping the handle removes its sink"
+        );
     }
 }
