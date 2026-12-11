@@ -133,7 +133,7 @@ fn join(store: &Memory, table: &TableId, subject: &str, request: u128) {
     let head = store.head(table).expect("the table exists");
     let outcome = execute(
         store,
-        &TableMachine,
+        &TableMachine::default(),
         table,
         &Request {
             key: ReceiptKey {

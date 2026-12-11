@@ -249,7 +249,7 @@ fn join_principal(
     };
     let outcome = dekki_store::execute(
         store,
-        &TableMachine,
+        &TableMachine::default(),
         table,
         &request,
         &Context {

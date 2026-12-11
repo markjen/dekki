@@ -19,10 +19,9 @@ sends the commands #56/#58/#63 already model. The current leader comes
 from the projection's `leader_member_id` (#570), never approximated as
 the owner. Per-member presence is the projection's `MemberView.away`
 mark (#75): the lobby shows "Owner · Away" / "On the rail · Away" and
-explains a filling-seats start gate by who is waiting and who is away,
-but never claims a member is "Connected" — `away == false` does not
-prove it. Service-side presence maintenance (leadership moving to an
-acting leader while the owner is away) remains open on #87; until it
-lands the projected leader is the owner in practice, and an away leader
-reads as away rather than as about to start. Remaining projection gaps
+explains a filling-seats start gate by who is waiting (an away rail
+member no longer holds Start, matching the server seating check), but
+never claims a member is "Connected" — `away == false` does not prove
+it. Service-side presence maintenance (#87) moves the projected leader
+to an acting leader while the owner is away. Remaining projection gaps
 are recorded in `lobby_view_model.dart`, not guessed at in the UI.

@@ -65,7 +65,7 @@ use dekki_table::{
     },
     lifecycle::MemberId,
     projection::{chip_entry, hand_id_for},
-    timer::presence::PresenceTracker,
+    timer::presence::{PresenceSnapshot, PresenceTracker},
 };
 use rand::RngCore;
 use serde_json::json;
@@ -79,7 +79,8 @@ use crate::{
     jwks_refresh::JwksRefresher,
     logging,
     machine::{
-        MintedInvite, SessionState, TableCommand, TableError, TableEvent, TableMachine, wire_phase,
+        MintedInvite, PresenceSync, SessionState, TableCommand, TableError, TableEvent,
+        TableMachine, wire_phase,
     },
     safety::{
         blocks::{MAX_BLOCKS, blocked_principals, is_blocked, set_blocked},
@@ -386,13 +387,19 @@ pub struct Service<St, V> {
     block_view_cache: BlockViewCache,
     /// Per-table presence trackers (#75 slice 2): last authenticated
     /// activity per member and the delivered Away marks
-    /// (`spec/Presence.tla`). Display state only, held per process: a
-    /// restart forgets it (never-seen members are not Away) and each
-    /// instance sees only the activity it served, so Away can lag or
-    /// lead across instances — it never gates a command, so that is
-    /// acceptable for a seat tag. Every authorized view records the
-    /// viewer's activity and runs the sweep before projecting, so the
-    /// poll cadence is the sweep cadence; no background task.
+    /// (`spec/Presence.tla`). Held per process: a restart forgets it
+    /// (never-seen members are not Away and keep their durable
+    /// presence status) and each instance sees only the activity it
+    /// served, so Away can lag or lead across instances. Since #87
+    /// the snapshot also drives lifecycle presence
+    /// (`spec/PresenceLeadership.tla`): views project the synced
+    /// leader and commands fold the sync into their commit, so an
+    /// instance that has not seen the owner for 60 seconds can seat
+    /// an acting leader while the owner is active elsewhere — the
+    /// owner reconnects and retakes the lead on their next activity
+    /// any instance sees. Every authorized view and member command
+    /// records the actor's activity and runs the sweep, so the poll
+    /// cadence is the sweep cadence; no background task.
     presence: Arc<Mutex<HashMap<TableId, PresenceTracker>>>,
 }
 
@@ -410,7 +417,7 @@ impl<St, V> Clone for Service<St, V> {
         Self {
             store: Arc::clone(&self.store),
             verifier: Arc::clone(&self.verifier),
-            machine: self.machine,
+            machine: self.machine.clone(),
             reports: Arc::clone(&self.reports),
             key_refresher: self.key_refresher.clone(),
             deleter: self.deleter.clone(),
@@ -449,7 +456,7 @@ where
         Self {
             store: Arc::new(store),
             verifier: Arc::new(verifier),
-            machine: TableMachine,
+            machine: TableMachine::default(),
             reports,
             key_refresher: None,
             deleter: None,
@@ -1576,6 +1583,30 @@ where
             command,
         };
         let ctx = new_context();
+        // Presence (#87): this command is authenticated activity for
+        // its actor. The machine's presence source resolves the actor
+        // against the exact state being committed, records the
+        // activity and sweeps, and the sync folds into the commit —
+        // so an acting leader is authorized while the owner is Away,
+        // a returning owner reconnects and retakes the lead in the
+        // same step, and the seating rail check counts only non-Away
+        // rail members, with no extra head read to resolve the actor
+        // first. A non-member actor gets no snapshot: the command
+        // refuses as before and records nothing.
+        let machine = {
+            let presence = Arc::clone(&self.presence);
+            let table = table.clone();
+            TableMachine::with_presence_source(Arc::new(move |state, principal| {
+                let actor = state.active_member(principal)?;
+                let snapshot =
+                    presence_snapshot(&presence, &table, state.lifecycle().members(), actor);
+                Some(PresenceSync {
+                    entropy: presence_entropy(&table, &snapshot),
+                    away: snapshot.away_members(),
+                    seen: snapshot.seen,
+                })
+            }))
+        };
         // The account table index is maintained with the head (#257),
         // and a rotation or restore reindexes the invite in the same
         // commit that bumps the epoch: release the old code's tags,
@@ -1585,7 +1616,7 @@ where
         // applies none.
         let outcome = execute_indexed(
             &*self.store,
-            &self.machine,
+            &machine,
             &table,
             &store_request,
             &ctx,
@@ -1700,32 +1731,19 @@ where
         // can offer Block or Unblock. Whether a member blocked the
         // viewer is never revealed.
         let viewer_blocks = self.viewer_blocks(viewer)?;
-        // Presence (#75): this authorized view is authenticated
+        // Presence (#75/#87): this authorized view is authenticated
         // activity for the viewer, so record it (clearing any Away
-        // mark at once), then sweep at the same instant — snapshot and
-        // delivery together, with the tracker's delivery recheck — and
-        // project the marks. Members the lifecycle no longer lists
-        // (retired) are forgotten so a reused ID starts unseen.
-        let away = {
-            let now = now_ms();
-            let mut presence = self
-                .presence
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let tracker = presence.entry(table.clone()).or_default();
-            tracker.record_activity(viewer_member, now);
-            let candidates = tracker.begin_sweep(now);
-            tracker.deliver_sweep(&candidates, now);
-            let current: std::collections::BTreeSet<MemberId> =
-                lifecycle.members().iter().copied().collect();
-            for member in tracker.seen_members().collect::<Vec<_>>() {
-                if !current.contains(&member) {
-                    tracker.forget(member);
-                }
-            }
-            tracker
-                .away_members()
-                .collect::<std::collections::BTreeSet<_>>()
+        // mark at once), sweep, and project the marks. The leader is
+        // the synced leader for the same snapshot — an Away owner
+        // projects the acting leader — computed on a membership clone
+        // so the view writes nothing; the next committed command
+        // folds the same sync into its head write.
+        let snapshot = presence_snapshot(&self.presence, table, lifecycle.members(), viewer_member);
+        let away = snapshot.away_members();
+        let leader = {
+            let mut membership = state.membership.clone();
+            membership.sync_presence(&snapshot.seen, &away, presence_entropy(table, &snapshot));
+            membership.table().leader()
         };
         let members = lifecycle
             .members()
@@ -1787,14 +1805,14 @@ where
                 .as_ref()
                 .map(|flow| flow.game_scores())
                 .unwrap_or_default(),
-            // The current leader from the lifecycle (#570): the owner
-            // while connected, otherwise the acting leader, absent
-            // when nobody is connected. Presence maintenance (#87
-            // slice 4) has not landed, so this is the owner in
-            // practice; projecting `leader()` now is the seam, and no
-            // leader-only action keys off the projected id beyond
-            // replacing the client's owner approximation.
-            leader_member_id: lifecycle.leader().map(|member| member.0.to_string()),
+            // The current leader (#570/#87): the owner while
+            // connected, otherwise the acting leader, absent when
+            // nobody is connected. Presence maintenance syncs the
+            // lifecycle from the Away snapshot, so this moves to the
+            // acting leader while the owner is Away and back the
+            // moment the owner acts; leader-only commands re-check
+            // the same synced leader at commit.
+            leader_member_id: leader.map(|member| member.0.to_string()),
         })
     }
 }
@@ -1875,6 +1893,56 @@ pub(crate) fn new_context() -> Context {
         now_ms: now_ms(),
         seed: new_seed(),
     }
+}
+
+/// Record `actor`'s authenticated activity, run one sweep at the
+/// same instant (snapshot and delivery together under the lock,
+/// with the delivery recheck — one sweep in flight, per
+/// `spec/Presence.tla`), forget members the lifecycle no longer
+/// lists (retirement), and return the snapshot the presence sync
+/// acts on (#87). The actor is seen and never Away in their own
+/// snapshot.
+fn presence_snapshot(
+    presence: &Mutex<HashMap<TableId, PresenceTracker>>,
+    table: &TableId,
+    members: &std::collections::BTreeSet<MemberId>,
+    actor: MemberId,
+) -> PresenceSnapshot {
+    let now = now_ms();
+    let mut presence = presence
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let tracker = presence.entry(table.clone()).or_default();
+    tracker.record_activity(actor, now);
+    let candidates = tracker.begin_sweep(now);
+    tracker.deliver_sweep(&candidates, now);
+    for member in tracker.seen_members().collect::<Vec<_>>() {
+        if !members.contains(&member) {
+            tracker.forget(member);
+        }
+    }
+    tracker.snapshot()
+}
+
+/// Leader-pick entropy for one Away episode (#87): derived from the
+/// table and the Away set with each member's last-seen time, so the
+/// view projection and the command commit choose the same acting
+/// leader for the same episode, the choice is arbitrary among the
+/// connected members, and a later episode (a different last-seen)
+/// re-draws. The durable leader sticks while present, so this only
+/// decides when the previous leader is gone.
+fn presence_entropy(table: &TableId, snapshot: &PresenceSnapshot) -> u64 {
+    let mut hasher = Sha256::new();
+    hasher.update(b"dekki:presence-leader:v1");
+    hasher.update([0]);
+    hasher.update(table.0.as_bytes());
+    for (member, last_seen_ms) in &snapshot.away {
+        hasher.update([0]);
+        hasher.update(member.0.to_le_bytes());
+        hasher.update(last_seen_ms.to_le_bytes());
+    }
+    let digest = hasher.finalize();
+    u64::from_le_bytes(digest[..8].try_into().expect("digest is 32 bytes"))
 }
 
 /// Wall-clock time in milliseconds since the Unix epoch; 0 when the
@@ -2534,7 +2602,7 @@ mod tests {
         };
         let joined = dekki_store::execute_indexed(
             service.store(),
-            &TableMachine,
+            &TableMachine::default(),
             &table,
             &join,
             &new_context(),
@@ -3052,7 +3120,7 @@ mod tests {
         };
         let outcome = execute(
             service.store(),
-            &TableMachine,
+            &TableMachine::default(),
             table,
             &request,
             &Context {
@@ -3547,6 +3615,127 @@ mod tests {
             !away_of(&view, &guest_id.to_string()),
             "activity clears Away"
         );
+    }
+
+    #[test]
+    fn away_owner_projects_the_acting_leader_until_they_return() {
+        // #87: `leader_member_id` follows the Away snapshot — the
+        // guest is the acting leader while the owner is Away, and
+        // the owner's next authenticated view retakes the lead.
+        let service = test_service();
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let (session_id, code) = create_owned_session(&service);
+        let joined = service
+            .join_session(
+                &guest,
+                &join_request("123e4567-e89b-12d3-a456-426614174001", &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("guest joins");
+        let view = joined.session.expect("join returns a view");
+        let guest_id = view.viewer_member_id.clone();
+        assert_eq!(view.leader_member_id.as_deref(), Some("1"));
+        // Backdate the owner past the 60s threshold: seen, then idle.
+        {
+            let mut tracker = PresenceTracker::new();
+            tracker.record_activity(
+                MemberId(1),
+                now_ms() - dekki_table::timer::presence::AWAY_THRESHOLD_MS - 1_000,
+            );
+            service
+                .presence
+                .lock()
+                .expect("presence lock")
+                .insert(TableId(session_id.clone()), tracker);
+        }
+        let view = service
+            .get_session(
+                &guest,
+                &GetSessionRequest {
+                    session_id: session_id.clone(),
+                },
+            )
+            .expect("guest reads")
+            .session
+            .expect("view");
+        assert_eq!(
+            view.leader_member_id.as_deref(),
+            Some(guest_id.as_str()),
+            "the guest is acting leader while the owner is Away"
+        );
+        // The owner's return is authenticated activity: Away clears
+        // and the owner leads again in the same projection.
+        let view = service
+            .get_session(&owner, &GetSessionRequest { session_id })
+            .expect("owner reads")
+            .session
+            .expect("view");
+        assert_eq!(view.leader_member_id.as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn acting_leader_command_commits_while_the_owner_is_away() {
+        // #87: the presence sync folds into the command commit, so
+        // the guest's leader-only SelectGame authorizes while the
+        // owner is Away — with no prior poll by the guest — and the
+        // synced leader/presence persists in the head.
+        let service = test_service();
+        let guest = principal("guest");
+        let (session_id, code) = create_owned_session(&service);
+        let joined = service
+            .join_session(
+                &guest,
+                &join_request("123e4567-e89b-12d3-a456-426614174001", &code, "Guest"),
+                "203.0.113.7",
+            )
+            .expect("guest joins");
+        let view = joined.session.expect("join returns a view");
+        let guest_id = view.viewer_member_id.clone();
+        // Backdate the owner past the 60s threshold: seen, then idle.
+        {
+            let mut tracker = PresenceTracker::new();
+            tracker.record_activity(
+                MemberId(1),
+                now_ms() - dekki_table::timer::presence::AWAY_THRESHOLD_MS - 1_000,
+            );
+            service
+                .presence
+                .lock()
+                .expect("presence lock")
+                .insert(TableId(session_id.clone()), tracker);
+        }
+        let selected = service
+            .apply_command(
+                &guest,
+                &ApplyCommandRequest {
+                    session_id: session_id.clone(),
+                    request_id: "123e4567-e89b-12d3-a456-426614174002".to_owned(),
+                    expected_state_version: view.state_version,
+                    authority_epoch: view.authority_epoch,
+                    expected_turn_token: 0,
+                    command: Some(apply_command_request::Command::SelectGame(
+                        dekki_proto::v1::GameRules {
+                            game: dekki_proto::v1::Game::Hearts as i32,
+                            rules_version: "1".to_owned(),
+                            settings: None,
+                        },
+                    )),
+                },
+            )
+            .expect("the acting leader selects while the owner is Away");
+        let view = selected.session.expect("command returns a view");
+        assert_eq!(view.leader_member_id.as_deref(), Some(guest_id.as_str()));
+        let head = service
+            .store()
+            .head(&TableId(session_id))
+            .expect("the table exists");
+        assert_eq!(
+            head.state.lifecycle().leader().map(|member| member.0),
+            guest_id.parse::<u64>().ok(),
+            "the acting leader persists in the head"
+        );
+        assert!(!head.state.lifecycle().present().contains(&MemberId(1)));
     }
 
     #[test]

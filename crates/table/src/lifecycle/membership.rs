@@ -383,6 +383,39 @@ impl<P: Ord + Clone> Membership<P> {
         Ok(())
     }
 
+    /// Sync lifecycle presence from a presence snapshot (#87,
+    /// `spec/PresenceLeadership.tla`): effective presence is
+    /// `((present ∪ seen) \ away)` over active members, so a delivered
+    /// Away sweep disconnects, authenticated activity connects, and a
+    /// never-seen member keeps their durable presence status. The
+    /// leader recomputes by the `NextLeaders` rule — the owner when
+    /// present, else the current leader when still present, else the
+    /// present member at `entropy % count` in member order. Presence
+    /// is not a committed operation, so the version is unchanged; the
+    /// caller folds the sync into a command commit (or projects it in
+    /// a view) rather than writing it on its own. Leaving members are
+    /// never reconnected: they retire at settlement.
+    pub fn sync_presence(
+        &mut self,
+        seen: &BTreeSet<MemberId>,
+        away: &BTreeSet<MemberId>,
+        entropy: u64,
+    ) {
+        let present: BTreeSet<MemberId> = self
+            .table
+            .present
+            .union(seen)
+            .copied()
+            .filter(|member| {
+                self.table.members.contains(member)
+                    && !self.leaving.contains(member)
+                    && !away.contains(member)
+            })
+            .collect();
+        self.table.present = present;
+        self.table.leader = self.table.next_leader(entropy);
+    }
+
     fn check_target(&self, member: MemberId) -> Result<(), LifecycleError> {
         if !self.table.authority_online {
             return Err(LifecycleError::HostUnavailable);
