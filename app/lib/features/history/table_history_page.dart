@@ -343,9 +343,15 @@ class _HandsView extends StatelessWidget {
         for (final group in groups) ...[
           Padding(
             padding: const EdgeInsets.only(top: 8, bottom: 4),
-            child: Text(
-              handGroupLabel(group),
-              style: Theme.of(context).textTheme.titleMedium,
+            // A heading, so screen-reader heading navigation can
+            // reach each hand group (#115), as in the History
+            // sections (#641).
+            child: Semantics(
+              header: true,
+              child: Text(
+                handGroupLabel(group),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
             ),
           ),
           for (final hand in group.hands)
@@ -355,7 +361,13 @@ class _HandsView extends StatelessWidget {
                 subtitle: Text(handResultLabel(hand)),
                 trailing: TextButton(
                   onPressed: () => onOpenHand(hand),
-                  child: const Text('Replay'),
+                  // Name the hand: a bare "Replay" on every row is
+                  // indistinguishable in a list (#115), as with the
+                  // Home row actions (#640).
+                  child: Text(
+                    'Replay',
+                    semanticsLabel: 'Replay hand ${hand.handNumber}',
+                  ),
                 ),
                 onTap: () => onOpenHand(hand),
               ),
@@ -495,7 +507,19 @@ class _ChipRow extends StatelessWidget {
       ),
       onTap: entry.hasHandId() ? () => onOpenHand(entry.handId) : null,
     );
-    return row;
+    if (!entry.hasHandId()) {
+      return row;
+    }
+    // Nothing on a linked row says tapping it leaves the ledger for
+    // that hand's replay; give screen readers the same cue as a hint
+    // (#115), as with the Settings browser links (#639). The hand
+    // number is only known when the hand is in the loaded hands.
+    return Semantics(
+      hint: handNumber != null
+          ? 'Opens hand $handNumber replay'
+          : 'Opens hand replay',
+      child: row,
+    );
   }
 }
 
