@@ -292,8 +292,10 @@ void main() {
     expect(find.text('From Hold’em · 4 seats'), findsOneWidget);
     // Only two members are seated, so the four-seat preview is short.
     expect(find.text('Playing Hearts · 2 of 4'), findsOneWidget);
+    // Saved scores come from the projection now (#116): known empty,
+    // not unavailable.
     expect(
-      find.text('Saved scores for Hearts are unavailable.'),
+      find.text('Hearts has no saved scores on this table.'),
       findsOneWidget,
     );
     expect(

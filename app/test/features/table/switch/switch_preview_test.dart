@@ -380,13 +380,17 @@ void main() {
     SessionView session({
       String viewerId = 'priya',
       wire.Phase phase = wire.Phase.PHASE_BETWEEN_HANDS,
+      String? leaderMemberId,
+      List<SavedRunScore> savedRunScores = const [],
     }) {
       return SessionView(
         sessionId: 'table',
         title: 'Friday cards',
         phase: phase,
         ownerMemberId: 'priya',
+        leaderMemberId: leaderMemberId,
         viewerMemberId: viewerId,
+        savedRunScores: savedRunScores,
         members: _members(),
         selectedRules: GameRules(
           game: _holdEm,
@@ -450,6 +454,40 @@ void main() {
       expect(model.keptScores(_bigTwo), isEmpty);
       expect(model.stacks['priya'], 1000);
       expect(model.stacks['ben'], 1250);
+    });
+
+    test('reads the leader and kept scores from the projection', () {
+      // No caller overrides: the acting leader and the saved runs
+      // come from `leaderMemberId` / `savedRunScores` (#116), with a
+      // teamed Euchre entry naming both members.
+      final model = SwitchGameModel.fromSession(
+        session(
+          viewerId: 'sam',
+          leaderMemberId: 'sam',
+          savedRunScores: [
+            SavedRunScore(
+              game: _hearts,
+              scores: [
+                wire.GameScore(memberIds: ['priya'], points: Int64(3)),
+                wire.GameScore(memberIds: ['sam'], points: Int64(1)),
+              ],
+            ),
+            SavedRunScore(
+              game: _euchre,
+              scores: [
+                wire.GameScore(memberIds: ['priya', 'jo'], points: Int64(5)),
+              ],
+            ),
+          ],
+        ),
+        seatCount: 6,
+      );
+      expect(model.viewerRole, SwitchRole.actingLeader);
+      expect(model.viewerIsLeader, isTrue);
+      expect(model.leaderName, 'Sam');
+      expect(model.keptScores(_hearts), {'priya': 3, 'sam': 1});
+      expect(model.keptScores(_euchre), {'priya': 5, 'jo': 5});
+      expect(model.keptScores(_bigTwo), isEmpty);
     });
 
     test('gates confirm on leader, phase and a full lineup', () {
