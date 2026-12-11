@@ -64,6 +64,9 @@ MODEL_STATE_BUDGET = {
     # deferral while any hand is in progress. 96 distinct states for two
     # tables; the 500 budget leaves headroom for a third table.
     "PrivacyData": 500,
+    # Presence timeouts (#75): two members, threshold 2, clock 0..5,
+    # 647 distinct states locally; 2,000 leaves headroom for a third member.
+    "Presence": 2_000,
     # #288 extended the integration check to the service path: BeginHand
     # pins the starting stacks, Bet steps escrow chips one at a time,
     # Settle pays the pot credits (or the fold-win winner-takes-all),
