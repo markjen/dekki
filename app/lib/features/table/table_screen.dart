@@ -590,9 +590,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Couldn’t switch games. Try again.'),
-        ),
+        const SnackBar(content: Text('Couldn’t switch games. Try again.')),
       );
     }
   }

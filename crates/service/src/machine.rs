@@ -798,12 +798,12 @@ impl TableMachine {
     /// [`Self::game_for`], for the saved-scores projection (#116).
     fn wire_game(game: Game) -> i32 {
         use dekki_proto::v1::Game as ProtoGame;
-        match game {
+        (match game {
             Game::Holdem => ProtoGame::TexasHoldEm,
             Game::Hearts => ProtoGame::Hearts,
             Game::BigTwo => ProtoGame::BigTwo,
             Game::Euchre => ProtoGame::Euchre,
-        } as i32
+        }) as i32
     }
 
     /// The seat count the selected run uses: the host's `max_seats`
