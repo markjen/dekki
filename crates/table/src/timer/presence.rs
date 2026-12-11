@@ -87,6 +87,12 @@ impl PresenceTracker {
         newly
     }
 
+    /// Every member with recorded activity, in member order. The
+    /// service uses this to forget members the lifecycle retired.
+    pub fn seen_members(&self) -> impl Iterator<Item = MemberId> + '_ {
+        self.last_seen_ms.keys().copied()
+    }
+
     /// Forget a member entirely (retirement): drops last-seen and any
     /// Away mark so a later member reusing the ID starts unseen.
     pub fn forget(&mut self, member: MemberId) {

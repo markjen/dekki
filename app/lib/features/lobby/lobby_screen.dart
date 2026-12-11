@@ -1022,6 +1022,7 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
       meta.write(' · seat $seatNumber');
     }
     if (member.ready) meta.write(' · Ready');
+    if (member.away) meta.write(' · Away');
     if (handSize != null) {
       meta.write(' · $handSize ${handSize == 1 ? 'card' : 'cards'}');
     }

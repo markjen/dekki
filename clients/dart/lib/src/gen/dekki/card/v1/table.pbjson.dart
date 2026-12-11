@@ -463,6 +463,7 @@ const MemberView$json = {
     },
     {'1': 'stack', '3': 4, '4': 1, '5': 4, '10': 'stack'},
     {'1': 'ready', '3': 5, '4': 1, '5': 8, '10': 'ready'},
+    {'1': 'away', '3': 6, '4': 1, '5': 8, '10': 'away'},
   ],
   '8': [
     {'1': '_seat_number'},
@@ -473,8 +474,8 @@ const MemberView$json = {
 final $typed_data.Uint8List memberViewDescriptor = $convert.base64Decode(
     'CgpNZW1iZXJWaWV3EhsKCW1lbWJlcl9pZBgBIAEoCVIIbWVtYmVySWQSIQoMZGlzcGxheV9uYW'
     '1lGAIgASgJUgtkaXNwbGF5TmFtZRIkCgtzZWF0X251bWJlchgDIAEoDUgAUgpzZWF0TnVtYmVy'
-    'iAEBEhQKBXN0YWNrGAQgASgEUgVzdGFjaxIUCgVyZWFkeRgFIAEoCFIFcmVhZHlCDgoMX3NlYX'
-    'RfbnVtYmVy');
+    'iAEBEhQKBXN0YWNrGAQgASgEUgVzdGFjaxIUCgVyZWFkeRgFIAEoCFIFcmVhZHkSEgoEYXdheR'
+    'gGIAEoCFIEYXdheUIOCgxfc2VhdF9udW1iZXI=');
 
 @$core.Deprecated('Use handViewDescriptor instead')
 const HandView$json = {
