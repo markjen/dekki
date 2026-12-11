@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:dekki/api/gen/dekki/card/v1/big_two.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/commands.pb.dart';
@@ -57,6 +58,55 @@ void main() {
     expect(find.text('Priya’s chips'), findsOneWidget);
     expect(find.byType(ChipLedgerSheet), findsOneWidget);
     expect(loadedSessions, ['table']);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  // #115: the member details sheet must return focus to the row that
+  // opened it (docs/ui-design.md), not merely to whatever held input
+  // focus before it opened. Activating the row through its semantics
+  // tap action — the screen-reader path — does not move input focus
+  // to the row first, so framework scope restoration alone would
+  // land back on seat 1; the explicit openerFocusNode is what lands
+  // on seat 2.
+  testWidgets('member sheet returns focus to the opening row', (tester) async {
+    final sync = _sync(_Transport());
+    await _show(tester, sync, _CommandTransport());
+
+    final seat1 = find.byKey(const ValueKey('lobby-seat-1'));
+    final seat2 = find.byKey(const ValueKey('lobby-seat-2'));
+    // The lobby screen owns one focus node per member and hands it to
+    // the row's ListTile; that node is the opener the sheet must
+    // return to.
+    final seat1Node = tester.widget<ListTile>(seat1).focusNode;
+    final seat2Node = tester.widget<ListTile>(seat2).focusNode;
+    expect(seat1Node, isNotNull);
+    expect(seat2Node, isNotNull);
+    expect(seat2Node, isNot(seat1Node));
+    seat1Node!.requestFocus();
+    await tester.pump();
+    expect(tester.binding.focusManager.primaryFocus, seat1Node);
+
+    final handle = tester.ensureSemantics();
+    final seat2Semantics = tester.getSemantics(seat2);
+    seat2Semantics.owner!.performAction(
+      seat2Semantics.id,
+      ui.SemanticsAction.tap,
+    );
+    handle.dispose();
+    await tester.pumpAndSettle();
+    expect(find.text('Stack'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('Stack'), findsNothing);
+    expect(
+      tester.binding.focusManager.primaryFocus,
+      seat2Node,
+      reason: 'focus must return to the row that opened the sheet',
+    );
+    expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await sync.dispose();
