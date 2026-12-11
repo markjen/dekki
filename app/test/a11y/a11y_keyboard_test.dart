@@ -363,8 +363,18 @@ void main() {
       );
       final seat1 = find.byKey(const ValueKey('table-seat-1'));
       final seat2 = find.byKey(const ValueKey('table-seat-2'));
-      final seat1Node = focusNodeFor(tester, tester.element(seat1));
-      final seat2Node = focusNodeFor(tester, tester.element(seat2));
+      // The seat's focusable node belongs to its InkWell, a descendant
+      // of the keyed DekkiSeat, so resolve from the InkWell element.
+      Finder seatInkWell(Finder seat) =>
+          find.descendant(of: seat, matching: find.byType(InkWell));
+      final seat1Node = focusNodeFor(
+        tester,
+        tester.element(seatInkWell(seat1)),
+      );
+      final seat2Node = focusNodeFor(
+        tester,
+        tester.element(seatInkWell(seat2)),
+      );
       expect(seat1Node, isNotNull);
       expect(seat2Node, isNotNull);
       expect(seat2Node, isNot(seat1Node));
