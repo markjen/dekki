@@ -281,6 +281,51 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Hand 12'), findsOneWidget);
     });
+
+    testWidgets('shows an empty state with no chip entries', (tester) async {
+      final source = FakeHistorySource(entriesBySession: const {});
+      final sessions = await source.listMySessions();
+      await tester.pumpWidget(
+        buildDekkiTestApp(
+          child: TableHistoryPage(
+            source: source,
+            session: sessions.sessions.first,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Chips'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('No chip activity yet'), findsOneWidget);
+      expect(find.text('Balance'), findsNothing);
+      expect(find.text('Load more'), findsNothing);
+    });
+
+    testWidgets('shows a chips error state and retries', (tester) async {
+      final source = _FlakyChipEntriesSource();
+      final sessions = await FakeHistorySource().listMySessions();
+      await tester.pumpWidget(
+        buildDekkiTestApp(
+          child: TableHistoryPage(
+            source: source,
+            session: sessions.sessions.first,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Hand 12'), findsOneWidget);
+
+      await tester.tap(find.text('Chips'));
+      await tester.pumpAndSettle();
+
+      expect(find.text("Couldn't load this table's history."), findsOneWidget);
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Balance'), findsOneWidget);
+      expect(find.text('1150'), findsOneWidget);
+    });
   });
 
   group('HandReplayPage', () {
@@ -692,4 +737,59 @@ final class _FlakyHistorySource implements HistorySource {
       ),
     );
   }
+}
+
+/// A [HistorySource] whose first chip-entries read fails, then
+/// delegates to the fake. Hands load normally, so the Chips section's
+/// own error state and retry are what the test exercises.
+final class _FlakyChipEntriesSource implements HistorySource {
+  final _fake = FakeHistorySource();
+  var _failuresLeft = 1;
+
+  @override
+  Future<ListChipEntriesResponse> listChipEntries({
+    required String sessionId,
+    String pageToken = '',
+    int pageSize = 50,
+  }) {
+    if (_failuresLeft > 0) {
+      _failuresLeft--;
+      return Future.error(StateError('boom'));
+    }
+    return _fake.listChipEntries(
+      sessionId: sessionId,
+      pageToken: pageToken,
+      pageSize: pageSize,
+    );
+  }
+
+  @override
+  Future<ListMySessionsResponse> listMySessions({
+    String pageToken = '',
+    int pageSize = 50,
+  }) => _fake.listMySessions(pageToken: pageToken, pageSize: pageSize);
+
+  @override
+  Future<ListHandsResponse> listHands({
+    required String sessionId,
+    String pageToken = '',
+    int pageSize = 50,
+  }) => _fake.listHands(
+    sessionId: sessionId,
+    pageToken: pageToken,
+    pageSize: pageSize,
+  );
+
+  @override
+  Future<GetHandResponse> getHand({
+    required String sessionId,
+    required String handId,
+    String pageToken = '',
+    int pageSize = 50,
+  }) => _fake.getHand(
+    sessionId: sessionId,
+    handId: handId,
+    pageToken: pageToken,
+    pageSize: pageSize,
+  );
 }
