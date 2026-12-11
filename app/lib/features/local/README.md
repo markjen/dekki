@@ -15,6 +15,10 @@ Screens:
   devices without discovery fall back to the QR path.
   **Scan QR code** pairs over the QR trust path instead (no SAS: the
   QR pins the host key); camera denial falls back to the typed code.
+  If no host advertising the typed code appears within the search
+  wait (client isolation, another network, wrong code), the screen
+  explains that, offers the QR path and a retry, and keeps browsing
+  so a late host still lists.
 - `local_table_read_transport.dart` — table reads and commands over a
   paired host for `TableReadSync`/`TableCommandSync` (`GetSession`,
   `ReadEvents`, head from `GetSession`, `ApplyCommand`) with the
