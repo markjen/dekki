@@ -40,6 +40,7 @@ import '../../api/table_command_sync.dart';
 import '../../api/table_read_sync.dart';
 import '../../core/core.dart';
 import '../join/invite_clipboard.dart';
+import '../table/block_member_action.dart';
 import '../table/report_name_dialog.dart';
 import 'chips/chip_ledger_sheet.dart';
 import 'chips/host_chips_sheet.dart';
@@ -57,6 +58,7 @@ class LobbyScreen extends StatefulWidget {
     this.inviteCode,
     this.onShareInvite,
     this.onReportTableName,
+    this.onBlockPlayer,
     this.chipLedgerSource,
     this.railHandOf,
     this.onLeftTable,
@@ -86,6 +88,15 @@ class LobbyScreen extends StatefulWidget {
   /// `LiveTablePage.onReportName`.
   final Future<void> Function(ReportNameSubmission submission)?
   onReportTableName;
+
+  /// Blocks or unblocks another member from the member sheet (#71),
+  /// between hands — the lobby-phase counterpart of the table
+  /// screen's seat-sheet entry. Null shows no block entry. The live
+  /// table page forwards its `onBlockPlayer` (the
+  /// `BlockMemberSubmitter.call` the table screen uses while a hand
+  /// runs), so a member can be blocked before the first hand starts
+  /// or from the rail, not only while seated in a hand.
+  final BlockPlayerHandler? onBlockPlayer;
 
   /// Loads the authenticated viewer's chip entries when available.
   final ChipLedgerSource? chipLedgerSource;
@@ -300,6 +311,14 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
         ),
       );
     }
+    final blockAction = blockMemberAction(
+      context: context,
+      sessionId: session.sessionId,
+      viewerMemberId: session.viewerMemberId,
+      member: member,
+      onBlockPlayer: widget.onBlockPlayer,
+    );
+    if (blockAction != null) actions.add(blockAction);
     final rows = <DekkiDetailRow>[
       DekkiDetailRow(
         label: 'Seat',
