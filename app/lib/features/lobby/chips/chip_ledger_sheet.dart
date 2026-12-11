@@ -123,7 +123,11 @@ class _ChipLedgerSheetState extends State<ChipLedgerSheet> {
           ],
           const SizedBox(height: 16),
           if (_loading)
-            const Center(child: CircularProgressIndicator())
+            const Center(
+              child: CircularProgressIndicator(
+                semanticsLabel: 'Loading chip ledger',
+              ),
+            )
           else if (_failed) ...[
             Semantics(
               container: true,
@@ -148,24 +152,31 @@ class _ChipLedgerSheetState extends State<ChipLedgerSheet> {
   Widget _balanceHeader(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            'Balance',
-            style: textTheme.bodyMedium?.copyWith(
-              color: scheme.onSurfaceVariant,
-              fontWeight: FontWeight.w500,
+    // One stop naming the amount and its unit, not "Balance" and a
+    // bare number as separate stops (#115).
+    return Semantics(
+      container: true,
+      label: 'Balance: ${_spokenChips(widget.balance)}',
+      excludeSemantics: true,
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Balance',
+              style: textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
-        ),
-        Text(
-          formatChips(widget.balance),
-          style: DekkiTheme.tabular(
-            textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          Text(
+            formatChips(widget.balance),
+            style: DekkiTheme.tabular(
+              textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -184,31 +195,56 @@ class _ChipLedgerSheetState extends State<ChipLedgerSheet> {
     if (actor != null && actor.isNotEmpty) {
       subtitle.write(' · by $actor');
     }
-    return ListTile(
-      key: ValueKey('chip-ledger-entry-${entry.entryId}'),
-      contentPadding: EdgeInsets.zero,
-      // Three lines: the kind, the reason line, and the balance after.
-      // The balance sits in the subtitle, not stacked under the delta:
-      // a two-line trailing column overflows the tile at 2x text scale.
-      isThreeLine: true,
-      title: Text(title),
-      subtitle: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(subtitle.toString()),
-          Text(
-            'Balance ${formatChips(entry.balanceAfter.toInt())}',
-            style: textTheme.bodySmall?.copyWith(
-              color: scheme.onSurfaceVariant,
+    // One stop per row (#115): kind, reason/hand/actor, the change in
+    // words — direction must not ride on the delta's sign alone — and
+    // the balance after it, each amount named in chips. The visible
+    // fragments below are excluded so they are not read again.
+    final spokenSubtitle = subtitle
+        .toString()
+        .trim()
+        .replaceFirst(RegExp(r'^·\s*'), '')
+        .replaceFirst(RegExp(r'\.$'), '');
+    final spokenChange = switch (delta) {
+      > 0 => 'Added ${_spokenChips(delta)}',
+      < 0 => 'Removed ${_spokenChips(-delta)}',
+      _ => 'No chips added or removed',
+    };
+    final spokenLabel = [
+      title,
+      if (spokenSubtitle.isNotEmpty) spokenSubtitle,
+      spokenChange,
+      'Balance after: ${_spokenChips(entry.balanceAfter.toInt())}',
+    ].join('. ');
+    return Semantics(
+      container: true,
+      label: '$spokenLabel.',
+      excludeSemantics: true,
+      child: ListTile(
+        key: ValueKey('chip-ledger-entry-${entry.entryId}'),
+        contentPadding: EdgeInsets.zero,
+        // Three lines: the kind, the reason line, and the balance after.
+        // The balance sits in the subtitle, not stacked under the delta:
+        // a two-line trailing column overflows the tile at 2x text scale.
+        isThreeLine: true,
+        title: Text(title),
+        subtitle: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(subtitle.toString()),
+            Text(
+              'Balance ${formatChips(entry.balanceAfter.toInt())}',
+              style: textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
             ),
+          ],
+        ),
+        trailing: Text(
+          formatSignedChips(delta),
+          style: DekkiTheme.tabular(
+            textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
-        ],
-      ),
-      trailing: Text(
-        formatSignedChips(delta),
-        style: DekkiTheme.tabular(
-          textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
         ),
       ),
     );
@@ -241,3 +277,8 @@ Future<void> showChipLedgerSheet({
     ),
   );
 }
+
+/// A chip amount as a screen reader should hear it, unit included and
+/// singularised: "1 chip", "1,150 chips".
+String _spokenChips(int amount) =>
+    '${formatChips(amount)} ${amount == 1 ? 'chip' : 'chips'}';
