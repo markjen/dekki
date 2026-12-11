@@ -118,8 +118,11 @@ void main() {
     await _show(
       tester,
       sync,
-      onBlockPlayer:
-          ({required sessionId, required memberId, required blocked}) async {},
+      onBlockPlayer: ({
+        required sessionId,
+        required memberId,
+        required blocked,
+      }) async {},
     );
 
     // Jordan is the viewer in seat 1: no block entry for yourself.

@@ -381,8 +381,12 @@ pub struct Service<St, V> {
     /// a block filed through another instance shows up within the
     /// TTL. Enforcement never reads this cache: join checks and
     /// Recent-tables hiding read the store directly.
-    block_view_cache: Arc<Mutex<HashMap<Principal, (Instant, Vec<Principal>)>>>,
+    block_view_cache: BlockViewCache,
 }
+
+/// Per-viewer block lists with their load times; see the
+/// `block_view_cache` field on [`Service`].
+type BlockViewCache = Arc<Mutex<HashMap<Principal, (Instant, Vec<Principal>)>>>;
 
 /// How long a viewer's block list may be served from the view cache.
 /// A block or unblock through this instance invalidates the caller's
