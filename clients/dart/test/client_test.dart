@@ -1,5 +1,8 @@
 import 'package:dekki/dekki.dart';
+import 'package:dekki/src/gen/dekki/card/v1/commands.pb.dart';
 import 'package:fixnum/fixnum.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
 class _PagedClient extends DekkiClient {
@@ -98,6 +101,80 @@ void main() {
       expect(client.reads, 1);
       expect(seen, [Int64(21)]);
       expect(cursor, Int64(21));
+    },
+  );
+
+  test(
+    'setSeat and endHand send the same commands as the TS helpers',
+    () async {
+      final sent = <({Uri url, ApplyCommandRequest request})>[];
+      final client = DekkiClient(
+        baseUrl: Uri.parse('http://localhost'),
+        token: 'test:alice',
+        httpClient: MockClient((request) async {
+          sent.add((
+            url: request.url,
+            request: ApplyCommandRequest.fromBuffer(request.bodyBytes),
+          ));
+          return http.Response.bytes(
+            ApplyCommandResponse().writeToBuffer(),
+            200,
+          );
+        }),
+      );
+      addTearDown(client.close);
+
+      await client.setSeat(
+        'table',
+        'member-2',
+        2,
+        options: ApplyOptions(
+          requestId: 'seat-request',
+          expectedStateVersion: Int64(7),
+          authorityEpoch: Int64(3),
+        ),
+      );
+      await client.setSeat('table', 'member-2', null);
+      await client.endHand(
+        'table',
+        options: ApplyOptions(
+          requestId: 'settle-request',
+          expectedStateVersion: Int64(9),
+        ),
+      );
+
+      expect(sent, hasLength(3));
+      for (final entry in sent) {
+        expect(
+          entry.url.toString(),
+          'http://localhost/dekki.card.v1.CardTableService/ApplyCommand',
+        );
+      }
+      final seated = sent[0].request;
+      expect(seated.sessionId, 'table');
+      expect(seated.requestId, 'seat-request');
+      expect(seated.expectedStateVersion, Int64(7));
+      expect(seated.authorityEpoch, Int64(3));
+      expect(seated.whichCommand(), ApplyCommandRequest_Command.setSeat);
+      expect(seated.setSeat.memberId, 'member-2');
+      expect(seated.setSeat.hasSeatNumber(), isTrue);
+      expect(seated.setSeat.seatNumber, 2);
+
+      // A null seat number moves the member back to the rail: the proto
+      // field is omitted, and an omitted request ID is generated rather
+      // than sent empty.
+      final railed = sent[1].request;
+      expect(railed.whichCommand(), ApplyCommandRequest_Command.setSeat);
+      expect(railed.setSeat.memberId, 'member-2');
+      expect(railed.setSeat.hasSeatNumber(), isFalse);
+      expect(railed.requestId, isNotEmpty);
+      expect(railed.expectedStateVersion, Int64.ZERO);
+      expect(railed.authorityEpoch, Int64.ZERO);
+
+      final settled = sent[2].request;
+      expect(settled.requestId, 'settle-request');
+      expect(settled.expectedStateVersion, Int64(9));
+      expect(settled.whichCommand(), ApplyCommandRequest_Command.endHand);
     },
   );
 }

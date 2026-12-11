@@ -50,8 +50,9 @@ class DekkiException implements Exception {
   String toString() => 'DekkiException($httpStatus $code): $message';
 }
 
-/// Options for [DekkiClient.selectGame], [DekkiClient.startHand] and
-/// [DekkiClient.applyCommand].
+/// Options for the `ApplyCommand` helpers ([DekkiClient.selectGame],
+/// [DekkiClient.startHand], [DekkiClient.setSeat] and
+/// [DekkiClient.endHand]).
 class ApplyOptions {
   const ApplyOptions({
     this.requestId,
@@ -286,12 +287,14 @@ class DekkiClient {
     ),
   );
 
-  /// Seat a member at a numbered seat. Only the table owner seats members;
-  /// the owner's own seat is set the same way.
+  /// Seat a member at a numbered seat, or move them back to the rail when
+  /// [seatNumber] is null (the proto omits `seat_number` for the rail).
+  /// Leader only, except that a seated member may move themselves to the
+  /// rail between hands.
   Future<ApplyCommandResponse> setSeat(
     String sessionId,
     String memberId,
-    int seatNumber, {
+    int? seatNumber, {
     ApplyOptions options = const ApplyOptions(),
   }) => applyCommand(
     ApplyCommandRequest(
