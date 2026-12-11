@@ -294,34 +294,50 @@ class _JoinPageState extends State<JoinPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Enter the invite code',
-          style: Theme.of(context).textTheme.titleMedium,
+        // A heading, so screen-reader heading navigation can reach
+        // the step (#115), as in Settings, History and Home.
+        // container: the step Column otherwise merges title, field
+        // and footnote into one semantics stop.
+        Semantics(
+          container: true,
+          header: true,
+          child: Text(
+            'Enter the invite code',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
         ),
         const SizedBox(height: 16),
-        TextField(
-          controller: _codeController,
-          decoration: InputDecoration(
-            labelText: 'Invite code',
-            hintText: 'ABCD-EFGH',
-            errorText: _formatError
-                ? 'Enter an 8-character invite code.'
-                : null,
+        // Live region only while the field carries an error: the
+        // rejection appears without focus moving off the button, so
+        // it must announce (#115); editing clears the error, so
+        // typing is never announced.
+        Semantics(
+          container: true,
+          liveRegion: _formatError,
+          child: TextField(
+            controller: _codeController,
+            decoration: InputDecoration(
+              labelText: 'Invite code',
+              hintText: 'ABCD-EFGH',
+              errorText: _formatError
+                  ? 'Enter an 8-character invite code.'
+                  : null,
+            ),
+            textCapitalization: TextCapitalization.characters,
+            enabled: !_busy,
+            onChanged: (_) {
+              // Editing the code starts a fresh attempt: a retry must
+              // not replay the previous code.
+              _pendingRequestId = null;
+              if (_formatError || failure != null) {
+                setState(() {
+                  _formatError = false;
+                  _failure = null;
+                });
+              }
+            },
+            onSubmitted: (_) => _previewInvite(),
           ),
-          textCapitalization: TextCapitalization.characters,
-          enabled: !_busy,
-          onChanged: (_) {
-            // Editing the code starts a fresh attempt: a retry must
-            // not replay the previous code.
-            _pendingRequestId = null;
-            if (_formatError || failure != null) {
-              setState(() {
-                _formatError = false;
-                _failure = null;
-              });
-            }
-          },
-          onSubmitted: (_) => _previewInvite(),
         ),
         if (failure == InviteFailure.inactive ||
             failure == InviteFailure.rateLimited) ...[
@@ -341,11 +357,23 @@ class _JoinPageState extends State<JoinPage> {
           ),
         ],
         const SizedBox(height: 16),
-        FilledButton(
-          onPressed: _busy ? null : _previewInvite,
-          child: _busy
-              ? const Text('Checking\u2026')
-              : Text(failure == null ? 'Preview invite' : 'Try again'),
+        // Busy status for screen readers (#115): while busy, a
+        // live-region status node wraps the button, as on the
+        // Create table form, so its appearance announces
+        // "Checking…" on TalkBack and VoiceOver alike — explicit
+        // announcements may be ignored on Android. It carries no
+        // visible UI and is not a second button stop: the disabled
+        // button inside stays the only button node.
+        Semantics(
+          container: _busy,
+          liveRegion: _busy,
+          label: _busy ? 'Checking\u2026' : null,
+          child: FilledButton(
+            onPressed: _busy ? null : _previewInvite,
+            child: _busy
+                ? const Text('Checking\u2026')
+                : Text(failure == null ? 'Preview invite' : 'Try again'),
+          ),
         ),
         const SizedBox(height: 8),
         Text(
@@ -385,22 +413,28 @@ class _JoinPageState extends State<JoinPage> {
           ),
         ),
         const SizedBox(height: 16),
-        TextField(
-          controller: _nameController,
-          decoration: InputDecoration(
-            labelText: 'Your name at this table',
-            hintText: 'Your display name',
-            errorText: _nameError,
+        // Live region only while in error, as on the code step
+        // (#115).
+        Semantics(
+          container: true,
+          liveRegion: _nameError != null,
+          child: TextField(
+            controller: _nameController,
+            decoration: InputDecoration(
+              labelText: 'Your name at this table',
+              hintText: 'Your display name',
+              errorText: _nameError,
+            ),
+            textCapitalization: TextCapitalization.words,
+            enabled: !_busy,
+            onChanged: (_) {
+              // Editing the name starts a fresh attempt: a retry must
+              // not replay the previous name.
+              _pendingRequestId = null;
+              if (_nameError != null) setState(() => _nameError = null);
+            },
+            onSubmitted: (_) => _join(),
           ),
-          textCapitalization: TextCapitalization.words,
-          enabled: !_busy,
-          onChanged: (_) {
-            // Editing the name starts a fresh attempt: a retry must
-            // not replay the previous name.
-            _pendingRequestId = null;
-            if (_nameError != null) setState(() => _nameError = null);
-          },
-          onSubmitted: (_) => _join(),
         ),
         if (failure == InviteFailure.unavailable) ...[
           const SizedBox(height: 16),
@@ -411,9 +445,17 @@ class _JoinPageState extends State<JoinPage> {
           ),
         ],
         const SizedBox(height: 16),
-        FilledButton(
-          onPressed: _busy ? null : _join,
-          child: _busy ? const Text('Joining\u2026') : const Text('Join table'),
+        // Busy status live region, as on the code step (#115).
+        Semantics(
+          container: _busy,
+          liveRegion: _busy,
+          label: _busy ? 'Joining\u2026' : null,
+          child: FilledButton(
+            onPressed: _busy ? null : _join,
+            child: _busy
+                ? const Text('Joining\u2026')
+                : const Text('Join table'),
+          ),
         ),
         const SizedBox(height: 8),
         Text(
@@ -430,9 +472,14 @@ class _JoinPageState extends State<JoinPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'You\u2019re at the table',
-          style: Theme.of(context).textTheme.titleMedium,
+        // A heading, as on the code step (#115).
+        Semantics(
+          container: true,
+          header: true,
+          child: Text(
+            'You\u2019re at the table',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
         ),
         const SizedBox(height: 8),
         Text(
