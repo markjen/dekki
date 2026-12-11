@@ -170,7 +170,12 @@ class _SectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(top: 8, bottom: 4),
-      child: Text(label, style: Theme.of(context).textTheme.titleMedium),
+      // A heading, so screen-reader heading navigation can reach
+      // each section (#115), as in Settings (#639).
+      child: Semantics(
+        header: true,
+        child: Text(label, style: Theme.of(context).textTheme.titleMedium),
+      ),
     );
   }
 }
@@ -190,9 +195,15 @@ class _TableRow extends StatelessWidget {
     ].join(' · ');
     return Card(
       child: ListTile(
-        leading: CircleAvatar(
-          child: Text(
-            session.title.isEmpty ? '?' : session.title.characters.first,
+        // The avatar initial is decoration; left in semantics it
+        // merges into the row label as a gibberish prefix
+        // ("F\nFriday cards\nIn progress") for screen readers
+        // (#115), as in the lobby and Home rows.
+        leading: ExcludeSemantics(
+          child: CircleAvatar(
+            child: Text(
+              session.title.isEmpty ? '?' : session.title.characters.first,
+            ),
           ),
         ),
         title: Text(session.title),
