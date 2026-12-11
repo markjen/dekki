@@ -123,7 +123,18 @@ class HeartsTableAdapter implements GameTableAdapter {
       return;
     }
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Can’t play ${card.shortLabel}: $explanation')),
+      SnackBar(
+        content: Semantics(
+          // Spell the card and any suit glyph in the module's reason
+          // ('Must follow ♣'): a screen reader may skip or misread
+          // the glyph, unlike card accessible names elsewhere (#115).
+          label:
+              'Can’t play ${card.accessibleName}: '
+              '${_spellSuitGlyphs(explanation)}',
+          excludeSemantics: true,
+          child: Text('Can’t play ${card.shortLabel}: $explanation'),
+        ),
+      ),
     );
   }
 
@@ -133,20 +144,58 @@ class HeartsTableAdapter implements GameTableAdapter {
     _lastSession = session;
     final view = viewOf(session);
     if (view == null) {
-      return const Text('Waiting for the Hearts hand…');
+      return _waitingCenter;
     }
     return switch (view.phase) {
       HeartsPhase.HEARTS_PHASE_PASSING => _passCenter(session, view),
       HeartsPhase.HEARTS_PHASE_PLAYING => _playCenter(session, view),
       HeartsPhase.HEARTS_PHASE_COMPLETE => _scoreCenter(session, view),
-      HeartsPhase.HEARTS_PHASE_UNSPECIFIED => const Text(
-        'Waiting for the Hearts hand…',
-      ),
+      HeartsPhase.HEARTS_PHASE_UNSPECIFIED => _waitingCenter,
       // Protobuf enums can carry unknown wire values; treat them as
       // no Hearts state.
-      _ => const Text('Waiting for the Hearts hand…'),
+      _ => _waitingCenter,
     };
   }
+
+  /// The named waiting state (#115): a live region, so arriving at
+  /// (or returning to) the wait is announced instead of silent.
+  static final _waitingCenter = Semantics(
+    liveRegion: true,
+    child: const Text('Waiting for the Hearts hand…'),
+  );
+
+  /// Centre text as a screen reader meets it (#115): [heading] makes
+  /// the state title reachable by heading navigation, [live] announces
+  /// a line that changes under a waiting player, and [spoken] replaces
+  /// the visible text where it carries a suit glyph a screen reader
+  /// may skip or misread. The visible text never changes.
+  Widget _centreText(
+    String text, {
+    String? spoken,
+    bool heading = false,
+    bool live = false,
+    TextStyle? style,
+    TextAlign? textAlign,
+  }) {
+    final child = Text(text, style: style, textAlign: textAlign);
+    if (spoken == null) {
+      return Semantics(header: heading, liveRegion: live, child: child);
+    }
+    return Semantics(
+      header: heading,
+      liveRegion: live,
+      label: spoken,
+      excludeSemantics: true,
+      child: child,
+    );
+  }
+
+  /// [text] with suit glyphs spelled out for a semantics label.
+  static String _spellSuitGlyphs(String text) => text
+      .replaceAll('♣', 'clubs')
+      .replaceAll('♦', 'diamonds')
+      .replaceAll('♥', 'hearts')
+      .replaceAll('♠', 'spades');
 
   Widget _centerColumn(List<Widget> children) {
     return Column(
@@ -192,7 +241,9 @@ class HeartsTableAdapter implements GameTableAdapter {
     final viewerSeat = _viewerSeat(session);
     final children = <Widget>[];
     if (view.passDirection == HeartsPassDirection.HEARTS_PASS_DIRECTION_HOLD) {
-      children.add(const Text('Hold hand — no passing this hand.'));
+      children.add(
+        _centreText('Hold hand — no passing this hand.', heading: true),
+      );
     } else {
       final targetSeat = heartsPassTargetSeat(viewerSeat, view.passDirection);
       final direction = heartsPassDirectionName(view.passDirection);
@@ -200,8 +251,9 @@ class HeartsTableAdapter implements GameTableAdapter {
           ? 'your neighbour'
           : _seatName(session, targetSeat);
       children.add(
-        Text(
+        _centreText(
           'Pass 3 cards to $targetName (on your $direction)',
+          heading: true,
           style: const TextStyle(fontWeight: FontWeight.w700),
           textAlign: TextAlign.center,
         ),
@@ -218,10 +270,13 @@ class HeartsTableAdapter implements GameTableAdapter {
         viewerSeat - 1 < view.passed.length &&
         view.passed[viewerSeat - 1];
     if (viewerPassed) {
-      children.add(const Text('You passed — waiting for the other seats.'));
+      children.add(
+        _centreText('You passed — waiting for the other seats.', live: true),
+      );
     } else if (_passedLine(session, view) case final passed
         when passed.isNotEmpty) {
-      children.add(Text(passed));
+      // Who has passed changes under the viewer: announce it (#115).
+      children.add(_centreText(passed, live: true));
     }
     return _centerColumn(children);
   }
@@ -235,28 +290,36 @@ class HeartsTableAdapter implements GameTableAdapter {
     if (view.heartsBroken) {
       title.write(' · hearts broken');
     }
+    // Heading for navigation, live so a new trick — and hearts
+    // breaking — is announced to a waiting player (#115).
     children.add(
-      Text(
+      _centreText(
         title.toString(),
+        heading: true,
+        live: true,
         style: const TextStyle(fontWeight: FontWeight.w700),
       ),
     );
     if (plays.isEmpty) {
       if (view.trickNumber == 1) {
         final leader = view.leaderSeat != 0 ? view.leaderSeat : view.turnSeat;
+        final leadLine = leader == viewerSeat
+            ? 'Your lead — 2♣ opens the hand'
+            : '${_seatName(session, leader)} leads — 2♣ opens the hand';
         children.add(
-          Text(
-            leader == viewerSeat
-                ? 'Your lead — 2♣ opens the hand'
-                : '${_seatName(session, leader)} leads — 2♣ opens the hand',
+          _centreText(
+            leadLine,
+            spoken: leadLine.replaceAll('2♣', '2 of clubs'),
+            live: true,
           ),
         );
       } else if (view.turnSeat != 0) {
         children.add(
-          Text(
+          _centreText(
             view.turnSeat == viewerSeat
                 ? 'Your lead'
                 : '${_seatName(session, view.turnSeat)} leads',
+            live: true,
           ),
         );
       }
@@ -265,15 +328,24 @@ class HeartsTableAdapter implements GameTableAdapter {
       final ledLabel = led == null
           ? 'led'
           : '${led.symbol} led by ${_seatName(session, leaderSeat)}';
-      children.add(Text(ledLabel));
+      children.add(
+        _centreText(
+          ledLabel,
+          spoken: led == null
+              ? null
+              : '${led.spokenName} led by ${_seatName(session, leaderSeat)}',
+          live: true,
+        ),
+      );
       children.add(_trickRow(session, plays));
       final winner = heartsTrickWinnerSeat(plays);
       if (winner != 0) {
         children.add(
-          Text(
+          _centreText(
             winner == viewerSeat
                 ? 'You are winning this trick'
                 : '${_seatName(session, winner)} is winning this trick',
+            live: true,
           ),
         );
       }
@@ -281,25 +353,42 @@ class HeartsTableAdapter implements GameTableAdapter {
     final viewerPlays = plays.where((play) => play.seat == viewerSeat);
     final viewerPlay = viewerPlays.isEmpty ? null : viewerPlays.first;
     if (viewerPlay != null) {
-      children.add(Text('You played ${viewerPlay.card.shortLabel}'));
+      // The trick row already labels this card 'You played …';
+      // exclude the centre copy so it is not announced twice (#115).
+      children.add(
+        Semantics(
+          excludeSemantics: true,
+          child: Text('You played ${viewerPlay.card.shortLabel}'),
+        ),
+      );
     } else if (_isViewerTurn(session)) {
+      // The viewer's constraint for this turn, announced when it
+      // becomes theirs (#115).
       if (led != null) {
         final holdsLed = view.hand.any(
           (wireCard) => heartsWireCard(wireCard)?.suit == led,
         );
         children.add(
-          Text(
+          _centreText(
             holdsLed
                 ? 'You · must follow ${led.symbol}'
                 : 'You · free to play anything',
+            spoken: holdsLed ? 'You · must follow ${led.spokenName}' : null,
+            live: true,
           ),
         );
       } else if (view.trickNumber == 1) {
-        children.add(const Text('You · lead 2♣'));
+        children.add(
+          _centreText(
+            'You · lead 2♣',
+            spoken: 'You · lead 2 of clubs',
+            live: true,
+          ),
+        );
       } else if (view.heartsBroken) {
-        children.add(const Text('Your lead'));
+        children.add(_centreText('Your lead', live: true));
       } else {
-        children.add(const Text('Your lead — hearts not broken'));
+        children.add(_centreText('Your lead — hearts not broken', live: true));
       }
     } else if (view.turnSeat != 0 && plays.isNotEmpty) {
       children.add(Text('${_seatName(session, view.turnSeat)} to play'));
@@ -349,17 +438,23 @@ class HeartsTableAdapter implements GameTableAdapter {
           ? '${winnerNames.single} win${winnerNames.single == 'You' ? '' : 's'} the match!'
           : '${winnerNames.sublist(0, winnerNames.length - 1).join(', ')}'
                 ' and ${winnerNames.last} tie for the match!';
+      // Heading for navigation, live so the result is announced
+      // when the hand ends under a waiting player (#115).
       children.add(
-        Text(
+        _centreText(
           winnersLine,
+          heading: true,
+          live: true,
           style: const TextStyle(fontWeight: FontWeight.w700),
           textAlign: TextAlign.center,
         ),
       );
     } else {
       children.add(
-        Text(
+        _centreText(
           'Hand ${view.handNumber} complete',
+          heading: true,
+          live: true,
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
       );
@@ -367,10 +462,11 @@ class HeartsTableAdapter implements GameTableAdapter {
     if (view.moonShooterSeat != 0) {
       final shooter = _seatName(session, view.moonShooterSeat);
       children.add(
-        Text(
+        _centreText(
           shooter == 'You'
               ? 'You shot the moon! −26 for you, 0 for everyone else.'
               : '$shooter shot the moon! −26 for $shooter, 0 for everyone else.',
+          live: true,
         ),
       );
     }
@@ -382,8 +478,11 @@ class HeartsTableAdapter implements GameTableAdapter {
           ? view.matchScores[seat - 1]
           : 0;
       children.add(
-        Text(
+        _centreText(
           '${_seatName(session, seat)} — $handScore this hand · $total total',
+          spoken:
+              '${_seatName(session, seat)}, $handScore this hand, '
+              '$total total',
         ),
       );
     }
