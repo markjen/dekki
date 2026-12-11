@@ -15,6 +15,10 @@
           {
             "key": "Strict-Transport-Security",
             "value": "max-age=31536000; includeSubDomains"
+          },
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=0, s-maxage=3600, must-revalidate"
           }
         ]
       },
