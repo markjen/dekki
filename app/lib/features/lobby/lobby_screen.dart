@@ -537,8 +537,13 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
         children: [
           for (final seat in seated)
             ListTile(
-              leading: CircleAvatar(
-                child: Text(_initials(seat.member!.displayName)),
+              // The initials are decoration beside the name; without
+              // this they merge into the row's label as a gibberish
+              // prefix ("SA\nSam\nSeat 2") for screen readers (#115).
+              leading: ExcludeSemantics(
+                child: CircleAvatar(
+                  child: Text(_initials(seat.member!.displayName)),
+                ),
               ),
               title: Text(
                 seat.member!.memberId == model.session.viewerMemberId
