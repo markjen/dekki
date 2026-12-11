@@ -57,6 +57,14 @@ import 'holdem_view_model.dart';
 /// current table stream drives the result even when the Hold'em view's
 /// awards are absent.
 ///
+/// The centre's semantics (#115) mirror the Hearts (#657), Euchre
+/// (#658) and Big Two (#659) centres: the state title is a heading,
+/// state that changes under a waiting player (pot, board, street and
+/// actor, bets and folds, the result) is a live region, and spoken
+/// labels replace caps titles, '·' separators and fragmented card
+/// rows. Labels carry only already-visible public state: shown
+/// reveals are named, mucked hands stay mucked.
+///
 /// No model is needed: this is presentation only. No game rule or
 /// shared state changes; the adapter only renders the server's view
 /// and submits the commands the view authorises.
@@ -241,13 +249,55 @@ class HoldemTableAdapter implements GameTableAdapter {
     final view = viewOf(session);
     _syncState(session, view);
     if (view == null) {
-      return const Text('Waiting for the Hold’em hand…');
+      return _waitingCenter;
     }
     return switch (view.phase) {
       HoldEmPhase.HOLD_EM_PHASE_SHOWDOWN ||
       HoldEmPhase.HOLD_EM_PHASE_COMPLETE => _showdownCenter(session, view),
-      _ => _playCenter(context, session, view),
+      HoldEmPhase.HOLD_EM_PHASE_PREFLOP ||
+      HoldEmPhase.HOLD_EM_PHASE_FLOP ||
+      HoldEmPhase.HOLD_EM_PHASE_TURN ||
+      HoldEmPhase.HOLD_EM_PHASE_RIVER => _playCenter(context, session, view),
+      // Unspecified (and any unknown wire value) carries no hand
+      // state to show; the live projection already maps it to a null
+      // view, so this is the same named wait.
+      _ => _waitingCenter,
     };
+  }
+
+  /// The named waiting state (#115): a live region, so arriving at
+  /// (or returning to) the wait is announced instead of silent.
+  static final _waitingCenter = Semantics(
+    liveRegion: true,
+    child: const Text('Waiting for the Hold’em hand…'),
+  );
+
+  /// Centre text as a screen reader meets it (#115): [heading] makes
+  /// the state title reachable by heading navigation, [live] announces
+  /// a line that changes under a waiting player, and [spoken] replaces
+  /// the visible text where it shouts in caps or carries a '·'
+  /// separator a screen reader may skip. The visible text never
+  /// changes. Mirrors the Hearts centre (#657), the Euchre centre
+  /// (#658) and the Big Two centre (#659).
+  Widget _centreText(
+    String text, {
+    String? spoken,
+    bool heading = false,
+    bool live = false,
+    TextStyle? style,
+    TextAlign? textAlign,
+  }) {
+    final child = Text(text, style: style, textAlign: textAlign);
+    if (spoken == null) {
+      return Semantics(header: heading, liveRegion: live, child: child);
+    }
+    return Semantics(
+      header: heading,
+      liveRegion: live,
+      label: spoken,
+      excludeSemantics: true,
+      child: child,
+    );
   }
 
   Widget _centerColumn(List<Widget> children) {
@@ -302,7 +352,16 @@ class HoldemTableAdapter implements GameTableAdapter {
         children.add(const DekkiPlayingCard(faceDown: true));
       }
     }
-    return Row(mainAxisSize: MainAxisSize.min, children: children);
+    // One announced stop for the board (#115): the cards in words,
+    // live so a new street is announced as it lands. The face-down
+    // placeholders for undealt streets are visual only — they are
+    // not hidden cards and must not read as 'Face-down card' stops.
+    return Semantics(
+      label: 'Board: ${cards.map((card) => card.accessibleName).join(', ')}',
+      liveRegion: true,
+      excludeSemantics: true,
+      child: Row(mainAxisSize: MainAxisSize.min, children: children),
+    );
   }
 
   /// Bets on the felt, as in the mockups: one chip per seat with a
@@ -320,18 +379,32 @@ class HoldemTableAdapter implements GameTableAdapter {
         member.memberId,
         everEligible: _everEligible,
       )) {
-        chips.add(Text('${_name(session, member.memberId)} folded'));
+        // Bets and folds change under a waiting player: announce
+        // them, with a verb the bare visible number lacks (#115).
+        chips.add(
+          _centreText('${_name(session, member.memberId)} folded', live: true),
+        );
       } else if (commitment > 0) {
-        chips.add(Text('${_name(session, member.memberId)} $commitment'));
+        chips.add(
+          _centreText(
+            '${_name(session, member.memberId)} $commitment',
+            spoken: '${_name(session, member.memberId)} bet $commitment',
+            live: true,
+          ),
+        );
       }
     }
     if (chips.isEmpty && view.pots.isEmpty) {
       return const SizedBox.shrink();
     }
+    // Visual duplicate of the centre's pot title (or the side-pots
+    // tile total): excluded so the pot is not announced twice (#115).
     chips.add(
-      Text(
-        'Pot ${holdemPotTotal(view)}',
-        style: const TextStyle(fontWeight: FontWeight.w700),
+      ExcludeSemantics(
+        child: Text(
+          'Pot ${holdemPotTotal(view)}',
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
       ),
     );
     return Wrap(
@@ -361,6 +434,15 @@ class HoldemTableAdapter implements GameTableAdapter {
     return names.join(', ');
   }
 
+  /// A pot row spelled out for a semantics label (#115): 'Main pot
+  /// 1455, eligible: Mia, Priya, you', not the visible 'Main 1455 ·
+  /// Mia, Priya, you' with its bare name list.
+  String _spokenPot(SessionView session, Pot pot, int index, int count) {
+    final label = '${_potLabel(index, count)} pot ${pot.amount}';
+    final eligible = _potEligibleNames(session, pot);
+    return eligible.isEmpty ? label : '$label, eligible: $eligible';
+  }
+
   Widget _playCenter(
     BuildContext context,
     SessionView session,
@@ -368,12 +450,28 @@ class HoldemTableAdapter implements GameTableAdapter {
   ) {
     final children = <Widget>[
       if (view.pots.length <= 1)
-        Text(
+        // Heading for navigation, live so the pot is announced as it
+        // grows under a waiting player (#115). The visible title
+        // shouts in caps; the spoken label does not.
+        _centreText(
           'POT ${holdemPotTotal(view)}',
+          spoken: 'Pot ${holdemPotTotal(view)}',
+          heading: true,
+          live: true,
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
       _boardRow(view),
-      Text('${holdemPhaseLabel(view.phase)} · ${_actingLine(session, view)}'),
+      // Street and actor change under the viewer: announce them.
+      // With side pots there is no pot title, so this line carries
+      // the centre's heading instead (#115).
+      _centreText(
+        '${holdemPhaseLabel(view.phase)} · ${_actingLine(session, view)}',
+        spoken:
+            '${holdemPhaseLabel(view.phase)}, '
+            '${_actingLine(session, view)}',
+        heading: view.pots.length > 1,
+        live: true,
+      ),
       _betsRow(session, view),
     ];
     if (view.pots.length > 1) {
@@ -384,14 +482,15 @@ class HoldemTableAdapter implements GameTableAdapter {
       if (holdemStackOf(session, viewerId) == 0 &&
           !holdemIsAllIn(session, view, viewerId)) {
         children.add(
-          const Text(
+          _centreText(
             'You’re out of chips. Ask the host for chips.',
-            style: TextStyle(fontWeight: FontWeight.w700),
+            live: true,
+            style: const TextStyle(fontWeight: FontWeight.w700),
           ),
         );
         children.add(const Text('Only the host can add chips, between hands.'));
       } else if (holdemIsAllIn(session, view, viewerId)) {
-        children.add(const Text('You are all-in.'));
+        children.add(_centreText('You are all-in.', live: true));
       }
     }
     children.add(_bettingPanelHost(session, view));
@@ -424,17 +523,24 @@ class HoldemTableAdapter implements GameTableAdapter {
       // accessible foreground instead of the default ListTile title
       // colour (dark text on dark felt, 1.51:1 in light theme).
       // An explicit style holds in both collapsed and expanded states.
-      title: Text(
-        'POTS ${holdemPotTotal(view)}',
-        style: TextStyle(color: context.dekkiColors.feltInk),
+      // The visible title shouts in caps; the spoken label does
+      // not (#115).
+      title: Semantics(
+        label: 'Pots ${holdemPotTotal(view)}',
+        excludeSemantics: true,
+        child: Text(
+          'POTS ${holdemPotTotal(view)}',
+          style: TextStyle(color: context.dekkiColors.feltInk),
+        ),
       ),
       children: [
         for (var i = 0; i < view.pots.length; i++)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-            child: Text(
+            child: _centreText(
               '${_potLabel(i, view.pots.length)} ${view.pots[i].amount} · '
               '${_potEligibleNames(session, view.pots[i])}',
+              spoken: _spokenPot(session, view.pots[i], i, view.pots.length),
             ),
           ),
       ],
@@ -485,8 +591,12 @@ class HoldemTableAdapter implements GameTableAdapter {
   Widget _showdownCenter(SessionView session, HoldEmView view) {
     final winnings = _winnings(session, view);
     final children = <Widget>[
-      Text(
+      // Heading for navigation, live so the result is announced
+      // when the hand ends under a waiting player (#115).
+      _centreText(
         _showdownHeadline(session, view, winnings),
+        heading: true,
+        live: true,
         style: const TextStyle(fontWeight: FontWeight.w700),
         textAlign: TextAlign.center,
       ),
@@ -584,8 +694,10 @@ class HoldemTableAdapter implements GameTableAdapter {
     // servers that do not send the flag yet.
     if (winners.length == 1 &&
         (pot.eligibleMemberIds.isEmpty || pot.isRefund)) {
-      return Text(
-        '$label · returned to ${_name(session, winners.single, viewerName: 'you')}',
+      final recipient = _name(session, winners.single, viewerName: 'you');
+      return _centreText(
+        '$label · returned to $recipient',
+        spoken: '$label, returned to $recipient',
         textAlign: TextAlign.center,
       );
     }
@@ -595,8 +707,11 @@ class HoldemTableAdapter implements GameTableAdapter {
       amounts.add('${_name(session, share.memberId)} $verb ${share.amount}');
     }
     final winnerText = amounts.isEmpty ? '' : ' — ${amounts.join(', ')}';
-    return Text(
+    return _centreText(
       '$label · ${_potEligibleNames(session, pot)}$winnerText',
+      spoken:
+          '${_spokenPot(session, pot, index, count)}'
+          '${amounts.isEmpty ? '' : '. ${amounts.join(', ')}'}',
       textAlign: TextAlign.center,
     );
   }
@@ -608,14 +723,19 @@ class HoldemTableAdapter implements GameTableAdapter {
       index,
       (seat) => holdemMemberIdOnSeat(session, seat),
     );
-    final winnerText = shares.isEmpty
-        ? ''
-        : ' — ${shares.map((share) {
-            return '${_seatName(session, share.seat)} win${share.seat == holdemViewerSeat(session) ? '' : 's'} ${share.amount}';
-          }).join(', ')}';
-    return Text(
+    final amounts = [
+      for (final share in shares)
+        '${_seatName(session, share.seat)} '
+            'win${share.seat == holdemViewerSeat(session) ? '' : 's'} '
+            '${share.amount}',
+    ];
+    final winnerText = amounts.isEmpty ? '' : ' — ${amounts.join(', ')}';
+    return _centreText(
       '${_potLabel(index, view.pots.length)} pot ${pot.amount} · '
       '${_potEligibleNames(session, pot)}$winnerText',
+      spoken:
+          '${_spokenPot(session, pot, index, view.pots.length)}'
+          '${amounts.isEmpty ? '' : '. ${amounts.join(', ')}'}',
       textAlign: TextAlign.center,
     );
   }
@@ -631,23 +751,39 @@ class HoldemTableAdapter implements GameTableAdapter {
     final won = winnings[holdemMemberIdOnSeat(session, reveal.seat)];
     final wonText = won == null ? '' : ' · +$won';
     if (!reveal.shown) {
-      return Text('$name mucked$wonText');
+      // Mucked stays mucked (#115): the label names no cards, only
+      // the winnings the visible '+N' carries.
+      return _centreText(
+        '$name mucked$wonText',
+        spoken: won == null ? null : '$name mucked, won $won',
+      );
     }
     final cards = reveal.holeCards
         .map(holdemWireCard)
         .whereType<PlayingCard>()
         .toList();
     final hand = reveal.handName.isEmpty ? '' : ' · ${reveal.handName}';
-    return Wrap(
-      alignment: WrapAlignment.center,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 4,
-      children: [
-        Text('$name $verb '),
-        for (final card in cards)
-          DekkiPlayingCard(size: PlayingCardSize.small, card: card),
-        Text('$hand$wonText'),
-      ],
+    // One spoken stop per reveal (#115): who, their shown cards in
+    // words, the hand and any winnings, instead of text / card /
+    // text fragments. Only shown cards are named.
+    return Semantics(
+      label:
+          '$name $verb '
+          '${cards.map((card) => card.accessibleName).join(', ')}'
+          '${reveal.handName.isEmpty ? '' : ', ${reveal.handName}'}'
+          '${won == null ? '' : ', won $won'}',
+      excludeSemantics: true,
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 4,
+        children: [
+          Text('$name $verb '),
+          for (final card in cards)
+            DekkiPlayingCard(size: PlayingCardSize.small, card: card),
+          Text('$hand$wonText'),
+        ],
+      ),
     );
   }
 
