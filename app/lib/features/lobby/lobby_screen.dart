@@ -884,6 +884,9 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
             'Seats',
             '${model.seatedCount} of ${model.seatCount} seated'
                 ' · ${model.readyCount} ready',
+            // The counts change under the waiting leader as members
+            // seat and ready up, without focus moving (#115).
+            liveSummary: true,
           ),
           if (!model.hasGame)
             const ListTile(
@@ -990,15 +993,34 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _sectionHeader(String title, String trailing) {
+  Widget _sectionHeader(
+    String title,
+    String trailing, {
+    bool liveSummary = false,
+  }) {
+    final summary = Text(
+      trailing,
+      style: Theme.of(context).textTheme.bodySmall,
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 16, 4, 4),
       child: Row(
         children: [
           Expanded(
-            child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+            // A heading, so heading navigation can jump between the
+            // lobby sections instead of swiping every row (#115).
+            child: Semantics(
+              header: true,
+              child: Text(
+                title,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
           ),
-          Text(trailing, style: Theme.of(context).textTheme.bodySmall),
+          if (liveSummary)
+            Semantics(liveRegion: true, child: summary)
+          else
+            summary,
         ],
       ),
     );
@@ -1153,6 +1175,10 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
             variant: ready
                 ? DekkiActionVariant.tonal
                 : DekkiActionVariant.filled,
+            // The variant is the only visible state change, so the
+            // toggled flag is what tells a screen reader whether the
+            // viewer is already ready (#115).
+            toggled: ready,
             onPressed: _sending ? null : () => unawaited(_toggleReady(model)),
           ),
         ],

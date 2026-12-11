@@ -15,12 +15,20 @@ class DekkiActionSpec {
     this.variant = DekkiActionVariant.filled,
     this.flex = 1,
     this.requiresTurn = true,
+    this.toggled,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final DekkiActionVariant variant;
   final int flex;
+
+  /// Toggle state for an action that switches something on and off
+  /// (the lobby Ready button), announced to screen readers. Null (the
+  /// default) is a plain action with no toggled state; without this a
+  /// toggle whose only visible change is its variant reads the same
+  /// in both states (#115).
+  final bool? toggled;
 
   /// Whether a table must give the viewer the turn to allow this action.
   final bool requiresTurn;
@@ -97,6 +105,12 @@ class _DekkiActionBarState extends State<DekkiActionBar> {
             flex: 2,
             child: Semantics(
               button: true,
+              // The InkWell below is excluded from semantics, so this
+              // node must carry the enabled flag and tap action itself
+              // or assistive tech can focus the help but not activate
+              // it (#115).
+              enabled: true,
+              onTap: () => _openHelpSheet(context, help),
               label: '${help.shortText}. ${help.sheetTitle}',
               excludeSemantics: true,
               child: InkWell(
@@ -168,22 +182,42 @@ class _DekkiActionBarState extends State<DekkiActionBar> {
       overflow: TextOverflow.ellipsis,
     );
 
-    switch (spec.variant) {
-      case DekkiActionVariant.filled:
-        return FilledButton(onPressed: spec.onPressed, child: child);
-      case DekkiActionVariant.tonal:
-        return FilledButton.tonal(onPressed: spec.onPressed, child: child);
-      case DekkiActionVariant.outlined:
-        return OutlinedButton(onPressed: spec.onPressed, child: child);
-      case DekkiActionVariant.danger:
-        return FilledButton(
-          onPressed: spec.onPressed,
-          style: FilledButton.styleFrom(
-            backgroundColor: scheme.error,
-            foregroundColor: scheme.onError,
-          ),
-          child: child,
-        );
-    }
+    final button = switch (spec.variant) {
+      DekkiActionVariant.filled => FilledButton(
+        onPressed: spec.onPressed,
+        child: child,
+      ),
+      DekkiActionVariant.tonal => FilledButton.tonal(
+        onPressed: spec.onPressed,
+        child: child,
+      ),
+      DekkiActionVariant.outlined => OutlinedButton(
+        onPressed: spec.onPressed,
+        child: child,
+      ),
+      DekkiActionVariant.danger => FilledButton(
+        onPressed: spec.onPressed,
+        style: FilledButton.styleFrom(
+          backgroundColor: scheme.error,
+          foregroundColor: scheme.onError,
+        ),
+        child: child,
+      ),
+    };
+
+    final toggled = spec.toggled;
+    if (toggled == null) return button;
+    // A toggle action is one button node carrying its state, as with
+    // the Big Two group chips (#636): the visible button keeps its
+    // look and touch handling, excluded from semantics so the state
+    // is not announced on a second, stateless stop.
+    return Semantics(
+      button: true,
+      enabled: spec.onPressed != null,
+      toggled: toggled,
+      label: spec.label,
+      onTap: spec.onPressed,
+      child: ExcludeSemantics(child: button),
+    );
   }
 }
