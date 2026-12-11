@@ -122,6 +122,18 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
   var _retryAvailable = false;
   var _inviteRotated = false;
 
+  /// One focus node per member, so the member details sheet can
+  /// return focus to the row that opened it (#115,
+  /// docs/ui-design.md: sheets "return focus to the opener").
+  /// Without an explicit opener the sheet relied on framework scope
+  /// restoration, which returns focus to whatever held it before the
+  /// sheet opened — not necessarily the tapped row. Keyed by member
+  /// id so the node follows the member between seat and rail.
+  final Map<String, FocusNode> _memberFocusNodes = {};
+
+  FocusNode _memberFocusNode(String memberId) =>
+      _memberFocusNodes.putIfAbsent(memberId, FocusNode.new);
+
   @override
   void initState() {
     super.initState();
@@ -168,6 +180,10 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     // Mode-scoped: on a phase swap the table successor has already
     // shown the sync in playing mode before this dispose runs (#116).
     widget.sync.hide(TablePollMode.lobby);
+    for (final node in _memberFocusNodes.values) {
+      node.dispose();
+    }
+    _memberFocusNodes.clear();
     super.dispose();
   }
 
@@ -357,6 +373,7 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
       statusSummary: model.roleFor(member),
       rows: rows,
       actions: actions,
+      openerFocusNode: _memberFocusNode(member.memberId),
     );
   }
 
@@ -1046,6 +1063,7 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     }
     return ListTile(
       key: key,
+      focusNode: interactive ? _memberFocusNode(member.memberId) : null,
       leading: CircleAvatar(child: Text(_initials(member.displayName))),
       title: Row(
         children: [
