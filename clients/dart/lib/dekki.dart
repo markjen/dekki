@@ -15,10 +15,16 @@ export 'src/gen/dekki/card/v1/commands.pb.dart'
         SetReady,
         TurnCommand;
 export 'src/gen/dekki/card/v1/common.pb.dart'
-    show Card, CardList, ErrorInfo, Game, Rank, Suit;
+    show Card, CardList, ErrorInfo, Game, Phase, Rank, Suit;
 export 'src/gen/dekki/card/v1/hearts.pb.dart' show HeartsCommand;
 export 'src/gen/dekki/card/v1/history.pb.dart'
-    show EventView, EventView_Event, ReadEventsResponse;
+    show
+        EventView,
+        EventView_Event,
+        ListMySessionsRequest,
+        ListMySessionsResponse,
+        ReadEventsResponse,
+        SessionSummary;
 export 'src/gen/dekki/card/v1/table.pb.dart'
     show
         CreateSessionResponse,

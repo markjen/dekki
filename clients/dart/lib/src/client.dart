@@ -548,6 +548,22 @@ class DekkiClient {
     ),
   );
 
+  /// Page the caller's own sessions (their Recent tables), newest first.
+  /// Pass the previous page's `nextPageToken` as [pageToken] to continue;
+  /// an empty `nextPageToken` means there are no more pages. [pageSize]
+  /// defaults to 50; the server clamps larger values to 100.
+  ///
+  /// The server currently answers `unimplemented` until the store gains
+  /// enumeration (#86).
+  Future<ListMySessionsResponse> listMySessions({
+    String? pageToken,
+    int pageSize = 50,
+  }) => _call(
+    'ListMySessions',
+    ListMySessionsRequest(pageToken: pageToken ?? '', pageSize: pageSize),
+    ListMySessionsResponse.fromBuffer,
+  );
+
   /// Page events after a cursor. `nextCursor` is the cursor to pass next;
   /// `hasMore` says another page follows. When the cursor has fallen out of
   /// the retained log the server answers with a `resetSnapshot` instead of

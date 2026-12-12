@@ -10,6 +10,7 @@ import { DekkiClient, DekkiError } from '../src/client';
 import {
   AdjustKind,
   ApplyCommandRequestSchema as EntryApplyCommandRequestSchema,
+  Phase,
   Rank,
   Suit,
   SetReadySchema as EntrySetReadySchema,
@@ -26,7 +27,11 @@ import {
   TurnCommandSchema,
 } from '../src/gen/dekki/card/v1/commands_pb';
 import { ErrorInfoSchema } from '../src/gen/dekki/card/v1/common_pb';
-import { ReadEventsResponseSchema } from '../src/gen/dekki/card/v1/history_pb';
+import {
+  ListMySessionsRequestSchema,
+  ListMySessionsResponseSchema,
+  ReadEventsResponseSchema,
+} from '../src/gen/dekki/card/v1/history_pb';
 
 test('a malformed Connect detail does not discard valid ErrorInfo entries', async () => {
   const before = create(ErrorInfoSchema, {
@@ -813,6 +818,61 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
   }
   assert.notEqual(bulkAdjustedDefault.requestId, '');
   assert.equal(bulkAdjustedDefault.expectedStateVersion, 0n);
+});
+
+test('listMySessions pages the caller sessions like the Dart helper', async () => {
+  type SentRequest = ReturnType<typeof fromBinary<typeof ListMySessionsRequestSchema>>;
+  const sent: { url: string; request: SentRequest }[] = [];
+  const client = new DekkiClient('http://localhost', {
+    fetch: async (url, init) => {
+      sent.push({
+        url: String(url),
+        request: fromBinary(
+          ListMySessionsRequestSchema,
+          new Uint8Array(init?.body as Uint8Array),
+        ),
+      });
+      const body = toBinary(
+        ListMySessionsResponseSchema,
+        create(ListMySessionsResponseSchema, {
+          sessions: [
+            {
+              sessionId: 'table-1',
+              title: 'Friday Hearts',
+              phase: Phase.BETWEEN_HANDS,
+              updatedAtUnixMs: 1234n,
+            },
+          ],
+          nextPageToken: 'next-page',
+        }),
+      );
+      return new Response(Buffer.from(body), { status: 200 });
+    },
+  });
+
+  const page = await client.listMySessions({ pageToken: 'page-2', pageSize: 2 });
+  assert.equal(page.sessions.length, 1);
+  const [summary] = page.sessions;
+  assert.equal(summary?.sessionId, 'table-1');
+  assert.equal(summary?.title, 'Friday Hearts');
+  assert.equal(summary?.phase, Phase.BETWEEN_HANDS);
+  assert.equal(summary?.updatedAtUnixMs, 1234n);
+  assert.equal(page.nextPageToken, 'next-page');
+
+  // Default options read the first page at the default size.
+  await client.listMySessions();
+
+  assert.equal(sent.length, 2);
+  for (const entry of sent) {
+    assert.equal(
+      entry.url,
+      'http://localhost/dekki.card.v1.CardTableService/ListMySessions',
+    );
+  }
+  assert.equal(sent[0]?.request.pageToken, 'page-2');
+  assert.equal(sent[0]?.request.pageSize, 2);
+  assert.equal(sent[1]?.request.pageToken, '');
+  assert.equal(sent[1]?.request.pageSize, 50);
 });
 
 test('entry point exports the command schema and error detail types', () => {

@@ -51,9 +51,12 @@ import {
   type SessionView,
 } from './gen/dekki/card/v1/table_pb';
 import {
+  ListMySessionsRequestSchema,
+  ListMySessionsResponseSchema,
   ReadEventsRequestSchema,
   ReadEventsResponseSchema,
   type EventView,
+  type ListMySessionsResponse,
   type ReadEventsResponse,
 } from './gen/dekki/card/v1/history_pb';
 
@@ -643,6 +646,29 @@ export class DekkiClient {
         value: { adjustments },
       },
     });
+  }
+
+  /**
+   * Page the caller's own sessions (their Recent tables), newest first.
+   * Pass the previous page's `nextPageToken` as `pageToken` to continue;
+   * an empty `nextPageToken` means there are no more pages. `pageSize`
+   * defaults to 50; the server clamps larger values to 100.
+   *
+   * The server currently answers `unimplemented` until the store gains
+   * enumeration (#86).
+   */
+  listMySessions(
+    options: { pageToken?: string; pageSize?: number } = {},
+  ): Promise<ListMySessionsResponse> {
+    return this.call(
+      'ListMySessions',
+      ListMySessionsRequestSchema,
+      {
+        pageToken: options.pageToken ?? '',
+        pageSize: options.pageSize ?? 50,
+      },
+      ListMySessionsResponseSchema,
+    );
   }
 
   /**
