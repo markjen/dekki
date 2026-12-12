@@ -1,0 +1,147 @@
+# Sandbox smoke test (#106): the Dart and TypeScript starter-client
+# examples (#96) against the live sandbox endpoint, so the sandbox
+# doubles as the public-API smoke test.
+#
+# Gated until the sandbox is live: scheduled runs are skipped while
+# the SANDBOX_SMOKE_ENABLED repository variable is not "true", so a
+# not-yet-applied sandbox does not fail daily. Manual dispatch
+# always attempts the run and fails loudly, naming the missing
+# configuration. After the first sandbox apply (see
+# docs/api/sandbox.md for the operator sequence), set the variable
+# to "true" to start the schedule.
+#
+# Configuration (GitHub environment `sandbox`, which the operator
+# restricts to the main branch):
+#
+#   vars   DEKKI_SANDBOX_URL       — https://api.sandbox.dekki.games
+#                                    (or the run.app service_uri
+#                                    during bring-up)
+#   secret DEKKI_SANDBOX_IDP_API_KEY — Identity Platform web API key
+#                                    for dekki-sandbox (public client
+#                                    key, stored as a secret like
+#                                    staging's DEKKI_IDP_API_KEY)
+#
+# There is deliberately no URL input: the job mints sandbox tokens,
+# and a dispatch-time URL would let them be sent to an arbitrary
+# host. No Google Cloud credentials are used — the examples call
+# the public API as four fresh anonymous sandbox principals, minted
+# per run and masked in the log. Anonymous sandbox accounts and the
+# tables they create are disposable sandbox state.
+#
+# This workflow cannot pass from a PR branch before the sandbox is
+# applied. Prove it after merge and apply with
+# `gh workflow run sandbox-smoke.yml --ref main`.
+
+name: Sandbox smoke
+
+on:
+  schedule:
+    # Daily, 08:30 UTC. Staggered away from staging-verify (07:00).
+    - cron: "30 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sandbox-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    # Scheduled runs wait for the operator to enable them after the
+    # first apply; manual dispatch always runs. SANDBOX_SMOKE_ENABLED
+    # is a repository variable: environment variables are not
+    # available in a job-level if.
+    if: github.event_name == 'workflow_dispatch' || vars.SANDBOX_SMOKE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: sandbox
+    steps:
+      - name: Preflight sandbox configuration
+        shell: bash
+        env:
+          DEKKI_SANDBOX_URL: ${{ vars.DEKKI_SANDBOX_URL }}
+          DEKKI_SANDBOX_IDP_API_KEY: ${{ secrets.DEKKI_SANDBOX_IDP_API_KEY }}
+        run: |
+          set -euo pipefail
+          missing=()
+          if [ -z "${DEKKI_SANDBOX_URL:-}" ]; then missing+=("vars.DEKKI_SANDBOX_URL"); fi
+          if [ -z "${DEKKI_SANDBOX_IDP_API_KEY:-}" ]; then missing+=("secrets.DEKKI_SANDBOX_IDP_API_KEY"); fi
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing sandbox configuration: ${missing[*]}. Set them on the sandbox GitHub environment after the first sandbox apply (see docs/api/sandbox.md)."
+            exit 1
+          fi
+          case "$DEKKI_SANDBOX_URL" in
+            https://*) ;;
+            *)
+              echo "::error::DEKKI_SANDBOX_URL must be an https:// URL."
+              exit 1
+              ;;
+          esac
+          # The URL is later written to GITHUB_ENV as DEKKI_URL:
+          # whitespace (above all a newline) could inject extra
+          # environment entries into later steps.
+          case "$DEKKI_SANDBOX_URL" in
+            *[[:space:]]*)
+              echo "::error::DEKKI_SANDBOX_URL must not contain whitespace."
+              exit 1
+              ;;
+          esac
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: clients/ts/package-lock.json
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version-file: app/.fvmrc
+          cache: true
+
+      - name: Mint anonymous sandbox principals
+        shell: bash
+        env:
+          DEKKI_SANDBOX_URL: ${{ vars.DEKKI_SANDBOX_URL }}
+          DEKKI_SANDBOX_IDP_API_KEY: ${{ secrets.DEKKI_SANDBOX_IDP_API_KEY }}
+        run: |
+          set -euo pipefail
+          # One fresh anonymous Identity Platform user per example
+          # player (Alice, Bob, Carol, Dave). Tokens are masked
+          # before they reach the environment file and never printed.
+          mint() {
+            local name="$1"
+            local token
+            token="$(curl --fail --silent --show-error --max-time 30 \
+              -H 'Content-Type: application/json' \
+              --data '{"returnSecureToken":true}' \
+              "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${DEKKI_SANDBOX_IDP_API_KEY}" \
+              | jq -er '.idToken // empty')"
+            if [ -z "$token" ]; then
+              echo "::error::Anonymous sign-up returned no ID token for $name. Is anonymous sign-in enabled in dekki-sandbox and the API key correct?"
+              exit 1
+            fi
+            echo "::add-mask::$token"
+            echo "${name}=${token}" >> "$GITHUB_ENV"
+          }
+          mint DEKKI_TOKEN
+          mint DEKKI_BOB_TOKEN
+          mint DEKKI_CAROL_TOKEN
+          mint DEKKI_DAVE_TOKEN
+          echo "DEKKI_URL=${DEKKI_SANDBOX_URL}" >> "$GITHUB_ENV"
+
+      - name: TypeScript starter example against the sandbox
+        run: |
+          npm --prefix clients/ts ci
+          npm --prefix clients/ts run example:hearts
+
+      - name: Dart starter example against the sandbox
+        run: |
+          cd clients/dart
+          dart pub get
+          dart run example/hearts_bot.dart

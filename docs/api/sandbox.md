@@ -1,40 +1,89 @@
 # Sandbox
 
-> **Planned, not live.** The sandbox endpoint does not exist yet
-> (issue #106, depends on #93, #53 and #39). This page documents what
-> it will be, so third-party developers know what to expect — and what
-> to use in the meantime.
+> **Defined in code, not live.** The sandbox environment root
+> (`infra/envs/sandbox`, issue #106) and its scheduled smoke job
+> (`.github/workflows/sandbox-smoke.yml`) exist, but nothing has
+> been applied: there is no sandbox endpoint yet. This page
+> documents what the code defines, what is still missing, and what
+> to use in the meantime. Treat any sandbox URL you see elsewhere
+> as unconfirmed until this banner changes.
 
 ## What it will be
 
-`sandbox.dekki.games` (or `api.sandbox.`) runs the current release in
-the `dekki-sandbox` project (GCP project `1058726932536`), with:
+`api.sandbox.dekki.games` will run the current release in the
+`dekki-sandbox` project (GCP project `1058726932536`), isolated by
+the project boundary:
 
-- its own Firestore database and its own Identity Platform tenant —
-  sandbox accounts, tables and chips are entirely separate from
-  production;
-- tight per-principal and per-IP quotas;
-- tables auto-archived after inactivity, and a periodic reset that
-  wipes sandbox state;
-- no production data, ever.
+- its own Firestore database and its own Identity Platform config
+  (anonymous sign-in only, as in the other environments) — sandbox
+  accounts, tables and chips are entirely separate from staging and
+  production, and a sandbox token does not authenticate against
+  either, or vice versa;
+- its own KMS keys, audit bucket, timer queue and runtime identity,
+  created by the same application module as staging and production;
+- no production data, credential or secret, ever: the root pins
+  `project_id` to `dekki-sandbox` by validation, so it cannot be
+  applied into another environment's project.
 
-It will be defined in `infra/envs/sandbox` and deployed by the same pipeline
-as staging and production. The starter-client examples (#96) will run
-against it in a scheduled CI job, so the sandbox doubles as the
-public-API smoke test.
+The API host is `api.sandbox.dekki.games`, not the zone apex
+`sandbox.dekki.games`: the apex of the sandbox DNS zone cannot hold
+the CNAME a Cloud Run domain mapping needs, and `api.sandbox.`
+mirrors `api.staging.dekki.games`. The mapping is gated off
+(`enable_api_mapping`) until the domain is verified for the
+`dekki-sandbox` project and the apex zone delegates `sandbox.` to
+this root's zone; until then an applied sandbox answers on its
+`run.app` URL only.
 
-## Limits (planned)
+## Limits
+
+What the code enforces today, and what it does not yet:
 
 | Limit | Value |
 | --- | --- |
-| Quotas | Tight per-principal and per-IP quotas (exact numbers to be set when the environment lands) |
-| Table lifetime | Auto-archived after inactivity |
-| State lifetime | Periodic reset; do not store anything in the sandbox you need to keep |
-| Data | No production data; sandbox tables, members and chips are not portable to production |
+| Instance cap | At most 2 Cloud Run instances by default, never more than 3 (validated in the root), scaling to zero when idle. This bounds public-endpoint cost; it is not a per-caller quota. |
+| Invite guessing | The service-wide limits apply unchanged: at most 10 failed guesses per code and 50 per client IP per rolling hour, then a 1-hour lockout (see [invites](invites.md)). |
+| Per-principal / per-IP API quotas | **Not implemented.** Beyond invite guessing, the service has no general request quota in any environment. Tight sandbox quotas need a service or edge design (and, for durable counters, a model) before numbers can be promised here. |
+| Table lifetime | **Not implemented.** Tables are not auto-archived after inactivity in any environment yet. |
+| State lifetime | **No periodic reset yet.** Sandbox state will be disposable once a reset exists; do not store anything in the sandbox you need to keep, and do not assume a table persists. |
+| Backups | Daily Firestore backups kept 1 day (the shortest retention), against staging's 7 and production's 35. |
+| Data | No production data; sandbox tables, members and chips are not portable to production. |
+| Browser origins | No first-party web app is served for the sandbox, and CORS allows no third-party browser origin. Native and server-to-server clients are unaffected. |
 
-The exact quota numbers and the reset schedule will be written here
-when #106 lands; until then, treat any number you see elsewhere as
-unconfirmed.
+## Smoke test
+
+`.github/workflows/sandbox-smoke.yml` runs the TypeScript and Dart
+starter-client examples (#96) against the sandbox as four fresh
+anonymous principals. Scheduled runs stay skipped until the
+operator sets the `SANDBOX_SMOKE_ENABLED` repository variable to
+`true` after the first apply; manual dispatch always attempts the
+run and names any missing configuration.
+
+## What remains before it is live
+
+Operator and follow-up steps, in dependency order. None of these
+happen by merging code:
+
+1. Bootstrap follow-ups so the sandbox apply identity can work:
+   the application IAM-reader grants and the staging-repository
+   image-pull grants currently exclude the sandbox.
+2. The JWKS secret containers (`dekki-idp-jwks`, `dekki-task-jwks`)
+   created with versions in `dekki-sandbox`; the deploy pipeline
+   creates them in staging only.
+3. The operator-held Firestore grant for `dekki-runtime-sandbox`
+   and a sandbox billing budget in `infra/operator/`.
+4. A first apply through `terraform-apply.yml` with an exact image
+   digest, then `service_url` set from the `service_uri` output
+   and a re-apply to enable timers, and sandbox-only invite keys
+   seeded before invite joins can work.
+5. Domain verification for `dekki-sandbox`, the `sandbox.`
+   delegation (NS + DS) in the production root, then
+   `enable_api_mapping = true` and a re-apply.
+6. The `sandbox` GitHub environment configured (service URL,
+   Identity Platform web API key, main-branch restriction) and the
+   smoke schedule enabled.
+7. Per-principal/per-IP quotas, table auto-archive and the periodic
+   reset, designed and implemented; this page updated with the
+   enforced numbers in the same change.
 
 ## What to use until then
 
@@ -45,13 +94,12 @@ clears it on restart.
 
 ## When the sandbox lands
 
-- Sign up (or sign in anonymously) with the sandbox project's Identity
-  Platform tenant — a sandbox token does not authenticate against
-  production, and vice versa; see
-  [authentication](authentication.md).
-- Point the starter clients at `https://sandbox.dekki.games` instead of
-  the local server. No code changes are needed: the RPCs, the Connect
-  mapping, the error model and the idempotency rules are identical.
+- Sign in anonymously with the sandbox project's Identity Platform
+  config — see [authentication](authentication.md).
+- Point the starter clients at `https://api.sandbox.dekki.games`
+  instead of the local server. No code changes are needed: the
+  RPCs, the Connect mapping, the error model and the idempotency
+  rules are identical.
 - Expect tables to disappear: build your client to re-create a table
   and re-join from a saved join code rather than assuming a sandbox
   table persists.
