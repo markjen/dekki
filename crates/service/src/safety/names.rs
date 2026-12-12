@@ -177,10 +177,25 @@ pub fn validate_name(kind: NameKind, raw: &str) -> Result<String, NameRejection>
         return Err(NameRejection::Confusable);
     }
     let skeleton = skeleton(&normalized);
-    if contains_blocked_word(&skeleton) {
+    // Repeated-letter evasion (`fuuuck`, `admiiin`) breaks the plain
+    // skeleton match, so the lists are also matched against unstretched
+    // variants of the skeleton (see `collapse_variants`). The plain
+    // skeleton is checked too, so entries that are themselves a run
+    // (`xxx`, `kkk`) keep matching. Keep in sync with the client mirror
+    // in `report_name_validation.dart`.
+    let variants = collapse_variants(&skeleton);
+    if contains_blocked_word(&skeleton)
+        || variants
+            .iter()
+            .any(|variant| contains_blocked_word(variant))
+    {
         return Err(NameRejection::BlockedWord);
     }
-    if contains_reserved_word(&skeleton) {
+    if contains_reserved_word(&skeleton)
+        || variants
+            .iter()
+            .any(|variant| contains_reserved_word(variant))
+    {
         return Err(NameRejection::ReservedWord);
     }
     Ok(normalized)
@@ -272,6 +287,60 @@ fn skeleton(name: &str) -> String {
             ' '
         })
         .collect()
+}
+
+/// Unstretched variants of the skeleton: every run of 3+ identical
+/// characters may have stretched a single letter (`fuuuck` -> `fuck`)
+/// or a double letter (`niggger`, `stafff`), so each such run collapses
+/// to one or to two and every combination is a variant. Runs of two are
+/// left alone: double letters are ordinary spelling (`bookkeeper`), and
+/// collapsing them would create false matches (squeezed `nigger` is
+/// `niger`, which passes). Matching only, never stored.
+///
+/// With more than six stretched runs the combinations would multiply
+/// past 64, so only the two uniform variants (every run to one, every
+/// run to two) are returned; that still catches a name stretched the
+/// same way throughout. Returns no variants when nothing is stretched.
+fn collapse_variants(skeleton: &str) -> Vec<String> {
+    let chars: Vec<char> = skeleton.chars().collect();
+    let mut runs: Vec<(char, usize)> = Vec::new();
+    for c in chars {
+        match runs.last_mut() {
+            Some((last, count)) if *last == c => *count += 1,
+            _ => runs.push((c, 1)),
+        }
+    }
+    let stretched = runs.iter().filter(|(_, count)| *count >= 3).count();
+    if stretched == 0 {
+        return Vec::new();
+    }
+    if stretched > 6 {
+        return [1, 2]
+            .iter()
+            .map(|keep| {
+                runs.iter()
+                    .flat_map(|(c, count)| {
+                        std::iter::repeat_n(*c, if *count >= 3 { *keep } else { *count })
+                    })
+                    .collect()
+            })
+            .collect();
+    }
+    let mut variants = vec![String::new()];
+    for (c, count) in runs {
+        let keeps: &[usize] = if count >= 3 { &[1, 2] } else { &[count] };
+        variants = variants
+            .iter()
+            .flat_map(|prefix| {
+                keeps.iter().map(move |keep| {
+                    let mut variant = prefix.clone();
+                    variant.extend(std::iter::repeat_n(c, *keep));
+                    variant
+                })
+            })
+            .collect();
+    }
+    variants
 }
 
 /// Tokens of the skeleton: maximal runs of ASCII letters and digits.
@@ -681,6 +750,64 @@ mod tests {
         // substring of one token still pass.
         for name in ["Badminton", "Flagstaff", "Supporter", "Systematic"] {
             assert!(validate_name(NameKind::DisplayName, name).is_ok(), "{name}");
+        }
+    }
+
+    #[test]
+    fn repeated_letter_evasion_is_rejected() {
+        // Stretching a letter must not break the list match.
+        // Stretching a double letter (`niggger`, `assshole`) and
+        // stretching both ways at once (`niiiggger`) are caught too.
+        // `dekkki` contains `kkk`, so the blocked check wins over the
+        // reserved `dekki` it also unstretches to.
+        for name in [
+            "fuuuck",
+            "shiiit",
+            "biiitch",
+            "niiigger",
+            "faaaggot",
+            "niggger",
+            "assshole",
+            "niiiggger",
+            "dekkki",
+        ] {
+            assert_eq!(
+                validate_name(NameKind::DisplayName, name),
+                Err(NameRejection::BlockedWord),
+                "{name}"
+            );
+        }
+        for name in [
+            "admiiin",
+            "staaaff",
+            "suppooort",
+            "deeekki",
+            "suppport",
+            "stafff",
+        ] {
+            assert_eq!(
+                validate_name(NameKind::DisplayName, name),
+                Err(NameRejection::ReservedWord),
+                "{name}"
+            );
+        }
+        // Entries that are themselves a run still match the plain
+        // skeleton.
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "xxx"),
+            Err(NameRejection::BlockedWord)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "kkk"),
+            Err(NameRejection::BlockedWord)
+        );
+        // Ordinary double letters and innocent stretched names pass,
+        // stored as written; the exceptions still apply.
+        for name in ["Bookkeeper", "Mississippi", "Saaam", "Niger", "Scunthorpe"] {
+            assert_eq!(
+                validate_name(NameKind::DisplayName, name).expect(name),
+                name
+            );
         }
     }
 

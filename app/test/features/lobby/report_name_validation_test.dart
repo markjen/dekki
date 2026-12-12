@@ -287,6 +287,66 @@ void main() {
       }
     });
 
+    test('repeated-letter evasion is rejected', () {
+      // Stretching a letter must not break the list match.
+      // Stretching a double letter (`niggger`, `assshole`) and
+      // stretching both ways at once (`niiiggger`) are caught too.
+      // `dekkki` contains `kkk`, so the blocked check wins over the
+      // reserved `dekki` it also unstretches to.
+      for (final name in [
+        'fuuuck',
+        'shiiit',
+        'biiitch',
+        'niiigger',
+        'niggger',
+        'assshole',
+        'niiiggger',
+        'dekkki',
+      ]) {
+        expect(
+          validateName(NameKind.displayName, name).rejection,
+          NameRejection.blockedWord,
+          reason: name,
+        );
+      }
+      for (final name in [
+        'admiiin',
+        'staaaff',
+        'suppooort',
+        'deeekki',
+        'suppport',
+        'stafff',
+      ]) {
+        expect(
+          validateName(NameKind.displayName, name).rejection,
+          NameRejection.reservedWord,
+          reason: name,
+        );
+      }
+      // Entries that are themselves a run still match.
+      for (final name in ['xxx', 'kkk']) {
+        expect(
+          validateName(NameKind.displayName, name).rejection,
+          NameRejection.blockedWord,
+          reason: name,
+        );
+      }
+      // Ordinary double letters and innocent stretched names pass.
+      for (final name in [
+        'Bookkeeper',
+        'Mississippi',
+        'Saaam',
+        'Niger',
+        'Scunthorpe',
+      ]) {
+        expect(
+          validateName(NameKind.displayName, name).isValid,
+          isTrue,
+          reason: name,
+        );
+      }
+    });
+
     test('rejection codes match the server', () {
       expect(NameRejection.empty.code, 'empty');
       expect(NameRejection.tooLong.code, 'too_long');
