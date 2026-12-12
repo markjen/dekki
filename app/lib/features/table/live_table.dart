@@ -78,12 +78,13 @@ final class LiveTableHandle {
   /// Base URL for invite join links; null keeps the prod default.
   final Uri? linkBase;
 
-  /// Whether this table is hosted on a nearby device (#575). A Nearby
-  /// table applies the hold-to-peek default (`HoldToPeek.nearby`):
-  /// cards stay face down until held, because the other players are
-  /// in the room. The session view's authority does not carry this
-  /// yet (the service reports cloud authority for local sessions), so
-  /// the flow that opened the table marks it here.
+  /// Whether this table is hosted on a nearby device (#575). It feeds
+  /// `tablePeekMode` (#775): under the hold-to-peek default
+  /// (`HoldToPeek.nearby`) a Nearby table keeps cards face down until
+  /// held, because the other players are in the room, while a saved
+  /// Always or Never overrides that. The session view's authority
+  /// does not carry this yet (the service reports cloud authority for
+  /// local sessions), so the flow that opened the table marks it here.
   final bool isNearby;
 
   /// The builder that opened this table, when it is not Home's online

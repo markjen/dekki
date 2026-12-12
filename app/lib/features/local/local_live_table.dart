@@ -11,8 +11,10 @@
 /// host" banner, kept visible and frozen.
 ///
 /// The handle is marked Nearby (`LiveTableHandle.isNearby`, set by the
-/// create/join pages from this builder's flow), so the table applies
-/// the hold-to-peek default (`HoldToPeek.nearby`).
+/// create/join pages from this builder's flow), so under the
+/// hold-to-peek default (`HoldToPeek.nearby`) the table keeps cards
+/// face down until held; a saved Always or Never overrides that
+/// (#775).
 library;
 
 import 'package:http/http.dart' as http;
