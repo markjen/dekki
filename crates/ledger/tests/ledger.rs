@@ -15,7 +15,8 @@
 use std::collections::BTreeMap;
 
 use dekki_ledger::{
-    AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, layer_amount, split_pot,
+    AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, contributes_to_layer,
+    eligible_for_layer, is_refund_layer, layer_amount, split_pot,
 };
 use proptest::prelude::*;
 
@@ -444,6 +445,31 @@ fn layer_amount_is_height_times_contributors_or_refused() {
         Some(u64::MAX)
     );
     assert_eq!(layer_amount(u64::MAX - 2, u64::MAX, u64::MAX), None);
+}
+
+#[test]
+fn layer_selection_matches_contributors_contenders_and_refund() {
+    // The Verus contracts (#79) pin selection to the model's
+    // `Contributors` / `Contenders` / `Refund` cases
+    // (`spec/HoldemPots.tla`); these cases pin the same selection at
+    // the API the Hold'em module calls, including the boundaries.
+    // Contributors: positive level, contribution at least the level.
+    assert!(contributes_to_layer(10, 1));
+    assert!(contributes_to_layer(10, 10));
+    assert!(!contributes_to_layer(10, 11));
+    assert!(!contributes_to_layer(0, 1));
+    assert!(!contributes_to_layer(u64::MAX, 0));
+    assert!(contributes_to_layer(u64::MAX, u64::MAX));
+    // Eligible: a contributor that has not folded.
+    assert!(eligible_for_layer(10, 10, false));
+    assert!(!eligible_for_layer(10, 10, true));
+    assert!(!eligible_for_layer(9, 10, false));
+    assert!(!eligible_for_layer(10, 0, false));
+    // Refund: exactly the single-contributor layer.
+    assert!(is_refund_layer(1));
+    assert!(!is_refund_layer(0));
+    assert!(!is_refund_layer(2));
+    assert!(!is_refund_layer(u64::MAX));
 }
 
 #[derive(Clone, Debug)]
