@@ -60,7 +60,10 @@ fn to_eval_card(card: Card) -> EvalCard {
 /// `contenders` are the non-folded seats; `hole` holds each contender's
 /// two hole cards; `board` is the five community cards; `river_aggressor`
 /// is the seat that made the last bet or raise on the river, if any;
-/// `all_in` is true when every contender is all-in.
+/// `all_in` is true when every contender is all-in. Degenerate input
+/// terminates: contenders outside `1..=seat_count`, duplicates, and
+/// contenders with no hole cards are dropped, and no ranked contenders
+/// means an empty result.
 ///
 /// # Errors
 ///
@@ -78,6 +81,13 @@ pub fn evaluate_showdown(
     let board_eval: [EvalCard; 5] = board.map(to_eval_card);
     let mut ranked: Vec<(Seat, HandRank)> = Vec::with_capacity(contenders.len());
     for &seat in contenders {
+        // Degenerate input terminates: a seat outside the hand, a
+        // duplicate contender, or a contender with no hole cards is
+        // dropped (the engine passes none of these), so the clockwise
+        // searches below only ever look for seats they can reach.
+        if seat.0 < 1 || seat.0 > seat_count || ranked.iter().any(|(holder, _)| *holder == seat) {
+            continue;
+        }
         let Some((_, cards)) = hole.iter().find(|(holder, _)| *holder == seat) else {
             continue;
         };
@@ -91,6 +101,16 @@ pub fn evaluate_showdown(
             board_eval[4],
         ];
         ranked.push((seat, evaluate_7(seven)?));
+    }
+
+    if ranked.is_empty() {
+        return Ok(ShowdownResult {
+            ranks: Vec::new(),
+            order: Vec::new(),
+            shown: Vec::new(),
+            mucked: Vec::new(),
+            all_in,
+        });
     }
 
     // Show order: the last river aggressor first when the river was bet,
@@ -309,5 +329,66 @@ mod tests {
         assert_eq!(result.ranks[0].1, result.ranks[1].1);
         assert_eq!(result.shown, vec![Seat(2), Seat(1)]);
         assert!(result.mucked.is_empty());
+    }
+
+    #[test]
+    fn no_ranked_contenders_returns_an_empty_result() {
+        // Regression: with no contenders (or none holding hole cards)
+        // the first-shower search cycled seats forever instead of
+        // returning. The engine never calls it this way, but a public
+        // helper must terminate on degenerate input.
+        let result =
+            evaluate_showdown(&[], &[], &board(), Seat(1), None, false, 3).expect("empty showdown");
+        assert!(result.ranks.is_empty());
+        assert!(result.order.is_empty());
+        assert!(result.shown.is_empty());
+        assert!(result.mucked.is_empty());
+
+        let result = evaluate_showdown(&[Seat(1), Seat(2)], &[], &board(), Seat(1), None, true, 3)
+            .expect("hole-less showdown");
+        assert!(result.order.is_empty());
+        assert!(result.all_in);
+    }
+
+    #[test]
+    fn duplicate_and_out_of_range_contenders_are_dropped() {
+        // A duplicated contender must show once, and a seat outside
+        // `1..=seat_count` must not send the clockwise search around
+        // the table forever.
+        let hole = vec![
+            (
+                Seat(1),
+                hole(
+                    card(CoreRank::Ace, CoreSuit::Spades),
+                    card(CoreRank::Ten, CoreSuit::Spades),
+                ),
+            ),
+            (
+                Seat(2),
+                hole(
+                    card(CoreRank::Ace, CoreSuit::Hearts),
+                    card(CoreRank::King, CoreSuit::Hearts),
+                ),
+            ),
+            (
+                Seat(9),
+                hole(
+                    card(CoreRank::Eight, CoreSuit::Diamonds),
+                    card(CoreRank::Seven, CoreSuit::Diamonds),
+                ),
+            ),
+        ];
+        let result = evaluate_showdown(
+            &[Seat(1), Seat(1), Seat(2), Seat(9)],
+            &hole,
+            &board(),
+            Seat(1),
+            None,
+            false,
+            3,
+        )
+        .expect("showdown");
+        assert_eq!(result.order, vec![Seat(2), Seat(1)]);
+        assert_eq!(result.ranks.len(), 2);
     }
 }
