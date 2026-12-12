@@ -160,14 +160,12 @@ Future<void> main() async {
       } else {
         throw StateError('unexpected legal action ${legal.whichAction()}');
       }
-      final played = await actor!.applyCommand(
-        ApplyCommandRequest(
-          sessionId: sessionId,
-          requestId: newRequestId(),
+      final played = await actor!.act(
+        sessionId,
+        TurnCommand(handId: handId, hearts: hearts),
+        options: ApplyOptions(
           expectedStateVersion: view.stateVersion,
           authorityEpoch: view.authorityEpoch,
-          expectedTurnToken: Int64.ZERO,
-          act: TurnCommand(handId: handId, hearts: hearts),
         ),
       );
       assert(played.hasSession(), 'ApplyCommand returned no session');

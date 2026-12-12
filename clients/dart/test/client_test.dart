@@ -104,7 +104,7 @@ void main() {
   );
 
   test(
-    'setSeat and endHand send the same commands as the TS helpers',
+    'setSeat, act and endHand send the same commands as the TS helpers',
     () async {
       final sent = <({Uri url, ApplyCommandRequest request})>[];
       final client = DekkiClient(
@@ -134,6 +134,28 @@ void main() {
         ),
       );
       await client.setSeat('table', 'member-2', null);
+      await client.act(
+        'table',
+        TurnCommand(
+          handId: 'hand-1',
+          hearts: HeartsCommand(playCard: card(Rank.RANK_TWO, Suit.SUIT_CLUBS)),
+        ),
+        options: ApplyOptions(
+          requestId: 'act-request',
+          expectedStateVersion: Int64(8),
+          authorityEpoch: Int64(3),
+          expectedTurnToken: Int64(5),
+        ),
+      );
+      await client.act(
+        'table',
+        TurnCommand(
+          handId: 'hand-1',
+          hearts: HeartsCommand(
+            playCard: card(Rank.RANK_THREE, Suit.SUIT_CLUBS),
+          ),
+        ),
+      );
       await client.endHand(
         'table',
         options: ApplyOptions(
@@ -142,7 +164,7 @@ void main() {
         ),
       );
 
-      expect(sent, hasLength(3));
+      expect(sent, hasLength(5));
       for (final entry in sent) {
         expect(
           entry.url.toString(),
@@ -170,7 +192,27 @@ void main() {
       expect(railed.expectedStateVersion, Int64.ZERO);
       expect(railed.authorityEpoch, Int64.ZERO);
 
-      final settled = sent[2].request;
+      // A turn action carries its hand and per-game slot; the turn token
+      // is passed through for a timeout action and defaults to 0 (no
+      // check) for ordinary play, with a generated request ID.
+      final acted = sent[2].request;
+      expect(acted.sessionId, 'table');
+      expect(acted.requestId, 'act-request');
+      expect(acted.expectedStateVersion, Int64(8));
+      expect(acted.authorityEpoch, Int64(3));
+      expect(acted.expectedTurnToken, Int64(5));
+      expect(acted.whichCommand(), ApplyCommandRequest_Command.act);
+      expect(acted.act.handId, 'hand-1');
+      expect(acted.act.hearts.playCard.rank, Rank.RANK_TWO);
+      expect(acted.act.hearts.playCard.suit, Suit.SUIT_CLUBS);
+
+      final ordinary = sent[3].request;
+      expect(ordinary.whichCommand(), ApplyCommandRequest_Command.act);
+      expect(ordinary.requestId, isNotEmpty);
+      expect(ordinary.expectedTurnToken, Int64.ZERO);
+      expect(ordinary.act.hearts.playCard.rank, Rank.RANK_THREE);
+
+      final settled = sent[4].request;
       expect(settled.requestId, 'settle-request');
       expect(settled.expectedStateVersion, Int64(9));
       expect(settled.whichCommand(), ApplyCommandRequest_Command.endHand);

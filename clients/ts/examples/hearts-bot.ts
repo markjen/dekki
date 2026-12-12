@@ -3,18 +3,14 @@
 // run npm --prefix clients/ts run example:hearts.
 
 import assert from 'node:assert/strict';
-import type { MessageInitShape } from '@bufbuild/protobuf';
 
 import {
-  ApplyCommandRequestSchema,
   DekkiClient,
   chooseHeartsCard,
   heartsRules,
   type ApplyCommandResponse,
   type SessionView,
 } from '../src/index';
-
-type Command = NonNullable<MessageInitShape<typeof ApplyCommandRequestSchema>['command']>;
 
 const url = process.env.DEKKI_URL ?? 'http://127.0.0.1:8080';
 const alice = new DekkiClient(url, { token: process.env.DEKKI_TOKEN ?? 'test:alice' });
@@ -43,18 +39,6 @@ async function sessionOf(response: Promise<ApplyCommandResponse>): Promise<Sessi
 
 function optionsFor(view: SessionView) {
   return { expectedStateVersion: view.stateVersion, authorityEpoch: view.authorityEpoch };
-}
-
-async function apply(client: DekkiClient, view: SessionView, command: Command): Promise<SessionView> {
-  const { session } = await client.applyCommand({
-    sessionId,
-    requestId: globalThis.crypto.randomUUID(),
-    expectedStateVersion: view.stateVersion,
-    authorityEpoch: view.authorityEpoch,
-    command,
-  });
-  assert.ok(session, 'ApplyCommand must return a session');
-  return session;
 }
 
 for (const guest of guests) {
@@ -94,10 +78,13 @@ for (let turn = 0; turn < 56; turn++) {
   const action = legal.case === 'passCards'
     ? { case: 'passCards' as const, value: { cards: eligibleCards.slice(0, minCards) } }
     : { case: 'playCard' as const, value: chooseHeartsCard(eligibleCards) };
-  const updated = await apply(client, view, {
-    case: 'act',
-    value: { handId, action: { case: 'hearts', value: { action } } },
-  });
+  const updated = await sessionOf(
+    client.act(
+      sessionId,
+      { handId, action: { case: 'hearts', value: { action } } },
+      optionsFor(view),
+    ),
+  );
   ownerView = client === alice ? updated : await readSession(alice);
 }
 assert.equal(ownerView.activeHand?.actingMemberId, undefined, 'The hand must finish after 56 moves');
