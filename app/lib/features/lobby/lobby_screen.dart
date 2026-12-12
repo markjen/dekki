@@ -64,6 +64,7 @@ class LobbyScreen extends StatefulWidget {
     this.railHandOf,
     this.onLeftTable,
     this.onTableArchived,
+    this.postHandPrompt,
     super.key,
   });
 
@@ -111,6 +112,13 @@ class LobbyScreen extends StatefulWidget {
 
   /// Called after Archive table commits; otherwise the screen pops.
   final VoidCallback? onTableArchived;
+
+  /// Quiet post-hand sign-in prompt for guests (#88), shown above
+  /// the lobby body between hands. The live table page builds it
+  /// only after a hand it watched ends and the app offers sign-in;
+  /// null shows nothing. It sits in the column rather than over
+  /// the body so it never covers the primary bar.
+  final Widget? postHandPrompt;
 
   @override
   State<LobbyScreen> createState() => _LobbyScreenState();
@@ -860,6 +868,11 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
             if (_sending) const DekkiStatusBanner.sending(),
             if (_retryAvailable)
               _RetryBanner(onRetry: () => unawaited(_retryPending())),
+            if (widget.postHandPrompt != null && model.isBetweenHands)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: widget.postHandPrompt,
+              ),
             Expanded(
               child: model.isArchived
                   ? _archivedBody(model)

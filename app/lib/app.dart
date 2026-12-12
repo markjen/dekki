@@ -9,6 +9,8 @@ import 'features/account/account_auth.dart';
 import 'features/account/auth_provider_client.dart';
 import 'features/account/delete_guest_data.dart';
 import 'features/account/guest_sign_in_entry.dart';
+import 'features/account/post_hand_prompt_scope.dart';
+import 'features/account/post_hand_sign_in_banner.dart';
 import 'features/account/provider_credential_source.dart';
 import 'features/account/sign_in_sheet.dart';
 import 'features/history/history_source.dart';
@@ -210,20 +212,38 @@ class _DekkiAppState extends State<DekkiApp> {
       );
     }
 
-    // Home/History guest entry points (#88): shown only while the
-    // player is a guest and a provider can actually complete
-    // sign-in. The shell is rebuilt on account changes below, so
-    // the entries disappear after sign-in and return on sign-out.
-    WidgetBuilder? signInEntry(SignInEntryPoint entryPoint, Key key) {
+    // Guest sign-in is offered only while the player is a guest
+    // and a provider can actually complete sign-in (#88). Home,
+    // History, and the post-hand prompt all gate on this, so no
+    // entry point offers a sign-in that cannot complete.
+    bool guestSignInOffered() {
       final accountController = _accountController;
-      if (accountController == null ||
-          !accountController.session.isGuest ||
-          providers.isEmpty) {
-        return null;
-      }
+      return accountController != null &&
+          accountController.session.isGuest &&
+          providers.isNotEmpty;
+    }
+
+    // Home/History guest entry points (#88). The shell is rebuilt
+    // on account changes below, so the entries disappear after
+    // sign-in and return on sign-out.
+    WidgetBuilder? signInEntry(SignInEntryPoint entryPoint, Key key) {
+      if (!guestSignInOffered()) return null;
       return (context) => GuestSignInEntry(
         key: key,
         onSignIn: () => openSignIn(context, entryPoint),
+      );
+    }
+
+    // Post-hand prompt for the table surface (#88), published
+    // through PostHandSignInScope above the navigator below so
+    // every table route sees it. Tapping Sign in opens the sheet
+    // over the current table; cancelling returns to that table.
+    PostHandPromptBuilder? postHandPromptBuilder() {
+      if (!guestSignInOffered()) return null;
+      return (context, onDismiss) => PostHandSignInPrompt(
+        key: const ValueKey('post-hand-sign-in-prompt'),
+        onSignIn: () => openSignIn(context, SignInEntryPoint.postHandPrompt),
+        onDismiss: onDismiss,
       );
     }
 
@@ -233,9 +253,22 @@ class _DekkiAppState extends State<DekkiApp> {
       darkTheme: DekkiTheme.dark(),
       themeMode: _themeMode.toFlutterThemeMode(),
       // Above the navigator, so every route (an open table included)
-      // follows the saved hold-to-peek choice (#775).
-      builder: (context, child) =>
-          HoldToPeekScope(holdToPeek: _holdToPeek, child: child!),
+      // follows the saved hold-to-peek choice (#775) and sees the
+      // post-hand sign-in prompt offer (#88). The prompt scope
+      // rebuilds on account changes — sign-in withdraws the offer
+      // from an open table — without rebuilding the navigator
+      // subtree, which passes through as the builder's child.
+      builder: (context, child) => HoldToPeekScope(
+        holdToPeek: _holdToPeek,
+        child: ListenableBuilder(
+          listenable: Listenable.merge([?_accountController]),
+          builder: (context, child) => PostHandSignInScope(
+            promptBuilder: postHandPromptBuilder(),
+            child: child!,
+          ),
+          child: child,
+        ),
+      ),
       routes: <String, WidgetBuilder>{
         if (isDev)
           ComponentGalleryPage.routeName: (context) => ComponentGalleryPage(
