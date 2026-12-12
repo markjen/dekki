@@ -279,6 +279,51 @@ mod tests {
             assert_eq!(run.standings(), [0; 4]);
             assert_eq!(run.next_config().opening, OpeningRule::ThreeOfDiamonds);
         }
+        // A genuine permutation with impossible cards left is just as
+        // bogus: under either ending the winner emptied their hand and
+        // the last seat still holds cards, no seat holds more than the
+        // 13 it was dealt, and the middle places are either both empty
+        // (standard ending) or both holding cards ranked by fewest
+        // left, ties by lower seat (stop-on-first-out). Anything else
+        // names no winner, counts no win, and leads no next hand.
+        for cards_left in [
+            [5, 0, 0, 4],  // winner still holds cards
+            [0, 0, 0, 0],  // last seat empty too
+            [0, 0, 0, 14], // more than a dealt hand
+            [0, 3, 0, 4],  // 2nd holding, 3rd empty: neither ending
+            [0, 4, 3, 5],  // stop-on-first-out places misranked
+            [0, 0, 3, 4],  // 2nd empty, 3rd holding: neither ending
+        ] {
+            let result = HandResult {
+                finish_order: vec![Seat(1), Seat(2), Seat(3), Seat(4)],
+                cards_left,
+            };
+            assert_eq!(result.winner(), None, "no winner for {result:?}");
+            assert_eq!(tally_wins(std::slice::from_ref(&result)), [0; 4]);
+            let run = BigTwoRun {
+                results: vec![result],
+                hand_number: 2,
+                three_diamonds_every_hand: false,
+                stop_on_first_out: false,
+            };
+            assert_eq!(run.previous_winner(), None);
+            assert_eq!(run.standings(), [0; 4]);
+            assert_eq!(run.next_config().opening, OpeningRule::ThreeOfDiamonds);
+        }
+        // A genuine stop-on-first-out result still names its winner:
+        // winner empty, the rest holding cards ranked by fewest left.
+        let run = BigTwoRun {
+            results: vec![HandResult {
+                finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+                cards_left: [4, 0, 5, 3],
+            }],
+            hand_number: 2,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: true,
+        };
+        assert_eq!(run.previous_winner(), Some(Seat(2)));
+        assert_eq!(run.standings(), [0, 1, 0, 0]);
+
         // A genuine permutation still names its winner and leader.
         let run = BigTwoRun {
             results: vec![HandResult {
