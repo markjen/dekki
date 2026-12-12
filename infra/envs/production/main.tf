@@ -15,7 +15,8 @@ provider "google" {
   user_project_override = true
 }
 
-# Firebase Hosting resources live in the google-beta provider only
+# Firebase Hosting and Firebase app registrations (#69) live
+# in the google-beta provider only
 # (see infra/modules/web/versions.tf); same project/quota settings
 # as the google block above, so user-credential applies work there too.
 provider "google-beta" {
@@ -77,4 +78,24 @@ module "app" {
   # is ever recreated under a different project, update this from the
   # new module.app.service_uri output and re-apply.
   service_url = "https://dekki-table-service-ciwh7g7n7q-uc.a.run.app"
+}
+
+# Firebase app registrations for sign-in (#69): Android/Apple/web
+# apps for the prod flavor, gated by
+# var.enable_firebase_apps until the bootstrap registrar grant
+# lands. Registering enables no provider; see
+# infra/modules/firebase_apps/README.md. SHA-1 fingerprints and
+# the Apple Team ID are operator-supplied later (module variables).
+module "firebase_apps" {
+  source = "../../modules/firebase_apps"
+  count  = var.enable_firebase_apps ? 1 : 0
+
+  providers = {
+    google-beta = google-beta
+  }
+
+  project_id           = var.project_id
+  display_name         = "Dekki"
+  android_package_name = "app.dekki"
+  apple_bundle_id      = "app.dekki"
 }

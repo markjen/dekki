@@ -46,3 +46,9 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Generated Firebase platform configs (#69): produced by
+# scripts/fetch-firebase-configs.sh from the Terraform-registered
+# apps; never committed.
+/android/app/src/*/google-services.json
+/ios/Runner/Firebase/

@@ -77,3 +77,8 @@ output "dnssec_ds_records" {
   description = "DS records for the staging zone's key-signing key. These go into the apex zone as delegation_ds_records for staging. (production root)."
   value       = module.dns.dnssec_ds_records
 }
+
+output "firebase_app_ids" {
+  description = "Firebase app IDs by platform (#69); input to scripts/fetch-firebase-configs.sh. Null while var.enable_firebase_apps is false."
+  value       = length(module.firebase_apps) > 0 ? module.firebase_apps[0].app_ids : null
+}

@@ -128,10 +128,22 @@ jobs:
           # plans an enabled provider for destruction.
           GOOGLE_SIGN_IN_TFVAR: ${{ secrets.GOOGLE_SIGN_IN_TFVAR }}
           APPLE_SIGN_IN_TFVAR: ${{ secrets.APPLE_SIGN_IN_TFVAR }}
+          # Firebase app registrations (#69): environment variable
+          # set to "true" only after the operator bootstrap apply
+          # lands the registrar grant; empty = module gated off.
+          # TF_VAR_ is ignored by roots that do not declare it
+          # (sandbox), like the billing account above.
+          ENABLE_FIREBASE_APPS: ${{ vars.ENABLE_FIREBASE_APPS }}
         run: |
           set -euo pipefail
           if [[ -n "$GOOGLE_SIGN_IN_TFVAR" ]]; then
             export TF_VAR_google_sign_in="$GOOGLE_SIGN_IN_TFVAR"
+          fi
+          # Firebase app registrations (#69): exported only when
+          # set — an empty TF_VAR_ for a bool variable is a
+          # Terraform error, and unset must mean gated off.
+          if [[ -n "${ENABLE_FIREBASE_APPS:-}" ]]; then
+            export TF_VAR_enable_firebase_apps="$ENABLE_FIREBASE_APPS"
           fi
           if [[ -n "$APPLE_SIGN_IN_TFVAR" ]]; then
             export TF_VAR_apple_sign_in="$APPLE_SIGN_IN_TFVAR"
@@ -186,12 +198,24 @@ jobs:
           TF_VAR_observability_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
           GOOGLE_SIGN_IN_TFVAR: ${{ secrets.GOOGLE_SIGN_IN_TFVAR }}
           APPLE_SIGN_IN_TFVAR: ${{ secrets.APPLE_SIGN_IN_TFVAR }}
+          # Firebase app registrations (#69): environment variable
+          # set to "true" only after the operator bootstrap apply
+          # lands the registrar grant; empty = module gated off.
+          # TF_VAR_ is ignored by roots that do not declare it
+          # (sandbox), like the billing account above.
+          ENABLE_FIREBASE_APPS: ${{ vars.ENABLE_FIREBASE_APPS }}
         run: |
           set -euo pipefail
           # Same provider-credential exports as the Plan step (#69),
           # or the no-drift check would report false drift.
           if [[ -n "$GOOGLE_SIGN_IN_TFVAR" ]]; then
             export TF_VAR_google_sign_in="$GOOGLE_SIGN_IN_TFVAR"
+          fi
+          # Firebase app registrations (#69): exported only when
+          # set — an empty TF_VAR_ for a bool variable is a
+          # Terraform error, and unset must mean gated off.
+          if [[ -n "${ENABLE_FIREBASE_APPS:-}" ]]; then
+            export TF_VAR_enable_firebase_apps="$ENABLE_FIREBASE_APPS"
           fi
           if [[ -n "$APPLE_SIGN_IN_TFVAR" ]]; then
             export TF_VAR_apple_sign_in="$APPLE_SIGN_IN_TFVAR"

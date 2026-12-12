@@ -629,6 +629,56 @@ resource "google_cloud_tasks_queue_iam_member" "timers_iam_reader" {
   member   = "serviceAccount:${each.value.sa.email}"
 }
 
+# #69: Firebase app registrations (infra/modules/firebase_apps).
+# The apply identities' predefined roles do not cover creating
+# Firebase apps: identityplatform.admin is firebaseauth/
+# identitytoolkit only and firebasehosting.admin only reads
+# clients (firebase.clients.get/list). Of the predefined roles
+# only roles/firebase.admin carries firebase.clients.create/
+# update, which is far broader than registering three apps. This
+# narrow custom role covers exactly the registration lifecycle:
+# create/read/update the Android/Apple/web apps (SHA-1 and Team
+# ID updates ride firebase.clients.update) plus the OAuth client
+# records Google mints for them (clientauthconfig.clients.*).
+# No delete: module deletion_policy is ABANDON, unregistering is
+# a console operation. Staging and production only — the sandbox
+# registers no apps and stays anonymous-only, so it gets neither
+# the role nor the grant (local.apply_roles is shared by all
+# envs, which is why this is not a line there). Sequencing: this
+# grant lands via the operator bootstrap apply; the env roots
+# gate the module behind var.enable_firebase_apps (default
+# false) so no routine deploy apply can 403 before the grant
+# exists. The operator flips the GitHub environment variable
+# ENABLE_FIREBASE_APPS (and repo variables
+# STAGING_/PRODUCTION_ENABLE_FIREBASE_APPS for plan/drift) only
+# after the bootstrap apply.
+resource "google_project_iam_custom_role" "firebase_app_registrar" {
+  for_each = { for k, v in local.envs : k => v if k != "sandbox" }
+
+  project     = each.value.project_id
+  role_id     = "dekki_firebase_app_registrar"
+  title       = "Dekki Firebase app registrar"
+  description = "Create/read/update Firebase Android/Apple/web app registrations and their OAuth client records for sign-in (#69). No delete."
+  permissions = [
+    "firebase.clients.create",
+    "firebase.clients.get",
+    "firebase.clients.list",
+    "firebase.clients.update",
+    "clientauthconfig.clients.create",
+    "clientauthconfig.clients.get",
+    "clientauthconfig.clients.list",
+    "clientauthconfig.clients.update",
+  ]
+}
+
+resource "google_project_iam_member" "apply_firebase_app_registrar" {
+  for_each = { for k, v in local.envs : k => v if k != "sandbox" }
+
+  project = each.value.project_id
+  role    = google_project_iam_custom_role.firebase_app_registrar[each.key].id
+  member  = "serviceAccount:${google_service_account.apply[each.key].email}"
+}
+
 # #93/#304: promotion deploys the staging-built image digest into
 # production, so the production Cloud Run service agent must be able
 # to pull from the staging `dekki` repository. The first production
