@@ -67,6 +67,8 @@
 //! `GetRuleCatalog`, serves the table-service RPCs, and answers liveness
 //! probes on `/health` and `/healthz` and a store-backed readiness probe
 //! on `/readyz` (which also requires the signing keys to have loaded).
+//! Deployed on Cloud Run, `/healthz` is unreachable (the frontend
+//! reserves it), so external probes use `/health` and `/readyz`.
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
