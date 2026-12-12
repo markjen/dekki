@@ -330,13 +330,17 @@ pub struct HandResult {
 
 impl HandResult {
     /// The hand's winner: the first seat in the finishing order. A
-    /// hand-built or restored result whose finish order is not a
-    /// permutation of the four seats — no legal hand could produce one —
-    /// has no winner, so it counts for nobody in the standings and
-    /// names no leader for the next hand.
+    /// hand-built or restored result no legal hand could produce — its
+    /// finish order is not a permutation of the four seats, or its
+    /// cards left match neither ending (see
+    /// [`result_cards_left_is_legal`]) — has no winner, so it counts
+    /// for nobody in the standings and names no leader for the next
+    /// hand.
     #[must_use]
     pub fn winner(&self) -> Option<Seat> {
-        if is_finish_order(&self.finish_order) {
+        if is_finish_order(&self.finish_order)
+            && result_cards_left_is_legal(&self.finish_order, &self.cards_left)
+        {
             self.finish_order.first().copied()
         } else {
             None
@@ -352,6 +356,33 @@ fn is_finish_order(finish_order: &[Seat]) -> bool {
         && finish_order
             .iter()
             .all(|seat| is_seat(*seat) && !std::mem::replace(&mut seen[seat_index(*seat)], true))
+}
+
+/// Whether `cards_left` could accompany `finish_order` (a permutation
+/// of the four seats) at the end of a legal hand, per the
+/// `phase = "done"` branch of `FinishingOrderValid` in
+/// `spec/BigTwo.tla`. The result does not record which ending produced
+/// it, so either must fit: the standard ending (first three finishers
+/// empty-handed, last seat still holding cards) or stop-on-first-out
+/// (winner empty-handed, the other three still holding cards ranked by
+/// fewest left, ties by lower seat). No seat holds more than the 13
+/// cards it was dealt.
+fn result_cards_left_is_legal(finish_order: &[Seat], cards_left: &[u8; SEATS as usize]) -> bool {
+    if cards_left
+        .iter()
+        .any(|count| usize::from(*count) > HAND_SIZE)
+    {
+        return false;
+    }
+    let left = |seat: Seat| cards_left[seat_index(seat)];
+    let standard =
+        finish_order[..3].iter().all(|seat| left(*seat) == 0) && left(finish_order[3]) > 0;
+    let stop_on_first_out = left(finish_order[0]) == 0
+        && finish_order[1..].iter().all(|seat| left(*seat) > 0)
+        && finish_order[1..]
+            .windows(2)
+            .all(|pair| (left(pair[0]), pair[0].0) < (left(pair[1]), pair[1].0));
+    standard || stop_on_first_out
 }
 
 /// Whether every card is where a Big Two hand can put it, per `Init`
