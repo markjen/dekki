@@ -29,7 +29,7 @@ impl Rng {
 }
 
 fn active_seats(cards: &HandCards) -> [bool; 4] {
-    std::array::from_fn(|index| !cards.cards_in(Zone::Hand(Seat(index as u8))).is_empty())
+    std::array::from_fn(|index| !cards.cards_in(Zone::Hand(Seat(index as u8 + 1))).is_empty())
 }
 
 /// The `BigTwo.tla` invariants, checked after every step of the walk.
@@ -53,7 +53,7 @@ fn check_invariants(state: &dekki_game_bigtwo::BigTwoState, cards: &HandCards, s
     ] {
         total += cards.cards_in(zone).len();
     }
-    for seat in [Seat(0), Seat(1), Seat(2), Seat(3)] {
+    for seat in [Seat(1), Seat(2), Seat(3), Seat(4)] {
         total += cards.cards_in(Zone::Hand(seat)).len();
     }
     assert_eq!(total, 52, "seed {seed}: card conservation");
@@ -73,7 +73,7 @@ fn check_invariants(state: &dekki_game_bigtwo::BigTwoState, cards: &HandCards, s
         "seed {seed}: lead-reset exactness (play/owner)"
     );
     if state.current_play().is_empty() {
-        for seat in [Seat(0), Seat(1), Seat(2), Seat(3)] {
+        for seat in [Seat(1), Seat(2), Seat(3), Seat(4)] {
             assert!(
                 !state.has_passed(seat),
                 "seed {seed}: a pass survives a lead reset"
@@ -84,7 +84,7 @@ fn check_invariants(state: &dekki_game_bigtwo::BigTwoState, cards: &HandCards, s
         let active = active_seats(cards);
         let mut passed_subset = true;
         let mut all_others_passed = true;
-        for seat in [Seat(0), Seat(1), Seat(2), Seat(3)] {
+        for seat in [Seat(1), Seat(2), Seat(3), Seat(4)] {
             if seat == owner {
                 assert!(
                     !state.has_passed(seat),
@@ -92,7 +92,7 @@ fn check_invariants(state: &dekki_game_bigtwo::BigTwoState, cards: &HandCards, s
                 );
                 continue;
             }
-            if !active[seat.0 as usize] {
+            if !active[(seat.0 - 1) as usize] {
                 assert!(
                     !state.has_passed(seat),
                     "seed {seed}: a finished seat is marked passed"
@@ -104,7 +104,7 @@ fn check_invariants(state: &dekki_game_bigtwo::BigTwoState, cards: &HandCards, s
             } else {
                 all_others_passed = false;
             }
-            if state.has_passed(seat) && !active[seat.0 as usize] {
+            if state.has_passed(seat) && !active[(seat.0 - 1) as usize] {
                 passed_subset = false;
             }
         }
@@ -127,10 +127,10 @@ fn check_invariants(state: &dekki_game_bigtwo::BigTwoState, cards: &HandCards, s
     let mut seen = [false; 4];
     for (index, seat) in order.iter().enumerate() {
         assert!(
-            !seen[seat.0 as usize],
+            !seen[(seat.0 - 1) as usize],
             "seed {seed}: {seat:?} finishes twice"
         );
-        seen[seat.0 as usize] = true;
+        seen[(seat.0 - 1) as usize] = true;
         if !state.stop_on_first_out() {
             // The last finisher keeps its cards: the hand ends when three seats
             // have emptied theirs, and the last remaining seat is 4th.
@@ -150,10 +150,11 @@ fn check_invariants(state: &dekki_game_bigtwo::BigTwoState, cards: &HandCards, s
                 "seed {seed}: stop_on_first_out hand still playing after a seat finished"
             );
         }
-        for seat in [Seat(0), Seat(1), Seat(2), Seat(3)] {
+        for seat in [Seat(1), Seat(2), Seat(3), Seat(4)] {
             let empty = cards.cards_in(Zone::Hand(seat)).is_empty();
             assert_eq!(
-                empty, seen[seat.0 as usize],
+                empty,
+                seen[(seat.0 - 1) as usize],
                 "seed {seed}: finish order does not match empty hands"
             );
         }
