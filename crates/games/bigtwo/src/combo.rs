@@ -393,6 +393,56 @@ mod tests {
     }
 
     #[test]
+    fn house_pair_and_four_kicker_do_not_break_ties() {
+        // docs/rules/big-two.md: a full house compares by the rank of
+        // the triple only, and four of a kind by the rank of the four
+        // only. The pair and the kicker never break a tie, so
+        // equal-triple houses and equal-quad fours beat neither way —
+        // even when the pair or kicker is the highest card in the deck.
+        let house_low_pair = [
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Three, Suit::Hearts),
+            card(Rank::Eight, Suit::Diamonds),
+            card(Rank::Eight, Suit::Clubs),
+        ];
+        let house_high_pair = [
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Three, Suit::Hearts),
+            card(Rank::Two, Suit::Diamonds),
+            card(Rank::Two, Suit::Clubs),
+        ];
+        assert_eq!(
+            classify(&house_low_pair).expect("house").key(),
+            classify(&house_high_pair).expect("house").key()
+        );
+        assert!(!beats(&house_high_pair, &house_low_pair));
+        assert!(!beats(&house_low_pair, &house_high_pair));
+
+        let four_low_kicker = [
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Three, Suit::Hearts),
+            card(Rank::Three, Suit::Spades),
+            card(Rank::Four, Suit::Diamonds),
+        ];
+        let four_high_kicker = [
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Three, Suit::Hearts),
+            card(Rank::Three, Suit::Spades),
+            card(Rank::Two, Suit::Spades),
+        ];
+        assert_eq!(
+            classify(&four_low_kicker).expect("four").key(),
+            classify(&four_high_kicker).expect("four").key()
+        );
+        assert!(!beats(&four_high_kicker, &four_low_kicker));
+        assert!(!beats(&four_low_kicker, &four_high_kicker));
+    }
+
+    #[test]
     fn singles_pairs_and_triples_compare_by_highest_card() {
         // 2♠ is the highest single; 3♦ the lowest.
         assert!(beats(
