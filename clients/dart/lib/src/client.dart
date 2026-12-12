@@ -54,8 +54,8 @@ class DekkiException implements Exception {
 /// [DekkiClient.setReady], [DekkiClient.startHand], [DekkiClient.setSeat],
 /// [DekkiClient.act], [DekkiClient.endHand], [DekkiClient.leaveSession],
 /// [DekkiClient.rotateInvite], [DekkiClient.archive],
-/// [DekkiClient.restore], [DekkiClient.resetChips] and
-/// [DekkiClient.moveDeal]).
+/// [DekkiClient.restore], [DekkiClient.resetChips], [DekkiClient.moveDeal]
+/// and [DekkiClient.setDefaultStack]).
 class ApplyOptions {
   const ApplyOptions({
     this.requestId,
