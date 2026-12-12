@@ -111,6 +111,69 @@ Future<DeleteAccountResponse> deleteAccount(
   return DeleteAccountResponse.fromBuffer(response.bodyBytes);
 }
 
+/// Coordinates one signed-in player's account deletion from Settings
+/// (#97): mints the request ID once and retains it across retries, so
+/// a retry after a failure — or a second tap while the deletion is
+/// still pending or retired — is the exact retry the server re-drives
+/// instead of a second deletion request it would refuse.
+///
+/// The player stays signed in while the phase is pending or retired:
+/// the identity still exists then, and staying signed in is what lets
+/// them retry to drive the deletion to completion (for example once a
+/// hand settles). Only a complete phase — memberships retired and the
+/// Identity Platform user deleted — runs [onComplete], which signs
+/// the player out locally and drops the now-dead credential.
+final class AccountDeletionCoordinator {
+  AccountDeletionCoordinator({
+    required this.baseUrl,
+    required this.bearerToken,
+    required this.onComplete,
+    http.Client? httpClient,
+    String Function()? requestIdGenerator,
+  }) : _client = httpClient ?? http.Client(),
+       _newRequestId = requestIdGenerator ?? newDeleteAccountRequestId;
+
+  /// Table-service base URL the deletion RPC is posted to.
+  final Uri baseUrl;
+
+  /// The signed-in account's current Identity Platform ID token, or
+  /// null when none is available.
+  final Future<String?> Function() bearerToken;
+
+  /// Local sign-out, run once the deletion completes server-side.
+  final Future<void> Function() onComplete;
+
+  final http.Client _client;
+  final String Function() _newRequestId;
+
+  /// The in-flight deletion's request ID, retained until it completes.
+  String? _requestId;
+
+  /// Request deletion (or re-drive the retained request) and answer
+  /// the phase the server recorded. Throws when no signed-in token is
+  /// available or the RPC fails; the request ID is retained either
+  /// way, so the next call is an exact retry.
+  Future<AccountDeletionPhase> requestDeletion() async {
+    final token = await bearerToken();
+    if (token == null || token.isEmpty) {
+      throw StateError('No signed-in token available for account deletion.');
+    }
+    final requestId = _requestId ??= _newRequestId();
+    final response = await deleteAccount(
+      _client,
+      baseUrl,
+      idToken: token,
+      requestId: requestId,
+    );
+    final phase = response.status.phase;
+    if (phase == AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE) {
+      _requestId = null;
+      await onComplete();
+    }
+    return phase;
+  }
+}
+
 /// Read the recorded deletion status for the signed-in account.
 Future<GetAccountDeletionStatusResponse> getAccountDeletionStatus(
   http.Client client,

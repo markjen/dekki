@@ -123,4 +123,121 @@ void main() {
       expect(response, expected);
     });
   });
+
+  group('AccountDeletionCoordinator', () {
+    // A coordinator over a stub service that answers [phases] in
+    // order (a null phase answers 500), recording request IDs.
+    ({
+      AccountDeletionCoordinator coordinator,
+      List<String> requestIds,
+      List<String> completions,
+    })
+    harness(List<AccountDeletionPhase?> phases, {String? token = 'id-token'}) {
+      final requestIds = <String>[];
+      final completions = <String>[];
+      var call = 0;
+      var minted = 0;
+      final client = MockClient((request) async {
+        expect(
+          request.url.toString(),
+          'http://localhost/dekki.card.v1.AccountDeletionService/DeleteAccount',
+        );
+        expect(request.headers['Authorization'], 'Bearer id-token');
+        requestIds.add(
+          DeleteAccountRequest.fromBuffer(request.bodyBytes).requestId,
+        );
+        final phase = phases[call++];
+        if (phase == null) {
+          return http.Response('{"code":"unavailable"}', 500);
+        }
+        return http.Response.bytes(
+          DeleteAccountResponse(
+            status: AccountDeletionStatus(
+              requestId: requestIds.last,
+              phase: phase,
+            ),
+          ).writeToBuffer(),
+          200,
+        );
+      });
+      addTearDown(client.close);
+      return (
+        coordinator: AccountDeletionCoordinator(
+          baseUrl: Uri.parse('http://localhost'),
+          bearerToken: () async => token,
+          onComplete: () async => completions.add('signed-out'),
+          httpClient: client,
+          requestIdGenerator: () => 'req-${++minted}',
+        ),
+        requestIds: requestIds,
+        completions: completions,
+      );
+    }
+
+    test(
+      'a complete deletion signs out and the next request is fresh',
+      () async {
+        final h = harness([
+          AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE,
+          AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE,
+        ]);
+        expect(
+          await h.coordinator.requestDeletion(),
+          AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE,
+        );
+        expect(h.completions, ['signed-out']);
+        await h.coordinator.requestDeletion();
+        expect(h.requestIds, ['req-1', 'req-2']);
+      },
+    );
+
+    test('pending and retired keep the session and the request ID', () async {
+      final h = harness([
+        AccountDeletionPhase.ACCOUNT_DELETION_PHASE_PENDING,
+        AccountDeletionPhase.ACCOUNT_DELETION_PHASE_RETIRED,
+        AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE,
+      ]);
+      expect(
+        await h.coordinator.requestDeletion(),
+        AccountDeletionPhase.ACCOUNT_DELETION_PHASE_PENDING,
+      );
+      expect(
+        await h.coordinator.requestDeletion(),
+        AccountDeletionPhase.ACCOUNT_DELETION_PHASE_RETIRED,
+      );
+      // Still signed in: the identity exists until completion, and
+      // staying signed in is what lets the player retry.
+      expect(h.completions, isEmpty);
+      await h.coordinator.requestDeletion();
+      expect(h.requestIds, ['req-1', 'req-1', 'req-1']);
+      expect(h.completions, ['signed-out']);
+    });
+
+    test('a failed request retries under the same request ID', () async {
+      final h = harness([
+        null,
+        AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE,
+      ]);
+      await expectLater(
+        h.coordinator.requestDeletion(),
+        throwsA(isA<DeleteAccountConnectError>()),
+      );
+      expect(h.completions, isEmpty);
+      await h.coordinator.requestDeletion();
+      expect(h.requestIds, ['req-1', 'req-1']);
+      expect(h.completions, ['signed-out']);
+    });
+
+    test('no signed-in token throws without calling the service', () async {
+      final h = harness([
+        AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE,
+      ], token: null);
+      await expectLater(
+        h.coordinator.requestDeletion(),
+        throwsA(isA<StateError>()),
+      );
+      expect(h.requestIds, isEmpty);
+      expect(h.completions, isEmpty);
+    });
+  });
 }
