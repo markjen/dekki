@@ -11,8 +11,9 @@
 # staging or production.
 #
 # This root is code only until the operator prerequisites in
-# docs/api/sandbox.md are done (JWKS secret containers, image-pull
-# grants, the operator-held Firestore grant, apex DNS delegation).
+# docs/api/sandbox.md are done (image-pull grants, the
+# operator-held Firestore grant, apex DNS delegation; the JWKS
+# secret containers are seeded by terraform-apply.yml itself).
 # Merging it applies nothing: terraform-apply.yml is dispatch-only
 # and the deploy pipeline dispatches staging, then production.
 
@@ -61,11 +62,12 @@ module "app" {
   firestore_backup_retention = "86400s"
 
   # JWKS secrets (#93): the containers are owned outside this root
-  # (the deploy workflow creates them in staging; the sandbox needs
-  # its own pair created with versions before the first apply — see
-  # docs/api/sandbox.md). The module wires them as secret env vars
-  # and grants the runtime identity access. Names are the module
-  # defaults, passed explicitly so the contract is visible at the
+  # (the deploy workflow creates them in staging; for the sandbox,
+  # terraform-apply.yml seeds its own pair before planning a
+  # sandbox apply — see docs/api/sandbox.md). The module wires
+  # them as secret env vars and grants the runtime identity
+  # access. Names are the module defaults, passed explicitly so
+  # the contract is visible at the
   # root, as in the staging root.
   idp_jwks_secret  = "dekki-idp-jwks"
   task_jwks_secret = "dekki-task-jwks"

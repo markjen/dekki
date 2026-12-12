@@ -214,6 +214,9 @@ includes `getIamPolicy` (proof run 46233245203).
   root declares `service_image` — applying without one would revert
   the service to the hello placeholder). Plans, uploads the plan as
   a 1-day artifact, applies, then verifies a clean post-apply plan.
+  For `sandbox` only, it first seeds the JWKS secret containers in
+  `dekki-sandbox` (public key sets, mirroring deploy.yml's staging
+  fetch), since no deploy workflow targets the sandbox (#106).
   The bootstrap and operator roots stay operator-applied and are
   never applied by this workflow.
 - `.github/workflows/drift.yml` (#93) — daily (06:00 UTC) full

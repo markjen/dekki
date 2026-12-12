@@ -26,9 +26,16 @@
 # Ordering constraint (#93): the app module wires the JWKS secrets
 # as Cloud Run env vars and grants the runtime identity access to
 # them, but the secret containers are created by the deploy workflow
-# on its first run. A standalone apply before that first deploy fails
-# on the missing secrets — run deploy.yml first (or create the
-# secrets and write versions by hand, see docs/runbooks/deploy.md).
+# on its first run. A standalone staging apply before that first
+# deploy fails on the missing secrets — run deploy.yml first (or
+# create the secrets and write versions by hand, see
+# docs/runbooks/deploy.md). Sandbox is the exception (#106): no
+# deploy workflow targets it, so this workflow seeds the sandbox
+# JWKS containers itself before planning (step below), as the
+# sandbox apply identity, which holds secretmanager.admin in the
+# bootstrap root. That makes the first sandbox apply
+# self-contained for JWKS; every later sandbox apply also writes a
+# fresh version, so key rotation rides along with applies.
 #
 # The plan file is kept one day and is never printed to the log:
 # plan artifacts can carry sensitive values.
@@ -105,6 +112,7 @@ jobs:
           esac
           {
             echo "root=$root"
+            echo "project_id=$project_id"
             echo "project_number=$project_number"
             echo "service_account=dekki-apply-${{ inputs.environment }}@${project_id}.iam.gserviceaccount.com"
           } >> "$GITHUB_OUTPUT"
@@ -114,6 +122,46 @@ jobs:
         with:
           workload_identity_provider: projects/${{ steps.env.outputs.project_number }}/locations/global/workloadIdentityPools/github/providers/github-apply
           service_account: ${{ steps.env.outputs.service_account }}
+
+      # Sandbox JWKS seeding (#106): deploy.yml fetches the public
+      # JWKS into staging's Secret Manager before dispatching the
+      # staging apply, but nothing deploys to the sandbox, so a
+      # sandbox apply seeds its own pair here — same fetch, same
+      # validation, as dekki-apply-sandbox (secretmanager.admin
+      # from the bootstrap root). Both key sets are public; they
+      # ride in Secret Manager so the service reads them as env
+      # vars, never from the image or Terraform state. Runs before
+      # Plan so the plan's refresh sees the containers the module's
+      # IAM members and Cloud Run secret env vars name. Staging and
+      # production keep their existing ordering (deploy.yml first).
+      - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
+        if: inputs.environment == 'sandbox'
+        with:
+          version: ">= 495.0.0"
+
+      - name: Fetch JWKS into Secret Manager (sandbox)
+        if: inputs.environment == 'sandbox'
+        shell: bash
+        env:
+          PROJECT_ID: ${{ steps.env.outputs.project_id }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            local url="$1" secret="$2"
+            local jwks
+            jwks=$(curl -fsSL --max-time 30 "$url")
+            if ! echo "$jwks" | jq -e '.keys | length > 0' >/dev/null; then
+              echo "::error::JWKS fetch from $url returned no keys."
+              exit 1
+            fi
+            if ! gcloud secrets describe "$secret" --project "$PROJECT_ID" >/dev/null 2>&1; then
+              gcloud secrets create "$secret" --project "$PROJECT_ID" --replication-policy=automatic
+            fi
+            echo "$jwks" | gcloud secrets versions add "$secret" --project "$PROJECT_ID" --data-file=-
+            echo "Wrote a new version of $secret ($(echo "$jwks" | jq -r '.keys | length') keys)"
+          }
+          fetch "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com" "dekki-idp-jwks"
+          fetch "https://www.googleapis.com/oauth2/v3/certs" "dekki-task-jwks"
 
       - name: Plan
         id: plan
