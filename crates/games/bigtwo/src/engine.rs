@@ -320,10 +320,24 @@ impl HandResult {
     }
 }
 
+/// Whether `finish_order` is a permutation of the four seats, as the
+/// rules and `spec/BigTwo.tla` require of a completed hand.
+fn is_finish_order(finish_order: &[Seat]) -> bool {
+    let mut seen = [false; SEATS as usize];
+    finish_order.len() == SEATS as usize
+        && finish_order.iter().all(|seat| {
+            let index = seat.0 as usize;
+            index < SEATS as usize && !std::mem::replace(&mut seen[index], true)
+        })
+}
+
 /// The result of a completed hand, or `None` while it is still in play.
+/// A restored state claiming completion with a finish order that is not
+/// a permutation of the four seats — no legal hand could produce one —
+/// also yields `None`, rather than naming a bogus winner.
 #[must_use]
 pub fn hand_result(state: &BigTwoState, cards: &HandCards) -> Option<HandResult> {
-    if !state.is_complete() {
+    if !state.is_complete() || !is_finish_order(&state.finish_order) {
         return None;
     }
     Some(HandResult {
@@ -333,13 +347,16 @@ pub fn hand_result(state: &BigTwoState, cards: &HandCards) -> Option<HandResult>
 }
 
 /// Run standings: hand wins per seat, in seat order. The Finish mockup
-/// counts wins ("Jo 1 win"); no per-card points rule is pinned.
+/// counts wins ("Jo 1 win"); no per-card points rule is pinned. A result
+/// whose winner is not one of the four seats counts for nobody.
 #[must_use]
 pub fn tally_wins(results: &[HandResult]) -> [u32; SEATS as usize] {
     let mut wins = [0u32; SEATS as usize];
     for result in results {
-        if let Some(winner) = result.winner() {
-            wins[winner.0 as usize] += 1;
+        if let Some(winner) = result.winner()
+            && winner.0 < SEATS
+        {
+            wins[winner.0 as usize] = wins[winner.0 as usize].saturating_add(1);
         }
     }
     wins
@@ -1827,5 +1844,45 @@ mod tests {
                 Err(BigTwoError::IllegalCombination)
             );
         }
+    }
+
+    #[test]
+    fn invalid_finish_order_yields_no_result_and_no_win() {
+        // A restored state (the state is serde-deserialized) can claim the
+        // hand is done with a finish order no legal hand could produce:
+        // the rules and the model require a permutation of the four seats.
+        // Scoring must refuse it instead of naming a bogus winner (who
+        // would lead the next hand) or panicking in `tally_wins` on a
+        // hand-built result whose winner is not a seat at all.
+        let cards = mockup_deal();
+        let base = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
+        for finish_order in [
+            // A seat that does not exist.
+            vec![Seat(9), Seat(0), Seat(1), Seat(2)],
+            // A duplicated seat, so one seat never finished.
+            vec![Seat(0), Seat(0), Seat(1), Seat(2)],
+            // Done, but short of a full order.
+            vec![Seat(0), Seat(1), Seat(2)],
+            // Done with nobody finished.
+            Vec::new(),
+        ] {
+            let mut state = base.clone();
+            state.phase = Phase::Done;
+            state.finish_order = finish_order;
+            assert_eq!(hand_result(&state, &cards), None, "no result for {state:?}");
+        }
+        // A genuine permutation still scores.
+        let mut state = base;
+        state.phase = Phase::Done;
+        state.finish_order = vec![Seat(2), Seat(0), Seat(3), Seat(1)];
+        let result = hand_result(&state, &cards).expect("a full finish order scores");
+        assert_eq!(result.winner(), Some(Seat(2)));
+        assert_eq!(tally_wins(std::slice::from_ref(&result)), [0, 0, 1, 0]);
+        // A hand-built result naming a non-seat winner counts for nobody.
+        let bogus = HandResult {
+            finish_order: vec![Seat(9), Seat(0), Seat(1), Seat(2)],
+            cards_left: [0; SEATS as usize],
+        };
+        assert_eq!(tally_wins(&[bogus, result]), [0, 0, 1, 0]);
     }
 }
