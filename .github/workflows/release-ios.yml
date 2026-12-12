@@ -197,18 +197,34 @@ jobs:
           printf 'profile_uuid=%s\nprofile_name=%s\nteam_id=%s\nbundle_id=%s\n' \
             "$profile_uuid" "$profile_name" "$team_id" "$bundle_id" >> "$GITHUB_OUTPUT"
       - name: Archive with manual signing
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
           set -euo pipefail
           # No keychain cleanup here: the export step still needs the
           # distribution identity to re-sign. The cleanup step below
           # deletes it.
+          # FLUTTER_BUILD_NAME/NUMBER are passed explicitly so the tag
+          # is authoritative for the archive: the unsigned flutter
+          # build only records them in the gitignored
+          # Generated.xcconfig, and nothing else stops the archive
+          # from falling back to the pubspec version (1.0.0+1), which
+          # TestFlight would reject as a repeated build number.
           xcodebuild -workspace ios/Runner.xcworkspace -scheme prod \
             -configuration Release-prod -destination 'generic/platform=iOS' \
             -archivePath build/Runner.xcarchive archive \
             CODE_SIGN_STYLE=Manual \
             DEVELOPMENT_TEAM="${{ steps.signing.outputs.team_id }}" \
             CODE_SIGN_IDENTITY="Apple Distribution" \
-            PROVISIONING_PROFILE_SPECIFIER="${{ steps.signing.outputs.profile_name }}"
+            PROVISIONING_PROFILE_SPECIFIER="${{ steps.signing.outputs.profile_name }}" \
+            FLUTTER_BUILD_NAME="$VERSION_NAME" \
+            FLUTTER_BUILD_NUMBER="$VERSION_CODE"
+          # Verify the signed archive carries the tag's version and
+          # build number before anything is uploaded.
+          archive_plist=build/Runner.xcarchive/Products/Applications/Runner.app/Info.plist
+          test "$(plutil -extract CFBundleShortVersionString raw "$archive_plist")" = "$VERSION_NAME"
+          test "$(plutil -extract CFBundleVersion raw "$archive_plist")" = "$VERSION_CODE"
           codesign -dv --verbose=4 build/Runner.xcarchive/Products/Applications/Runner.app 2>&1 \
             | grep -q 'Authority=Apple Distribution'
           # Verify the embedded host is in the signed archive before
