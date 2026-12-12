@@ -620,14 +620,17 @@ every later production post-apply plan (runs 47591182425,
 roots, so this production-root item is tracked here, not by the
 drift workflow.
 
-Still outstanding from the operator sequence, step 3:
-`service_url` is still unset in `infra/envs/production/main.tf`,
-so `DEKKI_TIMER_CALLBACK_URL` is not set on the live service and
-timers are disabled (the service logs `timer_disabled`). Set
-`service_url` from the `module.app.service_uri` output
-(`https://dekki-table-service-ciwh7g7n7q-uc.a.run.app`) and
-re-apply through `terraform-apply.yml` with the currently serving
-digest. Do not guess the run.app hash — read it from the output.
+Operator sequence, step 3, completed: `service_url` is set in
+`infra/envs/production/main.tf` to the `module.app.service_uri`
+output (`https://dekki-table-service-ciwh7g7n7q-uc.a.run.app`,
+PR #560, merge `e8f75cb`), so the module sets
+`DEKKI_TIMER_CALLBACK_URL` on the service and timers are enabled.
+The re-apply landed with the next promotion: production apply run
+47694236157, 2026-12-06 19:53 UTC, head `e994052` (contains the
+#560 merge), success. If the service is ever recreated under a
+different project, update `service_url` from the new
+`module.app.service_uri` output and re-apply — do not guess the
+run.app hash.
 
 Later production applies. Run 47591182425, 2026-12-05 17:04 PST
 (Dec 6 01:04 UTC): the hosting resources after PRs #512/#514 —
