@@ -176,6 +176,29 @@ void main() {
       expect(groups[1].hands, hasLength(1));
       expect(handGroupLabel(groups[1]), contains('In progress'));
     });
+
+    test('finished hands without a completion time are not in progress', () {
+      // The server does not record completion times yet, so played and
+      // void hands arrive with completedAtUnixMs unset — the same null
+      // date an in-progress hand has. They must group apart from it and
+      // must not be labelled "In progress".
+      HandSummary hand(int number, HandOutcome outcome) => HandSummary(
+        handId: 'h$number',
+        handNumber: Int64(number),
+        rules: GameRules(game: Game.GAME_TEXAS_HOLD_EM),
+        outcome: outcome,
+      );
+      final groups = groupHandsByGameAndDate([
+        hand(13, HandOutcome.HAND_OUTCOME_UNSPECIFIED),
+        hand(12, HandOutcome.HAND_OUTCOME_PLAYED),
+        hand(11, HandOutcome.HAND_OUTCOME_VOID),
+      ]);
+      expect(groups, hasLength(2));
+      expect(handGroupLabel(groups[0]), "Texas Hold'em · In progress");
+      expect(groups[0].hands.map((h) => h.handNumber.toInt()), [13]);
+      expect(handGroupLabel(groups[1]), "Texas Hold'em · Date unknown");
+      expect(groups[1].hands.map((h) => h.handNumber.toInt()), [12, 11]);
+    });
   });
 
   group('replayEventDescription', () {
