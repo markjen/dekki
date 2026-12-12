@@ -43,13 +43,16 @@ formula as Android. Each component uses decimal digits without leading
 zeros, minor and patch are below 1,000, and the number must be in the
 range 1 through 2,100,000,000. Choose a tag whose number is higher
 than every build number previously uploaded for this bundle ID and
-version. The workflow verifies the archive is signed by an Apple
-Distribution identity and contains the embedded host library before
-exporting and uploading it; the temporary signing keychain stays alive
-through export (which re-signs with the distribution profile) and is
-deleted by an always-run cleanup step. Confirm the build appears in
-App Store Connect →
-TestFlight and install it from TestFlight. The pipeline uses plain
+version. The workflow passes the tag's version name and build number
+to the archive step explicitly (not only via the generated Flutter
+config, which can fall back to the pubspec version) and verifies the
+archive's `CFBundleShortVersionString` and `CFBundleVersion` match the
+tag, that it is signed by an Apple Distribution identity, and that it
+contains the embedded host library before exporting and uploading it;
+the temporary signing keychain stays alive through export (which
+re-signs with the distribution profile) and is deleted by an
+always-run cleanup step. Confirm the build appears in App Store
+Connect → TestFlight and install it from TestFlight. The pipeline uses plain
 `xcodebuild` plus the App Store Connect API key — no fastlane (the "or
 equivalent" in [#107](https://github.com/markjen/dekki/issues/107)).
 
