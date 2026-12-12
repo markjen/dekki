@@ -236,11 +236,14 @@ mod tests {
             let (state, cards) = play_hand(&state, &cards);
             let result = run.finish_hand(&state, &cards).expect("fold the hand");
             assert_eq!(result.finish_order.len(), SEATS as usize);
-            assert_eq!(result.cards_left[result.finish_order[0].0 as usize], 0);
+            assert_eq!(
+                result.cards_left[(result.finish_order[0].0 - 1) as usize],
+                0
+            );
             // Remaining seats must be non-empty and ranked by cards left.
             for pair in result.finish_order[1..].windows(2) {
-                let a = (result.cards_left[pair[0].0 as usize], pair[0].0);
-                let b = (result.cards_left[pair[1].0 as usize], pair[1].0);
+                let a = (result.cards_left[(pair[0].0 - 1) as usize], pair[0].0);
+                let b = (result.cards_left[(pair[1].0 - 1) as usize], pair[1].0);
                 assert!(a.0 > 0 && b.0 > 0 && a < b);
             }
         }
@@ -255,9 +258,9 @@ mod tests {
         // act in. The rules and `spec/BigTwo.tla` require a completed
         // hand's finish order to be a permutation of the four seats.
         for finish_order in [
-            vec![Seat(9), Seat(0), Seat(1), Seat(2)],
-            vec![Seat(1), Seat(1), Seat(2), Seat(3)],
-            vec![Seat(1), Seat(2), Seat(3)],
+            vec![Seat(9), Seat(1), Seat(2), Seat(3)],
+            vec![Seat(2), Seat(2), Seat(3), Seat(4)],
+            vec![Seat(2), Seat(3), Seat(4)],
             Vec::new(),
         ] {
             let result = HandResult {
@@ -279,18 +282,18 @@ mod tests {
         // A genuine permutation still names its winner and leader.
         let run = BigTwoRun {
             results: vec![HandResult {
-                finish_order: vec![Seat(2), Seat(0), Seat(3), Seat(1)],
+                finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
                 cards_left: [0, 4, 0, 0],
             }],
             hand_number: 2,
             three_diamonds_every_hand: false,
             stop_on_first_out: false,
         };
-        assert_eq!(run.previous_winner(), Some(Seat(2)));
+        assert_eq!(run.previous_winner(), Some(Seat(3)));
         assert_eq!(run.standings(), [0, 0, 1, 0]);
         assert_eq!(
             run.next_config().opening,
-            OpeningRule::PreviousWinnerLeads(Seat(2))
+            OpeningRule::PreviousWinnerLeads(Seat(3))
         );
     }
 

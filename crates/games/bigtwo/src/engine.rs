@@ -39,8 +39,23 @@ use crate::combo::{Combination, CombinationKind, classify, classify_kind};
 use crate::grouping::{PatternGroup, group_patterns};
 use crate::order::{card_key, sort_cards};
 
-/// The number of seats in a Big Two hand.
+/// The number of seats in a Big Two hand. Seats are `Seat(1)` through
+/// `Seat(4)` — 1-based like Hearts, Euchre, Hold'em, the table flow and
+/// `Seats == 1..4` in `spec/BigTwo.tla`; per-seat arrays are indexed by
+/// `seat.0 - 1` (see [`seat_index`]).
 pub const SEATS: u8 = 4;
+
+/// The index of `seat` in a per-seat array (`Seat(1)` is index 0).
+/// Callers pass a seat in `Seat(1)..=Seat(4)`; check [`is_seat`] first
+/// for a seat from a restored state.
+pub(crate) const fn seat_index(seat: Seat) -> usize {
+    (seat.0 - 1) as usize
+}
+
+/// Whether `seat` is one of the four Big Two seats, `Seat(1)..=Seat(4)`.
+const fn is_seat(seat: Seat) -> bool {
+    seat.0 >= 1 && seat.0 <= SEATS
+}
 
 /// Cards dealt to each seat.
 pub const HAND_SIZE: usize = 13;
@@ -137,7 +152,7 @@ impl BigTwoState {
     /// Whether `seat` has passed on the current combination.
     #[must_use]
     pub const fn has_passed(&self, seat: Seat) -> bool {
-        self.passed[seat.0 as usize]
+        is_seat(seat) && self.passed[seat_index(seat)]
     }
 
     /// The seats that have finished, in finish order.
@@ -334,10 +349,9 @@ impl HandResult {
 fn is_finish_order(finish_order: &[Seat]) -> bool {
     let mut seen = [false; SEATS as usize];
     finish_order.len() == SEATS as usize
-        && finish_order.iter().all(|seat| {
-            let index = seat.0 as usize;
-            index < SEATS as usize && !std::mem::replace(&mut seen[index], true)
-        })
+        && finish_order
+            .iter()
+            .all(|seat| is_seat(*seat) && !std::mem::replace(&mut seen[seat_index(*seat)], true))
 }
 
 /// The result of a completed hand, or `None` while it is still in play.
@@ -364,9 +378,9 @@ pub fn tally_wins(results: &[HandResult]) -> [u32; SEATS as usize] {
     let mut wins = [0u32; SEATS as usize];
     for result in results {
         if let Some(winner) = result.winner()
-            && winner.0 < SEATS
+            && is_seat(winner)
         {
-            wins[winner.0 as usize] = wins[winner.0 as usize].saturating_add(1);
+            wins[seat_index(winner)] = wins[seat_index(winner)].saturating_add(1);
         }
     }
     wins
@@ -490,7 +504,7 @@ fn current_combination(state: &BigTwoState) -> Option<Option<Combination>> {
         return Some(None);
     }
     let owner = state.current_owner?;
-    if owner.0 >= SEATS || owner == state.turn || state.passed[owner.0 as usize] {
+    if !is_seat(owner) || owner == state.turn || state.passed[seat_index(owner)] {
         return None;
     }
     classify(&state.current_play).map(Some)
@@ -522,7 +536,7 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
             .all(|(index, seat)| !state.finish_order[..index].contains(seat))
         && all_seats()
             .iter()
-            .all(|seat| active[seat.0 as usize] || state.finish_order.contains(seat));
+            .all(|seat| active[seat_index(*seat)] || state.finish_order.contains(seat));
     let active_count_is_legal = if state.stop_on_first_out {
         active_count == SEATS as usize
     } else {
@@ -530,10 +544,10 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     };
     let turn_is_active = all_seats()
         .iter()
-        .any(|seat| *seat == state.turn && active[seat.0 as usize]);
+        .any(|seat| *seat == state.turn && active[seat_index(*seat)]);
     let passed_are_active = all_seats()
         .iter()
-        .all(|seat| !state.has_passed(*seat) || active[seat.0 as usize]);
+        .all(|seat| !state.has_passed(*seat) || active[seat_index(*seat)]);
     // `Play` sets `opening_done` and `Pass` needs a combination on the
     // table, so a pending opening is the pristine `Init` state: empty
     // table, nobody passed or finished, and the opening leader to act.
@@ -546,9 +560,7 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
                 OpeningRule::ThreeOfDiamonds => {
                     cards_in(cards, state.turn).contains(&opening_card())
                 }
-                OpeningRule::PreviousWinnerLeads(winner) => {
-                    winner.0 < SEATS && state.turn == winner
-                }
+                OpeningRule::PreviousWinnerLeads(winner) => is_seat(winner) && state.turn == winner,
             });
     finish_order_is_exact
         && active_count_is_legal
@@ -560,7 +572,7 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
 }
 
 const fn all_seats() -> [Seat; SEATS as usize] {
-    [Seat(0), Seat(1), Seat(2), Seat(3)]
+    [Seat(1), Seat(2), Seat(3), Seat(4)]
 }
 
 fn cards_in(cards: &HandCards, seat: Seat) -> Vec<Card> {
@@ -570,19 +582,20 @@ fn cards_in(cards: &HandCards, seat: Seat) -> Vec<Card> {
 fn cards_left(cards: &HandCards) -> [u8; SEATS as usize] {
     let mut left = [0u8; SEATS as usize];
     for seat in all_seats() {
-        left[seat.0 as usize] = cards_in(cards, seat).len() as u8;
+        left[seat_index(seat)] = cards_in(cards, seat).len() as u8;
     }
     left
 }
 
 /// The next seat clockwise from `from` that is in `eligible`.
 fn next_clockwise(from: Seat, eligible: &[bool; SEATS as usize]) -> Seat {
-    let mut seat = (from.0 + 1) % SEATS;
+    // `NextSeat(p) == (p % 4) + 1` in `spec/BigTwo.tla`.
+    let mut seat = from.0 % SEATS + 1;
     for _ in 0..SEATS {
-        if eligible[seat as usize] {
+        if eligible[seat_index(Seat(seat))] {
             return Seat(seat);
         }
-        seat = (seat + 1) % SEATS;
+        seat = seat % SEATS + 1;
     }
     from
 }
@@ -809,7 +822,7 @@ impl BigTwo {
         let left = cards_left(&new_cards);
         let active: [bool; SEATS as usize] = std::array::from_fn(|index| left[index] > 0);
         let active_count = active.iter().filter(|active| **active).count();
-        let went_out = left[seat.0 as usize] == 0;
+        let went_out = left[seat_index(seat)] == 0;
         let mut finish_order = state.finish_order.clone();
         if went_out {
             finish_order.push(seat);
@@ -840,16 +853,16 @@ impl BigTwo {
                 let mut remaining: Vec<Seat> = all_seats()
                     .iter()
                     .copied()
-                    .filter(|seat| active[seat.0 as usize])
+                    .filter(|seat| active[seat_index(*seat)])
                     .collect();
-                remaining.sort_by_key(|seat| (left[seat.0 as usize], seat.0));
+                remaining.sort_by_key(|seat| (left[seat_index(*seat)], seat.0));
                 finish_order.extend(remaining);
             } else if active_count == 1 {
                 // Hand ends: append the last remaining seat, if any.
                 let last = all_seats()
                     .iter()
                     .copied()
-                    .find(|seat| active[seat.0 as usize])
+                    .find(|seat| active[seat_index(*seat)])
                     .expect("one active seat remains");
                 finish_order.push(last);
             }
@@ -878,7 +891,7 @@ impl BigTwo {
             *passed = *passed && active[index];
         }
         let eligible: [bool; SEATS as usize] = std::array::from_fn(|index| {
-            active[index] && index != seat.0 as usize && !new_passed[index]
+            active[index] && index != seat_index(seat) && !new_passed[index]
         });
         new_state.finish_order = finish_order;
         if !eligible.contains(&true) {
@@ -886,7 +899,7 @@ impl BigTwo {
             for card in new_cards.cards_in(Zone::Trick) {
                 new_cards.move_card(card, Zone::Trick, Zone::Discard)?;
             }
-            let leader = if active[seat.0 as usize] {
+            let leader = if active[seat_index(seat)] {
                 seat
             } else {
                 next_clockwise(seat, &active)
@@ -928,9 +941,9 @@ impl BigTwo {
         let owner = state.current_owner.ok_or(BigTwoError::IllegalCombination)?;
 
         let mut new_passed = state.passed;
-        new_passed[seat.0 as usize] = true;
+        new_passed[seat_index(seat)] = true;
         let eligible: [bool; SEATS as usize] = std::array::from_fn(|index| {
-            active[index] && index != owner.0 as usize && !new_passed[index]
+            active[index] && index != seat_index(owner) && !new_passed[index]
         });
         let mut new_state = state.clone();
         let mut events = vec![Event::Passed { seat }];
@@ -939,7 +952,7 @@ impl BigTwo {
             for card in new_cards.cards_in(Zone::Trick) {
                 new_cards.move_card(card, Zone::Trick, Zone::Discard)?;
             }
-            let leader = if active[owner.0 as usize] {
+            let leader = if active[seat_index(owner)] {
                 owner
             } else {
                 next_clockwise(owner, &active)
@@ -1039,8 +1052,8 @@ mod tests {
 
     /// The reduced 13-card deal from `spec/BigTwo.tla`, padded to a full
     /// 52-card deck with the lowest remaining cards so each seat holds 13.
-    /// Seat 0: 3♦ 4♣ 5♥ 6♠ 7♦ (a straight containing 3♦); seat 1: 4♠ 5♠ 7♠
-    /// 8♠ 9♠ (a flush); seat 2: 8♥ 8♣ (a pair); seat 3: 2♠.
+    /// Seat 1: 3♦ 4♣ 5♥ 6♠ 7♦ (a straight containing 3♦); seat 2: 4♠ 5♠ 7♠
+    /// 8♠ 9♠ (a flush); seat 3: 8♥ 8♣ (a pair); seat 4: 2♠.
     fn tla_deal() -> HandCards {
         let named: [Vec<Card>; 4] = [
             vec![
@@ -1070,18 +1083,18 @@ mod tests {
             .collect();
         let mut hands: [Vec<Card>; 4] = named;
         for seat in all_seats() {
-            while hands[seat.0 as usize].len() < HAND_SIZE {
-                hands[seat.0 as usize].push(padding.remove(0));
+            while hands[seat_index(seat)].len() < HAND_SIZE {
+                hands[seat_index(seat)].push(padding.remove(0));
             }
         }
         deal_hands(hands)
     }
 
-    /// A deal where seat 0 holds exactly the 13 cards of the mockup hand
+    /// A deal where seat 1 holds exactly the 13 cards of the mockup hand
     /// (3♦ 3♣ 5♠ 6♠ 8♥ 8♠ 9♦ 10♥ J♦ Q♣ K♠ A♥ 2♣) and the other seats hold
     /// the remaining 39 cards round-robin.
     fn mockup_deal() -> HandCards {
-        let seat0 = vec![
+        let seat1 = vec![
             card(Rank::Three, Suit::Diamonds),
             card(Rank::Three, Suit::Clubs),
             card(Rank::Five, Suit::Spades),
@@ -1099,15 +1112,15 @@ mod tests {
         let mut order: Vec<Card> = Vec::with_capacity(52);
         let mut rest: Vec<Card> = Card::standard_deck()
             .into_iter()
-            .filter(|card| !seat0.contains(card))
+            .filter(|card| !seat1.contains(card))
             .collect();
-        // Round-robin: seat 0's cards at positions 0, 4, 8, ...; the other
+        // Round-robin: seat 1's cards at positions 0, 4, 8, ...; the other
         // seats fill the gaps.
-        let mut seat0_index = 0;
+        let mut seat1_index = 0;
         for position in 0..52 {
             if position % 4 == 0 {
-                order.push(seat0[seat0_index]);
-                seat0_index += 1;
+                order.push(seat1[seat1_index]);
+                seat1_index += 1;
             } else {
                 order.push(rest.remove(0));
             }
@@ -1177,13 +1190,13 @@ mod tests {
         let module = engine();
         let mut entropy = DeterministicEntropy::new(7);
         let config = BigTwoConfig {
-            opening: OpeningRule::PreviousWinnerLeads(Seat(2)),
+            opening: OpeningRule::PreviousWinnerLeads(Seat(3)),
             ..BigTwoConfig::default()
         };
         let dealt = module
             .deal(&config, SEATS, &mut entropy)
             .expect("deal succeeds");
-        assert_eq!(dealt.transition.state.turn(), Seat(2));
+        assert_eq!(dealt.transition.state.turn(), Seat(3));
         assert!(!dealt.transition.state.opening_card_required());
     }
 
@@ -1192,14 +1205,14 @@ mod tests {
         let module = engine();
         let cards = mockup_deal();
         let state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
-        assert_eq!(state.turn(), Seat(0));
+        assert_eq!(state.turn(), Seat(1));
         // A pair of 8s does not contain 3♦.
         let pair_of_8s = vec![
             card(Rank::Eight, Suit::Hearts),
             card(Rank::Eight, Suit::Spades),
         ];
         assert_eq!(
-            module.apply(&state, &cards, Seat(0), &Action::Play(pair_of_8s)),
+            module.apply(&state, &cards, Seat(1), &Action::Play(pair_of_8s)),
             Err(BigTwoError::MissingOpeningCard)
         );
         // The pair of 3s does.
@@ -1208,18 +1221,18 @@ mod tests {
             card(Rank::Three, Suit::Clubs),
         ];
         let next = module
-            .apply(&state, &cards, Seat(0), &Action::Play(pair_of_3s.clone()))
+            .apply(&state, &cards, Seat(1), &Action::Play(pair_of_3s.clone()))
             .expect("opening pair of 3s is legal");
         assert!(!next.state.opening_card_required());
         assert_eq!(next.state.current_play(), pair_of_3s.as_slice());
-        assert_eq!(next.state.turn(), Seat(1));
+        assert_eq!(next.state.turn(), Seat(2));
         assert_eq!(cards_left(&next.cards), [11, 13, 13, 13]);
     }
 
     #[test]
     fn passing_locks_out_and_lead_resets_to_last_player() {
         let module = engine();
-        // Mid-hand cards: seat 0 holds the pair of 3s plus two singletons;
+        // Mid-hand cards: seat 1 holds the pair of 3s plus two singletons;
         // seats 1-3 hold three singletons each with no pair, so none of
         // them can answer a pair. (Their other cards were already played.)
         let cards = hands_as_dealt([
@@ -1246,12 +1259,12 @@ mod tests {
             ],
         ]);
         let state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
-        // Seat 0 opens with the pair of 3s.
+        // Seat 1 opens with the pair of 3s.
         let first = module
             .apply(
                 &state,
                 &cards,
-                Seat(0),
+                Seat(1),
                 &Action::Play(vec![
                     card(Rank::Three, Suit::Diamonds),
                     card(Rank::Three, Suit::Clubs),
@@ -1261,7 +1274,7 @@ mod tests {
         // Seats 1, 2 and 3 hold no pair, so each can only pass.
         let mut state = first.state;
         let mut cards = first.cards;
-        for seat in [Seat(1), Seat(2), Seat(3)] {
+        for seat in [Seat(2), Seat(3), Seat(4)] {
             assert_eq!(state.turn(), seat);
             let legal = module.legal_actions(&state, &cards, seat);
             assert_eq!(legal, vec![Action::Pass], "seat {seat:?} can only pass");
@@ -1271,14 +1284,14 @@ mod tests {
             state = next.state;
             cards = next.cards;
         }
-        // All three passed: the lead reset to seat 0, the last player.
-        assert_eq!(state.turn(), Seat(0));
+        // All three passed: the lead reset to seat 1, the last player.
+        assert_eq!(state.turn(), Seat(1));
         assert!(state.current_play().is_empty());
         assert_eq!(state.current_owner(), None);
-        assert!(!state.has_passed(Seat(1)));
-        // Seat 0 may now lead anything, including a pass-free fresh lead.
+        assert!(!state.has_passed(Seat(2)));
+        // Seat 1 may now lead anything, including a pass-free fresh lead.
         assert_eq!(
-            module.apply(&state, &cards, Seat(0), &Action::Pass),
+            module.apply(&state, &cards, Seat(1), &Action::Pass),
             Err(BigTwoError::CannotPassOnLead)
         );
     }
@@ -1292,13 +1305,13 @@ mod tests {
             .apply(
                 &state,
                 &cards,
-                Seat(0),
+                Seat(1),
                 &Action::Play(vec![card(Rank::Three, Suit::Diamonds)]),
             )
             .expect("opening single 3♦");
         let state = first.state;
         let cards = first.cards;
-        // Seat 1's lowest single cannot beat 3♦... it can: any higher single
+        // Seat 2's lowest single cannot beat 3♦... it can: any higher single
         // beats it. A single 2♣ would, but a pair may not answer a single.
         let pair = vec![
             card(Rank::Three, Suit::Hearts),
@@ -1306,10 +1319,10 @@ mod tests {
         ];
         let pair_in_hand = pair
             .iter()
-            .all(|card| cards_in(&cards, Seat(1)).contains(card));
+            .all(|card| cards_in(&cards, Seat(2)).contains(card));
         if pair_in_hand {
             assert_eq!(
-                module.apply(&state, &cards, Seat(1), &Action::Play(pair)),
+                module.apply(&state, &cards, Seat(2), &Action::Play(pair)),
                 Err(BigTwoError::WrongCardCount)
             );
         }
@@ -1318,7 +1331,7 @@ mod tests {
             module.apply(
                 &state,
                 &cards,
-                Seat(1),
+                Seat(2),
                 &Action::Play(vec![card(Rank::Three, Suit::Diamonds)])
             ),
             Err(BigTwoError::CardNotInHand(card(
@@ -1327,12 +1340,12 @@ mod tests {
             )))
         );
         // A 4-card play is illegal, whatever the cards are: take four
-        // cards seat 1 actually holds.
-        let hand1 = cards_in(&cards, Seat(1));
+        // cards seat 2 actually holds.
+        let hand1 = cards_in(&cards, Seat(2));
         let four: Vec<Card> = hand1.iter().take(4).copied().collect();
         assert_eq!(four.len(), 4);
         assert_eq!(
-            module.apply(&state, &cards, Seat(1), &Action::Play(four)),
+            module.apply(&state, &cards, Seat(2), &Action::Play(four)),
             Err(BigTwoError::IllegalCombination)
         );
     }
@@ -1343,7 +1356,7 @@ mod tests {
         let cards = mockup_deal();
         let state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
         // On the opening lead only combinations containing 3♦ are legal.
-        let lead = module.legal_actions(&state, &cards, Seat(0));
+        let lead = module.legal_actions(&state, &cards, Seat(1));
         assert!(!lead.is_empty());
         assert!(lead.iter().all(|action| match action {
             Action::Play(play) => play.contains(&opening_card()),
@@ -1355,18 +1368,18 @@ mod tests {
             card(Rank::Three, Suit::Clubs),
         ])));
         // Nobody else may act out of turn.
-        assert!(module.legal_actions(&state, &cards, Seat(1)).is_empty());
-        // After the opening single 3♦, seat 1 may play any higher single or
+        assert!(module.legal_actions(&state, &cards, Seat(2)).is_empty());
+        // After the opening single 3♦, seat 2 may play any higher single or
         // pass, and nothing else.
         let first = module
             .apply(
                 &state,
                 &cards,
-                Seat(0),
+                Seat(1),
                 &Action::Play(vec![card(Rank::Three, Suit::Diamonds)]),
             )
             .expect("opening single");
-        let follow = module.legal_actions(&first.state, &first.cards, Seat(1));
+        let follow = module.legal_actions(&first.state, &first.cards, Seat(2));
         assert!(follow.contains(&Action::Pass));
         assert!(follow.iter().all(|action| match action {
             Action::Play(play) =>
@@ -1375,7 +1388,7 @@ mod tests {
         }));
         // The number of beating singles equals the number of cards in seat
         // 1's hand above 3♦.
-        let hand1 = cards_in(&first.cards, Seat(1));
+        let hand1 = cards_in(&first.cards, Seat(2));
         let expected = hand1
             .iter()
             .filter(|card| card_key(**card) > card_key(opening_card()))
@@ -1396,31 +1409,31 @@ mod tests {
         let state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
         // Fresh lead: the lowest single card, 3♦.
         assert_eq!(
-            module.automatic_action(&state, &cards, Seat(0)),
+            module.automatic_action(&state, &cards, Seat(1)),
             Some(Action::Play(vec![card(Rank::Three, Suit::Diamonds)]))
         );
-        // Following a single 3♦: the lowest beating single in seat 1's hand.
+        // Following a single 3♦: the lowest beating single in seat 2's hand.
         let first = module
             .apply(
                 &state,
                 &cards,
-                Seat(0),
+                Seat(1),
                 &Action::Play(vec![card(Rank::Three, Suit::Diamonds)]),
             )
             .expect("opening single");
-        let hand1 = cards_in(&first.cards, Seat(1));
+        let hand1 = cards_in(&first.cards, Seat(2));
         let lowest = hand1
             .iter()
             .copied()
             .filter(|card| card_key(*card) > card_key(opening_card()))
             .min_by_key(|card| card_key(*card))
-            .expect("seat 1 has a beating single");
+            .expect("seat 2 has a beating single");
         assert_eq!(
-            module.automatic_action(&first.state, &first.cards, Seat(1)),
+            module.automatic_action(&first.state, &first.cards, Seat(2)),
             Some(Action::Play(vec![lowest]))
         );
         // Out of turn: no automatic action.
-        assert_eq!(module.automatic_action(&state, &cards, Seat(1)), None);
+        assert_eq!(module.automatic_action(&state, &cards, Seat(2)), None);
     }
 
     #[test]
@@ -1470,16 +1483,16 @@ mod tests {
         let state = BigTwoState {
             opening: OpeningRule::ThreeOfDiamonds,
             stop_on_first_out: false,
-            turn: Seat(1),
+            turn: Seat(2),
             current_play: current,
-            current_owner: Some(Seat(0)),
+            current_owner: Some(Seat(1)),
             passed: [false; SEATS as usize],
             finish_order: Vec::new(),
             phase: Phase::Playing,
             opening_done: true,
         };
         assert_eq!(
-            module.automatic_action(&state, &cards, Seat(1)),
+            module.automatic_action(&state, &cards, Seat(2)),
             Some(Action::Play(straight))
         );
     }
@@ -1493,7 +1506,7 @@ mod tests {
         // than whichever play enumeration happens to reach first.
         let module = engine();
 
-        // Following a flush, seat 1 can answer with 3s full of 4s or
+        // Following a flush, seat 2 can answer with 3s full of 4s or
         // 3s full of 5s. Both beat the flush and tie each other; the
         // fallback plays the lower pair.
         let house = vec![
@@ -1517,7 +1530,7 @@ mod tests {
         let state = BigTwoState {
             opening: OpeningRule::ThreeOfDiamonds,
             stop_on_first_out: false,
-            turn: Seat(1),
+            turn: Seat(2),
             current_play: vec![
                 card(Rank::Six, Suit::Spades),
                 card(Rank::Eight, Suit::Spades),
@@ -1525,18 +1538,18 @@ mod tests {
                 card(Rank::Jack, Suit::Spades),
                 card(Rank::King, Suit::Spades),
             ],
-            current_owner: Some(Seat(0)),
+            current_owner: Some(Seat(1)),
             passed: [false; SEATS as usize],
             finish_order: Vec::new(),
             phase: Phase::Playing,
             opening_done: true,
         };
         assert_eq!(
-            module.automatic_action(&state, &cards, Seat(1)),
+            module.automatic_action(&state, &cards, Seat(2)),
             Some(Action::Play(house))
         );
 
-        // Following a full house, seat 1 can answer with four 3s and
+        // Following a full house, seat 2 can answer with four 3s and
         // either kicker. The fallback spends the lower kicker.
         let four = vec![
             card(Rank::Three, Suit::Diamonds),
@@ -1564,7 +1577,7 @@ mod tests {
             ..state
         };
         assert_eq!(
-            module.automatic_action(&state, &cards, Seat(1)),
+            module.automatic_action(&state, &cards, Seat(2)),
             Some(Action::Play(four))
         );
     }
@@ -1595,18 +1608,18 @@ mod tests {
         assert_eq!(state.finish_order().len(), 4);
         let mut order: Vec<u8> = state.finish_order().iter().map(|seat| seat.0).collect();
         order.sort_unstable();
-        assert_eq!(order, vec![0, 1, 2, 3]);
+        assert_eq!(order, vec![1, 2, 3, 4]);
         // The last finisher still holds cards; the first three hold none.
         let left = cards_left(&cards);
-        assert_eq!(left[state.finish_order()[0].0 as usize], 0);
-        assert_eq!(left[state.finish_order()[1].0 as usize], 0);
-        assert_eq!(left[state.finish_order()[2].0 as usize], 0);
-        assert!(left[state.finish_order()[3].0 as usize] > 0);
+        assert_eq!(left[seat_index(state.finish_order()[0])], 0);
+        assert_eq!(left[seat_index(state.finish_order()[1])], 0);
+        assert_eq!(left[seat_index(state.finish_order()[2])], 0);
+        assert!(left[seat_index(state.finish_order()[3])] > 0);
         let result = hand_result(&state, &cards).expect("hand is complete");
         assert_eq!(result.finish_order, state.finish_order().to_vec());
         assert_eq!(result.cards_left, left);
         assert_eq!(
-            tally_wins(std::slice::from_ref(&result))[result.winner().expect("winner").0 as usize],
+            tally_wins(std::slice::from_ref(&result))[seat_index(result.winner().expect("winner"))],
             1
         );
         // No further actions once complete.
@@ -1626,8 +1639,8 @@ mod tests {
         let module = engine();
         let cards = tla_deal();
         let state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
-        assert_eq!(state.turn(), Seat(0));
-        // Seat 0 opens with the 5-card straight containing 3♦.
+        assert_eq!(state.turn(), Seat(1));
+        // Seat 1 opens with the 5-card straight containing 3♦.
         let straight = vec![
             card(Rank::Three, Suit::Diamonds),
             card(Rank::Four, Suit::Clubs),
@@ -1636,15 +1649,15 @@ mod tests {
             card(Rank::Seven, Suit::Diamonds),
         ];
         let first = module
-            .apply(&state, &cards, Seat(0), &Action::Play(straight))
+            .apply(&state, &cards, Seat(1), &Action::Play(straight))
             .expect("opening straight");
-        // Seat 1 beats it with its flush; seats 2, 3 and 0 cannot beat a
-        // flush, so they pass; the lead resets to seat 1.
+        // Seat 2 beats it with its flush; seats 3, 4 and 1 cannot beat a
+        // flush, so they pass; the lead resets to seat 2.
         let second = module
             .apply(
                 &first.state,
                 &first.cards,
-                Seat(1),
+                Seat(2),
                 &Action::Play(vec![
                     card(Rank::Four, Suit::Spades),
                     card(Rank::Five, Suit::Spades),
@@ -1653,10 +1666,10 @@ mod tests {
                     card(Rank::Nine, Suit::Spades),
                 ]),
             )
-            .expect("seat 1 flush beats the straight");
+            .expect("seat 2 flush beats the straight");
         let mut state = second.state;
         let mut cards = second.cards;
-        for seat in [Seat(2), Seat(3), Seat(0)] {
+        for seat in [Seat(3), Seat(4), Seat(1)] {
             assert_eq!(state.turn(), seat, "turn should reach {seat:?}");
             let next = module
                 .apply(&state, &cards, seat, &Action::Pass)
@@ -1664,47 +1677,47 @@ mod tests {
             state = next.state;
             cards = next.cards;
         }
-        // Everyone passed on seat 1's flush: the lead resets to seat 1.
-        assert_eq!(state.turn(), Seat(1));
+        // Everyone passed on seat 2's flush: the lead resets to seat 2.
+        assert_eq!(state.turn(), Seat(2));
         assert!(state.current_play().is_empty());
     }
 
     #[test]
     fn lead_passes_to_next_active_seat_when_last_player_goes_out() {
         let module = engine();
-        // Mid-hand state: seat 0 holds only 2♠ (its other 12 cards were
+        // Mid-hand state: seat 1 holds only 2♠ (its other 12 cards were
         // already played), the opening is done, and the lead has just reset
-        // to seat 0. Seat 0 plays 2♠ and goes out; nobody can beat 2♠, so
+        // to seat 1. Seat 1 plays 2♠ and goes out; nobody can beat 2♠, so
         // all three pass and the fresh lead goes to the next active seat
-        // clockwise from seat 0 — seat 1.
+        // clockwise from seat 1 — seat 2.
         let mut cards = mockup_deal();
-        // Move every card out of seat 0's hand except one 2, then move 2♠
+        // Move every card out of seat 1's hand except one 2, then move 2♠
         // in from whichever seat holds it.
         let holder = all_seats()
             .iter()
             .copied()
             .find(|seat| cards_in(&cards, *seat).contains(&card(Rank::Two, Suit::Spades)))
             .expect("2♠ is dealt");
-        for card in cards_in(&cards, Seat(0)) {
+        for card in cards_in(&cards, Seat(1)) {
             cards
-                .move_card(card, Zone::Hand(Seat(0)), Zone::Discard)
-                .expect("card is in seat 0's hand");
+                .move_card(card, Zone::Hand(Seat(1)), Zone::Discard)
+                .expect("card is in seat 1's hand");
         }
         cards
             .move_card(
                 card(Rank::Two, Suit::Spades),
                 Zone::Hand(holder),
-                Zone::Hand(Seat(0)),
+                Zone::Hand(Seat(1)),
             )
             .expect("2♠ is in its holder's hand");
         assert_eq!(
-            cards_in(&cards, Seat(0)),
+            cards_in(&cards, Seat(1)),
             vec![card(Rank::Two, Suit::Spades)]
         );
         let state = BigTwoState {
             opening: OpeningRule::ThreeOfDiamonds,
             stop_on_first_out: false,
-            turn: Seat(0),
+            turn: Seat(1),
             current_play: Vec::new(),
             current_owner: None,
             passed: [false; SEATS as usize],
@@ -1716,14 +1729,14 @@ mod tests {
             .apply(
                 &state,
                 &cards,
-                Seat(0),
+                Seat(1),
                 &Action::Play(vec![card(Rank::Two, Suit::Spades)]),
             )
             .expect("last card plays");
-        assert_eq!(first.state.finish_order(), &[Seat(0)]);
+        assert_eq!(first.state.finish_order(), &[Seat(1)]);
         let mut state = first.state;
         let mut cards = first.cards;
-        for seat in [Seat(1), Seat(2), Seat(3)] {
+        for seat in [Seat(2), Seat(3), Seat(4)] {
             assert_eq!(state.turn(), seat, "turn should reach {seat:?}");
             assert_eq!(
                 module.legal_actions(&state, &cards, seat),
@@ -1737,32 +1750,32 @@ mod tests {
             cards = next.cards;
         }
         // The last player went out, so the fresh lead passes to the next
-        // active seat clockwise from seat 0: seat 1.
-        assert_eq!(state.turn(), Seat(1));
+        // active seat clockwise from seat 1: seat 2.
+        assert_eq!(state.turn(), Seat(2));
         assert!(state.current_play().is_empty());
-        assert_eq!(state.finish_order(), &[Seat(0)]);
+        assert_eq!(state.finish_order(), &[Seat(1)]);
     }
 
     #[test]
     fn stop_on_first_out_ends_immediately_and_ranks_remaining_by_cards_left() {
         let module = engine();
         // Trim a full deal down to the TLA+ hand sizes:
-        //   Seat 0: 5 cards (contains 3D)
-        //   Seat 1: 5 cards
-        //   Seat 2: 2 cards
-        //   Seat 3: 1 card  (2S)
-        // Seat 0 opens with 3D; seats 1 and 2 pass; seat 3 plays 2S and goes out.
+        //   Seat 1: 5 cards (contains 3D)
+        //   Seat 2: 5 cards
+        //   Seat 3: 2 cards
+        //   Seat 4: 1 card  (2S)
+        // Seat 1 opens with 3D; seats 2 and 3 pass; seat 4 plays 2S and goes out.
         // With stop_on_first_out=true, the hand stops immediately:
-        //   1st: Seat 3 (0 cards)
-        //   2nd: Seat 2 (2 cards)
-        //   3rd: Seat 0 (4 cards)
-        //   4th: Seat 1 (5 cards)
+        //   1st: Seat 4 (0 cards)
+        //   2nd: Seat 3 (2 cards)
+        //   3rd: Seat 1 (4 cards)
+        //   4th: Seat 2 (5 cards)
         let mut cards = tla_deal();
         for (seat, keep, must_keep) in [
-            (Seat(0), 5, Some(card(Rank::Three, Suit::Diamonds))),
-            (Seat(1), 5, None),
-            (Seat(2), 2, None),
-            (Seat(3), 1, Some(card(Rank::Two, Suit::Spades))),
+            (Seat(1), 5, Some(card(Rank::Three, Suit::Diamonds))),
+            (Seat(2), 5, None),
+            (Seat(3), 2, None),
+            (Seat(4), 1, Some(card(Rank::Two, Suit::Spades))),
         ] {
             let hand = cards_in(&cards, seat);
             let to_drop = hand.len() - keep;
@@ -1784,33 +1797,33 @@ mod tests {
             .apply(
                 &state,
                 &cards,
-                Seat(0),
+                Seat(1),
                 &Action::Play(vec![card(Rank::Three, Suit::Diamonds)]),
             )
-            .expect("seat 0 opens with 3D");
+            .expect("seat 1 opens with 3D");
         assert!(!t1.state.is_complete());
         let t2 = module
-            .apply(&t1.state, &t1.cards, Seat(1), &Action::Pass)
-            .expect("seat 1 passes");
-        let t3 = module
-            .apply(&t2.state, &t2.cards, Seat(2), &Action::Pass)
+            .apply(&t1.state, &t1.cards, Seat(2), &Action::Pass)
             .expect("seat 2 passes");
+        let t3 = module
+            .apply(&t2.state, &t2.cards, Seat(3), &Action::Pass)
+            .expect("seat 3 passes");
         let t4 = module
             .apply(
                 &t3.state,
                 &t3.cards,
-                Seat(3),
+                Seat(4),
                 &Action::Play(vec![card(Rank::Two, Suit::Spades)]),
             )
-            .expect("seat 3 plays 2S and goes out");
+            .expect("seat 4 plays 2S and goes out");
 
         assert!(t4.state.is_complete());
         assert_eq!(
             t4.state.finish_order(),
-            &[Seat(3), Seat(2), Seat(0), Seat(1)]
+            &[Seat(4), Seat(3), Seat(1), Seat(2)]
         );
         let result = hand_result(&t4.state, &t4.cards).expect("hand complete");
-        assert_eq!(result.winner(), Some(Seat(3)));
+        assert_eq!(result.winner(), Some(Seat(4)));
         assert_eq!(result.cards_left, [4, 5, 2, 0]);
         assert!(t4.state.current_play().is_empty());
     }
@@ -1818,15 +1831,15 @@ mod tests {
     #[test]
     fn stop_on_first_out_breaks_cards_left_ties_by_seat_order() {
         let module = engine();
-        // Give seats 1 and 2 equal card counts (2 each), seat 0 holds 5 cards,
-        // and seat 3 holds 1 card (2S). When seat 3 goes out, Seat 1 precedes
-        // Seat 2 (lower seat index breaks the 2-card tie).
+        // Give seats 2 and 3 equal card counts (2 each), seat 1 holds 5 cards,
+        // and seat 4 holds 1 card (2S). When seat 4 goes out, Seat 2 precedes
+        // Seat 3 (lower seat index breaks the 2-card tie).
         let mut cards = tla_deal();
         for (seat, keep, must_keep) in [
-            (Seat(0), 5, None),
-            (Seat(1), 2, None),
+            (Seat(1), 5, None),
             (Seat(2), 2, None),
-            (Seat(3), 1, Some(card(Rank::Two, Suit::Spades))),
+            (Seat(3), 2, None),
+            (Seat(4), 1, Some(card(Rank::Two, Suit::Spades))),
         ] {
             let hand = cards_in(&cards, seat);
             let to_drop = hand.len() - keep;
@@ -1842,9 +1855,9 @@ mod tests {
         }
         assert_eq!(cards_left(&cards), [5, 2, 2, 1]);
         let state = BigTwoState {
-            opening: OpeningRule::PreviousWinnerLeads(Seat(3)),
+            opening: OpeningRule::PreviousWinnerLeads(Seat(4)),
             stop_on_first_out: true,
-            turn: Seat(3),
+            turn: Seat(4),
             current_play: Vec::new(),
             current_owner: None,
             passed: [false; SEATS as usize],
@@ -1856,14 +1869,14 @@ mod tests {
             .apply(
                 &state,
                 &cards,
-                Seat(3),
+                Seat(4),
                 &Action::Play(vec![card(Rank::Two, Suit::Spades)]),
             )
-            .expect("seat 3 goes out immediately");
+            .expect("seat 4 goes out immediately");
         assert!(done.state.is_complete());
         assert_eq!(
             done.state.finish_order(),
-            &[Seat(3), Seat(1), Seat(2), Seat(0)]
+            &[Seat(4), Seat(2), Seat(3), Seat(1)]
         );
     }
 
@@ -1872,8 +1885,8 @@ mod tests {
         let module = engine();
         let cards = mockup_deal();
         let state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
-        let view = state.view(&cards, Seat(0));
-        assert_eq!(view.turn, Seat(0));
+        let view = state.view(&cards, Seat(1));
+        assert_eq!(view.turn, Seat(1));
         assert!(view.current_play.is_empty());
         assert_eq!(view.cards_left, [13, 13, 13, 13]);
         assert!(!view.hand_complete);
@@ -1895,7 +1908,7 @@ mod tests {
         let hand = cards_in(&cards, turn);
         for (current_play, current_owner) in [
             // Illegal combination, with an owner.
-            (hand[..4].to_vec(), Some(Seat(1))),
+            (hand[..4].to_vec(), Some(Seat(2))),
             // Legal combination, but no owner.
             (vec![card(Rank::Three, Suit::Diamonds)], None),
             // Duplicate cards are not a combination either.
@@ -1904,7 +1917,7 @@ mod tests {
                     card(Rank::Three, Suit::Diamonds),
                     card(Rank::Three, Suit::Diamonds),
                 ],
-                Some(Seat(1)),
+                Some(Seat(2)),
             ),
         ] {
             let mut state = base.clone();
@@ -1943,11 +1956,11 @@ mod tests {
         let base = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
         for finish_order in [
             // A seat that does not exist.
-            vec![Seat(9), Seat(0), Seat(1), Seat(2)],
+            vec![Seat(9), Seat(1), Seat(2), Seat(3)],
             // A duplicated seat, so one seat never finished.
-            vec![Seat(0), Seat(0), Seat(1), Seat(2)],
+            vec![Seat(1), Seat(1), Seat(2), Seat(3)],
             // Done, but short of a full order.
-            vec![Seat(0), Seat(1), Seat(2)],
+            vec![Seat(1), Seat(2), Seat(3)],
             // Done with nobody finished.
             Vec::new(),
         ] {
@@ -1959,16 +1972,44 @@ mod tests {
         // A genuine permutation still scores.
         let mut state = base;
         state.phase = Phase::Done;
-        state.finish_order = vec![Seat(2), Seat(0), Seat(3), Seat(1)];
+        state.finish_order = vec![Seat(3), Seat(1), Seat(4), Seat(2)];
         let result = hand_result(&state, &cards).expect("a full finish order scores");
-        assert_eq!(result.winner(), Some(Seat(2)));
+        assert_eq!(result.winner(), Some(Seat(3)));
         assert_eq!(tally_wins(std::slice::from_ref(&result)), [0, 0, 1, 0]);
         // A hand-built result naming a non-seat winner counts for nobody.
         let bogus = HandResult {
-            finish_order: vec![Seat(9), Seat(0), Seat(1), Seat(2)],
+            finish_order: vec![Seat(9), Seat(1), Seat(2), Seat(3)],
             cards_left: [0; SEATS as usize],
         };
         assert_eq!(tally_wins(&[bogus, result]), [0, 0, 1, 0]);
+    }
+
+    #[test]
+    fn seats_are_one_based_and_a_zero_based_restored_state_refuses() {
+        // #609: the module numbers seats `Seat(1)..=Seat(4)`, like the
+        // table flow and `Seats == 1..4` in `spec/BigTwo.tla`. A state
+        // restored from the old 0-based numbering names no seat the
+        // flow can act for, so every entry point refuses it instead of
+        // panicking or stalling on a seat nobody holds.
+        let module = engine();
+        let cards = mockup_deal();
+        let state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
+        assert!((1..=SEATS).contains(&state.turn().0));
+        assert!(!state.has_passed(Seat(0)));
+        assert!(!state.has_passed(Seat(SEATS + 1)));
+        let mut restored = state;
+        restored.turn = Seat(0);
+        for seat in all_seats() {
+            assert!(module.legal_actions(&restored, &cards, seat).is_empty());
+        }
+        assert!(module.legal_actions(&restored, &cards, Seat(0)).is_empty());
+        assert_eq!(module.automatic_action(&restored, &cards, Seat(0)), None);
+        assert_eq!(
+            module
+                .apply(&restored, &cards, Seat(0), &Action::Pass)
+                .map(|_| ()),
+            Err(BigTwoError::IllegalCombination)
+        );
     }
 
     #[test]
@@ -1984,7 +2025,7 @@ mod tests {
         let base = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
         let turn = base.turn();
         let hand = cards_in(&cards, turn);
-        let other = Seat((turn.0 + 1) % SEATS);
+        let other = Seat(turn.0 % SEATS + 1);
         let single = vec![card(Rank::Three, Suit::Diamonds)];
         // (current_play, current_owner, passed)
         let mut cases: Vec<(Vec<Card>, Option<Seat>, [bool; SEATS as usize])> = vec![
@@ -1999,8 +2040,8 @@ mod tests {
             // The owner is not one of the four seats.
             (single, Some(Seat(9)), [false; SEATS as usize]),
         ];
-        cases[1].2[other.0 as usize] = true;
-        cases[3].2[other.0 as usize] = true;
+        cases[1].2[seat_index(other)] = true;
+        cases[3].2[seat_index(other)] = true;
         for (current_play, current_owner, passed) in cases {
             let mut state = base.clone();
             state.current_play = current_play;
@@ -2047,63 +2088,63 @@ mod tests {
             vec![card(Rank::Six, Suit::Diamonds)],
         ]);
         let base = BigTwoState {
-            opening: OpeningRule::PreviousWinnerLeads(Seat(0)),
+            opening: OpeningRule::PreviousWinnerLeads(Seat(1)),
             stop_on_first_out: false,
-            turn: Seat(0),
+            turn: Seat(1),
             current_play: Vec::new(),
             current_owner: None,
             passed: [false; SEATS as usize],
-            finish_order: vec![Seat(2)],
+            finish_order: vec![Seat(3)],
             phase: Phase::Playing,
             opening_done: true,
         };
         let play = vec![card(Rank::Four, Suit::Diamonds)];
 
-        // A finished owner is legal: seat 2 went out on the current play,
-        // seat 3 passed, and seat 0 is to act.
+        // A finished owner is legal: seat 3 went out on the current play,
+        // seat 4 passed, and seat 1 is to act.
         let mut valid = base.clone();
         valid.current_play = vec![card(Rank::Three, Suit::Clubs)];
-        valid.current_owner = Some(Seat(2));
+        valid.current_owner = Some(Seat(3));
         valid.passed[3] = true;
         assert!(
             module
-                .legal_actions(&valid, &cards, Seat(0))
+                .legal_actions(&valid, &cards, Seat(1))
                 .contains(&Action::Pass)
         );
 
         let mut cases: Vec<(BigTwoState, HandCards, Seat)> = Vec::new();
         // The finish order names a seat that still holds cards.
         let mut state = base.clone();
-        state.finish_order = vec![Seat(2), Seat(1)];
-        cases.push((state, cards.clone(), Seat(0)));
+        state.finish_order = vec![Seat(3), Seat(2)];
+        cases.push((state, cards.clone(), Seat(1)));
         // An empty-handed seat is missing from the finish order.
         let mut state = base.clone();
         state.finish_order = Vec::new();
-        cases.push((state, cards.clone(), Seat(0)));
+        cases.push((state, cards.clone(), Seat(1)));
         // The same seat finished twice.
         let mut state = base.clone();
-        state.finish_order = vec![Seat(2), Seat(2)];
-        cases.push((state, cards.clone(), Seat(0)));
+        state.finish_order = vec![Seat(3), Seat(3)];
+        cases.push((state, cards.clone(), Seat(1)));
         // The turn belongs to a finished seat.
         let mut state = base.clone();
-        state.turn = Seat(2);
-        cases.push((state, cards.clone(), Seat(2)));
+        state.turn = Seat(3);
+        cases.push((state, cards.clone(), Seat(3)));
         // A finished seat is marked passed on the current combination.
         let mut state = base.clone();
         state.current_play = vec![card(Rank::Three, Suit::Clubs)];
-        state.current_owner = Some(Seat(1));
+        state.current_owner = Some(Seat(2));
         state.passed[2] = true;
-        cases.push((state, cards.clone(), Seat(0)));
+        cases.push((state, cards.clone(), Seat(1)));
         // The seat to act has already passed on the current combination.
         let mut state = base.clone();
         state.current_play = vec![card(Rank::Three, Suit::Clubs)];
-        state.current_owner = Some(Seat(1));
+        state.current_owner = Some(Seat(2));
         state.passed[0] = true;
-        cases.push((state, cards.clone(), Seat(0)));
-        // Stop-on-first-out should already have ended when seat 2 went out.
+        cases.push((state, cards.clone(), Seat(1)));
+        // Stop-on-first-out should already have ended when seat 3 went out.
         let mut state = base.clone();
         state.stop_on_first_out = true;
-        cases.push((state, cards.clone(), Seat(0)));
+        cases.push((state, cards.clone(), Seat(1)));
         // Only one active seat remains, so the default hand should be done.
         let one_active = hands_as_dealt([
             vec![card(Rank::Four, Suit::Diamonds)],
@@ -2112,8 +2153,8 @@ mod tests {
             Vec::new(),
         ]);
         let mut state = base;
-        state.finish_order = vec![Seat(1), Seat(2), Seat(3)];
-        cases.push((state, one_active, Seat(0)));
+        state.finish_order = vec![Seat(2), Seat(3), Seat(4)];
+        cases.push((state, one_active, Seat(1)));
 
         for (state, cards, turn) in cases {
             assert!(
@@ -2152,14 +2193,14 @@ mod tests {
         // Every entry point must refuse it instead.
         let module = engine();
         let cards = mockup_deal();
-        // Seat 0 holds 3♦ in the mockup deal.
+        // Seat 1 holds 3♦ in the mockup deal.
         let base = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
-        assert_eq!(base.turn(), Seat(0));
-        assert!(!module.legal_actions(&base, &cards, Seat(0)).is_empty());
-        let winner_base = initial_state(&cards, OpeningRule::PreviousWinnerLeads(Seat(1)));
+        assert_eq!(base.turn(), Seat(1));
+        assert!(!module.legal_actions(&base, &cards, Seat(1)).is_empty());
+        let winner_base = initial_state(&cards, OpeningRule::PreviousWinnerLeads(Seat(2)));
         assert!(
             !module
-                .legal_actions(&winner_base, &cards, Seat(1))
+                .legal_actions(&winner_base, &cards, Seat(2))
                 .is_empty()
         );
 
@@ -2167,37 +2208,37 @@ mod tests {
         // The 3♦ opening is pending but the turn is not the 3♦ holder:
         // no legal play exists and passing on the lead is illegal.
         let mut state = base.clone();
-        state.turn = Seat(1);
-        let play = vec![cards_in(&cards, Seat(1))[0]];
-        cases.push((state, cards.clone(), Seat(1), play));
+        state.turn = Seat(2);
+        let play = vec![cards_in(&cards, Seat(2))[0]];
+        cases.push((state, cards.clone(), Seat(2), play));
         // The previous winner should lead, but another seat is to act
         // before the opening play.
         let mut state = winner_base.clone();
-        state.turn = Seat(0);
+        state.turn = Seat(1);
         cases.push((
             state,
             cards.clone(),
-            Seat(0),
+            Seat(1),
             vec![card(Rank::Three, Suit::Diamonds)],
         ));
         // The named previous winner is not one of the four seats.
         let mut state = initial_state(&cards, OpeningRule::PreviousWinnerLeads(Seat(9)));
-        state.turn = Seat(0);
+        state.turn = Seat(1);
         cases.push((
             state,
             cards.clone(),
-            Seat(0),
+            Seat(1),
             vec![card(Rank::Three, Suit::Diamonds)],
         ));
         // A combination is already on the table while the opening play
         // is still pending.
-        let mut state = initial_state(&cards, OpeningRule::PreviousWinnerLeads(Seat(0)));
+        let mut state = initial_state(&cards, OpeningRule::PreviousWinnerLeads(Seat(1)));
         state.current_play = vec![card(Rank::Three, Suit::Clubs)];
-        state.current_owner = Some(Seat(1));
+        state.current_owner = Some(Seat(2));
         cases.push((
             state,
             cards.clone(),
-            Seat(0),
+            Seat(1),
             vec![card(Rank::Two, Suit::Clubs)],
         ));
         // A seat has already finished while the opening play is still
@@ -2209,20 +2250,20 @@ mod tests {
             vec![card(Rank::Six, Suit::Diamonds)],
         ]);
         let state = BigTwoState {
-            opening: OpeningRule::PreviousWinnerLeads(Seat(0)),
+            opening: OpeningRule::PreviousWinnerLeads(Seat(1)),
             stop_on_first_out: false,
-            turn: Seat(0),
+            turn: Seat(1),
             current_play: Vec::new(),
             current_owner: None,
             passed: [false; SEATS as usize],
-            finish_order: vec![Seat(2)],
+            finish_order: vec![Seat(3)],
             phase: Phase::Playing,
             opening_done: false,
         };
         cases.push((
             state,
             partial,
-            Seat(0),
+            Seat(1),
             vec![card(Rank::Four, Suit::Diamonds)],
         ));
 

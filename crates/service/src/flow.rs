@@ -2478,9 +2478,11 @@ mod public_card_tests {
         revealed: Vec<(Seat, Vec<Card>)>,
     }
 
-    /// Play `run` to completion with seeded random legal actions,
-    /// checking every step's public card actions against the cards.
-    fn walk(mut run: GameRun, seed: u64) -> Seen {
+    /// Play `run` with seeded random legal actions until no seat can
+    /// act, checking every step's public card actions against the
+    /// cards. Returns what the walk saw and the final run, so a test
+    /// can require the hand to have completed rather than stalled.
+    fn walk(mut run: GameRun, seed: u64) -> (Seen, GameRun) {
         let mut rng = StdRng::seed_from_u64(seed);
         let mut seen = Seen::default();
         let mut steps = 0;
@@ -2540,7 +2542,7 @@ mod public_card_tests {
                 assert_eq!(played, left, "seed {seed}: plays match the cards that left");
             }
         }
-        seen
+        (seen, run)
     }
 
     #[test]
@@ -2553,7 +2555,7 @@ mod public_card_tests {
                 4,
                 seed,
             );
-            let seen = walk(run, u64::from(seed));
+            let (seen, _) = walk(run, u64::from(seed));
             // All 52 cards are played, including each trick's last card,
             // which the same step sweeps into the hidden won pile.
             let distinct: BTreeSet<Card> = seen.played.iter().copied().collect();
@@ -2573,17 +2575,17 @@ mod public_card_tests {
                 4,
                 seed,
             );
-            let seen = walk(run, u64::from(seed));
+            let (seen, _) = walk(run, u64::from(seed));
             assert!(seen.board.is_empty() && seen.revealed.is_empty());
         }
     }
 
     #[test]
     fn big_two_combinations_are_played_in_public() {
-        // The walk stops early when the turn reaches the module's seat 0
-        // (the Big Two module numbers seats from 0, the flow from 1: a
-        // separate bug), so only check that the plays it reaches match.
-        let mut played = 0;
+        // The module and the flow share the 1-based seat convention
+        // (#609), so every seeded walk plays the hand to completion:
+        // each flow seat holds 13 cards at the deal and the walk ends
+        // because the hand is complete, not because it stalled.
         for seed in 0..16u8 {
             let run = deal(
                 Game::BigTwo,
@@ -2592,11 +2594,22 @@ mod public_card_tests {
                 4,
                 seed,
             );
-            let seen = walk(run, u64::from(seed));
-            played += seen.played.len();
+            let dealt = cards(&run);
+            for seat in [Seat(1), Seat(2), Seat(3), Seat(4)] {
+                assert_eq!(
+                    dealt.cards_in(Zone::Hand(seat)).len(),
+                    13,
+                    "seed {seed}: {seat:?} holds 13 cards at the deal"
+                );
+            }
+            let (seen, run) = walk(run, u64::from(seed));
+            assert!(run.is_complete(), "seed {seed}: the hand completes");
+            assert!(
+                !seen.played.is_empty(),
+                "seed {seed}: combinations are played"
+            );
             assert!(seen.board.is_empty() && seen.revealed.is_empty());
         }
-        assert!(played > 0, "some walk plays a combination");
     }
 
     #[test]
@@ -2610,7 +2623,7 @@ mod public_card_tests {
                 3,
                 seed,
             );
-            let seen = walk(run, u64::from(seed));
+            let (seen, _) = walk(run, u64::from(seed));
             assert!(
                 seen.played.is_empty(),
                 "seed {seed}: Hold'em plays no cards"
