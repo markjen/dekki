@@ -44,11 +44,16 @@
 //!
 //! Stack arithmetic uses the checked addition proved by Verus, and
 //! [`layer_amount`] and [`split_pot`] are the pot layer amount and
-//! payout split proved the same way (#79).
+//! payout split proved the same way, as are the contributor,
+//! eligibility, and refund selection predicates
+//! [`contributes_to_layer`], [`eligible_for_layer`], and
+//! [`is_refund_layer`] (#79).
 
 mod verified;
 
-pub use verified::pots::{layer_amount, split_pot};
+pub use verified::pots::{
+    contributes_to_layer, eligible_for_layer, is_refund_layer, layer_amount, split_pot,
+};
 
 use std::collections::BTreeMap;
 

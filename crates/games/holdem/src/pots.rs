@@ -20,16 +20,21 @@
 //!   layer — are credited.
 //! * `TiedShare`: tied winners differ by at most one chip.
 //!
-//! The layer amount arithmetic in [`decompose`] and the payout split
-//! arithmetic inside [`credits`] are the Verus-proved
-//! `dekki_ledger::layer_amount` and `dekki_ledger::split_pot`
+//! The layer amount arithmetic in [`decompose`], the payout split
+//! arithmetic inside [`credits`], and the contributor, eligibility,
+//! and refund selection in [`decompose`] are the Verus-proved
+//! `dekki_ledger::layer_amount`, `dekki_ledger::split_pot`,
+//! `dekki_ledger::contributes_to_layer`,
+//! `dekki_ledger::eligible_for_layer`, and
+//! `dekki_ledger::is_refund_layer`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
-//! (refusing overflow) and total shares equal to the pot amount with
-//! tied shares differing by at most one chip. Which seats contribute
-//! to, are eligible for, or refund from a layer is still checked
-//! here with proptest, the fallback recorded in #46; a Verus proof
-//! of that remainder remains open on #79.
+//! (refusing overflow), total shares equal to the pot amount with
+//! tied shares differing by at most one chip, and selection to the
+//! model's `Contributors` / `Contenders` / `Refund` cases. Winner
+//! selection among the eligible, run merging, and conservation are
+//! still checked here with proptest, the fallback recorded in #46; a
+//! Verus proof of that remainder remains open on #79.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -167,9 +172,12 @@ pub fn decompose(
     let mut run_contributors: Vec<Seat> = Vec::new();
     let mut prev_level = 0u64;
     for &level in &levels {
+        // Contributor selection is the Verus-proved
+        // `contributes_to_layer` (#79): the model's
+        // `Contributors(level)` set.
         let contributors: Vec<Seat> = contrib
             .iter()
-            .filter(|&(_, &amount)| amount >= level)
+            .filter(|&(_, &amount)| dekki_ledger::contributes_to_layer(amount, level))
             .map(|(&seat, _)| seat)
             .collect();
         if contributors != run_contributors {
@@ -178,6 +186,7 @@ pub fn decompose(
                     run_start,
                     prev_level,
                     &run_contributors,
+                    &contrib,
                     &folded_set,
                     &rank_map,
                     button,
@@ -194,6 +203,7 @@ pub fn decompose(
             run_start,
             prev_level,
             &run_contributors,
+            &contrib,
             &folded_set,
             &rank_map,
             button,
@@ -209,6 +219,7 @@ fn finish_layer(
     run_start: u64,
     run_end: u64,
     contributors: &[Seat],
+    contrib: &BTreeMap<Seat, u64>,
     folded: &BTreeSet<Seat>,
     ranks: &BTreeMap<Seat, HandRank>,
     button: Seat,
@@ -219,12 +230,25 @@ fn finish_layer(
     // inverted range or a product that overflows `u64`.
     let amount = dekki_ledger::layer_amount(run_start, run_end, contributors.len() as u64)
         .ok_or(PotsError::Overflow)?;
+    // Eligibility is the Verus-proved `eligible_for_layer` (#79):
+    // contributors at this layer's top level that have not folded,
+    // the model's `Contenders` set. Every contributor put in at
+    // least `run_end`, so the predicate's contributor half holds and
+    // the folded half decides.
     let eligible: Vec<Seat> = contributors
         .iter()
         .copied()
-        .filter(|seat| !folded.contains(seat))
+        .filter(|seat| {
+            dekki_ledger::eligible_for_layer(
+                contrib.get(seat).copied().unwrap_or(0),
+                run_end,
+                folded.contains(seat),
+            )
+        })
         .collect();
-    if contributors.len() == 1 {
+    // The refund decision is the Verus-proved `is_refund_layer`
+    // (#79): exactly the single-contributor case.
+    if dekki_ledger::is_refund_layer(contributors.len() as u64) {
         // Model `Refund`: a lone contributor's chips were never called.
         return Ok(Pot {
             amount,

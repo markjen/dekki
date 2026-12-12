@@ -17,7 +17,7 @@
 //! identical apart from the proof block, and the ledger tests pin
 //! both at the public API.
 //!
-//! The contracts are the arithmetic halves of #79's Verus acceptance
+//! The contracts are the arithmetic and selection halves of #79's Verus acceptance
 //! criteria. [`layer_amount`] pins a merged layer's amount to its
 //! height times its contributor count — the decomposition step that
 //! turns contribution levels into pot amounts (`spec/HoldemPots.tla`,
@@ -26,9 +26,14 @@
 //! `odd` winners receiving one extra chip, total awards are
 //! `winners * base + odd`, equal to the pot amount, and every share
 //! is `base` or `base + 1`, so tied shares differ by at most one
-//! chip and no share is negative (`u64`). The rest of decomposition
-//! — which seats contribute to, are eligible for, or refund from a
-//! layer — stays in the Hold'em module under proptest.
+//! chip and no share is negative (`u64`). Contributor, eligibility, and
+//! refund selection are proved the same way below
+//! ([`contributes_to_layer`], [`eligible_for_layer`],
+//! [`is_refund_layer`]: the model's `Contributors`, `Contenders`, and
+//! `Refund` cases), and the Hold'em module calls them for every
+//! layer instead of comparing inline. Winner selection among the
+//! eligible, run merging, and conservation stay in the Hold'em
+//! module under proptest.
 
 // The standalone verifier enables this cfg without a Cargo dependency on
 // vstd; the cfg is declared in the workspace Cargo.toml so a typo still warns.
@@ -119,5 +124,77 @@ verus! {
             },
     {
         run_end.checked_sub(run_start)?.checked_mul(contributors)
+    }
+}
+
+/// Whether a seat that contributed `contribution` chips in total is a
+/// contributor to the pot layer at height `level`: the model's
+/// `Contributors(l) == {i : contribution[i] >= l}` over positive
+/// levels (`spec/HoldemPots.tla`). Level zero is not a layer, so no
+/// seat contributes to it however much it put in.
+#[cfg(not(dekki_verus))]
+pub fn contributes_to_layer(contribution: u64, level: u64) -> bool {
+    level > 0 && contribution >= level
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning contributor selection to exactly the model's
+// `Contributors` set at a positive level.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn contributes_to_layer(contribution: u64, level: u64) -> (result: bool)
+        ensures
+            result == (level > 0 && contribution >= level),
+    {
+        level > 0 && contribution >= level
+    }
+}
+
+/// Whether a seat can win the pot layer at height `level`: a
+/// contributor that has not folded — the model's
+/// `Contenders(l) == Contributors(l) \ folded`
+/// (`spec/HoldemPots.tla`). A folded contributor's chips stay in the
+/// layer but the seat cannot win it.
+#[cfg(not(dekki_verus))]
+pub fn eligible_for_layer(contribution: u64, level: u64, folded: bool) -> bool {
+    contributes_to_layer(contribution, level) && !folded
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning eligibility to exactly the model's `Contenders`
+// set. The body calls the verified `contributes_to_layer`, so its
+// contract discharges the contributor half.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn eligible_for_layer(contribution: u64, level: u64, folded: bool)
+        -> (result: bool)
+        ensures
+            result == (level > 0 && contribution >= level && !folded),
+    {
+        contributes_to_layer(contribution, level) && !folded
+    }
+}
+
+/// Whether a pot layer with `contributors` contributor seats refunds
+/// instead of splitting: the model's `Refund` case, a sole
+/// contributor whose chips were never called (`Units(l) = 1`,
+/// `spec/HoldemPots.tla`). The refund goes to that one contributor
+/// even if it folded; every multi-contributor layer splits among its
+/// eligible contenders.
+#[cfg(not(dekki_verus))]
+pub fn is_refund_layer(contributors: u64) -> bool {
+    contributors == 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the refund decision to exactly the
+// single-contributor case.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn is_refund_layer(contributors: u64) -> (result: bool)
+        ensures
+            result == (contributors == 1),
+    {
+        contributors == 1
     }
 }
