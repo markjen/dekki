@@ -529,6 +529,25 @@ class DekkiClient {
     ),
   );
 
+  /// Apply several host stack adjustments atomically: [adjustments] is
+  /// the ordered batch (each entry as in [adjustStack]), applied as a
+  /// whole or refused as a whole. Must be non-empty, at most 100
+  /// entries. Leader only, between hands.
+  Future<ApplyCommandResponse> bulkAdjustStack(
+    String sessionId,
+    Iterable<AdjustStack> adjustments, {
+    ApplyOptions options = const ApplyOptions(),
+  }) => applyCommand(
+    ApplyCommandRequest(
+      sessionId: sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
+      authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
+      expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
+      bulkAdjustStack: BulkAdjustStack(adjustments: adjustments),
+    ),
+  );
+
   /// Page events after a cursor. `nextCursor` is the cursor to pass next;
   /// `hasMore` says another page follows. When the cursor has fallen out of
   /// the retained log the server answers with a `resetSnapshot` instead of

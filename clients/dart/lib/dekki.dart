@@ -8,6 +8,7 @@ export 'src/gen/dekki/card/v1/commands.pb.dart'
     show
         AdjustKind,
         AdjustStack,
+        BulkAdjustStack,
         ApplyCommandRequest,
         ApplyCommandRequest_Command,
         ApplyCommandResponse,

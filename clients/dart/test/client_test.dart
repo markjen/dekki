@@ -104,7 +104,7 @@ void main() {
   );
 
   test(
-    'setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips, moveDeal, setDefaultStack, removeMember and adjustStack send the same commands as the TS helpers',
+    'setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips, moveDeal, setDefaultStack, removeMember, adjustStack and bulkAdjustStack send the same commands as the TS helpers',
     () async {
       final sent = <({Uri url, ApplyCommandRequest request})>[];
       final client = DekkiClient(
@@ -268,8 +268,38 @@ void main() {
         'correction',
         AdjustKind.ADJUST_KIND_CORRECTION,
       );
+      await client.bulkAdjustStack(
+        'table',
+        [
+          AdjustStack(
+            memberId: 'member-5',
+            delta: Int64(250),
+            reason: 'rebuy',
+            kind: AdjustKind.ADJUST_KIND_GRANT,
+          ),
+          AdjustStack(
+            memberId: 'member-6',
+            delta: Int64(-50),
+            reason: 'rake fix',
+            kind: AdjustKind.ADJUST_KIND_REMOVAL,
+          ),
+        ],
+        options: ApplyOptions(
+          requestId: 'bulk-adjust-stack-request',
+          expectedStateVersion: Int64(17),
+          authorityEpoch: Int64(3),
+        ),
+      );
+      await client.bulkAdjustStack('table', [
+        AdjustStack(
+          memberId: 'member-7',
+          delta: Int64(100),
+          reason: 'correction',
+          kind: AdjustKind.ADJUST_KIND_CORRECTION,
+        ),
+      ]);
 
-      expect(sent, hasLength(25));
+      expect(sent, hasLength(27));
       for (final entry in sent) {
         expect(
           entry.url.toString(),
@@ -523,6 +553,44 @@ void main() {
       );
       expect(adjustedDefault.requestId, isNotEmpty);
       expect(adjustedDefault.expectedStateVersion, Int64.ZERO);
+
+      final bulkAdjusted = sent[25].request;
+      expect(bulkAdjusted.sessionId, 'table');
+      expect(bulkAdjusted.requestId, 'bulk-adjust-stack-request');
+      expect(bulkAdjusted.expectedStateVersion, Int64(17));
+      expect(bulkAdjusted.authorityEpoch, Int64(3));
+      expect(
+        bulkAdjusted.whichCommand(),
+        ApplyCommandRequest_Command.bulkAdjustStack,
+      );
+      expect(bulkAdjusted.hasBulkAdjustStack(), isTrue);
+      expect(bulkAdjusted.bulkAdjustStack.adjustments, hasLength(2));
+      final grant = bulkAdjusted.bulkAdjustStack.adjustments[0];
+      expect(grant.memberId, 'member-5');
+      expect(grant.delta, Int64(250));
+      expect(grant.reason, 'rebuy');
+      expect(grant.kind, AdjustKind.ADJUST_KIND_GRANT);
+      final removal = bulkAdjusted.bulkAdjustStack.adjustments[1];
+      expect(removal.memberId, 'member-6');
+      expect(removal.delta, Int64(-50));
+      expect(removal.reason, 'rake fix');
+      expect(removal.kind, AdjustKind.ADJUST_KIND_REMOVAL);
+
+      // Default options still send the bulkAdjustStack command, with a
+      // generated request ID rather than an empty one.
+      final bulkAdjustedDefault = sent[26].request;
+      expect(
+        bulkAdjustedDefault.whichCommand(),
+        ApplyCommandRequest_Command.bulkAdjustStack,
+      );
+      expect(bulkAdjustedDefault.bulkAdjustStack.adjustments, hasLength(1));
+      final only = bulkAdjustedDefault.bulkAdjustStack.adjustments.single;
+      expect(only.memberId, 'member-7');
+      expect(only.delta, Int64(100));
+      expect(only.reason, 'correction');
+      expect(only.kind, AdjustKind.ADJUST_KIND_CORRECTION);
+      expect(bulkAdjustedDefault.requestId, isNotEmpty);
+      expect(bulkAdjustedDefault.expectedStateVersion, Int64.ZERO);
     },
   );
 
