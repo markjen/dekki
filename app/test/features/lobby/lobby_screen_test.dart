@@ -519,8 +519,14 @@ void main() {
     expect(find.text('You’re on the rail'), findsOneWidget);
     expect(find.text('Pot 180'), findsOneWidget);
     expect(find.text('Sam to act'), findsOneWidget);
-    expect(find.bySemanticsLabel('7 of clubs'), findsOneWidget);
-    expect(find.bySemanticsLabel('King of diamonds'), findsOneWidget);
+    // The public cards read as one labelled stop (#115), not one
+    // stop per card; see a11y_lobby_rail_hand_test.dart.
+    expect(
+      find.bySemanticsLabel(
+        'Public cards: 7 of clubs, King of diamonds, 2 of spades',
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Start hand'), findsNothing);
     expect(find.text('Ready'), findsNothing);
     expect(find.text('How seating works'), findsOneWidget);
