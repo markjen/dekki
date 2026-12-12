@@ -2,9 +2,11 @@
 # Sign-in (#69): anonymous guests always; Google and Apple providers
 # are created only when their OAuth client credentials are supplied
 # (var.google_sign_in / var.apple_sign_in). Until then the resources
-# are absent, guest play is unaffected, and the app hides the
-# provider buttons. Client secrets arrive through the operator apply
-# path (sensitive variables fed from Secret Manager), never Git.
+# are absent, guest play is unaffected, and provider buttons stay
+# hidden until the app build enables them. Client secrets arrive
+# through the operator apply path (sensitive variables fed from
+# GitHub environment secrets), never Git; once supplied they also
+# live in Terraform state — state access is secret access.
 #
 # Authorized domains gate web sign-in redirects: the Firebase
 # defaults stay (the auth handler lives on firebaseapp.com) and each

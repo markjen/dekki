@@ -37,3 +37,23 @@ variable "max_instances" {
   type        = number
   default     = 10
 }
+
+variable "google_sign_in" {
+  description = "Google sign-in OAuth client for Identity Platform (#69), passed through to the app module. Null (the default) leaves the provider unconfigured. The apply workflow supplies it from the environment secret GOOGLE_SIGN_IN_TFVAR (JSON object); plan/drift workflows use the per-environment repo secret so a routine deploy never plans the provider for destruction. The secret lands in Terraform state — state access is secret access."
+  type = object({
+    client_id     = string
+    client_secret = string
+  })
+  default   = null
+  sensitive = true
+}
+
+variable "apple_sign_in" {
+  description = "Sign in with Apple client for Identity Platform (#69), passed through to the app module. Null (the default) leaves the provider unconfigured. Supplied like google_sign_in via APPLE_SIGN_IN_TFVAR; client_secret is the ES256 JWT (re-mint within six months). Present in Terraform state once supplied."
+  type = object({
+    client_id     = string
+    client_secret = string
+  })
+  default   = null
+  sensitive = true
+}

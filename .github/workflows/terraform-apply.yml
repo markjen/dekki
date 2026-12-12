@@ -120,8 +120,22 @@ jobs:
         working-directory: ${{ steps.env.outputs.root }}
         env:
           TF_VAR_observability_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
+          # Sign-in provider credentials (#69): JSON objects from the
+          # GitHub environment secrets, empty until the operator sets
+          # them. Exported as TF_VAR_ only when non-empty so the null
+          # default (provider unconfigured) applies otherwise; once
+          # set, every apply carries them, so a routine deploy never
+          # plans an enabled provider for destruction.
+          GOOGLE_SIGN_IN_TFVAR: ${{ secrets.GOOGLE_SIGN_IN_TFVAR }}
+          APPLE_SIGN_IN_TFVAR: ${{ secrets.APPLE_SIGN_IN_TFVAR }}
         run: |
           set -euo pipefail
+          if [[ -n "$GOOGLE_SIGN_IN_TFVAR" ]]; then
+            export TF_VAR_google_sign_in="$GOOGLE_SIGN_IN_TFVAR"
+          fi
+          if [[ -n "$APPLE_SIGN_IN_TFVAR" ]]; then
+            export TF_VAR_apple_sign_in="$APPLE_SIGN_IN_TFVAR"
+          fi
           # Only pass variables the root actually declares: Terraform
           # errors on -var / TF_VAR_ for undeclared variables, and
           # the DNS-only production root declares neither of these.
@@ -171,8 +185,18 @@ jobs:
         working-directory: ${{ steps.env.outputs.root }}
         env:
           TF_VAR_observability_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
+          GOOGLE_SIGN_IN_TFVAR: ${{ secrets.GOOGLE_SIGN_IN_TFVAR }}
+          APPLE_SIGN_IN_TFVAR: ${{ secrets.APPLE_SIGN_IN_TFVAR }}
         run: |
           set -euo pipefail
+          # Same provider-credential exports as the Plan step (#69),
+          # or the no-drift check would report false drift.
+          if [[ -n "$GOOGLE_SIGN_IN_TFVAR" ]]; then
+            export TF_VAR_google_sign_in="$GOOGLE_SIGN_IN_TFVAR"
+          fi
+          if [[ -n "$APPLE_SIGN_IN_TFVAR" ]]; then
+            export TF_VAR_apple_sign_in="$APPLE_SIGN_IN_TFVAR"
+          fi
           mapfile -t args < "$RUNNER_TEMP/plan-args.txt"
           # -detailed-exitcode: 0 = clean, 1 = error, 2 = diff.
           set +e

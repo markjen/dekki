@@ -68,4 +68,47 @@ run "providers_when_credentials_supplied" {
     )
     error_message = "Supplying Apple credentials must enable the apple.com provider."
   }
+
+  assert {
+    condition = (
+      google_identity_platform_default_supported_idp_config.google[0].client_id == "example.apps.googleusercontent.com" &&
+      google_identity_platform_default_supported_idp_config.apple[0].client_id == "app.dekki.signin"
+    )
+    error_message = "Provider client IDs must pass through to the IdP configs."
+  }
+
+  assert {
+    condition = (
+      !google_identity_platform_config.default.sign_in[0].email[0].enabled &&
+      !google_identity_platform_config.default.sign_in[0].phone_number[0].enabled &&
+      !google_identity_platform_config.default.sign_in[0].allow_duplicate_emails
+    )
+    error_message = "Email/phone stay disabled and duplicate emails stay refused."
+  }
+}
+
+run "empty_google_credentials_rejected" {
+  command = plan
+
+  variables {
+    google_sign_in = {
+      client_id     = ""
+      client_secret = "test-only-not-a-real-secret"
+    }
+  }
+
+  expect_failures = [var.google_sign_in]
+}
+
+run "empty_apple_credentials_rejected" {
+  command = plan
+
+  variables {
+    apple_sign_in = {
+      client_id     = "app.dekki.signin"
+      client_secret = "  "
+    }
+  }
+
+  expect_failures = [var.apple_sign_in]
 }

@@ -56,8 +56,15 @@ tables will not recognise the player.
 Google (`google.com`) and Apple (`apple.com`) providers are declared
 in Terraform (`infra/modules/app/identity.tf`, #69) but created only
 when the operator supplies their OAuth client credentials at apply
-time (`google_sign_in` / `apple_sign_in` sensitive variables, fed
-from Secret Manager — never Git). Until then no provider exists, the
+time (`google_sign_in` / `apple_sign_in` sensitive variables wired
+through both environment roots; the apply workflow feeds them from
+GitHub environment secrets `GOOGLE_SIGN_IN_TFVAR` /
+`APPLE_SIGN_IN_TFVAR` as JSON objects, and the plan/drift workflows
+read the per-environment repo secrets so routine deploys never plan
+an enabled provider for destruction — never Git). Once supplied,
+the client secret also lives in Terraform state via the IdP config
+resource: state access is secret access, and plan artifacts carry
+it too. Until then no provider exists, the
 app offers guest play only, and nothing about guest sign-in changes.
 The Apple client secret is an ES256 JWT minted from the Sign in with
 Apple key; it expires within six months and must be re-minted and

@@ -43,10 +43,16 @@ module "app" {
 
   # Web sign-in (#69): the play host must be an Identity Platform
   # authorized domain or Google/Apple redirects are refused. The
-  # Firebase default domains are added by the module. Provider
-  # credentials (google_sign_in / apple_sign_in) stay unset until the
-  # operator supplies them from Secret Manager at apply time.
+  # Firebase default domains are added by the module.
   identity_authorized_domains = ["play.dekki.games"]
+
+  # Provider credentials (#69): null until the operator supplies them
+  # through the apply workflow's environment secrets; see
+  # variables.tf. Wired through so apply-time supply actually works
+  # and routine deploys keep the providers instead of destroying
+  # them.
+  google_sign_in = var.google_sign_in
+  apple_sign_in  = var.apple_sign_in
 
   # Daily Firestore backups kept 35 days in production (#102); the
   # module default (7 days) is the staging retention. PITR (7-day
