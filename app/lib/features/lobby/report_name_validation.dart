@@ -229,6 +229,28 @@ const Map<int, String> _leet = <int, String>{
   0x76: 'u', // v
 };
 
+/// Latin letters with no NFKD decomposition, folded to their
+/// conventional ASCII transliteration for blocklist matching, so
+/// substituting one (`aßhole`, `pørn`, `đick`, `admın`) does not
+/// break the list match. Lowercase runes only; the skeleton
+/// lowercases before folding. Keep in sync with the server.
+const Map<int, String> _latinFolds = <int, String>{
+  0xdf: 'ss', // ß
+  0xe6: 'ae', // æ
+  0x153: 'oe', // œ
+  0xfe: 'th', // þ
+  0xf8: 'o', // ø
+  0x111: 'd', // đ
+  0xf0: 'd', // ð
+  0x142: 'l', // ł
+  0x127: 'h', // ħ
+  0x167: 't', // ŧ
+  0x131: 'i', // ı
+  0x14b: 'n', // ŋ
+  0x192: 'f', // ƒ
+  0x138: 'k', // ĸ
+};
+
 /// Terms that may not appear in a display name or table title.
 /// Keep in sync with the server blocklist.
 const List<String> _blockedWords = <String>[
@@ -313,7 +335,8 @@ bool _hasConfusable(String name) {
 
 /// The matching skeleton: NFKD-folded (through the generated table in
 /// `report_name_fold_table.dart`, combining marks dropped), lowercase,
-/// confusables and leet folded to ASCII letters, every other character
+/// confusables, leet and non-decomposing Latin letters folded to ASCII
+/// letters, every other character
 /// a separator — including the digits with no leet letter (`2`, `6`,
 /// `9`), so digit insertion (`f2uck`, `adm2in`) and digit suffixes
 /// (`admin2`) are separator evasion, which the list matching already
@@ -337,6 +360,11 @@ String _skeleton(String name) {
     final leet = _leet[folded];
     if (leet != null) {
       out.write(leet);
+      continue;
+    }
+    final latinFold = _latinFolds[folded];
+    if (latinFold != null) {
+      out.write(latinFold);
       continue;
     }
     if (folded >= 0x61 && folded <= 0x7a) {

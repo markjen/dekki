@@ -395,6 +395,60 @@ void main() {
       );
     });
 
+    test('non-decomposing Latin spellings match the lists', () {
+      // Latin letters with no NFKD decomposition fold to their
+      // conventional transliteration, so substituting one for the
+      // letter(s) it stands for does not break the list match.
+      // Uppercase forms fold through lowercase first.
+      for (final name in [
+        'a\u{df}hole', // ß for ss
+        'pu\u{df}y',
+        'p\u{f8}rn', // ø for o
+        'wh\u{f8}re',
+        '\u{111}ick', // đ for d
+        's\u{142}ut', // ł for l
+        'b\u{131}tch', // dotless ı for i
+        'sh\u{131}t',
+        'bi\u{167}ch', // ŧ for t
+        'w\u{127}ore', // ħ for h
+        'cu\u{14b}t', // ŋ for n
+        '\u{192}uck', // ƒ for f
+        'A\u{1e9e}HOLE',
+        'P\u{d8}RN',
+      ]) {
+        expect(
+          validateName(NameKind.displayName, name).rejection,
+          NameRejection.blockedWord,
+          reason: name,
+        );
+      }
+      for (final name in [
+        'a\u{f0}min', // ð for d
+        'adm\u{131}n',
+        's\u{167}aff',
+        'supp\u{f8}rt',
+      ]) {
+        expect(
+          validateName(NameKind.displayName, name).rejection,
+          NameRejection.reservedWord,
+          reason: name,
+        );
+      }
+      // Innocent names using those letters pass, stored as written.
+      for (final name in [
+        'Bj\u{f8}rn',
+        '\u{141}ukasz',
+        'Wei\u{df}',
+        'S\u{f8}ren',
+      ]) {
+        expect(
+          validateName(NameKind.displayName, name).name,
+          name,
+          reason: name,
+        );
+      }
+    });
+
     test('rejection codes match the server', () {
       expect(NameRejection.empty.code, 'empty');
       expect(NameRejection.tooLong.code, 'too_long');

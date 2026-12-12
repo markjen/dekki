@@ -19,7 +19,10 @@
 //!    separator, leet, accent and stylized-letter evasion does not slip
 //!    past. Digits with no leet letter (`2`, `6`, `9`) are separators in
 //!    the skeleton, so digit insertion (`f2uck`, `adm2in`) and digit
-//!    suffixes (`admin2`) do not slip past either.
+//!    suffixes (`admin2`) do not slip past either. Latin letters with
+//!    no NFKD decomposition fold to their conventional transliteration
+//!    (`ß` → `ss`, `ø` → `o`, `đ` → `d`, ...), so substituting one
+//!    (`aßhole`, `pørn`, `đick`) does not slip past either.
 //!
 //! The rejection carries a stable machine-readable code
 //! ([`NameRejection::code`]) so clients can show a specific message and
@@ -157,6 +160,30 @@ const LEET: &[(char, char)] = &[
     ('v', 'u'),
 ];
 
+/// Latin letters with no NFKD decomposition, folded to their
+/// conventional ASCII transliteration for blocklist matching. Without
+/// this they would be separators in the skeleton, so substituting one
+/// for the letter(s) it stands for (`aßhole`, `pørn`, `đick`,
+/// `admın`) would break the list match. Lowercase forms only; the
+/// skeleton lowercases before folding. Keep in sync with the client
+/// mirror in `report_name_validation.dart`.
+const LATIN_FOLDS: &[(char, &str)] = &[
+    ('ß', "ss"),
+    ('æ', "ae"),
+    ('œ', "oe"),
+    ('þ', "th"),
+    ('ø', "o"),
+    ('đ', "d"),
+    ('ð', "d"),
+    ('ł', "l"),
+    ('ħ', "h"),
+    ('ŧ', "t"),
+    ('ı', "i"),
+    ('ŋ', "n"),
+    ('ƒ', "f"),
+    ('ĸ', "k"),
+];
+
 /// Validate `raw` as a name of `kind`.
 ///
 /// Returns the stored form: trimmed and NFC-normalized. The caller stores
@@ -257,8 +284,8 @@ fn has_confusable(name: &str) -> bool {
     has_ascii_letter && has_lookalike
 }
 
-/// The matching skeleton: NFKD-folded, lowercase, confusables and leet
-/// folded to ASCII letters, every other character a separator —
+/// The matching skeleton: NFKD-folded, lowercase, confusables, leet and
+/// non-decomposing Latin letters folded to ASCII letters, every other character a separator —
 /// including the digits with no leet letter (`2`, `6`, `9`), so a digit
 /// inserted into or appended to a listed word (`f2uck`, `admin2`) is
 /// separator evasion, which the list matching already catches, rather
@@ -275,24 +302,27 @@ fn has_confusable(name: &str) -> bool {
 /// generated table in `report_name_fold_table.dart`, which reproduces
 /// this skeleton for every codepoint; the server stays authoritative.
 fn skeleton(name: &str) -> String {
-    name.nfkd()
+    let mut skeleton = String::new();
+    for c in name
+        .nfkd()
         .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
-        .map(|c| {
-            let lower = c.to_lowercase().next().unwrap_or(c);
-            // Folds run before the ASCII passthrough: leet entries such as
-            // `v` → `u` and `0` → `o` are ASCII themselves.
-            if let Some((_, to)) = CONFUSABLES.iter().find(|(from, _)| *from == lower) {
-                return *to;
-            }
-            if let Some((_, to)) = LEET.iter().find(|(from, _)| *from == lower) {
-                return *to;
-            }
-            if lower.is_ascii_alphabetic() {
-                return lower;
-            }
-            ' '
-        })
-        .collect()
+    {
+        let lower = c.to_lowercase().next().unwrap_or(c);
+        // Folds run before the ASCII passthrough: leet entries such as
+        // `v` → `u` and `0` → `o` are ASCII themselves.
+        if let Some((_, to)) = CONFUSABLES.iter().find(|(from, _)| *from == lower) {
+            skeleton.push(*to);
+        } else if let Some((_, to)) = LEET.iter().find(|(from, _)| *from == lower) {
+            skeleton.push(*to);
+        } else if let Some((_, to)) = LATIN_FOLDS.iter().find(|(from, _)| *from == lower) {
+            skeleton.push_str(to);
+        } else if lower.is_ascii_alphabetic() {
+            skeleton.push(lower);
+        } else {
+            skeleton.push(' ');
+        }
+    }
+    skeleton
 }
 
 /// Unstretched variants of the skeleton: every run of 3+ identical
@@ -851,6 +881,55 @@ mod tests {
             validate_name(NameKind::TableTitle, "Holdem 2/5 night").expect("stakes"),
             "Holdem 2/5 night"
         );
+    }
+
+    #[test]
+    fn non_decomposing_latin_spellings_match_the_lists() {
+        // Latin letters with no NFKD decomposition fold to their
+        // conventional transliteration, so substituting one for the
+        // letter(s) it stands for does not break the list match.
+        // Uppercase forms fold through lowercase first.
+        for name in [
+            "a\u{df}hole", // ß for ss
+            "pu\u{df}y",
+            "p\u{f8}rn", // ø for o
+            "wh\u{f8}re",
+            "\u{111}ick",  // đ for d
+            "s\u{142}ut",  // ł for l
+            "b\u{131}tch", // dotless ı for i
+            "sh\u{131}t",
+            "bi\u{167}ch", // ŧ for t
+            "w\u{127}ore", // ħ for h
+            "cu\u{14b}t",  // ŋ for n
+            "\u{192}uck",  // ƒ for f
+            "A\u{1e9e}HOLE",
+            "P\u{d8}RN",
+        ] {
+            assert_eq!(
+                validate_name(NameKind::DisplayName, name),
+                Err(NameRejection::BlockedWord),
+                "{name}"
+            );
+        }
+        for name in [
+            "a\u{f0}min", // ð for d
+            "adm\u{131}n",
+            "s\u{167}aff",
+            "supp\u{f8}rt",
+        ] {
+            assert_eq!(
+                validate_name(NameKind::DisplayName, name),
+                Err(NameRejection::ReservedWord),
+                "{name}"
+            );
+        }
+        // Innocent names using those letters pass, stored as written.
+        for name in ["Bj\u{f8}rn", "\u{141}ukasz", "Wei\u{df}", "S\u{f8}ren"] {
+            assert_eq!(
+                validate_name(NameKind::DisplayName, name).expect(name),
+                name
+            );
+        }
     }
 
     #[test]
