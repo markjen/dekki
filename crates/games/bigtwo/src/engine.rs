@@ -280,7 +280,8 @@ pub enum BigTwoError {
     /// The play is not a legal combination (or is empty, a duplicate, or a
     /// 4-card play), or the combination on the table is not one a legal
     /// play could have left there (a restored state whose current play is
-    /// illegal or has no owner).
+    /// illegal or ownerless, or whose owner/passed/turn break the lead
+    /// invariants).
     #[error("the cards are not a legal Big Two combination")]
     IllegalCombination,
     /// A card in the play is not in the seat's hand.
@@ -466,14 +467,23 @@ fn finish_combinations(
 /// The combination on the table: `Some(None)` on a fresh lead,
 /// `Some(Some(combination))` for a legal current play with an owner, and
 /// `None` for a state no legal play could have produced — a restored
-/// state whose current play is not a legal combination or has no owner.
-/// Callers refuse (`legal_actions` offers nothing, `apply` errors)
-/// instead of panicking on such a state.
+/// state whose current play is not a legal combination or has no owner,
+/// or one breaking `LeadResetExact` in `spec/BigTwo.tla`: a fresh lead
+/// still naming an owner or a passed seat, or a combination whose owner
+/// is the seat to act, has passed on their own play, or is not one of
+/// the four seats. Callers refuse (`legal_actions` offers nothing,
+/// `apply` errors) instead of panicking or playing on such a state.
 fn current_combination(state: &BigTwoState) -> Option<Option<Combination>> {
     if state.current_play.is_empty() {
+        if state.current_owner.is_some() || state.passed.iter().any(|passed| *passed) {
+            return None;
+        }
         return Some(None);
     }
-    state.current_owner?;
+    let owner = state.current_owner?;
+    if owner.0 >= SEATS || owner == state.turn || state.passed[owner.0 as usize] {
+        return None;
+    }
     classify(&state.current_play).map(Some)
 }
 
@@ -699,16 +709,17 @@ impl BigTwo {
         if state.opening_card_required() && !sorted_play.contains(&opening_card()) {
             return Err(BigTwoError::MissingOpeningCard);
         }
-        if !state.current_play.is_empty() {
-            let current = current_combination(state)
-                .flatten()
-                .ok_or(BigTwoError::IllegalCombination)?;
-            if combination.cards.len() != current.cards.len() {
-                return Err(BigTwoError::WrongCardCount);
+        match current_combination(state) {
+            Some(Some(current)) => {
+                if combination.cards.len() != current.cards.len() {
+                    return Err(BigTwoError::WrongCardCount);
+                }
+                if !combination.beats(&current) {
+                    return Err(BigTwoError::DoesNotBeatCurrent);
+                }
             }
-            if !combination.beats(&current) {
-                return Err(BigTwoError::DoesNotBeatCurrent);
-            }
+            Some(None) => {}
+            None => return Err(BigTwoError::IllegalCombination),
         }
 
         let mut new_cards = cards.clone();
@@ -830,11 +841,10 @@ impl BigTwo {
         cards: &HandCards,
         seat: Seat,
     ) -> Result<Transition<BigTwoState, Event>, BigTwoError> {
-        if state.current_play.is_empty() {
-            return Err(BigTwoError::CannotPassOnLead);
-        }
-        if current_combination(state).is_none() {
-            return Err(BigTwoError::IllegalCombination);
+        match current_combination(state) {
+            Some(Some(_)) => {}
+            Some(None) => return Err(BigTwoError::CannotPassOnLead),
+            None => return Err(BigTwoError::IllegalCombination),
         }
         let mut new_cards = cards.clone();
         let left = cards_left(&new_cards);
@@ -1884,5 +1894,63 @@ mod tests {
             cards_left: [0; SEATS as usize],
         };
         assert_eq!(tally_wins(&[bogus, result]), [0, 0, 1, 0]);
+    }
+
+    #[test]
+    fn restored_state_breaking_lead_invariants_refuses() {
+        // `LeadResetExact` in `spec/BigTwo.tla`: a fresh lead has no owner
+        // and nobody passed; with a combination on the table the owner is
+        // never the seat to act and never among the passed. A restored
+        // state breaking those invariants would let the owner pass on (or
+        // beat) their own combination, or keep a seat locked out of a
+        // fresh lead. Every entry point must refuse it instead.
+        let module = engine();
+        let cards = mockup_deal();
+        let base = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
+        let turn = base.turn();
+        let hand = cards_in(&cards, turn);
+        let other = Seat((turn.0 + 1) % SEATS);
+        let single = vec![card(Rank::Three, Suit::Diamonds)];
+        // (current_play, current_owner, passed)
+        let mut cases: Vec<(Vec<Card>, Option<Seat>, [bool; SEATS as usize])> = vec![
+            // The owner is the seat to act.
+            (single.clone(), Some(turn), [false; SEATS as usize]),
+            // The owner has also passed on their own combination.
+            (single.clone(), Some(other), [false; SEATS as usize]),
+            // A fresh lead still naming an owner.
+            (Vec::new(), Some(other), [false; SEATS as usize]),
+            // A fresh lead with a seat still locked out.
+            (Vec::new(), None, [false; SEATS as usize]),
+            // The owner is not one of the four seats.
+            (single, Some(Seat(9)), [false; SEATS as usize]),
+        ];
+        cases[1].2[other.0 as usize] = true;
+        cases[3].2[other.0 as usize] = true;
+        for (current_play, current_owner, passed) in cases {
+            let mut state = base.clone();
+            state.current_play = current_play;
+            state.current_owner = current_owner;
+            state.passed = passed;
+            state.opening_done = true;
+            assert!(
+                module.legal_actions(&state, &cards, turn).is_empty(),
+                "no legal actions against {state:?}"
+            );
+            assert_eq!(module.automatic_action(&state, &cards, turn), None);
+            assert_eq!(
+                module
+                    .apply(&state, &cards, turn, &Action::Play(vec![hand[0]]))
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "play refused against {state:?}"
+            );
+            assert_eq!(
+                module
+                    .apply(&state, &cards, turn, &Action::Pass)
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "pass refused against {state:?}"
+            );
+        }
     }
 }
