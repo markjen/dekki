@@ -19,7 +19,11 @@
 //! (outcome unspecified). Scores and `completed_at_unix_ms` stay unset:
 //! the log records neither per-hand scores nor event wall-clock times.
 //! Chip rows come from chip-bearing events, mapped by
-//! `projection::chip_entry`.
+//! `projection::chip_entry`. A game selection ends the previous
+//! hand's history window: selection is only possible between hands,
+//! so the next run's `GameSelected` is never part of the hand before
+//! it, and no chip or settlement row after a selection is attributed
+//! to that hand.
 //!
 //! `GetHand` card faces are decided by the #55 visibility function:
 //! the hand's stored public card events (#452) are replayed through
@@ -41,8 +45,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use dekki_auth::{Principal, Verifier};
 use dekki_proto::v1::{
-    CardList, CardsRevealed, ChipEntry, EventView, GameSelected, GetHandRequest, GetHandResponse,
-    HandOutcome, HandStarted, ListChipEntriesRequest, ListChipEntriesResponse, ListHandsRequest,
+    CardList, CardsRevealed, ChipEntry, EventView, GetHandRequest, GetHandResponse, HandOutcome,
+    HandStarted, ListChipEntriesRequest, ListChipEntriesResponse, ListHandsRequest,
     ListHandsResponse, ListMySessionsRequest, ListMySessionsResponse, MemberAmount, PlayedCards,
     SessionSummary, event_view,
 };
@@ -134,12 +138,19 @@ where
             .iter()
             .find(|start| start.hand_id == request.hand_id)
             .ok_or(ServiceError::NotFound)?;
+        // The hand's window runs from its start to the next hand start
+        // or game selection, whichever comes first: a selection is only
+        // possible between hands, so it and everything after it belong
+        // to the next run, never to this hand.
         let hand_events: Vec<&Sequenced<TableEvent>> = events
             .iter()
             .skip_while(|sequenced| sequenced.cursor < start.started_cursor)
             .take_while(|sequenced| {
-                !matches!(&sequenced.event, TableEvent::HandStarted { .. })
-                    || sequenced.cursor == start.started_cursor
+                sequenced.cursor == start.started_cursor
+                    || !matches!(
+                        &sequenced.event,
+                        TableEvent::HandStarted { .. } | TableEvent::GameSelected { .. }
+                    )
             })
             .collect();
         let projected = project_hand_events(&hand_events, &start.hand_id);
@@ -162,7 +173,8 @@ where
     /// happen between hands, so their rows carry no hand; a hand's
     /// settlement rows (commits, refunds, awards, #288) carry the hand
     /// they belong to — the latest `HandStarted` before the entry, the
-    /// same hand_id `hand_starts` derives.
+    /// same hand_id `hand_starts` derives, unless a game selection
+    /// intervened: a selection ends the previous hand's attribution.
     ///
     /// # Errors
     ///
@@ -184,6 +196,12 @@ where
             .filter_map(|sequenced| match &sequenced.event {
                 TableEvent::HandStarted { .. } => {
                     current_hand = Some(hand_id_for(sequenced.cursor));
+                    None
+                }
+                // A selection ends the previous hand's attribution: a
+                // row after it belongs to no hand until the next start.
+                TableEvent::GameSelected { .. } => {
+                    current_hand = None;
                     None
                 }
                 TableEvent::ChipAdjusted { entry } => {
@@ -428,8 +446,9 @@ fn hand_starts(events: &[Sequenced<TableEvent>]) -> Vec<HandStart> {
 /// The settlement each hand's chip rows prove, keyed by hand ID.
 ///
 /// A hand's rows are the `ChipAdjusted` entries stamped with a hand
-/// (`entry.hand`) between its `HandStarted` and the next one — the same
-/// attribution `list_chip_entries` uses for a row's linked hand.
+/// (`entry.hand`) between its `HandStarted` and the next hand start or
+/// game selection — the same attribution `list_chip_entries` uses for
+/// a row's linked hand.
 /// Settlement awards (#288) are only appended when a finished hand
 /// settles, so any award row makes the outcome played, with awards
 /// aggregated per member in member order. A voided (aborted) hand
@@ -452,6 +471,10 @@ fn hand_settlements(events: &[Sequenced<TableEvent>]) -> BTreeMap<String, HandSe
         match &sequenced.event {
             TableEvent::HandStarted { .. } => {
                 current = Some(hand_id_for(sequenced.cursor));
+            }
+            // A selection ends the previous hand's attribution.
+            TableEvent::GameSelected { .. } => {
+                current = None;
             }
             TableEvent::ChipAdjusted { entry } if entry.hand.is_some() => {
                 let Some(hand_id) = &current else { continue };
@@ -732,9 +755,11 @@ fn visible_public_faces(
 /// Card faces come only from [`visible_public_faces`] — the #55
 /// visibility projection — never straight from the stored event.
 /// Every other kind is deny-by-default: lifecycle and hand-start
-/// events carry no faces, and chip events are not hand events (a
-/// hand's settlement rows occur mid-hand and are surfaced by
-/// `ListChipEntries`, not by the replay). The exhaustive match fails
+/// events carry no faces, a game selection is never a hand event
+/// (the hand window already ends before it; this is the second
+/// fence), and chip events are not hand events (a hand's settlement
+/// rows occur mid-hand and are surfaced by `ListChipEntries`, not by
+/// the replay). The exhaustive match fails
 /// compilation when a new `TableEvent` variant lands, so a future
 /// card-bearing event cannot slip into replays until its projection
 /// is authorized. The shuffle commitment is never exposed: replay
@@ -754,12 +779,7 @@ fn project_hand_events(hand_events: &[&Sequenced<TableEvent>], hand_id: &str) ->
                 TableEvent::SessionChanged => {
                     Wire::SessionChanged(dekki_proto::v1::SessionChanged {})
                 }
-                TableEvent::GameSelected { rules, game_run_id } => {
-                    Wire::GameSelected(GameSelected {
-                        rules: Some(rules.clone()),
-                        game_run_id: game_run_id.clone(),
-                    })
-                }
+                TableEvent::GameSelected { .. } => return None,
                 TableEvent::HandStarted { rules, .. } => Wire::HandStarted(HandStarted {
                     rules: Some(rules.clone()),
                     shuffle_commitment: vec![],
@@ -1415,6 +1435,124 @@ mod tests {
         assert_eq!(second.events.len(), 1);
         assert_eq!(second.next_page_token, "");
         assert_ne!(first.events[0].cursor, second.events[0].cursor);
+    }
+
+    #[test]
+    fn game_selection_ends_the_previous_hands_history_window() {
+        // A selection is only possible between hands, so the next run's
+        // GameSelected — and everything after it, up to the next hand
+        // start — is not part of the previous hand: the replay stops
+        // before it, and a hand-stamped chip row after it is attributed
+        // to no hand.
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let table = TableId(session_id.clone());
+        let hand_id = hand_id_of(&service, &session_id);
+        let selection_cursor = service.store().head(&table).expect("head").next_cursor + 1;
+        append_events(
+            &service,
+            &table,
+            vec![
+                // A hand-stamped row inside the hand keeps its link.
+                TableEvent::ChipAdjusted {
+                    entry: dekki_ledger::Entry {
+                        seq: 998,
+                        session: session_id.clone(),
+                        member: MemberId(1),
+                        actor: Some(MemberId(1)),
+                        hand: Some(1),
+                        reason: dekki_ledger::Reason::Commit(dekki_ledger::RequestId(1)),
+                        amount: -40,
+                        balance: 60,
+                    },
+                },
+                TableEvent::GameSelected {
+                    rules: holdem_rules(),
+                    game_run_id: "run-b".to_owned(),
+                },
+                TableEvent::SessionChanged,
+                TableEvent::ChipAdjusted {
+                    entry: dekki_ledger::Entry {
+                        seq: 999,
+                        session: session_id.clone(),
+                        member: MemberId(1),
+                        actor: None,
+                        hand: Some(1),
+                        reason: dekki_ledger::Reason::Award,
+                        amount: 25,
+                        balance: 125,
+                    },
+                },
+                TableEvent::HandStarted {
+                    rules: holdem_rules(),
+                    game_run_id: "run-b".to_owned(),
+                },
+            ],
+        );
+        let replay = service
+            .get_hand(
+                &principal("owner"),
+                &GetHandRequest {
+                    session_id: session_id.clone(),
+                    hand_id: hand_id.clone(),
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("replay succeeds");
+        assert!(!replay.events.is_empty());
+        for view in &replay.events {
+            assert!(
+                view.cursor < selection_cursor,
+                "the replay stops before the selection: {view:?}"
+            );
+            assert!(
+                !matches!(view.event, Some(WireEvent::GameSelected(_))),
+                "a selection is never a hand event: {view:?}"
+            );
+        }
+        // The seeded award after the selection settles nothing: the
+        // first hand stays in progress.
+        assert_eq!(
+            replay.hand.expect("summary").outcome,
+            HandOutcome::Unspecified as i32
+        );
+        // The owner's newest chip row is the seeded award, linked to no
+        // hand; the hand's own blind commit still links to the hand.
+        let rows = service
+            .list_chip_entries(
+                &principal("owner"),
+                &ListChipEntriesRequest {
+                    session_id: session_id.clone(),
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("list succeeds");
+        assert_eq!(rows.entries[0].delta, 25);
+        assert_eq!(rows.entries[0].hand_id, None);
+        assert!(
+            rows.entries[1..]
+                .iter()
+                .any(|row| row.hand_id.as_deref() == Some(hand_id.as_str())),
+            "the hand's own rows keep their link: {:?}",
+            rows.entries
+        );
+        // The next run's hand is listed first, numbered within its run.
+        let hands = service
+            .list_hands(
+                &principal("owner"),
+                &ListHandsRequest {
+                    session_id,
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("list succeeds");
+        assert_eq!(hands.hands.len(), 2);
+        assert_eq!(hands.hands[0].game_run_id, "run-b");
+        assert_eq!(hands.hands[0].hand_number, 1);
+        assert_eq!(hands.hands[1].hand_id, hand_id);
     }
 
     #[test]
@@ -2475,5 +2613,61 @@ mod tests {
             }]
         );
         assert!(!settlements.contains_key("hand-6"));
+    }
+
+    #[test]
+    fn hand_settlements_stop_at_a_game_selection() {
+        // Rows after a selection belong to no hand until the next start:
+        // an award there settles neither the hand before the selection
+        // nor the hand after it.
+        let chip = |cursor: u64, reason: dekki_ledger::Reason, amount: i64| Sequenced {
+            cursor,
+            version: cursor,
+            event: TableEvent::ChipAdjusted {
+                entry: dekki_ledger::Entry {
+                    seq: cursor,
+                    session: "tbl-1".to_owned(),
+                    member: MemberId(2),
+                    actor: None,
+                    hand: Some(1),
+                    reason,
+                    amount,
+                    balance: 0,
+                },
+            },
+        };
+        let events = vec![
+            Sequenced {
+                cursor: 1,
+                version: 1,
+                event: TableEvent::HandStarted {
+                    rules: holdem_rules(),
+                    game_run_id: "run-a".to_owned(),
+                },
+            },
+            chip(
+                2,
+                dekki_ledger::Reason::Commit(dekki_ledger::RequestId(1)),
+                -40,
+            ),
+            Sequenced {
+                cursor: 3,
+                version: 3,
+                event: TableEvent::GameSelected {
+                    rules: holdem_rules(),
+                    game_run_id: "run-b".to_owned(),
+                },
+            },
+            chip(4, dekki_ledger::Reason::Award, 40),
+            Sequenced {
+                cursor: 5,
+                version: 5,
+                event: TableEvent::HandStarted {
+                    rules: holdem_rules(),
+                    game_run_id: "run-b".to_owned(),
+                },
+            },
+        ];
+        assert!(hand_settlements(&events).is_empty());
     }
 }
