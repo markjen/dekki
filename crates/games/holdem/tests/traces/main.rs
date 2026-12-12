@@ -225,3 +225,53 @@ fn two_short_all_ins_cumulatively_reopen_betting_for_original_raiser() {
     assert_eq!(showdown.awards, [(Seat(3), 6), (Seat(4), 32)]);
     assert_eq!(hand.state.stacks[..4], [0, 90, 96, 32]);
 }
+
+#[test]
+fn short_all_in_call_for_less_leaves_deep_players_betting_a_side_pot() {
+    use Action::{AllIn, Call, Check, WagerTo};
+
+    // Button seat 1 raises to 20. Seat 2, the small blind, has only
+    // 15 total, so its all-in is a call for less: it neither raises
+    // the current bet nor reopens anything, and seat 3 still owes the
+    // full 18 to call. Unlike the short all-in raises above, seat 2
+    // can win only the layer it matched.
+    let mut hand = deal(3, 1, &[100, 15, 100]);
+    play(&mut hand, &[(1, WagerTo(20)), (2, AllIn)]);
+    assert!(hand.events.contains(&Event::Called {
+        seat: Seat(2),
+        amount: 14,
+        street_total: 15,
+        all_in: true,
+    }));
+    assert_eq!(hand.state.current_bet, 20);
+    let response = Holdem.legal_options(&hand.state, Seat(3));
+    assert_eq!(response.call_amount, Some(18));
+    play(&mut hand, &[(3, Call)]);
+
+    // Seat 2 is all-in and skipped; the deep players keep betting
+    // into a side pot seat 2 cannot win. Contributions finish at
+    // 30 / 15 / 30, slicing into a 45 main pot (15 x 3, everyone
+    // eligible) and a 30 side pot (15 x 2, seats 1 and 3 eligible).
+    assert_eq!(hand.state.street, Street::Flop);
+    play(&mut hand, &[(3, WagerTo(10)), (1, Call)]);
+    for street in [Street::Turn, Street::River] {
+        assert_eq!(hand.state.street, street);
+        play(&mut hand, &[(3, Check), (1, Check)]);
+    }
+
+    // Board Qc 2h 4h Kh 7s: seat 2 (2d Ks) makes kings and deuces
+    // for the main pot; seat 3 (4d Ts) has a pair of fours, ahead of
+    // seat 1's king high, for the side pot.
+    let Some(Outcome::Showdown(showdown)) = &hand.state.outcome else {
+        panic!("side-pot hand should reach showdown");
+    };
+    assert_eq!(showdown.pots.len(), 2);
+    assert_eq!(showdown.pots[0].amount, 45);
+    assert_eq!(showdown.pots[0].eligible, [Seat(1), Seat(2), Seat(3)]);
+    assert_eq!(showdown.pots[0].winners, [Seat(2)]);
+    assert_eq!(showdown.pots[1].amount, 30);
+    assert_eq!(showdown.pots[1].eligible, [Seat(1), Seat(3)]);
+    assert_eq!(showdown.pots[1].winners, [Seat(3)]);
+    assert_eq!(showdown.awards, [(Seat(2), 45), (Seat(3), 30)]);
+    assert_eq!(hand.state.stacks[..3], [70, 45, 100]);
+}
