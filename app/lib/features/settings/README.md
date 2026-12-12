@@ -16,9 +16,13 @@ plus the app version.
 - `info_site_links.dart` — per-flavor info-site URLs (`dekki.games`,
   `staging.dekki.games`); page paths are provisional until #62 lands the
   site.
+- `hold_to_peek_scope.dart` — publishes the saved hold-to-peek choice to
+  every route, an open table included.
 - `settings_page.dart` — the screen; link opening and version loading are
   injectable for tests.
 
 Account management itself is #88 (sign-in is #69): this screen only shows
-the guest/signed-in status and links out. The hold-to-peek preference is
-consumed by the table UI in later issues (#80, #89–#92).
+the guest/signed-in status and links out. The app publishes the
+hold-to-peek preference through `HoldToPeekScope`
+(`hold_to_peek_scope.dart`), and the live table maps it to its peek mode
+with `tablePeekMode` (#775).

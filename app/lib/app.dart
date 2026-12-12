@@ -39,6 +39,7 @@ class DekkiApp extends StatefulWidget {
 
 class _DekkiAppState extends State<DekkiApp> {
   late DekkiThemeMode _themeMode;
+  HoldToPeek _holdToPeek = HoldToPeek.nearby;
   late final SettingsController _settingsController;
 
   /// Table shown on Home's Table tab; set by Create, Join (including
@@ -116,9 +117,13 @@ class _DekkiAppState extends State<DekkiApp> {
   }
 
   void _onSettingsChanged() {
-    final mode = _settingsController.preferences.appearance;
-    if (mode != _themeMode) {
-      setState(() => _themeMode = mode);
+    final preferences = _settingsController.preferences;
+    if (preferences.appearance != _themeMode ||
+        preferences.holdToPeek != _holdToPeek) {
+      setState(() {
+        _themeMode = preferences.appearance;
+        _holdToPeek = preferences.holdToPeek;
+      });
     }
   }
 
@@ -151,6 +156,10 @@ class _DekkiAppState extends State<DekkiApp> {
       theme: DekkiTheme.light(),
       darkTheme: DekkiTheme.dark(),
       themeMode: _themeMode.toFlutterThemeMode(),
+      // Above the navigator, so every route (an open table included)
+      // follows the saved hold-to-peek choice (#775).
+      builder: (context, child) =>
+          HoldToPeekScope(holdToPeek: _holdToPeek, child: child!),
       routes: <String, WidgetBuilder>{
         if (isDev)
           ComponentGalleryPage.routeName: (context) => ComponentGalleryPage(
