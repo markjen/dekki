@@ -350,7 +350,16 @@ impl State {
     /// minimum wager above the legal full raise and make
     /// `may_raise` compute reopening against a raise nobody made,
     /// wrongly denying raises the reopening rules allow, so that
-    /// admits no action either.
+    /// admits no action either. The same states may park chips on a
+    /// seat past the seat count (the deal zeroes every per-seat
+    /// array past it and actions only touch seated seats):
+    /// conservation counts those arrays, so unseated chips with a
+    /// matching inflated `issued` pass it, while fold-win settlement
+    /// sums all contribution — the winner would collect escrow no
+    /// seated player posted — and showdown decomposes only seated
+    /// contributions before zeroing the rest, burning unseated
+    /// escrow and stranding an unseated stack, so chips on an
+    /// unseated seat admit no action either.
     fn is_live_turn(&self, seat: Seat) -> bool {
         let i = Self::idx(seat);
         if self.outcome.is_some()
@@ -383,6 +392,11 @@ impl State {
             let j = Self::idx(Seat(n));
             self.last_acted_bet[j].is_some_and(|marker| marker > self.street_bet[j])
         }) {
+            return false;
+        }
+        if (usize::from(self.seats())..MAX_SEATS)
+            .any(|j| self.stacks[j] > 0 || self.street_bet[j] > 0 || self.contribution[j] > 0)
+        {
             return false;
         }
         let conserved = self
@@ -3001,6 +3015,65 @@ mod tests {
         assert_eq!(short.last_full_raise, 2);
         assert_eq!(Holdem.legal_options(&short, Seat(1)).call_amount, Some(1));
         assert_eq!(Holdem.legal_options(&short, Seat(1)).wager, Some((3, 100)));
+    }
+
+    #[test]
+    fn restored_unseated_seats_must_hold_no_chips() {
+        // Regression: `State` is public and deserializable, so a restored
+        // or hand-built state can park chips on a seat past `seat_count`,
+        // which no engine state has: the deal zeroes every per-seat array
+        // past the seat count and actions only touch seated seats. Chip
+        // conservation counts those arrays, so unseated chips with a
+        // matching inflated `issued` passed every existing gate, while
+        // fold-win settlement sums ALL contribution (the winner collects
+        // escrow no seated player posted) and showdown decomposes only
+        // seated contributions, then zeroes the rest (unseated escrow
+        // burned, an unseated stack stranded).
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_eq!(state.current_bet, 2);
+
+        // Index 3 is Seat(4), past the 3-seat hand. Each chip array, with
+        // `issued` inflated to keep conservation exact.
+        let mut unseated_stack = state.clone();
+        unseated_stack.stacks[3] = 50;
+        unseated_stack.issued += 50;
+        let mut unseated_contribution = state.clone();
+        unseated_contribution.contribution[3] = 50;
+        unseated_contribution.issued += 50;
+        let mut unseated_street_bet = state.clone();
+        unseated_street_bet.street_bet[3] = 50;
+        unseated_street_bet.contribution[3] = 50;
+        unseated_street_bet.issued += 50;
+
+        for bad in [
+            &unseated_stack,
+            &unseated_contribution,
+            &unseated_street_bet,
+        ] {
+            assert_eq!(Holdem.legal_options(bad, Seat(1)), LegalOptions::default());
+            assert!(Holdem.legal_actions(bad, &cards, Seat(1)).is_empty());
+            assert_eq!(Holdem.automatic_action(bad, &cards, Seat(1)), None);
+            for action in [
+                Action::Check,
+                Action::Call,
+                Action::Fold,
+                Action::AllIn,
+                Action::WagerTo(4),
+            ] {
+                assert!(
+                    matches!(
+                        Holdem.apply(bad, &cards, Seat(1), &action),
+                        Err(Error::IllegalAction)
+                    ),
+                    "{action:?} must be refused when an unseated seat holds chips"
+                );
+            }
+        }
+
+        // The consistent state still acts normally.
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).wager, Some((4, 100)));
     }
 
     #[test]
