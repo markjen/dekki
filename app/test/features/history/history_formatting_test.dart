@@ -135,6 +135,86 @@ void main() {
     });
   });
 
+  group('chipEntrySpokenLabel', () {
+    test('reads an award as one label, change in words', () {
+      // The visible row is fragments (`Pot award · Hand 12` /
+      // `Pot award · Balance 1,150` / `+510`): direction rides on the
+      // sign alone and no unit is named. The lobby chip ledger reads
+      // the same row as one spoken label; History matches it, and
+      // does not repeat the kind the title already carries.
+      final entry = ChipEntry(
+        handId: 'hand-12',
+        memberId: 'rowan',
+        delta: Int64(510),
+        balanceAfter: Int64(1150),
+        reason: 'Pot award · Hand 12',
+        kind: ChipEntryKind.CHIP_ENTRY_KIND_AWARD,
+      );
+      expect(
+        chipEntrySpokenLabel(entry, handNumber: 12),
+        'Pot award · Hand 12. Added 510 chips. '
+        'Balance after: 1,150 chips.',
+      );
+    });
+
+    test('names kind and actor the title leaves out', () {
+      final entry = ChipEntry(
+        memberId: 'rowan',
+        actorMemberId: 'priya',
+        delta: Int64(240),
+        balanceAfter: Int64(1000),
+        reason: 'top-up to 1,000',
+        kind: ChipEntryKind.CHIP_ENTRY_KIND_HOST_ADJUSTMENT,
+      );
+      expect(
+        chipEntrySpokenLabel(entry),
+        'top-up to 1,000. Host adjustment · by priya. '
+        'Added 240 chips. Balance after: 1,000 chips.',
+      );
+    });
+
+    test('reads removals, zero changes and single chips', () {
+      final contribution = ChipEntry(
+        handId: 'hand-12',
+        memberId: 'rowan',
+        actorMemberId: 'rowan',
+        delta: Int64(-140),
+        balanceAfter: Int64(640),
+        reason: 'chips committed to the hand',
+        kind: ChipEntryKind.CHIP_ENTRY_KIND_CONTRIBUTION,
+      );
+      expect(
+        chipEntrySpokenLabel(contribution, handNumber: 12),
+        'chips committed to the hand · Hand 12. Contribution. '
+        'Removed 140 chips. Balance after: 640 chips.',
+      );
+      final unchanged = ChipEntry(
+        delta: Int64.ZERO,
+        balanceAfter: Int64(1),
+        kind: ChipEntryKind.CHIP_ENTRY_KIND_REFUND,
+      );
+      expect(
+        chipEntrySpokenLabel(unchanged),
+        'Refund. No chips added or removed. Balance after: 1 chip.',
+      );
+      final single = ChipEntry(
+        delta: Int64(-1),
+        balanceAfter: Int64.ZERO,
+        reason: 'ante',
+        kind: ChipEntryKind.CHIP_ENTRY_KIND_CONTRIBUTION,
+      );
+      expect(
+        chipEntrySpokenLabel(single),
+        'ante. Contribution. Removed 1 chip. Balance after: 0 chips.',
+      );
+    });
+
+    test('balance card label names the unit', () {
+      expect(chipBalanceSpokenLabel(Int64(1150)), 'Balance: 1,150 chips');
+      expect(chipBalanceSpokenLabel(Int64(1)), 'Balance: 1 chip');
+    });
+  });
+
   group('handResultLabel', () {
     test('in-progress hands have no result', () {
       final hand = HandSummary(

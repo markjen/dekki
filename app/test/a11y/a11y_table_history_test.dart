@@ -12,6 +12,10 @@
 /// in a list (the gap fixed for the Home row actions in #640); and a
 /// chip row linked to a hand was a button with nothing saying tapping
 /// it opens that hand's replay, unlike the unlinked rows beside it.
+/// The chips balance card and rows also read as fragments with the
+/// delta's direction on its sign alone and no chips unit, where the
+/// lobby chip ledger over the same rows reads each as one spoken
+/// label; they now match it.
 library;
 
 import 'dart:ui' as ui;
@@ -144,16 +148,22 @@ void main() {
       await checkA11yGuidelines(tester);
 
       final nodes = await _semantics(tester);
-      // The balance card reads as one label with its amount.
-      expect(_labelled(nodes, 'Balance\n1,150'), hasLength(1));
-      // A row linked to a hand is a button whose hint names the
-      // replay it opens; the unlinked top-up is not a button and
+      // The balance card reads as one label naming its unit, as the
+      // lobby chip ledger announces its balance.
+      expect(_labelled(nodes, 'Balance: 1,150 chips'), hasLength(1));
+      // Each chip row reads as one spoken label with the change in
+      // words — not fragments with the direction on the delta's sign
+      // alone. A row linked to a hand is a button whose hint names
+      // the replay it opens; the unlinked top-up is not a button and
       // carries no such hint.
-      const linked = 'Pot award · Hand 12\nPot award · Balance 1,150\n+510';
+      const linked =
+          'Pot award · Hand 12. Added 510 chips. '
+          'Balance after: 1,150 chips.';
       _expectButton(nodes, linked);
       expect(_labelled(nodes, linked).single.hint, 'Opens hand 12 replay');
       const unlinked =
-          'top-up to 1,000\nHost adjustment · by priya · Balance 1,000\n+240';
+          'top-up to 1,000. Host adjustment · by priya. '
+          'Added 240 chips. Balance after: 1,000 chips.';
       final unlinkedMatches = _labelled(nodes, unlinked);
       expect(unlinkedMatches, hasLength(1));
       expect(unlinkedMatches.single.flagsCollection.isButton, isFalse);

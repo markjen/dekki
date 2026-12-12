@@ -188,6 +188,53 @@ String? chipEntryActorLabel(ChipEntry entry) {
   return 'by ${entry.actorMemberId}';
 }
 
+/// A chip amount as a screen reader should hear it, unit included and
+/// singularised: `1 chip`, `1,150 chips`. Mirrors the lobby chip
+/// ledger's spoken amounts over the same rows.
+String spokenChipAmount(Int64 amount) =>
+    '${formatChipAmount(amount)} ${amount == Int64.ONE ? 'chip' : 'chips'}';
+
+/// Spoken label for the chips balance card: `Balance: 1,150 chips`,
+/// as the lobby chip ledger announces its balance header — one stop
+/// naming the amount and its unit, not "Balance" and a bare number.
+String chipBalanceSpokenLabel(Int64 balance) =>
+    'Balance: ${spokenChipAmount(balance)}';
+
+/// One spoken label for a chip row: its title, kind and actor when
+/// the title does not already name them, the change in words, and the
+/// balance after it.
+///
+/// The visible row carries the delta's direction by sign and color
+/// alone and never names the chips unit; the lobby chip ledger over
+/// the same [ChipEntry] rows already reads each row this way, so
+/// History matches it: `top-up to 1,000. Host adjustment · by priya.
+/// Added 240 chips. Balance after: 1,000 chips.`
+String chipEntrySpokenLabel(ChipEntry entry, {int? handNumber}) {
+  final title = chipEntryTitle(
+    entry,
+    handNumber: handNumber,
+  ).replaceFirst(RegExp(r'\.$'), '');
+  final kind = chipKindLabel(entry.kind);
+  final actor = chipEntryActorLabel(entry);
+  // The kind is already spoken when the title carries it (the fake
+  // source's `Pot award · Hand 12`, or the no-reason fallback);
+  // repeating it would read the same words twice.
+  final detail = [if (!title.contains(kind)) kind, ?actor].join(' · ');
+  final change = switch (entry.delta) {
+    final delta when delta > Int64.ZERO => 'Added ${spokenChipAmount(delta)}',
+    final delta when delta < Int64.ZERO =>
+      'Removed ${spokenChipAmount(-delta)}',
+    _ => 'No chips added or removed',
+  };
+  final label = [
+    title,
+    if (detail.isNotEmpty) detail,
+    change,
+    'Balance after: ${spokenChipAmount(entry.balanceAfter)}',
+  ].join('. ');
+  return '$label.';
+}
+
 /// One group of hands sharing a game and a completion date, in the order
 /// the API returned them (newest first). [inProgress] hands have no
 /// outcome yet; a finished group can still have a null [date] when the

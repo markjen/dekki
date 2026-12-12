@@ -452,12 +452,19 @@ class _ChipsView extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       children: [
         if (entries.isNotEmpty) ...[
-          Card(
-            child: ListTile(
-              title: const Text('Balance'),
-              trailing: Text(
-                formatChipAmount(entries.first.balanceAfter),
-                style: Theme.of(context).textTheme.titleLarge,
+          // One stop naming the amount and its unit, as the lobby
+          // chip ledger announces its balance (#115).
+          Semantics(
+            container: true,
+            label: chipBalanceSpokenLabel(entries.first.balanceAfter),
+            excludeSemantics: true,
+            child: Card(
+              child: ListTile(
+                title: const Text('Balance'),
+                trailing: Text(
+                  formatChipAmount(entries.first.balanceAfter),
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
               ),
             ),
           ),
@@ -519,17 +526,29 @@ class _ChipRow extends StatelessWidget {
       ),
       onTap: entry.hasHandId() ? () => onOpenHand(entry.handId) : null,
     );
-    if (!entry.hasHandId()) {
-      return row;
-    }
-    // Nothing on a linked row says tapping it leaves the ledger for
-    // that hand's replay; give screen readers the same cue as a hint
-    // (#115), as with the Settings browser links (#639). The hand
-    // number is only known when the hand is in the loaded hands.
+    // One stop per row (#115): the visible fragments carry the
+    // delta's direction by sign and color alone and never name the
+    // chips unit, so the row reads as one spoken label — title, kind
+    // and actor, the change in words, the balance after — as the
+    // lobby chip ledger reads the same rows. A linked row stays a
+    // button: excluding the tile's semantics drops its tap action, so
+    // this node carries the button flag, enabled state and tap
+    // itself, plus the hint that tapping leaves the ledger for that
+    // hand's replay (as with the Settings browser links, #639). The
+    // hand number is only known when the hand is in the loaded hands.
+    final linked = entry.hasHandId();
     return Semantics(
-      hint: handNumber != null
-          ? 'Opens hand $handNumber replay'
-          : 'Opens hand replay',
+      container: true,
+      label: chipEntrySpokenLabel(entry, handNumber: handNumber),
+      excludeSemantics: true,
+      button: linked,
+      enabled: linked ? true : null,
+      hint: linked
+          ? (handNumber != null
+                ? 'Opens hand $handNumber replay'
+                : 'Opens hand replay')
+          : null,
+      onTap: linked ? () => onOpenHand(entry.handId) : null,
       child: row,
     );
   }
