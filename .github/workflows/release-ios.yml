@@ -127,6 +127,34 @@ jobs:
             echo "Configure them per docs/runbooks/release-mobile.md before tagging a release." >&2
             exit 1
           fi
+          # A present but malformed App Store Connect API key secret (a
+          # truncated paste, the wrong file, key ID and issuer ID
+          # swapped) otherwise passes here and only fails in the export
+          # step — after the FFI build, Flutter build, signing, and
+          # archive — with a cryptic xcodebuild authentication error.
+          # Validate the shapes now, naming the offending secret; the
+          # key material is only piped through openssl, never written
+          # to disk or printed. This cannot prove the key is the right
+          # team's or unrevoked — only the upload can.
+          if [[ ! "$IOS_ASC_API_KEY_ID" =~ ^[A-Za-z0-9]{10}$ ]]; then
+            echo "IOS_ASC_API_KEY_ID is not a 10-character App Store Connect API key ID; check it was not swapped with the issuer ID and update the secret." >&2
+            exit 1
+          fi
+          if [[ ! "$IOS_ASC_API_KEY_ISSUER_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+            echo "IOS_ASC_API_KEY_ISSUER_ID is not a UUID; check it was not swapped with the key ID and update the secret." >&2
+            exit 1
+          fi
+          if ! printf '%s' "$IOS_ASC_API_KEY_P8_BASE64" | base64 --decode 2>/dev/null \
+              | openssl pkey -noout 2>/dev/null; then
+            echo "IOS_ASC_API_KEY_P8_BASE64 does not decode to a parseable private key; re-encode the App Store Connect API key .p8 file and update the secret." >&2
+            exit 1
+          fi
+          if ! printf '%s' "$IOS_ASC_API_KEY_P8_BASE64" | base64 --decode 2>/dev/null \
+              | openssl pkey -text -noout 2>/dev/null \
+              | grep -Eq 'prime256v1|NIST P-256'; then
+            echo "IOS_ASC_API_KEY_P8_BASE64 is not an EC P-256 key, so it is not an App Store Connect API key .p8; re-encode the .p8 file and update the secret." >&2
+            exit 1
+          fi
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false

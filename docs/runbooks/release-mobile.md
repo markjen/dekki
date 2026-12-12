@@ -38,7 +38,13 @@ GitHub environment `ios-testflight` already exists and is restricted to
 - `IOS_ASC_API_KEY_ID` is the API key ID.
 - `IOS_ASC_API_KEY_ISSUER_ID` is the issuer ID.
 - `IOS_ASC_API_KEY_P8_BASE64` contains the base64-encoded API key
-  `.p8` file.
+  `.p8` file. Before building anything, the workflow validates the
+  shapes of the three API key secrets — a 10-character key ID, a UUID
+  issuer ID, and a `.p8` that decodes to an EC P-256 private key — so a
+  truncated paste, the wrong file, or swapped key/issuer IDs fail in
+  seconds naming the secret, instead of at export after archiving. That
+  check cannot prove the key belongs to the right team or is unrevoked;
+  only the upload can.
 
 Create a tag such as `ios/v0.2.3` on the reviewed release commit. The
 workflow builds the embedded-host xcframework, builds the production
