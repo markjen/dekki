@@ -102,6 +102,11 @@ Map<String, String> _headers(String? token) => {
   if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
 };
 
+/// Default timeout for invite/session RPCs, so stalled mobile
+/// connections fail into the caller's retry instead of hanging
+/// indefinitely (#737).
+const Duration defaultInviteTimeout = Duration(seconds: 15);
+
 /// Create a session (table) over Connect ProtoJSON.
 ///
 /// [request] must carry a [newInviteRequestId] ID, the title and the
@@ -111,12 +116,15 @@ Future<CreateSessionResponse> createSession(
   Uri base, {
   required CreateSessionRequest request,
   required String? token,
+  Duration timeout = defaultInviteTimeout,
 }) async {
-  final response = await client.post(
-    base.resolve('/dekki.card.v1.CardTableService/CreateSession'),
-    headers: _headers(token),
-    body: jsonEncode(request.toProto3Json()),
-  );
+  final response = await client
+      .post(
+        base.resolve('/dekki.card.v1.CardTableService/CreateSession'),
+        headers: _headers(token),
+        body: jsonEncode(request.toProto3Json()),
+      )
+      .timeout(timeout);
   if (response.statusCode != 200) {
     throw InviteConnectError._fromResponse(response);
   }
@@ -132,12 +140,15 @@ Future<ResolveInviteResponse> resolveInvite(
   Uri base, {
   required ResolveInviteRequest request,
   required String? token,
+  Duration timeout = defaultInviteTimeout,
 }) async {
-  final response = await client.post(
-    base.resolve('/dekki.card.v1.CardTableService/ResolveInvite'),
-    headers: _headers(token),
-    body: jsonEncode(request.toProto3Json()),
-  );
+  final response = await client
+      .post(
+        base.resolve('/dekki.card.v1.CardTableService/ResolveInvite'),
+        headers: _headers(token),
+        body: jsonEncode(request.toProto3Json()),
+      )
+      .timeout(timeout);
   if (response.statusCode != 200) {
     throw InviteConnectError._fromResponse(response);
   }
@@ -154,12 +165,15 @@ Future<JoinSessionResponse> joinSession(
   Uri base, {
   required JoinSessionRequest request,
   required String? token,
+  Duration timeout = defaultInviteTimeout,
 }) async {
-  final response = await client.post(
-    base.resolve('/dekki.card.v1.CardTableService/JoinSession'),
-    headers: _headers(token),
-    body: jsonEncode(request.toProto3Json()),
-  );
+  final response = await client
+      .post(
+        base.resolve('/dekki.card.v1.CardTableService/JoinSession'),
+        headers: _headers(token),
+        body: jsonEncode(request.toProto3Json()),
+      )
+      .timeout(timeout);
   if (response.statusCode != 200) {
     throw InviteConnectError._fromResponse(response);
   }

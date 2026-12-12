@@ -66,6 +66,7 @@ final class IdentityPlatformAuth implements TableTokenProvider {
     required this.apiKey,
     SecureValueStore? store,
     http.Client? httpClient,
+    this.timeout = const Duration(seconds: 15),
   }) : _store = store ?? const FlutterSecureValueStore(),
        _client = httpClient ?? http.Client();
 
@@ -74,6 +75,18 @@ final class IdentityPlatformAuth implements TableTokenProvider {
   final String? apiKey;
   final SecureValueStore _store;
   final http.Client _client;
+
+  /// Bound on sign-up and refresh HTTP calls so a stalled mobile
+  /// connection surfaces a [TimeoutException] instead of hanging.
+  final Duration timeout;
+
+  /// In-memory credential fallback used only when secure storage fails
+  /// to read or write (e.g. broken web crypto / private mode, #737), so
+  /// a tab keeps one guest principal across CreateSession → GetSession
+  /// instead of minting a fresh guest on every call. Never overrides a
+  /// working store that was cleared externally (e.g. Clear guest data).
+  _GuestCredential? _cached;
+  bool _storeWriteFailed = false;
 
   /// A sign-in or refresh already in flight; concurrent callers share it
   /// instead of minting a second guest. [_inFlightRefresh] records
@@ -150,6 +163,8 @@ final class IdentityPlatformAuth implements TableTokenProvider {
   /// Drops the stored credential (sign-out, #69). The next [token]
   /// call signs up a fresh guest — a new principal with no tables.
   Future<void> clearCredential() async {
+    _cached = null;
+    _storeWriteFailed = false;
     // Best-effort, matching _saveStored (#737): a store that throws
     // must not fail sign-out.
     try {
@@ -190,9 +205,8 @@ final class IdentityPlatformAuth implements TableTokenProvider {
 
   Future<_GuestCredential?> _readStored() async {
     // A store that throws (web secure storage can fail decryption,
-    // quota, or private-mode checks) reads as "no credential": the
-    // caller signs up fresh instead of failing every token call
-    // forever with no request ever reaching the service (#737).
+    // quota, or private-mode checks) falls back to the in-memory
+    // credential minted earlier in this tab, or null if none yet (#737).
     final String? idToken;
     final String? refreshToken;
     final String? expiresAt;
@@ -201,8 +215,12 @@ final class IdentityPlatformAuth implements TableTokenProvider {
       refreshToken = await _store.read(_refreshTokenKey);
       expiresAt = await _store.read(_expiresAtKey);
     } on Object {
-      return null;
+      return _cached;
     }
+    // A failed write means durable storage does not hold the current
+    // credential — it may hold a previous guest or a mixed triple
+    // from a partial write — so the in-memory credential wins (#737).
+    if (_storeWriteFailed && _cached != null) return _cached;
     if (idToken == null || refreshToken == null || expiresAt == null) {
       return null;
     }
@@ -215,26 +233,33 @@ final class IdentityPlatformAuth implements TableTokenProvider {
     );
   }
 
-  /// Persist [credential], best-effort: a store that throws must not
-  /// discard a token that was just minted (#737). The next call
-  /// simply signs up or refreshes again.
+  /// Persist [credential], best-effort: always keep it in memory for
+  /// this tab and attempt durable storage so a store that throws
+  /// neither discards the minted token nor forces a fresh guest on the
+  /// next call (#737).
   Future<void> _saveStored(_GuestCredential credential) async {
+    _cached = credential;
     try {
       await _store.write(_idTokenKey, credential.idToken);
       await _store.write(_refreshTokenKey, credential.refreshToken);
       await _store.write(_expiresAtKey, credential.expiresAtMs.toString());
+      _storeWriteFailed = false;
     } on Object {
-      // Persistence is an optimization; the token still counts.
+      // Persistence is an optimization; the in-memory fallback keeps
+      // this principal alive for the tab.
+      _storeWriteFailed = true;
     }
   }
 
   /// Anonymous sign-up: one fresh Identity Platform user.
   Future<String?> _signUp(String apiKey) async {
-    final response = await _client.post(
-      Uri.parse('$_signUpUrl?key=${Uri.encodeQueryComponent(apiKey)}'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'returnSecureToken': true}),
-    );
+    final response = await _client
+        .post(
+          Uri.parse('$_signUpUrl?key=${Uri.encodeQueryComponent(apiKey)}'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'returnSecureToken': true}),
+        )
+        .timeout(timeout);
     if (response.statusCode != 200) return null;
     final Object? body = jsonDecode(utf8.decode(response.bodyBytes));
     if (body is! Map<String, Object?>) return null;
@@ -264,12 +289,14 @@ final class IdentityPlatformAuth implements TableTokenProvider {
     String apiKey,
     String refreshToken,
   ) async {
-    final response = await _client.post(
-      Uri.parse('$_refreshUrl?key=${Uri.encodeQueryComponent(apiKey)}'),
-      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-      body:
-          'grant_type=refresh_token&refresh_token=${Uri.encodeQueryComponent(refreshToken)}',
-    );
+    final response = await _client
+        .post(
+          Uri.parse('$_refreshUrl?key=${Uri.encodeQueryComponent(apiKey)}'),
+          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+          body:
+              'grant_type=refresh_token&refresh_token=${Uri.encodeQueryComponent(refreshToken)}',
+        )
+        .timeout(timeout);
     if (response.statusCode != 200) {
       return (idToken: null, dead: response.statusCode == 400);
     }
