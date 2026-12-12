@@ -60,6 +60,23 @@ run "plan_defaults" {
     condition     = length(google_storage_bucket_iam_member.audit_iam_reader) == 6 && length(google_cloud_tasks_queue_iam_member.timers_iam_reader) == 6
     error_message = "With the sandbox gate off, each IAM-reader resource must keep exactly the staging/production members (own plan/apply plus the production cross-project pair on staging)."
   }
+
+  # #787: the runtime identity may delete Identity Platform users and
+  # nothing else, in staging and production only.
+  assert {
+    condition     = length(google_project_iam_custom_role.identity_user_deleter) == 2 && !contains(keys(google_project_iam_custom_role.identity_user_deleter), "sandbox")
+    error_message = "The dekki_identity_user_deleter role must exist in staging and production only."
+  }
+
+  assert {
+    condition     = alltrue([for r in google_project_iam_custom_role.identity_user_deleter : r.permissions == toset(["firebaseauth.users.delete"])])
+    error_message = "The dekki_identity_user_deleter role must carry exactly firebaseauth.users.delete."
+  }
+
+  assert {
+    condition     = google_project_iam_member.runtime_identity_user_deleter["staging"].member == "serviceAccount:dekki-runtime-staging@dekki-staging.iam.gserviceaccount.com" && google_project_iam_member.runtime_identity_user_deleter["production"].member == "serviceAccount:dekki-runtime-production@dekki-prod.iam.gserviceaccount.com" && length(google_project_iam_member.runtime_identity_user_deleter) == 2
+    error_message = "The user-deleter role must be granted to exactly the staging and production runtime identities."
+  }
 }
 
 run "plan_sandbox_members_enabled" {
