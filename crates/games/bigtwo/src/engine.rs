@@ -615,19 +615,18 @@ fn current_combination(state: &BigTwoState) -> Option<Option<Combination>> {
 /// the Trick zone holds exactly the current play (so no table card is
 /// still in a hand or already discarded, and no card is stranded on
 /// the table of a fresh lead), every card is in a hand, the Trick, or
-/// the discard (see [`card_locations_are_legal`]), no hand holds more than the 13 cards
-/// it was dealt, and before the first play the
-/// table is empty, nobody has passed or finished, and the turn belongs
-/// to the opening leader (the 3♦ holder, or the previous winner); the
-/// finish order is exactly the empty-handed seats (nobody, under
-/// stop-on-first-out, whose hand ends at the first empty hand; at least
-/// two active seats otherwise), the turn belongs to an active seat that
-/// has not passed, only active seats are marked passed, and the
-/// combination on the table is itself consistent (see
-/// [`current_combination`]). The opening flag must also match the
-/// played cards: before the opening play the deal is pristine (13
-/// cards in each hand, nothing in the Trick or discard), and once it
-/// is done at least one card has been played. A restored state
+/// the discard (see [`card_locations_are_legal`]), no hand holds more
+/// than the 13 cards it was dealt, and the opening flag matches the
+/// played cards: before the first play the deal is pristine (13 cards
+/// in each hand, nothing in the Trick or discard), nobody has passed
+/// or finished, and the turn belongs to the opening leader (the 3♦
+/// holder, or the previous winner), while once the opening is done at
+/// least one card has been played; the finish order is exactly the
+/// empty-handed seats (nobody, under stop-on-first-out, whose hand
+/// ends at the first empty hand; at least two active seats otherwise),
+/// the turn belongs to an active seat that has not passed, only active
+/// seats are marked passed, and the combination on the table is itself
+/// consistent (see [`current_combination`]). A restored state
 /// breaking these invariants is refused rather than played on into a
 /// duplicated or bogus finish order. The current owner may be
 /// finished — going out on the current combination is legal — so the
@@ -1439,7 +1438,7 @@ mod tests {
                     card(Rank::Three, Suit::Clubs),
                 ]),
             )
-            .expect("opening play");
+            .expect("seat 1 leads the pair of 3s");
         // Seats 1, 2 and 3 hold no pair, so each can only pass.
         let mut state = first.state;
         let mut cards = first.cards;
