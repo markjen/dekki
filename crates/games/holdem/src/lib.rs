@@ -546,12 +546,22 @@ impl Holdem {
     ///
     /// # Panics
     ///
-    /// Fewer than two eligible seats, or `button` not among them: a
-    /// caller bug, refused loudly instead of cycling the table forever.
+    /// Fewer than two eligible seats, `button` not among them, or an
+    /// eligible seat duplicated or outside `1..=seat_count`: a caller
+    /// bug, refused loudly instead of cycling the table forever or
+    /// returning an invalid blind seat.
     #[must_use]
     pub fn blind_seats(button: Seat, eligible: &[Seat], seat_count: u8) -> (Seat, Seat) {
         assert!(
-            eligible.len() >= 2 && eligible.contains(&button),
+            eligible.len() >= 2
+                && eligible.contains(&button)
+                && eligible
+                    .iter()
+                    .all(|seat| seat.0 >= 1 && seat.0 <= seat_count)
+                && eligible
+                    .iter()
+                    .enumerate()
+                    .all(|(index, seat)| !eligible[..index].contains(seat)),
             "blind_seats needs at least two eligible seats including the button"
         );
         if eligible.len() == 2 {
@@ -2105,6 +2115,21 @@ mod tests {
     #[should_panic(expected = "blind_seats needs at least two eligible seats")]
     fn blind_seats_refuses_a_single_eligible_seat() {
         let _ = Holdem::blind_seats(Seat(2), &[Seat(2)], 3);
+    }
+
+    #[test]
+    #[should_panic(expected = "blind_seats needs at least two eligible seats")]
+    fn blind_seats_refuses_an_out_of_range_eligible_seat() {
+        // Regression: this returned Seat(9) as the big blind instead of
+        // refusing the invalid eligible set.
+        let _ = Holdem::blind_seats(Seat(1), &[Seat(1), Seat(9)], 3);
+    }
+
+    #[test]
+    #[should_panic(expected = "blind_seats needs at least two eligible seats")]
+    fn blind_seats_refuses_duplicate_eligible_seats() {
+        // Regression: this returned Seat(2) for both blinds.
+        let _ = Holdem::blind_seats(Seat(2), &[Seat(2), Seat(2), Seat(2)], 3);
     }
 
     #[test]
