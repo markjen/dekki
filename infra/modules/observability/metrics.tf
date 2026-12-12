@@ -23,6 +23,13 @@
 # denominator. Archived-phase lines emit but are not counted: an
 # archived table is not live.
 #
+# `dekki_poll_latency_ms` is the distribution of `latency_ms` over the
+# successful `GetSession` rpc lines — the view clients poll while
+# waiting for opponents or their turn, so its p95 is the server-side
+# active-wait series (#101), narrower than the all-RPC distribution.
+# Failed polls are excluded: they are in `dekki_rpc_errors`, and a fast
+# refusal would flatter the wait figure.
+#
 # `dekki_create_session_errors` counts the `event="rpc"` lines for
 # `CreateSession` that did not return `ok`, excluding
 # `invalid_argument` — name validation and malformed requests are user
@@ -69,6 +76,24 @@ resource "google_logging_metric" "rpc_latency" {
   name        = "dekki_rpc_latency_ms"
   description = "Dekki RPC latency distribution in milliseconds, from the structured rpc log lines (#101)."
   filter      = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${var.service_name}\" AND jsonPayload.event=\"rpc\""
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "DISTRIBUTION"
+    unit        = "ms"
+  }
+  value_extractor = "EXTRACT(jsonPayload.latency_ms)"
+  bucket_options {
+    explicit_buckets {
+      bounds = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]
+    }
+  }
+}
+
+resource "google_logging_metric" "poll_latency" {
+  project     = var.project_id
+  name        = "dekki_poll_latency_ms"
+  description = "Dekki GetSession poll latency distribution in milliseconds, successful polls only, from the structured rpc log lines. Its p95 is the server-side active-wait series (#101)."
+  filter      = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${var.service_name}\" AND jsonPayload.event=\"rpc\" AND jsonPayload.method=\"GetSession\" AND jsonPayload.code=\"ok\""
   metric_descriptor {
     metric_kind = "DELTA"
     value_type  = "DISTRIBUTION"

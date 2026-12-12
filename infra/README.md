@@ -1045,9 +1045,12 @@ hosts. What it creates:
   `invalid_argument`, #587), `dekki_commit_latency_ms` (distribution,
   successful store commits only), `dekki_table_liveness_idle` and
   `dekki_table_liveness_playing` (authorized table views by lifecycle
-  phase; the idle rate is the cost-per-idle-table-hour denominator).
+  phase; the idle rate is the cost-per-idle-table-hour denominator),
+  `dekki_poll_latency_ms` (distribution, successful `GetSession`
+  polls only; its p95 is the active-wait series).
 - **Operations dashboard** per environment: RPC rate/errors, latency
-  p95 (Cloud Run, RPC log and store commit), Firestore reads/writes,
+  p95 (Cloud Run, RPC log, store commit and active-wait poll),
+  Firestore reads/writes,
   hands started and invite lockouts, table liveness by phase,
   plus the cost-metric formulas (dollars per 1,000 hands, cost per
   idle table-hour) as a text tile. No cost figure on it is measured
