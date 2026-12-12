@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api/identity_auth.dart';
@@ -7,6 +8,7 @@ import 'core/core.dart';
 import 'features/account/account_auth.dart';
 import 'features/account/auth_provider_client.dart';
 import 'features/account/delete_guest_data.dart';
+import 'features/account/provider_credential_source.dart';
 import 'features/account/sign_in_sheet.dart';
 import 'features/history/history_source.dart';
 import 'features/home/home_shell.dart';
@@ -82,10 +84,13 @@ class _DekkiAppState extends State<DekkiApp> {
       final authClient = IdentityToolkitAccountAuthClient(
         apiKey: widget.config.identityApiKey,
         guestAuth: guestAuth,
-        // Platform credential sources land with the provider
-        // configuration (#69); until then sign-in explains itself
-        // and guest play is unaffected.
-        credentialSource: const UnavailableProviderCredentialSource(),
+        // Platform credential sources (#69): Google (native/GIS)
+        // and Apple (native/web). Each answers unavailable until
+        // its operator configuration lands, so guest play is
+        // unaffected while providers are unconfigured.
+        credentialSource: PlatformProviderCredentialSource(
+          config: widget.config,
+        ),
         requestUri: widget.config.joinLinkBase,
       );
       authClient.restore().catchError((Object _) {}).then((_) {
@@ -192,8 +197,14 @@ class _DekkiAppState extends State<DekkiApp> {
         settingsBuilder: (context) {
           final accountController = _accountController;
           final providers = <AccountProvider>[
-            if (widget.config.googleSignInEnabled) AccountProvider.google,
-            if (widget.config.appleSignInEnabled) AccountProvider.apple,
+            // Offered only when enabled *and* configured (#69):
+            // never a button that leads to a broken sign-in.
+            if (widget.config.googleSignInAvailable) AccountProvider.google,
+            // Android Apple sign-in is gated off until the
+            // callback bounce endpoint lands (#69).
+            if (widget.config.appleSignInAvailable &&
+                (kIsWeb || defaultTargetPlatform != TargetPlatform.android))
+              AccountProvider.apple,
           ];
           // The Settings route is pushed over Home, so rebuilding
           // this app state does not rebuild the open page: listen to

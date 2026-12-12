@@ -84,6 +84,21 @@ domains: the Firebase defaults (`<project>.firebaseapp.com`,
 (`play.staging.dekki.games`, `play.dekki.games`), declared in the
 same Terraform file.
 
+The app side is complete but dormant: platform credential sources
+(native Google, Google Identity Services One Tap on web, Sign in
+with Apple native/web; Android Apple gated off until its callback
+bounce endpoint lands) exchange provider ID tokens at
+`accounts:signInWithIdp`, linking to the guest in place. A
+provider button appears only when the build sets both its enable
+define (`DEKKI_GOOGLE_SIGN_IN` / `DEKKI_APPLE_SIGN_IN`, fed by the
+web deploy workflows from repo variables) and its public client
+ID define (`DEKKI_GOOGLE_WEB_CLIENT_ID`,
+`DEKKI_GOOGLE_IOS_CLIENT_ID`, `DEKKI_APPLE_SERVICES_ID`); until
+the operator supplies those plus the IdP credentials above,
+players see guest play only. Firebase Android/Apple/web app
+registrations are Terraform (`infra/modules/firebase_apps`);
+enabling a provider is configuration only, no code change.
+
 ## Upgrading a guest to an account
 
 A principal is identified by `(iss, sub)` only — the sign-in provider is

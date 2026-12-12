@@ -12,6 +12,14 @@ void main() {
         AppFlavor.staging,
         apiBaseUrlOverride: AppConfig.environmentApiBaseUrlOverride(),
         identityApiKey: AppConfig.environmentIdentityApiKey(),
+        // Provider sign-in (#69): defines stay unset (buttons
+        // hidden, guest play only) until the deploy workflow sets
+        // them after the provider exists for this environment.
+        googleSignInEnabled: AppConfig.environmentGoogleSignInEnabled(),
+        appleSignInEnabled: AppConfig.environmentAppleSignInEnabled(),
+        googleWebClientId: AppConfig.environmentGoogleWebClientId(),
+        googleIosClientId: AppConfig.environmentGoogleIosClientId(),
+        appleServicesId: AppConfig.environmentAppleServicesId(),
       ),
     ),
   );

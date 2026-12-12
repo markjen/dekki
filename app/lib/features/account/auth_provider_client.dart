@@ -71,6 +71,14 @@ final class ProviderSignInUnavailable implements Exception {
   final String message;
 }
 
+/// The provider flow failed (not cancellation, not missing
+/// configuration). The guest session is untouched.
+final class ProviderSignInFailed implements Exception {
+  const ProviderSignInFailed(this.message);
+
+  final String message;
+}
+
 /// Obtains a [ProviderCredential] from the platform provider UI.
 ///
 /// Implementations land with the platform configuration (#69): web
@@ -170,6 +178,8 @@ final class IdentityToolkitAccountAuthClient implements AccountAuthClient {
     } on ProviderSignInCancelled {
       return const SignInCancelled();
     } on ProviderSignInUnavailable catch (error) {
+      return SignInFailed(error.message);
+    } on ProviderSignInFailed catch (error) {
       return SignInFailed(error.message);
     }
 
