@@ -52,7 +52,8 @@ class DekkiException implements Exception {
 
 /// Options for the `ApplyCommand` helpers ([DekkiClient.selectGame],
 /// [DekkiClient.setReady], [DekkiClient.startHand], [DekkiClient.setSeat],
-/// [DekkiClient.act], [DekkiClient.endHand] and [DekkiClient.leaveSession]).
+/// [DekkiClient.act], [DekkiClient.endHand], [DekkiClient.leaveSession] and
+/// [DekkiClient.rotateInvite]).
 class ApplyOptions {
   const ApplyOptions({
     this.requestId,
@@ -379,6 +380,22 @@ class DekkiClient {
       authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
       expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
       leaveSession: Empty(),
+    ),
+  );
+
+  /// Invalidate the active invite and issue the next epoch. Owner only;
+  /// the previous join code stops resolving and joining.
+  Future<ApplyCommandResponse> rotateInvite(
+    String sessionId, {
+    ApplyOptions options = const ApplyOptions(),
+  }) => applyCommand(
+    ApplyCommandRequest(
+      sessionId: sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
+      authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
+      expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
+      rotateInvite: Empty(),
     ),
   );
 

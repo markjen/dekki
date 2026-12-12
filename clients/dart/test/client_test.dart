@@ -104,7 +104,7 @@ void main() {
   );
 
   test(
-    'setReady, setSeat, act, endHand and leaveSession send the same commands as the TS helpers',
+    'setReady, setSeat, act, endHand, leaveSession and rotateInvite send the same commands as the TS helpers',
     () async {
       final sent = <({Uri url, ApplyCommandRequest request})>[];
       final client = DekkiClient(
@@ -183,8 +183,17 @@ void main() {
         ),
       );
       await client.leaveSession('table');
+      await client.rotateInvite(
+        'table',
+        options: ApplyOptions(
+          requestId: 'rotate-request',
+          expectedStateVersion: Int64(11),
+          authorityEpoch: Int64(3),
+        ),
+      );
+      await client.rotateInvite('table');
 
-      expect(sent, hasLength(9));
+      expect(sent, hasLength(11));
       for (final entry in sent) {
         expect(
           entry.url.toString(),
@@ -269,6 +278,24 @@ void main() {
       );
       expect(leftDefault.requestId, isNotEmpty);
       expect(leftDefault.expectedStateVersion, Int64.ZERO);
+
+      final rotated = sent[9].request;
+      expect(rotated.sessionId, 'table');
+      expect(rotated.requestId, 'rotate-request');
+      expect(rotated.expectedStateVersion, Int64(11));
+      expect(rotated.authorityEpoch, Int64(3));
+      expect(rotated.whichCommand(), ApplyCommandRequest_Command.rotateInvite);
+      expect(rotated.hasRotateInvite(), isTrue);
+
+      // Default options still send the rotate command, with a generated
+      // request ID rather than an empty one.
+      final rotatedDefault = sent[10].request;
+      expect(
+        rotatedDefault.whichCommand(),
+        ApplyCommandRequest_Command.rotateInvite,
+      );
+      expect(rotatedDefault.requestId, isNotEmpty);
+      expect(rotatedDefault.expectedStateVersion, Int64.ZERO);
     },
   );
 
