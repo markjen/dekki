@@ -299,10 +299,18 @@ impl State {
     /// seat (every chip wagered on the street is already in that
     /// seat's cumulative contribution): acting on such a street would
     /// close or settle from escrow missing chips already wagered, so
-    /// it also admits no action.
+    /// it also admits no action. The same states may carry an
+    /// `outcome` while still betting (the engine sets an outcome only
+    /// together with `Phase::Complete` at settlement): acting would
+    /// continue, and eventually re-settle, a hand already recorded as
+    /// settled, so that admits no action either.
     fn is_live_turn(&self, seat: Seat) -> bool {
         let i = Self::idx(seat);
-        if self.folded[i] || self.stacks[i] == 0 || self.contenders().len() < 2 {
+        if self.outcome.is_some()
+            || self.folded[i]
+            || self.stacks[i] == 0
+            || self.contenders().len() < 2
+        {
             return false;
         }
         let highest = (1..=self.seats())
@@ -2468,6 +2476,65 @@ mod tests {
                         Err(Error::IllegalAction)
                     ),
                     "{action:?} must be refused when escrow does not cover the street bet"
+                );
+            }
+        }
+
+        // The consistent state still acts normally.
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
+        let transition = Holdem
+            .apply(&state, &cards, Seat(1), &Action::Call)
+            .expect("button call is legal");
+        assert_eq!(transition.state.turn, Some(Seat(2)));
+    }
+
+    #[test]
+    fn restored_betting_state_must_not_carry_an_outcome() {
+        // Regression: `State` is public and deserializable, so a restored
+        // or hand-built state can carry an outcome no engine state has.
+        // The engine sets `outcome` only together with `Phase::Complete`
+        // at fold-win or showdown settlement, so a betting hand has no
+        // outcome yet. A restored betting state carrying one still
+        // offered legal options and `apply` admitted actions, continuing
+        // (and eventually re-settling) a hand already recorded as
+        // settled.
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_eq!(state.phase, Phase::Betting);
+        assert!(state.outcome.is_none());
+
+        let mut fold_win = state.clone();
+        fold_win.outcome = Some(Outcome::FoldWin {
+            winner: Seat(1),
+            amount: 3,
+        });
+        let mut showdown = state.clone();
+        showdown.outcome = Some(Outcome::Showdown(Showdown {
+            pots: Vec::new(),
+            awards: Vec::new(),
+            order: Vec::new(),
+            shown: Vec::new(),
+            mucked: Vec::new(),
+            ranks: Vec::new(),
+        }));
+
+        for bad in [&fold_win, &showdown] {
+            assert_eq!(Holdem.legal_options(bad, Seat(1)), LegalOptions::default());
+            assert!(Holdem.legal_actions(bad, &cards, Seat(1)).is_empty());
+            assert_eq!(Holdem.automatic_action(bad, &cards, Seat(1)), None);
+            for action in [
+                Action::Check,
+                Action::Call,
+                Action::Fold,
+                Action::AllIn,
+                Action::WagerTo(4),
+            ] {
+                assert!(
+                    matches!(
+                        Holdem.apply(bad, &cards, Seat(1), &action),
+                        Err(Error::IllegalAction)
+                    ),
+                    "{action:?} must be refused when a betting state carries an outcome"
                 );
             }
         }
