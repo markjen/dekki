@@ -492,6 +492,18 @@ export class DekkiClient {
     });
   }
 
+  /** Archive the table. Owner only, between hands. */
+  archive(sessionId: string, options: ApplyOptions = {}): Promise<ApplyCommandResponse> {
+    return this.applyCommand({
+      sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? 0n,
+      authorityEpoch: options.authorityEpoch ?? 0n,
+      expectedTurnToken: options.expectedTurnToken ?? 0n,
+      command: { case: 'archive', value: create(EmptySchema, {}) },
+    });
+  }
+
   /**
    * Page events after a cursor. `nextCursor` is the cursor to pass next;
    * `hasMore` says another page follows. When the cursor has fallen out of
