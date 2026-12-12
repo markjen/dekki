@@ -78,3 +78,20 @@ module "app" {
   # new module.app.service_uri output and re-apply.
   service_url = "https://dekki-table-service-ciwh7g7n7q-uc.a.run.app"
 }
+
+# Firebase app registrations for sign-in (#69): Android/Apple/web
+# apps for the prod flavor. Registering enables no provider; see
+# infra/modules/firebase_apps/README.md. SHA-1 fingerprints and
+# the Apple Team ID are operator-supplied later (module variables).
+module "firebase_apps" {
+  source = "../../modules/firebase_apps"
+
+  providers = {
+    google-beta = google-beta
+  }
+
+  project_id           = var.project_id
+  display_name         = "Dekki"
+  android_package_name = "app.dekki"
+  apple_bundle_id      = "app.dekki"
+}

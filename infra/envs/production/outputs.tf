@@ -97,3 +97,8 @@ output "landing_url" {
   description = "Default Hosting URL of the landing site."
   value       = "https://dekki-landing.web.app"
 }
+
+output "firebase_app_ids" {
+  description = "Firebase app IDs by platform (#69); input to scripts/fetch-firebase-configs.sh."
+  value       = module.firebase_apps.app_ids
+}
