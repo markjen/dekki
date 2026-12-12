@@ -178,19 +178,23 @@ pub fn validate_name(kind: NameKind, raw: &str) -> Result<String, NameRejection>
     }
     let skeleton = skeleton(&normalized);
     // Repeated-letter evasion (`fuuuck`, `admiiin`) breaks the plain
-    // skeleton match, so the lists are also matched against a variant
-    // with runs of 3+ identical characters collapsed to one. The plain
+    // skeleton match, so the lists are also matched against unstretched
+    // variants of the skeleton (see `collapse_variants`). The plain
     // skeleton is checked too, so entries that are themselves a run
     // (`xxx`, `kkk`) keep matching. Keep in sync with the client mirror
     // in `report_name_validation.dart`.
-    let collapsed = collapse_repeated(&skeleton);
+    let variants = collapse_variants(&skeleton);
     if contains_blocked_word(&skeleton)
-        || (collapsed != skeleton && contains_blocked_word(&collapsed))
+        || variants
+            .iter()
+            .any(|variant| contains_blocked_word(variant))
     {
         return Err(NameRejection::BlockedWord);
     }
     if contains_reserved_word(&skeleton)
-        || (collapsed != skeleton && contains_reserved_word(&collapsed))
+        || variants
+            .iter()
+            .any(|variant| contains_reserved_word(variant))
     {
         return Err(NameRejection::ReservedWord);
     }
@@ -285,27 +289,58 @@ fn skeleton(name: &str) -> String {
         .collect()
 }
 
-/// The skeleton with every run of 3+ identical characters collapsed to
-/// one (`fuuuck` → `fuck`, `staaaff` → `staff`). Runs of two are left
-/// alone: double letters are ordinary spelling (`bookkeeper`), and
+/// Unstretched variants of the skeleton: every run of 3+ identical
+/// characters may have stretched a single letter (`fuuuck` -> `fuck`)
+/// or a double letter (`niggger`, `stafff`), so each such run collapses
+/// to one or to two and every combination is a variant. Runs of two are
+/// left alone: double letters are ordinary spelling (`bookkeeper`), and
 /// collapsing them would create false matches (squeezed `nigger` is
-/// `niger`). Matching only, never stored.
-fn collapse_repeated(skeleton: &str) -> String {
+/// `niger`, which passes). Matching only, never stored.
+///
+/// With more than six stretched runs the combinations would multiply
+/// past 64, so only the two uniform variants (every run to one, every
+/// run to two) are returned; that still catches a name stretched the
+/// same way throughout. Returns no variants when nothing is stretched.
+fn collapse_variants(skeleton: &str) -> Vec<String> {
     let chars: Vec<char> = skeleton.chars().collect();
-    let mut out = String::with_capacity(skeleton.len());
-    let mut i = 0;
-    while i < chars.len() {
-        let mut j = i + 1;
-        while j < chars.len() && chars[j] == chars[i] {
-            j += 1;
+    let mut runs: Vec<(char, usize)> = Vec::new();
+    for c in chars {
+        match runs.last_mut() {
+            Some((last, count)) if *last == c => *count += 1,
+            _ => runs.push((c, 1)),
         }
-        let keep = if j - i >= 3 { 1 } else { j - i };
-        for _ in 0..keep {
-            out.push(chars[i]);
-        }
-        i = j;
     }
-    out
+    let stretched = runs.iter().filter(|(_, count)| *count >= 3).count();
+    if stretched == 0 {
+        return Vec::new();
+    }
+    if stretched > 6 {
+        return [1, 2]
+            .iter()
+            .map(|keep| {
+                runs.iter()
+                    .flat_map(|(c, count)| {
+                        std::iter::repeat_n(*c, if *count >= 3 { *keep } else { *count })
+                    })
+                    .collect()
+            })
+            .collect();
+    }
+    let mut variants = vec![String::new()];
+    for (c, count) in runs {
+        let keeps: &[usize] = if count >= 3 { &[1, 2] } else { &[count] };
+        variants = variants
+            .iter()
+            .flat_map(|prefix| {
+                keeps.iter().map(move |keep| {
+                    let mut variant = prefix.clone();
+                    variant.extend(std::iter::repeat_n(c, *keep));
+                    variant
+                })
+            })
+            .collect();
+    }
+    variants
 }
 
 /// Tokens of the skeleton: maximal runs of ASCII letters and digits.
@@ -721,14 +756,35 @@ mod tests {
     #[test]
     fn repeated_letter_evasion_is_rejected() {
         // Stretching a letter must not break the list match.
-        for name in ["fuuuck", "shiiit", "biiitch", "niiigger", "faaaggot"] {
+        // Stretching a double letter (`niggger`, `assshole`) and
+        // stretching both ways at once (`niiiggger`) are caught too.
+        // `dekkki` contains `kkk`, so the blocked check wins over the
+        // reserved `dekki` it also unstretches to.
+        for name in [
+            "fuuuck",
+            "shiiit",
+            "biiitch",
+            "niiigger",
+            "faaaggot",
+            "niggger",
+            "assshole",
+            "niiiggger",
+            "dekkki",
+        ] {
             assert_eq!(
                 validate_name(NameKind::DisplayName, name),
                 Err(NameRejection::BlockedWord),
                 "{name}"
             );
         }
-        for name in ["admiiin", "staaaff", "suppooort", "dekkki"] {
+        for name in [
+            "admiiin",
+            "staaaff",
+            "suppooort",
+            "deeekki",
+            "suppport",
+            "stafff",
+        ] {
             assert_eq!(
                 validate_name(NameKind::DisplayName, name),
                 Err(NameRejection::ReservedWord),

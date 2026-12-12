@@ -112,18 +112,16 @@ NameValidation validateName(NameKind kind, String raw) {
   }
   final skeleton = _skeleton(trimmed);
   // Repeated-letter evasion (`fuuuck`, `admiiin`) breaks the plain
-  // skeleton match, so the lists are also matched against a variant
-  // with runs of 3+ identical characters collapsed to one. The plain
+  // skeleton match, so the lists are also matched against unstretched
+  // variants of the skeleton (see `_collapseVariants`). The plain
   // skeleton is checked too, so entries that are themselves a run
   // (`xxx`, `kkk`) keep matching. Mirrors `validate_name` in
   // `crates/service/src/safety/names.rs`.
-  final collapsed = _collapseRepeated(skeleton);
-  if (_containsBlockedWord(skeleton) ||
-      (collapsed != skeleton && _containsBlockedWord(collapsed))) {
+  final variants = _collapseVariants(skeleton);
+  if (_containsBlockedWord(skeleton) || variants.any(_containsBlockedWord)) {
     return const NameValidation.invalid(NameRejection.blockedWord);
   }
-  if (_containsReservedWord(skeleton) ||
-      (collapsed != skeleton && _containsReservedWord(collapsed))) {
+  if (_containsReservedWord(skeleton) || variants.any(_containsReservedWord)) {
     return const NameValidation.invalid(NameRejection.reservedWord);
   }
   return NameValidation.valid(trimmed);
@@ -347,27 +345,57 @@ String _skeleton(String name) {
   return out.toString();
 }
 
-/// The skeleton with every run of 3+ identical characters collapsed to
-/// one (`fuuuck` → `fuck`, `staaaff` → `staff`). Runs of two are left
-/// alone: double letters are ordinary spelling (`bookkeeper`), and
+/// Unstretched variants of the skeleton: every run of 3+ identical
+/// characters may have stretched a single letter (`fuuuck` -> `fuck`)
+/// or a double letter (`niggger`, `stafff`), so each such run collapses
+/// to one or to two and every combination is a variant. Runs of two are
+/// left alone: double letters are ordinary spelling (`bookkeeper`), and
 /// collapsing them would create false matches (squeezed `nigger` is
-/// `niger`). Matching only, never stored. Mirrors `collapse_repeated`
-/// in `crates/service/src/safety/names.rs`.
-String _collapseRepeated(String skeleton) {
-  final out = StringBuffer();
-  var i = 0;
-  while (i < skeleton.length) {
-    var j = i + 1;
-    while (j < skeleton.length && skeleton[j] == skeleton[i]) {
-      j++;
+/// `niger`, which passes). Matching only, never stored. Mirrors
+/// `collapse_variants` in `crates/service/src/safety/names.rs`.
+///
+/// With more than six stretched runs the combinations would multiply
+/// past 64, so only the two uniform variants (every run to one, every
+/// run to two) are returned; that still catches a name stretched the
+/// same way throughout. Returns no variants when nothing is stretched.
+List<String> _collapseVariants(String skeleton) {
+  final runs = <(String, int)>[];
+  for (var i = 0; i < skeleton.length; i++) {
+    if (runs.isNotEmpty && runs.last.$1 == skeleton[i]) {
+      runs[runs.length - 1] = (skeleton[i], runs.last.$2 + 1);
+    } else {
+      runs.add((skeleton[i], 1));
     }
-    final keep = j - i >= 3 ? 1 : j - i;
-    for (var k = 0; k < keep; k++) {
-      out.write(skeleton[i]);
-    }
-    i = j;
   }
-  return out.toString();
+  final stretched = runs.where((run) => run.$2 >= 3).length;
+  if (stretched == 0) {
+    return const [];
+  }
+  String build(int Function(int count) keepFor) {
+    final out = StringBuffer();
+    for (final (char, count) in runs) {
+      for (var k = 0; k < keepFor(count); k++) {
+        out.write(char);
+      }
+    }
+    return out.toString();
+  }
+
+  if (stretched > 6) {
+    return [
+      build((count) => count >= 3 ? 1 : count),
+      build((count) => count >= 3 ? 2 : count),
+    ];
+  }
+  var variants = [''];
+  for (final (char, count) in runs) {
+    final keeps = count >= 3 ? const [1, 2] : [count];
+    variants = [
+      for (final prefix in variants)
+        for (final keep in keeps) prefix + char * keep,
+    ];
+  }
+  return variants;
 }
 
 /// Tokens of the skeleton: maximal runs of ASCII letters and digits.
