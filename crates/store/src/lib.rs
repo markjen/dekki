@@ -335,6 +335,19 @@ pub trait Store<S, E, P> {
     /// [`StoreError::Unavailable`].
     fn put_entry(&self, index: &str, key: &str, value: &[u8]) -> Result<(), StoreError>;
 
+    /// Delete `key` from keyed index `index`, without a table head.
+    /// Deleting a key that holds nothing succeeds, so a retry after a
+    /// crash that may or may not have landed the delete is safe: the
+    /// account-deletion drive uses this to remove per-table account
+    /// index entries when every retirement was only observed and no
+    /// table commit exists to carry the deletes (#97). Like every
+    /// other method it is atomic per call.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Unavailable`].
+    fn delete_entry(&self, index: &str, key: &str) -> Result<(), StoreError>;
+
     /// Up to `limit` entries of keyed index `index` whose keys start with
     /// `prefix`, in ascending key order, resuming after `after` (an
     /// exclusive cursor: the `next_after` of the previous page). The

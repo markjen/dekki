@@ -542,6 +542,16 @@ where
         Ok(())
     }
 
+    fn delete_entry(&self, index: &str, key: &str) -> Result<(), StoreError> {
+        self.lock()?
+            .execute(
+                "DELETE FROM keyed_entries WHERE index_name = ?1 AND key = ?2",
+                params![index, key],
+            )
+            .map_err(unavailable)?;
+        Ok(())
+    }
+
     fn list_entries(
         &self,
         index: &str,

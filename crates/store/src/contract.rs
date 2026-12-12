@@ -363,8 +363,9 @@ fn keyed_entries_put_and_delete_with_the_head<St: ContractStore>(store: &St) {
     );
 }
 
-/// A keyed entry can also be written on its own, with no table head
-/// to ride on: the write lands, overwrites, and reads back.
+/// A keyed entry can also be written and deleted on its own, with no
+/// table head to ride on: the write lands, overwrites, and reads back,
+/// and the delete removes it and tolerates a retry.
 fn keyed_entries_put_standalone<St: ContractStore>(store: &St) {
     assert_eq!(store.entry("accounts", "principal-9").unwrap(), None);
     store
@@ -381,6 +382,14 @@ fn keyed_entries_put_standalone<St: ContractStore>(store: &St) {
         store.entry("accounts", "principal-9").unwrap(),
         Some(b"second".to_vec()),
         "a retry overwrites the same entry"
+    );
+    store.delete_entry("accounts", "principal-9").unwrap();
+    assert_eq!(store.entry("accounts", "principal-9").unwrap(), None);
+    store.delete_entry("accounts", "principal-9").unwrap();
+    assert_eq!(
+        store.entry("accounts", "principal-9").unwrap(),
+        None,
+        "deleting an absent entry succeeds, so a retry is safe"
     );
 }
 

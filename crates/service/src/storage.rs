@@ -252,6 +252,10 @@ impl Store<SessionState, TableEvent, Principal> for SharedStore {
         self.0.put_entry(index, key, value)
     }
 
+    fn delete_entry(&self, index: &str, key: &str) -> Result<(), StoreError> {
+        self.0.delete_entry(index, key)
+    }
+
     fn list_entries(
         &self,
         index: &str,

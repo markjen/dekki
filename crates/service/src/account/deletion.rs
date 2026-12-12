@@ -433,13 +433,18 @@ where
     }
 
     /// The final steps once every table is retired or pending: delete
-    /// the Identity Platform user when nothing pends and a deleter is
-    /// attached, and report the outcome. Without a deleter the drive
+    /// the per-table account index entries and the Identity Platform
+    /// user when nothing pends (the user only when a deleter is
+    /// attached), and report the outcome. Without a deleter the drive
     /// reports `Retired` with the identity step pending, never a faked
-    /// `Complete`. The account index entries are deleted on the last
-    /// table's commit (see [`Self::retire_table`]), never here, so a
-    /// crash before that commit cannot leave tables pointing at a
-    /// deleted account.
+    /// `Complete`. The entries normally go on the last table's commit
+    /// (see [`Self::retire_table`]); deleting them here as well covers
+    /// a drive whose retirements were all only observed — already
+    /// retired, settled at `EndHand`, table gone — where no commit
+    /// exists to carry the deletes. It runs only once every retirement
+    /// stands and the record is persisted, and each delete is
+    /// idempotent, so a crash here leaves the exact retry able to
+    /// re-drive from the record's retired list and finish the job.
     fn finish_deletion(
         &self,
         principal: &Principal,
@@ -458,7 +463,20 @@ where
                 identity_deleted: false,
             });
         }
-        // Every membership has retired: the account's own block list
+        // Every membership has retired: the per-table account index
+        // entries go now, before the identity step (#70: index entry
+        // and credentials deleted after the table-side retirement
+        // commits, in that order). The last retirement's commit
+        // already deleted them when this drive committed it; this
+        // standalone pass is what removes them when the retirements
+        // were only observed. Idempotent per entry, so the exact
+        // retry after a crash or a refused identity delete (#787)
+        // simply deletes again.
+        for id in &record.retired_tables {
+            self.store()
+                .delete_entry(ACCOUNT_INDEX, &account_key(principal, &TableId(id.clone())))?;
+        }
+        // The account's own block list
         // goes with it (#71, `spec/Membership.tla` `CompleteDelete`
         // clears `blocked[p]`). Entries naming this principal in
         // other principals' lists are inert and left alone. Clearing
@@ -1099,6 +1117,71 @@ mod tests {
                 .len(),
             2,
             "the retry re-runs the idempotent identity delete"
+        );
+    }
+
+    #[test]
+    fn delete_account_removes_entries_for_observed_retirements() {
+        let (service, deleter) = service_with_deleter();
+        let owner = principal("owner");
+        let member = principal("member");
+        let hosted = create_table(&service, &owner, "523e4567-e89b-12d3-a456-426614174000");
+        join_table(&service, &hosted, &member, "Member", 1);
+        // The member already left before requesting deletion, so the
+        // drive only observes the retirement: no table commit exists
+        // to carry the account-index entry delete. (The raw command
+        // path writes no index op, so the entry still stands, as it
+        // does after a settlement retirement flips it to `retired`.)
+        execute_command(&service, &hosted, &member, TableCommand::Leave, 2);
+        let head = service.store().head(&hosted).expect("hosted table");
+        assert_eq!(
+            head.state.membership.state(MemberId(2)),
+            Some(MemberState::Retired)
+        );
+        assert!(
+            service
+                .store()
+                .entry(ACCOUNT_INDEX, &account_key(&member, &hosted))
+                .expect("index reads")
+                .is_some(),
+            "the entry stands before the deletion drive"
+        );
+        let status = service
+            .delete_account(
+                &member,
+                &DeleteAccountRequest {
+                    request_id: REQUEST_ID.to_owned(),
+                },
+            )
+            .expect("the first request drives")
+            .status
+            .expect("status");
+        assert_eq!(status.phase, AccountDeletionPhase::Complete as i32);
+        assert_eq!(status.retired_tables, 1);
+        assert_eq!(status.pending_tables, 0);
+        assert_eq!(
+            service
+                .store()
+                .entry(ACCOUNT_INDEX, &account_key(&member, &hosted))
+                .expect("index reads"),
+            None,
+            "the observed retirement's account index entry is deleted"
+        );
+        assert!(
+            service
+                .tables_for_principal(&member)
+                .expect("the scan reads")
+                .is_empty(),
+            "no tables remain listed for the deleted account"
+        );
+        assert_eq!(
+            deleter
+                .deleted
+                .lock()
+                .expect("deleter is not poisoned")
+                .as_slice(),
+            ["member"],
+            "the Identity Platform user is deleted once"
         );
     }
 

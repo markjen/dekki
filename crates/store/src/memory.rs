@@ -289,6 +289,14 @@ impl<S: Clone, E: Clone, P: Ord + Clone> Store<S, E, P> for MemoryStore<S, E, P>
         Ok(())
     }
 
+    fn delete_entry(&self, index: &str, key: &str) -> Result<(), StoreError> {
+        self.lock()
+            .indexes
+            .entries
+            .remove(&(index.to_owned(), key.to_owned()));
+        Ok(())
+    }
+
     fn list_entries(
         &self,
         index: &str,
