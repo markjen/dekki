@@ -39,6 +39,10 @@ class AppConfig {
     this.identityApiKey,
     this.googleSignInEnabled = false,
     this.appleSignInEnabled = false,
+    this.googleWebClientId,
+    this.googleIosClientId,
+    this.appleServicesId,
+    this.identityProjectId,
   });
 
   /// Returns the default configuration for [flavor], optionally overriding
@@ -49,6 +53,9 @@ class AppConfig {
     String? identityApiKey,
     bool googleSignInEnabled = false,
     bool appleSignInEnabled = false,
+    String? googleWebClientId,
+    String? googleIosClientId,
+    String? appleServicesId,
   }) {
     final validatedOverride = apiBaseUrlOverride == null
         ? null
@@ -64,6 +71,9 @@ class AppConfig {
           identityApiKey: identityApiKey,
           googleSignInEnabled: googleSignInEnabled,
           appleSignInEnabled: appleSignInEnabled,
+          googleWebClientId: googleWebClientId,
+          googleIosClientId: googleIosClientId,
+          appleServicesId: appleServicesId,
         );
       case AppFlavor.staging:
         return AppConfig(
@@ -76,6 +86,10 @@ class AppConfig {
           identityApiKey: identityApiKey,
           googleSignInEnabled: googleSignInEnabled,
           appleSignInEnabled: appleSignInEnabled,
+          googleWebClientId: googleWebClientId,
+          googleIosClientId: googleIosClientId,
+          appleServicesId: appleServicesId,
+          identityProjectId: 'dekki-staging',
         );
       case AppFlavor.prod:
         return AppConfig(
@@ -87,6 +101,10 @@ class AppConfig {
           identityApiKey: identityApiKey,
           googleSignInEnabled: googleSignInEnabled,
           appleSignInEnabled: appleSignInEnabled,
+          googleWebClientId: googleWebClientId,
+          googleIosClientId: googleIosClientId,
+          appleServicesId: appleServicesId,
+          identityProjectId: 'dekki-prod',
         );
     }
   }
@@ -99,6 +117,10 @@ class AppConfig {
   /// - `DEKKI_GOOGLE_SIGN_IN` / `DEKKI_APPLE_SIGN_IN` (`true` once the
   ///   provider is configured in Identity Platform, #69; until then
   ///   the provider button stays hidden and guest play is unaffected)
+  /// - `DEKKI_GOOGLE_WEB_CLIENT_ID` / `DEKKI_GOOGLE_IOS_CLIENT_ID` /
+  ///   `DEKKI_APPLE_SERVICES_ID` (public OAuth client identifiers for
+  ///   the platform credential sources, #69; absent = provider
+  ///   unavailable even if its enable define is set)
   factory AppConfig.fromEnvironment() {
     const rawFlavor = String.fromEnvironment(
       'DEKKI_FLAVOR',
@@ -113,12 +135,11 @@ class AppConfig {
       flavor,
       apiBaseUrlOverride: override,
       identityApiKey: environmentIdentityApiKey(),
-      googleSignInEnabled: _providerEnabled(
-        const String.fromEnvironment('DEKKI_GOOGLE_SIGN_IN'),
-      ),
-      appleSignInEnabled: _providerEnabled(
-        const String.fromEnvironment('DEKKI_APPLE_SIGN_IN'),
-      ),
+      googleSignInEnabled: environmentGoogleSignInEnabled(),
+      appleSignInEnabled: environmentAppleSignInEnabled(),
+      googleWebClientId: environmentGoogleWebClientId(),
+      googleIosClientId: environmentGoogleIosClientId(),
+      appleServicesId: environmentAppleServicesId(),
     );
   }
 
@@ -146,6 +167,36 @@ class AppConfig {
   /// `unavailable`; the dev flavor has no key and uses the fake.
   static String? environmentIdentityApiKey() {
     const raw = String.fromEnvironment('DEKKI_IDENTITY_API_KEY');
+    return raw.isEmpty ? null : raw;
+  }
+
+  /// Provider enable defines (#69), read by the flavor-pinned
+  /// entrypoints the same way as [environmentIdentityApiKey]: the
+  /// deploy workflow sets them to `true` only after the provider
+  /// exists in Identity Platform for that environment.
+  static bool environmentGoogleSignInEnabled() =>
+      _providerEnabled(const String.fromEnvironment('DEKKI_GOOGLE_SIGN_IN'));
+
+  static bool environmentAppleSignInEnabled() =>
+      _providerEnabled(const String.fromEnvironment('DEKKI_APPLE_SIGN_IN'));
+
+  /// Public OAuth client identifiers for the platform credential
+  /// sources (#69). Client IDs are not secrets — they ship in the
+  /// built app; the matching client secrets live only in Identity
+  /// Platform / Terraform state. Absent defines keep the provider
+  /// unavailable with a clear message, guest play intact.
+  static String? environmentGoogleWebClientId() {
+    const raw = String.fromEnvironment('DEKKI_GOOGLE_WEB_CLIENT_ID');
+    return raw.isEmpty ? null : raw;
+  }
+
+  static String? environmentGoogleIosClientId() {
+    const raw = String.fromEnvironment('DEKKI_GOOGLE_IOS_CLIENT_ID');
+    return raw.isEmpty ? null : raw;
+  }
+
+  static String? environmentAppleServicesId() {
+    const raw = String.fromEnvironment('DEKKI_APPLE_SERVICES_ID');
     return raw.isEmpty ? null : raw;
   }
 
@@ -208,4 +259,48 @@ class AppConfig {
 
   /// Whether Sign in with Apple is configured for this build (#69).
   final bool appleSignInEnabled;
+
+  /// Google Web OAuth client ID (#69): the GIS client on web and
+  /// the `serverClientId` audience for native Google ID tokens.
+  /// Null until the operator creates the Web client; the Google
+  /// button then stays hidden even if [googleSignInEnabled].
+  final String? googleWebClientId;
+
+  /// Google iOS OAuth client ID (#69), from the registered Apple
+  /// app's GoogleService-Info.plist. Null until supplied; iOS
+  /// Google sign-in is then unavailable (web/Android unaffected).
+  final String? googleIosClientId;
+
+  /// Sign in with Apple Services ID (#69) for the web/Android Apple
+  /// flow. Null until the operator creates it; the Apple button
+  /// then stays hidden even if [appleSignInEnabled]. Native iOS
+  /// Apple sign-in uses the bundle ID and does not need this.
+  final String? appleServicesId;
+
+  /// Identity Platform project for this flavor (`dekki-staging` /
+  /// `dekki-prod`; null in dev). Derives the Apple web redirect
+  /// (`https://<project>.firebaseapp.com/__/auth/handler`).
+  final String? identityProjectId;
+
+  /// Apple web-flow redirect URI for this flavor, or null in dev.
+  Uri? get appleRedirectUri => identityProjectId == null
+      ? null
+      : Uri.parse('https://$identityProjectId.firebaseapp.com/__/auth/handler');
+
+  /// Google is offered only when enabled *and* configured (#69):
+  /// a button that leads to a broken sign-in is worse than none.
+  bool get googleSignInAvailable =>
+      googleSignInEnabled &&
+      googleWebClientId != null &&
+      googleWebClientId!.isNotEmpty;
+
+  /// Apple is offered only when enabled *and* configured (#69).
+  /// The Services ID gates the web/Android flow; native iOS could
+  /// work without it, but one gate keeps every platform consistent
+  /// until the operator setup lands.
+  bool get appleSignInAvailable =>
+      appleSignInEnabled &&
+      appleServicesId != null &&
+      appleServicesId!.isNotEmpty &&
+      appleRedirectUri != null;
 }

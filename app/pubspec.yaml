@@ -62,6 +62,10 @@ dependencies:
   # Local plugin: platform DNS-SD browsing for nearby hosts (#562).
   dekki_local_discovery:
     path: packages/dekki_local_discovery
+  # Provider sign-in credential sources (#69). Exact pins: native
+  # auth plugins are reviewed per version, like mobile_scanner.
+  google_sign_in: 7.2.0
+  sign_in_with_apple: 8.2.0
 
 dev_dependencies:
   flutter_test:

@@ -89,6 +89,17 @@ jobs:
         working-directory: app
         env:
           DEKKI_IDENTITY_API_KEY: ${{ secrets.DEKKI_STAGING_IDENTITY_API_KEY }}
+          # Provider sign-in (#69): optional until the operator
+          # configures the provider for this environment. Empty
+          # values keep the buttons hidden; guest play only. The
+          # enable flags are repo variables set to "true" only
+          # after the Identity Platform provider exists; client
+          # IDs are public identifiers kept in secrets alongside
+          # the identity key for one operator checklist.
+          DEKKI_GOOGLE_SIGN_IN: ${{ vars.STAGING_GOOGLE_SIGN_IN_ENABLED }}
+          DEKKI_APPLE_SIGN_IN: ${{ vars.STAGING_APPLE_SIGN_IN_ENABLED }}
+          DEKKI_GOOGLE_WEB_CLIENT_ID: ${{ secrets.DEKKI_STAGING_GOOGLE_WEB_CLIENT_ID }}
+          DEKKI_APPLE_SERVICES_ID: ${{ secrets.DEKKI_STAGING_APPLE_SERVICES_ID }}
         run: |
           set -euo pipefail
           # main_staging.dart hardcodes AppFlavor.staging, whose
@@ -105,7 +116,13 @@ jobs:
           # default app/build/web is invisible to firebase deploy
           # (run 47496282184 failed on "Directory 'build/web' for
           # Hosting does not exist").
-          flutter build web -t lib/main_staging.dart --dart-define=DEKKI_IDENTITY_API_KEY="$DEKKI_IDENTITY_API_KEY" --output "$GITHUB_WORKSPACE/build/web"
+          defines=(--dart-define=DEKKI_IDENTITY_API_KEY="$DEKKI_IDENTITY_API_KEY")
+          # Provider defines (#69) pass through only when set, so
+          # an unconfigured environment builds exactly as before.
+          for name in DEKKI_GOOGLE_SIGN_IN DEKKI_APPLE_SIGN_IN DEKKI_GOOGLE_WEB_CLIENT_ID DEKKI_APPLE_SERVICES_ID; do
+            if [ -n "${!name:-}" ]; then defines+=("--dart-define=$name=${!name}"); fi
+          done
+          flutter build web -t lib/main_staging.dart "${defines[@]}" --output "$GITHUB_WORKSPACE/build/web"
 
       - name: Deploy to Firebase Hosting
         shell: bash
