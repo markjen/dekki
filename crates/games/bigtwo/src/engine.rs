@@ -354,12 +354,38 @@ fn is_finish_order(finish_order: &[Seat]) -> bool {
             .all(|seat| is_seat(*seat) && !std::mem::replace(&mut seen[seat_index(*seat)], true))
 }
 
+/// Whether every card is where a Big Two hand can put it, per `Init`
+/// (the whole deck dealt) and `CardConservation` in `spec/BigTwo.tla`
+/// (every card is in a hand or among the played cards): each of the 52
+/// cards is in one of the four seats' hands, the Trick, or the Discard
+/// — never undealt in the Stock, missing from the deck, parked in
+/// another game's zone (Burn/Board/Kitty/Public), or in a non-seat's
+/// hand. Once the opening play is done under the 3♦ rule, 3♦ itself
+/// is among the played cards (Trick or Discard), because the opening
+/// combination contained it.
+fn card_locations_are_legal(state: &BigTwoState, cards: &HandCards) -> bool {
+    let every_card_placed = Card::standard_deck().iter().all(|card| {
+        matches!(
+            cards.zone_of(*card),
+            Some(Zone::Hand(seat)) if is_seat(seat)
+        ) || matches!(cards.zone_of(*card), Some(Zone::Trick | Zone::Discard))
+    });
+    let opening_card_played = !state.opening_done
+        || !matches!(state.opening, OpeningRule::ThreeOfDiamonds)
+        || matches!(
+            cards.zone_of(opening_card()),
+            Some(Zone::Trick | Zone::Discard)
+        );
+    every_card_placed && opening_card_played
+}
+
 /// Whether a completed state could have been produced by legal play
 /// against `cards`, per the `phase = "done"` branch of
 /// `FinishingOrderValid` and the hand-ending branch of `Play` in
 /// `spec/BigTwo.tla`: the finish order is a permutation of the four
 /// seats, the table is cleared (no current play, owner, passed seat, or
-/// card left in the Trick), the opening play happened, and the cards
+/// card left in the Trick), every card is in a hand or the discard
+/// (see [`card_locations_are_legal`]), the opening play happened, and the cards
 /// left match how the hand ended — under stop-on-first-out the winner
 /// emptied their hand and the other three still hold cards ranked by
 /// fewest left (ties by lower seat); otherwise the first three
@@ -368,6 +394,7 @@ fn is_finish_order(finish_order: &[Seat]) -> bool {
 /// under stop-on-first-out, the third finisher otherwise.
 fn completed_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     if !state.opening_done
+        || !card_locations_are_legal(state, cards)
         || !state.current_play.is_empty()
         || state.current_owner.is_some()
         || state.passed.iter().any(|passed| *passed)
@@ -557,7 +584,8 @@ fn current_combination(state: &BigTwoState) -> Option<Option<Combination>> {
 /// `FinishingOrderValid` and `LeadResetExact` in `spec/BigTwo.tla`:
 /// the Trick zone holds exactly the current play (so no table card is
 /// still in a hand or already discarded, and no card is stranded on
-/// the table of a fresh lead), no hand holds more than the 13 cards
+/// the table of a fresh lead), every card is in a hand, the Trick, or
+/// the discard (see [`card_locations_are_legal`]), no hand holds more than the 13 cards
 /// it was dealt, and before the first play the
 /// table is empty, nobody has passed or finished, and the turn belongs
 /// to the opening leader (the 3♦ holder, or the previous winner); the
@@ -625,6 +653,7 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
                 OpeningRule::PreviousWinnerLeads(winner) => is_seat(winner) && state.turn == winner,
             });
     trick_is_current
+        && card_locations_are_legal(state, cards)
         && hand_sizes_are_legal
         && finish_order_is_exact
         && active_count_is_legal
@@ -1114,6 +1143,33 @@ mod tests {
         cards
     }
 
+    /// Mid-hand cards like [`hands_as_dealt`], except `held_back` is
+    /// never drawn: it stays in the Stock (`in_stock`), or is missing
+    /// from the deck entirely. `move_card` refuses the Stock, so a
+    /// restored undealt card is built by drawing around it.
+    fn cards_with_held_back(kept: [Vec<Card>; 4], held_back: Card, in_stock: bool) -> HandCards {
+        let mut order: Vec<Card> = Card::standard_deck()
+            .into_iter()
+            .filter(|card| *card != held_back)
+            .collect();
+        if in_stock {
+            order.push(held_back);
+        }
+        let (mut cards, _) =
+            HandCards::from_order(order.clone(), Salt([0u8; 32])).expect("valid deck order");
+        for card in order {
+            if card == held_back {
+                break;
+            }
+            let zone = all_seats()
+                .iter()
+                .find(|seat| kept[seat_index(**seat)].contains(&card))
+                .map_or(Zone::Discard, |seat| Zone::Hand(*seat));
+            cards.draw(zone).expect("deck has cards left");
+        }
+        cards
+    }
+
     /// The reduced 13-card deal from `spec/BigTwo.tla`, padded to a full
     /// 52-card deck with the lowest remaining cards so each seat holds 13.
     /// Seat 1: 3♦ 4♣ 5♥ 6♠ 7♦ (a straight containing 3♦); seat 2: 4♠ 5♠ 7♠
@@ -1550,7 +1606,8 @@ mod tests {
                 .expect("current play starts in the discard");
         }
         let state = BigTwoState {
-            opening: OpeningRule::ThreeOfDiamonds,
+            // A later hand: the previous winner led, so 3♦ can still be in a hand.
+            opening: OpeningRule::PreviousWinnerLeads(Seat(1)),
             stop_on_first_out: false,
             turn: Seat(2),
             current_play: current,
@@ -1609,7 +1666,8 @@ mod tests {
                 .expect("current play starts in the discard");
         }
         let state = BigTwoState {
-            opening: OpeningRule::ThreeOfDiamonds,
+            // A later hand: the previous winner led, so 3♦ can still be in a hand.
+            opening: OpeningRule::PreviousWinnerLeads(Seat(1)),
             stop_on_first_out: false,
             turn: Seat(2),
             current_play: flush.to_vec(),
@@ -2150,6 +2208,41 @@ mod tests {
         let mut state = base.clone();
         state.turn = Seat(2);
         cases.push((state, cards.clone()));
+        // A card is stranded outside the hands and discard (never dealt,
+        // or parked in another game's zone): `CardConservation` puts
+        // every card in a hand or among the played cards.
+        let kept = [
+            Vec::new(),
+            vec![
+                card(Rank::Four, Suit::Diamonds),
+                card(Rank::Five, Suit::Diamonds),
+            ],
+            Vec::new(),
+            Vec::new(),
+        ];
+        cases.push((
+            base.clone(),
+            cards_with_held_back(kept.clone(), card(Rank::Three, Suit::Clubs), true),
+        ));
+        // A card missing from the deck entirely.
+        cases.push((
+            base.clone(),
+            cards_with_held_back(kept, card(Rank::Three, Suit::Clubs), false),
+        ));
+        // The opening play contained 3♦, so it cannot still be in the
+        // last seat's hand.
+        cases.push((
+            base.clone(),
+            hands_as_dealt([
+                Vec::new(),
+                vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Five, Suit::Diamonds),
+                ],
+                Vec::new(),
+                Vec::new(),
+            ]),
+        ));
         // Stop-on-first-out: the winner is out, but places 2-4 are not
         // ranked by fewest cards left (seat 1 holds one, seat 4 holds
         // two, yet seat 4 is ranked ahead of seat 1).
@@ -2555,7 +2648,7 @@ mod tests {
             vec![card(Rank::Four, Suit::Diamonds)],
         ));
         // A fresh lead with a card stranded in the Trick zone.
-        let mut stranded = hands_as_dealt(kept);
+        let mut stranded = hands_as_dealt(kept.clone());
         stranded
             .move_card(three_clubs, Zone::Discard, Zone::Trick)
             .expect("3♣ starts in the discard");
@@ -2566,10 +2659,54 @@ mod tests {
             ..follow_state.clone()
         };
         cases.push((
-            lead_state,
+            lead_state.clone(),
             stranded,
             Seat(1),
             vec![card(Rank::Two, Suit::Clubs)],
+        ));
+        // A card stranded outside the four hands, the Trick and the
+        // discard: undealt in the Stock or missing from the deck, parked in another game's zone
+        // (Burn/Board/Kitty/Public), or in a non-seat's hand. No legal
+        // deal or play puts a card there, and playing on would silently
+        // drop it from the hand.
+        for in_stock in [true, false] {
+            cases.push((
+                lead_state.clone(),
+                cards_with_held_back(kept.clone(), three_clubs, in_stock),
+                Seat(1),
+                vec![card(Rank::Two, Suit::Clubs)],
+            ));
+        }
+        for zone in [
+            Zone::Burn,
+            Zone::Board,
+            Zone::Kitty,
+            Zone::Public,
+            Zone::Hand(Seat(0)),
+            Zone::Hand(Seat(9)),
+        ] {
+            let mut stranded = hands_as_dealt(kept.clone());
+            stranded
+                .move_card(three_clubs, Zone::Discard, zone)
+                .expect("3♣ starts in the discard");
+            cases.push((
+                lead_state.clone(),
+                stranded,
+                Seat(1),
+                vec![card(Rank::Two, Suit::Clubs)],
+            ));
+        }
+        // The opening play is done under the 3♦ rule, yet 3♦ is still
+        // in a hand: the opening combination must have contained it, so
+        // it belongs on the table or in the discard.
+        let opening_cards = mockup_deal();
+        let mut state = initial_state(&opening_cards, OpeningRule::ThreeOfDiamonds);
+        state.opening_done = true;
+        cases.push((
+            state,
+            opening_cards,
+            Seat(1),
+            vec![card(Rank::Three, Suit::Clubs)],
         ));
         // A hand holding more than the 13 cards it was dealt.
         let mut oversized = mockup_deal();
