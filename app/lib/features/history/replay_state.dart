@@ -6,9 +6,9 @@ import 'package:dekki/features/table/table_private_hand.dart';
 ///
 /// Accumulated purely from the [EventView]s the API returned, in order.
 /// Only card faces the server populated are kept: `visibleCards` on the
-/// viewer's own deal and `cards` on a reveal. Every other member is
-/// tracked by dealt count only, so the viewer renders face-down backs
-/// for them — never faces the API did not return.
+/// viewer's own deal, `cards` on a play, and `cards` on a reveal. Every
+/// other member is tracked by dealt count only, so the viewer renders
+/// face-down backs for them — never faces the API did not return.
 ///
 /// The viewer is the member whose deal carries `visibleCards`: the
 /// server populates them only for the receiving player
@@ -21,6 +21,7 @@ class ReplayState {
     this.boardCards = const [],
     this.ownCards = const [],
     this.dealtCounts = const {},
+    this.playedCards = const {},
     this.revealedCards = const {},
     this.completed,
     this.viewerMemberId,
@@ -36,6 +37,18 @@ class ReplayState {
 
   /// Cards dealt per member, by member ID. Counts only — no faces.
   final Map<String, int> dealtCounts;
+
+  /// Cards played face-up per member, by member ID, in play order.
+  ///
+  /// A play is the public face a trick-taking hand returns
+  /// (`CardsPlayed` is the trick zone in the server's replay
+  /// projection); without folding it, a Hearts/Big Two/Euchre replay
+  /// felt shows only an empty board while the step text names the
+  /// played faces. Plays accumulate: the replay carries no
+  /// trick-complete event to clear them by, so this is every face
+  /// played up to the folded step, not a claim about the current
+  /// trick.
+  final Map<String, List<PlayingCard>> playedCards;
 
   /// Cards shown at showdown per member, by member ID.
   final Map<String, List<PlayingCard>> revealedCards;
@@ -62,6 +75,17 @@ class ReplayState {
         ],
       ),
       EventView_Event.cardsDealt => _applyDealt(event.cardsDealt),
+      EventView_Event.cardsPlayed => copyWith(
+        playedCards: {
+          ...playedCards,
+          event.cardsPlayed.memberId: [
+            ...?playedCards[event.cardsPlayed.memberId],
+            ...event.cardsPlayed.cards
+                .map(tablePlayingCard)
+                .whereType<PlayingCard>(),
+          ],
+        },
+      ),
       EventView_Event.cardsRevealed => copyWith(
         revealedCards: {
           ...revealedCards,
@@ -103,6 +127,7 @@ class ReplayState {
     List<PlayingCard>? boardCards,
     List<PlayingCard>? ownCards,
     Map<String, int>? dealtCounts,
+    Map<String, List<PlayingCard>>? playedCards,
     Map<String, List<PlayingCard>>? revealedCards,
     HandSummary? completed,
     String? viewerMemberId,
@@ -111,6 +136,7 @@ class ReplayState {
       boardCards: boardCards ?? this.boardCards,
       ownCards: ownCards ?? this.ownCards,
       dealtCounts: dealtCounts ?? this.dealtCounts,
+      playedCards: playedCards ?? this.playedCards,
       revealedCards: revealedCards ?? this.revealedCards,
       completed: completed ?? this.completed,
       viewerMemberId: viewerMemberId ?? this.viewerMemberId,

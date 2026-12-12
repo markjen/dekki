@@ -9,7 +9,9 @@ import 'package:dekki/features/history/history_page.dart';
 import 'package:dekki/features/history/history_source.dart';
 import 'package:dekki/features/history/table_history_page.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+// `Card` is the wire card from common.pb.dart in this file, not the
+// material widget.
+import 'package:material_ui/material_ui.dart' hide Card;
 
 import '../../core/test_helpers.dart';
 
@@ -532,6 +534,78 @@ void main() {
       expect(cards, findsNWidgets(13));
       final dealtCards = tester.widgetList<DekkiPlayingCard>(cards);
       expect(dealtCards.every((card) => card.faceDown), isTrue);
+      expect(
+        tester.getTopLeft(cards.last).dy,
+        greaterThan(tester.getTopLeft(cards.first).dy),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('shows played cards on the felt for a trick game', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 720);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      // A full Hearts hand of plays by one member: the felt must show
+      // the faces the API returned (wrapping on a narrow screen), not
+      // an empty board — a trick-taking hand has no board.
+      final source = FakeHistorySource(
+        eventsByHand: {
+          'hearts-hand-3': [
+            for (final rank in [
+              Rank.RANK_TWO,
+              Rank.RANK_THREE,
+              Rank.RANK_FOUR,
+              Rank.RANK_FIVE,
+              Rank.RANK_SIX,
+              Rank.RANK_SEVEN,
+              Rank.RANK_EIGHT,
+              Rank.RANK_NINE,
+              Rank.RANK_TEN,
+              Rank.RANK_JACK,
+              Rank.RANK_QUEEN,
+              Rank.RANK_KING,
+              Rank.RANK_ACE,
+            ])
+              EventView(
+                cardsPlayed: PlayedCards(
+                  memberId: 'priya',
+                  cards: [Card(rank: rank, suit: Suit.SUIT_HEARTS)],
+                ),
+              ),
+          ],
+        },
+      );
+      await tester.pumpWidget(
+        buildDekkiTestApp(
+          child: HandReplayPage(
+            source: source,
+            sessionId: 'sunday-hearts',
+            handId: 'hearts-hand-3',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Played'), findsNothing);
+
+      for (var i = 0; i < 13; i++) {
+        await tester.tap(find.widgetWithText(FilledButton, 'Next'));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+
+      expect(find.text('Step 13 of 13'), findsOneWidget);
+      expect(find.text('Played'), findsOneWidget);
+      expect(find.text('priya'), findsOneWidget);
+      expect(find.text('Board'), findsNothing);
+      expect(find.text('No board cards yet'), findsNothing);
+      final cards = find.byType(DekkiPlayingCard);
+      expect(cards, findsNWidgets(13));
+      final playedCards = tester.widgetList<DekkiPlayingCard>(cards);
+      expect(playedCards.every((card) => !card.faceDown), isTrue);
       expect(
         tester.getTopLeft(cards.last).dy,
         greaterThan(tester.getTopLeft(cards.first).dy),
