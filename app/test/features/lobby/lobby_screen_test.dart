@@ -1027,9 +1027,11 @@ void main() {
     await tester.tap(find.text('Turn timer'));
     await tester.pumpAndSettle();
     expect(find.text('Applies to the next hand'), findsOneWidget);
+    final saveButton = find.widgetWithText(FilledButton, 'Save turn timer');
+    expect(tester.widget<FilledButton>(saveButton).onPressed, isNull);
     await tester.tap(find.widgetWithText(RadioListTile<int?>, '30 seconds'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Save turn timer'));
+    await tester.tap(saveButton);
     await tester.pumpAndSettle();
 
     expect(commands.submitted, hasLength(1));
@@ -1038,18 +1040,22 @@ void main() {
     expect(enable.setTurnTimer.hasSeconds(), isTrue);
     expect(enable.setTurnTimer.seconds, 30);
 
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+
     // Turning it back off submits SetTurnTimer with seconds absent.
-    transport.turnTimerSeconds = 30;
-    await sync.refresh();
-    await tester.pumpAndSettle();
+    final offTransport = _Transport()..turnTimerSeconds = 30;
+    final offSync = _sync(offTransport);
+    await _show(tester, offSync, commands);
 
     await tester.tap(find.byTooltip('Table menu'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Turn timer'));
     await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(saveButton).onPressed, isNull);
     await tester.tap(find.widgetWithText(RadioListTile<int?>, 'Off'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Save turn timer'));
+    await tester.tap(saveButton);
     await tester.pumpAndSettle();
 
     expect(commands.submitted, hasLength(2));
@@ -1058,7 +1064,7 @@ void main() {
     expect(disable.setTurnTimer.hasSeconds(), isFalse);
 
     await tester.pumpWidget(const SizedBox.shrink());
-    await sync.dispose();
+    await offSync.dispose();
   });
 
   testWidgets(

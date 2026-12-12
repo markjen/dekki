@@ -1593,7 +1593,9 @@ class _TurnTimerSheetState extends State<_TurnTimerSheet> {
           ),
           const SizedBox(height: 8),
           FilledButton(
-            onPressed: () => widget.onSave(_seconds),
+            onPressed: _seconds == widget.seconds
+                ? null
+                : () => widget.onSave(_seconds),
             child: const Text('Save turn timer'),
           ),
         ],
