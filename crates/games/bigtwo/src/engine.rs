@@ -472,19 +472,25 @@ fn next_clockwise(from: Seat, eligible: &[bool; SEATS as usize]) -> Seat {
     from
 }
 
-/// The timeout fallback's order: the lowest play is the one whose highest
-/// card is lowest, then the lowest tie-break key, then the fewest cards.
-/// On a fresh lead this is always the lowest single card.
-fn fallback_key(combination: &Combination) -> (u8, u32, usize) {
+/// The timeout fallback's order: the lowest play in combination order —
+/// five-card category first (straight < flush < full house < four of a
+/// kind + 1 < straight flush), then the comparator key, then the card
+/// keys so equal-strength plays (a full house's pair, a four's kicker)
+/// spend the lower cards. This is the "lowest legal combination" of
+/// `docs/rules/big-two.md`: on a fresh lead it is always the lowest
+/// single card, and when following it is the weakest play that still
+/// beats the current combination. Ordering by highest card instead
+/// would spend a low flush over a straight that beats the current
+/// straight, even though the flush is the stronger combination.
+fn fallback_key(combination: &Combination) -> (u8, u32, Vec<u8>) {
     (
+        combination.kind.category(),
+        combination.key(),
         combination
             .cards
             .iter()
             .map(|card| card_key(*card))
-            .max()
-            .unwrap_or(0),
-        combination.key(),
-        combination.cards.len(),
+            .collect(),
     )
 }
 
@@ -594,7 +600,7 @@ impl GameModule for BigTwo {
                 }
                 Action::Pass => None,
             })
-            .min_by_key(|(key, _)| *key)
+            .min_by(|(first, _), (second, _)| first.cmp(second))
             .map(|(_, action)| action.clone());
         lowest_play.or_else(|| {
             legal
@@ -1289,6 +1295,67 @@ mod tests {
         );
         // Out of turn: no automatic action.
         assert_eq!(module.automatic_action(&state, &cards, Seat(1)), None);
+    }
+
+    #[test]
+    fn automatic_action_five_card_follow_is_the_lowest_beating_combination() {
+        // docs/rules/big-two.md: on a timeout the table plays "the lowest
+        // legal combination that beats the current one when following".
+        // Combination order is category first (straight < flush), so
+        // following a 10-J-Q-K-A straight whose high card is A♦, the
+        // A♠-high straight is a lower beating play than any flush — even
+        // a low flush whose highest card (8♦) is far below A♠. Ordering
+        // five-card plays by their highest card instead would spend the
+        // flush, the stronger combination.
+        let module = engine();
+        let straight = vec![
+            card(Rank::Ten, Suit::Spades),
+            card(Rank::Jack, Suit::Clubs),
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::King, Suit::Clubs),
+            card(Rank::Ace, Suit::Spades),
+        ];
+        let flush = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Diamonds),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Six, Suit::Diamonds),
+            card(Rank::Eight, Suit::Diamonds),
+        ];
+        let current = vec![
+            card(Rank::Ten, Suit::Diamonds),
+            card(Rank::Jack, Suit::Hearts),
+            card(Rank::Queen, Suit::Clubs),
+            card(Rank::King, Suit::Hearts),
+            card(Rank::Ace, Suit::Diamonds),
+        ];
+        assert!(beats(&straight, &current));
+        assert!(beats(&flush, &current));
+        assert!(beats(&flush, &straight), "flush is the stronger play");
+
+        let mut seat1 = straight.clone();
+        seat1.extend(flush.iter().copied());
+        let cards = hands_as_dealt([
+            vec![card(Rank::Two, Suit::Clubs)],
+            seat1,
+            vec![card(Rank::Two, Suit::Hearts)],
+            vec![card(Rank::Two, Suit::Spades)],
+        ]);
+        let state = BigTwoState {
+            opening: OpeningRule::ThreeOfDiamonds,
+            stop_on_first_out: false,
+            turn: Seat(1),
+            current_play: current,
+            current_owner: Some(Seat(0)),
+            passed: [false; SEATS as usize],
+            finish_order: Vec::new(),
+            phase: Phase::Playing,
+            opening_done: true,
+        };
+        assert_eq!(
+            module.automatic_action(&state, &cards, Seat(1)),
+            Some(Action::Play(straight))
+        );
     }
 
     #[test]
