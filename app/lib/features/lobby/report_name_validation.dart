@@ -8,10 +8,14 @@
 ///
 /// Dart has no Unicode normalization API, so this mirror cannot check
 /// NFC: a name that passes here may still be canonicalized by the server
-/// (visually identical). Keep the tables and limits in sync with
-/// `crates/service/src/safety/names.rs`; the Rust tests are the
+/// (visually identical). The matching skeleton's NFKD folding is
+/// mirrored through the generated table in
+/// `report_name_fold_table.dart`. Keep the tables and limits in sync
+/// with `crates/service/src/safety/names.rs`; the Rust tests are the
 /// reference, and the tests beside this file mirror them.
 library;
+
+import 'report_name_fold_table.dart';
 
 /// Which kind of name is being validated; the limits differ.
 enum NameKind {
@@ -180,7 +184,7 @@ const Map<int, String> _confusables = <int, String>{
   0x458: 'j', // ј
   0x455: 's', // ѕ
   0x4bb: 'h', // һ
-  0x524: 'd', // ԁ
+  0x501: 'd', // ԁ
   0x43a: 'k', // к
   0x43c: 'm', // м
   0x43d: 'h', // н
@@ -300,12 +304,19 @@ bool _hasConfusable(String name) {
   return hasAsciiLetter && hasLookalike;
 }
 
-/// The matching skeleton: lowercase, confusables and leet folded to
-/// ASCII, every other character a separator. Used for blocklist and
-/// reserved-word matching only, never stored.
+/// The matching skeleton: NFKD-folded (through the generated table in
+/// `report_name_fold_table.dart`, combining marks dropped), lowercase,
+/// confusables and leet folded to ASCII, every other character a
+/// separator. Used for blocklist and reserved-word matching only,
+/// never stored.
 String _skeleton(String name) {
   final out = StringBuffer();
   for (final rune in name.runes) {
+    final tableFolded = foldedNameSkeletonRune(rune);
+    if (tableFolded != null) {
+      out.write(tableFolded);
+      continue;
+    }
     final lower = String.fromCharCode(rune).toLowerCase();
     final folded = lower.runes.length == 1 ? lower.runes.first : rune;
     final confusable = _confusables[folded];

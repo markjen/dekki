@@ -117,6 +117,16 @@ void main() {
         validateName(NameKind.displayName, 'Ｓam').rejection,
         NameRejection.confusable,
       );
+      // Cyrillic Komi de (U+0501, capital U+0500) in place of Latin d,
+      // matching the server confusables table.
+      expect(
+        validateName(NameKind.displayName, '\u{501}ekki').rejection,
+        NameRejection.confusable,
+      );
+      expect(
+        validateName(NameKind.displayName, '\u{500}ekki').rejection,
+        NameRejection.confusable,
+      );
     });
 
     test('blocklist matches tokens, leet and evasion', () {
@@ -135,6 +145,75 @@ void main() {
           reason: bad,
         );
       }
+    });
+
+    test('accented and compatibility spellings match the lists', () {
+      // Mirrors the server test in crates/service/src/safety/names.rs
+      // (PR #707): the matching skeleton NFKD-folds accented and
+      // compatibility characters to their base letters, so an accented
+      // or stylized spelling of a blocked or reserved word is rejected
+      // client-side as on the server.
+      expect(
+        validateName(NameKind.displayName, 'f\u{fc}ck').rejection,
+        NameRejection.blockedWord,
+      );
+      expect(
+        validateName(NameKind.displayName, 'sh\u{ef}t').rejection,
+        NameRejection.blockedWord,
+      );
+      expect(
+        validateName(NameKind.displayName, '\u{e0}dmin').rejection,
+        NameRejection.reservedWord,
+      );
+      expect(
+        validateName(NameKind.displayName, 'adm\u{ef}n').rejection,
+        NameRejection.reservedWord,
+      );
+      // Compatibility characters fold the same way: mathematical
+      // bold, circled letters and the fi ligature.
+      expect(
+        validateName(
+          NameKind.displayName,
+          '\u{1d41a}\u{1d41d}\u{1d426}\u{1d422}\u{1d427}',
+        ).rejection,
+        NameRejection.reservedWord,
+      );
+      expect(
+        validateName(
+          NameKind.displayName,
+          '\u{24d5}\u{24e4}\u{24d2}\u{24da}',
+        ).rejection,
+        NameRejection.blockedWord,
+      );
+      expect(
+        validateName(NameKind.displayName, 'of\u{fb01}cial').rejection,
+        NameRejection.reservedWord,
+      );
+      // A decomposed spelling folds the same: combining marks are
+      // dropped from the skeleton, not treated as separators.
+      expect(
+        validateName(NameKind.displayName, 'fu\u{308}ck').rejection,
+        NameRejection.blockedWord,
+      );
+      expect(
+        validateName(NameKind.displayName, 'admi\u{308}n').rejection,
+        NameRejection.reservedWord,
+      );
+      // Innocent accented and stylized names still pass; the fold
+      // only affects list matching.
+      expect(validateName(NameKind.displayName, 'Jos\u{e9}').isValid, isTrue);
+      expect(
+        validateName(
+          NameKind.displayName,
+          '\u{1d412}\u{1d41a}\u{1d426}',
+        ).isValid,
+        isTrue,
+      );
+      // The innocent-word exceptions still apply after folding.
+      expect(
+        validateName(NameKind.displayName, 'Sc\u{fc}nthorpe').isValid,
+        isTrue,
+      );
     });
 
     test('innocent words containing blocked terms pass', () {
