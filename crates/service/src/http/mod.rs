@@ -166,7 +166,10 @@ where
 }
 
 /// Liveness and readiness probes. `/health` and `/healthz` are liveness:
-/// the process answers. `/readyz` is readiness: the store answers a
+/// the process answers. On Cloud Run only `/health` is reachable: the
+/// frontend reserves `/healthz` and answers its own 404 (#809), so
+/// monitors and docs name `/health`. `/healthz` stays for the local
+/// server and the LAN host. `/readyz` is readiness: the store answers a
 /// probe read and the verifier's signing keys have loaded
 /// ([`Service::ready`]), so a backend outage — or a server whose keys
 /// never loaded — fails it with 503 while liveness still answers.

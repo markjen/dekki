@@ -371,7 +371,9 @@ curl -k https://127.0.0.1:8443/health
 ```
 
 Both `/health` and `/healthz` answer `{"status":"ok"}` without
-authentication. The certificate is the host's own key, so `curl`
+authentication on the LAN host. Use `/health` for anything that also
+probes the cloud service: Cloud Run reserves `/healthz` and answers it
+with its own 404. The certificate is the host's own key, so `curl`
 needs `-k` (clients pin the fingerprint instead).
 
 ## Current limits

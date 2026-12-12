@@ -23,8 +23,14 @@ the environment:
 | Production | `api.dekki.games` (not published yet) |
 | Sandbox | `api.sandbox.dekki.games` (defined in code, not live; see [sandbox](sandbox.md)) |
 
-Health probes, which need no authentication, are `GET /health` and
-`GET /healthz` and answer `{"status": "ok"}`.
+Health probes need no authentication. `GET /health` is liveness and
+answers `{"status": "ok"}`. `GET /readyz` is readiness: it answers 200
+only once the store answers and the signing keys have loaded, and
+503 otherwise. Point monitors at these two. The server also routes
+`GET /healthz`, but Cloud Run's frontend reserves that path and
+answers its own 404 before the request reaches the service, so
+`/healthz` works only on the local server and the LAN host, never on
+`api.dekki.games` or the other Cloud Run deployments.
 
 ## Headers
 

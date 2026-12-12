@@ -33,7 +33,10 @@ resource "google_monitoring_uptime_check_config" "api" {
   period       = "300s"
 
   http_check {
-    path         = "/healthz"
+    # /health, not /healthz: Cloud Run's frontend reserves /healthz and
+    # answers its own 404 before the request reaches the container
+    # (#809; tests/e2e/src/run.ts records the Dec 5 2026 staging check).
+    path         = "/health"
     port         = 443
     use_ssl      = true
     validate_ssl = true
