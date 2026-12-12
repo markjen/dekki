@@ -315,13 +315,21 @@ impl State {
     /// set it to the big blind and a full raise only grows it):
     /// acting would offer a minimum wager below a full raise, count
     /// a sub-big-blind raise as full, and reopen raising for seats
-    /// that already acted, so that admits no action either.
+    /// that already acted, so that admits no action either. The same
+    /// states may pin blinds no deal would accept (`Config::validate`
+    /// enforces `0 < small_blind <= big_blind` only at deal time):
+    /// zero blinds pass the `last_full_raise >= big_blind` check
+    /// above and the next street close resets `last_full_raise` to
+    /// the zero big blind, collapsing the minimum bet/raise to
+    /// zero, so invalid pinned blinds admit no action either.
     fn is_live_turn(&self, seat: Seat) -> bool {
         let i = Self::idx(seat);
         if self.outcome.is_some()
             || self.folded[i]
             || self.stacks[i] == 0
             || self.contenders().len() < 2
+            || self.config.small_blind == 0
+            || self.config.small_blind > self.config.big_blind
             || self.last_full_raise < self.config.big_blind
         {
             return false;
@@ -2688,6 +2696,61 @@ mod tests {
         let mut raised = state.clone();
         raised.last_full_raise = 4;
         assert_eq!(Holdem.legal_options(&raised, Seat(1)).wager, Some((6, 100)));
+        let transition = Holdem
+            .apply(&state, &cards, Seat(1), &Action::Call)
+            .expect("button call is legal");
+        assert_eq!(transition.state.turn, Some(Seat(2)));
+        assert_conservation(&transition.state);
+    }
+
+    #[test]
+    fn restored_config_blinds_must_be_valid() {
+        // Regression: `State` is public and deserializable, so a restored
+        // or hand-built state can pin a `Config` no deal would accept.
+        // `Config::validate` enforces `0 < small_blind <= big_blind` at
+        // deal time, but nothing re-checked it afterwards: zero blinds
+        // pass the `last_full_raise >= big_blind` gate (0 >= 0), still
+        // offer legal options and admit actions, and the next street
+        // close resets `last_full_raise` to the zero big blind, so the
+        // minimum bet/raise collapses to zero. A small blind above the
+        // big blind is likewise no engine state.
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_eq!((state.config.small_blind, state.config.big_blind), (1, 2));
+
+        let mut zero_blinds = state.clone();
+        zero_blinds.config.small_blind = 0;
+        zero_blinds.config.big_blind = 0;
+        zero_blinds.last_full_raise = 0;
+        let mut zero_small = state.clone();
+        zero_small.config.small_blind = 0;
+        let mut small_above_big = state.clone();
+        small_above_big.config.small_blind = 3;
+
+        for bad in [&zero_blinds, &zero_small, &small_above_big] {
+            assert_eq!(Holdem.legal_options(bad, Seat(1)), LegalOptions::default());
+            assert!(Holdem.legal_actions(bad, &cards, Seat(1)).is_empty());
+            assert_eq!(Holdem.automatic_action(bad, &cards, Seat(1)), None);
+            for action in [
+                Action::Check,
+                Action::Call,
+                Action::Fold,
+                Action::AllIn,
+                Action::WagerTo(4),
+            ] {
+                assert!(
+                    matches!(
+                        Holdem.apply(bad, &cards, Seat(1), &action),
+                        Err(Error::IllegalAction)
+                    ),
+                    "{action:?} must be refused when the pinned blinds are invalid"
+                );
+            }
+        }
+
+        // The consistent state still acts normally.
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).wager, Some((4, 100)));
         let transition = Holdem
             .apply(&state, &cards, Seat(1), &Action::Call)
             .expect("button call is legal");
