@@ -30,11 +30,13 @@ export type {
   SessionView,
 } from './gen/dekki/card/v1/table_pb';
 export {
+  AdjustKind,
   ApplyCommandRequestSchema,
   SetReadySchema,
   TurnCommandSchema,
 } from './gen/dekki/card/v1/commands_pb';
 export type {
+  AdjustStack,
   ApplyCommandRequest,
   ApplyCommandResponse,
   SetReady,

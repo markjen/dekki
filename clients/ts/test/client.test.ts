@@ -8,6 +8,7 @@ import { setImmediate, setTimeout } from 'node:timers/promises';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { DekkiClient, DekkiError } from '../src/client';
 import {
+  AdjustKind,
   ApplyCommandRequestSchema as EntryApplyCommandRequestSchema,
   Rank,
   Suit,
@@ -364,7 +365,7 @@ test('pollEvents resolves with the last cursor when the signal times out mid-rea
   }
 });
 
-test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips, moveDeal, setDefaultStack and removeMember send the same commands as the Dart client helpers', async () => {
+test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips, moveDeal, setDefaultStack, removeMember and adjustStack send the same commands as the Dart client helpers', async () => {
   type SentRequest = ReturnType<typeof fromBinary<typeof ApplyCommandRequestSchema>>;
   const sent: { url: string; request: SentRequest }[] = [];
   const client = new DekkiClient('http://localhost', {
@@ -479,8 +480,27 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
     authorityEpoch: 3n,
   });
   await client.removeMember('table', 'member-4');
+  await client.adjustStack(
+    'table',
+    'member-5',
+    250n,
+    'rebuy',
+    AdjustKind.GRANT,
+    {
+      requestId: 'adjust-stack-request',
+      expectedStateVersion: 16n,
+      authorityEpoch: 3n,
+    },
+  );
+  await client.adjustStack(
+    'table',
+    'member-6',
+    -100n,
+    'correction',
+    AdjustKind.CORRECTION,
+  );
 
-  assert.equal(sent.length, 23);
+  assert.equal(sent.length, 25);
   for (const { url } of sent) {
     assert.equal(url, 'http://localhost/dekki.card.v1.CardTableService/ApplyCommand');
   }
@@ -508,6 +528,8 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
     defaultedDefault,
     removed,
     removedDefault,
+    adjusted,
+    adjustedDefault,
   ] = sent.map(({ request }) => request);
   assert.ok(
     readied &&
@@ -532,7 +554,9 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
       defaulted &&
       defaultedDefault &&
       removed &&
-      removedDefault,
+      removedDefault &&
+      adjusted &&
+      adjustedDefault,
   );
   assert.equal(readied.sessionId, 'table');
   assert.equal(readied.requestId, 'ready-request');
@@ -703,6 +727,28 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
   }
   assert.notEqual(removedDefault.requestId, '');
   assert.equal(removedDefault.expectedStateVersion, 0n);
+  assert.equal(adjusted.sessionId, 'table');
+  assert.equal(adjusted.requestId, 'adjust-stack-request');
+  assert.equal(adjusted.expectedStateVersion, 16n);
+  assert.equal(adjusted.authorityEpoch, 3n);
+  assert.equal(adjusted.command.case, 'adjustStack');
+  if (adjusted.command.case === 'adjustStack') {
+    assert.equal(adjusted.command.value.memberId, 'member-5');
+    assert.equal(adjusted.command.value.delta, 250n);
+    assert.equal(adjusted.command.value.reason, 'rebuy');
+    assert.equal(adjusted.command.value.kind, AdjustKind.GRANT);
+  }
+  // Default options still send the adjustStack command, with a generated
+  // request ID rather than an empty one.
+  assert.equal(adjustedDefault.command.case, 'adjustStack');
+  if (adjustedDefault.command.case === 'adjustStack') {
+    assert.equal(adjustedDefault.command.value.memberId, 'member-6');
+    assert.equal(adjustedDefault.command.value.delta, -100n);
+    assert.equal(adjustedDefault.command.value.reason, 'correction');
+    assert.equal(adjustedDefault.command.value.kind, AdjustKind.CORRECTION);
+  }
+  assert.notEqual(adjustedDefault.requestId, '');
+  assert.equal(adjustedDefault.expectedStateVersion, 0n);
 });
 
 test('entry point exports the command schema and error detail types', () => {

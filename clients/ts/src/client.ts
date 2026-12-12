@@ -27,6 +27,7 @@ import {
   ApplyCommandRequestSchema,
   ApplyCommandResponseSchema,
   TurnCommandSchema,
+  type AdjustKind,
   type ApplyCommandResponse,
 } from './gen/dekki/card/v1/commands_pb';
 import {
@@ -588,6 +589,34 @@ export class DekkiClient {
       authorityEpoch: options.authorityEpoch ?? 0n,
       expectedTurnToken: options.expectedTurnToken ?? 0n,
       command: { case: 'removeMember', value: { memberId } },
+    });
+  }
+
+  /**
+   * Grant, correct or remove chips for one member (`memberId`): `delta`
+   * is the signed chip change, `reason` the host's required note
+   * (recorded as the ledger reason), and `kind` must match the sign of
+   * `delta` (grant positive, correction either sign, removal negative).
+   * Leader only, between hands.
+   */
+  adjustStack(
+    sessionId: string,
+    memberId: string,
+    delta: bigint,
+    reason: string,
+    kind: AdjustKind,
+    options: ApplyOptions = {},
+  ): Promise<ApplyCommandResponse> {
+    return this.applyCommand({
+      sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? 0n,
+      authorityEpoch: options.authorityEpoch ?? 0n,
+      expectedTurnToken: options.expectedTurnToken ?? 0n,
+      command: {
+        case: 'adjustStack',
+        value: { memberId, delta, reason, kind },
+      },
     });
   }
 

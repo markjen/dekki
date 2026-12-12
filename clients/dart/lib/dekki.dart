@@ -6,6 +6,8 @@ library;
 export 'src/client.dart';
 export 'src/gen/dekki/card/v1/commands.pb.dart'
     show
+        AdjustKind,
+        AdjustStack,
         ApplyCommandRequest,
         ApplyCommandRequest_Command,
         ApplyCommandResponse,
