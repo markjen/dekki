@@ -340,6 +340,34 @@ void main() {
     expect(find.text('Kitchen host'), findsOneWidget);
   });
 
+  testWidgets('back from a permission denial stops browsing and retry can find '
+      'the host', (tester) async {
+    await pump(tester);
+    await search(tester, 'ABCD-EFGH');
+    browser.controller.addError(const LocalDiscoveryDenied());
+    await tester.pump();
+    expect(find.textContaining('needs permission'), findsOneWidget);
+
+    // The fallback says to allow permission in Settings, then try
+    // again: Back returns to the code step with the code kept, and
+    // the stopped browse must not yank the player back to the
+    // fallback when a late error from it arrives.
+    await tester.tap(find.text('Back'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('nearby-code')), findsOneWidget);
+    expect(browser.controller.hasListener, isFalse);
+    browser.controller.addError(const LocalDiscoveryDenied());
+    await tester.pump();
+    expect(find.byKey(const ValueKey('nearby-code')), findsOneWidget);
+    expect(find.textContaining('needs permission'), findsNothing);
+
+    // Trying again browses afresh and can now find the host.
+    await tester.tap(find.text('Find table'));
+    await tester.pump();
+    await announce(tester, _record());
+    expect(find.text('Kitchen host'), findsOneWidget);
+  });
+
   testWidgets('permission denial without a scanner promises no QR', (
     tester,
   ) async {
