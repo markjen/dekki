@@ -287,10 +287,24 @@ impl State {
     /// street is not already ready to close. Engine states always
     /// satisfy this for their turn seat; a restored or hand-built
     /// state may name a folded, all-in, or already-acted seat, or the
-    /// sole contender, none of which may act again.
+    /// sole contender, none of which may act again. The same states
+    /// may also break the betting invariant
+    /// `current_bet == max(street_bet)` (the deal sets it from the
+    /// blinds, a wager sets both together, a street close resets
+    /// both): below the highest street bet the turn seat could check
+    /// against chips already wagered above it, and above every
+    /// street bet seats would call chips nobody wagered, so such a
+    /// street admits no action at all.
     fn is_live_turn(&self, seat: Seat) -> bool {
         let i = Self::idx(seat);
         if self.folded[i] || self.stacks[i] == 0 || self.contenders().len() < 2 {
+            return false;
+        }
+        let highest = (1..=self.seats())
+            .map(|n| self.street_bet[Self::idx(Seat(n))])
+            .max()
+            .unwrap_or(0);
+        if self.current_bet != highest {
             return false;
         }
         if self.can_act().len() <= 1 {
@@ -2261,7 +2275,10 @@ mod tests {
         );
 
         // Street total past `u64::MAX` for the turn seat.
+        // `current_bet` tracks the highest street bet so the turn
+        // stays live and the overflow paths are what refuse.
         state.street_bet = [10, 1, 2, 0, 0, 0, 0, 0, 0, 0];
+        state.current_bet = 10;
         state.stacks[0] = u64::MAX;
         let options = Holdem.legal_options(&state, Seat(1));
         assert_eq!(options.wager, None);
@@ -2334,6 +2351,60 @@ mod tests {
         }
 
         // The real turn seat can still act.
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
+        let transition = Holdem
+            .apply(&state, &cards, Seat(1), &Action::Call)
+            .expect("button call is legal");
+        assert_eq!(transition.state.turn, Some(Seat(2)));
+    }
+
+    #[test]
+    fn restored_current_bet_must_match_the_highest_street_bet() {
+        // Regression: `State` is public and deserializable, so a
+        // restored or hand-built state can carry a `current_bet` no
+        // engine state has. The engine invariant is
+        // `current_bet == max(street_bet)`: the deal sets it from the
+        // blinds, a wager sets both together, and a street close
+        // resets both. Below the highest street bet, the turn seat
+        // could check against chips already wagered above it (or a
+        // seat above `current_bet` had no check, call, or fold);
+        // above every street bet, seats were made to call chips
+        // nobody wagered.
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_eq!(state.current_bet, 2);
+
+        let mut below = state.clone();
+        below.current_bet = 0;
+        let mut above = state.clone();
+        above.current_bet = 50;
+        let mut turn_above = state.clone();
+        turn_above.street_bet[0] = 10;
+        turn_above.contribution[0] = 10;
+        turn_above.stacks[0] = 90;
+
+        for bad in [&below, &above, &turn_above] {
+            assert_eq!(Holdem.legal_options(bad, Seat(1)), LegalOptions::default());
+            assert!(Holdem.legal_actions(bad, &cards, Seat(1)).is_empty());
+            assert_eq!(Holdem.automatic_action(bad, &cards, Seat(1)), None);
+            for action in [
+                Action::Check,
+                Action::Call,
+                Action::Fold,
+                Action::AllIn,
+                Action::WagerTo(60),
+            ] {
+                assert!(
+                    matches!(
+                        Holdem.apply(bad, &cards, Seat(1), &action),
+                        Err(Error::IllegalAction)
+                    ),
+                    "{action:?} must be refused when current_bet breaks the invariant"
+                );
+            }
+        }
+
+        // The consistent state still acts normally.
         assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
         let transition = Holdem
             .apply(&state, &cards, Seat(1), &Action::Call)
