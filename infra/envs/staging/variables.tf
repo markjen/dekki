@@ -57,3 +57,9 @@ variable "apple_sign_in" {
   default   = null
   sensitive = true
 }
+
+variable "enable_firebase_apps" {
+  description = "Register the Firebase Android/Apple/web apps for sign-in (#69, infra/modules/firebase_apps). Default false: the apply identity needs the dekki_firebase_app_registrar custom role from the bootstrap root first, or the apply 403s. The operator sets the GitHub environment variable ENABLE_FIREBASE_APPS=true (apply workflow) and repo variable STAGING_ENABLE_FIREBASE_APPS=true (plan/drift) only after the operator bootstrap apply lands the grant. Once true it must stay true, or the next apply plans the registrations for destruction (ABANDON policy keeps the apps, but state would drop them)."
+  type        = bool
+  default     = false
+}

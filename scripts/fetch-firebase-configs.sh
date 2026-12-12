@@ -45,10 +45,17 @@ fetch_config() {
   # $1 = platform segment (androidApps|iosApps), $2 = app id, $3 = destination
   local url="https://firebase.googleapis.com/v1beta1/projects/$project/$1/$2/getConfig"
   mkdir -p "$(dirname "$3")"
+  # Temp file + mv: a failed fetch must not truncate a previously
+  # generated config to zero bytes.
+  local tmp
+  tmp=$(mktemp "$(dirname "$3")/.fetch-firebase-config.XXXXXX")
+  trap 'rm -f "$tmp"' RETURN
   curl -fsS -H "Authorization: Bearer $token" \
     -H "x-goog-user-project: $project" "$url" |
     python3 -c 'import base64,json,sys; sys.stdout.buffer.write(base64.b64decode(json.load(sys.stdin)["configFileContents"]))' \
-    >"$3"
+    >"$tmp"
+  mv "$tmp" "$3"
+  trap - RETURN
   echo "wrote $3"
 }
 

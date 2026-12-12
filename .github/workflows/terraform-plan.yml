@@ -129,10 +129,17 @@ jobs:
           # workflow uses, or the plan would show false drift /
           # provider destruction once they are configured.
           GOOGLE_SIGN_IN_TFVAR: ${{ secrets.STAGING_GOOGLE_SIGN_IN_TFVAR }}
+          ENABLE_FIREBASE_APPS: ${{ vars.STAGING_ENABLE_FIREBASE_APPS }}
           APPLE_SIGN_IN_TFVAR: ${{ secrets.STAGING_APPLE_SIGN_IN_TFVAR }}
         run: |
           if [[ -n "$GOOGLE_SIGN_IN_TFVAR" ]]; then
             export TF_VAR_google_sign_in="$GOOGLE_SIGN_IN_TFVAR"
+          fi
+          # Firebase app registrations (#69): exported only when
+          # set — an empty TF_VAR_ for a bool variable is a
+          # Terraform error, and unset must mean gated off.
+          if [[ -n "${ENABLE_FIREBASE_APPS:-}" ]]; then
+            export TF_VAR_enable_firebase_apps="$ENABLE_FIREBASE_APPS"
           fi
           if [[ -n "$APPLE_SIGN_IN_TFVAR" ]]; then
             export TF_VAR_apple_sign_in="$APPLE_SIGN_IN_TFVAR"
@@ -187,10 +194,17 @@ jobs:
           # observability module (#101, #289).
           TF_VAR_observability_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
           GOOGLE_SIGN_IN_TFVAR: ${{ secrets.PRODUCTION_GOOGLE_SIGN_IN_TFVAR }}
+          ENABLE_FIREBASE_APPS: ${{ vars.PRODUCTION_ENABLE_FIREBASE_APPS }}
           APPLE_SIGN_IN_TFVAR: ${{ secrets.PRODUCTION_APPLE_SIGN_IN_TFVAR }}
         run: |
           if [[ -n "$GOOGLE_SIGN_IN_TFVAR" ]]; then
             export TF_VAR_google_sign_in="$GOOGLE_SIGN_IN_TFVAR"
+          fi
+          # Firebase app registrations (#69): exported only when
+          # set — an empty TF_VAR_ for a bool variable is a
+          # Terraform error, and unset must mean gated off.
+          if [[ -n "${ENABLE_FIREBASE_APPS:-}" ]]; then
+            export TF_VAR_enable_firebase_apps="$ENABLE_FIREBASE_APPS"
           fi
           if [[ -n "$APPLE_SIGN_IN_TFVAR" ]]; then
             export TF_VAR_apple_sign_in="$APPLE_SIGN_IN_TFVAR"

@@ -19,12 +19,28 @@ Registering an app enables no sign-in provider by itself:
 
 ## Operator apply
 
-Agents do not apply. After this module lands, the next routine
-staging/production apply (deploy pipeline or
-`terraform-apply.yml` dispatch) creates the three registrations
-per environment. Nothing else changes in that apply: no provider,
-no client secret, no app behavior. Verify afterwards with the
-root output:
+Agents do not apply. The env roots gate this module behind
+`var.enable_firebase_apps` (default false), because the apply
+identities cannot create Firebase apps until the bootstrap
+root's `dekki_firebase_app_registrar` custom role is granted
+(their predefined roles only read clients). Operator sequence:
+
+1. Apply the bootstrap root (operator) — creates the registrar
+   role and grants it to `dekki-apply-staging` /
+   `dekki-apply-production` (not sandbox).
+2. Set GitHub variables: environment variable
+   `ENABLE_FIREBASE_APPS=true` on both the staging and
+   production environments (apply workflow), plus repo
+   variables `STAGING_ENABLE_FIREBASE_APPS=true` and
+   `PRODUCTION_ENABLE_FIREBASE_APPS=true` (plan/drift, so they
+   do not report false drift). Leave them set permanently —
+   unsetting plans the registrations for destruction.
+3. The next routine staging/production apply then creates the
+   three registrations per environment. Nothing else changes
+   in that apply: no provider, no client secret, no app
+   behavior.
+
+Verify afterwards with the root output:
 
 ```sh
 terraform -chdir=infra/envs/staging output firebase_app_ids

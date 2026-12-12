@@ -79,6 +79,6 @@ output "dnssec_ds_records" {
 }
 
 output "firebase_app_ids" {
-  description = "Firebase app IDs by platform (#69); input to scripts/fetch-firebase-configs.sh."
-  value       = module.firebase_apps.app_ids
+  description = "Firebase app IDs by platform (#69); input to scripts/fetch-firebase-configs.sh. Null while var.enable_firebase_apps is false."
+  value       = length(module.firebase_apps) > 0 ? module.firebase_apps[0].app_ids : null
 }
