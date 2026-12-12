@@ -18,10 +18,18 @@ class HistoryEmptyView extends StatelessWidget {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
-        child: Text(
-          message,
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodyLarge,
+        // A live region, like the loading and error states (#115):
+        // the empty state replaces the loading indicator when the
+        // async load resolves, so a screen reader must be told the
+        // list is empty rather than left waiting on "Loading…".
+        child: Semantics(
+          container: true,
+          liveRegion: true,
+          child: Text(
+            message,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyLarge,
+          ),
         ),
       ),
     );
