@@ -20,6 +20,26 @@ import 'features/local/nearby_route.dart';
 import 'features/settings/settings.dart';
 import 'features/table/live_table.dart';
 
+/// Builds the home shell, rebuilding it whenever [accountController]
+/// notifies so the guest sign-in entries track sign-in/sign-out (#88).
+///
+/// The controller arrives asynchronously, once the stored session is
+/// restored, so it starts null in staging and prod. This wrapper
+/// keeps a single widget type for the whole life of the app —
+/// [Listenable.merge] over zero or one listenable — because switching
+/// widget types when the controller arrives would dispose the shell's
+/// state: the selected tab would reset to Home and the recent tables
+/// would load a second time.
+Widget accountAwareHome({
+  required Listenable? accountController,
+  required WidgetBuilder builder,
+}) {
+  return ListenableBuilder(
+    listenable: Listenable.merge([?accountController]),
+    builder: (context, _) => builder(context),
+  );
+}
+
 /// Root widget for the Dekki Flutter client.
 ///
 /// Uses the Material 3 design system (#51) and exposes the component gallery
@@ -234,26 +254,17 @@ class _DekkiAppState extends State<DekkiApp> {
       // Rebuild the shell on account changes so the Home/History
       // guest sign-in entries (#88) track sign-in/sign-out; the
       // shell's own state (selected tab, loaded tables) is kept.
-      home: _accountController == null
-          ? _homeShell(
-              inviteServices: inviteServices,
-              liveTableBuilder: liveTableBuilder,
-              onTableOpened: onTableOpened,
-              onTableClosed: onTableClosed,
-              openSignIn: openSignIn,
-              signInEntry: signInEntry,
-            )
-          : ListenableBuilder(
-              listenable: _accountController!,
-              builder: (context, _) => _homeShell(
-                inviteServices: inviteServices,
-                liveTableBuilder: liveTableBuilder,
-                onTableOpened: onTableOpened,
-                onTableClosed: onTableClosed,
-                openSignIn: openSignIn,
-                signInEntry: signInEntry,
-              ),
-            ),
+      home: accountAwareHome(
+        accountController: _accountController,
+        builder: (context) => _homeShell(
+          inviteServices: inviteServices,
+          liveTableBuilder: liveTableBuilder,
+          onTableOpened: onTableOpened,
+          onTableClosed: onTableClosed,
+          openSignIn: openSignIn,
+          signInEntry: signInEntry,
+        ),
+      ),
     );
   }
 
