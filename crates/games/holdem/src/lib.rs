@@ -632,6 +632,9 @@ impl Holdem {
         };
         for (index, &stack) in stacks.iter().enumerate() {
             state.stacks[index] = stack;
+            // A seat with no chips sits out: mark it folded so it is not
+            // a contender for the pot or showdown (it holds no cards).
+            state.folded[index] = stack == 0;
         }
 
         let (small_seat, big_seat) = Self::blind_seats(button, &eligible, seats);
@@ -1547,6 +1550,55 @@ mod tests {
             Holdem.deal(&zero_stack, 3, &mut entropy).unwrap_err(),
             Error::InvalidStartingStack
         );
+    }
+
+    #[test]
+    fn carried_stacks_and_a_busted_seat_deal_the_next_hand() {
+        // Run-layer contract (#79): the run layer carries the finished
+        // hand's stacks into the next `deal_with_button` and advances the
+        // button itself. A seat that busted to zero sits out: it is not
+        // dealt, the blinds skip it, and it never acts. (Which seat the
+        // button advances to when seats bust is #161; here the run layer
+        // passes a live button, as the module requires.)
+        let (state, cards) = dealt(7, 4, &[100, 100, 0, 100], Seat(1));
+        // Small blind seat 2, big blind skips busted seat 3 to seat 4.
+        assert_eq!(state.street_bet[..4], [0, 1, 0, 2]);
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert!(cards.cards_in(Zone::Hand(Seat(3))).is_empty());
+        assert_eq!(cards.drawn(), 6);
+        assert_conservation(&state);
+
+        // Both live non-blind seats fold; seat 4 takes the pot. The big
+        // blind's uncalled second chip returns first, so seat 4 nets the
+        // small blind only.
+        let (state, cards, _) = apply(&state, &cards, Seat(1), Action::Fold);
+        assert_eq!(state.turn, Some(Seat(2)));
+        let (state, _cards, _) = apply(&state, &cards, Seat(2), Action::Fold);
+        assert_eq!(state.phase, Phase::Complete);
+        assert!(matches!(
+            state.outcome,
+            Some(Outcome::FoldWin {
+                winner: Seat(4),
+                amount: 2
+            })
+        ));
+        assert_eq!(state.stacks[..4], [100, 99, 0, 101]);
+        assert_conservation(&state);
+
+        // Next hand: carried stacks, button advanced to seat 2. The small
+        // blind skips busted seat 3 to seat 4; the big blind wraps to
+        // seat 1; action starts on the button.
+        let carried = state.stacks[..4].to_vec();
+        let (state, cards) = dealt(8, 4, &carried, Seat(2));
+        assert_eq!(state.button, Seat(2));
+        assert_eq!(state.street_bet[..4], [2, 0, 0, 1]);
+        assert_eq!(state.stacks[..4], [98, 99, 0, 100]);
+        assert_eq!(state.turn, Some(Seat(2)));
+        assert_eq!(state.issued, 300);
+        assert!(cards.cards_in(Zone::Hand(Seat(3))).is_empty());
+        assert_eq!(cards.drawn(), 6);
+        assert_conservation(&state);
+        assert_turn_valid(&state);
     }
 
     #[test]
