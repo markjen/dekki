@@ -192,7 +192,8 @@ impl BigTwoRun {
     /// for hand 1 and every hand of a `three_diamonds_every_hand` run,
     /// the previous winner otherwise; [`Self::start_hand`] deals every
     /// hand under the run's own options, so such a hand was not dealt
-    /// by this run), or this run's numbering disagrees with its
+    /// by this run), a recorded result is not one a hand of this run
+    /// could have produced, or this run's numbering disagrees with its
     /// results: `hand_number`
     /// is the next hand to play (1-based), so a run built by
     /// [`Self::new`] and advanced here always has
