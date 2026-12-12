@@ -225,10 +225,19 @@ impl State {
         usize::from(seat.0 - 1)
     }
 
+    /// Effective seat count for indexing the per-seat arrays: the
+    /// engine only deals `2..=MAX_SEATS`, but `State` is public and
+    /// deserializable, so a restored or hand-built state may carry a
+    /// larger `seat_count`. Capping keeps every helper inside the
+    /// fixed-size arrays instead of panicking past them.
+    fn seats(&self) -> u8 {
+        self.seat_count.min(MAX_SEATS as u8)
+    }
+
     /// Seats that have not folded.
     #[must_use]
     pub fn contenders(&self) -> Vec<Seat> {
-        (1..=self.seat_count)
+        (1..=self.seats())
             .map(Seat)
             .filter(|seat| !self.folded[Self::idx(*seat)])
             .collect()
@@ -279,7 +288,7 @@ impl State {
     /// by at least `last_full_raise` since it last acted.
     #[must_use]
     pub fn may_raise(&self, seat: Seat) -> bool {
-        if seat.0 < 1 || seat.0 > self.seat_count {
+        if seat.0 < 1 || seat.0 > self.seats() {
             return false;
         }
         match self.last_acted_bet[Self::idx(seat)] {
@@ -297,7 +306,7 @@ impl State {
         let mut top_seat: Option<Seat> = None;
         let mut tied = false;
         let mut second: u64 = 0;
-        for seat in (1..=self.seat_count).map(Seat) {
+        for seat in (1..=self.seats()).map(Seat) {
             let bet = self.street_bet[Self::idx(seat)];
             if bet > top {
                 second = top;
@@ -319,7 +328,7 @@ impl State {
 
     /// The next seat clockwise from `seat` (wrapping within the hand).
     fn next_clockwise(&self, seat: Seat) -> Seat {
-        Seat(if seat.0 >= self.seat_count {
+        Seat(if seat.0 >= self.seats() {
             1
         } else {
             seat.0 + 1
@@ -330,7 +339,7 @@ impl State {
     /// `candidates`.
     fn first_clockwise_from(&self, start: Seat, candidates: &[Seat]) -> Option<Seat> {
         let mut seat = start;
-        for _ in 0..self.seat_count {
+        for _ in 0..self.seats() {
             if candidates.contains(&seat) {
                 return Some(seat);
             }
@@ -552,6 +561,9 @@ impl Holdem {
     /// returning an invalid blind seat.
     #[must_use]
     pub fn blind_seats(button: Seat, eligible: &[Seat], seat_count: u8) -> (Seat, Seat) {
+        // The per-seat state arrays hold only MAX_SEATS seats, so a
+        // larger seat count cannot make Seat(11+) a blind seat.
+        let seat_count = seat_count.min(MAX_SEATS as u8);
         assert!(
             eligible.len() >= 2
                 && eligible.contains(&button)
@@ -712,7 +724,7 @@ impl Holdem {
     /// The exact legal options for `seat` (see [`LegalOptions`]).
     #[must_use]
     pub fn legal_options(&self, state: &State, seat: Seat) -> LegalOptions {
-        if seat.0 < 1 || seat.0 > state.seat_count {
+        if seat.0 < 1 || seat.0 > state.seats() {
             return LegalOptions::default();
         }
         if state.phase != Phase::Betting || state.turn != Some(seat) {
@@ -765,7 +777,7 @@ impl Holdem {
     /// is not in any pot.
     #[must_use]
     pub fn current_pots(&self, state: &State) -> Vec<Pot> {
-        let mut contributions: Vec<(Seat, u64)> = (1..=state.seat_count)
+        let mut contributions: Vec<(Seat, u64)> = (1..=state.seats())
             .map(|n| (Seat(n), state.contribution[State::idx(Seat(n))]))
             .collect();
         if let Some((seat, excess)) = state.uncalled_excess()
@@ -773,11 +785,11 @@ impl Holdem {
         {
             entry.1 -= excess;
         }
-        let folded: Vec<Seat> = (1..=state.seat_count)
+        let folded: Vec<Seat> = (1..=state.seats())
             .map(Seat)
             .filter(|seat| state.folded[State::idx(*seat)])
             .collect();
-        match pots::decompose(&contributions, &folded, &[], state.button, state.seat_count) {
+        match pots::decompose(&contributions, &folded, &[], state.button, state.seats()) {
             Ok(mut pots) => {
                 for pot in &mut pots {
                     pot.winners.clear();
@@ -968,12 +980,12 @@ impl Holdem {
             state.button,
             state.river_aggressor,
             all_in,
-            state.seat_count,
+            state.seats(),
         )?;
-        let contributions: Vec<(Seat, u64)> = (1..=state.seat_count)
+        let contributions: Vec<(Seat, u64)> = (1..=state.seats())
             .map(|n| (Seat(n), state.contribution[State::idx(Seat(n))]))
             .collect();
-        let folded: Vec<Seat> = (1..=state.seat_count)
+        let folded: Vec<Seat> = (1..=state.seats())
             .map(Seat)
             .filter(|seat| state.folded[State::idx(*seat)])
             .collect();
@@ -982,7 +994,7 @@ impl Holdem {
             &folded,
             &result.ranks,
             state.button,
-            state.seat_count,
+            state.seats(),
         )?;
         let awards = pots::credits(&pot_list)?;
         for (seat, amount) in &awards {
@@ -1139,7 +1151,7 @@ impl GameModule for Holdem {
         if state.phase == Phase::Complete {
             return Err(Error::HandComplete);
         }
-        if seat.0 < 1 || seat.0 > state.seat_count {
+        if seat.0 < 1 || seat.0 > state.seats() {
             return Err(Error::NotSeated(seat));
         }
         if state.turn != Some(seat) {
@@ -2112,6 +2124,56 @@ mod tests {
             Holdem.legal_options(&state, Seat(11)),
             LegalOptions::default()
         );
+    }
+
+    #[test]
+    fn restored_seat_count_past_max_seats_does_not_panic() {
+        // Regression: `State` is public and deserializable, but its
+        // per-seat arrays hold only MAX_SEATS entries. A restored or
+        // hand-built state with `seat_count > MAX_SEATS` made the
+        // helpers index past those arrays (contenders, uncalled
+        // excess, legal options, current pots) and let `apply` admit
+        // Seat(11). The effective seat count is capped at MAX_SEATS;
+        // engine-produced states (2..=10) are unaffected.
+        let (mut state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        state.seat_count = 11;
+        assert!(state.contenders().iter().all(|seat| seat.0 <= 10));
+        assert_eq!(state.can_act(), vec![Seat(1), Seat(2), Seat(3)]);
+        assert_eq!(state.uncalled_excess(), Some((Seat(3), 1)));
+        assert!(!state.may_raise(Seat(11)));
+        assert_eq!(
+            Holdem.legal_options(&state, Seat(11)),
+            LegalOptions::default()
+        );
+        assert_eq!(
+            Holdem.current_pots(&state),
+            vec![Pot {
+                amount: 2,
+                eligible: vec![Seat(2), Seat(3)],
+                winners: Vec::new(),
+                refund_to: None,
+            }]
+        );
+        // Seat(11) is not seated even if a restored turn names it.
+        let mut bad_turn = state.clone();
+        bad_turn.turn = Some(Seat(11));
+        assert!(matches!(
+            Holdem.apply(&bad_turn, &cards, Seat(11), &Action::Check),
+            Err(Error::NotSeated(Seat(11)))
+        ));
+        // The real turn seat can still act.
+        let transition = Holdem
+            .apply(&state, &cards, Seat(1), &Action::Call)
+            .expect("button call is legal");
+        assert_eq!(transition.state.turn, Some(Seat(2)));
+    }
+
+    #[test]
+    #[should_panic(expected = "blind_seats needs at least two eligible seats")]
+    fn blind_seats_refuses_a_seat_past_max_seats() {
+        // A seat count past MAX_SEATS cannot make Seat(11) a blind:
+        // the per-seat state arrays have no slot for it.
+        let _ = Holdem::blind_seats(Seat(1), &[Seat(1), Seat(11)], 11);
     }
 
     #[test]
