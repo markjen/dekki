@@ -1695,8 +1695,9 @@ class ChipEntry extends $pb.GeneratedMessage {
   @$pb.TagNumber(9)
   void clearEventCursor() => clearField(9);
 
-  /// The member who acted: the acting leader for a host adjustment.
-  /// Absent for system entries (settlement awards), where no member acted.
+  /// The member who acted: the acting leader for a host adjustment, the
+  /// member themselves for their own commit or refund. Absent for system
+  /// entries (settlement awards), where no member acted.
   @$pb.TagNumber(10)
   $core.String get actorMemberId => $_getSZ(9);
   @$pb.TagNumber(10)
@@ -1710,7 +1711,8 @@ class ChipEntry extends $pb.GeneratedMessage {
   void clearActorMemberId() => clearField(10);
 }
 
-/// Request for the caller's sessions, newest first, page by page.
+/// Request for the caller's sessions, in session-ID order, page by page.
+/// Clients sort each page by `updated_at_unix_ms` for newest-first display.
 class ListMySessionsRequest extends $pb.GeneratedMessage {
   factory ListMySessionsRequest({
     $core.String? pageToken,
@@ -1992,7 +1994,8 @@ class SessionSummary extends $pb.GeneratedMessage {
   void clearUpdatedAtUnixMs() => clearField(4);
 }
 
-/// Request for the completed hands of a session, page by page.
+/// Request for the hands of a session, newest first, page by page. The
+/// hand in progress is included, with outcome HAND_OUTCOME_UNSPECIFIED.
 class ListHandsRequest extends $pb.GeneratedMessage {
   factory ListHandsRequest({
     $core.String? sessionId,
