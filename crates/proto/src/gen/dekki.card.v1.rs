@@ -2229,6 +2229,14 @@ pub struct SessionView {
     /// correct after the switch reseats the table.
     #[prost(message, repeated, tag="18")]
     pub saved_run_scores: ::prost::alloc::vec::Vec<SavedRunScore>,
+    /// The host turn-timer table setting (#581): seconds per turn (15,
+    /// 30, 60 or 120), absent when the timer is off (the default). This
+    /// is the setting the next deal pins; a hand in progress keeps the
+    /// timer it was dealt under. It is not a deadline: the acting
+    /// member's deadline, when one is running, is
+    /// `HandView.turn_deadline_unix_ms`.
+    #[prost(uint32, optional, tag="19")]
+    pub turn_timer_seconds: ::core::option::Option<u32>,
     /// The table's chip limits and how many chips it has issued (#100),
     /// so the host chips sheet can explain an over-limit adjustment
     /// before sending it. The server still enforces every limit at
@@ -2510,7 +2518,7 @@ pub struct ApplyCommandRequest {
     pub expected_turn_token: u64,
     /// The one command to apply. Leader-only and owner-only variants are
     /// refused for other callers; see docs/api/permissions.md.
-    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23")]
+    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24")]
     pub command: ::core::option::Option<apply_command_request::Command>,
 }
 /// Nested message and enum types in `ApplyCommandRequest`.
@@ -2596,12 +2604,31 @@ pub mod apply_command_request {
         /// it was dealt under.
         #[prost(message, tag="23")]
         SetBigTwoConfig(super::SetBigTwoConfig),
+        /// Set the host turn-timer table setting (#581). Owner or leader,
+        /// between hands only: the hand in progress keeps the timer it was
+        /// dealt under, and a change takes effect at the next deal.
+        #[prost(message, tag="24")]
+        SetTurnTimer(super::SetTurnTimer),
     }
 }
 impl ::prost::Name for ApplyCommandRequest {
 const NAME: &'static str = "ApplyCommandRequest";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ApplyCommandRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ApplyCommandRequest".into() }}
+/// Set the host turn-timer table setting (#581). Owner or leader,
+/// between hands only. Off by default.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct SetTurnTimer {
+    /// Seconds per turn: 15, 30, 60 or 120. Absent turns the timer off.
+    /// Any other value is refused and changes nothing.
+    #[prost(uint32, optional, tag="1")]
+    pub seconds: ::core::option::Option<u32>,
+}
+impl ::prost::Name for SetTurnTimer {
+const NAME: &'static str = "SetTurnTimer";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SetTurnTimer".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SetTurnTimer".into() }}
 /// Set the Euchre variant options for the next hand (#42). Owner or
 /// leader, between hands only.
 #[allow(clippy::derive_partial_eq_without_eq)]

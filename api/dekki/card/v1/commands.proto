@@ -94,7 +94,19 @@ message ApplyCommandRequest {
     // leader, between hands only: the hand in progress keeps the config
     // it was dealt under.
     SetBigTwoConfig set_big_two_config = 23;
+    // Set the host turn-timer table setting (#581). Owner or leader,
+    // between hands only: the hand in progress keeps the timer it was
+    // dealt under, and a change takes effect at the next deal.
+    SetTurnTimer set_turn_timer = 24;
   }
+}
+
+// Set the host turn-timer table setting (#581). Owner or leader,
+// between hands only. Off by default.
+message SetTurnTimer {
+  // Seconds per turn: 15, 30, 60 or 120. Absent turns the timer off.
+  // Any other value is refused and changes nothing.
+  optional uint32 seconds = 1;
 }
 
 // Set the Euchre variant options for the next hand (#42). Owner or

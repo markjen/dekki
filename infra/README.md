@@ -80,7 +80,15 @@ or folder.
   includes neither `getIamPolicy` (#504: the Dec 6 drift run
   47663055968 failed refreshing both bindings as the plan identity).
   The production plan identity holds it cross-project on staging,
-  because the bootstrap root plan runs as that identity. Apply holds the roles the
+  because the bootstrap root plan runs as that identity. The role
+  itself is defined in all three projects (sandbox included, #106),
+  but the sandbox bucket/queue members wait until the first sandbox
+  apply creates `dekki-audit-sandbox` and `dekki-timers-sandbox`.
+  The sandbox Cloud Run service agent and `dekki-apply-sandbox`
+  likewise hold `roles/artifactregistry.reader` on the staging
+  `dekki` repository (mirroring production), so a sandbox apply can
+  pull the staging-built digest; both grants take effect at the
+  next operator bootstrap apply. Apply holds the roles the
   application roots need on its own project: Cloud Run admin, Artifact
   Registry admin, Firestore (`roles/datastore.owner`), Secret Manager
   admin, KMS admin, Identity Platform admin, Service Usage admin,

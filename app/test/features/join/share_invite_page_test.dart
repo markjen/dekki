@@ -2,6 +2,7 @@ import 'package:dekki/features/join/invite_sharing.dart';
 import 'package:dekki/features/join/share_invite_page.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/test_helpers.dart';
@@ -89,6 +90,26 @@ void main() {
     expect(sharer.calls, 1);
     expect(sharer.lastTitle, 'Friday cards');
     expect(sharer.lastCode, 'K7QX-4MND');
+  });
+
+  testWidgets('share page QR has a white background in the dark theme (#731)', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      buildDekkiTestApp(
+        brightness: Brightness.dark,
+        child: const ShareInvitePage(
+          tableTitle: 'Friday cards',
+          canonicalCode: 'K7QX-4MND',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Without an explicit background the dark QR modules sit on the
+    // dark theme background and the code can't be seen or scanned.
+    final qr = tester.widget<QrImageView>(find.byType(QrImageView));
+    expect(qr.backgroundColor, Colors.white);
   });
 
   testWidgets('share page QR and share use the configured link base (#540)', (

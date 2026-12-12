@@ -150,6 +150,7 @@ const $core.Map<$core.String, $core.Map<$core.String, $core.dynamic>>
   '.dekki.card.v1.MoveDeal': $7.MoveDeal$json,
   '.dekki.card.v1.SetEuchreConfig': $7.SetEuchreConfig$json,
   '.dekki.card.v1.SetBigTwoConfig': $7.SetBigTwoConfig$json,
+  '.dekki.card.v1.SetTurnTimer': $7.SetTurnTimer$json,
   '.dekki.card.v1.ApplyCommandResponse': $7.ApplyCommandResponse$json,
   '.dekki.card.v1.ReadEventsRequest': $8.ReadEventsRequest$json,
   '.dekki.card.v1.ReadEventsResponse': $8.ReadEventsResponse$json,

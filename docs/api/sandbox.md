@@ -70,9 +70,13 @@ run and names any missing configuration.
 Operator and follow-up steps, in dependency order. None of these
 happen by merging code:
 
-1. Bootstrap follow-ups so the sandbox apply identity can work:
-   the application IAM-reader grants and the staging-repository
-   image-pull grants currently exclude the sandbox.
+1. An operator apply of the bootstrap root, which now defines the
+   sandbox grants in code: the `dekki_app_iam_reader` custom role
+   in `dekki-sandbox` and staging-repository image-pull reader for
+   the sandbox Cloud Run service agent and `dekki-apply-sandbox`
+   (mirroring production). The audit-bucket/timer-queue reader
+   members follow in a later bootstrap change, after the first
+   sandbox apply creates those resources.
 2. The JWKS secret containers (`dekki-idp-jwks`, `dekki-task-jwks`)
    created with versions in `dekki-sandbox`; the deploy pipeline
    creates them in staging only.

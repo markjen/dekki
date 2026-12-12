@@ -242,6 +242,13 @@ message SessionView {
   // game. Member ids name who earned the score, so the entry stays
   // correct after the switch reseats the table.
   repeated SavedRunScore saved_run_scores = 18;
+  // The host turn-timer table setting (#581): seconds per turn (15,
+  // 30, 60 or 120), absent when the timer is off (the default). This
+  // is the setting the next deal pins; a hand in progress keeps the
+  // timer it was dealt under. It is not a deadline: the acting
+  // member's deadline, when one is running, is
+  // `HandView.turn_deadline_unix_ms`.
+  optional uint32 turn_timer_seconds = 19;
   // The table's chip limits and how many chips it has issued (#100),
   // so the host chips sheet can explain an over-limit adjustment
   // before sending it. The server still enforces every limit at

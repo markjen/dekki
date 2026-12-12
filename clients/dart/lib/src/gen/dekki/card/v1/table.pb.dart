@@ -1620,6 +1620,7 @@ class SessionView extends $pb.GeneratedMessage {
     $core.Iterable<$1.GameScore>? gameScores,
     $core.String? leaderMemberId,
     $core.Iterable<SavedRunScore>? savedRunScores,
+    $core.int? turnTimerSeconds,
     ChipLimits? chipLimits,
   }) {
     final $result = create();
@@ -1677,6 +1678,9 @@ class SessionView extends $pb.GeneratedMessage {
     if (savedRunScores != null) {
       $result.savedRunScores.addAll(savedRunScores);
     }
+    if (turnTimerSeconds != null) {
+      $result.turnTimerSeconds = turnTimerSeconds;
+    }
     if (chipLimits != null) {
       $result.chipLimits = chipLimits;
     }
@@ -1733,6 +1737,8 @@ class SessionView extends $pb.GeneratedMessage {
     ..pc<SavedRunScore>(
         18, _omitFieldNames ? '' : 'savedRunScores', $pb.PbFieldType.PM,
         subBuilder: SavedRunScore.create)
+    ..a<$core.int>(
+        19, _omitFieldNames ? '' : 'turnTimerSeconds', $pb.PbFieldType.OU3)
     ..aOM<ChipLimits>(20, _omitFieldNames ? '' : 'chipLimits',
         subBuilder: ChipLimits.create)
     ..hasRequiredFields = false;
@@ -1982,24 +1988,42 @@ class SessionView extends $pb.GeneratedMessage {
   @$pb.TagNumber(18)
   $core.List<SavedRunScore> get savedRunScores => $_getList(17);
 
+  /// The host turn-timer table setting (#581): seconds per turn (15,
+  /// 30, 60 or 120), absent when the timer is off (the default). This
+  /// is the setting the next deal pins; a hand in progress keeps the
+  /// timer it was dealt under. It is not a deadline: the acting
+  /// member's deadline, when one is running, is
+  /// `HandView.turn_deadline_unix_ms`.
+  @$pb.TagNumber(19)
+  $core.int get turnTimerSeconds => $_getIZ(18);
+  @$pb.TagNumber(19)
+  set turnTimerSeconds($core.int v) {
+    $_setUnsignedInt32(18, v);
+  }
+
+  @$pb.TagNumber(19)
+  $core.bool hasTurnTimerSeconds() => $_has(18);
+  @$pb.TagNumber(19)
+  void clearTurnTimerSeconds() => clearField(19);
+
   /// The table's chip limits and how many chips it has issued (#100),
   /// so the host chips sheet can explain an over-limit adjustment
   /// before sending it. The server still enforces every limit at
   /// commit; absent from a server that predates the field, in which
   /// case the client skips the limit checks and relies on the refusal.
   @$pb.TagNumber(20)
-  ChipLimits get chipLimits => $_getN(18);
+  ChipLimits get chipLimits => $_getN(19);
   @$pb.TagNumber(20)
   set chipLimits(ChipLimits v) {
     setField(20, v);
   }
 
   @$pb.TagNumber(20)
-  $core.bool hasChipLimits() => $_has(18);
+  $core.bool hasChipLimits() => $_has(19);
   @$pb.TagNumber(20)
   void clearChipLimits() => clearField(20);
   @$pb.TagNumber(20)
-  ChipLimits ensureChipLimits() => $_ensure(18);
+  ChipLimits ensureChipLimits() => $_ensure(19);
 }
 
 /// The table's chip limits (#100, `dekki_ledger::Limits`). Every amount

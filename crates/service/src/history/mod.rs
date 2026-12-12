@@ -13,7 +13,9 @@
 //! table-scoped: non-participation cannot be proved from the log, and
 //! denying it could take away history the member did take part in.
 //! Active and leaving members are unscoped — they can watch the table
-//! live — and `ListChipEntries` is always the viewer's own rows.
+//! live — and `ListChipEntries` is always the viewer's own rows: every
+//! member ID bound to their principal, so rows recorded under an ID an
+//! account link retired stay reachable alongside the kept ID's rows.
 //!
 //! The reads are read-time projections over the committed log (see
 //! `dekki_table::projection`): no worker, no second store. Hand summaries
@@ -221,6 +223,11 @@ where
 
     /// List the viewer's own chip ledger rows on one table, newest first.
     ///
+    /// Own means every member ID bound to the viewer's principal: an
+    /// account link that keeps the guest membership retires the account
+    /// ID with its ledger intact (#66), and those rows are the same
+    /// person's. No other member's rows are returned.
+    ///
     /// Rows come from the committed `TableEvent::ChipAdjusted` events,
     /// mapped by `dekki_table::projection::chip_entry`. Host adjustments
     /// happen between hands, so their rows carry no hand; a hand's
@@ -241,7 +248,14 @@ where
     ) -> Result<ListChipEntriesResponse, ServiceError> {
         let table = TableId(request.session_id.clone());
         let head = self.store().head(&table)?;
-        let viewer = self.history_member(&head, principal)?;
+        self.history_member(&head, principal)?;
+        let viewer_ids: BTreeSet<String> = head
+            .state
+            .membership
+            .members_for(principal)
+            .iter()
+            .map(|member| member.0.to_string())
+            .collect();
         let events = self.read_all_events(&table)?;
         let mut current_hand: Option<String> = None;
         let entries: Vec<ChipEntry> = events
@@ -269,7 +283,7 @@ where
             .collect();
         let mut entries: Vec<&ChipEntry> = entries
             .iter()
-            .filter(|entry| entry.member_id == viewer.0.to_string())
+            .filter(|entry| viewer_ids.contains(&entry.member_id))
             .collect();
         // Newest first: `page` takes descending pages from the front, so
         // the rows must already be in delivery order (see `list_hands`).
@@ -2393,6 +2407,104 @@ mod tests {
         assert_eq!(owner_rows.entries.len(), 1);
         assert_eq!(owner_rows.entries[0].member_id, "1");
         assert_eq!(owner_rows.entries[0].delta, 1_000);
+    }
+
+    #[test]
+    fn list_chip_entries_includes_rows_under_a_link_retired_id() {
+        // #66/#86: an account link that keeps the guest membership
+        // retires the account ID with its ledger intact, bound to the
+        // same principal. The viewer's own rows are both IDs' rows;
+        // filtering to the single resolved (kept) ID would strand the
+        // retired ID's ledger.
+        use dekki_table::account::KeepMembership;
+
+        let service = service();
+        let owner = principal("owner");
+        let guest = principal("guest-one");
+        let account = principal("account-one");
+        let created = service
+            .create_session(
+                &owner,
+                &CreateSessionRequest {
+                    request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+                    title: "Friday".to_owned(),
+                    display_name: "Owner".to_owned(),
+                },
+            )
+            .expect("create succeeds");
+        let session_id = created.session.expect("view").session_id;
+        let table = TableId(session_id.clone());
+        // Guest joins as MemberId(2), the account as MemberId(3).
+        execute_command(
+            &service,
+            &table,
+            &guest,
+            TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest One".to_owned(),
+            },
+            1,
+        );
+        execute_command(
+            &service,
+            &table,
+            &account,
+            TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Account One".to_owned(),
+            },
+            2,
+        );
+        for (request_number, member, amount) in [
+            (3, MemberId(3), 300),
+            (4, MemberId(2), 500),
+            (5, MemberId(1), 1_000),
+        ] {
+            execute_command(
+                &service,
+                &table,
+                &owner,
+                TableCommand::AdjustStack {
+                    member,
+                    kind: AdjustKind::Grant,
+                    amount,
+                    note: "test funding".to_owned(),
+                },
+                request_number,
+            );
+        }
+        // Keep the guest membership: MemberId(2) is rebound to the
+        // account principal and MemberId(3) retires under it.
+        execute_command(
+            &service,
+            &table,
+            &guest,
+            TableCommand::LinkAccount {
+                account: account.clone(),
+                resolution: Some((MemberId(2), MemberId(3), KeepMembership::Guest)),
+            },
+            6,
+        );
+        let rows = service
+            .list_chip_entries(
+                &account,
+                &ListChipEntriesRequest {
+                    session_id: session_id.clone(),
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("list succeeds");
+        // Newest first: the kept ID's row, then the retired ID's row.
+        // The owner's row is not the viewer's and stays out.
+        assert_eq!(
+            rows.entries
+                .iter()
+                .map(|entry| (entry.member_id.clone(), entry.delta))
+                .collect::<Vec<_>>(),
+            vec![("2".to_owned(), 500), ("3".to_owned(), 300)]
+        );
+        assert_eq!(rows.next_page_token, "");
     }
 
     #[test]
