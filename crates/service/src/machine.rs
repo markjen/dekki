@@ -22,8 +22,8 @@ use dekki_auth::Principal;
 use dekki_game_euchre::Config as EuchreConfig;
 use dekki_ledger::{AdjustKind, Entry, Limits, RequestId};
 use dekki_proto::v1::{
-    BigTwoRules, CardList, CardsRevealed, EuchreRules, GameRules, PlayedCards, SavedRunScore,
-    event_view, game_rules::Settings as WireSettings,
+    BigTwoRules, CardList, CardsRevealed, EuchreRules, GameRules, GameScore, PlayedCards,
+    SavedRunScore, event_view, game_rules::Settings as WireSettings,
 };
 use dekki_rules_core::{Card, Seat};
 use dekki_table::{
@@ -506,6 +506,25 @@ pub enum TableEvent {
         /// The revealed faces, in card order.
         cards: Vec<Card>,
     },
+    /// A hand ended (#86, `spec/GameFlow.tla` `HistoryRecorded`):
+    /// appended in the same commit that settles or voids the hand, so
+    /// history reads the outcome, per-hand scores and completion time
+    /// from the log instead of deriving them from chip rows — a
+    /// score-only hand (Hearts, Euchre, Big Two) settles with no chip
+    /// awards and was indistinguishable from one still in progress.
+    /// Exactly one per ended hand; a repeated `EndHand` between hands
+    /// records nothing. Scores are empty for a void hand.
+    HandEnded {
+        /// The hand that ended.
+        hand_id: String,
+        /// Whether the hand played to a result (`true`) or was voided.
+        played: bool,
+        /// The hand's scores, grouped as the wire summary carries them.
+        #[serde(default, with = "crate::storage::proto_bytes::vec")]
+        scores: Vec<GameScore>,
+        /// When the hand ended, as Unix milliseconds (the commit clock).
+        completed_at_unix_ms: u64,
+    },
     /// Community cards were dealt face up (#452).
     BoardRevealed {
         /// The hand the board belongs to.
@@ -559,7 +578,8 @@ impl TableEvent {
             | Self::GameSelected { .. }
             | Self::HandStarted { .. }
             | Self::ChipAdjusted { .. }
-            | Self::DefaultStackSet { .. } => None,
+            | Self::DefaultStackSet { .. }
+            | Self::HandEnded { .. } => None,
         }
     }
 }
@@ -1492,8 +1512,26 @@ impl TableMachine {
                 // settled or in the lobby) the ledger hand is already
                 // closed and there is nothing to settle.
                 let mut entries = Vec::new();
+                let mut hand_ended = None;
                 if let Some(mut flow_state) = next.flow.take() {
                     let phase_before = flow_state.run.phase();
+                    // Record the completion (#86) from the pre-settle
+                    // flow: settling clears the module state the scores
+                    // come from. Only a hand in progress ends here; a
+                    // repeated EndHand between hands records nothing.
+                    if matches!(phase_before, FlowPhase::Playing | FlowPhase::Dealing) {
+                        let played = flow_state.run.is_complete();
+                        hand_ended = Some(TableEvent::HandEnded {
+                            hand_id: flow_state.hand_id.clone(),
+                            played,
+                            scores: if played {
+                                flow_state.hand_game_scores()
+                            } else {
+                                Vec::new()
+                            },
+                            completed_at_unix_ms: ctx.now_ms,
+                        });
+                    }
                     let mut deal_entropy = RequestEntropy::from_seed(ctx.seed);
                     flow_state.run = flow_state.run.end_hand(&mut deal_entropy)?;
                     if matches!(phase_before, FlowPhase::Playing | FlowPhase::Dealing) {
@@ -1517,6 +1555,9 @@ impl TableMachine {
                         .into_iter()
                         .map(|entry| TableEvent::ChipAdjusted { entry }),
                 );
+                // The completion record closes the commit, after the
+                // settlement rows it summarizes.
+                events.extend(hand_ended);
                 Ok(Applied {
                     state: next,
                     events,

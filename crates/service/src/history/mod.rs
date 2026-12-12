@@ -19,12 +19,16 @@
 //!
 //! The reads are read-time projections over the committed log (see
 //! `dekki_table::projection`): no worker, no second store. Hand summaries
-//! come from `HandStarted` events plus the hand's settlement rows in the
-//! log (#288): `Reason::Award` entries make the outcome played and carry
-//! the per-member awards, and a hand whose commits were refunded in full
-//! with no awards was voided. A hand with neither is in progress
-//! (outcome unspecified). Scores and `completed_at_unix_ms` stay unset:
-//! the log records neither per-hand scores nor event wall-clock times.
+//! come from `HandStarted` events plus the hand's completion record in
+//! the log (#86): the `HandEnded` event appended in the settlement
+//! commit carries the outcome, per-hand scores and
+//! `completed_at_unix_ms`, and the settlement rows (#288) carry the
+//! per-member awards. Hands ended before completion was recorded fall
+//! back to deriving the outcome from those rows: `Reason::Award`
+//! entries make it played, and a hand whose commits were refunded in
+//! full with no awards was voided; their scores and completion time
+//! stay unset. A hand with neither record nor proving rows is in
+//! progress (outcome unspecified).
 //! Chip rows come from chip-bearing events, mapped by
 //! `projection::chip_entry`. A game selection ends the previous
 //! hand's history window: selection is only possible between hands,
@@ -582,6 +586,7 @@ fn hand_starts(events: &[Sequenced<TableEvent>]) -> Vec<HandStart> {
             // events belong to a hand that already started.
             TableEvent::ChipAdjusted { .. }
             | TableEvent::DefaultStackSet { .. }
+            | TableEvent::HandEnded { .. }
             | TableEvent::CardsPlayed { .. }
             | TableEvent::CardsRevealed { .. }
             | TableEvent::BoardRevealed { .. } => {}
@@ -605,15 +610,17 @@ struct FoundSettlement {
 /// (`entry.hand`) between its `HandStarted` and the next hand start or
 /// game selection — the same attribution `list_chip_entries` uses for
 /// a row's linked hand.
-/// Settlement awards (#288) are only appended when a finished hand
-/// settles, so any award row makes the outcome played, with awards
-/// aggregated per member in member order. A voided (aborted) hand
-/// refunds every escrowed chip and pays no awards; a mid-hand uncalled
-/// return always leaves the matched pot in escrow, so commits refunded
-/// in full with no awards can only be the void. Anything else — a hand
-/// still in progress, or a score-only hand the log carries no result
-/// for — has no settlement here. Scores and the completion time are
-/// not in the log, so they stay unset.
+/// The recorded completion (#86) decides the outcome, scores and
+/// completion time when present; the rows still carry the awards,
+/// aggregated per member in member order. Hands ended before
+/// completion was recorded derive the outcome from the rows:
+/// settlement awards (#288) are only appended when a finished hand
+/// settles, so any award row makes the outcome played. A voided
+/// (aborted) hand refunds every escrowed chip and pays no awards; a
+/// mid-hand uncalled return always leaves the matched pot in escrow,
+/// so commits refunded in full with no awards can only be the void.
+/// Anything else — a hand still in progress, or a score-only hand
+/// ended before recording — has no settlement here.
 fn hand_settlements(events: &[Sequenced<TableEvent>]) -> BTreeMap<String, FoundSettlement> {
     #[derive(Default)]
     struct Rows {
@@ -624,6 +631,7 @@ fn hand_settlements(events: &[Sequenced<TableEvent>]) -> BTreeMap<String, FoundS
         last_refund: Option<(u64, u64)>,
     }
     let mut by_hand: BTreeMap<String, Rows> = BTreeMap::new();
+    let mut recorded: BTreeMap<String, FoundSettlement> = BTreeMap::new();
     let mut current: Option<String> = None;
     for sequenced in events {
         match &sequenced.event {
@@ -633,6 +641,30 @@ fn hand_settlements(events: &[Sequenced<TableEvent>]) -> BTreeMap<String, FoundS
             // A selection ends the previous hand's attribution.
             TableEvent::GameSelected { .. } => {
                 current = None;
+            }
+            TableEvent::HandEnded {
+                hand_id,
+                played,
+                scores,
+                completed_at_unix_ms,
+            } => {
+                // The first record wins: exactly one is appended per
+                // ended hand, and a later duplicate (a replayed log
+                // row) must not move the completion.
+                recorded.entry(hand_id.clone()).or_insert(FoundSettlement {
+                    settlement: HandSettlement {
+                        outcome: if *played {
+                            HandOutcome::Played
+                        } else {
+                            HandOutcome::Void
+                        },
+                        awards: Vec::new(),
+                        scores: scores.clone(),
+                        completed_at_unix_ms: *completed_at_unix_ms,
+                    },
+                    terminal_cursor: sequenced.cursor,
+                    terminal_version: sequenced.version,
+                });
             }
             TableEvent::ChipAdjusted { entry } if entry.hand.is_some() => {
                 let Some(hand_id) = &current else { continue };
@@ -662,9 +694,25 @@ fn hand_settlements(events: &[Sequenced<TableEvent>]) -> BTreeMap<String, FoundS
             _ => {}
         }
     }
+    // Recorded hands settle even with no chip rows at all (score-only
+    // games); give them an empty row set so the merge below sees them.
+    for hand_id in recorded.keys() {
+        by_hand.entry(hand_id.clone()).or_default();
+    }
     by_hand
         .into_iter()
         .filter_map(|(hand_id, rows)| {
+            if let Some(mut found) = recorded.remove(&hand_id) {
+                found.settlement.awards = rows
+                    .awards
+                    .into_iter()
+                    .map(|(member, amount)| MemberAmount {
+                        member_id: member.0.to_string(),
+                        amount,
+                    })
+                    .collect();
+                return Some((hand_id, found));
+            }
             let (outcome, terminal) = if !rows.awards.is_empty() {
                 (HandOutcome::Played, rows.last_award)
             } else if rows.committed < 0 && rows.refunded == -rows.committed {
@@ -949,7 +997,12 @@ fn project_hand_events(hand_events: &[&Sequenced<TableEvent>], hand_id: &str) ->
                     rules: Some(rules.clone()),
                     shuffle_commitment: vec![],
                 }),
-                TableEvent::ChipAdjusted { .. } | TableEvent::DefaultStackSet { .. } => {
+                // The completion record is surfaced by `get_hand` as
+                // the synthesized `HandCompleted` at its cursor, not
+                // projected twice.
+                TableEvent::ChipAdjusted { .. }
+                | TableEvent::DefaultStackSet { .. }
+                | TableEvent::HandEnded { .. } => {
                     return None;
                 }
                 TableEvent::CardsPlayed { member, .. } => Wire::CardsPlayed(PlayedCards {
@@ -1473,6 +1526,26 @@ mod tests {
             dekki_proto::v1::HandOutcome::Void as i32
         );
         assert!(listed.hands[0].awards.is_empty());
+        // The recorded completion (#86) carries the commit clock and
+        // no scores for a void hand.
+        assert_eq!(listed.hands[0].completed_at_unix_ms, 1_000);
+        assert!(listed.hands[0].scores.is_empty());
+        // A repeated EndHand between hands records no second
+        // completion: exactly one HandEnded lands in the log.
+        execute_command(
+            &service,
+            &table,
+            &principal("owner"),
+            TableCommand::EndHand,
+            11,
+        );
+        let recorded = service
+            .read_all_events(&table)
+            .expect("events read")
+            .iter()
+            .filter(|sequenced| matches!(sequenced.event, TableEvent::HandEnded { .. }))
+            .count();
+        assert_eq!(recorded, 1, "exactly one completion record");
         // The void hand's replay carries its completion too, with the
         // same summary, in cursor order.
         let fetched = service
@@ -1493,6 +1566,77 @@ mod tests {
                 .all(|pair| pair[0].cursor < pair[1].cursor),
             "replay cursors strictly increase"
         );
+        let completions: Vec<_> = fetched
+            .events
+            .iter()
+            .filter_map(|view| match &view.event {
+                Some(WireEvent::HandCompleted(done)) => Some(done),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(completions.len(), 1, "exactly one completion event");
+        assert_eq!(completions[0].summary.as_ref(), fetched.hand.as_ref());
+    }
+
+    #[test]
+    fn recorded_completion_settles_a_score_only_hand() {
+        // A score-only hand (Hearts/Euchre/Big Two) settles with no
+        // chip awards: the recorded HandEnded (#86) alone makes the
+        // summary played, with its scores and completion time, where
+        // chip-row derivation reported it in progress forever.
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let table = TableId(session_id.clone());
+        let hand_id = hand_id_of(&service, &session_id);
+        append_events(
+            &service,
+            &table,
+            vec![TableEvent::HandEnded {
+                hand_id: hand_id.clone(),
+                played: true,
+                scores: vec![
+                    dekki_proto::v1::GameScore {
+                        member_ids: vec!["1".to_owned()],
+                        points: 3,
+                    },
+                    dekki_proto::v1::GameScore {
+                        member_ids: vec!["2".to_owned(), "3".to_owned()],
+                        points: -1,
+                    },
+                ],
+                completed_at_unix_ms: 42_000,
+            }],
+        );
+        let listed = service
+            .list_hands(
+                &principal("owner"),
+                &ListHandsRequest {
+                    session_id: session_id.clone(),
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("list succeeds");
+        let hand = &listed.hands[0];
+        assert_eq!(hand.outcome, dekki_proto::v1::HandOutcome::Played as i32);
+        assert!(hand.awards.is_empty());
+        assert_eq!(hand.scores.len(), 2);
+        assert_eq!(hand.scores[0].points, 3);
+        assert_eq!(hand.scores[1].member_ids, vec!["2", "3"]);
+        assert_eq!(hand.completed_at_unix_ms, 42_000);
+        // The replay ends with the completion at the record's cursor.
+        let fetched = service
+            .get_hand(
+                &principal("owner"),
+                &GetHandRequest {
+                    session_id,
+                    hand_id,
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("get succeeds");
+        assert_eq!(fetched.hand.as_ref(), Some(hand));
         let completions: Vec<_> = fetched
             .events
             .iter()

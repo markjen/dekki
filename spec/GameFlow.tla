@@ -1,10 +1,10 @@
 ------------------------------ MODULE GameFlow ------------------------------
 EXTENDS Integers, FiniteSets
 
-CONSTANT Tricks, MaxHands, CheckPin, MaxAborts, CheckTimerPin
+CONSTANT Tricks, MaxHands, CheckPin, MaxAborts, CheckTimerPin, RecordHistory
 VARIABLES game, stage, turn, remaining, trump, lone,
           phase, dealer, hand, scores, pinned, seats, aborts, base,
-          timer, pinnedTimer
+          timer, pinnedTimer, recordedPlayed, recordedVoid
 
 Games == {"holdem", "hearts", "big2", "euchre"}
 \* `Seats` is the capacity: the most seats a hand can hold. `seats` is
@@ -20,7 +20,7 @@ BidStages == {"orderUp", "nameTrump"}
 Phases == {"lobby", "dealing", "playing", "settled"}
 Vars == <<game, stage, turn, remaining, trump, lone,
           phase, dealer, hand, scores, pinned, seats, aborts, base,
-          timer, pinnedTimer>>
+          timer, pinnedTimer, recordedPlayed, recordedVoid>>
 
 First(g) ==
   CASE g = "holdem" -> "preflop"
@@ -44,18 +44,20 @@ Init ==
   /\ base = 1
   /\ timer = FALSE
   /\ pinnedTimer = FALSE
+  /\ recordedPlayed = 0
+  /\ recordedVoid = 0
 
 SetPhase(next) ==
   /\ stage' = next /\ turn' = 1
   /\ UNCHANGED <<game, remaining, trump, lone,
                  phase, dealer, hand, scores, pinned, seats, aborts, base,
-                 timer, pinnedTimer>>
+                 timer, pinnedTimer, recordedPlayed, recordedVoid>>
 
 NextSeat ==
   /\ turn < 4 /\ turn' = turn + 1
   /\ UNCHANGED <<game, stage, remaining, trump, lone,
                  phase, dealer, hand, scores, pinned, seats, aborts, base,
-                 timer, pinnedTimer>>
+                 timer, pinnedTimer, recordedPlayed, recordedVoid>>
 
 Holdem ==
   /\ stage \in Street
@@ -80,7 +82,7 @@ EuchreBid ==
           /\ trump' = TRUE /\ lone' = alone /\ turn' = 1
           /\ UNCHANGED <<game, remaining,
                          phase, dealer, hand, scores, pinned, seats, aborts, base,
-                         timer, pinnedTimer>>
+                         timer, pinnedTimer, recordedPlayed, recordedVoid>>
 
 CompleteTrick ==
   /\ stage \in TrickStages
@@ -92,7 +94,7 @@ CompleteTrick ==
           /\ turn' = 1
           /\ UNCHANGED <<game, trump, lone,
                          phase, dealer, hand, scores, pinned, seats, aborts, base,
-                         timer, pinnedTimer>>
+                         timer, pinnedTimer, recordedPlayed, recordedVoid>>
 
 \* One within-hand step. Only the playing phase advances the stage machine.
 PlayStep ==
@@ -115,7 +117,7 @@ SelectGame ==
        /\ remaining' = Tricks
        /\ trump' = FALSE /\ lone' = FALSE
   /\ UNCHANGED <<phase, dealer, hand, scores, pinned, seats, aborts, base,
-                 timer, pinnedTimer>>
+                 timer, pinnedTimer, recordedPlayed, recordedVoid>>
 
 \* `StartHand`: pin the run's game and the turn-timer setting, and move
 \* lobby -> dealing. The hand keeps the timer it was dealt under
@@ -126,7 +128,7 @@ StartHand ==
   /\ pinned' = game
   /\ pinnedTimer' = timer
   /\ UNCHANGED <<game, stage, turn, remaining, trump, lone,
-                 dealer, hand, scores, seats, aborts, base, timer>>
+                 dealer, hand, scores, seats, aborts, base, timer, recordedPlayed, recordedVoid>>
 
 \* `Deal`: the hand's cards are out; dealing -> playing.
 Deal ==
@@ -134,18 +136,25 @@ Deal ==
   /\ phase' = "playing"
   /\ UNCHANGED <<game, stage, turn, remaining, trump, lone,
                  dealer, hand, scores, pinned, seats, aborts, base,
-                 timer, pinnedTimer>>
+                 timer, pinnedTimer, recordedPlayed, recordedVoid>>
 
 \* `Settle`: the stage machine finished the hand; credit one seat a point
-\* and move playing -> settled.
+\* and move playing -> settled. The built design (`RecordHistory = TRUE`,
+\* #86) records the played hand's completion in the same atomic step:
+\* `recordedPlayed` counts the `HandEnded` log events the service
+\* appends in the EndHand commit, so history reads the outcome, scores
+\* and completion time from the log instead of deriving them from chip
+\* rows (a score-only hand settles with no chip rows at all). The
+\* `GameFlowNoHistoryRecord` alternative settles without recording.
 Settle ==
   /\ phase = "playing"
   /\ stage = "done"
   /\ phase' = "settled"
   /\ \E winner \in 1..seats :
        scores' = [scores EXCEPT ![winner] = scores[winner] + 1]
+  /\ recordedPlayed' = recordedPlayed + (IF RecordHistory THEN 1 ELSE 0)
   /\ UNCHANGED <<game, stage, turn, remaining, trump, lone,
-                 dealer, hand, pinned, seats, aborts, base, timer, pinnedTimer>>
+                 dealer, hand, pinned, seats, aborts, base, timer, pinnedTimer, recordedVoid>>
 
 \* `NextHand`: settled -> lobby for the next hand; the dealer rotates
 \* one seat clockwise within the seats in play.
@@ -160,7 +169,7 @@ NextHand ==
   /\ remaining' = Tricks
   /\ trump' = FALSE /\ lone' = FALSE
   /\ pinnedTimer' = FALSE
-  /\ UNCHANGED <<game, scores, pinned, seats, aborts, base, timer>>
+  /\ UNCHANGED <<game, scores, pinned, seats, aborts, base, timer, recordedPlayed, recordedVoid>>
 
 \* `Abort`: the leader ends a hand early (EndHand on an unfinished
 \* hand). The hand is void: no winner is credited, the scores from
@@ -183,7 +192,8 @@ Abort ==
   /\ trump' = FALSE /\ lone' = FALSE
   /\ aborts' = aborts + 1
   /\ pinnedTimer' = FALSE
-  /\ UNCHANGED <<game, dealer, hand, scores, base, seats, timer>>
+  /\ recordedVoid' = recordedVoid + (IF RecordHistory THEN 1 ELSE 0)
+  /\ UNCHANGED <<game, dealer, hand, scores, base, seats, timer, recordedPlayed>>
 
 \* `MoveDeal`: the leader moves the dealer button to any seat in play,
 \* in any phase (an admin action, always available). It sets the
@@ -198,7 +208,7 @@ MoveDeal ==
        /\ dealer' = d
        /\ base' = ((d - hand) % seats) + 1
   /\ UNCHANGED <<game, stage, turn, remaining, trump, lone,
-                 phase, hand, scores, pinned, seats, aborts, timer, pinnedTimer>>
+                 phase, hand, scores, pinned, seats, aborts, timer, pinnedTimer, recordedPlayed, recordedVoid>>
 
 \* `SetTurnTimer` (#581): the owner-or-leader turn-timer table setting.
 \* `timer` abstracts the stored setting (off, or one of the fixed
@@ -216,7 +226,7 @@ SetTurnTimer ==
   /\ \E on \in BOOLEAN : timer' = on
   /\ UNCHANGED <<game, stage, turn, remaining, trump, lone,
                  phase, dealer, hand, scores, pinned, seats, aborts, base,
-                 pinnedTimer>>
+                 pinnedTimer, recordedPlayed, recordedVoid>>
 
 \* `SetEuchreConfig` (#42) and `SetBigTwoConfig` (#550) have no actions
 \* here, deliberately: each only selects which pre-modeled game config
@@ -260,6 +270,7 @@ ControlTypes ==
   /\ \A s \in Seats : scores[s] \in 0..MaxHands
   /\ pinned \in Games \cup {"none"}
   /\ timer \in BOOLEAN /\ pinnedTimer \in BOOLEAN
+  /\ recordedPlayed \in 0..MaxHands /\ recordedVoid \in 0..MaxAborts
   /\ CASE game = "holdem" -> stage \in Street \cup {"done"}
        [] game = "hearts" -> stage \in {"passCards", "tricks", "done"}
        [] game = "big2" -> stage \in {"combination", "done"}
@@ -312,6 +323,16 @@ DealerSeated ==
 ScoresConserved ==
   scores[1] + scores[2] + scores[3] + scores[4]
     = (hand - 1) + (IF phase = "settled" THEN 1 ELSE 0)
+
+\* Every ended hand is recorded exactly once, in the step that ends it:
+\* one played record per settled hand (the run total, by
+\* `ScoresConserved`) and one void record per abort. No other action
+\* records, so a repeated EndHand between hands, a selection, or the
+\* next hand's start can neither duplicate nor drop a record, and a
+\* hand still in play has none.
+HistoryRecorded ==
+  /\ recordedPlayed = scores[1] + scores[2] + scores[3] + scores[4]
+  /\ recordedVoid = aborts
 
 Finishes == <>(stage = "done")
 

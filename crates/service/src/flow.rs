@@ -1249,6 +1249,48 @@ impl GameRun {
         }
     }
 
+    /// The completed hand's per-seat scores (#86), index `seat - 1`, or
+    /// `None` when the hand is not complete. Hearts reports its hand
+    /// scores (points taken; a moon-shooter scores -26), Euchre the
+    /// team points credited to each team's lowest seat (the grouping
+    /// in [`FlowState::hand_game_scores`] sums teamed seats, so the
+    /// partner carries 0), and Big Two / Hold'em the winner point the
+    /// settle credits. Read before `end_hand`: settling clears the
+    /// module state these come from.
+    #[must_use]
+    pub fn hand_scores(&self) -> Option<Vec<i64>> {
+        if !self.is_complete() {
+            return None;
+        }
+        let mut points = vec![0i64; MAX_SEATS];
+        match self {
+            Self::Hearts(flow) => {
+                let scores = flow.hand()?.game_state()?.hand_scores?;
+                for (slot, score) in points.iter_mut().zip(scores) {
+                    *slot = i64::from(score);
+                }
+            }
+            Self::Euchre(flow) => {
+                let state = flow.hand()?.game_state()?;
+                let maker = state.maker?;
+                let maker_team = team_of(maker);
+                let (one, two) = score_hand(
+                    maker_team,
+                    state.tricks[maker_team.index()],
+                    state.alone.is_some(),
+                    state.defender_alone.is_some(),
+                );
+                points[0] = i64::from(one);
+                points[1] = i64::from(two);
+            }
+            Self::BigTwo(_) | Self::Holdem(_) => {
+                let winner = self.winner()?;
+                *points.get_mut(usize::from(winner.0.checked_sub(1)?))? = 1;
+            }
+        }
+        Some(points)
+    }
+
     /// The chip awards the completed Hold'em hand settles (#288): a fold
     /// win pays the whole pot to its winner, a showdown pays the pot
     /// credits with the odd-chip rule. `None` when the hand is not a
@@ -1600,7 +1642,22 @@ impl FlowState {
     /// with the team's summed points; unteamed seats get one entry each.
     #[must_use]
     pub fn game_scores(&self) -> Vec<GameScore> {
-        let scores = self.run.scores();
+        let scores: Vec<i64> = self.run.scores().iter().map(|s| i64::from(*s)).collect();
+        self.group_scores(&scores)
+    }
+
+    /// The completed hand's scores as wire [`GameScore`]s (#86), grouped
+    /// like [`Self::game_scores`], or empty when the hand is not
+    /// complete. Read before `end_hand` settles the run.
+    #[must_use]
+    pub fn hand_game_scores(&self) -> Vec<GameScore> {
+        match self.run.hand_scores() {
+            Some(points) => self.group_scores(&points),
+            None => Vec::new(),
+        }
+    }
+
+    fn group_scores(&self, scores: &[i64]) -> Vec<GameScore> {
         let teams = self.run.teams();
         // Group key: a nonzero team groups its seats under one entry;
         // team 0 is unteamed, so each seat gets a unique negative key.
@@ -1612,7 +1669,7 @@ impl FlowState {
             } else {
                 i64::from(team)
             };
-            let points = i64::from(scores[index]);
+            let points = scores.get(index).copied().unwrap_or(0);
             if let Some(group) = groups.iter_mut().find(|(held, _, _)| *held == key) {
                 group.1.push(member.0.to_string());
                 group.2 += points;

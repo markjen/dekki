@@ -2279,6 +2279,11 @@ fn event_view(
         TableEvent::DefaultStackSet { .. } => {
             Wire::SessionChanged(dekki_proto::v1::SessionChanged {})
         }
+        // The completion record (#86) is a history projection input;
+        // live readers get the settled session view, and `GetHand`
+        // carries the summary. Projecting a summary here would need
+        // the whole log the history read already folds.
+        TableEvent::HandEnded { .. } => Wire::SessionChanged(dekki_proto::v1::SessionChanged {}),
         TableEvent::CardsPlayed { .. }
         | TableEvent::CardsRevealed { .. }
         | TableEvent::BoardRevealed { .. } => {
