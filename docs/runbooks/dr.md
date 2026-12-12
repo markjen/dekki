@@ -98,8 +98,15 @@ reconciliation and rollback. [Deploy runbook](deploy.md)
   it to the disabled state before the deadline, then re-enable it
   after approval and verify access through the normal identity.
   Data encrypted with a destroyed Dekki-managed key version cannot
-  be decrypted. Review destruction protection and access as part
-  of the recovery plan. [Cloud KMS key version states](https://docs.cloud.google.com/kms/docs/key-states)
+  be decrypted. Destruction protection: every app-module key
+  declares a 30-day `destroy_scheduled_duration`
+  (`kms_destroy_scheduled_duration` in `infra/modules/app/`), so a
+  version scheduled for destruction stays restorable for 30 days —
+  that is the deadline above. Cloud KMS fixes the duration at key
+  creation and it cannot be lengthened afterwards; a longer window
+  means new keys plus a re-encryption migration, decided on
+  [#102](https://github.com/markjen/dekki/issues/102), not a
+  variable change. [Cloud KMS key version states](https://docs.cloud.google.com/kms/docs/key-states)
 - The current database is regional. Restores from scheduled backups and
   PITR clones stay in the source location, so they provide data
   recovery within that location. During a regional outage, track

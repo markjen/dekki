@@ -442,6 +442,14 @@ resource "google_firestore_field" "events_payload_exempt" {
 # cannot auto-rotate (Cloud KMS forbids rotation schedules on MAC
 # keys), so it has no rotation_period — rotate it by creating a new
 # key version when the invite HMAC key is rotated (#60).
+#
+# Destruction protection (#102): every key declares
+# destroy_scheduled_duration, the window a version spends in
+# DESTROY_SCHEDULED before destruction — the time to notice and
+# cancel a scheduled destruction (docs/runbooks/dr.md). Cloud KMS
+# fixes it at key creation; the declared 30-day default is the value
+# the existing keys already have, so this changes nothing live and
+# only pins the floor for future keys (see variables.tf).
 
 resource "google_kms_key_ring" "app" {
   project  = var.project_id
@@ -450,9 +458,10 @@ resource "google_kms_key_ring" "app" {
 }
 
 resource "google_kms_crypto_key" "invite_hmac" {
-  name     = "invite-hmac"
-  key_ring = google_kms_key_ring.app.id
-  purpose  = "MAC"
+  name                       = "invite-hmac"
+  key_ring                   = google_kms_key_ring.app.id
+  purpose                    = "MAC"
+  destroy_scheduled_duration = var.kms_destroy_scheduled_duration
   # No rotation_period: Cloud KMS rejects rotation schedules on MAC
   # keys (400). Rotate by creating a new key version instead.
   labels = local.common_labels
@@ -464,11 +473,12 @@ resource "google_kms_crypto_key" "invite_hmac" {
 }
 
 resource "google_kms_crypto_key" "invite_code_envelope" {
-  name            = "invite-code-envelope"
-  key_ring        = google_kms_key_ring.app.id
-  purpose         = "ENCRYPT_DECRYPT"
-  rotation_period = local.key_rotation_period
-  labels          = local.common_labels
+  name                       = "invite-code-envelope"
+  key_ring                   = google_kms_key_ring.app.id
+  purpose                    = "ENCRYPT_DECRYPT"
+  rotation_period            = local.key_rotation_period
+  destroy_scheduled_duration = var.kms_destroy_scheduled_duration
+  labels                     = local.common_labels
 
   version_template {
     algorithm        = "GOOGLE_SYMMETRIC_ENCRYPTION"
@@ -477,11 +487,12 @@ resource "google_kms_crypto_key" "invite_code_envelope" {
 }
 
 resource "google_kms_crypto_key" "audit_envelope" {
-  name            = "audit-envelope"
-  key_ring        = google_kms_key_ring.app.id
-  purpose         = "ENCRYPT_DECRYPT"
-  rotation_period = local.key_rotation_period
-  labels          = local.common_labels
+  name                       = "audit-envelope"
+  key_ring                   = google_kms_key_ring.app.id
+  purpose                    = "ENCRYPT_DECRYPT"
+  rotation_period            = local.key_rotation_period
+  destroy_scheduled_duration = var.kms_destroy_scheduled_duration
+  labels                     = local.common_labels
 
   version_template {
     algorithm        = "GOOGLE_SYMMETRIC_ENCRYPTION"

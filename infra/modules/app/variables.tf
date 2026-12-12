@@ -124,6 +124,28 @@ variable "firestore_backup_retention" {
   }
 }
 
+variable "kms_destroy_scheduled_duration" {
+  description = "How long a KMS key version spends in DESTROY_SCHEDULED before it is destroyed (#102), as a duration in seconds. This is the window to notice and cancel a scheduled destruction (docs/runbooks/dr.md). Cloud KMS only accepts it at key creation and it can never be changed afterwards, so the default is the 30-day value the existing staging/production keys were created with — declaring it is a no-op for them and pins the floor for future keys. A longer window for an existing environment means new keys plus a re-encryption migration, not a variable change. Cloud KMS caps the duration at 120 days (10368000s)."
+  type        = string
+  default     = "2592000s"
+
+  validation {
+    # Same try() shape as firestore_backup_retention above. The
+    # 30-day floor is deliberate: a shorter window than the keys
+    # already have would weaken destruction protection (#102).
+    condition = (
+      can(regex("^[0-9]+s$", var.kms_destroy_scheduled_duration)) &&
+      try(
+        tonumber(trimsuffix(var.kms_destroy_scheduled_duration, "s")) >= 2592000 &&
+        tonumber(trimsuffix(var.kms_destroy_scheduled_duration, "s")) <= 10368000 &&
+        tonumber(trimsuffix(var.kms_destroy_scheduled_duration, "s")) % 86400 == 0,
+        false
+      )
+    )
+    error_message = "kms_destroy_scheduled_duration must be a whole number of days in seconds (e.g. \"2592000s\" for 30 days), between 30 and 120 days."
+  }
+}
+
 variable "identity_authorized_domains" {
   description = "Extra Identity Platform authorized domains for web sign-in (#69), beyond the Firebase defaults (<project>.firebaseapp.com and <project>.web.app, always included). Each environment passes its play host: staging play.staging.dekki.games, production play.dekki.games. Hostnames only, no scheme or path."
   type        = list(string)
