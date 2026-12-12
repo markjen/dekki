@@ -636,7 +636,9 @@ fn current_combination(state: &BigTwoState) -> Option<Option<Combination>> {
 /// owner may be finished — going out on the current combination is
 /// legal — so the owner is not required to be active, but a finished
 /// owner went out on that combination and is therefore the most
-/// recent finisher.
+/// recent finisher. The current combination came out of its owner's
+/// dealt hand, so the owner's cards left plus the combination on the
+/// table never exceed the 13 cards `Init` dealt them.
 fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     let left = cards_left(cards);
     let active: [bool; SEATS as usize] = std::array::from_fn(|index| left[index] > 0);
@@ -674,9 +676,20 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     sort_cards(&mut current);
     let trick_is_current = trick == current;
     // `Init` deals 13 cards to each seat and cards only leave hands.
+    // The current combination left its owner's hand in `Play`, so the
+    // owner's cards left plus that combination also fit in the deal;
+    // otherwise the owner could play more cards over the hand than
+    // they were dealt.
     let hand_sizes_are_legal = all_seats()
         .iter()
-        .all(|seat| cards_in(cards, *seat).len() <= HAND_SIZE);
+        .all(|seat| cards_in(cards, *seat).len() <= HAND_SIZE)
+        && match state.current_owner {
+            None => state.current_play.is_empty(),
+            Some(owner) => {
+                is_seat(owner)
+                    && usize::from(left[seat_index(owner)]) + state.current_play.len() <= HAND_SIZE
+            }
+        };
     // `Play` sets `opening_done` and moves its cards to the table,
     // and `Pass` needs a combination on the table, so a pending
     // opening is the pristine `Init` state: 13 cards in each hand,
@@ -2587,6 +2600,92 @@ mod tests {
                 "pass refused against {state:?}"
             );
         }
+    }
+
+    #[test]
+    fn restored_state_whose_owner_holds_more_than_the_deal_refuses() {
+        // `Init` in `spec/BigTwo.tla` deals 13 cards to each seat and
+        // `Play` moves the current combination out of its owner's
+        // hand, so the owner's cards left plus the combination on the
+        // table can never exceed the 13 cards they were dealt. A
+        // restored state breaking that bound would let the owner play
+        // more cards over the hand than they were ever dealt.
+        let module = engine();
+        let straight = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Six, Suit::Spades),
+            card(Rank::Seven, Suit::Diamonds),
+        ];
+        let owner_hand = vec![
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Six, Suit::Hearts),
+            card(Rank::Eight, Suit::Clubs),
+            card(Rank::Nine, Suit::Hearts),
+            card(Rank::Ten, Suit::Clubs),
+            card(Rank::Jack, Suit::Hearts),
+            card(Rank::Queen, Suit::Clubs),
+        ];
+        let state = BigTwoState {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(1)),
+            stop_on_first_out: false,
+            turn: Seat(2),
+            current_play: straight.clone(),
+            current_owner: Some(Seat(1)),
+            passed: [false; SEATS as usize],
+            finish_order: Vec::new(),
+            phase: Phase::Playing,
+            opening_done: true,
+        };
+        let cards_with_owner = |owner: Vec<Card>| {
+            let mut cards = hands_as_dealt([
+                owner,
+                vec![card(Rank::King, Suit::Diamonds)],
+                vec![card(Rank::Ace, Suit::Diamonds)],
+                vec![card(Rank::Two, Suit::Diamonds)],
+            ]);
+            for played in &straight {
+                cards
+                    .move_card(*played, Zone::Discard, Zone::Trick)
+                    .expect("current play starts in the discard");
+            }
+            cards
+        };
+
+        // Valid control: eight cards left plus the five on the table
+        // is exactly the 13-card deal.
+        let valid_cards = cards_with_owner(owner_hand[..8].to_vec());
+        assert!(
+            module
+                .legal_actions(&state, &valid_cards, Seat(2))
+                .contains(&Action::Pass)
+        );
+
+        // Nine cards left plus five on the table is 14 cards from a
+        // 13-card deal: every entry point refuses.
+        let cards = cards_with_owner(owner_hand);
+        assert!(module.legal_actions(&state, &cards, Seat(2)).is_empty());
+        assert_eq!(module.automatic_action(&state, &cards, Seat(2)), None);
+        assert_eq!(
+            module
+                .apply(
+                    &state,
+                    &cards,
+                    Seat(2),
+                    &Action::Play(vec![card(Rank::King, Suit::Diamonds)])
+                )
+                .map(|_| ()),
+            Err(BigTwoError::IllegalCombination)
+        );
+        assert_eq!(
+            module
+                .apply(&state, &cards, Seat(2), &Action::Pass)
+                .map(|_| ()),
+            Err(BigTwoError::IllegalCombination)
+        );
     }
 
     #[test]
