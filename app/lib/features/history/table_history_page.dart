@@ -446,7 +446,7 @@ class _ChipsView extends StatelessWidget {
             child: ListTile(
               title: const Text('Balance'),
               trailing: Text(
-                entries.first.balanceAfter.toString(),
+                formatChipAmount(entries.first.balanceAfter),
                 style: Theme.of(context).textTheme.titleLarge,
               ),
             ),
@@ -490,7 +490,7 @@ class _ChipRow extends StatelessWidget {
     final title = chipEntryTitle(entry, handNumber: handNumber);
     final subtitle = [
       chipKindLabel(entry.kind),
-      'Balance ${entry.balanceAfter}',
+      'Balance ${formatChipAmount(entry.balanceAfter)}',
     ].join(' · ');
     final row = ListTile(
       title: Text(title),
