@@ -271,8 +271,9 @@ class AppConfig {
   /// Google sign-in is then unavailable (web/Android unaffected).
   final String? googleIosClientId;
 
-  /// Sign in with Apple Services ID (#69) for the web/Android Apple
-  /// flow. Null until the operator creates it; the Apple button
+  /// Sign in with Apple Services ID (#69) for the web Apple flow
+  /// (Android Apple is gated off until its callback bounce
+  /// endpoint lands). Null until the operator creates it; the Apple button
   /// then stays hidden even if [appleSignInEnabled]. Native iOS
   /// Apple sign-in uses the bundle ID and does not need this.
   final String? appleServicesId;
@@ -295,7 +296,7 @@ class AppConfig {
       googleWebClientId!.isNotEmpty;
 
   /// Apple is offered only when enabled *and* configured (#69).
-  /// The Services ID gates the web/Android flow; native iOS could
+  /// The Services ID gates the web flow; native iOS could
   /// work without it, but one gate keeps every platform consistent
   /// until the operator setup lands.
   bool get appleSignInAvailable =>

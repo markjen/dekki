@@ -147,6 +147,10 @@ void main() {
       var fetched = false;
       final source = PlatformProviderCredentialSource(
         config: config(appleServicesId: null),
+        // Pin iOS so this exercises the Services-ID check, not
+        // the Android gate.
+        isWeb: false,
+        platform: TargetPlatform.iOS,
         appleFetcher: (_) async {
           fetched = true;
           return 'token';
