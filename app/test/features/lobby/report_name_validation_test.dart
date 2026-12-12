@@ -347,6 +347,54 @@ void main() {
       }
     });
 
+    test('digit-insertion evasion is rejected', () {
+      // Digits with no leet letter (`2`, `6`, `9`) are separators in
+      // the skeleton, so inserting one into a listed word, or
+      // appending one to a reserved word, does not break the match.
+      // Compatibility digits fold the same way (superscript two).
+      for (final name in ['f2uck', 'f6uck', 'f9uck', 'sh2it', 'f\u{b2}uck']) {
+        expect(
+          validateName(NameKind.displayName, name).rejection,
+          NameRejection.blockedWord,
+          reason: name,
+        );
+      }
+      for (final name in [
+        'adm2in',
+        'st6aff',
+        'sup9port',
+        'admin2',
+        'dekki6',
+        'support9',
+        'system2',
+      ]) {
+        expect(
+          validateName(NameKind.displayName, name).rejection,
+          NameRejection.reservedWord,
+          reason: name,
+        );
+      }
+      // Ordinary names with digits pass; the innocent-word
+      // exceptions still apply across a digit.
+      for (final name in [
+        'Player2',
+        'Route66',
+        'Catch22',
+        'B2B',
+        'Scun2thorpe',
+      ]) {
+        expect(
+          validateName(NameKind.displayName, name).isValid,
+          isTrue,
+          reason: name,
+        );
+      }
+      expect(
+        validateName(NameKind.tableTitle, 'Holdem 2/5 night').isValid,
+        isTrue,
+      );
+    });
+
     test('rejection codes match the server', () {
       expect(NameRejection.empty.code, 'empty');
       expect(NameRejection.tooLong.code, 'too_long');
