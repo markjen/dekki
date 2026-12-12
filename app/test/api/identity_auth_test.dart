@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dekki/api/identity_auth.dart';
@@ -401,5 +402,87 @@ void main() {
       httpClient: client,
     );
     expect(await auth.token(refresh: false), isNull);
+  });
+
+  test('a throwing secure store keeps the same guest principal in memory (#737)', () async {
+    var signUps = 0;
+    final client = MockClient((request) async {
+      signUps++;
+      return http.Response(
+        jsonEncode({
+          'idToken': 'id-$signUps',
+          'refreshToken': 'rt-$signUps',
+          'localId': 'user-$signUps',
+          'expiresIn': '3600',
+        }),
+        200,
+      );
+    });
+    addTearDown(client.close);
+
+    final auth = IdentityPlatformAuth(
+      apiKey: 'test-key',
+      store: ThrowingStore(),
+      httpClient: client,
+    );
+    // CreateSession mints Guest 1; GetSession / ReadEvents reuse Guest 1
+    // from memory instead of minting a fresh guest that gets PERMISSION_DENIED.
+    expect(await auth.token(refresh: false), 'id-1');
+    expect(await auth.token(refresh: false), 'id-1');
+    expect(signUps, 1);
+
+    // Sign-out clears the in-memory fallback too.
+    await auth.clearCredential();
+    expect(await auth.token(refresh: false), 'id-2');
+    expect(signUps, 2);
+  });
+
+  test(
+    'a working store cleared externally is not resurrected from memory (#737)',
+    () async {
+      var signUps = 0;
+      final client = MockClient((request) async {
+        signUps++;
+        return http.Response(
+          jsonEncode({
+            'idToken': 'id-$signUps',
+            'refreshToken': 'rt-$signUps',
+            'localId': 'user-$signUps',
+            'expiresIn': '3600',
+          }),
+          200,
+        );
+      });
+      addTearDown(client.close);
+
+      final store = MemoryStore();
+      final auth = IdentityPlatformAuth(
+        apiKey: 'test-key',
+        store: store,
+        httpClient: client,
+      );
+      expect(await auth.token(refresh: false), 'id-1');
+      // Simulate "Clear guest data" clearing durable storage directly.
+      store.values.clear();
+      expect(await auth.token(refresh: false), 'id-2');
+      expect(signUps, 2);
+    },
+  );
+
+  test('a stalled sign-up throws TimeoutException (#737)', () async {
+    final stalled = Completer<http.Response>();
+    final client = MockClient((request) => stalled.future);
+    addTearDown(client.close);
+
+    final auth = IdentityPlatformAuth(
+      apiKey: 'test-key',
+      store: MemoryStore(),
+      httpClient: client,
+      timeout: const Duration(milliseconds: 20),
+    );
+    await expectLater(
+      auth.token(refresh: false),
+      throwsA(isA<TimeoutException>()),
+    );
   });
 }
