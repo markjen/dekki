@@ -36,6 +36,8 @@ export { Game, Phase, Rank, Suit } from './gen/dekki/card/v1/common_pb';
 export type { Card, ErrorInfo } from './gen/dekki/card/v1/common_pb';
 export { ReportReason } from './gen/dekki/card/v1/table_pb';
 export type {
+  BlockMemberRequest,
+  BlockMemberResponse,
   CreateSessionResponse,
   GameRules,
   GetRuleCatalogResponse,
@@ -45,6 +47,8 @@ export type {
   ReportNameResponse,
   ResolveInviteResponse,
   SessionView,
+  UnblockMemberRequest,
+  UnblockMemberResponse,
 } from './gen/dekki/card/v1/table_pb';
 export {
   AdjustKind,

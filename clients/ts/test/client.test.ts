@@ -42,8 +42,12 @@ import {
   ReadEventsResponseSchema,
 } from '../src/gen/dekki/card/v1/history_pb';
 import {
+  BlockMemberRequestSchema,
+  BlockMemberResponseSchema,
   ReportNameRequestSchema,
   ReportNameResponseSchema,
+  UnblockMemberRequestSchema,
+  UnblockMemberResponseSchema,
 } from '../src/gen/dekki/card/v1/table_pb';
 
 test('a malformed Connect detail does not discard valid ErrorInfo entries', async () => {
@@ -1130,6 +1134,79 @@ test('reportName reports a member or the title like the Dart helper', async () =
   assert.equal(sent[1]?.request.reportedMemberId, '');
   assert.equal(sent[1]?.request.reason, ReportReason.SPAM);
   assert.equal(sent[1]?.request.detail, '');
+});
+
+test('blockMember and unblockMember send member IDs like the Dart helpers', async () => {
+  type BlockSentRequest = ReturnType<
+    typeof fromBinary<typeof BlockMemberRequestSchema>
+  >;
+  type UnblockSentRequest = ReturnType<
+    typeof fromBinary<typeof UnblockMemberRequestSchema>
+  >;
+  const blockSent: { url: string; request: BlockSentRequest }[] = [];
+  const unblockSent: { url: string; request: UnblockSentRequest }[] = [];
+  const client = new DekkiClient('http://localhost', {
+    fetch: async (url, init) => {
+      if (String(url).endsWith('/BlockMember')) {
+        blockSent.push({
+          url: String(url),
+          request: fromBinary(
+            BlockMemberRequestSchema,
+            new Uint8Array(init?.body as Uint8Array),
+          ),
+        });
+        const body = toBinary(
+          BlockMemberResponseSchema,
+          create(BlockMemberResponseSchema, { blocked: true }),
+        );
+        return new Response(Buffer.from(body), { status: 200 });
+      }
+      unblockSent.push({
+        url: String(url),
+        request: fromBinary(
+          UnblockMemberRequestSchema,
+          new Uint8Array(init?.body as Uint8Array),
+        ),
+      });
+      const body = toBinary(
+        UnblockMemberResponseSchema,
+        create(UnblockMemberResponseSchema, { blocked: false }),
+      );
+      return new Response(Buffer.from(body), { status: 200 });
+    },
+  });
+
+  const blocked = await client.blockMember({
+    sessionId: 'table-1',
+    memberId: 'member-2',
+    requestId: 'req-1',
+  });
+  assert.equal(blocked.blocked, true);
+
+  // The request ID defaults to a generated ID.
+  const unblocked = await client.unblockMember({
+    sessionId: 'table-1',
+    memberId: 'member-2',
+  });
+  assert.equal(unblocked.blocked, false);
+
+  assert.equal(blockSent.length, 1);
+  assert.equal(
+    blockSent[0]?.url,
+    'http://localhost/dekki.card.v1.CardTableService/BlockMember',
+  );
+  assert.equal(blockSent[0]?.request.requestId, 'req-1');
+  assert.equal(blockSent[0]?.request.sessionId, 'table-1');
+  assert.equal(blockSent[0]?.request.memberId, 'member-2');
+
+  assert.equal(unblockSent.length, 1);
+  assert.equal(
+    unblockSent[0]?.url,
+    'http://localhost/dekki.card.v1.CardTableService/UnblockMember',
+  );
+  assert.ok(unblockSent[0]?.request.requestId);
+  assert.equal(unblockSent[0]?.request.sessionId, 'table-1');
+  assert.equal(unblockSent[0]?.request.memberId, 'member-2');
 });
 
 test('entry point exports the command schema and error detail types', () => {

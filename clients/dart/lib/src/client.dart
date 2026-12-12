@@ -646,6 +646,48 @@ class DekkiClient {
     ReportNameResponse.fromBuffer,
   );
 
+  /// Block a member of a session. Blocking is per-account, not
+  /// per-table: the caller blocks the principal bound to [memberId] on
+  /// this session. A blocked member is hidden from the caller's Recent
+  /// tables, and neither side can join a new table where the other is
+  /// already a member. Blocking never removes anyone already seated
+  /// and is not visible to the blocked member. Re-blocking is a no-op.
+  /// The request ID is the idempotency key; the operation is naturally
+  /// idempotent, so retrying returns the same resulting state.
+  /// Returns the resulting block state.
+  Future<BlockMemberResponse> blockMember({
+    required String sessionId,
+    required String memberId,
+    String? requestId,
+  }) => _call(
+    'BlockMember',
+    BlockMemberRequest(
+      requestId: requestId ?? newRequestId(),
+      sessionId: sessionId,
+      memberId: memberId,
+    ),
+    BlockMemberResponse.fromBuffer,
+  );
+
+  /// Unblock a member the caller previously blocked. Unblocking a
+  /// member who is not blocked is a no-op. The request ID is the
+  /// idempotency key; the operation is naturally idempotent, so
+  /// retrying returns the same resulting state. Returns the resulting
+  /// block state.
+  Future<UnblockMemberResponse> unblockMember({
+    required String sessionId,
+    required String memberId,
+    String? requestId,
+  }) => _call(
+    'UnblockMember',
+    UnblockMemberRequest(
+      requestId: requestId ?? newRequestId(),
+      sessionId: sessionId,
+      memberId: memberId,
+    ),
+    UnblockMemberResponse.fromBuffer,
+  );
+
   /// Page events after a cursor. `nextCursor` is the cursor to pass next;
   /// `hasMore` says another page follows. When the cursor has fallen out of
   /// the retained log the server answers with a `resetSnapshot` instead of
