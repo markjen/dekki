@@ -412,6 +412,15 @@ class LobbyViewModel {
     return session.selectedRules.euchre.allowDefendAlone;
   }
 
+  /// Supported host turn-timer durations in seconds (#581), matching
+  /// `SetTurnTimer.seconds` on the server. Absent / null means off.
+  static const List<int> turnTimerDurationOptions = [15, 30, 60, 120];
+
+  /// The host turn-timer table setting in seconds for the next hand
+  /// (#581), or null when the timer is off (the default).
+  int? get turnTimerSeconds =>
+      session.hasTurnTimerSeconds() ? session.turnTimerSeconds : null;
+
   String get title => session.title;
 
   String get gameLabelText {

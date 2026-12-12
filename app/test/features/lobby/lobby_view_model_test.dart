@@ -569,6 +569,16 @@ void main() {
         '4 seats · 3♦ opens every hand · stop on first out',
       );
     });
+
+    test('turnTimerSeconds is null by default and reflects wire setting', () {
+      final off = LobbyViewModel.fromSession(_session(viewerId: 'priya'));
+      expect(off.turnTimerSeconds, isNull);
+
+      final on = LobbyViewModel.fromSession(
+        _session(viewerId: 'priya')..turnTimerSeconds = 60,
+      );
+      expect(on.turnTimerSeconds, 60);
+    });
   });
 
   group('LobbyRailHand.fromSession', () {
