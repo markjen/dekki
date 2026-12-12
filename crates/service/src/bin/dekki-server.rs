@@ -16,7 +16,11 @@
 //!   Required in `identity-platform` mode (Terraform sets it to the
 //!   environment's project); there is no default, so a misconfigured
 //!   deployment refuses to start instead of verifying tokens against
-//!   the wrong project.
+//!   the wrong project. Account deletion (#97) deletes users from
+//!   this same project through the Identity Toolkit admin API,
+//!   authorized as the runtime identity (needs
+//!   `firebaseauth.users.delete`, #787; without it deletions stay
+//!   `Retired` and retry-safe).
 //! * `DEKKI_IDP_JWKS_PATH` or `DEKKI_IDP_JWKS_JSON` — an override signing-key
 //!   set for the Identity Platform verifier, for tests and local runs.
 //!   In production the refresher fetches Google's JWKS itself
@@ -78,6 +82,7 @@ use dekki_auth::{AuthError, IdentityPlatformVerifier, Principal, Verifier};
 use dekki_invite::{Kms, LocalKms};
 use dekki_service::{
     Service,
+    account::IdentityToolkitDeleter,
     http::{catalog_router, health_router, service_router},
     jwks_refresh::{IDP_JWKS_URL, JwksRefresher, TASK_JWKS_URL, http_fetch},
     logging::{emit_warn, install_panic_hook, log_reported_error, scrub_text},
@@ -163,7 +168,7 @@ async fn run(http_client: reqwest::blocking::Client) -> Result<(), Box<dyn std::
     };
     let origin: HeaderValue = origin.parse()?;
 
-    let (verifier, idp_refresher) = match auth_mode.as_str() {
+    let (verifier, idp_refresher, identity_deleter) = match auth_mode.as_str() {
         "test" => {
             #[cfg(feature = "test-principal")]
             {
@@ -176,7 +181,7 @@ async fn run(http_client: reqwest::blocking::Client) -> Result<(), Box<dyn std::
                         ),
                     )],
                 );
-                (AnyVerifier::Test(dekki_auth::TestVerifier), None)
+                (AnyVerifier::Test(dekki_auth::TestVerifier), None, None)
             }
             #[cfg(not(feature = "test-principal"))]
             {
@@ -196,7 +201,19 @@ async fn run(http_client: reqwest::blocking::Client) -> Result<(), Box<dyn std::
                 }),
             ));
             tokio::spawn(Arc::clone(&refresher).run());
-            (AnyVerifier::IdentityPlatform(verifier), Some(refresher))
+            // Account deletion (#97): the Identity Toolkit admin
+            // deleter for the same project, authorized as the runtime
+            // identity. It needs `firebaseauth.users.delete` on that
+            // identity (#787); until the grant lands its calls answer
+            // 403 and deletions stay `Retired` and retry-safe.
+            // Reuse the blocking client built before the runtime
+            // started (#306): building one here would panic.
+            let deleter = IdentityToolkitDeleter::identity_platform(http_client.clone(), &project);
+            (
+                AnyVerifier::IdentityPlatform(verifier),
+                Some(refresher),
+                Some(deleter),
+            )
         }
         other => {
             return Err(format!("unknown DEKKI_AUTH_MODE: {other}").into());
@@ -205,6 +222,10 @@ async fn run(http_client: reqwest::blocking::Client) -> Result<(), Box<dyn std::
     let service = reports_service(table_store(&auth_mode)?, verifier)?;
     let service = match idp_refresher {
         Some(refresher) => service.with_key_refresher(refresher),
+        None => service,
+    };
+    let service = match identity_deleter {
+        Some(deleter) => service.with_identity_deleter(Arc::new(deleter)),
         None => service,
     };
     // The invite KMS: configured keys in identity-platform mode,

@@ -8,6 +8,8 @@
 //! `ListMySessions`).
 
 pub mod deletion;
+pub mod identity_deleter;
 pub mod link;
 
 pub use deletion::{ACCOUNT_INDEX, deletion_key};
+pub use identity_deleter::IdentityToolkitDeleter;

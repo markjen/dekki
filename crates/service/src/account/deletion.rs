@@ -11,27 +11,26 @@
 //! the per-table retirement is one command-processor request under the
 //! deletion's request ID, so a lost response replays its receipt.
 //!
-//! One piece is still to land, and this module names it instead of
-//! faking it:
-//!
-//! * **Identity Platform deletion.** There is no Identity Platform
-//!   admin client in the repo yet (only the token verifier in
-//!   `dekki-auth`). The driver deletes the user through
-//!   [`IdentityDeleter`]; the real implementation (Identity Toolkit
-//!   admin API) plugs in there, attached to the service with
-//!   [`Service::with_identity_deleter`]. Until one is attached, a
-//!   drive retires tables and reports `Retired`: the identity step
-//!   stays pending, and a later drive with a deleter completes it —
-//!   never a faked `Complete`. The `Complete` phase is reported by
-//!   the drive that performed the deletion; the stored record's
-//!   terminal phase is `Retired`, because the record is written with
-//!   the last retirement, before the identity deletion runs — a retry
-//!   after the `Retired` commit re-runs the idempotent Identity
-//!   Platform delete, so nothing is lost. A drive over no tables at
-//!   all persists that same `Retired` record with the store's
-//!   standalone keyed-entry write before deleting the identity, so
-//!   status afterwards reports the deletion instead of "no deletion
-//!   ever requested".
+//! The Identity Platform user is deleted through [`IdentityDeleter`];
+//! the real implementation is the Identity Toolkit admin client in
+//! [`super::identity_deleter`], attached to the service with
+//! [`Service::with_identity_deleter`] (the server binary attaches it
+//! in identity-platform mode). It needs the `firebaseauth.users.delete`
+//! permission on the runtime identity (#787, operator/IAM): until
+//! that grant lands the admin call answers 403, the drive reports
+//! `Unavailable` with the record standing at `Retired`, and the exact
+//! retry re-attempts the identity step — never a faked `Complete`.
+//! Without a deleter attached at all, a drive likewise retires tables
+//! and reports `Retired`, and a later drive with a deleter completes
+//! it. The `Complete` phase is reported by the drive that performed
+//! the deletion; the stored record's terminal phase is `Retired`,
+//! because the record is written with the last retirement, before
+//! the identity deletion runs — a retry after the `Retired` commit
+//! re-runs the idempotent Identity Platform delete, so nothing is
+//! lost. A drive over no tables at all persists that same `Retired`
+//! record with the store's standalone keyed-entry write before
+//! deleting the identity, so status afterwards reports the deletion
+//! instead of "no deletion ever requested".
 //!
 //! Enumeration landed with #279: the handler loads the account's
 //! table list from the account table index (one entry per table,
@@ -146,9 +145,14 @@ where
     /// every retirement commits — when a deleter is attached to the
     /// service ([`Service::with_identity_deleter`]). Without one the
     /// drive still retires tables and reports `Retired`; the identity
-    /// step stays pending for a later drive. An exact retry replays the
-    /// recorded status instead of retiring twice, and a different
-    /// request ID while a deletion is recorded is refused.
+    /// step stays pending for a later drive. An exact retry re-drives
+    /// instead of retiring twice: a `Pending` record resumes its
+    /// retirements (a hand that settled since completes), and a
+    /// `Retired` record re-runs the idempotent identity delete, so a
+    /// drive that stopped at `Retired` — no deleter attached yet, or
+    /// the admin call refused (#787) — completes on the retry once a
+    /// deleter can delete. A different request ID while a deletion is
+    /// recorded is refused.
     ///
     /// # Errors
     ///
@@ -167,67 +171,73 @@ where
             ));
         }
         let _request_id = parse_request_id(&request.request_id)?;
-        match self.load_deletion_record(principal)? {
-            Some(record) => {
-                // The replay is exact: a different request ID while a
-                // deletion is recorded is refused, exactly as
-                // `drive_deletion` refuses a second request while one
-                // pends — replaying the old status for a new request
-                // would hide that a deletion is already in progress.
-                if record.request_id != request.request_id {
-                    return Err(ServiceError::InvalidArgument(
-                        "another account deletion is already in progress".to_owned(),
-                    ));
-                }
-                // A drive that crashed after the last retirement
-                // committed but before clearing the block list (#71)
-                // is finished here: clearing is idempotent.
-                if matches!(
-                    record.phase,
-                    DeletionPhase::Retired | DeletionPhase::Complete
-                ) {
-                    clear_blocks(self.store(), principal, now_ms())?;
-                    self.invalidate_block_view_cache(principal);
-                }
-                Ok(DeleteAccountResponse {
-                    status: Some(status_from_record(&record)),
-                })
+        // The table list for this drive: the account index scan, plus
+        // — on an exact retry — the tables the recorded deletion
+        // already retired. Their index entries were deleted with the
+        // last retirement, so the scan alone would list nothing and
+        // the re-drive would lose the retired count; the union keeps
+        // the record's totals intact while the driver skips tables
+        // already retired.
+        let mut tables = self.tables_for_principal(principal)?;
+        if let Some(record) = self.load_deletion_record(principal)? {
+            // The retry is exact: a different request ID while a
+            // deletion is recorded is refused, exactly as
+            // `drive_deletion` refuses a second request while one
+            // pends — replaying the old status for a new request
+            // would hide that a deletion is already in progress.
+            if record.request_id != request.request_id {
+                return Err(ServiceError::InvalidArgument(
+                    "another account deletion is already in progress".to_owned(),
+                ));
             }
-            None => {
-                let tables = self.tables_for_principal(principal)?;
-                let outcome = self.drive_deletion(
-                    principal,
-                    &request.request_id,
-                    &tables,
-                    self.identity_deleter(),
-                )?;
-                // `Complete` is reported by the drive that performed the
-                // identity deletion; the stored record's terminal phase
-                // is `Retired`, so a later exact retry replays `Retired`.
-                let status = if outcome.identity_deleted {
-                    AccountDeletionStatus {
-                        request_id: request.request_id.clone(),
-                        phase: AccountDeletionPhase::Complete as i32,
-                        retired_tables: u32::try_from(outcome.retired.len()).unwrap_or(u32::MAX),
-                        pending_tables: 0,
-                    }
-                } else {
-                    AccountDeletionStatus {
-                        request_id: request.request_id.clone(),
-                        phase: if outcome.pending.is_empty() {
-                            AccountDeletionPhase::Retired as i32
-                        } else {
-                            AccountDeletionPhase::Pending as i32
-                        },
-                        retired_tables: u32::try_from(outcome.retired.len()).unwrap_or(u32::MAX),
-                        pending_tables: u32::try_from(outcome.pending.len()).unwrap_or(u32::MAX),
-                    }
-                };
-                Ok(DeleteAccountResponse {
-                    status: Some(status),
-                })
+            // A drive that crashed after the last retirement
+            // committed but before clearing the block list (#71) is
+            // finished by the re-drive below (`finish_deletion`
+            // clears idempotently) — except a stored `Complete`
+            // record, which the driver answers without driving, so
+            // clear here for that phase.
+            if record.phase == DeletionPhase::Complete {
+                clear_blocks(self.store(), principal, now_ms())?;
+                self.invalidate_block_view_cache(principal);
+            }
+            for id in &record.retired_tables {
+                let table = TableId(id.clone());
+                if !tables.contains(&table) {
+                    tables.push(table);
+                }
             }
         }
+        // First request and exact retry alike drive: the driver
+        // resumes from the committed retirements, never retires
+        // twice, and re-runs the idempotent identity delete once
+        // every retirement stands — so a `Retired` record whose
+        // identity step was refused (#787) or had no deleter attached
+        // completes here, and a `Pending` record whose hand settled
+        // since completes too.
+        let outcome = self.drive_deletion(
+            principal,
+            &request.request_id,
+            &tables,
+            self.identity_deleter(),
+        )?;
+        // `Complete` is reported by the drive that performed the
+        // identity deletion; the stored record's terminal phase is
+        // `Retired`, so status reads keep reporting `Retired`.
+        let status = AccountDeletionStatus {
+            request_id: request.request_id.clone(),
+            phase: if outcome.identity_deleted {
+                AccountDeletionPhase::Complete as i32
+            } else if outcome.pending.is_empty() {
+                AccountDeletionPhase::Retired as i32
+            } else {
+                AccountDeletionPhase::Pending as i32
+            },
+            retired_tables: u32::try_from(outcome.retired.len()).unwrap_or(u32::MAX),
+            pending_tables: u32::try_from(outcome.pending.len()).unwrap_or(u32::MAX),
+        };
+        Ok(DeleteAccountResponse {
+            status: Some(status),
+        })
     }
 
     /// The account's tables, from the account table index (#279): one
@@ -1063,8 +1073,11 @@ mod tests {
                 .is_empty(),
             "no tables remain listed for the deleted account"
         );
-        // The exact retry replays the stored `Retired` record instead of
-        // retiring twice, and does not delete the identity again.
+        // The exact retry re-drives instead of retiring twice: the
+        // retirements stand, the idempotent identity delete runs
+        // again (a no-op there), and the drive reports `Complete`
+        // with the retired count intact even though the index scan
+        // now lists nothing.
         let replay = service
             .delete_account(
                 &member,
@@ -1072,10 +1085,10 @@ mod tests {
                     request_id: REQUEST_ID.to_owned(),
                 },
             )
-            .expect("replay reads the record")
+            .expect("exact retry re-drives")
             .status
             .expect("status");
-        assert_eq!(replay.phase, AccountDeletionPhase::Retired as i32);
+        assert_eq!(replay.phase, AccountDeletionPhase::Complete as i32);
         assert_eq!(replay.retired_tables, 2);
         assert_eq!(replay.pending_tables, 0);
         assert_eq!(
@@ -1084,8 +1097,83 @@ mod tests {
                 .lock()
                 .expect("deleter is not poisoned")
                 .len(),
-            1,
-            "the replay does not delete the identity again"
+            2,
+            "the retry re-runs the idempotent identity delete"
+        );
+    }
+
+    /// A deleter that refuses the first call (the #787 shape: the
+    /// admin call answers 403 until the IAM grant lands) and deletes
+    /// from the second call on.
+    #[derive(Default)]
+    struct FlakyDeleter {
+        calls: Mutex<usize>,
+    }
+
+    impl IdentityDeleter for FlakyDeleter {
+        fn delete_user(&self, _subject: &str) -> Result<(), IdentityDeleteError> {
+            let mut calls = self.calls.lock().expect("deleter is not poisoned");
+            *calls += 1;
+            if *calls == 1 {
+                Err(IdentityDeleteError::Unavailable(
+                    "identity service returned HTTP 403".to_owned(),
+                ))
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    #[test]
+    fn delete_account_retry_completes_after_identity_refusal() {
+        let deleter = Arc::new(FlakyDeleter::default());
+        let service = Service::new(MemoryStore::default(), dekki_auth::TestVerifier)
+            .with_identity_deleter(Arc::clone(&deleter) as Arc<dyn IdentityDeleter + Send + Sync>);
+        let owner = principal("owner");
+        let member = principal("member");
+        let hosted = create_table(&service, &owner, "823e4567-e89b-12d3-a456-426614174000");
+        join_table(&service, &hosted, &member, "Member", 1);
+        // The retirement commits, then the identity step is refused:
+        // the request fails retryable and the record stands Retired.
+        let refused = service
+            .delete_account(
+                &member,
+                &DeleteAccountRequest {
+                    request_id: REQUEST_ID.to_owned(),
+                },
+            )
+            .expect_err("the identity refusal is retryable");
+        assert!(matches!(refused, ServiceError::Unavailable(_)));
+        let record = service
+            .load_deletion_record(&member)
+            .expect("record reads")
+            .expect("a record was written");
+        assert_eq!(record.phase, DeletionPhase::Retired);
+        // The exact retry re-attempts the identity step and completes,
+        // without retiring the table twice.
+        let version = service.store().head(&hosted).expect("head").version;
+        let status = service
+            .delete_account(
+                &member,
+                &DeleteAccountRequest {
+                    request_id: REQUEST_ID.to_owned(),
+                },
+            )
+            .expect("the retry completes")
+            .status
+            .expect("status");
+        assert_eq!(status.phase, AccountDeletionPhase::Complete as i32);
+        assert_eq!(status.retired_tables, 1);
+        assert_eq!(status.pending_tables, 0);
+        assert_eq!(
+            service.store().head(&hosted).expect("head").version,
+            version,
+            "the retry writes no new retirement"
+        );
+        assert_eq!(
+            *deleter.calls.lock().expect("deleter is not poisoned"),
+            2,
+            "the identity delete ran once per drive"
         );
     }
 
