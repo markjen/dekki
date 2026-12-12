@@ -411,21 +411,37 @@ fn card_locations_are_legal(state: &BigTwoState, cards: &HandCards) -> bool {
     every_card_placed && opening_card_played
 }
 
+/// Whether the opening rule names a leader a legal deal could have
+/// had: under [`OpeningRule::PreviousWinnerLeads`] the previous
+/// winner is one of the four seats (`Seats == 1..4` in
+/// `spec/BigTwo.tla`) for the whole hand, not only before the opening
+/// play, so a restored state naming a non-seat leader is refused
+/// mid-hand and at completion instead of being played on or scored.
+fn opening_rule_is_legal(state: &BigTwoState) -> bool {
+    match state.opening {
+        OpeningRule::ThreeOfDiamonds => true,
+        OpeningRule::PreviousWinnerLeads(winner) => is_seat(winner),
+    }
+}
+
 /// Whether a completed state could have been produced by legal play
 /// against `cards`, per the `phase = "done"` branch of
 /// `FinishingOrderValid` and the hand-ending branch of `Play` in
 /// `spec/BigTwo.tla`: the finish order is a permutation of the four
 /// seats, the table is cleared (no current play, owner, passed seat, or
 /// card left in the Trick), every card is in a hand or the discard
-/// (see [`card_locations_are_legal`]), the opening play happened, and the cards
-/// left match how the hand ended — under stop-on-first-out the winner
-/// emptied their hand and the other three still hold cards ranked by
+/// (see [`card_locations_are_legal`]), the opening rule names a real
+/// leader (see [`opening_rule_is_legal`]), the opening play happened,
+/// and the cards left match how the hand ended — under
+/// stop-on-first-out the winner emptied their hand and the other
+/// three still hold cards ranked by
 /// fewest left (ties by lower seat); otherwise the first three
 /// finishers emptied their hands and the last seat still holds cards.
 /// The turn still names the seat whose play ended the hand: the winner
 /// under stop-on-first-out, the third finisher otherwise.
 fn completed_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     if !state.opening_done
+        || !opening_rule_is_legal(state)
         || !card_locations_are_legal(state, cards)
         || !state.current_play.is_empty()
         || state.current_owner.is_some()
@@ -622,8 +638,10 @@ fn current_combination(state: &BigTwoState) -> Option<Option<Combination>> {
 /// in each hand, nothing in the Trick or discard), nobody has passed
 /// or finished, and the turn belongs to the opening leader (the 3♦
 /// holder, or the previous winner), while once the opening is done at
-/// least one card has been played; the finish order is exactly the
-/// empty-handed seats (nobody, under stop-on-first-out, whose hand
+/// least one card has been played, and the opening rule names a real
+/// leader for the whole hand (see [`opening_rule_is_legal`]); the
+/// finish order is exactly the empty-handed seats (nobody, under
+/// stop-on-first-out, whose hand
 /// ends at the first empty hand; at least two active seats otherwise),
 /// the turn belongs to an active seat that has not passed, only active
 /// seats are marked passed, and the combination on the table is itself
@@ -712,7 +730,7 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
                 OpeningRule::ThreeOfDiamonds => {
                     cards_in(cards, state.turn).contains(&opening_card())
                 }
-                OpeningRule::PreviousWinnerLeads(winner) => is_seat(winner) && state.turn == winner,
+                OpeningRule::PreviousWinnerLeads(winner) => state.turn == winner,
             }
     };
     // `Play` and `Pass` advance the turn clockwise to the next
@@ -749,6 +767,7 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     };
     trick_is_current
         && turn_order_is_legal
+        && opening_rule_is_legal(state)
         && card_locations_are_legal(state, cards)
         && hand_sizes_are_legal
         && finish_order_is_exact
@@ -2315,6 +2334,14 @@ mod tests {
         let mut state = base.clone();
         state.turn = Seat(2);
         cases.push((state, cards.clone()));
+        // The named previous winner who led the hand is not one of
+        // the four seats: no legal deal produced this state, so it
+        // must not score or name the next hand's leader.
+        for winner in [Seat(0), Seat(9)] {
+            let mut state = base.clone();
+            state.opening = OpeningRule::PreviousWinnerLeads(winner);
+            cases.push((state, cards.clone()));
+        }
         // A card is stranded outside the hands and discard (never dealt,
         // or parked in another game's zone): `CardConservation` puts
         // every card in a hand or among the played cards.
@@ -2915,6 +2942,36 @@ mod tests {
                 .move_card(extra, Zone::Hand(Seat(3)), Zone::Discard)
                 .expect("move a card to the discard");
             cases.push((state, discarded, turn, play));
+        }
+        // The named previous winner is not one of the four seats, but
+        // the opening is already done: the leader recorded in the
+        // state is a seat in `Seats == 1..4` in `spec/BigTwo.tla` for
+        // the whole hand, not only before the first play, so a
+        // mid-hand state naming a non-seat leader is one no legal
+        // deal produced and must not be played on.
+        let opened = module
+            .apply(
+                &winner_base,
+                &cards,
+                Seat(2),
+                &Action::Play(vec![cards_in(&cards, Seat(2))[0]]),
+            )
+            .expect("the previous winner opens");
+        assert!(
+            !module
+                .legal_actions(&opened.state, &opened.cards, Seat(3))
+                .is_empty(),
+            "the unmutated opened hand is playable"
+        );
+        for winner in [Seat(0), Seat(9)] {
+            let mut state = opened.state.clone();
+            state.opening = OpeningRule::PreviousWinnerLeads(winner);
+            cases.push((
+                state,
+                opened.cards.clone(),
+                Seat(3),
+                vec![cards_in(&opened.cards, Seat(3))[0]],
+            ));
         }
         // The opening play is marked done, yet nothing has been
         // played: every card is still in a hand. `Play` is the only
