@@ -906,6 +906,70 @@ void main() {
     },
   );
 
+  test(
+    'blockMember and unblockMember send member IDs like the TS helpers',
+    () async {
+      final blockSent = <({Uri url, BlockMemberRequest request})>[];
+      final unblockSent = <({Uri url, UnblockMemberRequest request})>[];
+      final client = DekkiClient(
+        baseUrl: Uri.parse('http://localhost'),
+        httpClient: MockClient((request) async {
+          if (request.url.path.endsWith('/BlockMember')) {
+            blockSent.add((
+              url: request.url,
+              request: BlockMemberRequest.fromBuffer(request.bodyBytes),
+            ));
+            return http.Response.bytes(
+              BlockMemberResponse(blocked: true).writeToBuffer(),
+              200,
+            );
+          }
+          unblockSent.add((
+            url: request.url,
+            request: UnblockMemberRequest.fromBuffer(request.bodyBytes),
+          ));
+          return http.Response.bytes(
+            UnblockMemberResponse(blocked: false).writeToBuffer(),
+            200,
+          );
+        }),
+      );
+      addTearDown(client.close);
+
+      final blocked = await client.blockMember(
+        sessionId: 'table-1',
+        memberId: 'member-2',
+        requestId: 'req-1',
+      );
+      expect(blocked.blocked, isTrue);
+
+      // The request ID defaults to a generated ID.
+      final unblocked = await client.unblockMember(
+        sessionId: 'table-1',
+        memberId: 'member-2',
+      );
+      expect(unblocked.blocked, isFalse);
+
+      expect(blockSent, hasLength(1));
+      expect(
+        blockSent[0].url.toString(),
+        'http://localhost/dekki.card.v1.CardTableService/BlockMember',
+      );
+      expect(blockSent[0].request.requestId, 'req-1');
+      expect(blockSent[0].request.sessionId, 'table-1');
+      expect(blockSent[0].request.memberId, 'member-2');
+
+      expect(unblockSent, hasLength(1));
+      expect(
+        unblockSent[0].url.toString(),
+        'http://localhost/dekki.card.v1.CardTableService/UnblockMember',
+      );
+      expect(unblockSent[0].request.requestId, isNotEmpty);
+      expect(unblockSent[0].request.sessionId, 'table-1');
+      expect(unblockSent[0].request.memberId, 'member-2');
+    },
+  );
+
   test('entry point exports the command and error surface types', () {
     // A direct applyCommand caller (like the Hearts example) builds these
     // without importing generated paths; DekkiException.details is ErrorInfo.

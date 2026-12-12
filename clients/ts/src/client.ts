@@ -32,6 +32,8 @@ import {
   type ApplyCommandResponse,
 } from './gen/dekki/card/v1/commands_pb';
 import {
+  BlockMemberRequestSchema,
+  BlockMemberResponseSchema,
   CreateSessionRequestSchema,
   CreateSessionResponseSchema,
   GetRuleCatalogRequestSchema,
@@ -44,6 +46,9 @@ import {
   ReportNameResponseSchema,
   ResolveInviteRequestSchema,
   ResolveInviteResponseSchema,
+  UnblockMemberRequestSchema,
+  UnblockMemberResponseSchema,
+  type BlockMemberResponse,
   type CreateSessionResponse,
   type GameRules,
   type GetRuleCatalogResponse,
@@ -53,6 +58,7 @@ import {
   type ReportReason,
   type ResolveInviteResponse,
   type SessionView,
+  type UnblockMemberResponse,
 } from './gen/dekki/card/v1/table_pb';
 import {
   GetHandRequestSchema,
@@ -780,6 +786,58 @@ export class DekkiClient {
         detail: input.detail ?? '',
       },
       ReportNameResponseSchema,
+    );
+  }
+
+  /**
+   * Block a member of a session. Blocking is per-account, not
+   * per-table: the caller blocks the principal bound to `memberId` on
+   * this session. A blocked member is hidden from the caller's Recent
+   * tables, and neither side can join a new table where the other is
+   * already a member. Blocking never removes anyone already seated
+   * and is not visible to the blocked member. Re-blocking is a no-op.
+   * The request ID is the idempotency key; the operation is naturally
+   * idempotent, so retrying returns the same resulting state.
+   * Returns the resulting block state.
+   */
+  blockMember(input: {
+    sessionId: string;
+    memberId: string;
+    requestId?: string;
+  }): Promise<BlockMemberResponse> {
+    return this.call(
+      'BlockMember',
+      BlockMemberRequestSchema,
+      {
+        requestId: input.requestId ?? newRequestId(),
+        sessionId: input.sessionId,
+        memberId: input.memberId,
+      },
+      BlockMemberResponseSchema,
+    );
+  }
+
+  /**
+   * Unblock a member the caller previously blocked. Unblocking a
+   * member who is not blocked is a no-op. The request ID is the
+   * idempotency key; the operation is naturally idempotent, so
+   * retrying returns the same resulting state. Returns the resulting
+   * block state.
+   */
+  unblockMember(input: {
+    sessionId: string;
+    memberId: string;
+    requestId?: string;
+  }): Promise<UnblockMemberResponse> {
+    return this.call(
+      'UnblockMember',
+      UnblockMemberRequestSchema,
+      {
+        requestId: input.requestId ?? newRequestId(),
+        sessionId: input.sessionId,
+        memberId: input.memberId,
+      },
+      UnblockMemberResponseSchema,
     );
   }
 

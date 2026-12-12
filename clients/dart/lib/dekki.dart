@@ -37,6 +37,8 @@ export 'src/gen/dekki/card/v1/history.pb.dart'
         SessionSummary;
 export 'src/gen/dekki/card/v1/table.pb.dart'
     show
+        BlockMemberRequest,
+        BlockMemberResponse,
         CreateSessionResponse,
         GameRules,
         GetRuleCatalogResponse,
@@ -46,5 +48,7 @@ export 'src/gen/dekki/card/v1/table.pb.dart'
         ReportNameResponse,
         ReportReason,
         ResolveInviteResponse,
-        SessionView;
+        SessionView,
+        UnblockMemberRequest,
+        UnblockMemberResponse;
 export 'src/hearts_bot.dart';
