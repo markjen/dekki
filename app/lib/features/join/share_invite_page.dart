@@ -108,7 +108,15 @@ class ShareInvitePage extends StatelessWidget {
                   label: 'QR code to join $tableTitle',
                   identifier: link.toString(),
                   child: ExcludeSemantics(
-                    child: QrImageView(data: link.toString(), size: 200),
+                    // White background, as on the Nearby pairing QR:
+                    // without it the dark modules sit on the dark
+                    // theme background and the code is invisible
+                    // and unscannable (#731).
+                    child: QrImageView(
+                      data: link.toString(),
+                      size: 200,
+                      backgroundColor: Colors.white,
+                    ),
                   ),
                 ),
               ),
