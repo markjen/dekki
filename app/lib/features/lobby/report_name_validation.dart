@@ -310,19 +310,40 @@ Iterable<String> _tokens(String skeleton) {
   return skeleton.split(' ').where((token) => token.isNotEmpty);
 }
 
+/// Whether any token is a blocked word, or a blocked word appears in the
+/// compacted skeleton (separator evasion / concatenation), unless the
+/// match sits inside a known innocent word.
 bool _containsBlockedWord(String skeleton) {
   if (_tokens(skeleton).any(_blockedWords.contains)) {
     return true;
   }
   final compacted = skeleton.replaceAll(' ', '');
+  // An exception exempts only the occurrences that sit inside it:
+  // `scunthorpe` covers its own embedded term, but must not also
+  // exempt a second occurrence elsewhere (`Scunthorpe c.u.n.t`).
+  // The compacted skeleton is ASCII, so offsets are exact.
+  final exceptionSpans = <(int, int)>[
+    for (final exception in _compactedExceptions)
+      for (final start in _occurrenceStarts(compacted, exception))
+        (start, start + exception.length),
+  ];
   return _blockedWords.any(
-    (word) =>
-        compacted.contains(word) &&
-        !_compactedExceptions.any(
-          (exception) =>
-              exception.contains(word) && compacted.contains(exception),
-        ),
+    (word) => _occurrenceStarts(compacted, word).any(
+      (start) => !exceptionSpans.any(
+        (span) => span.$1 <= start && start + word.length <= span.$2,
+      ),
+    ),
   );
+}
+
+/// Every start offset of [needle] in [haystack], including overlapping
+/// occurrences.
+Iterable<int> _occurrenceStarts(String haystack, String needle) sync* {
+  for (var start = 0; start + needle.length <= haystack.length; start++) {
+    if (haystack.startsWith(needle, start)) {
+      yield start;
+    }
+  }
 }
 
 bool _containsReservedWord(String skeleton) {
