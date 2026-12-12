@@ -36,6 +36,7 @@ class _TableHistoryPageState extends State<TableHistoryPage> {
 
   final _hands = <HandSummary>[];
   String _handsToken = '';
+  final _handsSeenTokens = <String>{};
   bool _handsHasMore = true;
   bool _handsLoading = false;
   bool _handsLoadingMore = false;
@@ -43,6 +44,7 @@ class _TableHistoryPageState extends State<TableHistoryPage> {
 
   final _entries = <ChipEntry>[];
   String _entriesToken = '';
+  final _entriesSeenTokens = <String>{};
   bool _entriesHasMore = true;
   bool _entriesLoading = false;
   bool _entriesLoadingMore = false;
@@ -78,7 +80,8 @@ class _TableHistoryPageState extends State<TableHistoryPage> {
           ..clear()
           ..addAll(response.hands);
         _handsToken = response.nextPageToken;
-        _handsHasMore = response.nextPageToken.isNotEmpty;
+        _handsSeenTokens.clear();
+        _handsHasMore = historyNextPageIsNew(_handsSeenTokens, _handsToken);
       });
     } catch (error) {
       if (!mounted) {
@@ -112,7 +115,7 @@ class _TableHistoryPageState extends State<TableHistoryPage> {
       setState(() {
         _hands.addAll(response.hands);
         _handsToken = response.nextPageToken;
-        _handsHasMore = response.nextPageToken.isNotEmpty;
+        _handsHasMore = historyNextPageIsNew(_handsSeenTokens, _handsToken);
       });
     } catch (error) {
       if (!mounted) {
@@ -147,7 +150,11 @@ class _TableHistoryPageState extends State<TableHistoryPage> {
           ..clear()
           ..addAll(response.entries);
         _entriesToken = response.nextPageToken;
-        _entriesHasMore = response.nextPageToken.isNotEmpty;
+        _entriesSeenTokens.clear();
+        _entriesHasMore = historyNextPageIsNew(
+          _entriesSeenTokens,
+          _entriesToken,
+        );
         _entriesLoaded = true;
       });
     } catch (error) {
@@ -182,7 +189,10 @@ class _TableHistoryPageState extends State<TableHistoryPage> {
       setState(() {
         _entries.addAll(response.entries);
         _entriesToken = response.nextPageToken;
-        _entriesHasMore = response.nextPageToken.isNotEmpty;
+        _entriesHasMore = historyNextPageIsNew(
+          _entriesSeenTokens,
+          _entriesToken,
+        );
       });
     } catch (error) {
       if (!mounted) {

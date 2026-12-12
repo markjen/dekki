@@ -101,6 +101,40 @@ void main() {
       expect(loadMore, findsNothing);
     });
 
+    testWidgets('stops paging when a list repeats its page token', (
+      tester,
+    ) async {
+      // A repeated nextPageToken would refetch the same page on every
+      // Load more tap, appending duplicate rows forever. Each list
+      // keeps the rows it loaded and drops Load more instead.
+      await tester.pumpWidget(
+        buildDekkiTestApp(
+          child: HistoryPage(source: _RepeatedTokenHistoryPages()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final loadMore = find.text('Load more');
+      await tester.tap(loadMore);
+      await tester.pumpAndSettle();
+      expect(find.text('Family Big Two'), findsOneWidget);
+      expect(loadMore, findsNothing);
+
+      await tester.tap(find.text('Friday cards'));
+      await tester.pumpAndSettle();
+      await tester.tap(loadMore);
+      await tester.pumpAndSettle();
+      expect(find.text('Hand 10'), findsOneWidget);
+      expect(loadMore, findsNothing);
+
+      await tester.tap(find.text('Chips'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(loadMore, 100);
+      await tester.tap(loadMore);
+      await tester.pumpAndSettle();
+      expect(find.text('Pot award · Hand 12'), findsOneWidget);
+      expect(loadMore, findsNothing);
+    });
+
     testWidgets('exposes the load error as a live region and retries', (
       tester,
     ) async {
@@ -792,5 +826,60 @@ final class _FlakyChipEntriesSource implements HistorySource {
     handId: handId,
     pageToken: pageToken,
     pageSize: pageSize,
+  );
+}
+
+/// Pages the fake history two rows at a time, but answers every
+/// continuation page with the token it was just given, so following
+/// it again would refetch that page.
+final class _RepeatedTokenHistoryPages implements HistorySource {
+  final _fake = FakeHistorySource();
+
+  @override
+  Future<ListMySessionsResponse> listMySessions({
+    String pageToken = '',
+    int pageSize = 50,
+  }) async {
+    final response = await _fake.listMySessions(
+      pageToken: pageToken,
+      pageSize: 2,
+    );
+    if (pageToken.isNotEmpty) response.nextPageToken = pageToken;
+    return response;
+  }
+
+  @override
+  Future<ListHandsResponse> listHands({
+    required String sessionId,
+    String pageToken = '',
+    int pageSize = 50,
+  }) async {
+    final response = await _fake.listHands(
+      sessionId: sessionId,
+      pageToken: pageToken,
+      pageSize: 2,
+    );
+    if (pageToken.isNotEmpty) response.nextPageToken = pageToken;
+    return response;
+  }
+
+  @override
+  Future<ListChipEntriesResponse> listChipEntries({
+    required String sessionId,
+    String pageToken = '',
+    int pageSize = 50,
+  }) async {
+    final response = await _fake.listChipEntries(
+      sessionId: sessionId,
+      pageToken: pageToken,
+      pageSize: 2,
+    );
+    if (pageToken.isNotEmpty) response.nextPageToken = pageToken;
+    return response;
+  }
+
+  @override
+  Never noSuchMethod(Invocation invocation) => throw UnsupportedError(
+    'Unexpected history request: ${invocation.memberName}',
   );
 }

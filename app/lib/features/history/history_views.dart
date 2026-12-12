@@ -2,6 +2,19 @@ import 'package:material_ui/material_ui.dart';
 
 import 'history_source.dart';
 
+/// Records [nextPageToken] in [seenPageTokens] and reports whether
+/// another page can be followed.
+///
+/// An empty token ends pagination. A token the list has already seen
+/// also ends it: following the same token again would refetch the
+/// same page and append its rows as duplicates, with Load more never
+/// clearing. The rows already loaded stay on screen. (The replay
+/// loader, which fetches every page before showing anything, errors
+/// on a repeated token instead.)
+bool historyNextPageIsNew(Set<String> seenPageTokens, String nextPageToken) {
+  return nextPageToken.isNotEmpty && seenPageTokens.add(nextPageToken);
+}
+
 /// Shared empty/error/load-more views for the History screens.
 ///
 /// Every paginated list in this feature renders one of these three
