@@ -1760,6 +1760,90 @@ mod tests {
     }
 
     #[test]
+    fn short_all_in_creates_a_side_pot_the_short_stack_cannot_win() {
+        // #79 main/side pots at the engine level (pots.rs pins the
+        // decomposition in isolation): the short stack goes all-in
+        // preflop, the two deep stacks keep betting on the flop, and
+        // the flop money forms a side pot only they can win.
+        let (state, cards) = dealt(31, 3, &[10, 100, 100], Seat(1));
+        // Button (short stack) shoves 10; both blinds call.
+        let (state, cards, _) = apply(&state, &cards, Seat(1), Action::AllIn);
+        assert_eq!(state.street_bet[0], 10);
+        assert_eq!(state.stacks[0], 0);
+        let (state, cards, _) = apply(&state, &cards, Seat(2), Action::Call);
+        let (state, cards, _) = apply(&state, &cards, Seat(3), Action::Call);
+        // The flop deals with the short stack all-in; action starts
+        // with the small blind, the first seat that can still act.
+        assert_eq!(state.street, Street::Flop);
+        assert_eq!(state.turn, Some(Seat(2)));
+        assert_eq!(state.contribution[..3], [10, 10, 10]);
+        // Deep stacks bet and call 20 more on the flop.
+        let (state, cards, _) = apply(&state, &cards, Seat(2), Action::WagerTo(20));
+        let (state, cards, _) = apply(&state, &cards, Seat(3), Action::Call);
+        assert_eq!(state.contribution[..3], [10, 30, 30]);
+        // Mid-hand pots: a 30-chip main pot everyone can win and a
+        // 40-chip side pot the all-in short stack is not eligible for.
+        assert_eq!(
+            Holdem.current_pots(&state),
+            vec![
+                Pot {
+                    amount: 30,
+                    eligible: vec![Seat(1), Seat(2), Seat(3)],
+                    winners: Vec::new(),
+                    refund_to: None,
+                },
+                Pot {
+                    amount: 40,
+                    eligible: vec![Seat(2), Seat(3)],
+                    winners: Vec::new(),
+                    refund_to: None,
+                },
+            ]
+        );
+        // Check the turn and river through to showdown.
+        let (mut state, mut cards) = (state, cards);
+        for street in [Street::Turn, Street::River] {
+            assert_eq!(state.street, street);
+            assert_eq!(state.turn, Some(Seat(2)));
+            let (next_state, next_cards, _) = apply(&state, &cards, Seat(2), Action::Check);
+            let (next_state, next_cards, _) =
+                apply(&next_state, &next_cards, Seat(3), Action::Check);
+            state = next_state;
+            cards = next_cards;
+        }
+        assert_eq!(state.phase, Phase::Complete);
+        let Some(Outcome::Showdown(showdown)) = &state.outcome else {
+            panic!("expected a showdown, got {:?}", state.outcome);
+        };
+        // The settled pots keep the same layers and eligibility.
+        assert_eq!(showdown.pots.len(), 2);
+        assert_eq!(showdown.pots[0].amount, 30);
+        assert_eq!(showdown.pots[0].eligible, vec![Seat(1), Seat(2), Seat(3)]);
+        assert_eq!(showdown.pots[1].amount, 40);
+        assert_eq!(showdown.pots[1].eligible, vec![Seat(2), Seat(3)]);
+        assert!(
+            !showdown.pots[1].winners.contains(&Seat(1)),
+            "the short stack cannot win the side pot"
+        );
+        // The short stack can take at most the main pot; every chip of
+        // the 70-chip total is awarded exactly once.
+        let short_award: u64 = showdown
+            .awards
+            .iter()
+            .filter(|(seat, _)| *seat == Seat(1))
+            .map(|(_, amount)| amount)
+            .sum();
+        assert!(
+            short_award <= 30,
+            "short stack award {short_award} > main pot"
+        );
+        let awarded: u64 = showdown.awards.iter().map(|(_, amount)| amount).sum();
+        assert_eq!(awarded, 70);
+        assert_eq!(state.stacks[..3].iter().sum::<u64>(), 210);
+        assert_conservation(&state);
+    }
+
+    #[test]
     fn showdown_settlement_matches_an_independent_recomputation() {
         // Play a full hand, then recompute the showdown from the cards
         // with the `showdown` and `pots` modules and compare with the
