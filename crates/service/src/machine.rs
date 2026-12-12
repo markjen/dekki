@@ -4,8 +4,9 @@
 //! The state is the lifecycle ([`TableLifecycle`] via [`Membership`], which
 //! binds authenticated principals to stable member IDs) plus the
 //! service-owned session data: title, display names, the selected rules and
-//! game-run ID, the seat map and per-member ready flags, the chip ledger
-//! ([`Chips`]) with its default stack, and the game flow ([`FlowState`]:
+//! game-run ID, the seat map and per-member ready flags, the turn-timer
+//! table setting (#581), the chip ledger ([`Chips`]) with its default
+//! stack, and the game flow ([`FlowState`]:
 //! the run for the selected game, the hand's seat map and the hand ID).
 //! Game flow landed in the #73 game-flow slice: `BeginHand` starts the
 //! run's flow and deals, `Act` applies one game action through the
@@ -49,6 +50,11 @@ use crate::flow::{
 
 /// The creator's member ID.
 pub const OWNER_ID: MemberId = MemberId(1);
+
+/// The turn-timer durations the host may pick, in seconds (#581).
+/// `None` (off) is the default; any other duration is refused, so the
+/// stored setting is always one of these or off.
+pub const TURN_TIMER_SECONDS: [u32; 4] = [15, 30, 60, 120];
 
 /// The service-owned state of one table session, stored as the store head.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -95,6 +101,17 @@ pub struct SessionState {
     /// `None` until the first hand of a run begins; cleared on game
     /// selection, so a new run starts from a fresh flow.
     pub flow: Option<FlowState>,
+    /// The host turn-timer table setting (#581): the per-turn deadline
+    /// in seconds, one of [`TURN_TIMER_SECONDS`], or `None` when the
+    /// timer is off. Off by default, and `serde(default)` so heads
+    /// stored before this field existed load with it off. It is a
+    /// table setting, not a game setting: it survives game selection
+    /// and applies to every game. It only changes between hands
+    /// (`spec/GameFlow.tla` `SetTurnTimer` / `TimerPinned`), so the
+    /// hand in progress keeps the timer it was dealt under; stored
+    /// deadline creation at turn start reads it in a later slice.
+    #[serde(default)]
+    pub turn_timer_seconds: Option<u32>,
     /// Each game's most recent run scores, saved when a switch leaves
     /// that game (#84 `HistoryKeptOnSwitch`, wired at the service
     /// commit boundary in #116). The live run's scores live on
@@ -179,6 +196,7 @@ impl SessionState {
                 .expect("default chip limits are valid"),
             pending_deletion: BTreeSet::new(),
             flow: None,
+            turn_timer_seconds: None,
             run_history: RunHistory::new(),
             saved_scores: Vec::new(),
             last_activity_ms: 0,
@@ -328,6 +346,15 @@ pub enum TableCommand {
         /// When true, the hand ends as soon as the first player goes out
         /// and the remaining three players are ranked by cards left.
         stop_on_first_out: bool,
+    },
+    /// Set the turn-timer table setting (#581, admin action). Owner or
+    /// current leader, between hands only: the hand in progress keeps
+    /// the timer it was dealt under, and the new setting takes effect
+    /// at the next deal. Off by default.
+    SetTurnTimer {
+        /// The per-turn deadline in seconds, one of
+        /// [`TURN_TIMER_SECONDS`], or `None` for off.
+        seconds: Option<u32>,
     },
     /// Start a hand, pinning the selected game. The hand ID is the
     /// `HandStarted` event's cursor (`hand-<cursor>`, matching the
@@ -584,6 +611,10 @@ pub enum TableError {
     /// The selected rules are not a known game or have no version.
     #[error("unknown or versionless game rules")]
     InvalidRules,
+    /// The turn-timer duration is not one of [`TURN_TIMER_SECONDS`]
+    /// (#581). Off (`None`) is always valid.
+    #[error("turn timer must be off or one of the fixed durations")]
+    InvalidTurnTimer,
     /// A game-flow refusal: the flow carries the wire status, the
     /// machine-readable reason and a card-free message (module errors
     /// can name card faces, so they are never surfaced).
@@ -711,7 +742,7 @@ impl TableError {
                 | SeatingError::RailWaiting
                 | SeatingError::NotEnoughSeated => StatusClass::FailedPrecondition,
             },
-            Self::InvalidRules => StatusClass::InvalidArgument,
+            Self::InvalidRules | Self::InvalidTurnTimer => StatusClass::InvalidArgument,
             Self::NotMember => StatusClass::PermissionDenied,
             // Already in the requested state, like `GameUnchanged`.
             Self::InviteAlreadyMinted => StatusClass::FailedPrecondition,
@@ -1295,6 +1326,43 @@ impl TableMachine {
                         .run
                         .set_big_two_config(*three_diamonds_every_hand, *stop_on_first_out)?;
                 }
+                Ok(Applied {
+                    state: next,
+                    events: vec![TableEvent::SessionChanged],
+                })
+            }
+            TableCommand::SetTurnTimer { seconds } => {
+                let actor = state
+                    .active_member(principal)
+                    .ok_or(TableError::NotMember)?;
+                authorize(state.lifecycle(), actor, Capability::SetTurnTimer)?;
+                // Between hands only: the hand in progress keeps the
+                // timer it was dealt under (`TimerPinned` in
+                // `spec/GameFlow.tla`), and an archived table takes no
+                // host actions. The same refusal mapping as
+                // `SetEuchreConfig`.
+                match state.lifecycle().phase() {
+                    Phase::Playing => {
+                        return Err(TableError::Lifecycle(LifecycleError::HandInProgress));
+                    }
+                    Phase::Archived => {
+                        return Err(TableError::Lifecycle(LifecycleError::Archived));
+                    }
+                    Phase::Idle => {}
+                }
+                // Off, or one of the fixed durations: anything else is
+                // refused and changes nothing.
+                match seconds {
+                    None => {}
+                    Some(seconds) if TURN_TIMER_SECONDS.contains(seconds) => {}
+                    Some(_) => return Err(TableError::InvalidTurnTimer),
+                }
+                // A table setting, not a game setting: no game need be
+                // selected, and it survives game selection. Stored
+                // deadline creation at turn start reads it in a later
+                // slice (#581); this arm only stores the setting.
+                let mut next = state.clone();
+                next.turn_timer_seconds = *seconds;
                 Ok(Applied {
                     state: next,
                     events: vec![TableEvent::SessionChanged],
@@ -4272,6 +4340,171 @@ mod tests {
             on_archived,
             TableError::Lifecycle(LifecycleError::Archived)
         ));
+    }
+
+    #[test]
+    fn set_turn_timer_is_off_by_default_and_stores_fixed_durations() {
+        let (machine, owner, guest, mut state) = funded_two_member_state();
+        // Off by default (#581): a fresh table has no turn timer.
+        assert_eq!(state.turn_timer_seconds, None);
+        // A non-owner, non-leader member cannot set it, the same
+        // refusal as `SetEuchreConfig`.
+        let refused = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::SetTurnTimer { seconds: Some(30) },
+        )
+        .expect_err("a non-leader cannot set the turn timer");
+        assert_eq!(refused.status(), StatusClass::PermissionDenied);
+        // The owner sets it before any game is selected: it is a table
+        // setting, not a game setting.
+        let set = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetTurnTimer { seconds: Some(30) },
+        )
+        .expect("the owner sets the turn timer");
+        assert_eq!(set.events, vec![TableEvent::SessionChanged]);
+        assert_eq!(set.state.turn_timer_seconds, Some(30));
+        state = set.state;
+        // Every fixed duration is accepted.
+        for seconds in TURN_TIMER_SECONDS {
+            let set = apply(
+                &machine,
+                &state,
+                &owner,
+                &TableCommand::SetTurnTimer {
+                    seconds: Some(seconds),
+                },
+            )
+            .expect("a fixed duration is accepted");
+            assert_eq!(set.state.turn_timer_seconds, Some(seconds));
+            state = set.state;
+        }
+        // Anything else is refused and changes nothing.
+        for seconds in [0, 1, 45, 3_600] {
+            let refused = apply(
+                &machine,
+                &state,
+                &owner,
+                &TableCommand::SetTurnTimer {
+                    seconds: Some(seconds),
+                },
+            )
+            .expect_err("a non-fixed duration is refused");
+            assert_eq!(refused, TableError::InvalidTurnTimer);
+            assert_eq!(refused.status(), StatusClass::InvalidArgument);
+        }
+        assert_eq!(
+            state.turn_timer_seconds,
+            Some(120),
+            "a refused duration leaves the setting unchanged"
+        );
+        // It survives game selection, and off is always valid.
+        let selected = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: holdem_rules(),
+            },
+        )
+        .expect("select succeeds");
+        assert_eq!(selected.state.turn_timer_seconds, Some(120));
+        let off = apply(
+            &machine,
+            &selected.state,
+            &owner,
+            &TableCommand::SetTurnTimer { seconds: None },
+        )
+        .expect("the owner turns the timer off");
+        assert_eq!(off.state.turn_timer_seconds, None);
+    }
+
+    #[test]
+    fn set_turn_timer_is_refused_mid_hand_and_when_archived() {
+        // The `GameFlowTimerMidHand` counterexample, replayed: a change
+        // drafted between hands must not land mid-hand, or the hand in
+        // progress would lose the timer it was dealt under
+        // (`TimerPinned` in `spec/GameFlow.tla`).
+        let (machine, owner, _guests, mut state) = euchre_four_member_state();
+        let set = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetTurnTimer { seconds: Some(60) },
+        )
+        .expect("the owner sets the turn timer between hands");
+        state = set.state;
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("hand starts with four seated");
+        state = begun.state;
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetTurnTimer { seconds: None },
+        )
+        .expect_err("a mid-hand change is refused");
+        assert!(matches!(
+            refused,
+            TableError::Lifecycle(LifecycleError::HandInProgress)
+        ));
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+        assert_eq!(
+            state.turn_timer_seconds,
+            Some(60),
+            "the hand keeps the timer it was dealt under"
+        );
+        // After the hand ends, the change works and takes effect at
+        // the next deal.
+        let ended = apply(&machine, &state, &owner, &TableCommand::EndHand)
+            .expect("the leader ends the hand");
+        let changed = apply(
+            &machine,
+            &ended.state,
+            &owner,
+            &TableCommand::SetTurnTimer { seconds: Some(15) },
+        )
+        .expect("the owner changes the timer between hands");
+        assert_eq!(changed.state.turn_timer_seconds, Some(15));
+        // An archived table takes no host actions.
+        let archived = apply(&machine, &changed.state, &owner, &TableCommand::Archive)
+            .expect("owner archives between hands");
+        let refused = apply(
+            &machine,
+            &archived.state,
+            &owner,
+            &TableCommand::SetTurnTimer { seconds: None },
+        )
+        .expect_err("an archived table takes no host actions");
+        assert!(matches!(
+            refused,
+            TableError::Lifecycle(LifecycleError::Archived)
+        ));
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+    }
+
+    #[test]
+    fn a_head_stored_before_the_turn_timer_loads_with_it_off() {
+        let (_machine, _owner, _guest, state) = funded_two_member_state();
+        // A head stored before #581 has no `turn_timer_seconds` field;
+        // it loads with the timer off, the default.
+        let mut json = serde_json::to_value(&state).expect("encodes");
+        json.as_object_mut()
+            .expect("a session object")
+            .remove("turn_timer_seconds");
+        let loaded: SessionState = serde_json::from_value(json).expect("an old head loads");
+        assert_eq!(loaded.turn_timer_seconds, None);
     }
 
     #[test]

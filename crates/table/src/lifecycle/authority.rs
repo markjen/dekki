@@ -47,6 +47,10 @@ pub enum Capability {
     /// session owner or the current leader; an admin action, between
     /// hands only.
     SetBigTwoConfig,
+    /// Set the turn-timer table setting (#581). The session owner or
+    /// the current leader; an admin action, between hands only, so a
+    /// hand keeps the timer it was dealt under.
+    SetTurnTimer,
 }
 
 /// Whether `actor` holds `capability` on `table` right now.
@@ -71,7 +75,7 @@ pub fn authorize(
         | Capability::SetDefaultStack
         | Capability::ResetChips
         | Capability::MoveDeal => table.leader() == Some(actor),
-        Capability::SetEuchreConfig | Capability::SetBigTwoConfig => {
+        Capability::SetEuchreConfig | Capability::SetBigTwoConfig | Capability::SetTurnTimer => {
             actor == table.owner() || table.leader() == Some(actor)
         }
     };

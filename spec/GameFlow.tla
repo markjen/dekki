@@ -1,9 +1,10 @@
 ------------------------------ MODULE GameFlow ------------------------------
 EXTENDS Integers, FiniteSets
 
-CONSTANT Tricks, MaxHands, CheckPin, MaxAborts
+CONSTANT Tricks, MaxHands, CheckPin, MaxAborts, CheckTimerPin
 VARIABLES game, stage, turn, remaining, trump, lone,
-          phase, dealer, hand, scores, pinned, seats, aborts, base
+          phase, dealer, hand, scores, pinned, seats, aborts, base,
+          timer, pinnedTimer
 
 Games == {"holdem", "hearts", "big2", "euchre"}
 \* `Seats` is the capacity: the most seats a hand can hold. `seats` is
@@ -18,7 +19,8 @@ TrickStages == {"tricks", "combination"}
 BidStages == {"orderUp", "nameTrump"}
 Phases == {"lobby", "dealing", "playing", "settled"}
 Vars == <<game, stage, turn, remaining, trump, lone,
-          phase, dealer, hand, scores, pinned, seats, aborts, base>>
+          phase, dealer, hand, scores, pinned, seats, aborts, base,
+          timer, pinnedTimer>>
 
 First(g) ==
   CASE g = "holdem" -> "preflop"
@@ -40,16 +42,20 @@ Init ==
   /\ seats \in 2..4
   /\ aborts = 0
   /\ base = 1
+  /\ timer = FALSE
+  /\ pinnedTimer = FALSE
 
 SetPhase(next) ==
   /\ stage' = next /\ turn' = 1
   /\ UNCHANGED <<game, remaining, trump, lone,
-                 phase, dealer, hand, scores, pinned, seats, aborts, base>>
+                 phase, dealer, hand, scores, pinned, seats, aborts, base,
+                 timer, pinnedTimer>>
 
 NextSeat ==
   /\ turn < 4 /\ turn' = turn + 1
   /\ UNCHANGED <<game, stage, remaining, trump, lone,
-                 phase, dealer, hand, scores, pinned, seats, aborts, base>>
+                 phase, dealer, hand, scores, pinned, seats, aborts, base,
+                 timer, pinnedTimer>>
 
 Holdem ==
   /\ stage \in Street
@@ -73,7 +79,8 @@ EuchreBid ==
           /\ stage' = IF stage = "orderUp" THEN "discard" ELSE "tricks"
           /\ trump' = TRUE /\ lone' = alone /\ turn' = 1
           /\ UNCHANGED <<game, remaining,
-                         phase, dealer, hand, scores, pinned, seats, aborts, base>>
+                         phase, dealer, hand, scores, pinned, seats, aborts, base,
+                         timer, pinnedTimer>>
 
 CompleteTrick ==
   /\ stage \in TrickStages
@@ -84,7 +91,8 @@ CompleteTrick ==
           /\ stage' = IF remaining = 1 THEN "done" ELSE stage
           /\ turn' = 1
           /\ UNCHANGED <<game, trump, lone,
-                         phase, dealer, hand, scores, pinned, seats, aborts, base>>
+                         phase, dealer, hand, scores, pinned, seats, aborts, base,
+                         timer, pinnedTimer>>
 
 \* One within-hand step. Only the playing phase advances the stage machine.
 PlayStep ==
@@ -106,22 +114,27 @@ SelectGame ==
        /\ turn' = 1
        /\ remaining' = Tricks
        /\ trump' = FALSE /\ lone' = FALSE
-  /\ UNCHANGED <<phase, dealer, hand, scores, pinned, seats, aborts, base>>
+  /\ UNCHANGED <<phase, dealer, hand, scores, pinned, seats, aborts, base,
+                 timer, pinnedTimer>>
 
-\* `StartHand`: pin the run's game and move lobby -> dealing.
+\* `StartHand`: pin the run's game and the turn-timer setting, and move
+\* lobby -> dealing. The hand keeps the timer it was dealt under
+\* (`pinnedTimer`) until it settles or aborts.
 StartHand ==
   /\ phase = "lobby"
   /\ phase' = "dealing"
   /\ pinned' = game
+  /\ pinnedTimer' = timer
   /\ UNCHANGED <<game, stage, turn, remaining, trump, lone,
-                 dealer, hand, scores, seats, aborts, base>>
+                 dealer, hand, scores, seats, aborts, base, timer>>
 
 \* `Deal`: the hand's cards are out; dealing -> playing.
 Deal ==
   /\ phase = "dealing"
   /\ phase' = "playing"
   /\ UNCHANGED <<game, stage, turn, remaining, trump, lone,
-                 dealer, hand, scores, pinned, seats, aborts, base>>
+                 dealer, hand, scores, pinned, seats, aborts, base,
+                 timer, pinnedTimer>>
 
 \* `Settle`: the stage machine finished the hand; credit one seat a point
 \* and move playing -> settled.
@@ -132,7 +145,7 @@ Settle ==
   /\ \E winner \in 1..seats :
        scores' = [scores EXCEPT ![winner] = scores[winner] + 1]
   /\ UNCHANGED <<game, stage, turn, remaining, trump, lone,
-                 dealer, hand, pinned, seats, aborts, base>>
+                 dealer, hand, pinned, seats, aborts, base, timer, pinnedTimer>>
 
 \* `NextHand`: settled -> lobby for the next hand; the dealer rotates
 \* one seat clockwise within the seats in play.
@@ -146,7 +159,8 @@ NextHand ==
   /\ turn' = 1
   /\ remaining' = Tricks
   /\ trump' = FALSE /\ lone' = FALSE
-  /\ UNCHANGED <<game, scores, pinned, seats, aborts, base>>
+  /\ pinnedTimer' = FALSE
+  /\ UNCHANGED <<game, scores, pinned, seats, aborts, base, timer>>
 
 \* `Abort`: the leader ends a hand early (EndHand on an unfinished
 \* hand). The hand is void: no winner is credited, the scores from
@@ -168,7 +182,8 @@ Abort ==
   /\ remaining' = Tricks
   /\ trump' = FALSE /\ lone' = FALSE
   /\ aborts' = aborts + 1
-  /\ UNCHANGED <<game, dealer, hand, scores, base, seats>>
+  /\ pinnedTimer' = FALSE
+  /\ UNCHANGED <<game, dealer, hand, scores, base, seats, timer>>
 
 \* `MoveDeal`: the leader moves the dealer button to any seat in play,
 \* in any phase (an admin action, always available). It sets the
@@ -183,7 +198,25 @@ MoveDeal ==
        /\ dealer' = d
        /\ base' = ((d - hand) % seats) + 1
   /\ UNCHANGED <<game, stage, turn, remaining, trump, lone,
-                 phase, hand, scores, pinned, seats, aborts>>
+                 phase, hand, scores, pinned, seats, aborts, timer, pinnedTimer>>
+
+\* `SetTurnTimer` (#581): the owner-or-leader turn-timer table setting.
+\* `timer` abstracts the stored setting (off, or one of the fixed
+\* durations the service validates); it is off by default (`Init`).
+\* The built design (`CheckTimerPin = TRUE`) allows it only in the
+\* lobby, so a change takes effect at the next deal and never in the
+\* middle of a hand; the `GameFlowTimerMidHand` alternative lets it
+\* land mid-hand. Who may issue it (owner or current leader) is the
+\* service's `Capability::SetTurnTimer` check, like `MoveDeal`'s
+\* leader check above: this model has no actor variables, and
+\* authority is modelled in `TableLifecycle.tla`.
+SetTurnTimer ==
+  /\ \/ phase = "lobby"
+     \/ ~CheckTimerPin /\ phase \in {"dealing", "playing", "settled"}
+  /\ \E on \in BOOLEAN : timer' = on
+  /\ UNCHANGED <<game, stage, turn, remaining, trump, lone,
+                 phase, dealer, hand, scores, pinned, seats, aborts, base,
+                 pinnedTimer>>
 
 \* `SetEuchreConfig` (#42) and `SetBigTwoConfig` (#550) have no actions
 \* here, deliberately: each only selects which pre-modeled game config
@@ -204,6 +237,7 @@ Next ==
   \/ NextHand
   \/ Abort
   \/ MoveDeal
+  \/ SetTurnTimer
 
 \* Weak fairness per action: a hand cannot stall in the lobby, mid-deal, or
 \* mid-hand while its next step stays enabled. `WF_Vars(Next)` alone does
@@ -225,6 +259,7 @@ ControlTypes ==
   /\ aborts \in 0..MaxAborts /\ base \in Seats
   /\ \A s \in Seats : scores[s] \in 0..MaxHands
   /\ pinned \in Games \cup {"none"}
+  /\ timer \in BOOLEAN /\ pinnedTimer \in BOOLEAN
   /\ CASE game = "holdem" -> stage \in Street \cup {"done"}
        [] game = "hearts" -> stage \in {"passCards", "tricks", "done"}
        [] game = "big2" -> stage \in {"combination", "done"}
@@ -245,6 +280,19 @@ PhaseOrder ==
 \* game until the hand settles and the next hand is dealt.
 GamePinned ==
   phase \in {"dealing", "playing", "settled"} => game = pinned
+
+\* A hand pins its turn timer: once a hand starts, the timer it was
+\* dealt under is the table setting until the hand settles or aborts,
+\* because the setting only changes between hands. In particular a
+\* hand dealt with the timer off (`pinnedTimer = FALSE`) never gains
+\* a deadline mid-hand, and a hand dealt with it on keeps it.
+TimerPinned ==
+  phase \in {"dealing", "playing", "settled"} => pinnedTimer = timer
+
+\* Between hands there is no pinned timer: the next `StartHand` pins
+\* whatever the setting then is.
+NoTimerBetweenHands ==
+  phase = "lobby" => ~pinnedTimer
 
 \* The dealer rotates one seat clockwise each hand, starting at seat 1,
 \* within the seats in play. `base` is the ghost rotation origin: the
