@@ -396,12 +396,15 @@ fn scrub_value(value: &Value) -> Value {
 }
 
 /// Install the panic hook: a panic emits one scrubbed reported error
-/// (location plus payload, `event="panic"`) instead of the default
-/// hook's unscrubbed stderr print, so panics reach Cloud Error
-/// Reporting without leaking cards, codes, or tokens a payload might
-/// carry (#101). Install first in `main`, before any work that can
-/// panic. The hook itself must not panic: [`write_line`] ignores
-/// stdout errors, and scrubbing is total over `&str`.
+/// (location plus payload, `event="panic"`, and the backtrace or the
+/// `RUST_BACKTRACE=1` hint the default hook would print) instead of
+/// the default hook's unscrubbed stderr print, so panics reach Cloud
+/// Error Reporting without leaking cards, codes, or tokens a payload
+/// might carry (#101). Install first in `main`, before any work that
+/// can panic — [`log_blocking_worker_failure`] relies on the hook
+/// having reported a panicked worker. The hook itself must not
+/// panic: [`write_line`] ignores stdout errors, and scrubbing is
+/// total over `&str`.
 pub fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
         let payload = panic_payload_text(info.payload());
@@ -414,11 +417,42 @@ pub fn install_panic_hook() {
             )
         });
         let message = panic_message(&payload, location.as_deref());
-        let fields: Vec<(&str, Value)> = location
-            .map(|location| vec![("location", json!(location))])
-            .unwrap_or_default();
+        let mut fields: Vec<(&str, Value)> = Vec::with_capacity(2);
+        if let Some(location) = location {
+            fields.push(("location", json!(location)));
+        }
+        // Preserve what the default hook prints about backtraces:
+        // the captured trace when `RUST_BACKTRACE` enables it, else
+        // the hint naming the variable (#101 follow-up).
+        let backtrace = std::backtrace::Backtrace::capture();
+        let captured = match backtrace.status() {
+            std::backtrace::BacktraceStatus::Captured => Some(backtrace.to_string()),
+            _ => None,
+        };
+        fields.push(panic_backtrace_field(captured));
         log_reported_error("panic", &message, &fields);
     }));
+}
+
+/// The backtrace field for one panic line: the captured trace
+/// (bounded, scrubbed later by [`reported_error_line`]) when
+/// `RUST_BACKTRACE` enabled capture, otherwise the default hook's
+/// hint so an operator knows how to get one on the next run.
+fn panic_backtrace_field(captured: Option<String>) -> (&'static str, Value) {
+    /// Bound on the emitted trace, in chars: enough for the frames
+    /// that matter, never an unbounded log line.
+    const MAX_BACKTRACE_CHARS: usize = 8192;
+    match captured {
+        Some(text) if text.chars().count() > MAX_BACKTRACE_CHARS => {
+            let truncated: String = text.chars().take(MAX_BACKTRACE_CHARS).collect();
+            ("backtrace", json!(format!("{truncated}\n[truncated]")))
+        }
+        Some(text) => ("backtrace", json!(text)),
+        None => (
+            "backtrace_hint",
+            json!("run with RUST_BACKTRACE=1 environment variable to display a backtrace"),
+        ),
+    }
 }
 
 /// The panic payload as text: the `&str` / `String` payloads
@@ -444,24 +478,24 @@ fn panic_message(payload: &str, location: Option<&str>) -> String {
     }
 }
 
-/// Log only the worker category and the kind of join failure. A
-/// panicked worker is a reported error (the panic hook has already
-/// reported the scrubbed payload; this line adds the worker category
-/// Error Reporting cannot see from the payload alone); a cancelled
-/// worker is an expected shutdown path and stays a warning.
+/// Log only the worker category and the kind of join failure, as a
+/// warning in both cases. A panicked worker was already reported
+/// exactly once by the panic hook ([`install_panic_hook`], installed
+/// first in `main`) as a scrubbed reported error carrying the
+/// location and payload; this line only adds the worker category
+/// Error Reporting cannot see from the payload alone, so it must not
+/// be a second reported error for the same panic (#101 follow-up).
+/// A cancelled worker is an expected shutdown path.
 pub(crate) fn log_blocking_worker_failure(worker: &'static str, error: &tokio::task::JoinError) {
-    if error.is_panic() {
-        log_reported_error(
-            "blocking_worker_failed",
-            &format!("blocking worker {worker} panicked"),
-            &[("worker", json!(worker)), ("reason", json!("panic"))],
-        );
+    let reason = if error.is_panic() {
+        "panic"
     } else {
-        emit_warn(
-            "blocking_worker_failed",
-            &[("worker", json!(worker)), ("reason", json!("cancelled"))],
-        );
-    }
+        "cancelled"
+    };
+    emit_warn(
+        "blocking_worker_failed",
+        &[("worker", json!(worker)), ("reason", json!(reason))],
+    );
 }
 
 fn emit_with_severity(severity: &str, event: &str, fields: &[(&str, Value)]) {
@@ -857,6 +891,28 @@ mod tests {
         assert_eq!(line["location"], "src/lib.rs:1:1");
     }
 
+    #[test]
+    fn panic_backtrace_field_keeps_hint_or_bounded_trace() {
+        // No captured trace: the default hook's hint survives.
+        assert_eq!(
+            panic_backtrace_field(None),
+            (
+                "backtrace_hint",
+                json!("run with RUST_BACKTRACE=1 environment variable to display a backtrace"),
+            )
+        );
+        // A captured trace passes through, bounded with a marker.
+        assert_eq!(
+            panic_backtrace_field(Some("frame one\nframe two".to_owned())),
+            ("backtrace", json!("frame one\nframe two"))
+        );
+        let (key, value) = panic_backtrace_field(Some("x".repeat(9000)));
+        assert_eq!(key, "backtrace");
+        let text = value.as_str().expect("backtrace is a string");
+        assert!(text.ends_with("[truncated]"), "{text:.80}");
+        assert!(text.chars().count() <= 8192 + "\n[truncated]".len());
+    }
+
     #[tokio::test]
     async fn captured_lines_round_trip_through_the_sink() {
         let capture = capture_logs();
@@ -893,20 +949,19 @@ mod tests {
         let fixture = &lines[1];
         assert_eq!(fixture["event"], "capture_sink_test");
         assert_eq!(fixture["hand_no"], 1);
-        // A panicked worker is a reported error; a cancelled one stays
-        // a warning with the exact allowlisted shape.
-        let panicked = &lines[2];
-        assert_eq!(panicked["severity"], "ERROR");
-        assert_eq!(panicked["@type"], REPORTED_ERROR_TYPE);
-        assert_eq!(panicked["event"], "blocking_worker_failed");
-        assert_eq!(panicked["worker"], "capture_sink_test");
-        assert_eq!(panicked["reason"], "panic");
+        // A panicked worker is a warning, not a second reported
+        // error: the panic hook already reported the panic once, and
+        // this line only adds the worker category. A cancelled one
+        // is the same warning shape with its own reason.
         assert_eq!(
-            panicked["message"],
-            "blocking worker capture_sink_test panicked"
+            lines[2],
+            json!({
+                "severity": "WARNING",
+                "event": "blocking_worker_failed",
+                "worker": "capture_sink_test",
+                "reason": "panic",
+            })
         );
-        assert!(panicked["serviceContext"]["service"].is_string());
-        assert!(panicked["serviceContext"]["version"].is_string());
         assert_eq!(
             lines[3],
             json!({
