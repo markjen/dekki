@@ -36,13 +36,34 @@ Workload:
   seat reads its own view and applies its move, so `GetSession` counts
   include driver discovery reads, not only client-style polling.
 - Each bot reuses one keep-alive HTTP connection, as the app does.
+- Opt-in **same-table write-contention probe**
+  (`--contention-threads N --contention-rounds R`, N ≥ 2): after the
+  tables finish, one seated table with a hand started; each round, N
+  barrier-synchronized threads submit the same legal command for the
+  acting seat against the same expected state version (distinct
+  request ids — racing duplicate attempts, not an idempotent retry).
+  Reports winners (exactly one per round is the healthy outcome),
+  rejections by error code, and attempt latency percentiles. The
+  probe keeps its own stats, so the expected conflict rejections do
+  not pollute the main error rate.
+- Opt-in **idle-table polling phase**
+  (`--idle-tables T --idle-duration-s S --idle-poll-ms M
+  [--idle-pollers-per-table P]`): T created-but-idle tables are
+  polled with `GetSession` for S seconds (setup excluded from the
+  measured window); reports total requests, per-table rate,
+  extrapolated requests per idle table-hour, latency percentiles, and
+  errors. Multiply the per-table-hour figure by the number of seats
+  that would poll an idle table in production (P defaults to 1).
 
 Output is a human summary, or with `--json` one object carrying the
 configuration, per-method latency percentiles, `ApplyCommand`
 (command) latency, error counts and rates by method and code, hands
-completed, and throughput. Exit status is nonzero when any table
-fails to finish its hands or the error rate exceeds
-`--max-error-rate` (default 0).
+completed, throughput, and the contention/idle phase reports (null
+when off). Exit status is nonzero when any table fails to finish its
+hands, the error rate exceeds `--max-error-rate` (default 0), a
+contention round does not produce exactly one winner, or idle
+polling errors. The unit tests run in CI
+(`python3 -m unittest discover -s scripts/load -v`).
 
 The existing #109 benches measure per-hand engine/store costs in
 process; this harness is the first end-to-end HTTP load driver and
