@@ -42,11 +42,14 @@ pub struct BigTwoRun {
     /// the remaining three players are ranked by cards left. Official
     /// default: false.
     pub stop_on_first_out: bool,
-    /// The last hand folded into the run, so a repeated delivery of
-    /// that exact completed hand is refused instead of counted twice
-    /// (see [`Self::finish_hand`]). `None` until a hand folds; a
-    /// hand-built or restored run starts without it.
-    last_folded: Option<(BigTwoState, HandCards)>,
+    /// Every hand folded into the run, so a repeated delivery of any
+    /// exact completed hand is refused instead of counted twice (see
+    /// [`Self::finish_hand`]) — not only the most recent, since an
+    /// earlier hand can be re-delivered after later hands fold and
+    /// every hand of a `three_diamonds_every_hand` run opens the same
+    /// way. Empty until a hand folds; a hand-built or restored run
+    /// starts without it.
+    folded_hands: Vec<(BigTwoState, HandCards)>,
 }
 
 impl Default for BigTwoRun {
@@ -64,7 +67,7 @@ impl BigTwoRun {
             hand_number: 1,
             three_diamonds_every_hand: false,
             stop_on_first_out: false,
-            last_folded: None,
+            folded_hands: Vec::new(),
         }
     }
 
@@ -76,7 +79,7 @@ impl BigTwoRun {
             hand_number: 1,
             three_diamonds_every_hand,
             stop_on_first_out,
-            last_folded: None,
+            folded_hands: Vec::new(),
         }
     }
 
@@ -186,18 +189,16 @@ impl BigTwoRun {
             || state.stop_on_first_out() != self.stop_on_first_out
             || state.opening() != self.next_config().opening
             || self
-                .last_folded
-                .as_ref()
-                .is_some_and(|(folded_state, folded_cards)| {
-                    folded_state == state && folded_cards == cards
-                })
+                .folded_hands
+                .iter()
+                .any(|(folded_state, folded_cards)| folded_state == state && folded_cards == cards)
         {
             return Err(BigTwoError::HandIncomplete);
         }
         let result = hand_result(state, cards).ok_or(BigTwoError::HandIncomplete)?;
         self.results.push(result.clone());
         self.hand_number = next_hand_number;
-        self.last_folded = Some((state.clone(), cards.clone()));
+        self.folded_hands.push((state.clone(), cards.clone()));
         Ok(result)
     }
 }
@@ -338,7 +339,7 @@ mod tests {
                 hand_number: 2,
                 three_diamonds_every_hand: false,
                 stop_on_first_out: false,
-                last_folded: None,
+                folded_hands: Vec::new(),
             };
             assert_eq!(run.previous_winner(), None);
             assert_eq!(run.standings(), [0; 4]);
@@ -370,7 +371,7 @@ mod tests {
                 hand_number: 2,
                 three_diamonds_every_hand: false,
                 stop_on_first_out: false,
-                last_folded: None,
+                folded_hands: Vec::new(),
             };
             assert_eq!(run.previous_winner(), None);
             assert_eq!(run.standings(), [0; 4]);
@@ -386,7 +387,7 @@ mod tests {
             hand_number: 2,
             three_diamonds_every_hand: false,
             stop_on_first_out: true,
-            last_folded: None,
+            folded_hands: Vec::new(),
         };
         assert_eq!(run.previous_winner(), Some(Seat(2)));
         assert_eq!(run.standings(), [0, 1, 0, 0]);
@@ -400,7 +401,7 @@ mod tests {
             hand_number: 2,
             three_diamonds_every_hand: false,
             stop_on_first_out: false,
-            last_folded: None,
+            folded_hands: Vec::new(),
         };
         assert_eq!(run.previous_winner(), Some(Seat(3)));
         assert_eq!(run.standings(), [0, 0, 1, 0]);
@@ -504,7 +505,7 @@ mod tests {
             hand_number: 2,
             three_diamonds_every_hand,
             stop_on_first_out: false,
-            last_folded: None,
+            folded_hands: Vec::new(),
         };
         let completed = |run: &BigTwoRun, seed: u64| {
             let mut entropy = DeterministicEntropy::new(seed);
@@ -585,7 +586,7 @@ mod tests {
                 hand_number,
                 three_diamonds_every_hand: false,
                 stop_on_first_out: false,
-                last_folded: None,
+                folded_hands: Vec::new(),
             };
             let mut entropy = DeterministicEntropy::new(24);
             assert_eq!(
@@ -601,7 +602,7 @@ mod tests {
             hand_number: 2,
             three_diamonds_every_hand: false,
             stop_on_first_out: false,
-            last_folded: None,
+            folded_hands: Vec::new(),
         };
         let mut entropy = DeterministicEntropy::new(24);
         let dealt = run.start_hand(&mut entropy).expect("consistent run deals");
@@ -621,7 +622,7 @@ mod tests {
             hand_number: 1,
             three_diamonds_every_hand: false,
             stop_on_first_out: false,
-            last_folded: None,
+            folded_hands: Vec::new(),
         };
         assert_eq!(run.next_config().opening, OpeningRule::ThreeOfDiamonds);
     }
@@ -692,5 +693,35 @@ mod tests {
         );
         assert_eq!(run.hand_number, 1);
         assert!(run.results.is_empty());
+    }
+
+    #[test]
+    fn finish_hand_refuses_an_earlier_hand_redelivered_after_a_later_one() {
+        // The duplicate-delivery guard must remember every hand folded
+        // into the run, not only the most recent: in a
+        // `three_diamonds_every_hand` run every hand opens the same
+        // way, so re-delivering hand 1 after hand 2 has folded would
+        // otherwise count hand 1 a second time and advance the
+        // numbering past a hand never played.
+        let mut entropy = DeterministicEntropy::new(29);
+        let mut run = BigTwoRun::with_options(true, false);
+        let dealt = run.start_hand(&mut entropy).expect("first hand");
+        let first = play_hand(&dealt.transition.state, &dealt.transition.cards);
+        run.finish_hand(&first.0, &first.1).expect("fold hand 1");
+        let dealt = run.start_hand(&mut entropy).expect("second hand");
+        let second = play_hand(&dealt.transition.state, &dealt.transition.cards);
+        run.finish_hand(&second.0, &second.1).expect("fold hand 2");
+        let before = run.clone();
+        assert_eq!(
+            run.finish_hand(&first.0, &first.1),
+            Err(BigTwoError::HandIncomplete)
+        );
+        assert_eq!(run, before);
+        // A genuinely new hand still folds.
+        let dealt = run.start_hand(&mut entropy).expect("third hand");
+        let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+        run.finish_hand(&state, &cards).expect("fold the new hand");
+        assert_eq!(run.hand_number, 4);
+        assert_eq!(run.results.len(), 3);
     }
 }
