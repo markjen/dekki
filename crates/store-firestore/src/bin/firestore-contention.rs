@@ -16,11 +16,15 @@
 //! trait (rather than `execute`) so every store call is visible to the
 //! counters below.
 //!
-//! What is counted, per completed hand:
+//! What is counted:
 //!
 //! * commit latency: wall time of one [`Store::commit`] call — one
-//!   Firestore transaction — in milliseconds.
-//! * hand latency: wall time of the whole retry loop for the hand.
+//!   Firestore transaction — in milliseconds. Every attempt counts,
+//!   successful, conflicted, or unavailable alike: excluding the
+//!   conflicted attempts would hide exactly the contention cost this
+//!   measurement exists to report, and bias p95 low.
+//! * hand latency: wall time of the whole retry loop for a completed
+//!   hand.
 //! * reads: one [`Store::head`] read plus one head read inside the
 //!   transaction, per attempt (2 per attempt).
 //! * writes: one head + `--events-per-commit` events + one receipt, on the
@@ -293,8 +297,20 @@ struct ClientStats {
     writes: u64,
     /// Reads spent on hands that failed (reported separately).
     failed_reads: u64,
+    /// Wall time of every [`Store::commit`] call, whatever its outcome.
     commit_latencies: Vec<Duration>,
     hand_latencies: Vec<Duration>,
+}
+
+impl ClientStats {
+    /// Record one [`Store::commit`] call and its wall time. Called for
+    /// every attempt — success, conflict, and unavailable alike — so
+    /// the latency summary covers all commit calls, not only the ones
+    /// that won the race.
+    fn record_commit_call(&mut self, latency: Duration) {
+        self.commit_calls += 1;
+        self.commit_latencies.push(latency);
+    }
 }
 
 fn run_client(
@@ -350,8 +366,7 @@ fn run_client(
                     // One head read inside the transaction, plus the
                     // head + events + receipt writes.
                     hand_reads += 1;
-                    stats.commit_calls += 1;
-                    stats.commit_latencies.push(commit_started.elapsed());
+                    stats.record_commit_call(commit_started.elapsed());
                     stats.reads += hand_reads;
                     stats.writes += (events_per_commit as u64) + 2;
                     stats.hands_completed += 1;
@@ -362,7 +377,7 @@ fn run_client(
                     // The transaction read the head before the version
                     // check refused it; nothing was written.
                     hand_reads += 1;
-                    stats.commit_calls += 1;
+                    stats.record_commit_call(commit_started.elapsed());
                     stats.conflicts += 1;
                     if attempts >= max_attempts {
                         eprintln!(
@@ -375,7 +390,7 @@ fn run_client(
                 }
                 Err(error) => {
                     eprintln!("client {client} hand {hand}: commit failed: {error}");
-                    stats.commit_calls += 1;
+                    stats.record_commit_call(commit_started.elapsed());
                     stats.unavailable += 1;
                     stats.hands_failed += 1;
                     stats.failed_reads += hand_reads;
@@ -608,6 +623,23 @@ mod tests {
 
     fn ms_vec(values: &[u64]) -> Vec<Duration> {
         values.iter().map(|v| Duration::from_millis(*v)).collect()
+    }
+
+    #[test]
+    fn record_commit_call_counts_every_attempt() {
+        // One call per outcome (success, conflict, unavailable): all
+        // three are commit calls, so all three latencies are recorded
+        // and the summary cannot silently cover only the winners.
+        let mut stats = ClientStats::default();
+        for latency in ms_vec(&[10, 30, 20]) {
+            stats.record_commit_call(latency);
+        }
+        assert_eq!(stats.commit_calls, 3);
+        assert_eq!(stats.commit_latencies, ms_vec(&[10, 30, 20]));
+        let mut sorted = stats.commit_latencies.clone();
+        sorted.sort_unstable();
+        assert_eq!(percentile(&sorted, 95.0), Duration::from_millis(30));
+        assert_eq!(mean(&sorted), Duration::from_millis(20));
     }
 
     #[test]
