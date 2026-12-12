@@ -318,7 +318,10 @@ where
     ///
     /// The page token names the last table scanned, so skipped entries
     /// never repeat or stall paging. A page can hold fewer sessions than
-    /// the page size only when entries were skipped or the list ended.
+    /// the page size only when entries were skipped or the list ended,
+    /// and the next-page token is empty exactly when no later entry
+    /// would be delivered — a full page whose remaining entries are all
+    /// skipped is the last page, not a page before an empty one.
     ///
     /// `updated_at_unix_ms` is the head's last activity time (#359), or 0
     /// for a table created before the service recorded it.
@@ -366,13 +369,39 @@ where
             }
         }
         if !exhausted {
-            // A full page: look one entry ahead so the last page ends with
-            // an empty token instead of one more, empty page.
-            exhausted = self
-                .store()
-                .list_entries(ACCOUNTS_INDEX, &prefix, after.as_deref(), 1)?
-                .entries
-                .is_empty();
+            // A full page: look ahead so the last page ends with an empty
+            // token instead of one more, empty page. Existence is not
+            // enough — every remaining entry may be skipped (stale, or
+            // hidden by blocking) — so scan until an entry verifies
+            // against its head or the index ends. The token still names
+            // the last table this page scanned, so the next page
+            // re-verifies the skipped entries it passes; they deliver
+            // nothing and cannot repeat a session.
+            exhausted = true;
+            'lookahead: loop {
+                let scan = self.store().list_entries(
+                    ACCOUNTS_INDEX,
+                    &prefix,
+                    after.as_deref(),
+                    dekki_store::MAX_PAGE_LIMIT,
+                )?;
+                for (key, _standing) in &scan.entries {
+                    let Some(table) = key.strip_prefix(&prefix) else {
+                        continue;
+                    };
+                    if self
+                        .verified_summary(&TableId(table.to_owned()), principal, &caller_blocks)?
+                        .is_some()
+                    {
+                        exhausted = false;
+                        break 'lookahead;
+                    }
+                }
+                match scan.next_after {
+                    Some(next) if !scan.entries.is_empty() => after = Some(next),
+                    _ => break,
+                }
+            }
         }
         let next_page_token = match (exhausted, last_scanned) {
             (false, Some(table)) => encode_table_token(&table),
@@ -2913,6 +2942,38 @@ mod tests {
         }
         assert_eq!(seen, created, "key order, each table once");
         assert_eq!(pages, 3, "2 + 2 + 1, with no trailing empty page");
+    }
+
+    #[test]
+    fn list_my_sessions_full_page_before_only_stale_entries_is_the_last_page() {
+        let service = service();
+        let owner = principal("owner");
+        let first = create(&service, &owner, "Friday", 1);
+        let second = create(&service, &owner, "Saturday", 2);
+        // Stale entries after both real tables in key order (session IDs
+        // are hex, so these sort last): tables that do not exist. A
+        // lookahead that only checks another entry exists would hand
+        // back a token whose next page is empty.
+        for id in ["gone-table", "zzzz-gone-table"] {
+            service
+                .store()
+                .put_entry(
+                    ACCOUNTS_INDEX,
+                    &account_key(&owner, &TableId(id.to_owned())),
+                    AccountMembership::Member.as_bytes(),
+                )
+                .expect("put succeeds");
+        }
+        let page = list(&service, &owner, "", 2).expect("list succeeds");
+        let mut ids: Vec<_> = page.sessions.iter().map(|s| s.session_id.clone()).collect();
+        ids.sort();
+        let mut expected = vec![first, second];
+        expected.sort();
+        assert_eq!(ids, expected, "the full page holds both real tables");
+        assert!(
+            page.next_page_token.is_empty(),
+            "only skipped entries remain, so this is the last page: {page:?}"
+        );
     }
 
     #[test]
