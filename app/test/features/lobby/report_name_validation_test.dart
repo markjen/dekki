@@ -42,6 +42,65 @@ void main() {
       );
     });
 
+    test('format characters are rejected', () {
+      // Every Cf codepoint outside the zero-width/bidi-embedding ranges:
+      // bidi isolates, tag characters, and the script-specific format
+      // marks. None has a visible glyph in a name, so each is only
+      // usable to spoof or hide text. Mirrors the server test in
+      // crates/service/src/safety/names.rs (PR #695).
+      for (final rune in <int>[
+        0x00ad, // soft hyphen
+        0x0600, // Arabic number sign
+        0x0605, // Arabic number mark above
+        0x061c, // Arabic letter mark (bidi mark)
+        0x06dd, // Arabic end of ayah
+        0x070f, // Syriac abbreviation mark
+        0x0890, // Arabic pound mark above
+        0x0891, // Arabic piastre mark above
+        0x08e2, // Arabic disputed end of ayah
+        0x180e, // Mongolian vowel separator
+        0x2066, // left-to-right isolate
+        0x2067, // right-to-left isolate
+        0x2068, // first strong isolate
+        0x2069, // pop directional isolate
+        0x206a, // inhibit symmetric swapping (deprecated)
+        0x206f, // nominal digit shapes (deprecated)
+        0xfff9, // interlinear annotation anchor
+        0xfffb, // interlinear annotation terminator
+        0x110bd, // Kaithi number sign
+        0x110cd, // Kaithi number sign above
+        0x13430, // Egyptian hieroglyph vertical joiner
+        0x1343f, // Egyptian hieroglyph end walled enclosure
+        0x1bca0, // shorthand format letter overlap
+        0x1bca3, // shorthand format up step
+        0x1d173, // musical symbol begin beam
+        0x1d17a, // musical symbol end phrase
+        0xe0001, // language tag
+        0xe0020, // tag space
+        0xe0041, // tag Latin capital letter A
+        0xe007f, // cancel tag
+      ]) {
+        expect(
+          validateName(
+            NameKind.displayName,
+            'Sa${String.fromCharCode(rune)}m',
+          ).rejection,
+          NameRejection.invalidCharacter,
+          reason:
+              'U+${rune.toRadixString(16).toUpperCase().padLeft(4, '0')} '
+              'must be rejected',
+        );
+      }
+      // Ordinary RTL names and emoji presentation selectors are not
+      // format characters and stay valid.
+      expect(validateName(NameKind.displayName, 'ليلى').isValid, isTrue);
+      expect(validateName(NameKind.displayName, 'שלום').isValid, isTrue);
+      expect(
+        validateName(NameKind.displayName, 'Sam\u{2764}\u{fe0f}').isValid,
+        isTrue,
+      );
+    });
+
     test('mixed-script spoofs are rejected', () {
       // Cyrillic А (U+0410) in place of Latin A.
       expect(
