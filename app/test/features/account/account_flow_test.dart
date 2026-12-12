@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dekki/api/gen/dekki/card/v1/account.pb.dart';
 import 'package:dekki/app_config.dart';
 import 'package:dekki/core/core.dart';
@@ -72,6 +74,9 @@ class _FakeLinkClient implements AccountLinkClient {
   AccountLinkStatus? beginResult;
   AccountLinkStatus? resolveResult;
   AccountLinkStatus? statusResult;
+
+  /// When set, resolveConflict waits for this gate before answering.
+  Completer<AccountLinkStatus>? resolveGate;
   int beginFailuresRemaining;
   int resolveFailuresRemaining;
 
@@ -121,6 +126,8 @@ class _FakeLinkClient implements AccountLinkClient {
       resolveFailuresRemaining--;
       throw StateError('network timeout');
     }
+    final gate = resolveGate;
+    if (gate != null) return gate.future;
     return resolveResult ??
         AccountLinkStatus(
           linkId: linkId,
@@ -704,4 +711,200 @@ void main() {
       expect(find.text('Home'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'dismissing the sheet mid-sign-in still opens collision resolution',
+    (tester) async {
+      const target = AccountSession.signedIn(
+        provider: AccountProvider.google,
+        displayName: 'Priya',
+      );
+      final signInGate = Completer<SignInOutcome>();
+      final auth = _FakeAuthClient(onSignIn: (_) => signInGate.future);
+      final link = _FakeLinkClient(
+        beginResult: AccountLinkStatus(
+          linkId: 'link-dismissed',
+          phase: AccountLinkPhase.ACCOUNT_LINK_PHASE_NEEDS_RESOLUTION,
+          conflicts: [
+            AccountLinkConflict(
+              sessionId: 'table-1',
+              guestMemberId: 'g1',
+              accountMemberId: 'a1',
+              canResolve: true,
+            ),
+          ],
+        ),
+      );
+      final controller = AccountController(authClient: auth, linkClient: link);
+      AccountFlowResult? result;
+
+      await tester.pumpWidget(
+        _hostApp(
+          screenLabel: 'Current Table',
+          controller: controller,
+          entryPoint: SignInEntryPoint.postHandPrompt,
+          onResult: (r) => result = r,
+        ),
+      );
+
+      await tester.tap(find.text('Open sign in'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pump();
+      expect(find.text('Signing in…'), findsOneWidget);
+
+      // Dismiss the sheet while the provider sign-in is in flight.
+      // The flow must not report a cancellation yet: the link the
+      // sign-in starts still needs its resolution screen.
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(find.text('Current Table'), findsOneWidget);
+      expect(result, isNull);
+
+      signInGate.complete(
+        const SignInExistingAccount(
+          targetAccountId: 'uid-priya',
+          targetIdentityToken: 'tok-priya',
+          targetSession: target,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Choose which seat to keep'), findsOneWidget);
+      expect(controller.isSignedIn, isFalse);
+      expect(controller.pendingLink, isNotNull);
+      expect(result, isNull);
+
+      await tester.tap(find.text('Cancel and return to table'));
+      await tester.pumpAndSettle();
+
+      expect(result, AccountFlowResult.cancelled);
+      expect(controller.isSignedIn, isFalse);
+      expect(controller.pendingLink, isNull);
+      expect(find.text('Current Table'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'dismissing the sheet mid-sign-in reports the completed sign-in',
+    (tester) async {
+      const signedIn = AccountSession.signedIn(
+        provider: AccountProvider.google,
+        displayName: 'Priya',
+      );
+      final signInGate = Completer<SignInOutcome>();
+      final auth = _FakeAuthClient(onSignIn: (_) => signInGate.future);
+      final controller = AccountController(
+        authClient: auth,
+        linkClient: _FakeLinkClient(),
+      );
+      AccountFlowResult? result;
+
+      await tester.pumpWidget(
+        _hostApp(
+          screenLabel: 'Home',
+          controller: controller,
+          entryPoint: SignInEntryPoint.home,
+          onResult: (r) => result = r,
+        ),
+      );
+
+      await tester.tap(find.text('Open sign in'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pump();
+      expect(find.text('Signing in…'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(find.text('Home'), findsOneWidget);
+      expect(result, isNull);
+
+      signInGate.complete(const SignInCompleted(signedIn));
+      await tester.pumpAndSettle();
+
+      // The guest upgrade completed, so the flow reports signedIn,
+      // not the cancellation the dismissal looked like.
+      expect(result, AccountFlowResult.signedIn);
+      expect(controller.isSignedIn, isTrue);
+      expect(find.text('Home'), findsOneWidget);
+    },
+  );
+
+  testWidgets('back during collision resolve does not cancel the submission', (
+    tester,
+  ) async {
+    const target = AccountSession.signedIn(
+      provider: AccountProvider.google,
+      displayName: 'Priya',
+    );
+    final auth = _FakeAuthClient(
+      onSignIn: (_) async => const SignInExistingAccount(
+        targetAccountId: 'uid-priya',
+        targetIdentityToken: 'tok-priya',
+        targetSession: target,
+      ),
+    );
+    final link = _FakeLinkClient(
+      beginResult: AccountLinkStatus(
+        linkId: 'link-back',
+        phase: AccountLinkPhase.ACCOUNT_LINK_PHASE_NEEDS_RESOLUTION,
+        conflicts: [
+          AccountLinkConflict(
+            sessionId: 'table-1',
+            guestMemberId: 'g1',
+            accountMemberId: 'a1',
+            canResolve: true,
+          ),
+        ],
+      ),
+    );
+    final controller = AccountController(authClient: auth, linkClient: link);
+    AccountFlowResult? result;
+
+    await tester.pumpWidget(
+      _hostApp(
+        screenLabel: 'Current Table',
+        controller: controller,
+        entryPoint: SignInEntryPoint.postHandPrompt,
+        onResult: (r) => result = r,
+      ),
+    );
+
+    await tester.tap(find.text('Open sign in'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue with Google'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose which seat to keep'), findsOneWidget);
+
+    await tester.tap(find.text('Guest seat'));
+    await tester.pumpAndSettle();
+    link.resolveGate = Completer<AccountLinkStatus>();
+    await tester.tap(find.text('Keep selected membership'));
+    await tester.pump();
+    expect(link.resolveCalls, hasLength(1));
+
+    // System back while the resolve is in flight must not cancel:
+    // the server may already have applied the choice.
+    final navigator = tester.state<NavigatorState>(
+      find.byType(Navigator).first,
+    );
+    await navigator.maybePop();
+    await tester.pumpAndSettle();
+    expect(find.text('Choose which seat to keep'), findsOneWidget);
+    expect(result, isNull);
+    expect(controller.pendingLink, isNotNull);
+
+    link.resolveGate!.complete(
+      AccountLinkStatus(
+        linkId: 'link-back',
+        phase: AccountLinkPhase.ACCOUNT_LINK_PHASE_COMPLETE,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(result, AccountFlowResult.linked);
+    expect(controller.isSignedIn, isTrue);
+    expect(find.text('Current Table'), findsOneWidget);
+  });
 }

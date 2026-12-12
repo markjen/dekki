@@ -125,6 +125,12 @@ class _AccountCollisionScreenState extends State<AccountCollisionScreen> {
   }
 
   void _cancel() {
+    // While a resolve/refresh is in flight its outcome decides the
+    // flow; cancelling now would report a cancellation (and drop
+    // the pending link) while the server may already have applied
+    // the choice. The buttons are disabled while submitting; this
+    // also covers the system back gesture via PopScope (#88).
+    if (_submitting) return;
     widget.controller.cancelPendingLink();
     Navigator.of(context).pop(AccountFlowResult.cancelled);
   }
