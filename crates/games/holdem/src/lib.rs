@@ -740,26 +740,35 @@ impl Holdem {
             None
         };
         let fold = call_amount.is_some();
-        let max_target = street_bet + stack;
-        let wager = if state.may_raise(seat)
-            && state.can_act().iter().any(|&other| other != seat)
-            && max_target > state.current_bet
-        {
-            // Minimum full bet/raise; when only a short all-in raise is
-            // possible the all-in total is the minimum.
-            let min_full = state.current_bet.saturating_add(state.last_full_raise);
-            Some((min_full.min(max_target), max_target))
-        } else {
-            None
+        // A restored state may carry a street bet and stack whose total
+        // overflows `u64`; no wager or all-in total is representable
+        // then, so offer neither instead of panicking. Engine states
+        // cannot overflow: the deal-time stack sum is checked.
+        let max_target = street_bet.checked_add(stack);
+        let wager = match max_target {
+            Some(max_target)
+                if state.may_raise(seat)
+                    && state.can_act().iter().any(|&other| other != seat)
+                    && max_target > state.current_bet =>
+            {
+                // Minimum full bet/raise; when only a short all-in raise
+                // is possible the all-in total is the minimum.
+                let min_full = state.current_bet.saturating_add(state.last_full_raise);
+                Some((min_full.min(max_target), max_target))
+            }
+            _ => None,
         };
         // All-in is legal as a call when it does not exceed `current_bet`,
         // and as a bet/raise exactly when a wager is legal.
-        let all_in_total = if stack > 0
-            && ((call_amount.is_some() && max_target <= state.current_bet) || wager.is_some())
-        {
+        let all_in_total = match max_target {
             Some(max_target)
-        } else {
-            None
+                if stack > 0
+                    && ((call_amount.is_some() && max_target <= state.current_bet)
+                        || wager.is_some()) =>
+            {
+                Some(max_target)
+            }
+            _ => None,
         };
         LegalOptions {
             check,
@@ -783,7 +792,11 @@ impl Holdem {
         if let Some((seat, excess)) = state.uncalled_excess()
             && let Some(entry) = contributions.iter_mut().find(|(holder, _)| *holder == seat)
         {
-            entry.1 -= excess;
+            // Saturating: a restored state may carry a street bet above
+            // the seat's contribution, making the excess larger than the
+            // contribution it is virtually returned from. Engine states
+            // always have contribution covering the street bet.
+            entry.1 = entry.1.saturating_sub(excess);
         }
         let folded: Vec<Seat> = (1..=state.seats())
             .map(Seat)
@@ -825,8 +838,15 @@ impl Holdem {
         if !state.can_act().iter().any(|&other| other != seat) {
             return Err(Error::IllegalAction);
         }
-        let max_target = state.street_bet[i] + state.stacks[i];
-        if target <= state.current_bet || target > max_target {
+        // Checked: a restored street bet plus stack may overflow `u64`
+        // (see `legal_options`); refuse with the typed overflow error.
+        let max_target = state.street_bet[i]
+            .checked_add(state.stacks[i])
+            .ok_or(Error::Overflow)?;
+        // A restored street bet may sit above `current_bet`; a target
+        // between them would underflow `target - street_bet` below.
+        // Engine states have `street_bet <= current_bet < target`.
+        if target <= state.current_bet || target <= state.street_bet[i] || target > max_target {
             return Err(Error::IllegalAction);
         }
         let min_full = state.current_bet.saturating_add(state.last_full_raise);
@@ -1205,7 +1225,11 @@ impl GameModule for Holdem {
                 });
             }
             Action::AllIn => {
-                let target = next.street_bet[i] + next.stacks[i];
+                // Checked: a restored street bet plus stack may overflow
+                // `u64` (see `legal_options`).
+                let target = next.street_bet[i]
+                    .checked_add(next.stacks[i])
+                    .ok_or(Error::Overflow)?;
                 if target <= next.current_bet {
                     // All-in call (possibly short): the stack does not
                     // cover what is owed.
@@ -2166,6 +2190,60 @@ mod tests {
             .apply(&state, &cards, Seat(1), &Action::Call)
             .expect("button call is legal");
         assert_eq!(transition.state.turn, Some(Seat(2)));
+    }
+
+    #[test]
+    fn restored_chip_arithmetic_does_not_panic() {
+        // Regression: `State` is public and deserializable, so a restored
+        // or hand-built state can carry chip fields no engine state has:
+        // a street bet above the seat's hand contribution, or a stack
+        // whose street total overflows `u64`. `current_pots` subtracted
+        // the uncalled excess from the contribution unchecked
+        // (underflow), and `legal_options` / wager checking / all-in
+        // added `street_bet + stack` unchecked (overflow). Restored
+        // states must degrade to clamped pots and typed `Overflow`
+        // instead of panicking; engine-produced states are unaffected
+        // (contribution always covers the street bet, and the deal-time
+        // stack sum is checked).
+        let (mut state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+
+        // Uncalled excess (49) above the seat's contribution (2).
+        state.street_bet = [0, 1, 50, 0, 0, 0, 0, 0, 0, 0];
+        assert_eq!(state.uncalled_excess(), Some((Seat(3), 49)));
+        assert_eq!(
+            Holdem.current_pots(&state),
+            vec![Pot {
+                amount: 1,
+                eligible: vec![Seat(2)],
+                winners: Vec::new(),
+                refund_to: Some(Seat(2)),
+            }]
+        );
+
+        // Street total past `u64::MAX` for the turn seat.
+        state.street_bet = [10, 1, 2, 0, 0, 0, 0, 0, 0, 0];
+        state.stacks[0] = u64::MAX;
+        let options = Holdem.legal_options(&state, Seat(1));
+        assert_eq!(options.wager, None);
+        assert_eq!(options.all_in_total, None);
+        assert!(matches!(
+            Holdem.apply(&state, &cards, Seat(1), &Action::AllIn),
+            Err(Error::Overflow)
+        ));
+        assert!(matches!(
+            Holdem.apply(&state, &cards, Seat(1), &Action::WagerTo(u64::MAX)),
+            Err(Error::Overflow)
+        ));
+
+        // Street bet above `current_bet`, wager target between them:
+        // `target - street_bet` must not underflow.
+        state.street_bet = [50, 1, 2, 0, 0, 0, 0, 0, 0, 0];
+        state.stacks[0] = 100;
+        state.current_bet = 2;
+        assert!(matches!(
+            Holdem.apply(&state, &cards, Seat(1), &Action::WagerTo(10)),
+            Err(Error::IllegalAction)
+        ));
     }
 
     #[test]
