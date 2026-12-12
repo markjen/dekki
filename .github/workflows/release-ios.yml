@@ -209,6 +209,34 @@ jobs:
             echo "Provisioning profile '$profile_name' is not an App Store distribution profile (development, ad-hoc, and enterprise profiles cannot upload to TestFlight); regenerate it as App Store distribution and update IOS_DISTRIBUTION_PROFILE_BASE64." >&2
             exit 1
           fi
+          # The imported certificate must be one the profile was issued
+          # for: a distribution cert from another team, or a renewed
+          # cert whose profile was not regenerated, passes the checks
+          # above and only fails at archive/export. Compare SHA-1
+          # fingerprints — find-identity prints them, and the profile's
+          # DeveloperCertificates are the DER certs it authorizes.
+          identity_sha1s=$(security find-identity -v -p codesigning "$keychain" \
+            | awk '/Apple Distribution/ {print $2}')
+          profile_cert_sha1s=$(python3 - "$RUNNER_TEMP/profile.plist" <<'PY'
+          import hashlib, plistlib, sys
+          with open(sys.argv[1], "rb") as f:
+              certs = plistlib.load(f).get("DeveloperCertificates") or []
+          for cert in certs:
+              print(hashlib.sha1(cert).hexdigest().upper())
+          PY
+          )
+          cert_matches_profile=false
+          for identity_sha1 in $identity_sha1s; do
+            for profile_cert_sha1 in $profile_cert_sha1s; do
+              if [ "$identity_sha1" = "$profile_cert_sha1" ]; then
+                cert_matches_profile=true
+              fi
+            done
+          done
+          if [ "$cert_matches_profile" != true ]; then
+            echo "No Apple Distribution identity in IOS_DISTRIBUTION_CERT_P12_BASE64 matches a certificate in provisioning profile '$profile_name'; the certificate and profile secrets are not a pair — regenerate them together and update both secrets." >&2
+            exit 1
+          fi
           bundle_id=$(xcodebuild -workspace ios/Runner.xcworkspace -scheme prod \
             -configuration Release-prod -showBuildSettings 2>/dev/null \
             | awk -F' = ' '/PRODUCT_BUNDLE_IDENTIFIER/ {print $2; exit}')
