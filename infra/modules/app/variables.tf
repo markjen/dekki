@@ -108,11 +108,17 @@ variable "firestore_backup_retention" {
   default     = "604800s"
 
   validation {
+    # try() keeps a malformed value (e.g. "7d") on the friendly
+    # error_message path: && does not short-circuit past the erroring
+    # tonumber() call.
     condition = (
       can(regex("^[0-9]+s$", var.firestore_backup_retention)) &&
-      tonumber(trimsuffix(var.firestore_backup_retention, "s")) >= 86400 &&
-      tonumber(trimsuffix(var.firestore_backup_retention, "s")) <= 8467200 &&
-      tonumber(trimsuffix(var.firestore_backup_retention, "s")) % 86400 == 0
+      try(
+        tonumber(trimsuffix(var.firestore_backup_retention, "s")) >= 86400 &&
+        tonumber(trimsuffix(var.firestore_backup_retention, "s")) <= 8467200 &&
+        tonumber(trimsuffix(var.firestore_backup_retention, "s")) % 86400 == 0,
+        false
+      )
     )
     error_message = "firestore_backup_retention must be a whole number of days in seconds (e.g. \"604800s\" for 7 days), between 1 day and 14 weeks."
   }

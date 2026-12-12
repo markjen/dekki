@@ -62,3 +62,15 @@ run "retention_must_be_whole_days_within_cap" {
     var.firestore_backup_retention,
   ]
 }
+
+run "retention_must_be_a_seconds_duration" {
+  command = plan
+
+  variables {
+    firestore_backup_retention = "7d"
+  }
+
+  expect_failures = [
+    var.firestore_backup_retention,
+  ]
+}
