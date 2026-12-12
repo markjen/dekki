@@ -13,7 +13,10 @@
 /// gap fixed for Settings sections in #639 and History sections in
 /// #641). The current step is also pinned as the selected row, since
 /// visually it is carried only by bold text and the selected tile
-/// colour.
+/// colour. The step slider likewise carried only a value label, so a
+/// screen reader met an unnamed slider announcing a percentage — the
+/// defect fixed for the Hold'em wager slider in #428; it is now named
+/// and its value is spoken as a step.
 library;
 
 import 'dart:ui' as ui;
@@ -93,6 +96,38 @@ void _expectStepRow(
     node.flagsCollection.isSelected,
     current ? ui.Tristate.isTrue : isNot(ui.Tristate.isTrue),
     reason: label,
+  );
+}
+
+/// Asserts the step slider is one named slider node whose value is
+/// spoken as a step, adjustable in both directions (#115).
+void _expectStepSlider(
+  List<SemanticsData> nodes, {
+  required int step,
+  required int total,
+}) {
+  // MergeSemantics joins the control name with the slider's own
+  // label, as on the Hold'em wager slider.
+  final matches = nodes
+      .where((node) => node.label.startsWith('Replay step'))
+      .toList();
+  expect(
+    matches,
+    hasLength(1),
+    reason: 'Replay step; labels: ${_allLabels(nodes)}',
+  );
+  final node = matches.single;
+  expect(node.flagsCollection.isSlider, isTrue, reason: 'Replay step');
+  expect(node.value, 'Step $step of $total', reason: 'Replay step value');
+  expect(
+    node.hasAction(ui.SemanticsAction.increase),
+    isTrue,
+    reason: 'Replay step increase',
+  );
+  expect(
+    node.hasAction(ui.SemanticsAction.decrease),
+    isTrue,
+    reason: 'Replay step decrease',
   );
 }
 
@@ -194,6 +229,22 @@ void main() {
       _expectHeading(nodes, 'Dealt');
       expect(tester.takeException(), isNull);
     });
+
+    for (final brightness in Brightness.values) {
+      testWidgets('step slider is named with a spoken step value '
+          '(${brightness.name})', (tester) async {
+        await _showReplay(tester, brightness: brightness);
+        await checkA11yGuidelines(tester);
+
+        _expectStepSlider(await _semantics(tester), step: 0, total: 16);
+
+        // Stepping forward moves the spoken value with the replay.
+        await tester.tap(find.widgetWithText(FilledButton, 'Next'));
+        await tester.pumpAndSettle();
+        _expectStepSlider(await _semantics(tester), step: 1, total: 16);
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     testWidgets('step rows and felt heading at 200% text', (tester) async {
       await _showReplay(tester, textScaleFactor: 2.0);

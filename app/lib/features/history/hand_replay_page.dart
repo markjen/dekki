@@ -458,12 +458,21 @@ class _StepControls extends StatelessWidget {
               ),
             ],
           ),
-          Slider(
-            value: step.toDouble(),
-            max: total.toDouble(),
-            divisions: total == 0 ? null : total,
-            label: 'Step $step of $total',
-            onChanged: (value) => onStepChanged(value.round()),
+          // Name the control and speak its value as a step, not a
+          // bare percentage (#115, as with the Hold'em wager slider).
+          MergeSemantics(
+            child: Semantics(
+              label: 'Replay step',
+              child: Slider(
+                value: step.toDouble(),
+                max: total.toDouble(),
+                divisions: total == 0 ? null : total,
+                label: 'Step $step of $total',
+                semanticFormatterCallback: (value) =>
+                    'Step ${value.round()} of $total',
+                onChanged: (value) => onStepChanged(value.round()),
+              ),
+            ),
           ),
         ],
       ),
