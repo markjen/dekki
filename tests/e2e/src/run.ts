@@ -20,9 +20,11 @@
 // 9. play-hand-hearts — four bots play and settle one Hearts hand.
 // 10. play-hand-euchre — select Euchre, seat all four, and play and settle
 //     one Euchre hand.
-// 11. cursor-resume — a fresh client resumes from the head cursor without replay.
+// 11. play-hand-bigtwo — select Big Two, seat all four, and play and settle
+//     one Big Two hand.
+// 12. cursor-resume — a fresh client resumes from the head cursor without replay.
 //
-// Steps 6–10 grow with their features (#191: "add each step as its feature
+// Steps 6–11 grow with their features (#191: "add each step as its feature
 // lands"). Until a step's feature is served, the step records SKIP with the
 // blocking issue instead of failing the gate. A step that is served and
 // misbehaves FAILS, and a failed run blocks promotion.
@@ -41,6 +43,8 @@ import {
   DekkiError,
   Rank,
   Suit,
+  bigTwoRules,
+  chooseBigTwoPlay,
   chooseEuchreCard,
   chooseEuchreDiscard,
   chooseHeartsCard,
@@ -53,6 +57,10 @@ import {
 } from '../../../clients/ts/src/index';
 import { CardListSchema, EmptySchema, Phase } from '../../../clients/ts/src/gen/dekki/card/v1/common_pb';
 import { TurnCommandSchema } from '../../../clients/ts/src/gen/dekki/card/v1/commands_pb';
+import {
+  BigTwoCommandSchema,
+  type BigTwoCommand,
+} from '../../../clients/ts/src/gen/dekki/card/v1/big_two_pb';
 import {
   EuchreCommandSchema,
   TrumpChoiceSchema,
@@ -69,7 +77,13 @@ import { fetchForRevision } from './revision';
 
 const GAME_HEARTS = 'hearts';
 const GAME_EUCHRE = 'euchre';
+const GAME_BIG_TWO = 'bigtwo';
 const MAX_HAND_ACTIONS = 60;
+// A Big Two hand deals 13 cards to each of four players: at most 52
+// plays, and at most three passes per trick before the lead resets, so
+// the loop cap has to sit well above the 60 actions a Hearts or Euchre
+// hand needs.
+const MAX_BIG_TWO_ACTIONS = 240;
 
 function isUnimplemented(error: unknown): error is DekkiError {
   return error instanceof DekkiError && error.code === 'unimplemented';
@@ -653,7 +667,120 @@ async function main(): Promise<number> {
       }
     }
 
-    // 11. Restart / reconnect resume from the cursor --------------------------------
+    // 11. Play one scripted Big Two hand --------------------------------------------
+    // Select Big Two, seat all four, and play it out. The bots play the
+    // lowest legal combination that beats the table (or the lowest legal
+    // combination on a fresh lead, which contains the 3 of diamonds when
+    // held — hand 1's opening card) and pass when nothing beats it. A
+    // hand ends once three players have emptied their hands; the winner
+    // is credited one run point at EndHand, as for the other games.
+    ledger.start('play-hand-bigtwo');
+    try {
+      if (!sessionId || !ownerClient) {
+        ledger.skip('no table', 'create-table');
+      } else if (!joined) {
+        ledger.skip('needs three joined guests', 'join-by-invite');
+      } else {
+        // As in the Euchre step: a prior step that failed mid-hand leaves
+        // its hand in play, and selecting a game is only allowed between
+        // hands, so end it first (#745).
+        if ((await freshView(ownerClient, sessionId)).phase === Phase.PLAYING) {
+          await apply(ownerClient, sessionId, { case: 'endHand', value: create(EmptySchema, {}) });
+        }
+        await seatAndReady(ownerClient, sessionId, bigTwoRules(), joinedClients);
+        await apply(ownerClient, sessionId, {
+          case: 'startHand',
+          value: create(EmptySchema, {}),
+        });
+        if (!(await freshView(ownerClient, sessionId)).activeHand?.handId) {
+          throw new Error('StartHand returned without a dealt Big Two hand');
+        }
+        let actions = 0;
+        let plays = 0;
+        let passes = 0;
+        let complete = false;
+        let stage = '';
+        for (let step = 0; step < MAX_BIG_TWO_ACTIONS; step++) {
+          const ownerView = await freshView(ownerClient, sessionId);
+          const hand = ownerView.activeHand;
+          if (!hand?.handId) {
+            throw new Error('the active hand disappeared before settlement');
+          }
+          stage = hand.stage;
+          if (!hand.actingMemberId) {
+            complete = true;
+            break;
+          }
+          const actorClient = joinedClients.get(hand.actingMemberId);
+          if (!actorClient) throw new Error('the acting member is not one of the four players');
+          const actorView =
+            actorClient === ownerClient
+              ? ownerView
+              : await freshView(actorClient, sessionId);
+          const actorHand = actorView.activeHand;
+          if (!actorHand || actorHand.actingMemberId !== actorView.viewerMemberId) {
+            throw new Error('no bot is the acting member, but a hand is active');
+          }
+          const play = actorHand.legalActions.find(
+            (action) => action.action.case === 'playCards',
+          );
+          const pass = actorHand.legalActions.find(
+            (action) => action.action.case === 'passTurn',
+          );
+          const currentPlay = actorHand.currentPlay[0]?.cards ?? [];
+          const pick = chooseBigTwoPlay(actorHand.ownCards, currentPlay);
+          if (pick !== undefined) {
+            if (!play) {
+              throw new Error('bot has a legal play but the view offers no playCards action');
+            }
+            await submitBigTwo(actorClient, sessionId, actorHand.handId, {
+              case: 'playCards',
+              value: create(CardListSchema, { cards: pick.cards }),
+            });
+            actions += 1;
+            plays += 1;
+          } else if (pass) {
+            await submitBigTwo(actorClient, sessionId, actorHand.handId, {
+              case: 'passTurn',
+              value: create(EmptySchema, {}),
+            });
+            actions += 1;
+            passes += 1;
+          } else {
+            throw new Error(
+              `acting member has no Big Two legal action (saw ${actorHand.legalActions.map((a) => a.action.case).join(', ') || 'none'})`,
+            );
+          }
+        }
+        if (!complete) {
+          throw new Error(
+            `Big Two hand did not complete within ${MAX_BIG_TWO_ACTIONS} actions`,
+          );
+        }
+        if (stage !== 'complete') {
+          throw new Error(`Big Two hand ended at stage ${JSON.stringify(stage)}, not 'complete'`);
+        }
+        if (plays === 0) {
+          throw new Error('Big Two hand completed without a single play');
+        }
+        await apply(ownerClient, sessionId, { case: 'endHand', value: create(EmptySchema, {}) });
+        const settled = await freshView(ownerClient, sessionId);
+        if (!settled.gameScores.some((score) => score.points !== 0n)) {
+          throw new Error('settled Big Two hand returned no points');
+        }
+        ledger.pass(
+          `played and settled one scripted ${GAME_BIG_TWO} hand (${actions} actions, ${plays} plays, ${passes} passes)`,
+        );
+      }
+    } catch (error) {
+      if (isUnimplemented(error)) {
+        ledger.skip(`Big Two play is not served yet: ${describe(error)}`, '#77 big-two slice');
+      } else {
+        ledger.fail(`scripted Big Two hand failed: ${describe(error)}`);
+      }
+    }
+
+    // 12. Restart / reconnect resume from the cursor --------------------------------
     ledger.start('cursor-resume');
     try {
       if (!sessionId || !ownerClient) {
@@ -830,6 +957,34 @@ async function submitEuchre(
         action: {
           case: 'euchre' as const,
           value: create(EuchreCommandSchema, { action }),
+        },
+      }),
+    },
+  };
+  await transient(() => client.applyCommand(request));
+}
+
+async function submitBigTwo(
+  client: DekkiClient,
+  sessionId: string,
+  handId: string,
+  action: BigTwoCommand['action'],
+): Promise<void> {
+  const session = await freshView(client, sessionId);
+  // One request ID for every attempt: a retry after a commit replays it.
+  const request = {
+    sessionId,
+    requestId: globalThis.crypto.randomUUID(),
+    expectedStateVersion: session.stateVersion,
+    authorityEpoch: session.authorityEpoch,
+    expectedTurnToken: 0n,
+    command: {
+      case: 'act' as const,
+      value: create(TurnCommandSchema, {
+        handId,
+        action: {
+          case: 'bigTwo' as const,
+          value: create(BigTwoCommandSchema, { action }),
         },
       }),
     },

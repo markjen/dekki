@@ -18,6 +18,18 @@ export {
   euchreRules,
   shouldOrderUp,
 } from './euchre-bot';
+export {
+  bigTwoBeats,
+  bigTwoCardKey,
+  bigTwoCategory,
+  bigTwoRankValue,
+  bigTwoRules,
+  bigTwoSuitValue,
+  chooseBigTwoPlay,
+  classifyBigTwo,
+  enumerateBigTwoCombinations,
+  sortBigTwoCards,
+} from './bigtwo-bot';
 export { Game, Rank, Suit } from './gen/dekki/card/v1/common_pb';
 export type { Card, ErrorInfo } from './gen/dekki/card/v1/common_pb';
 export type {
