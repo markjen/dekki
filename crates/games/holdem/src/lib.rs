@@ -279,6 +279,9 @@ impl State {
     /// by at least `last_full_raise` since it last acted.
     #[must_use]
     pub fn may_raise(&self, seat: Seat) -> bool {
+        if seat.0 < 1 || seat.0 > self.seat_count {
+            return false;
+        }
         match self.last_acted_bet[Self::idx(seat)] {
             None => true,
             Some(last) => self.current_bet.saturating_sub(last) >= self.last_full_raise,
@@ -520,10 +523,15 @@ pub enum Error {
 /// eligible).
 fn next_in(seat: Seat, seats: &[Seat], seat_count: u8) -> Seat {
     let mut next = Seat(if seat.0 >= seat_count { 1 } else { seat.0 + 1 });
-    while !seats.contains(&next) {
+    // Bounded: an eligible set with no seat in `1..=seat_count` is a
+    // caller bug, and must fail loudly instead of cycling forever.
+    for _ in 0..seat_count {
+        if seats.contains(&next) {
+            return next;
+        }
         next = Seat(if next.0 >= seat_count { 1 } else { next.0 + 1 });
     }
-    next
+    panic!("blind_seats needs at least two eligible seats in 1..={seat_count}");
 }
 
 impl Holdem {
@@ -535,8 +543,17 @@ impl Holdem {
     /// skipped. The caller guarantees `button` is eligible; the inter-hand
     /// advance that picks the next button is the #161 remainder (see
     /// [`Error::DeadButtonUnsupported`]).
+    ///
+    /// # Panics
+    ///
+    /// Fewer than two eligible seats, or `button` not among them: a
+    /// caller bug, refused loudly instead of cycling the table forever.
     #[must_use]
     pub fn blind_seats(button: Seat, eligible: &[Seat], seat_count: u8) -> (Seat, Seat) {
+        assert!(
+            eligible.len() >= 2 && eligible.contains(&button),
+            "blind_seats needs at least two eligible seats including the button"
+        );
         if eligible.len() == 2 {
             let big = eligible
                 .iter()
@@ -685,6 +702,9 @@ impl Holdem {
     /// The exact legal options for `seat` (see [`LegalOptions`]).
     #[must_use]
     pub fn legal_options(&self, state: &State, seat: Seat) -> LegalOptions {
+        if seat.0 < 1 || seat.0 > state.seat_count {
+            return LegalOptions::default();
+        }
         if state.phase != Phase::Betting || state.turn != Some(seat) {
             return LegalOptions::default();
         }
@@ -2051,6 +2071,40 @@ mod tests {
         assert_eq!(cards.cards_in(Zone::Board).len(), 0);
         assert_conservation(&state);
         assert_turn_valid(&state);
+    }
+
+    #[test]
+    fn invalid_seats_do_not_panic_or_hang() {
+        // Regression: `may_raise` indexed `last_acted_bet[seat - 1]`
+        // unguarded, so Seat(0) underflowed and a seat past the table
+        // indexed out of bounds; `blind_seats` cycled forever when no
+        // eligible seat lay clockwise within the seat count. Pots
+        // already refuses bad seats with an error; these helpers must
+        // at least terminate.
+        let (state, _cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        assert!(!state.may_raise(Seat(0)));
+        assert!(!state.may_raise(Seat(4)));
+        assert!(!state.may_raise(Seat(11)));
+        assert_eq!(
+            Holdem.legal_options(&state, Seat(0)),
+            LegalOptions::default()
+        );
+        assert_eq!(
+            Holdem.legal_options(&state, Seat(11)),
+            LegalOptions::default()
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "blind_seats needs at least two eligible seats")]
+    fn blind_seats_refuses_an_empty_eligible_set() {
+        let _ = Holdem::blind_seats(Seat(1), &[], 3);
+    }
+
+    #[test]
+    #[should_panic(expected = "blind_seats needs at least two eligible seats")]
+    fn blind_seats_refuses_a_single_eligible_seat() {
+        let _ = Holdem::blind_seats(Seat(2), &[Seat(2)], 3);
     }
 
     #[test]
