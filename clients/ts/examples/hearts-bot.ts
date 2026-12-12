@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 
-import type { ApplyCommandRequestSchema } from '../src/gen/dekki/card/v1/commands_pb';
 import {
+  ApplyCommandRequestSchema,
   DekkiClient,
   chooseHeartsCard,
   heartsRules,

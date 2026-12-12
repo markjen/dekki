@@ -1,5 +1,4 @@
 import 'package:dekki/dekki.dart';
-import 'package:dekki/src/gen/dekki/card/v1/commands.pb.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -177,4 +176,22 @@ void main() {
       expect(settled.whichCommand(), ApplyCommandRequest_Command.endHand);
     },
   );
+
+  test('entry point exports the command and error surface types', () {
+    // A direct applyCommand caller (like the Hearts example) builds these
+    // without importing generated paths; DekkiException.details is ErrorInfo.
+    final request = ApplyCommandRequest(
+      sessionId: 'table',
+      act: TurnCommand(
+        handId: 'hand-1',
+        hearts: HeartsCommand(
+          passCards: CardList(cards: [card(Rank.RANK_TWO, Suit.SUIT_CLUBS)]),
+        ),
+      ),
+    );
+    expect(request.whichCommand(), ApplyCommandRequest_Command.act);
+    expect(request.act.hearts.passCards.cards, hasLength(1));
+    final detail = ErrorInfo(domain: 'dekki.card.v1');
+    expect(detail.domain, 'dekki.card.v1');
+  });
 }

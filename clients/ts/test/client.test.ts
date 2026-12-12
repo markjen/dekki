@@ -8,6 +8,11 @@ import { setImmediate, setTimeout } from 'node:timers/promises';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { DekkiClient, DekkiError } from '../src/client';
 import {
+  ApplyCommandRequestSchema as EntryApplyCommandRequestSchema,
+  type ApplyCommandRequest,
+  type ErrorInfo,
+} from '../src/index';
+import {
   ApplyCommandRequestSchema,
   ApplyCommandResponseSchema,
 } from '../src/gen/dekki/card/v1/commands_pb';
@@ -408,4 +413,16 @@ test('setSeat and endHand send the same commands as the Dart client helpers', as
   assert.equal(settled.requestId, 'settle-request');
   assert.equal(settled.expectedStateVersion, 9n);
   assert.equal(settled.command.case, 'endHand');
+});
+
+test('entry point exports the command schema and error detail types', () => {
+  // A direct applyCommand caller (like the Hearts example) names these
+  // without importing generated paths; DekkiError.details is ErrorInfo[].
+  assert.equal(EntryApplyCommandRequestSchema, ApplyCommandRequestSchema);
+  const request: ApplyCommandRequest = create(EntryApplyCommandRequestSchema, {
+    sessionId: 'table',
+  });
+  assert.equal(request.sessionId, 'table');
+  const detail: ErrorInfo = create(ErrorInfoSchema, { domain: 'dekki.card.v1' });
+  assert.equal(detail.domain, 'dekki.card.v1');
 });
