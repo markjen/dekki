@@ -104,7 +104,7 @@ void main() {
   );
 
   test(
-    'setReady, setSeat, act, endHand, leaveSession and rotateInvite send the same commands as the TS helpers',
+    'setReady, setSeat, act, endHand, leaveSession, rotateInvite and archive send the same commands as the TS helpers',
     () async {
       final sent = <({Uri url, ApplyCommandRequest request})>[];
       final client = DekkiClient(
@@ -192,8 +192,17 @@ void main() {
         ),
       );
       await client.rotateInvite('table');
+      await client.archive(
+        'table',
+        options: ApplyOptions(
+          requestId: 'archive-request',
+          expectedStateVersion: Int64(12),
+          authorityEpoch: Int64(3),
+        ),
+      );
+      await client.archive('table');
 
-      expect(sent, hasLength(11));
+      expect(sent, hasLength(13));
       for (final entry in sent) {
         expect(
           entry.url.toString(),
@@ -296,6 +305,24 @@ void main() {
       );
       expect(rotatedDefault.requestId, isNotEmpty);
       expect(rotatedDefault.expectedStateVersion, Int64.ZERO);
+
+      final archived = sent[11].request;
+      expect(archived.sessionId, 'table');
+      expect(archived.requestId, 'archive-request');
+      expect(archived.expectedStateVersion, Int64(12));
+      expect(archived.authorityEpoch, Int64(3));
+      expect(archived.whichCommand(), ApplyCommandRequest_Command.archive);
+      expect(archived.hasArchive(), isTrue);
+
+      // Default options still send the archive command, with a generated
+      // request ID rather than an empty one.
+      final archivedDefault = sent[12].request;
+      expect(
+        archivedDefault.whichCommand(),
+        ApplyCommandRequest_Command.archive,
+      );
+      expect(archivedDefault.requestId, isNotEmpty);
+      expect(archivedDefault.expectedStateVersion, Int64.ZERO);
     },
   );
 

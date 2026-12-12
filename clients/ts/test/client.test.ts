@@ -364,7 +364,7 @@ test('pollEvents resolves with the last cursor when the signal times out mid-rea
   }
 });
 
-test('setReady, setSeat, act, endHand, leaveSession and rotateInvite send the same commands as the Dart client helpers', async () => {
+test('setReady, setSeat, act, endHand, leaveSession, rotateInvite and archive send the same commands as the Dart client helpers', async () => {
   type SentRequest = ReturnType<typeof fromBinary<typeof ApplyCommandRequestSchema>>;
   const sent: { url: string; request: SentRequest }[] = [];
   const client = new DekkiClient('http://localhost', {
@@ -443,8 +443,14 @@ test('setReady, setSeat, act, endHand, leaveSession and rotateInvite send the sa
     authorityEpoch: 3n,
   });
   await client.rotateInvite('table');
+  await client.archive('table', {
+    requestId: 'archive-request',
+    expectedStateVersion: 12n,
+    authorityEpoch: 3n,
+  });
+  await client.archive('table');
 
-  assert.equal(sent.length, 11);
+  assert.equal(sent.length, 13);
   for (const { url } of sent) {
     assert.equal(url, 'http://localhost/dekki.card.v1.CardTableService/ApplyCommand');
   }
@@ -460,6 +466,8 @@ test('setReady, setSeat, act, endHand, leaveSession and rotateInvite send the sa
     leftDefault,
     rotated,
     rotatedDefault,
+    archived,
+    archivedDefault,
   ] = sent.map(({ request }) => request);
   assert.ok(
     readied &&
@@ -472,7 +480,9 @@ test('setReady, setSeat, act, endHand, leaveSession and rotateInvite send the sa
       left &&
       leftDefault &&
       rotated &&
-      rotatedDefault,
+      rotatedDefault &&
+      archived &&
+      archivedDefault,
   );
   assert.equal(readied.sessionId, 'table');
   assert.equal(readied.requestId, 'ready-request');
@@ -565,6 +575,16 @@ test('setReady, setSeat, act, endHand, leaveSession and rotateInvite send the sa
   assert.equal(rotatedDefault.command.case, 'rotateInvite');
   assert.notEqual(rotatedDefault.requestId, '');
   assert.equal(rotatedDefault.expectedStateVersion, 0n);
+  assert.equal(archived.sessionId, 'table');
+  assert.equal(archived.requestId, 'archive-request');
+  assert.equal(archived.expectedStateVersion, 12n);
+  assert.equal(archived.authorityEpoch, 3n);
+  assert.equal(archived.command.case, 'archive');
+  // Default options still send the archive command, with a generated
+  // request ID rather than an empty one.
+  assert.equal(archivedDefault.command.case, 'archive');
+  assert.notEqual(archivedDefault.requestId, '');
+  assert.equal(archivedDefault.expectedStateVersion, 0n);
 });
 
 test('entry point exports the command schema and error detail types', () => {
