@@ -44,8 +44,11 @@ zeros, minor and patch are below 1,000, and the number must be in the
 range 1 through 2,100,000,000. Choose a tag whose number is higher
 than every build number previously uploaded for this bundle ID and
 version. The workflow verifies the archive is signed by an Apple
-Distribution identity and that the uploaded IPA contains the embedded
-host library. Confirm the build appears in App Store Connect →
+Distribution identity and contains the embedded host library before
+exporting and uploading it; the temporary signing keychain stays alive
+through export (which re-signs with the distribution profile) and is
+deleted by an always-run cleanup step. Confirm the build appears in
+App Store Connect →
 TestFlight and install it from TestFlight. The pipeline uses plain
 `xcodebuild` plus the App Store Connect API key — no fastlane (the "or
 equivalent" in [#107](https://github.com/markjen/dekki/issues/107)).
