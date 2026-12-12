@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { isRetryable, ProbeHttpError, StepLedger, withOneRetry } from '../src/report';
+import { isRetryable, ProbeHttpError, retryTransient, StepLedger, withOneRetry } from '../src/report';
 
 function ledger(): StepLedger {
   return new StepLedger('run-463', 'http://127.0.0.1:8080', undefined);
@@ -35,6 +35,48 @@ test('a transient HTTP probe failure can pass on the allowed retry', async () =>
   }, true);
   assert.equal(attempts, 2);
   assert.deepEqual(result, { value: 'ok', retried: true });
+});
+
+test('a call retries transient failures and passes (#745)', async () => {
+  let attempts = 0;
+  let retries = 0;
+  const value = await retryTransient(
+    async () => {
+      attempts++;
+      if (attempts < 3) throw new ProbeHttpError('ApplyCommand', 503);
+      return 'committed';
+    },
+    { delayMs: 1, onRetry: () => retries++ },
+  );
+  assert.equal(value, 'committed');
+  assert.equal(attempts, 3);
+  assert.equal(retries, 2);
+});
+
+test('a call gives up after its attempts and never retries a refusal (#745)', async () => {
+  let attempts = 0;
+  await assert.rejects(
+    retryTransient(
+      async () => {
+        attempts++;
+        throw new ProbeHttpError('ApplyCommand', 503);
+      },
+      { attempts: 2, delayMs: 1 },
+    ),
+  );
+  assert.equal(attempts, 2);
+
+  attempts = 0;
+  await assert.rejects(
+    retryTransient(
+      async () => {
+        attempts++;
+        throw new ProbeHttpError('ApplyCommand', 400);
+      },
+      { delayMs: 1 },
+    ),
+  );
+  assert.equal(attempts, 1);
 });
 
 test('in-step failure records the failed step and fails the run', () => {

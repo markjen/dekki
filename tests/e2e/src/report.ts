@@ -199,3 +199,32 @@ export async function withOneRetry<T>(
     throw error;
   }
 }
+
+/**
+ * Run one idempotent call, retrying a transient failure (a dropped
+ * connection or a 502/503/504, such as a Firestore `UNAVAILABLE` the
+ * service answers as 503) up to `attempts` times in all, with a
+ * doubling backoff from `delayMs` (#745). A scripted hand makes about a
+ * hundred calls, so the step-level single retry cannot absorb one blip
+ * mid-hand: each call retries on its own instead. Callers keep the
+ * request ID fixed across attempts, so a command that committed before
+ * the failure replays its receipt instead of applying twice. `onRetry`
+ * is told about each retry so the run can report it.
+ */
+export async function retryTransient<T>(
+  fn: () => Promise<T>,
+  options: { attempts?: number; delayMs?: number; onRetry?: (error: unknown) => void } = {},
+): Promise<T> {
+  const attempts = options.attempts ?? 3;
+  let delay = options.delayMs ?? 500;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (attempt >= attempts || !isRetryable(error)) throw error;
+      options.onRetry?.(error);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      delay *= 2;
+    }
+  }
+}

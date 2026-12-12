@@ -51,7 +51,7 @@ import {
   type Card,
   type GameRules,
 } from '../../../clients/ts/src/index';
-import { CardListSchema, EmptySchema } from '../../../clients/ts/src/gen/dekki/card/v1/common_pb';
+import { CardListSchema, EmptySchema, Phase } from '../../../clients/ts/src/gen/dekki/card/v1/common_pb';
 import { TurnCommandSchema } from '../../../clients/ts/src/gen/dekki/card/v1/commands_pb';
 import {
   EuchreCommandSchema,
@@ -64,7 +64,7 @@ import type { SessionView } from '../../../clients/ts/src/gen/dekki/card/v1/tabl
 import type { EventView } from '../../../clients/ts/src/gen/dekki/card/v1/history_pb';
 import { signInAnonymous, testPrincipalToken, type TestPrincipal } from './auth';
 import { loadConfig, validateConfig } from './config';
-import { ProbeHttpError, StepLedger, withOneRetry } from './report';
+import { ProbeHttpError, retryTransient, StepLedger, withOneRetry } from './report';
 import { fetchForRevision } from './revision';
 
 const GAME_HEARTS = 'hearts';
@@ -82,9 +82,24 @@ function describe(error: unknown): string {
   return String(error);
 }
 
+/**
+ * Transient failures absorbed by a per-call retry (#745), reported at
+ * the end of the run so a blip that passed is still visible.
+ */
+let transientRetries = 0;
+
+function transient<T>(fn: () => Promise<T>): Promise<T> {
+  return retryTransient(fn, {
+    onRetry: (error) => {
+      transientRetries++;
+      console.log(`Transient failure, retrying: ${describe(error)}`);
+    },
+  });
+}
+
 /** Fresh authorized view of the table, for optimistic-concurrency versions. */
 async function freshView(client: DekkiClient, sessionId: string): Promise<SessionView> {
-  const view = await client.getSession(sessionId);
+  const view = await transient(() => client.getSession(sessionId));
   if (!view.session) {
     throw new Error(`GetSession ${sessionId} returned no session`);
   }
@@ -105,7 +120,7 @@ async function readAllEvents(
   const events: EventView[] = [];
   let cursor = afterCursor;
   for (let pages = 0; pages < 100; pages++) {
-    const page = await client.readEvents(sessionId, { afterCursor: cursor });
+    const page = await transient(() => client.readEvents(sessionId, { afterCursor: cursor }));
     events.push(...page.events);
     cursor = page.nextCursor;
     if (!page.hasMore) {
@@ -121,14 +136,16 @@ async function apply(
   command: Parameters<DekkiClient['applyCommand']>[0]['command'],
 ): Promise<bigint> {
   const session = await freshView(client, sessionId);
-  const response = await client.applyCommand({
+  // One request ID for every attempt: a retry after a commit replays it.
+  const request = {
     sessionId,
     requestId: globalThis.crypto.randomUUID(),
     expectedStateVersion: session.stateVersion,
     authorityEpoch: session.authorityEpoch,
     expectedTurnToken: 0n,
     command,
-  });
+  };
+  const response = await transient(() => client.applyCommand(request));
   return response.committedStateVersion;
 }
 
@@ -477,6 +494,14 @@ async function main(): Promise<number> {
       } else if (!joined) {
         ledger.skip('needs three joined guests', 'join-by-invite');
       } else {
+        // A Hearts step that failed mid-hand leaves its hand in play, and
+        // selecting a game is only allowed between hands: end it first
+        // so this step reports on Euchre, not on the Hearts failure (#745).
+        // The phase decides, not `activeHand`, which still shows a
+        // settled hand between hands.
+        if ((await freshView(ownerClient, sessionId)).phase === Phase.PLAYING) {
+          await apply(ownerClient, sessionId, { case: 'endHand', value: create(EmptySchema, {}) });
+        }
         await seatAndReady(ownerClient, sessionId, euchreRules(), joinedClients);
         await apply(ownerClient, sessionId, {
           case: 'startHand',
@@ -732,6 +757,9 @@ async function main(): Promise<number> {
   const report = ledger.writeReport(config.reportPath);
   ledger.printSummary();
   console.log(`Report: ${config.reportPath}`);
+  if (transientRetries > 0) {
+    console.log(`Note: ${transientRetries} call(s) passed after a transient-failure retry.`);
+  }
   if (isRetryableReport(report)) {
     console.log('Note: one or more steps passed only after the single allowed retry.');
   }
@@ -760,23 +788,25 @@ async function submitHearts(
   action: { case: 'playCard'; value: Card } | { case: 'passCards'; value: { cards: Card[] } },
 ): Promise<void> {
   const session = await freshView(client, sessionId);
-  await client.applyCommand({
+  // One request ID for every attempt: a retry after a commit replays it.
+  const request = {
     sessionId,
     requestId: globalThis.crypto.randomUUID(),
     expectedStateVersion: session.stateVersion,
     authorityEpoch: session.authorityEpoch,
     expectedTurnToken: 0n,
     command: {
-      case: 'act',
+      case: 'act' as const,
       value: create(TurnCommandSchema, {
         handId,
         action: {
-          case: 'hearts',
+          case: 'hearts' as const,
           value: create(HeartsCommandSchema, { action }),
         },
       }),
     },
-  });
+  };
+  await transient(() => client.applyCommand(request));
 }
 
 async function submitEuchre(
@@ -786,23 +816,25 @@ async function submitEuchre(
   action: EuchreCommand['action'],
 ): Promise<void> {
   const session = await freshView(client, sessionId);
-  await client.applyCommand({
+  // One request ID for every attempt: a retry after a commit replays it.
+  const request = {
     sessionId,
     requestId: globalThis.crypto.randomUUID(),
     expectedStateVersion: session.stateVersion,
     authorityEpoch: session.authorityEpoch,
     expectedTurnToken: 0n,
     command: {
-      case: 'act',
+      case: 'act' as const,
       value: create(TurnCommandSchema, {
         handId,
         action: {
-          case: 'euchre',
+          case: 'euchre' as const,
           value: create(EuchreCommandSchema, { action }),
         },
       }),
     },
-  });
+  };
+  await transient(() => client.applyCommand(request));
 }
 
 process.exitCode = await main();
