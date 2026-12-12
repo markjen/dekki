@@ -34,12 +34,15 @@ export { chooseHoldemAction, holdemRules } from './holdem-bot';
 export type { HoldemBotAction } from './holdem-bot';
 export { Game, Phase, Rank, Suit } from './gen/dekki/card/v1/common_pb';
 export type { Card, ErrorInfo } from './gen/dekki/card/v1/common_pb';
+export { ReportReason } from './gen/dekki/card/v1/table_pb';
 export type {
   CreateSessionResponse,
   GameRules,
   GetRuleCatalogResponse,
   GetSessionResponse,
   JoinSessionResponse,
+  ReportNameRequest,
+  ReportNameResponse,
   ResolveInviteResponse,
   SessionView,
 } from './gen/dekki/card/v1/table_pb';

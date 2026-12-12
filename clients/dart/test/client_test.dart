@@ -848,6 +848,64 @@ void main() {
     },
   );
 
+  test(
+    'reportName reports a member or the title like the TS helper',
+    () async {
+      final sent = <({Uri url, ReportNameRequest request})>[];
+      final client = DekkiClient(
+        baseUrl: Uri.parse('http://localhost'),
+        token: 'test-token',
+        httpClient: MockClient((request) async {
+          sent.add((
+            url: request.url,
+            request: ReportNameRequest.fromBuffer(request.bodyBytes),
+          ));
+          return http.Response.bytes(
+            ReportNameResponse(reportId: 'report-3').writeToBuffer(),
+            200,
+          );
+        }),
+      );
+      addTearDown(client.close);
+
+      final report = await client.reportName(
+        sessionId: 'table-1',
+        reportedMemberId: 'member-2',
+        reason: ReportReason.REPORT_REASON_OFFENSIVE_NAME,
+        detail: 'see chat',
+        requestId: 'req-1',
+      );
+      expect(report.reportId, 'report-3');
+
+      // Omitting the member targets the table title; the request ID and
+      // detail default to a generated ID and empty text.
+      await client.reportName(
+        sessionId: 'table-1',
+        reason: ReportReason.REPORT_REASON_SPAM,
+      );
+
+      expect(sent, hasLength(2));
+      for (final sentEntry in sent) {
+        expect(
+          sentEntry.url.toString(),
+          'http://localhost/dekki.card.v1.CardTableService/ReportName',
+        );
+        expect(sentEntry.request.sessionId, 'table-1');
+      }
+      expect(sent[0].request.requestId, 'req-1');
+      expect(sent[0].request.reportedMemberId, 'member-2');
+      expect(
+        sent[0].request.reason,
+        ReportReason.REPORT_REASON_OFFENSIVE_NAME,
+      );
+      expect(sent[0].request.detail, 'see chat');
+      expect(sent[1].request.requestId, isNotEmpty);
+      expect(sent[1].request.reportedMemberId, isEmpty);
+      expect(sent[1].request.reason, ReportReason.REPORT_REASON_SPAM);
+      expect(sent[1].request.detail, isEmpty);
+    },
+  );
+
   test('entry point exports the command and error surface types', () {
     // A direct applyCommand caller (like the Hearts example) builds these
     // without importing generated paths; DekkiException.details is ErrorInfo.

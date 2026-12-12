@@ -623,6 +623,29 @@ class DekkiClient {
     ListChipEntriesResponse.fromBuffer,
   );
 
+  /// Report a member's display name, or the table title when
+  /// [reportedMemberId] is omitted. [detail] is free text, at most 500
+  /// characters. The request ID is the idempotency key: reusing it with
+  /// the same report replays the original receipt instead of recording a
+  /// second report. Returns the recorded report's ID.
+  Future<ReportNameResponse> reportName({
+    required String sessionId,
+    String? reportedMemberId,
+    required ReportReason reason,
+    String? detail,
+    String? requestId,
+  }) => _call(
+    'ReportName',
+    ReportNameRequest(
+      requestId: requestId ?? newRequestId(),
+      sessionId: sessionId,
+      reportedMemberId: reportedMemberId ?? '',
+      reason: reason,
+      detail: detail ?? '',
+    ),
+    ReportNameResponse.fromBuffer,
+  );
+
   /// Page events after a cursor. `nextCursor` is the cursor to pass next;
   /// `hasMore` says another page follows. When the cursor has fallen out of
   /// the retained log the server answers with a `resetSnapshot` instead of
