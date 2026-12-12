@@ -22,9 +22,11 @@
 //     one Euchre hand.
 // 11. play-hand-bigtwo — select Big Two, seat all four, and play and settle
 //     one Big Two hand.
-// 12. cursor-resume — a fresh client resumes from the head cursor without replay.
+// 12. play-hand-holdem — select Texas Hold'em, seat all four, and play and
+//     settle one Hold'em hand (bots only check or call, to a showdown).
+// 13. cursor-resume — a fresh client resumes from the head cursor without replay.
 //
-// Steps 6–11 grow with their features (#191: "add each step as its feature
+// Steps 6–12 grow with their features (#191: "add each step as its feature
 // lands"). Until a step's feature is served, the step records SKIP with the
 // blocking issue instead of failing the gate. A step that is served and
 // misbehaves FAILS, and a failed run blocks promotion.
@@ -39,6 +41,7 @@
 //     DEKKI_E2E_IDENTITY_API_KEY=<key> npm run run           # staging
 import { create, fromJsonString, toBinary } from '@bufbuild/protobuf';
 import {
+  AdjustKind,
   DekkiClient,
   DekkiError,
   Rank,
@@ -48,9 +51,11 @@ import {
   chooseEuchreCard,
   chooseEuchreDiscard,
   chooseHeartsCard,
+  chooseHoldemAction,
   chooseTrumpSuit,
   euchreRules,
   heartsRules,
+  holdemRules,
   shouldOrderUp,
   type Card,
   type GameRules,
@@ -67,6 +72,10 @@ import {
   type EuchreCommand,
 } from '../../../clients/ts/src/gen/dekki/card/v1/euchre_pb';
 import { HeartsCommandSchema } from '../../../clients/ts/src/gen/dekki/card/v1/hearts_pb';
+import {
+  HoldEmCommandSchema,
+  type HoldEmCommand,
+} from '../../../clients/ts/src/gen/dekki/card/v1/holdem_pb';
 import { GetRuleCatalogResponseSchema } from '../../../clients/ts/src/gen/dekki/card/v1/table_pb';
 import type { SessionView } from '../../../clients/ts/src/gen/dekki/card/v1/table_pb';
 import type { EventView } from '../../../clients/ts/src/gen/dekki/card/v1/history_pb';
@@ -78,6 +87,7 @@ import { fetchForRevision } from './revision';
 const GAME_HEARTS = 'hearts';
 const GAME_EUCHRE = 'euchre';
 const GAME_BIG_TWO = 'bigtwo';
+const GAME_HOLDEM = 'holdem';
 const MAX_HAND_ACTIONS = 60;
 // A Big Two hand deals 13 cards to each of four players: at most 52
 // plays, and at most three passes per trick before the lead resets, so
@@ -780,7 +790,137 @@ async function main(): Promise<number> {
       }
     }
 
-    // 12. Restart / reconnect resume from the cursor --------------------------------
+    // 12. Play one scripted Hold'em hand --------------------------------------------
+    // Select Hold'em, seat all four, and play it out. The bots only
+    // check or call (never wager or fold), deciding from the acting
+    // seat's own legal actions alone, so with 1/2 blinds every bot
+    // stays in through all four streets to a showdown: 4 preflop
+    // actions (three calls and the big blind's check) and 4 checks on
+    // each later street, 16 actions in all, and a pot of at least the
+    // 8 chips the four players put in preflop.
+    ledger.start('play-hand-holdem');
+    try {
+      if (!sessionId || !ownerClient) {
+        ledger.skip('no table', 'create-table');
+      } else if (!joined) {
+        ledger.skip('needs three joined guests', 'join-by-invite');
+      } else {
+        // As in the Euchre step: a prior step that failed mid-hand leaves
+        // its hand in play, and selecting a game is only allowed between
+        // hands, so end it first (#745).
+        if ((await freshView(ownerClient, sessionId)).phase === Phase.PLAYING) {
+          await apply(ownerClient, sessionId, { case: 'endHand', value: create(EmptySchema, {}) });
+        }
+        await seatAndReady(ownerClient, sessionId, holdemRules(), joinedClients);
+        // A Hold'em hand deals the ledger's stacks, so the owner first
+        // grants each player the 100-chip starting stack (leader-only,
+        // between hands) — without chips StartHand refuses.
+        for (const memberId of joinedClients.keys()) {
+          await apply(ownerClient, sessionId, {
+            case: 'adjustStack',
+            value: {
+              memberId,
+              delta: 100n,
+              reason: 'e2e holdem starting stack',
+              kind: AdjustKind.GRANT,
+            },
+          });
+        }
+        await apply(ownerClient, sessionId, {
+          case: 'startHand',
+          value: create(EmptySchema, {}),
+        });
+        if (!(await freshView(ownerClient, sessionId)).activeHand?.handId) {
+          throw new Error('StartHand returned without a dealt Hold\'em hand');
+        }
+        let actions = 0;
+        let checks = 0;
+        let calls = 0;
+        let complete = false;
+        let stage = '';
+        let boardCards = 0;
+        let potTotal = 0n;
+        let potWinners = 0;
+        for (let step = 0; step < MAX_HAND_ACTIONS; step++) {
+          const ownerView = await freshView(ownerClient, sessionId);
+          const hand = ownerView.activeHand;
+          if (!hand?.handId) {
+            throw new Error('the active hand disappeared before settlement');
+          }
+          stage = hand.stage;
+          boardCards = hand.board.length;
+          potTotal = hand.pots.reduce((sum, pot) => sum + pot.amount, 0n);
+          potWinners = hand.pots.reduce(
+            (count, pot) => count + pot.winnerMemberIds.length,
+            0,
+          );
+          if (!hand.actingMemberId) {
+            complete = true;
+            break;
+          }
+          const actorClient = joinedClients.get(hand.actingMemberId);
+          if (!actorClient) throw new Error('the acting member is not one of the four players');
+          const actorView =
+            actorClient === ownerClient
+              ? ownerView
+              : await freshView(actorClient, sessionId);
+          const actorHand = actorView.activeHand;
+          if (!actorHand || actorHand.actingMemberId !== actorView.viewerMemberId) {
+            throw new Error('no bot is the acting member, but a hand is active');
+          }
+          if (actorHand.ownCards.length !== 2) {
+            throw new Error(
+              `acting member holds ${actorHand.ownCards.length} hole cards, expected 2`,
+            );
+          }
+          const cases = actorHand.legalActions.flatMap((action) =>
+            action.action.case ? [action.action.case] : [],
+          );
+          const pick = chooseHoldemAction(cases);
+          if (pick === undefined) {
+            throw new Error(
+              `acting member can neither check nor call (saw ${cases.join(', ') || 'none'})`,
+            );
+          }
+          await submitHoldem(actorClient, sessionId, actorHand.handId, {
+            case: pick,
+            value: create(EmptySchema, {}),
+          });
+          actions += 1;
+          if (pick === 'check') {
+            checks += 1;
+          } else {
+            calls += 1;
+          }
+        }
+        if (!complete) {
+          throw new Error(`Hold'em hand did not complete within ${MAX_HAND_ACTIONS} actions`);
+        }
+        if (stage !== 'complete') {
+          throw new Error(`Hold'em hand ended at stage ${JSON.stringify(stage)}, not 'complete'`);
+        }
+        if (boardCards !== 5) {
+          throw new Error(`Hold'em showdown board has ${boardCards} cards, expected 5`);
+        }
+        if (potWinners === 0 || potTotal < 8n) {
+          throw new Error(
+            `settled Hold'em pots total ${potTotal} chips with ${potWinners} winner(s), expected at least 8 chips and a winner`,
+          );
+        }
+        await apply(ownerClient, sessionId, { case: 'endHand', value: create(EmptySchema, {}) });
+        ledger.pass(
+          `played and settled one scripted ${GAME_HOLDEM} hand (${actions} actions, ${checks} checks, ${calls} calls, pot ${potTotal} chips)`,
+        );
+      }
+    } catch (error) {
+      if (isUnimplemented(error)) {
+        ledger.skip(`Hold'em play is not served yet: ${describe(error)}`, '#79 holdem slice');
+      } else {
+        ledger.fail(`scripted Hold'em hand failed: ${describe(error)}`);
+      }
+    }
+
+    // 13. Restart / reconnect resume from the cursor --------------------------------
     ledger.start('cursor-resume');
     try {
       if (!sessionId || !ownerClient) {
@@ -985,6 +1125,34 @@ async function submitBigTwo(
         action: {
           case: 'bigTwo' as const,
           value: create(BigTwoCommandSchema, { action }),
+        },
+      }),
+    },
+  };
+  await transient(() => client.applyCommand(request));
+}
+
+async function submitHoldem(
+  client: DekkiClient,
+  sessionId: string,
+  handId: string,
+  action: HoldEmCommand['action'],
+): Promise<void> {
+  const session = await freshView(client, sessionId);
+  // One request ID for every attempt: a retry after a commit replays it.
+  const request = {
+    sessionId,
+    requestId: globalThis.crypto.randomUUID(),
+    expectedStateVersion: session.stateVersion,
+    authorityEpoch: session.authorityEpoch,
+    expectedTurnToken: 0n,
+    command: {
+      case: 'act' as const,
+      value: create(TurnCommandSchema, {
+        handId,
+        action: {
+          case: 'holdEm' as const,
+          value: create(HoldEmCommandSchema, { action }),
         },
       }),
     },
