@@ -13,10 +13,18 @@
 //! session IDs are never logged raw; call sites hash them to the
 //! 12-hex-character correlation form (see [`log_rpc`]).
 //!
+//! Failures that need a human go through [`log_reported_error`]:
+//! `ERROR`-severity lines in the ReportedErrorEvent shape Cloud Error
+//! Reporting ingests from Cloud Logging. [`install_panic_hook`]
+//! routes panics there too, scrubbed, instead of the default hook's
+//! unscrubbed stderr print.
+//!
 //! [`capture_logs`] installs an in-memory sink for tests: the redaction
 //! test (`crates/service/tests/redaction.rs`) runs a hand, captures every
 //! emitted line, and greps it for card and code patterns.
 
+use std::any::Any;
+use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
@@ -311,17 +319,149 @@ pub fn emit_warn(event: &str, fields: &[(&str, Value)]) {
     emit_with_severity("WARNING", event, fields);
 }
 
-/// Log only the worker category and the kind of join failure.
-pub(crate) fn log_blocking_worker_failure(worker: &'static str, error: &tokio::task::JoinError) {
-    let reason = if error.is_panic() {
-        "panic"
-    } else {
-        "cancelled"
-    };
-    emit_warn(
-        "blocking_worker_failed",
-        &[("worker", json!(worker)), ("reason", json!(reason))],
+/// The `@type` Cloud Error Reporting looks for in a structured log
+/// entry: an `ERROR`-severity line carrying it (plus `serviceContext`
+/// and `message`) is ingested as a reported error and grouped there,
+/// with no separate error-reporting client or API call (#101).
+const REPORTED_ERROR_TYPE: &str =
+    "type.googleapis.com/google.devtools.clouderrorreporting.v1beta1.ReportedErrorEvent";
+
+/// Emit one reported error: `ERROR` severity in the
+/// [`REPORTED_ERROR_TYPE`] shape Cloud Error Reporting ingests from
+/// Cloud Logging. The `message` and any string field values pass
+/// through [`scrub_text`], and only the allowlisted `fields` reach the
+/// line (a field naming a reserved key — `severity`, `event`,
+/// `message`, `@type`, `serviceContext` — is dropped, never an
+/// override). `serviceContext` names the Cloud Run service and
+/// revision (`K_SERVICE` / `K_REVISION`, injected by Cloud Run) so
+/// Error Reporting can attribute the error; outside Cloud Run the
+/// fallbacks keep the shape valid for local runs.
+pub fn log_reported_error(event: &str, message: &str, fields: &[(&str, Value)]) {
+    let service = env_nonempty("K_SERVICE").unwrap_or_else(|| "dekki-server".to_owned());
+    let version = env_nonempty("K_REVISION").unwrap_or_else(|| "unknown".to_owned());
+    write_line(&reported_error_line(event, message, fields, &service, &version).to_string());
+}
+
+fn env_nonempty(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+/// The reported-error log line as a value, so tests can assert its
+/// exact shape: `severity`, `@type`, `serviceContext`, the scrubbed
+/// `message`, `event`, and only the allowlisted fields (string values
+/// scrubbed, reserved keys dropped).
+#[must_use]
+pub fn reported_error_line(
+    event: &str,
+    message: &str,
+    fields: &[(&str, Value)],
+    service: &str,
+    version: &str,
+) -> Value {
+    let mut line = serde_json::Map::with_capacity(fields.len() + 5);
+    line.insert("severity".to_owned(), json!("ERROR"));
+    line.insert("@type".to_owned(), json!(REPORTED_ERROR_TYPE));
+    line.insert(
+        "serviceContext".to_owned(),
+        json!({ "service": service, "version": version }),
     );
+    line.insert("message".to_owned(), json!(scrub_text(message)));
+    line.insert("event".to_owned(), json!(event));
+    for (key, value) in fields {
+        if matches!(
+            *key,
+            "severity" | "event" | "message" | "@type" | "serviceContext"
+        ) {
+            continue;
+        }
+        line.insert((*key).to_owned(), scrub_value(value));
+    }
+    Value::Object(line)
+}
+
+/// Scrub every string in a field value, nested arrays and objects
+/// included, so an allowlisted field cannot smuggle an unscrubbed
+/// card, code, or token inside a container.
+fn scrub_value(value: &Value) -> Value {
+    match value {
+        Value::String(text) => json!(scrub_text(text)),
+        Value::Array(items) => Value::Array(items.iter().map(scrub_value).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, value)| (key.clone(), scrub_value(value)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// Install the panic hook: a panic emits one scrubbed reported error
+/// (location plus payload, `event="panic"`) instead of the default
+/// hook's unscrubbed stderr print, so panics reach Cloud Error
+/// Reporting without leaking cards, codes, or tokens a payload might
+/// carry (#101). Install first in `main`, before any work that can
+/// panic. The hook itself must not panic: [`write_line`] ignores
+/// stdout errors, and scrubbing is total over `&str`.
+pub fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let payload = panic_payload_text(info.payload());
+        let location = info.location().map(|location| {
+            format!(
+                "{}:{}:{}",
+                location.file(),
+                location.line(),
+                location.column()
+            )
+        });
+        let message = panic_message(&payload, location.as_deref());
+        let fields: Vec<(&str, Value)> = location
+            .map(|location| vec![("location", json!(location))])
+            .unwrap_or_default();
+        log_reported_error("panic", &message, &fields);
+    }));
+}
+
+/// The panic payload as text: the `&str` / `String` payloads
+/// `panic!` produces, or a fixed marker for any other payload type
+/// (whose contents are never formatted into a log line).
+fn panic_payload_text(payload: &(dyn Any + Send)) -> String {
+    if let Some(text) = payload.downcast_ref::<&str>() {
+        (*text).to_owned()
+    } else if let Some(text) = payload.downcast_ref::<String>() {
+        text.clone()
+    } else {
+        "non-string panic payload".to_owned()
+    }
+}
+
+/// The reported-error message for one panic: location first (the
+/// grouping key Error Reporting sees), then the payload. Scrubbing
+/// happens in [`reported_error_line`].
+fn panic_message(payload: &str, location: Option<&str>) -> String {
+    match location {
+        Some(location) => format!("panic at {location}: {payload}"),
+        None => format!("panic: {payload}"),
+    }
+}
+
+/// Log only the worker category and the kind of join failure. A
+/// panicked worker is a reported error (the panic hook has already
+/// reported the scrubbed payload; this line adds the worker category
+/// Error Reporting cannot see from the payload alone); a cancelled
+/// worker is an expected shutdown path and stays a warning.
+pub(crate) fn log_blocking_worker_failure(worker: &'static str, error: &tokio::task::JoinError) {
+    if error.is_panic() {
+        log_reported_error(
+            "blocking_worker_failed",
+            &format!("blocking worker {worker} panicked"),
+            &[("worker", json!(worker)), ("reason", json!("panic"))],
+        );
+    } else {
+        emit_warn(
+            "blocking_worker_failed",
+            &[("worker", json!(worker)), ("reason", json!("cancelled"))],
+        );
+    }
 }
 
 fn emit_with_severity(severity: &str, event: &str, fields: &[(&str, Value)]) {
@@ -345,7 +485,10 @@ fn write_line(line: &str) {
         }
         return;
     }
-    println!("{line}");
+    // Ignore stdout errors instead of panicking like `println!`: the
+    // panic hook logs through here, and a broken pipe must not turn a
+    // reported panic into an abort.
+    let _ = writeln!(std::io::stdout().lock(), "{line}");
 }
 
 /// A structured log line for one RPC: method, outcome, latency. Table
@@ -611,6 +754,109 @@ mod tests {
         );
     }
 
+    #[test]
+    fn reported_error_line_is_error_reporting_shaped_and_scrubbed() {
+        let line = reported_error_line(
+            "fatal",
+            "startup failed: hole A♠, code 011Z-2ABY, Bearer abc123def",
+            &[
+                ("worker", json!("fixture")),
+                ("detail", json!("share code 011Z-2ABY")),
+                // Nested strings are scrubbed too, not just top-level.
+                ("nested", json!({ "codes": ["011Z-2ABY"] })),
+                // Reserved keys are dropped, never overrides.
+                ("severity", json!("INFO")),
+                ("message", json!("unscrubbed override")),
+            ],
+            "dekki-staging",
+            "dekki-staging-00042-abc",
+        );
+        assert_eq!(
+            line,
+            json!({
+                "severity": "ERROR",
+                "@type": REPORTED_ERROR_TYPE,
+                "serviceContext": {
+                    "service": "dekki-staging",
+                    "version": "dekki-staging-00042-abc",
+                },
+                "message": format!(
+                    "startup failed: hole {REDACTED_CARD}, code {REDACTED_CODE}, Bearer {REDACTED_TOKEN}"
+                ),
+                "event": "fatal",
+                "worker": "fixture",
+                "detail": format!("share code {REDACTED_CODE}"),
+                "nested": { "codes": [REDACTED_CODE] },
+            })
+        );
+        let text = line.to_string();
+        assert!(!text.contains('♠'));
+        assert!(!text.contains("011Z"));
+        assert!(!text.contains("abc123def"));
+    }
+
+    #[test]
+    fn reported_error_reaches_the_capture_sink_scrubbed() {
+        let capture = capture_logs();
+        log_reported_error(
+            "reported_error_capture_test",
+            "boom QS 011Z-2ABY",
+            &[("attempt", json!(1))],
+        );
+        let lines: Vec<Value> = capture
+            .lines()
+            .iter()
+            .map(|line| serde_json::from_str::<Value>(line).expect("captured line is JSON"))
+            .filter(|line| line["event"] == "reported_error_capture_test")
+            .collect();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0]["severity"], "ERROR");
+        assert_eq!(lines[0]["@type"], REPORTED_ERROR_TYPE);
+        assert_eq!(
+            lines[0]["message"],
+            format!("boom {REDACTED_CARD} {REDACTED_CODE}")
+        );
+        assert_eq!(lines[0]["attempt"], 1);
+        // serviceContext is always present and non-empty, from
+        // K_SERVICE/K_REVISION on Cloud Run or the local fallbacks.
+        for key in ["service", "version"] {
+            let value = lines[0]["serviceContext"][key]
+                .as_str()
+                .expect("serviceContext value is a string");
+            assert!(!value.is_empty(), "{key}");
+        }
+    }
+
+    #[test]
+    fn panic_payload_and_message_are_bounded_and_scrubbed() {
+        let text: Box<dyn Any + Send> = Box::new("hole A♠");
+        assert_eq!(panic_payload_text(&*text), "hole A♠");
+        let owned: Box<dyn Any + Send> = Box::new("code 011Z-2ABY".to_owned());
+        assert_eq!(panic_payload_text(&*owned), "code 011Z-2ABY");
+        let other: Box<dyn Any + Send> = Box::new(42_u32);
+        assert_eq!(panic_payload_text(&*other), "non-string panic payload");
+
+        assert_eq!(
+            panic_message("boom", Some("crates/service/src/logging.rs:1:2")),
+            "panic at crates/service/src/logging.rs:1:2: boom"
+        );
+        assert_eq!(panic_message("boom", None), "panic: boom");
+
+        // The hook's line scrubs the payload like any reported error.
+        let line = reported_error_line(
+            "panic",
+            &panic_message("hole A♠ code 011Z-2ABY", Some("src/lib.rs:1:1")),
+            &[("location", json!("src/lib.rs:1:1"))],
+            "dekki-server",
+            "unknown",
+        );
+        assert_eq!(
+            line["message"],
+            format!("panic at src/lib.rs:1:1: hole {REDACTED_CARD} code {REDACTED_CODE}")
+        );
+        assert_eq!(line["location"], "src/lib.rs:1:1");
+    }
+
     #[tokio::test]
     async fn captured_lines_round_trip_through_the_sink() {
         let capture = capture_logs();
@@ -647,17 +893,29 @@ mod tests {
         let fixture = &lines[1];
         assert_eq!(fixture["event"], "capture_sink_test");
         assert_eq!(fixture["hand_no"], 1);
-        for (worker, reason) in lines[2..].iter().zip(["panic", "cancelled"]) {
-            assert_eq!(
-                *worker,
-                json!({
-                    "severity": "WARNING",
-                    "event": "blocking_worker_failed",
-                    "worker": "capture_sink_test",
-                    "reason": reason,
-                })
-            );
-        }
+        // A panicked worker is a reported error; a cancelled one stays
+        // a warning with the exact allowlisted shape.
+        let panicked = &lines[2];
+        assert_eq!(panicked["severity"], "ERROR");
+        assert_eq!(panicked["@type"], REPORTED_ERROR_TYPE);
+        assert_eq!(panicked["event"], "blocking_worker_failed");
+        assert_eq!(panicked["worker"], "capture_sink_test");
+        assert_eq!(panicked["reason"], "panic");
+        assert_eq!(
+            panicked["message"],
+            "blocking worker capture_sink_test panicked"
+        );
+        assert!(panicked["serviceContext"]["service"].is_string());
+        assert!(panicked["serviceContext"]["version"].is_string());
+        assert_eq!(
+            lines[3],
+            json!({
+                "severity": "WARNING",
+                "event": "blocking_worker_failed",
+                "worker": "capture_sink_test",
+                "reason": "cancelled",
+            })
+        );
         let own_sink = Arc::clone(&capture.lines);
         drop(capture);
         assert!(
