@@ -59,9 +59,17 @@ when the operator supplies their OAuth client credentials at apply
 time (`google_sign_in` / `apple_sign_in` sensitive variables wired
 through both environment roots; the apply workflow feeds them from
 GitHub environment secrets `GOOGLE_SIGN_IN_TFVAR` /
-`APPLE_SIGN_IN_TFVAR` as JSON objects, and the plan/drift workflows
-read the per-environment repo secrets so routine deploys never plan
-an enabled provider for destruction — never Git). Once supplied,
+`APPLE_SIGN_IN_TFVAR` as JSON objects — that apply path is what
+keeps routine deploys from planning an enabled provider for
+destruction. The plan/drift workflows (which run without a GitHub
+environment) read the same JSON from the per-environment repo
+secrets `STAGING_GOOGLE_SIGN_IN_TFVAR`,
+`STAGING_APPLE_SIGN_IN_TFVAR`, `PRODUCTION_GOOGLE_SIGN_IN_TFVAR`,
+and `PRODUCTION_APPLE_SIGN_IN_TFVAR` so they report neither false
+drift nor provider destruction. The same JSON must be set in both
+places per environment and kept in sync on rotation (including the
+Apple secret re-mint), or plans will show false drift and an apply
+could re-apply a stale credential — never Git). Once supplied,
 the client secret also lives in Terraform state via the IdP config
 resource: state access is secret access, and plan artifacts carry
 it too. Until then no provider exists, the

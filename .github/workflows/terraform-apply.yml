@@ -136,9 +136,8 @@ jobs:
           if [[ -n "$APPLE_SIGN_IN_TFVAR" ]]; then
             export TF_VAR_apple_sign_in="$APPLE_SIGN_IN_TFVAR"
           fi
-          # Only pass variables the root actually declares: Terraform
-          # errors on -var / TF_VAR_ for undeclared variables, and
-          # the DNS-only production root declares neither of these.
+          # Only pass -var for variables the root actually declares
+          # (Terraform errors on -var for undeclared variables).
           args=()
           if grep -q 'variable "service_image"' variables.tf; then
             if [[ -z '${{ inputs.image_digest }}' ]]; then
