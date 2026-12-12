@@ -614,8 +614,9 @@ export type ChipEntry = Message<"dekki.card.v1.ChipEntry"> & {
   eventCursor: bigint;
 
   /**
-   * The member who acted: the acting leader for a host adjustment.
-   * Absent for system entries (settlement awards), where no member acted.
+   * The member who acted: the acting leader for a host adjustment, the
+   * member themselves for their own commit or refund. Absent for system
+   * entries (settlement awards), where no member acted.
    *
    * @generated from field: optional string actor_member_id = 10;
    */
@@ -630,7 +631,8 @@ export const ChipEntrySchema: GenMessage<ChipEntry> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_history, 12);
 
 /**
- * Request for the caller's sessions, newest first, page by page.
+ * Request for the caller's sessions, in session-ID order, page by page.
+ * Clients sort each page by `updated_at_unix_ms` for newest-first display.
  *
  * @generated from message dekki.card.v1.ListMySessionsRequest
  */
@@ -729,7 +731,8 @@ export const SessionSummarySchema: GenMessage<SessionSummary> = /*@__PURE__*/
   messageDesc(file_dekki_card_v1_history, 15);
 
 /**
- * Request for the completed hands of a session, page by page.
+ * Request for the hands of a session, newest first, page by page. The
+ * hand in progress is included, with outcome HAND_OUTCOME_UNSPECIFIED.
  *
  * @generated from message dekki.card.v1.ListHandsRequest
  */

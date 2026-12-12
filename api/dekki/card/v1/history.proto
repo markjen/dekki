@@ -198,12 +198,14 @@ message ChipEntry {
   ChipEntryKind kind = 8;
   // The event cursor of the event that recorded this entry.
   uint64 event_cursor = 9;
-  // The member who acted: the acting leader for a host adjustment.
-  // Absent for system entries (settlement awards), where no member acted.
+  // The member who acted: the acting leader for a host adjustment, the
+  // member themselves for their own commit or refund. Absent for system
+  // entries (settlement awards), where no member acted.
   optional string actor_member_id = 10;
 }
 
-// Request for the caller's sessions, newest first, page by page.
+// Request for the caller's sessions, in session-ID order, page by page.
+// Clients sort each page by `updated_at_unix_ms` for newest-first display.
 message ListMySessionsRequest {
   // Opaque page token from a previous response; empty for the first page.
   string page_token = 1;
@@ -232,7 +234,8 @@ message SessionSummary {
   uint64 updated_at_unix_ms = 4;
 }
 
-// Request for the completed hands of a session, page by page.
+// Request for the hands of a session, newest first, page by page. The
+// hand in progress is included, with outcome HAND_OUTCOME_UNSPECIFIED.
 message ListHandsRequest {
   // The session whose hands to list.
   string session_id = 1;

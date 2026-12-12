@@ -3155,8 +3155,9 @@ pub struct ChipEntry {
     /// The event cursor of the event that recorded this entry.
     #[prost(uint64, tag="9")]
     pub event_cursor: u64,
-    /// The member who acted: the acting leader for a host adjustment.
-    /// Absent for system entries (settlement awards), where no member acted.
+    /// The member who acted: the acting leader for a host adjustment, the
+    /// member themselves for their own commit or refund. Absent for system
+    /// entries (settlement awards), where no member acted.
     #[prost(string, optional, tag="10")]
     pub actor_member_id: ::core::option::Option<::prost::alloc::string::String>,
 }
@@ -3164,7 +3165,8 @@ impl ::prost::Name for ChipEntry {
 const NAME: &'static str = "ChipEntry";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ChipEntry".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ChipEntry".into() }}
-/// Request for the caller's sessions, newest first, page by page.
+/// Request for the caller's sessions, in session-ID order, page by page.
+/// Clients sort each page by `updated_at_unix_ms` for newest-first display.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListMySessionsRequest {
@@ -3216,7 +3218,8 @@ impl ::prost::Name for SessionSummary {
 const NAME: &'static str = "SessionSummary";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SessionSummary".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SessionSummary".into() }}
-/// Request for the completed hands of a session, page by page.
+/// Request for the hands of a session, newest first, page by page. The
+/// hand in progress is included, with outcome HAND_OUTCOME_UNSPECIFIED.
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListHandsRequest {
