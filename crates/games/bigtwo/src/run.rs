@@ -148,12 +148,16 @@ impl BigTwoRun {
     ///
     /// # Errors
     ///
-    /// The hand has no full finishing order yet, or this run's numbering
-    /// disagrees with its results: `hand_number` is the next hand to play
-    /// (1-based), so a run built by [`Self::new`] and advanced here always
-    /// has `hand_number == results.len() + 1`. A hand-built or restored
-    /// run breaking that is refused without mutation rather than folding
-    /// a hand into standings its numbering disowns.
+    /// The hand has no full finishing order yet, was played under the
+    /// other ending than this run selected (`stop_on_first_out` differs
+    /// from the state's — [`Self::start_hand`] deals every hand under
+    /// the run's own option, so such a hand was not dealt by this run),
+    /// or this run's numbering disagrees with its results: `hand_number`
+    /// is the next hand to play (1-based), so a run built by
+    /// [`Self::new`] and advanced here always has
+    /// `hand_number == results.len() + 1`. Each is refused without
+    /// mutation rather than folding a hand into standings its numbering
+    /// or variant disowns.
     pub fn finish_hand(
         &mut self,
         state: &BigTwoState,
@@ -162,7 +166,7 @@ impl BigTwoRun {
         let Some(next_hand_number) = self.hand_number.checked_add(1) else {
             return Err(BigTwoError::HandIncomplete);
         };
-        if !self.numbering_is_consistent() {
+        if !self.numbering_is_consistent() || state.stop_on_first_out() != self.stop_on_first_out {
             return Err(BigTwoError::HandIncomplete);
         }
         let result = hand_result(state, cards).ok_or(BigTwoError::HandIncomplete)?;
@@ -404,6 +408,41 @@ mod tests {
         run.finish_hand(&state, &cards).expect("fold the hand");
         assert_eq!(run.hand_number, 2);
         assert_eq!(run.results.len(), 1);
+    }
+
+    #[test]
+    fn finish_hand_refuses_a_hand_played_under_the_other_ending() {
+        // `start_hand` deals every hand of a run under the run's own
+        // `stop_on_first_out` option, so a completed hand carrying the
+        // other ending was not dealt by this run: folding it would
+        // count a result ranked under a variant the run never selected
+        // (standard play ranks by emptying order, stop-on-first-out by
+        // cards left) and let its winner lead the next hand. Refuse
+        // without mutating the run, as with an incomplete hand.
+        for run_stop_on_first_out in [false, true] {
+            let mut entropy = DeterministicEntropy::new(25);
+            let dealing_run = BigTwoRun::with_options(false, !run_stop_on_first_out);
+            let dealt = dealing_run.start_hand(&mut entropy).expect("deal a hand");
+            let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+            assert_eq!(state.stop_on_first_out(), !run_stop_on_first_out);
+
+            let mut run = BigTwoRun::with_options(false, run_stop_on_first_out);
+            assert_eq!(
+                run.finish_hand(&state, &cards),
+                Err(BigTwoError::HandIncomplete),
+                "run stop_on_first_out={run_stop_on_first_out}"
+            );
+            assert_eq!(run.hand_number, 1);
+            assert!(run.results.is_empty());
+
+            // The same hand still folds into a run that selected its ending.
+            let mut matching = BigTwoRun::with_options(false, !run_stop_on_first_out);
+            matching
+                .finish_hand(&state, &cards)
+                .expect("matching ending folds");
+            assert_eq!(matching.hand_number, 2);
+            assert_eq!(matching.results.len(), 1);
+        }
     }
 
     #[test]
