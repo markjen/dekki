@@ -63,7 +63,7 @@ variable "state_bucket_name" {
 }
 
 variable "enable_sandbox_iam_reader_members" {
-  description = "Plan the sandbox audit-bucket/timer-queue IAM-reader members (#106). Default false: dekki-audit-sandbox and dekki-timers-sandbox do not exist until the first sandbox apply creates them, and an IAM member on a nonexistent bucket or queue would fail a bootstrap apply. Flip to true and re-apply this root after that first sandbox apply."
+  description = "Plan the sandbox audit-bucket/timer-queue IAM-reader members (#106). Default false: dekki-audit-sandbox and dekki-timers-sandbox do not exist until the first sandbox apply creates them, and an IAM member on a nonexistent bucket or queue would fail a bootstrap apply. Flip to true after that first sandbox apply — in the operator tfvars and in the TF_VAR_ENABLE_SANDBOX_IAM_READER_MEMBERS repo variable the CI bootstrap plans read — then re-apply this root."
   type        = bool
   default     = false
 }

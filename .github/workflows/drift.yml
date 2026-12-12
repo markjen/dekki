@@ -85,6 +85,11 @@ jobs:
         env:
           TF_VAR_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
           TF_VAR_operator_email: ${{ vars.TF_VAR_OPERATOR_EMAIL }}
+          # Sandbox IAM-reader gate (#106, bootstrap root only; other
+          # roots ignore the undeclared TF_VAR): must match the
+          # operator's terraform.tfvars, or the drift plan would
+          # report the sandbox members as drift once flipped.
+          TF_VAR_enable_sandbox_iam_reader_members: ${{ vars.TF_VAR_ENABLE_SANDBOX_IAM_READER_MEMBERS || 'false' }}
           TF_VAR_observability_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
           # Sign-in providers (#69, staging root only; bootstrap
           # ignores undeclared TF_VARs): without these the drift plan

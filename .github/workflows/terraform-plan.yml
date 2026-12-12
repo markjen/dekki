@@ -17,7 +17,9 @@
 # billing_account_id and operator_email have no Terraform defaults
 # (see infra/bootstrap/variables.tf); the bootstrap plan step reads
 # them from the repo variables TF_VAR_BILLING_ACCOUNT_ID /
-# TF_VAR_OPERATOR_EMAIL. The staging and production roots'
+# TF_VAR_OPERATOR_EMAIL. It likewise reads the sandbox IAM-reader
+# gate (#106) from TF_VAR_ENABLE_SANDBOX_IAM_READER_MEMBERS
+# (default false), which must match the operator's tfvars. The staging and production roots'
 # observability modules need their billing account too (#101, #289):
 # the plan steps read it from the same TF_VAR_BILLING_ACCOUNT_ID
 # repo variable, which is the account linked to dekki-staging and
@@ -75,6 +77,11 @@ jobs:
         env:
           TF_VAR_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
           TF_VAR_operator_email: ${{ vars.TF_VAR_OPERATOR_EMAIL }}
+          # Sandbox IAM-reader gate (#106): must match the operator's
+          # terraform.tfvars, or this plan would propose destroying
+          # the sandbox members once the gate is flipped. Set the
+          # repo variable to true before the bootstrap re-apply.
+          TF_VAR_enable_sandbox_iam_reader_members: ${{ vars.TF_VAR_ENABLE_SANDBOX_IAM_READER_MEMBERS || 'false' }}
         run: |
           # Redirected to a file, never printed: a plan can carry
           # sensitive values. On failure only the tail is shown.

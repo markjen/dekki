@@ -97,8 +97,14 @@ happen by merging code:
    `enable_sandbox_firestore_binding` and re-applies
    `infra/operator/` so the runtime identity the first apply
    created can access Firestore, flips
-   `enable_sandbox_iam_reader_members` and re-applies the
-   bootstrap root so plan/apply can refresh the sandbox
+   `enable_sandbox_iam_reader_members` — setting both
+   `enable_sandbox_iam_reader_members = true` in the operator's
+   bootstrap `terraform.tfvars` and the
+   `TF_VAR_ENABLE_SANDBOX_IAM_READER_MEMBERS` repository variable
+   to `true` (the CI bootstrap plans read the gate from that
+   variable, defaulting false; without it they would plan to
+   destroy the sandbox members and report drift) — and re-applies
+   the bootstrap root so plan/apply can refresh the sandbox
    audit-bucket/timer-queue IAM bindings, `service_url` set from the
    `service_uri` output and a re-apply to enable timers, and
    sandbox-only invite keys seeded before invite joins can work.

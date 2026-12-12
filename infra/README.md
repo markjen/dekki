@@ -88,7 +88,14 @@ or folder.
   first sandbox apply creates `dekki-audit-sandbox` and
   `dekki-timers-sandbox` — an IAM member on a nonexistent bucket or
   queue would fail a bootstrap apply, so the operator flips the
-  gate and re-applies the bootstrap root after that first apply.
+  gate after that first apply: set
+  `enable_sandbox_iam_reader_members = true` in the local
+  `terraform.tfvars` and the
+  `TF_VAR_ENABLE_SANDBOX_IAM_READER_MEMBERS` repository variable
+  to `true` (the CI bootstrap plans in `terraform-plan.yml` and
+  `drift.yml` read the gate from that variable, defaulting false,
+  and would otherwise plan to destroy the members), then re-apply
+  the bootstrap root.
   The sandbox Cloud Run service agent and `dekki-apply-sandbox`
   likewise hold `roles/artifactregistry.reader` on the staging
   `dekki` repository (mirroring production), so a sandbox apply can
