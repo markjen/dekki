@@ -485,11 +485,21 @@ const SessionView$json = {
       '6': '.dekki.card.v1.SavedRunScore',
       '10': 'savedRunScores'
     },
+    {
+      '1': 'turn_timer_seconds',
+      '3': 19,
+      '4': 1,
+      '5': 13,
+      '9': 3,
+      '10': 'turnTimerSeconds',
+      '17': true
+    },
   ],
   '8': [
     {'1': '_join_code'},
     {'1': '_game_run_id'},
     {'1': '_leader_member_id'},
+    {'1': '_turn_timer_seconds'},
   ],
 };
 
@@ -509,8 +519,10 @@ final $typed_data.Uint8List sessionViewDescriptor = $convert.base64Decode(
     'oLZ2FtZV9ydW5faWQYDyABKAlIAVIJZ2FtZVJ1bklkiAEBEjkKC2dhbWVfc2NvcmVzGBAgAygL'
     'MhguZGVra2kuY2FyZC52MS5HYW1lU2NvcmVSCmdhbWVTY29yZXMSLQoQbGVhZGVyX21lbWJlcl'
     '9pZBgRIAEoCUgCUg5sZWFkZXJNZW1iZXJJZIgBARJGChBzYXZlZF9ydW5fc2NvcmVzGBIgAygL'
-    'MhwuZGVra2kuY2FyZC52MS5TYXZlZFJ1blNjb3JlUg5zYXZlZFJ1blNjb3Jlc0IMCgpfam9pbl'
-    '9jb2RlQg4KDF9nYW1lX3J1bl9pZEITChFfbGVhZGVyX21lbWJlcl9pZA==');
+    'MhwuZGVra2kuY2FyZC52MS5TYXZlZFJ1blNjb3JlUg5zYXZlZFJ1blNjb3JlcxIxChJ0dXJuX3'
+    'RpbWVyX3NlY29uZHMYEyABKA1IA1IQdHVyblRpbWVyU2Vjb25kc4gBAUIMCgpfam9pbl9jb2Rl'
+    'Qg4KDF9nYW1lX3J1bl9pZEITChFfbGVhZGVyX21lbWJlcl9pZEIVChNfdHVybl90aW1lcl9zZW'
+    'NvbmRz');
 
 @$core.Deprecated('Use savedRunScoreDescriptor instead')
 const SavedRunScore$json = {

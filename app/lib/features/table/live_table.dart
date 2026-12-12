@@ -481,6 +481,12 @@ final class FakeLiveTableTransport
         session.phase = wire.Phase.PHASE_ARCHIVED;
       case ApplyCommandRequest_Command.restore:
         session.phase = wire.Phase.PHASE_BETWEEN_HANDS;
+      case ApplyCommandRequest_Command.setTurnTimer:
+        if (request.setTurnTimer.hasSeconds()) {
+          session.turnTimerSeconds = request.setTurnTimer.seconds;
+        } else {
+          session.clearTurnTimerSeconds();
+        }
       case ApplyCommandRequest_Command.leaveSession:
         session.members.removeWhere(
           (member) => member.memberId == session.viewerMemberId,

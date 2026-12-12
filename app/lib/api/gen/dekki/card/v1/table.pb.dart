@@ -1620,6 +1620,7 @@ class SessionView extends $pb.GeneratedMessage {
     $core.Iterable<$1.GameScore>? gameScores,
     $core.String? leaderMemberId,
     $core.Iterable<SavedRunScore>? savedRunScores,
+    $core.int? turnTimerSeconds,
   }) {
     final $result = create();
     if (sessionId != null) {
@@ -1676,6 +1677,9 @@ class SessionView extends $pb.GeneratedMessage {
     if (savedRunScores != null) {
       $result.savedRunScores.addAll(savedRunScores);
     }
+    if (turnTimerSeconds != null) {
+      $result.turnTimerSeconds = turnTimerSeconds;
+    }
     return $result;
   }
   SessionView._() : super();
@@ -1729,6 +1733,8 @@ class SessionView extends $pb.GeneratedMessage {
     ..pc<SavedRunScore>(
         18, _omitFieldNames ? '' : 'savedRunScores', $pb.PbFieldType.PM,
         subBuilder: SavedRunScore.create)
+    ..a<$core.int>(
+        19, _omitFieldNames ? '' : 'turnTimerSeconds', $pb.PbFieldType.OU3)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -1975,6 +1981,24 @@ class SessionView extends $pb.GeneratedMessage {
   /// correct after the switch reseats the table.
   @$pb.TagNumber(18)
   $core.List<SavedRunScore> get savedRunScores => $_getList(17);
+
+  /// The host turn-timer table setting (#581): seconds per turn (15,
+  /// 30, 60 or 120), absent when the timer is off (the default). This
+  /// is the setting the next deal pins; a hand in progress keeps the
+  /// timer it was dealt under. It is not a deadline: the acting
+  /// member's deadline, when one is running, is
+  /// `HandView.turn_deadline_unix_ms`.
+  @$pb.TagNumber(19)
+  $core.int get turnTimerSeconds => $_getIZ(18);
+  @$pb.TagNumber(19)
+  set turnTimerSeconds($core.int v) {
+    $_setUnsignedInt32(18, v);
+  }
+
+  @$pb.TagNumber(19)
+  $core.bool hasTurnTimerSeconds() => $_has(18);
+  @$pb.TagNumber(19)
+  void clearTurnTimerSeconds() => clearField(19);
 }
 
 /// One game's saved run scores: the outgoing run's per-member scores,

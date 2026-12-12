@@ -1824,6 +1824,11 @@ where
             // member-keyed at the switch that left the game, so the
             // switch sheet can show the target game's kept scores.
             saved_run_scores: state.saved_scores.clone(),
+            // The turn-timer table setting (#581), absent when off
+            // (the default). The setting only: no deadline is
+            // derived from it here — stored-deadline creation at
+            // turn start is a later slice.
+            turn_timer_seconds: state.turn_timer_seconds,
         })
     }
 }
@@ -2109,6 +2114,12 @@ fn command_for(
         Some(Wire::SetBigTwoConfig(request)) => Ok(TableCommand::SetBigTwoConfig {
             three_diamonds_every_hand: request.three_diamonds_every_hand,
             stop_on_first_out: request.stop_on_first_out,
+        }),
+        // Absent seconds is off; the machine validates the fixed
+        // duration list and the owner/leader, between-hands rules
+        // (#581), with the same refusals as `SetEuchreConfig`.
+        Some(Wire::SetTurnTimer(request)) => Ok(TableCommand::SetTurnTimer {
+            seconds: request.seconds,
         }),
         None => Err(ServiceError::InvalidArgument("missing command".to_owned())),
     }
@@ -2489,6 +2500,95 @@ mod tests {
             command_for(&bad, None, None),
             Err(ServiceError::InvalidArgument(_))
         ));
+    }
+
+    #[test]
+    fn set_turn_timer_wire_command_maps_to_machine_command() {
+        // #581: absent seconds is off; a present duration passes
+        // through for the machine to validate against the fixed list.
+        let request = ApplyCommandRequest {
+            session_id: "session".to_owned(),
+            request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+            expected_state_version: 3,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::SetTurnTimer(
+                dekki_proto::v1::SetTurnTimer { seconds: Some(60) },
+            )),
+        };
+        assert_eq!(
+            command_for(&request, None, None).expect("set_turn_timer maps"),
+            TableCommand::SetTurnTimer { seconds: Some(60) }
+        );
+        let off = ApplyCommandRequest {
+            command: Some(apply_command_request::Command::SetTurnTimer(
+                dekki_proto::v1::SetTurnTimer { seconds: None },
+            )),
+            ..request.clone()
+        };
+        assert_eq!(
+            command_for(&off, None, None).expect("set_turn_timer off maps"),
+            TableCommand::SetTurnTimer { seconds: None }
+        );
+    }
+
+    #[test]
+    fn set_turn_timer_wire_command_reaches_the_session_view() {
+        // #581: off by default on the view, the owner's wire command
+        // stores the setting and the fresh view carries it, an
+        // off-list duration is refused, and absent seconds turns it
+        // back off.
+        let service = Service::new(MemoryStore::default(), dekki_auth::TestVerifier);
+        let owner = principal("owner");
+        let created = service
+            .create_session(
+                &owner,
+                &CreateSessionRequest {
+                    request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+                    title: "Friday".to_owned(),
+                    display_name: "Owner".to_owned(),
+                },
+            )
+            .expect("create succeeds");
+        let view = created.session.expect("view");
+        assert_eq!(view.turn_timer_seconds, None);
+        let set_timer =
+            |version: u64, request_id: &str, seconds: Option<u32>| ApplyCommandRequest {
+                session_id: view.session_id.clone(),
+                request_id: request_id.to_owned(),
+                expected_state_version: version,
+                authority_epoch: 0,
+                expected_turn_token: 0,
+                command: Some(apply_command_request::Command::SetTurnTimer(
+                    dekki_proto::v1::SetTurnTimer { seconds },
+                )),
+            };
+        let set = service
+            .apply_command(
+                &owner,
+                &set_timer(1, "123e4567-e89b-12d3-a456-426614174001", Some(30)),
+            )
+            .expect("owner sets the timer");
+        assert_eq!(
+            set.session.expect("fresh view").turn_timer_seconds,
+            Some(30)
+        );
+        assert!(
+            service
+                .apply_command(
+                    &owner,
+                    &set_timer(2, "123e4567-e89b-12d3-a456-426614174002", Some(45)),
+                )
+                .is_err(),
+            "an off-list duration is refused"
+        );
+        let off = service
+            .apply_command(
+                &owner,
+                &set_timer(2, "123e4567-e89b-12d3-a456-426614174003", None),
+            )
+            .expect("owner turns the timer off");
+        assert_eq!(off.session.expect("fresh view").turn_timer_seconds, None);
     }
 
     #[test]
