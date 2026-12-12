@@ -476,6 +476,15 @@ fn hand_starts(events: &[Sequenced<TableEvent>]) -> Vec<HandStart> {
     starts
 }
 
+/// A hand's settlement plus where its replay completion event sits:
+/// the cursor and version of the last row that proves the outcome
+/// (the last award for a played hand, the last refund for a void).
+struct FoundSettlement {
+    settlement: HandSettlement,
+    terminal_cursor: u64,
+    terminal_version: u64,
+}
+
 /// The settlement each hand's chip rows prove, keyed by hand ID.
 ///
 /// A hand's rows are the `ChipAdjusted` entries stamped with a hand
@@ -491,15 +500,6 @@ fn hand_starts(events: &[Sequenced<TableEvent>]) -> Vec<HandStart> {
 /// still in progress, or a score-only hand the log carries no result
 /// for — has no settlement here. Scores and the completion time are
 /// not in the log, so they stay unset.
-/// A hand's settlement plus where its replay completion event sits:
-/// the cursor and version of the last row that proves the outcome
-/// (the last award for a played hand, the last refund for a void).
-struct FoundSettlement {
-    settlement: HandSettlement,
-    terminal_cursor: u64,
-    terminal_version: u64,
-}
-
 fn hand_settlements(events: &[Sequenced<TableEvent>]) -> BTreeMap<String, FoundSettlement> {
     #[derive(Default)]
     struct Rows {
@@ -1291,7 +1291,7 @@ mod tests {
             .list_hands(
                 &principal("owner"),
                 &ListHandsRequest {
-                    session_id,
+                    session_id: session_id.clone(),
                     page_token: String::new(),
                     page_size: 0,
                 },
@@ -2728,9 +2728,9 @@ mod tests {
         let settlements = hand_settlements(&events);
         assert_eq!(settlements.len(), 1);
         let settled = settlements.get("hand-2").expect("first hand settled");
-        assert_eq!(settled.outcome, HandOutcome::Played);
+        assert_eq!(settled.settlement.outcome, HandOutcome::Played);
         assert_eq!(
-            settled.awards,
+            settled.settlement.awards,
             vec![MemberAmount {
                 member_id: "2".to_owned(),
                 amount: 25,
