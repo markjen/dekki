@@ -278,7 +278,9 @@ pub enum BigTwoError {
     #[error("seat {0} already passed on this combination")]
     AlreadyPassed(u8),
     /// The play is not a legal combination (or is empty, a duplicate, or a
-    /// 4-card play).
+    /// 4-card play), or the combination on the table is not one a legal
+    /// play could have left there (a restored state whose current play is
+    /// illegal or has no owner).
     #[error("the cards are not a legal Big Two combination")]
     IllegalCombination,
     /// A card in the play is not in the seat's hand.
@@ -444,6 +446,20 @@ fn finish_combinations(
     combinations
 }
 
+/// The combination on the table: `Some(None)` on a fresh lead,
+/// `Some(Some(combination))` for a legal current play with an owner, and
+/// `None` for a state no legal play could have produced — a restored
+/// state whose current play is not a legal combination or has no owner.
+/// Callers refuse (`legal_actions` offers nothing, `apply` errors)
+/// instead of panicking on such a state.
+fn current_combination(state: &BigTwoState) -> Option<Option<Combination>> {
+    if state.current_play.is_empty() {
+        return Some(None);
+    }
+    state.current_owner?;
+    classify(&state.current_play).map(Some)
+}
+
 const fn all_seats() -> [Seat; SEATS as usize] {
     [Seat(0), Seat(1), Seat(2), Seat(3)]
 }
@@ -564,13 +580,16 @@ impl GameModule for BigTwo {
             return Vec::new();
         }
         let hand = cards_in(cards, seat);
-        if state.current_play.is_empty() {
-            return Self::combinations(&hand, state.opening_card_required())
-                .into_iter()
-                .map(|combination| Action::Play(combination.cards))
-                .collect();
-        }
-        let current = classify(&state.current_play).expect("current play is a legal combination");
+        let current = match current_combination(state) {
+            Some(Some(current)) => current,
+            Some(None) => {
+                return Self::combinations(&hand, state.opening_card_required())
+                    .into_iter()
+                    .map(|combination| Action::Play(combination.cards))
+                    .collect();
+            }
+            None => return Vec::new(),
+        };
         let mut actions: Vec<Action> = Self::combinations(&hand, false)
             .into_iter()
             .filter(|combination| {
@@ -664,8 +683,9 @@ impl BigTwo {
             return Err(BigTwoError::MissingOpeningCard);
         }
         if !state.current_play.is_empty() {
-            let current =
-                classify(&state.current_play).expect("current play is a legal combination");
+            let current = current_combination(state)
+                .flatten()
+                .ok_or(BigTwoError::IllegalCombination)?;
             if combination.cards.len() != current.cards.len() {
                 return Err(BigTwoError::WrongCardCount);
             }
@@ -796,10 +816,14 @@ impl BigTwo {
         if state.current_play.is_empty() {
             return Err(BigTwoError::CannotPassOnLead);
         }
+        if current_combination(state).is_none() {
+            return Err(BigTwoError::IllegalCombination);
+        }
         let mut new_cards = cards.clone();
         let left = cards_left(&new_cards);
         let active: [bool; SEATS as usize] = std::array::from_fn(|index| left[index] > 0);
-        let owner = state.current_owner.expect("a current play has an owner");
+        // Checked above: a non-empty current play here has an owner.
+        let owner = state.current_owner.ok_or(BigTwoError::IllegalCombination)?;
 
         let mut new_passed = state.passed;
         new_passed[seat.0 as usize] = true;
@@ -1754,5 +1778,54 @@ mod tests {
         assert!(view.opening_card_required);
         assert_eq!(view.pattern_groups.len(), 5);
         let _ = module;
+    }
+
+    #[test]
+    fn illegal_or_ownerless_current_play_refuses_instead_of_panicking() {
+        // A restored state (the state is serde-deserialized) can carry a
+        // current play `apply` would never have accepted: four cards is
+        // not a combination, and a play with no owner cannot reset the
+        // lead. Every entry point must refuse, not panic.
+        let module = engine();
+        let cards = mockup_deal();
+        let base = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
+        let turn = base.turn();
+        let hand = cards_in(&cards, turn);
+        for (current_play, current_owner) in [
+            // Illegal combination, with an owner.
+            (hand[..4].to_vec(), Some(Seat(1))),
+            // Legal combination, but no owner.
+            (vec![card(Rank::Three, Suit::Diamonds)], None),
+            // Duplicate cards are not a combination either.
+            (
+                vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Three, Suit::Diamonds),
+                ],
+                Some(Seat(1)),
+            ),
+        ] {
+            let mut state = base.clone();
+            state.current_play = current_play;
+            state.current_owner = current_owner;
+            state.opening_done = true;
+            assert!(
+                module.legal_actions(&state, &cards, turn).is_empty(),
+                "no legal actions against {state:?}"
+            );
+            assert_eq!(module.automatic_action(&state, &cards, turn), None);
+            assert_eq!(
+                module
+                    .apply(&state, &cards, turn, &Action::Play(vec![hand[0]]))
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination)
+            );
+            assert_eq!(
+                module
+                    .apply(&state, &cards, turn, &Action::Pass)
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination)
+            );
+        }
     }
 }
