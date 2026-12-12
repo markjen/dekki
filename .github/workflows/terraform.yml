@@ -95,7 +95,9 @@ jobs:
   # instance cap, uptime checks off) are exercised on every infra
   # PR, not only when someone runs them by hand; the operator root
   # is in the matrix so the sandbox budget scope and the gated
-  # sandbox Firestore binding (#106) are exercised the same way.
+  # sandbox Firestore binding (#106) are exercised the same way, and
+  # the bootstrap root so the gated sandbox audit-bucket/timer-queue
+  # IAM-reader members (#106) are too.
   # Runs without cloud credentials, like the jobs above.
   terraform-test:
     strategy:
@@ -106,6 +108,7 @@ jobs:
           - infra/modules/firebase_apps
           - infra/envs/sandbox
           - infra/operator
+          - infra/bootstrap
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

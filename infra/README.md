@@ -81,9 +81,21 @@ or folder.
   47663055968 failed refreshing both bindings as the plan identity).
   The production plan identity holds it cross-project on staging,
   because the bootstrap root plan runs as that identity. The role
-  itself is defined in all three projects (sandbox included, #106),
-  but the sandbox bucket/queue members wait until the first sandbox
-  apply creates `dekki-audit-sandbox` and `dekki-timers-sandbox`.
+  itself is defined in all three projects (sandbox included, #106);
+  the sandbox bucket/queue members (own plan/apply plus the
+  production cross-project pair) are defined in code but gated off
+  (`enable_sandbox_iam_reader_members`, default false) until the
+  first sandbox apply creates `dekki-audit-sandbox` and
+  `dekki-timers-sandbox` — an IAM member on a nonexistent bucket or
+  queue would fail a bootstrap apply, so the operator flips the
+  gate after that first apply: set
+  `enable_sandbox_iam_reader_members = true` in the local
+  `terraform.tfvars` and the
+  `TF_VAR_ENABLE_SANDBOX_IAM_READER_MEMBERS` repository variable
+  to `true` (the CI bootstrap plans in `terraform-plan.yml` and
+  `drift.yml` read the gate from that variable, defaulting false,
+  and would otherwise plan to destroy the members), then re-apply
+  the bootstrap root.
   The sandbox Cloud Run service agent and `dekki-apply-sandbox`
   likewise hold `roles/artifactregistry.reader` on the staging
   `dekki` repository (mirroring production), so a sandbox apply can

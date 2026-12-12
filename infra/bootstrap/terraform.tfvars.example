@@ -3,3 +3,12 @@
 # repo variables TF_VAR_BILLING_ACCOUNT_ID / TF_VAR_OPERATOR_EMAIL.
 billing_account_id = "YOUR-BILLING-ACCOUNT-ID"
 operator_email     = "operator@example.com"
+
+# Leave unset (false) until the first sandbox apply creates
+# dekki-audit-sandbox and dekki-timers-sandbox (#106); then set true
+# here AND set the TF_VAR_ENABLE_SANDBOX_IAM_READER_MEMBERS repo
+# variable to true (the CI bootstrap plans read the gate from it,
+# defaulting false, and would otherwise plan to destroy the sandbox
+# members), then re-apply so plan/apply can refresh their IAM
+# bindings.
+# enable_sandbox_iam_reader_members = true

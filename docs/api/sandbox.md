@@ -76,8 +76,11 @@ happen by merging code:
    in `dekki-sandbox` and staging-repository image-pull reader for
    the sandbox Cloud Run service agent and `dekki-apply-sandbox`
    (mirroring production). The audit-bucket/timer-queue reader
-   members follow in a later bootstrap change, after the first
-   sandbox apply creates those resources.
+   members are defined in the same root but gated off
+   (`enable_sandbox_iam_reader_members`): the bucket and queue do
+   not exist until the first sandbox apply creates them, and an
+   IAM member on a nonexistent bucket or queue would fail a
+   bootstrap apply.
 2. The JWKS secret containers (`dekki-idp-jwks`, `dekki-task-jwks`)
    created with versions in `dekki-sandbox`; the deploy pipeline
    creates them in staging only.
@@ -93,7 +96,16 @@ happen by merging code:
    digest, then the operator flips
    `enable_sandbox_firestore_binding` and re-applies
    `infra/operator/` so the runtime identity the first apply
-   created can access Firestore, `service_url` set from the
+   created can access Firestore, flips
+   `enable_sandbox_iam_reader_members` — setting both
+   `enable_sandbox_iam_reader_members = true` in the operator's
+   bootstrap `terraform.tfvars` and the
+   `TF_VAR_ENABLE_SANDBOX_IAM_READER_MEMBERS` repository variable
+   to `true` (the CI bootstrap plans read the gate from that
+   variable, defaulting false; without it they would plan to
+   destroy the sandbox members and report drift) — and re-applies
+   the bootstrap root so plan/apply can refresh the sandbox
+   audit-bucket/timer-queue IAM bindings, `service_url` set from the
    `service_uri` output and a re-apply to enable timers, and
    sandbox-only invite keys seeded before invite joins can work.
 5. Domain verification for `dekki-sandbox`, the `sandbox.`
