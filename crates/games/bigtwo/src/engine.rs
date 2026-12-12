@@ -354,13 +354,55 @@ fn is_finish_order(finish_order: &[Seat]) -> bool {
             .all(|seat| is_seat(*seat) && !std::mem::replace(&mut seen[seat_index(*seat)], true))
 }
 
+/// Whether a completed state could have been produced by legal play
+/// against `cards`, per the `phase = "done"` branch of
+/// `FinishingOrderValid` and the hand-ending branch of `Play` in
+/// `spec/BigTwo.tla`: the finish order is a permutation of the four
+/// seats, the table is cleared (no current play, owner, passed seat, or
+/// card left in the Trick), the opening play happened, and the cards
+/// left match how the hand ended — under stop-on-first-out the winner
+/// emptied their hand and the other three still hold cards ranked by
+/// fewest left (ties by lower seat); otherwise the first three
+/// finishers emptied their hands and the last seat still holds cards.
+/// The turn still names the seat whose play ended the hand: the winner
+/// under stop-on-first-out, the third finisher otherwise.
+fn completed_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
+    if !state.opening_done
+        || !state.current_play.is_empty()
+        || state.current_owner.is_some()
+        || state.passed.iter().any(|passed| *passed)
+        || !cards.cards_in(Zone::Trick).is_empty()
+        || !is_finish_order(&state.finish_order)
+    {
+        return false;
+    }
+    let left = cards_left(cards);
+    if left.iter().any(|count| usize::from(*count) > HAND_SIZE) {
+        return false;
+    }
+    let order = &state.finish_order;
+    if state.stop_on_first_out {
+        state.turn == order[0]
+            && left[seat_index(order[0])] == 0
+            && order[1..].iter().all(|seat| left[seat_index(*seat)] > 0)
+            && order[1..].windows(2).all(|pair| {
+                (left[seat_index(pair[0])], pair[0].0) < (left[seat_index(pair[1])], pair[1].0)
+            })
+    } else {
+        state.turn == order[2]
+            && order[..3].iter().all(|seat| left[seat_index(*seat)] == 0)
+            && left[seat_index(order[3])] > 0
+    }
+}
+
 /// The result of a completed hand, or `None` while it is still in play.
-/// A restored state claiming completion with a finish order that is not
-/// a permutation of the four seats — no legal hand could produce one —
-/// also yields `None`, rather than naming a bogus winner.
+/// A restored state claiming completion that no legal hand could have
+/// produced (see [`completed_state_is_consistent`]) also yields
+/// `None`, rather than naming a bogus winner who would lead the next
+/// hand.
 #[must_use]
 pub fn hand_result(state: &BigTwoState, cards: &HandCards) -> Option<HandResult> {
-    if !state.is_complete() || !is_finish_order(&state.finish_order) {
+    if !state.is_complete() || !completed_state_is_consistent(state, cards) {
         return None;
     }
     Some(HandResult {
@@ -2008,11 +2050,17 @@ mod tests {
             state.finish_order = finish_order;
             assert_eq!(hand_result(&state, &cards), None, "no result for {state:?}");
         }
-        // A genuine permutation still scores.
+        // A genuine permutation over a deal nobody played out of does
+        // not score either: the first three finishers still hold all
+        // 13 cards (see the completed-state test below).
         let mut state = base;
         state.phase = Phase::Done;
         state.finish_order = vec![Seat(3), Seat(1), Seat(4), Seat(2)];
-        let result = hand_result(&state, &cards).expect("a full finish order scores");
+        assert_eq!(hand_result(&state, &cards), None);
+        let result = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
         assert_eq!(result.winner(), Some(Seat(3)));
         assert_eq!(tally_wins(std::slice::from_ref(&result)), [0, 0, 1, 0]);
         // A hand-built result naming a non-seat winner counts for nobody.
@@ -2021,6 +2069,119 @@ mod tests {
             cards_left: [0; SEATS as usize],
         };
         assert_eq!(tally_wins(&[bogus, result]), [0, 0, 1, 0]);
+    }
+
+    #[test]
+    fn restored_completed_state_breaking_done_invariants_yields_no_result() {
+        // The `phase = "done"` branch of `FinishingOrderValid` and the
+        // hand-ending branch of `Play` in `spec/BigTwo.tla`: a completed
+        // hand has a cleared table and cards left matching how it ended.
+        // A restored state claiming completion without those invariants
+        // would otherwise score, count a win, and name the next hand's
+        // leader from a finish order no legal hand produced.
+        // Default game: seats 3, 1, 4 went out in that order; seat 2 is
+        // last with two cards, and seat 4's play ended the hand.
+        let cards = hands_as_dealt([
+            Vec::new(),
+            vec![
+                card(Rank::Four, Suit::Diamonds),
+                card(Rank::Five, Suit::Diamonds),
+            ],
+            Vec::new(),
+            Vec::new(),
+        ]);
+        let base = BigTwoState {
+            opening: OpeningRule::ThreeOfDiamonds,
+            stop_on_first_out: false,
+            turn: Seat(4),
+            current_play: Vec::new(),
+            current_owner: None,
+            passed: [false; SEATS as usize],
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            phase: Phase::Done,
+            opening_done: true,
+        };
+        let result = hand_result(&base, &cards).expect("a legal completed hand scores");
+        assert_eq!(result.winner(), Some(Seat(3)));
+        assert_eq!(result.cards_left, [0, 2, 0, 0]);
+
+        let mut cases: Vec<(BigTwoState, HandCards)> = Vec::new();
+        // The last seat also emptied its hand: nobody is fourth.
+        cases.push((
+            base.clone(),
+            hands_as_dealt([Vec::new(), Vec::new(), Vec::new(), Vec::new()]),
+        ));
+        // A finisher still holds cards.
+        cases.push((
+            base.clone(),
+            hands_as_dealt([
+                vec![card(Rank::Four, Suit::Diamonds)],
+                vec![
+                    card(Rank::Five, Suit::Diamonds),
+                    card(Rank::Six, Suit::Diamonds),
+                ],
+                Vec::new(),
+                Vec::new(),
+            ]),
+        ));
+        // The table was never cleared.
+        let mut state = base.clone();
+        state.current_play = vec![card(Rank::Three, Suit::Clubs)];
+        state.current_owner = Some(Seat(4));
+        let mut table_cards = cards.clone();
+        table_cards
+            .move_card(card(Rank::Three, Suit::Clubs), Zone::Discard, Zone::Trick)
+            .expect("3♣ starts in the discard");
+        cases.push((state, table_cards));
+        // A card is stranded in the Trick with no current play.
+        let mut stranded = cards.clone();
+        stranded
+            .move_card(card(Rank::Three, Suit::Clubs), Zone::Discard, Zone::Trick)
+            .expect("3♣ starts in the discard");
+        cases.push((base.clone(), stranded));
+        // A seat is still marked passed, the opening never happened, or
+        // the turn names a seat whose play did not end the hand.
+        let mut state = base.clone();
+        state.passed[1] = true;
+        cases.push((state, cards.clone()));
+        let mut state = base.clone();
+        state.opening_done = false;
+        cases.push((state, cards.clone()));
+        let mut state = base.clone();
+        state.turn = Seat(2);
+        cases.push((state, cards.clone()));
+        // Stop-on-first-out: the winner is out, but places 2-4 are not
+        // ranked by fewest cards left (seat 1 holds one, seat 4 holds
+        // two, yet seat 4 is ranked ahead of seat 1).
+        let stop_cards = hands_as_dealt([
+            vec![card(Rank::Four, Suit::Diamonds)],
+            vec![
+                card(Rank::Five, Suit::Diamonds),
+                card(Rank::Six, Suit::Diamonds),
+                card(Rank::Seven, Suit::Diamonds),
+            ],
+            Vec::new(),
+            vec![
+                card(Rank::Eight, Suit::Diamonds),
+                card(Rank::Nine, Suit::Diamonds),
+            ],
+        ]);
+        let mut state = base.clone();
+        state.stop_on_first_out = true;
+        state.turn = Seat(3);
+        state.finish_order = vec![Seat(3), Seat(4), Seat(1), Seat(2)];
+        cases.push((state, stop_cards.clone()));
+        // The same cards ranked legally do score.
+        let mut state = base;
+        state.stop_on_first_out = true;
+        state.turn = Seat(3);
+        state.finish_order = vec![Seat(3), Seat(1), Seat(4), Seat(2)];
+        let result = hand_result(&state, &stop_cards).expect("ranked by cards left scores");
+        assert_eq!(result.cards_left, [1, 3, 0, 2]);
+
+        for (state, cards) in cases {
+            assert_eq!(hand_result(&state, &cards), None, "no result for {state:?}");
+        }
     }
 
     #[test]
