@@ -379,6 +379,23 @@ Iterable<int> _occurrenceStarts(String haystack, String needle) sync* {
   }
 }
 
+/// Whether any token is a reserved word, or consecutive tokens join
+/// to spell one (separator evasion: `a.d.m.i.n`, `ad-min`). Joining
+/// stops at token boundaries, so innocent words that merely contain a
+/// reserved word inside one token (`badminton`, `flagstaff`) pass.
+/// Mirrors `contains_reserved_word` in `crates/service/src/safety/names.rs`.
 bool _containsReservedWord(String skeleton) {
-  return _tokens(skeleton).any(_reservedWords.contains);
+  final tokens = _tokens(skeleton).toList();
+  final longest = _reservedWords.fold(0, (max, word) {
+    return word.length > max ? word.length : max;
+  });
+  for (var start = 0; start < tokens.length; start++) {
+    final joined = StringBuffer();
+    for (var end = start; end < tokens.length; end++) {
+      joined.write(tokens[end]);
+      if (joined.length > longest) break;
+      if (_reservedWords.contains(joined.toString())) return true;
+    }
+  }
+  return false;
 }

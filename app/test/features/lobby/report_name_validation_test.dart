@@ -256,6 +256,37 @@ void main() {
       );
     });
 
+    test('reserved separator evasion is rejected', () {
+      for (final name in [
+        'a.d.m.i.n',
+        'ad-min',
+        'the a.d.m.i.n',
+        's t a f f',
+        'sup-port',
+        'dek ki',
+      ]) {
+        expect(
+          validateName(NameKind.displayName, name).rejection,
+          NameRejection.reservedWord,
+          reason: name,
+        );
+      }
+      // Innocent words that merely contain a reserved word as a
+      // substring of one token still pass.
+      for (final name in [
+        'Badminton',
+        'Flagstaff',
+        'Supporter',
+        'Systematic',
+      ]) {
+        expect(
+          validateName(NameKind.displayName, name).isValid,
+          isTrue,
+          reason: name,
+        );
+      }
+    });
+
     test('rejection codes match the server', () {
       expect(NameRejection.empty.code, 'empty');
       expect(NameRejection.tooLong.code, 'too_long');

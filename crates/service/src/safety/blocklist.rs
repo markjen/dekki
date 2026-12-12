@@ -56,7 +56,9 @@ pub const BLOCKED_WORDS: &[&str] = &[
 /// Words a display name may not impersonate: the product, its staff roles
 /// and generic authority names. A token match rejects, so `admin` blocks
 /// both `admin` and `the admin`, while `administrator` is covered by its
-/// own entry.
+/// own entry. Consecutive tokens that join to spell a reserved word also
+/// reject (`a.d.m.i.n`, `ad-min`); a reserved word buried inside one
+/// innocent token (`badminton`) does not.
 pub const RESERVED_WORDS: &[&str] = &[
     "admin",
     "administrator",
