@@ -52,7 +52,9 @@ p95 (`dekki_poll_latency_ms`). On lockout events, `scope` is `code` or `ip`,
 and `bucket` is a truncated hash of the rate-limit bucket key. Filter
 in Cloud Logging on `jsonPayload.event`. Table IDs appear only as
 truncated hashes.
-Free text is scrubbed of cards, invite codes, bearer <redacted> and JWTs
+Every string field value is scrubbed centrally in the emit path
+(nested values included, reserved `severity`/`event` fields
+dropped) of cards, invite codes, bearer <redacted> and JWTs
 (`crates/service/src/logging.rs`); the redaction test in CI
 (`crates/service/tests/redaction.rs`) runs a hand and greps the
 emitted logs and crash payloads for card and code patterns. Client
