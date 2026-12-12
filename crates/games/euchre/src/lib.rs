@@ -10,10 +10,10 @@
 //! them, one hand at a time.
 //!
 //! A hand is one deal through one scoring. The run layer
-//! (`dekki-table`, #64) owns the match: it keeps the team scores and
-//! rotates the dealer with [`Euchre::next_dealer`], dealing each new
-//! hand with [`Euchre::deal_with_dealer`]; [`rules::match_winner`]
-//! tells it when the match is over.
+//! (`dekki-table`, #64) owns the match: it keeps the team scores,
+//! rotates the dealer each hand, and deals that seat as the dealer
+//! through [`GameModule::deal_with_dealer`] (#79);
+//! [`rules::match_winner`] tells it when the match is over.
 
 pub mod rules;
 
@@ -372,8 +372,9 @@ impl Euchre {
     }
 
     /// Deal a hand with `dealer` dealing. The run layer calls this
-    /// with its rotating dealer; [`GameModule::deal`] draws the first
-    /// hand's dealer from entropy instead.
+    /// with its rotating dealer (through
+    /// [`GameModule::deal_with_dealer`]); [`GameModule::deal`] with no
+    /// dealer supplied draws one from entropy instead.
     ///
     /// # Errors
     ///
@@ -522,10 +523,29 @@ impl GameModule for Euchre {
         seats: u8,
         entropy: &mut dyn Entropy,
     ) -> Result<Dealt<Self::State, Self::Event>, Self::Error> {
-        // The first hand's dealer is drawn from entropy; later hands
-        // use the run's rotating dealer via `deal_with_dealer`.
+        // With no dealer supplied the dealer is drawn from entropy;
+        // the run layer supplies its rotating dealer through the
+        // trait's `deal_with_dealer` below.
         let dealer = Seat(u8::try_from(uniform_below(entropy, 4).unwrap_or(0) + 1).unwrap_or(1));
         self.deal_with_dealer(config, seats, dealer, entropy)
+    }
+
+    /// Deal with the run's rotating dealer (#79): bidding starts left
+    /// of that seat, not left of an entropy draw. Euchre is score-only,
+    /// so the starting stacks are ignored, as in the default
+    /// `deal_with_stacks`.
+    fn deal_with_dealer(
+        &self,
+        config: &Self::Config,
+        seats: u8,
+        stacks: &[u64],
+        dealer: Seat,
+        entropy: &mut dyn Entropy,
+    ) -> Result<Dealt<Self::State, Self::Event>, Self::Error> {
+        let _ = stacks;
+        // The inherent four-argument deal; the trait method being
+        // defined here is the five-argument one.
+        Euchre::deal_with_dealer(self, config, seats, dealer, entropy)
     }
 
     fn legal_actions(
@@ -889,6 +909,39 @@ mod tests {
                 .deal_with_dealer(&defend_alone, 4, Seat(1), &mut entropy)
                 .is_ok(),
             "the defend-alone flip deals like any other config"
+        );
+    }
+
+    #[test]
+    fn trait_deal_with_dealer_pins_the_run_dealer() {
+        // #79 service-flow wiring: the trait path the table flow's Deal
+        // step calls deals the run's rotating dealer, ignoring the
+        // chip stacks a score-only game does not use.
+        let mut entropy = DeterministicEntropy::new(13);
+        let dealt = GameModule::deal_with_dealer(
+            &Euchre,
+            &Config::default(),
+            4,
+            &[200, 200, 200, 200],
+            Seat(3),
+            &mut entropy,
+        )
+        .expect("deal with dealer");
+        let state = dealt.transition.state;
+        assert_eq!(state.dealer, Seat(3));
+        assert_eq!(state.turn, Seat(4), "bidding starts left of the dealer");
+        // A dealer outside the four seats refuses.
+        assert_eq!(
+            GameModule::deal_with_dealer(
+                &Euchre,
+                &Config::default(),
+                4,
+                &[200, 200, 200, 200],
+                Seat(5),
+                &mut entropy,
+            )
+            .unwrap_err(),
+            Error::WrongSeatCount
         );
     }
 
