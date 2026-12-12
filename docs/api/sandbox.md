@@ -81,9 +81,15 @@ happen by merging code:
    not exist until the first sandbox apply creates them, and an
    IAM member on a nonexistent bucket or queue would fail a
    bootstrap apply.
-2. The JWKS secret containers (`dekki-idp-jwks`, `dekki-task-jwks`)
-   created with versions in `dekki-sandbox`; the deploy pipeline
-   creates them in staging only.
+2. ~~The JWKS secret containers~~ — no longer a manual step:
+   `terraform-apply.yml` seeds `dekki-idp-jwks` and
+   `dekki-task-jwks` in `dekki-sandbox` itself (creating the
+   containers if missing, writing a fresh version of the public
+   key sets) before planning a sandbox apply, as
+   `dekki-apply-sandbox`, which holds `secretmanager.admin` from
+   the bootstrap root in step 1. The deploy pipeline still creates
+   the staging pair; nothing deploys to the sandbox, so the apply
+   workflow carries this instead.
 3. An operator apply of `infra/operator/`, which now defines the
    sandbox billing budget in code ($25/month placeholder, 50/90/100%
    alerts; it needs nothing from the sandbox root, so it can be in
