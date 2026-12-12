@@ -32,7 +32,13 @@ jobs:
           java-version: "17"
           # Cache Gradle dependencies to reduce Maven Central requests (#163).
           cache: gradle
-          cache-dependency-path: app/android/**/*.gradle*
+          # Plugins add Android dependencies through pubspec.lock, so it is
+          # part of the key: otherwise a plugin change keeps an exact cache
+          # hit that never re-saves, and its new artifacts are fetched from
+          # Maven Central on every run (#778).
+          cache-dependency-path: |
+            app/android/**/*.gradle*
+            app/pubspec.lock
 
       - name: Set up pinned Flutter SDK
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
