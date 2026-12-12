@@ -12,10 +12,14 @@
 //!
 //! The reads are read-time projections over the committed log (see
 //! `dekki_table::projection`): no worker, no second store. Hand summaries
-//! come from `HandStarted` events; a hand with no settlement event is in
-//! progress (outcome unspecified, `completed_at_unix_ms` 0) until the
-//! service machine runs game flow and emits settlements (#73). Chip rows
-//! come from chip-bearing events, mapped by `projection::chip_entry`.
+//! come from `HandStarted` events plus the hand's settlement rows in the
+//! log (#288): `Reason::Award` entries make the outcome played and carry
+//! the per-member awards, and a hand whose commits were refunded in full
+//! with no awards was voided. A hand with neither is in progress
+//! (outcome unspecified). Scores and `completed_at_unix_ms` stay unset:
+//! the log records neither per-hand scores nor event wall-clock times.
+//! Chip rows come from chip-bearing events, mapped by
+//! `projection::chip_entry`.
 //!
 //! `GetHand` card faces are decided by the #55 visibility function:
 //! the hand's stored public card events (#452) are replayed through
@@ -38,9 +42,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use dekki_auth::{Principal, Verifier};
 use dekki_proto::v1::{
     CardList, CardsRevealed, ChipEntry, EventView, GameSelected, GetHandRequest, GetHandResponse,
-    HandStarted, ListChipEntriesRequest, ListChipEntriesResponse, ListHandsRequest,
-    ListHandsResponse, ListMySessionsRequest, ListMySessionsResponse, PlayedCards, SessionSummary,
-    event_view,
+    HandOutcome, HandStarted, ListChipEntriesRequest, ListChipEntriesResponse, ListHandsRequest,
+    ListHandsResponse, ListMySessionsRequest, ListMySessionsResponse, MemberAmount, PlayedCards,
+    SessionSummary, event_view,
 };
 use dekki_rules_core::{
     Card, CardMoved, Dealt, Entropy, GameModule, HandCards, Seat, Transition, Viewer, Zone,
@@ -52,8 +56,8 @@ use dekki_table::{
     command::{CommandError, Head, Sequenced},
     lifecycle::MemberId,
     projection::{
-        HandStart, chip_entry, clamp_page_size, decode_cursor_token, hand_id_for, page,
-        summarize_hand,
+        HandSettlement, HandStart, chip_entry, clamp_page_size, decode_cursor_token, hand_id_for,
+        page, summarize_hand,
     },
 };
 
@@ -87,6 +91,7 @@ where
         let _member = self.history_member(&head, principal)?;
         let events = self.read_all_events(&table)?;
         let starts = hand_starts(&events);
+        let settlements = hand_settlements(&events);
         // Newest first.
         let mut starts: Vec<&HandStart> = starts.iter().collect();
         starts.reverse();
@@ -102,7 +107,7 @@ where
         Ok(ListHandsResponse {
             hands: items
                 .iter()
-                .map(|start| summarize_hand(start, None))
+                .map(|start| summarize_hand(start, settlements.get(&start.hand_id)))
                 .collect(),
             next_page_token,
         })
@@ -142,8 +147,9 @@ where
         let after = decode_page_token(&request.page_token)?;
         let (items, next_page_token) =
             page(&projected, |view| view.cursor, after, false, page_size);
+        let settlements = hand_settlements(&events);
         Ok(GetHandResponse {
-            hand: Some(summarize_hand(start, None)),
+            hand: Some(summarize_hand(start, settlements.get(&start.hand_id))),
             events: items.into_iter().cloned().collect(),
             next_page_token,
         })
@@ -417,6 +423,90 @@ fn hand_starts(events: &[Sequenced<TableEvent>]) -> Vec<HandStart> {
         }
     }
     starts
+}
+
+/// The settlement each hand's chip rows prove, keyed by hand ID.
+///
+/// A hand's rows are the `ChipAdjusted` entries stamped with a hand
+/// (`entry.hand`) between its `HandStarted` and the next one — the same
+/// attribution `list_chip_entries` uses for a row's linked hand.
+/// Settlement awards (#288) are only appended when a finished hand
+/// settles, so any award row makes the outcome played, with awards
+/// aggregated per member in member order. A voided (aborted) hand
+/// refunds every escrowed chip and pays no awards; a mid-hand uncalled
+/// return always leaves the matched pot in escrow, so commits refunded
+/// in full with no awards can only be the void. Anything else — a hand
+/// still in progress, or a score-only hand the log carries no result
+/// for — has no settlement here. Scores and the completion time are
+/// not in the log, so they stay unset.
+fn hand_settlements(events: &[Sequenced<TableEvent>]) -> BTreeMap<String, HandSettlement> {
+    #[derive(Default)]
+    struct Rows {
+        awards: BTreeMap<MemberId, u64>,
+        committed: i128,
+        refunded: i128,
+    }
+    let mut by_hand: BTreeMap<String, Rows> = BTreeMap::new();
+    let mut current: Option<String> = None;
+    for sequenced in events {
+        match &sequenced.event {
+            TableEvent::HandStarted { .. } => {
+                current = Some(hand_id_for(sequenced.cursor));
+            }
+            TableEvent::ChipAdjusted { entry } if entry.hand.is_some() => {
+                let Some(hand_id) = &current else { continue };
+                let rows = by_hand.entry(hand_id.clone()).or_default();
+                match entry.reason {
+                    dekki_ledger::Reason::Award => {
+                        if let Ok(amount) = u64::try_from(entry.amount)
+                            && amount > 0
+                        {
+                            let total = rows.awards.entry(entry.member).or_default();
+                            *total = total.saturating_add(amount);
+                        }
+                    }
+                    dekki_ledger::Reason::Commit(_) => {
+                        rows.committed += i128::from(entry.amount);
+                    }
+                    dekki_ledger::Reason::Refund => {
+                        rows.refunded += i128::from(entry.amount);
+                    }
+                    dekki_ledger::Reason::Grant(_)
+                    | dekki_ledger::Reason::Correction(_)
+                    | dekki_ledger::Reason::Removal(_) => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    by_hand
+        .into_iter()
+        .filter_map(|(hand_id, rows)| {
+            let outcome = if !rows.awards.is_empty() {
+                HandOutcome::Played
+            } else if rows.committed < 0 && rows.refunded == -rows.committed {
+                HandOutcome::Void
+            } else {
+                return None;
+            };
+            Some((
+                hand_id,
+                HandSettlement {
+                    outcome,
+                    awards: rows
+                        .awards
+                        .into_iter()
+                        .map(|(member, amount)| MemberAmount {
+                            member_id: member.0.to_string(),
+                            amount,
+                        })
+                        .collect(),
+                    scores: Vec::new(),
+                    completed_at_unix_ms: 0,
+                },
+            ))
+        })
+        .collect()
 }
 
 /// Decode a history page token: empty means the first page.
@@ -996,6 +1086,157 @@ mod tests {
         assert!(hand.awards.is_empty());
         assert_eq!(hand.completed_at_unix_ms, 0);
         assert_eq!(listed.next_page_token, "");
+    }
+
+    #[test]
+    fn settled_hand_reports_played_outcome_and_aggregated_awards() {
+        // Settlement award rows (#288) in the log make the summary
+        // played, with awards aggregated per member in member order,
+        // in both ListHands and GetHand.
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let table = TableId(session_id.clone());
+        let award = |seq: u64, member: MemberId, amount: i64| TableEvent::ChipAdjusted {
+            entry: dekki_ledger::Entry {
+                seq,
+                session: session_id.clone(),
+                member,
+                actor: None,
+                hand: Some(1),
+                reason: dekki_ledger::Reason::Award,
+                amount,
+                balance: 0,
+            },
+        };
+        append_events(
+            &service,
+            &table,
+            vec![
+                award(100, MemberId(3), 50),
+                award(101, MemberId(2), 100),
+                award(102, MemberId(2), 25),
+            ],
+        );
+        let listed = service
+            .list_hands(
+                &principal("owner"),
+                &ListHandsRequest {
+                    session_id: session_id.clone(),
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("list succeeds");
+        let hand = &listed.hands[0];
+        assert_eq!(hand.outcome, dekki_proto::v1::HandOutcome::Played as i32);
+        assert_eq!(
+            hand.awards,
+            vec![
+                MemberAmount {
+                    member_id: "2".to_owned(),
+                    amount: 125,
+                },
+                MemberAmount {
+                    member_id: "3".to_owned(),
+                    amount: 50,
+                },
+            ]
+        );
+        // The log carries no scores or wall-clock completion time.
+        assert!(hand.scores.is_empty());
+        assert_eq!(hand.completed_at_unix_ms, 0);
+        let fetched = service
+            .get_hand(
+                &principal("owner"),
+                &GetHandRequest {
+                    session_id,
+                    hand_id: hand.hand_id.clone(),
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("get succeeds");
+        assert_eq!(fetched.hand.expect("summary"), *hand);
+    }
+
+    #[test]
+    fn aborted_hand_reports_void_outcome() {
+        // Ending an unfinished hand refunds the blinds in full and pays
+        // no awards: the summary is void, not in progress.
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let table = TableId(session_id.clone());
+        execute_command(
+            &service,
+            &table,
+            &principal("owner"),
+            TableCommand::EndHand,
+            10,
+        );
+        let listed = service
+            .list_hands(
+                &principal("owner"),
+                &ListHandsRequest {
+                    session_id,
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("list succeeds");
+        assert_eq!(listed.hands.len(), 1);
+        assert_eq!(
+            listed.hands[0].outcome,
+            dekki_proto::v1::HandOutcome::Void as i32
+        );
+        assert!(listed.hands[0].awards.is_empty());
+    }
+
+    #[test]
+    fn partial_refund_without_awards_stays_in_progress() {
+        // A mid-hand uncalled return refunds only the excess; the
+        // matched pot stays in escrow, so the hand is not void.
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let table = TableId(session_id.clone());
+        let row = |seq: u64, reason: dekki_ledger::Reason, amount: i64| TableEvent::ChipAdjusted {
+            entry: dekki_ledger::Entry {
+                seq,
+                session: session_id.clone(),
+                member: MemberId(2),
+                actor: Some(MemberId(2)),
+                hand: Some(1),
+                reason,
+                amount,
+                balance: 0,
+            },
+        };
+        append_events(
+            &service,
+            &table,
+            vec![
+                row(
+                    100,
+                    dekki_ledger::Reason::Commit(dekki_ledger::RequestId(1)),
+                    -40,
+                ),
+                row(101, dekki_ledger::Reason::Refund, 15),
+            ],
+        );
+        let listed = service
+            .list_hands(
+                &principal("owner"),
+                &ListHandsRequest {
+                    session_id,
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("list succeeds");
+        assert_eq!(
+            listed.hands[0].outcome,
+            dekki_proto::v1::HandOutcome::Unspecified as i32
+        );
+        assert!(listed.hands[0].awards.is_empty());
     }
 
     #[test]
@@ -2158,5 +2399,81 @@ mod tests {
                 (1, "hand-5".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn hand_settlements_attribute_rows_to_their_own_hand() {
+        // Rows belong to the latest hand started before them: the first
+        // hand settles played (an uncalled return plus awards), the
+        // second is still in progress and inherits nothing, and rows
+        // with no hand stamp (host adjustments) settle nothing.
+        let chip = |cursor: u64,
+                    member: u64,
+                    hand: Option<u32>,
+                    reason: dekki_ledger::Reason,
+                    amount: i64| Sequenced {
+            cursor,
+            version: cursor,
+            event: TableEvent::ChipAdjusted {
+                entry: dekki_ledger::Entry {
+                    seq: cursor,
+                    session: "tbl-1".to_owned(),
+                    member: MemberId(member),
+                    actor: None,
+                    hand,
+                    reason,
+                    amount,
+                    balance: 0,
+                },
+            },
+        };
+        let started = |cursor: u64| Sequenced {
+            cursor,
+            version: cursor,
+            event: TableEvent::HandStarted {
+                rules: holdem_rules(),
+                game_run_id: "run-a".to_owned(),
+            },
+        };
+        let events = vec![
+            // A host grant before any hand: no hand stamp, ignored.
+            chip(
+                1,
+                2,
+                None,
+                dekki_ledger::Reason::Grant("funding".to_owned()),
+                100,
+            ),
+            started(2),
+            chip(
+                3,
+                2,
+                Some(1),
+                dekki_ledger::Reason::Commit(dekki_ledger::RequestId(1)),
+                -40,
+            ),
+            chip(4, 2, Some(1), dekki_ledger::Reason::Refund, 15),
+            chip(5, 2, Some(1), dekki_ledger::Reason::Award, 25),
+            started(6),
+            chip(
+                7,
+                3,
+                Some(2),
+                dekki_ledger::Reason::Commit(dekki_ledger::RequestId(2)),
+                -2,
+            ),
+        ];
+        let settlements = hand_settlements(&events);
+        assert_eq!(settlements.len(), 1);
+        let settled = settlements.get("hand-2").expect("first hand settled");
+        assert_eq!(settled.outcome, HandOutcome::Played);
+        assert_eq!(
+            settled.awards,
+            vec![MemberAmount {
+                member_id: "2".to_owned(),
+                amount: 25,
+            }]
+        );
+        assert!(!settlements.contains_key("hand-6"));
     }
 }

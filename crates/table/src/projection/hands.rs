@@ -1,11 +1,11 @@
-//! Hand summaries: the facts a hand start and (once the service machine
-//! runs game flow, #73) a hand settlement contribute to `HandSummary`.
+//! Hand summaries: the facts a hand start and its settlement rows in
+//! the committed log contribute to `HandSummary`.
 //!
 //! A hand's ID is derived from its start cursor, so it is stable across
 //! reads and unique within its table. A hand with no settlement yet is
 //! in progress: its outcome is `HAND_OUTCOME_UNSPECIFIED`, its awards and
-//! scores are empty, and `completed_at_unix_ms` is 0 (unset) until a
-//! settlement event closes it.
+//! scores are empty, and `completed_at_unix_ms` is 0 (unset) until
+//! settlement rows in the log close it.
 
 use dekki_proto::v1::{GameRules, GameScore, HandOutcome, HandSummary, MemberAmount};
 
