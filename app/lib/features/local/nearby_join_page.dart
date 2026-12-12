@@ -213,7 +213,11 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
         }
       }),
       onError: (Object error) {
-        if (!mounted) return;
+        // Only the searching step falls back: a late discovery error
+        // must not yank the player off the code step they returned
+        // to, or off a pairing confirmation for a host already
+        // found.
+        if (!mounted || _step != _Step.searching) return;
         _searchTimer?.cancel();
         setState(() {
           _step = error is LocalDiscoveryDenied
@@ -226,6 +230,11 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
 
   void _stopSearching(_Step step) {
     _searchTimer?.cancel();
+    // Actually stop browsing: leaving the subscription live keeps
+    // the platform discovery running and lets a late error or
+    // record from the abandoned search reach the next step.
+    unawaited(_subscription?.cancel());
+    _subscription = null;
     setState(() {
       _message = null;
       _searchTimedOut = false;
