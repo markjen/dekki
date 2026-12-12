@@ -501,6 +501,34 @@ class DekkiClient {
     ),
   );
 
+  /// Grant, correct or remove chips for one member ([memberId]):
+  /// [delta] is the signed chip change, [reason] the host's required
+  /// note (recorded as the ledger reason), and [kind] must match the
+  /// sign of [delta] (grant positive, correction either sign, removal
+  /// negative). Leader only, between hands.
+  Future<ApplyCommandResponse> adjustStack(
+    String sessionId,
+    String memberId,
+    Int64 delta,
+    String reason,
+    AdjustKind kind, {
+    ApplyOptions options = const ApplyOptions(),
+  }) => applyCommand(
+    ApplyCommandRequest(
+      sessionId: sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
+      authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
+      expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
+      adjustStack: AdjustStack(
+        memberId: memberId,
+        delta: delta,
+        reason: reason,
+        kind: kind,
+      ),
+    ),
+  );
+
   /// Page events after a cursor. `nextCursor` is the cursor to pass next;
   /// `hasMore` says another page follows. When the cursor has fallen out of
   /// the retained log the server answers with a `resetSnapshot` instead of

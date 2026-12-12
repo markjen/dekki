@@ -104,7 +104,7 @@ void main() {
   );
 
   test(
-    'setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips, moveDeal, setDefaultStack and removeMember send the same commands as the TS helpers',
+    'setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips, moveDeal, setDefaultStack, removeMember and adjustStack send the same commands as the TS helpers',
     () async {
       final sent = <({Uri url, ApplyCommandRequest request})>[];
       final client = DekkiClient(
@@ -249,8 +249,27 @@ void main() {
         ),
       );
       await client.removeMember('table', 'member-4');
+      await client.adjustStack(
+        'table',
+        'member-5',
+        Int64(250),
+        'rebuy',
+        AdjustKind.ADJUST_KIND_GRANT,
+        options: ApplyOptions(
+          requestId: 'adjust-stack-request',
+          expectedStateVersion: Int64(16),
+          authorityEpoch: Int64(3),
+        ),
+      );
+      await client.adjustStack(
+        'table',
+        'member-6',
+        Int64(-100),
+        'correction',
+        AdjustKind.ADJUST_KIND_CORRECTION,
+      );
 
-      expect(sent, hasLength(23));
+      expect(sent, hasLength(25));
       for (final entry in sent) {
         expect(
           entry.url.toString(),
@@ -472,6 +491,38 @@ void main() {
       expect(removedDefault.removeMember.memberId, 'member-4');
       expect(removedDefault.requestId, isNotEmpty);
       expect(removedDefault.expectedStateVersion, Int64.ZERO);
+
+      final adjusted = sent[23].request;
+      expect(adjusted.sessionId, 'table');
+      expect(adjusted.requestId, 'adjust-stack-request');
+      expect(adjusted.expectedStateVersion, Int64(16));
+      expect(adjusted.authorityEpoch, Int64(3));
+      expect(
+        adjusted.whichCommand(),
+        ApplyCommandRequest_Command.adjustStack,
+      );
+      expect(adjusted.hasAdjustStack(), isTrue);
+      expect(adjusted.adjustStack.memberId, 'member-5');
+      expect(adjusted.adjustStack.delta, Int64(250));
+      expect(adjusted.adjustStack.reason, 'rebuy');
+      expect(adjusted.adjustStack.kind, AdjustKind.ADJUST_KIND_GRANT);
+
+      // Default options still send the adjustStack command, with a
+      // generated request ID rather than an empty one.
+      final adjustedDefault = sent[24].request;
+      expect(
+        adjustedDefault.whichCommand(),
+        ApplyCommandRequest_Command.adjustStack,
+      );
+      expect(adjustedDefault.adjustStack.memberId, 'member-6');
+      expect(adjustedDefault.adjustStack.delta, Int64(-100));
+      expect(adjustedDefault.adjustStack.reason, 'correction');
+      expect(
+        adjustedDefault.adjustStack.kind,
+        AdjustKind.ADJUST_KIND_CORRECTION,
+      );
+      expect(adjustedDefault.requestId, isNotEmpty);
+      expect(adjustedDefault.expectedStateVersion, Int64.ZERO);
     },
   );
 
