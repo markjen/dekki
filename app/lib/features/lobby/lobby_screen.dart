@@ -1228,27 +1228,59 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'Pot ${formatChips(railHand.pot)}',
-                      style: Theme.of(context).textTheme.titleMedium,
+                    // The rail card as a screen reader meets it
+                    // (#115), mirroring the game centres (#657-#660):
+                    // the pot is the card's heading and a live
+                    // region, the public cards are one live stop
+                    // naming the cards in words instead of a stop
+                    // per card, and the actor line is live, so a
+                    // spectator is told as the hand moves instead of
+                    // meeting plain text that merged into the
+                    // seated count above. Only the public board is
+                    // named; no private cards reach this card. The
+                    // visible text never changes.
+                    Semantics(
+                      container: true,
+                      header: true,
+                      liveRegion: true,
+                      child: Text(
+                        'Pot ${formatChips(railHand.pot)}',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
                     ),
                     const SizedBox(height: 12),
                     if (railHand.board.isNotEmpty)
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final card in railHand.board)
-                            DekkiPlayingCard(card: card),
-                        ],
+                      Semantics(
+                        container: true,
+                        liveRegion: true,
+                        label:
+                            'Public cards: '
+                            '${railHand.board.map((card) => card.accessibleName).join(', ')}',
+                        excludeSemantics: true,
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final card in railHand.board)
+                              DekkiPlayingCard(card: card),
+                          ],
+                        ),
                       )
                     else
-                      const Text('No public cards yet.'),
+                      Semantics(
+                        container: true,
+                        liveRegion: true,
+                        child: const Text('No public cards yet.'),
+                      ),
                     const SizedBox(height: 12),
-                    Text(
-                      actingName == null
-                          ? 'Waiting for the next play'
-                          : '$actingName to act',
+                    Semantics(
+                      container: true,
+                      liveRegion: true,
+                      child: Text(
+                        actingName == null
+                            ? 'Waiting for the next play'
+                            : '$actingName to act',
+                      ),
                     ),
                   ],
                 ),
