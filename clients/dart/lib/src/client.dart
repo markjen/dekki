@@ -584,6 +584,27 @@ class DekkiClient {
     ListHandsResponse.fromBuffer,
   );
 
+  /// Fetch one hand's summary and a page of its events, in cursor
+  /// order. Pass the previous page's `nextPageToken` as [pageToken]
+  /// to continue; an empty `nextPageToken` means there are no more
+  /// pages. [pageSize] defaults to 50; the server clamps larger
+  /// values to 100.
+  Future<GetHandResponse> getHand(
+    String sessionId,
+    String handId, {
+    String? pageToken,
+    int pageSize = 50,
+  }) => _call(
+    'GetHand',
+    GetHandRequest(
+      sessionId: sessionId,
+      handId: handId,
+      pageToken: pageToken ?? '',
+      pageSize: pageSize,
+    ),
+    GetHandResponse.fromBuffer,
+  );
+
   /// Page events after a cursor. `nextCursor` is the cursor to pass next;
   /// `hasMore` says another page follows. When the cursor has fallen out of
   /// the retained log the server answers with a `resetSnapshot` instead of

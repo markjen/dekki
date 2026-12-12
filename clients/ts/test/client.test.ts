@@ -29,6 +29,8 @@ import {
 } from '../src/gen/dekki/card/v1/commands_pb';
 import { ErrorInfoSchema } from '../src/gen/dekki/card/v1/common_pb';
 import {
+  GetHandRequestSchema,
+  GetHandResponseSchema,
   ListHandsRequestSchema,
   ListHandsResponseSchema,
   ListMySessionsRequestSchema,
@@ -929,6 +931,65 @@ test('listHands pages a session hands like the Dart helper', async () => {
       'http://localhost/dekki.card.v1.CardTableService/ListHands',
     );
     assert.equal(entry.request.sessionId, 'table-1');
+  }
+  assert.equal(sent[0]?.request.pageToken, 'page-2');
+  assert.equal(sent[0]?.request.pageSize, 2);
+  assert.equal(sent[1]?.request.pageToken, '');
+  assert.equal(sent[1]?.request.pageSize, 50);
+});
+
+test('getHand fetches a hand summary and event page like the Dart helper', async () => {
+  type SentRequest = ReturnType<typeof fromBinary<typeof GetHandRequestSchema>>;
+  const sent: { url: string; request: SentRequest }[] = [];
+  const client = new DekkiClient('http://localhost', {
+    fetch: async (url, init) => {
+      sent.push({
+        url: String(url),
+        request: fromBinary(
+          GetHandRequestSchema,
+          new Uint8Array(init?.body as Uint8Array),
+        ),
+      });
+      const body = toBinary(
+        GetHandResponseSchema,
+        create(GetHandResponseSchema, {
+          hand: {
+            handId: 'hand-9',
+            handNumber: 9n,
+            outcome: HandOutcome.PLAYED,
+            gameRunId: 'run-1',
+            completedAtUnixMs: 5678n,
+          },
+          events: [{ cursor: 41n }],
+          nextPageToken: 'next-page',
+        }),
+      );
+      return new Response(Buffer.from(body), { status: 200 });
+    },
+  });
+
+  const page = await client.getHand('table-1', 'hand-9', {
+    pageToken: 'page-2',
+    pageSize: 2,
+  });
+  assert.equal(page.hand?.handId, 'hand-9');
+  assert.equal(page.hand?.handNumber, 9n);
+  assert.equal(page.hand?.outcome, HandOutcome.PLAYED);
+  assert.equal(page.events.length, 1);
+  assert.equal(page.events[0]?.cursor, 41n);
+  assert.equal(page.nextPageToken, 'next-page');
+
+  // Default options read the first page at the default size.
+  await client.getHand('table-1', 'hand-9');
+
+  assert.equal(sent.length, 2);
+  for (const entry of sent) {
+    assert.equal(
+      entry.url,
+      'http://localhost/dekki.card.v1.CardTableService/GetHand',
+    );
+    assert.equal(entry.request.sessionId, 'table-1');
+    assert.equal(entry.request.handId, 'hand-9');
   }
   assert.equal(sent[0]?.request.pageToken, 'page-2');
   assert.equal(sent[0]?.request.pageSize, 2);

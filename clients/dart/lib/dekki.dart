@@ -20,6 +20,8 @@ export 'src/gen/dekki/card/v1/hearts.pb.dart' show HeartsCommand;
 export 'src/gen/dekki/card/v1/history.pb.dart'
     show
         EventView,
+        GetHandRequest,
+        GetHandResponse,
         EventView_Event,
         HandOutcome,
         HandSummary,
