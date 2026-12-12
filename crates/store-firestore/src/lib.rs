@@ -289,6 +289,12 @@ fn unavailable(error: FirestoreError) -> StoreError {
 /// could not be reached or dropped the call, so the same transaction may
 /// go through if sent again (#758). The outcome of a commit that failed
 /// this way is still unknown, which `resend_after_unknown` accounts for.
+///
+/// `DEADLINE_EXCEEDED` is deliberately not transient here. The adapter
+/// sets no client request timeout, so that code only comes from the
+/// server's own deadline. By then the call has already spent the
+/// request's latency budget, and re-sending it would multiply the wait
+/// before the client sees its 503 and retries the exact request itself.
 fn is_transient_unavailable(error: &FirestoreError) -> bool {
     matches!(error, FirestoreError::DatabaseError(error) if error.public.code == "Unavailable")
 }
@@ -300,6 +306,19 @@ fn write_attempt(
     match result {
         Ok(None) => Attempt::Answered(Ok(())),
         Ok(Some(refusal)) => Attempt::Answered(Err(refusal)),
+        Err(error) if is_transient_unavailable(&error) => Attempt::Transient(error),
+        Err(error) => Attempt::Failed(error),
+    }
+}
+
+/// Classify one trim pass's result for `resend_after_unknown`: whether
+/// it deleted events (`true`) or is done (`false`).
+fn trim_attempt(result: Result<TrimOutcome, FirestoreError>) -> Attempt<bool, FirestoreError> {
+    match result {
+        Ok(TrimOutcome::Deleted) => Attempt::Answered(Ok(true)),
+        Ok(TrimOutcome::Done) => Attempt::Answered(Ok(false)),
+        Ok(TrimOutcome::Missing) => Attempt::Answered(Err(StoreError::NotFound)),
+        Ok(TrimOutcome::Corrupt(error)) => Attempt::Answered(Err(error)),
         Err(error) if is_transient_unavailable(&error) => Attempt::Transient(error),
         Err(error) => Attempt::Failed(error),
     }
@@ -783,69 +802,65 @@ where
     /// One trim pass: delete up to [`TRIM_BATCH`] events below the
     /// boundary and advance the retained boundary past them, in one
     /// transaction. Returns whether it deleted anything.
+    ///
+    /// A pass whose commit failed with a transient `UNAVAILABLE` is sent
+    /// again (#758). Trimming is idempotent by construction: each pass
+    /// reads the head and recomputes the boundary, so a re-send that
+    /// commits is right whether or not the first attempt applied.
     async fn trim_pass(&self, table: &TableId, requested: u64) -> Result<bool, StoreError> {
-        let outcome = self
-            .db
-            .run_transaction(|tx_db, txn| {
-                // `run_transaction` may call this closure again on retry,
-                // so the future it returns must own its data: clone the
-                // table in instead of borrowing it.
-                let table = table.clone();
-                async move {
-                    let Some(head) = read_head(&tx_db, &table).await? else {
-                        return Ok(TrimOutcome::Missing);
-                    };
-                    let next = match dec_u64(&head.next_cursor) {
-                        Ok(next) => next,
-                        Err(error) => return Ok(TrimOutcome::Corrupt(unavailable(error))),
-                    };
-                    let oldest = match dec_u64(&head.oldest_retained) {
-                        Ok(oldest) => oldest,
-                        Err(error) => return Ok(TrimOutcome::Corrupt(unavailable(error))),
-                    };
-                    let boundary = requested.min(next).max(oldest);
-                    if boundary == oldest {
-                        return Ok(TrimOutcome::Done);
-                    }
-                    let docs: Vec<EventDoc> = tx_db
-                        .fluent()
-                        .select()
-                        .from(EVENTS)
-                        .parent(table_parent(&tx_db, &table))
-                        .filter(|f| f.field("cursor").less_than(enc_u64(boundary)))
-                        .order(|o| o.fields([o.field("cursor").asc()]))
-                        .limit(TRIM_BATCH)
-                        .obj()
-                        .query()
-                        .await?;
-                    let mut head = head;
-                    if docs.is_empty() {
-                        // No events below the boundary remain: advance the
-                        // retained boundary to it and stop.
-                        head.oldest_retained = enc_u64(boundary);
-                        tx_db
-                            .fluent()
-                            .update()
-                            .in_col(HEADS)
-                            .document_id(table_doc(&table))
-                            .object(&head)
-                            .add_to_transaction(txn)?;
-                        return Ok(TrimOutcome::Done);
-                    }
-                    for doc in &docs {
-                        tx_db
-                            .fluent()
-                            .delete()
-                            .from(EVENTS)
-                            .parent(table_parent(&tx_db, &table))
-                            .document_id(doc.cursor.clone())
-                            .add_to_transaction(txn)?;
-                    }
-                    let last = match dec_u64(&docs.last().expect("non-empty").cursor) {
-                        Ok(last) => last,
-                        Err(error) => return Ok(TrimOutcome::Corrupt(unavailable(error))),
-                    };
-                    head.oldest_retained = enc_u64(boundary.min(last.saturating_add(1)));
+        let db = &self.db;
+        resend_after_unknown(
+            move || async move { trim_attempt(Self::trim_transaction(db, table, requested).await) },
+            FIRST_DELAY,
+            RESENDS,
+            unavailable,
+        )
+        .await
+    }
+
+    /// One trim pass as a Firestore transaction.
+    async fn trim_transaction(
+        db: &FirestoreDb,
+        table: &TableId,
+        requested: u64,
+    ) -> Result<TrimOutcome, FirestoreError> {
+        db.run_transaction(|tx_db, txn| {
+            // `run_transaction` may call this closure again on retry,
+            // so the future it returns must own its data: clone the
+            // table in instead of borrowing it.
+            let table = table.clone();
+            async move {
+                let Some(head) = read_head(&tx_db, &table).await? else {
+                    return Ok(TrimOutcome::Missing);
+                };
+                let next = match dec_u64(&head.next_cursor) {
+                    Ok(next) => next,
+                    Err(error) => return Ok(TrimOutcome::Corrupt(unavailable(error))),
+                };
+                let oldest = match dec_u64(&head.oldest_retained) {
+                    Ok(oldest) => oldest,
+                    Err(error) => return Ok(TrimOutcome::Corrupt(unavailable(error))),
+                };
+                let boundary = requested.min(next).max(oldest);
+                if boundary == oldest {
+                    return Ok(TrimOutcome::Done);
+                }
+                let docs: Vec<EventDoc> = tx_db
+                    .fluent()
+                    .select()
+                    .from(EVENTS)
+                    .parent(table_parent(&tx_db, &table))
+                    .filter(|f| f.field("cursor").less_than(enc_u64(boundary)))
+                    .order(|o| o.fields([o.field("cursor").asc()]))
+                    .limit(TRIM_BATCH)
+                    .obj()
+                    .query()
+                    .await?;
+                let mut head = head;
+                if docs.is_empty() {
+                    // No events below the boundary remain: advance the
+                    // retained boundary to it and stop.
+                    head.oldest_retained = enc_u64(boundary);
                     tx_db
                         .fluent()
                         .update()
@@ -853,18 +868,34 @@ where
                         .document_id(table_doc(&table))
                         .object(&head)
                         .add_to_transaction(txn)?;
-                    Ok(TrimOutcome::Deleted)
+                    return Ok(TrimOutcome::Done);
                 }
-                .boxed()
-            })
-            .await
-            .map_err(unavailable)?;
-        match outcome {
-            TrimOutcome::Deleted => Ok(true),
-            TrimOutcome::Done => Ok(false),
-            TrimOutcome::Missing => Err(StoreError::NotFound),
-            TrimOutcome::Corrupt(error) => Err(error),
-        }
+                for doc in &docs {
+                    tx_db
+                        .fluent()
+                        .delete()
+                        .from(EVENTS)
+                        .parent(table_parent(&tx_db, &table))
+                        .document_id(doc.cursor.clone())
+                        .add_to_transaction(txn)?;
+                }
+                let last = match dec_u64(&docs.last().expect("non-empty").cursor) {
+                    Ok(last) => last,
+                    Err(error) => return Ok(TrimOutcome::Corrupt(unavailable(error))),
+                };
+                head.oldest_retained = enc_u64(boundary.min(last.saturating_add(1)));
+                tx_db
+                    .fluent()
+                    .update()
+                    .in_col(HEADS)
+                    .document_id(table_doc(&table))
+                    .object(&head)
+                    .add_to_transaction(txn)?;
+                Ok(TrimOutcome::Deleted)
+            }
+            .boxed()
+        })
+        .await
     }
 }
 
@@ -1434,7 +1465,7 @@ mod transient_tests {
         FirestoreDatabaseError, FirestoreError, FirestoreErrorPublicGenericDetails,
     };
 
-    use super::{Attempt, is_transient_unavailable, write_attempt};
+    use super::{Attempt, TrimOutcome, is_transient_unavailable, trim_attempt, write_attempt};
 
     fn database_error(code: &str, retry_possible: bool) -> FirestoreError {
         FirestoreError::DatabaseError(FirestoreDatabaseError {
@@ -1456,7 +1487,12 @@ mod transient_tests {
             "Unavailable",
             true
         )));
-        for code in ["PermissionDenied", "InvalidArgument", "FailedPrecondition"] {
+        for code in [
+            "PermissionDenied",
+            "InvalidArgument",
+            "FailedPrecondition",
+            "DeadlineExceeded",
+        ] {
             assert!(
                 !is_transient_unavailable(&database_error(code, true)),
                 "{code}"
@@ -1477,6 +1513,36 @@ mod transient_tests {
         ));
         assert!(matches!(
             write_attempt(Err(database_error("PermissionDenied", false))),
+            Attempt::Failed(_)
+        ));
+    }
+
+    #[test]
+    fn trim_attempts_classify_answers_and_failures() {
+        assert!(matches!(
+            trim_attempt(Ok(TrimOutcome::Deleted)),
+            Attempt::Answered(Ok(true))
+        ));
+        assert!(matches!(
+            trim_attempt(Ok(TrimOutcome::Done)),
+            Attempt::Answered(Ok(false))
+        ));
+        assert!(matches!(
+            trim_attempt(Ok(TrimOutcome::Missing)),
+            Attempt::Answered(Err(StoreError::NotFound))
+        ));
+        assert!(matches!(
+            trim_attempt(Ok(TrimOutcome::Corrupt(StoreError::Unavailable(
+                "x".into()
+            )))),
+            Attempt::Answered(Err(StoreError::Unavailable(_)))
+        ));
+        assert!(matches!(
+            trim_attempt(Err(database_error("Unavailable", false))),
+            Attempt::Transient(_)
+        ));
+        assert!(matches!(
+            trim_attempt(Err(database_error("DeadlineExceeded", false))),
             Attempt::Failed(_)
         ));
     }
