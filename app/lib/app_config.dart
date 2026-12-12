@@ -37,6 +37,8 @@ class AppConfig {
     required this.joinLinkBase,
     required this.bundleId,
     this.identityApiKey,
+    this.googleSignInEnabled = false,
+    this.appleSignInEnabled = false,
   });
 
   /// Returns the default configuration for [flavor], optionally overriding
@@ -45,6 +47,8 @@ class AppConfig {
     AppFlavor flavor, {
     Uri? apiBaseUrlOverride,
     String? identityApiKey,
+    bool googleSignInEnabled = false,
+    bool appleSignInEnabled = false,
   }) {
     final validatedOverride = apiBaseUrlOverride == null
         ? null
@@ -58,6 +62,8 @@ class AppConfig {
           joinLinkBase: Uri.parse('http://localhost:8080'),
           bundleId: 'app.dekki.dev',
           identityApiKey: identityApiKey,
+          googleSignInEnabled: googleSignInEnabled,
+          appleSignInEnabled: appleSignInEnabled,
         );
       case AppFlavor.staging:
         return AppConfig(
@@ -68,6 +74,8 @@ class AppConfig {
           joinLinkBase: Uri.parse('https://play.staging.dekki.games'),
           bundleId: 'app.dekki.staging',
           identityApiKey: identityApiKey,
+          googleSignInEnabled: googleSignInEnabled,
+          appleSignInEnabled: appleSignInEnabled,
         );
       case AppFlavor.prod:
         return AppConfig(
@@ -77,6 +85,8 @@ class AppConfig {
           joinLinkBase: Uri.parse('https://play.dekki.games'),
           bundleId: 'app.dekki',
           identityApiKey: identityApiKey,
+          googleSignInEnabled: googleSignInEnabled,
+          appleSignInEnabled: appleSignInEnabled,
         );
     }
   }
@@ -86,6 +96,9 @@ class AppConfig {
   /// - `DEKKI_API_BASE_URL` (optional absolute `http`/`https` URI override)
   /// - `DEKKI_IDENTITY_API_KEY` (optional Identity Platform web API key
   ///   for anonymous sign-in; the public client key, not a credential)
+  /// - `DEKKI_GOOGLE_SIGN_IN` / `DEKKI_APPLE_SIGN_IN` (`true` once the
+  ///   provider is configured in Identity Platform, #69; until then
+  ///   the provider button stays hidden and guest play is unaffected)
   factory AppConfig.fromEnvironment() {
     const rawFlavor = String.fromEnvironment(
       'DEKKI_FLAVOR',
@@ -100,8 +113,18 @@ class AppConfig {
       flavor,
       apiBaseUrlOverride: override,
       identityApiKey: environmentIdentityApiKey(),
+      googleSignInEnabled: _providerEnabled(
+        const String.fromEnvironment('DEKKI_GOOGLE_SIGN_IN'),
+      ),
+      appleSignInEnabled: _providerEnabled(
+        const String.fromEnvironment('DEKKI_APPLE_SIGN_IN'),
+      ),
     );
   }
+
+  /// A provider define counts as enabled only when the deploy
+  /// workflow sets it to `true` after configuring the provider (#69).
+  static bool _providerEnabled(String raw) => raw == 'true';
 
   /// Reads an optional `DEKKI_API_BASE_URL` compile-time override, or
   /// null when the define is absent. Entrypoints with a pinned flavor
@@ -176,4 +199,13 @@ class AppConfig {
   /// Identity Platform web API key for anonymous sign-in, or null when
   /// the build did not define one (dev). See [environmentIdentityApiKey].
   final String? identityApiKey;
+
+  /// Whether the Google provider is configured for this build (#69).
+  /// The deploy workflow sets the define only after the provider
+  /// exists in Identity Platform, so the button never leads to a
+  /// broken sign-in.
+  final bool googleSignInEnabled;
+
+  /// Whether Sign in with Apple is configured for this build (#69).
+  final bool appleSignInEnabled;
 }

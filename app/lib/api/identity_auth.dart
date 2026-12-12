@@ -125,6 +125,27 @@ final class IdentityPlatformAuth implements TableTokenProvider {
     }
   }
 
+  /// Adopts a credential minted outside anonymous sign-up — the
+  /// Google/Apple sign-in flow (#69) links a provider credential to
+  /// the guest (same UID) or, after the #66 account-link flow,
+  /// switches to the existing account's credential. Either way the
+  /// adopted tokens replace the stored guest credential so every
+  /// table-service call carries the signed-in principal.
+  Future<void> adoptCredential({
+    required String idToken,
+    required String refreshToken,
+    required int expiresInSeconds,
+  }) => _saveStored((
+    idToken: idToken,
+    refreshToken: refreshToken,
+    expiresAtMs:
+        DateTime.now().millisecondsSinceEpoch + expiresInSeconds * 1000,
+  ));
+
+  /// Drops the stored credential (sign-out, #69). The next [token]
+  /// call signs up a fresh guest — a new principal with no tables.
+  Future<void> clearCredential() => _clearStored();
+
   Future<String?> _token({required bool refresh}) async {
     final apiKey = this.apiKey;
     if (apiKey == null || apiKey.isEmpty) return null;
