@@ -116,17 +116,29 @@ impl Combination {
     /// Whether this combination strictly beats `other`: same card count, and
     /// a higher category, or the same category with a higher key. Matches
     /// `Beats` in `spec/BigTwo.tla`.
+    ///
+    /// Both sides must be legal combinations whose kind matches their
+    /// cards, as [`classify`] returns: a hand-built combination pairing
+    /// an arbitrary kind with arbitrary cards (the fields are public)
+    /// beats nothing and is beaten by nothing, matching the free
+    /// [`beats`] function.
     #[must_use]
     pub fn beats(&self, other: &Self) -> bool {
-        if self.cards.len() != other.cards.len() {
+        let (Some(this), Some(that)) = (classify(&self.cards), classify(&other.cards)) else {
+            return false;
+        };
+        if this.kind != self.kind || that.kind != other.kind {
             return false;
         }
-        if self.cards.len() == 5 {
-            let (self_category, other_category) = (self.kind.category(), other.kind.category());
+        if this.cards.len() != that.cards.len() {
+            return false;
+        }
+        if this.cards.len() == 5 {
+            let (self_category, other_category) = (this.kind.category(), that.kind.category());
             self_category > other_category
-                || (self_category == other_category && self.key() > other.key())
+                || (self_category == other_category && this.key() > that.key())
         } else {
-            self.key() > other.key()
+            this.key() > that.key()
         }
     }
 }
@@ -667,6 +679,45 @@ mod tests {
             assert_eq!(empty.key(), 0, "{kind:?}");
             assert!(!empty.beats(&empty), "{kind:?}");
         }
+    }
+
+    #[test]
+    fn beats_rejects_hand_built_combinations_whose_kind_mismatches_cards() {
+        // `Combination` fields are public, so a caller can pair any kind
+        // with any cards. A one-card "flush" keyed by the flush bitmask
+        // would outrank every single, and a five-card "straight flush"
+        // that is really two pair would outrank a legal straight flush
+        // by category. Neither is a legal combination, so neither beats
+        // anything — matching the free `beats` function, which goes
+        // through `classify`.
+        let fake_flush = Combination {
+            kind: CombinationKind::Flush,
+            cards: vec![card(Rank::Two, Suit::Spades)],
+        };
+        let single = classify(&[card(Rank::Two, Suit::Hearts)]).expect("single");
+        assert!(!fake_flush.beats(&single));
+        assert!(!single.beats(&fake_flush));
+
+        let fake_straight_flush = Combination {
+            kind: CombinationKind::StraightFlush,
+            cards: vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Clubs),
+                card(Rank::Five, Suit::Hearts),
+                card(Rank::Five, Suit::Spades),
+                card(Rank::Nine, Suit::Diamonds),
+            ],
+        };
+        let straight_flush = classify(&[
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Diamonds),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Six, Suit::Diamonds),
+            card(Rank::Seven, Suit::Diamonds),
+        ])
+        .expect("straight flush");
+        assert!(!fake_straight_flush.beats(&straight_flush));
+        assert!(!straight_flush.beats(&fake_straight_flush));
     }
 
     #[test]
