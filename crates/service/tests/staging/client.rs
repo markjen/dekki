@@ -10,8 +10,8 @@ use dekki_proto::{
     prost::Message,
     v1::{
         ApplyCommandRequest, ApplyCommandResponse, CreateSessionRequest, CreateSessionResponse,
-        GetSessionRequest, GetSessionResponse, ReadEventsRequest, ReadEventsResponse,
-        ResolveInviteRequest, ResolveInviteResponse,
+        GetSessionRequest, GetSessionResponse, JoinSessionRequest, JoinSessionResponse,
+        ReadEventsRequest, ReadEventsResponse, ResolveInviteRequest, ResolveInviteResponse,
     },
 };
 use serde_json::Value;
@@ -158,6 +158,14 @@ impl Client {
         request: &ReadEventsRequest,
     ) -> Result<ReadEventsResponse, RpcError> {
         self.call("ReadEvents", Some(token), request).await
+    }
+
+    pub async fn join_session(
+        &self,
+        token: &str,
+        request: &JoinSessionRequest,
+    ) -> Result<JoinSessionResponse, RpcError> {
+        self.call("JoinSession", Some(token), request).await
     }
 
     pub async fn resolve_invite(

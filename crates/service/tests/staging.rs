@@ -40,11 +40,10 @@
 //! * `authorization_members_only` — non-members and wrong principals
 //!   get `permission_denied`; missing credentials get
 //!   `unauthenticated`.
-//! * `authorization_retired_member` — a retired member loses live views.
-//!   Blocked until the scenario drives the join → leave flow: the owner
-//!   cannot leave their own table, but a second member can join now
-//!   (`JoinSession`, #73); if the owner leave ever succeeds the denial
-//!   is asserted instead of the block.
+//! * `authorization_retired_member` — a guest joins with the invite
+//!   code (`JoinSession`, #73), leaves while idle, and loses live
+//!   views: `GetSession`, `ReadEvents` and `ApplyCommand` are refused
+//!   `permission_denied` while the owner keeps access.
 //! * `restart_recovery_two_clients` — two-phase: `before` records a
 //!   table's version and cursor; the workflow restarts Cloud Run; `after`
 //!   (with `DEKKI_STAGING_RESTARTED=1`) requires both clients to read the
@@ -154,7 +153,7 @@ async fn receipt_expiry_clients_reconcile() {
 #[tokio::test]
 async fn invite_expiry_rotation_rate_limit() {
     // The crate-level decision checks need no endpoint; the live probe
-    // inside records `blocked` while ResolveInvite is unimplemented.
+    // inside runs only when an endpoint is configured.
     finish(
         "invite_expiry_rotation_rate_limit",
         invite_checks::run(&Config::from_env()).await,
