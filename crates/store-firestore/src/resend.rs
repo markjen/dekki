@@ -23,7 +23,9 @@ use dekki_store::StoreError;
 /// Re-sends after the first attempt, at most.
 pub(crate) const RESENDS: u32 = 2;
 
-/// The wait before the first re-send; each later wait doubles.
+/// The wait before the first re-send, before jitter; each later wait
+/// doubles. Jitter spreads each wait by up to half either way, so
+/// instances that hit the same blip do not re-send in lockstep.
 pub(crate) const FIRST_DELAY: Duration = Duration::from_millis(100);
 
 /// How one attempt of a transactional write ended.
@@ -57,7 +59,7 @@ where
     };
     let mut delay = delay;
     for _ in 0..resends {
-        tokio::time::sleep(delay).await;
+        tokio::time::sleep(jittered(delay)).await;
         delay = delay.saturating_mul(2);
         match attempt().await {
             Attempt::Answered(Ok(value)) => return Ok(value),
@@ -72,6 +74,29 @@ where
     Err(unavailable(first))
 }
 
+/// `delay` spread by up to half either way. The spread comes from the
+/// clock and a process-wide counter, so concurrent re-sends in one
+/// process and across processes decorrelate without a random source.
+fn jittered(delay: Duration) -> Duration {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| u64::from(since.subsec_nanos()));
+    let mut seed = nanos
+        ^ COUNTER
+            .fetch_add(0x9e37_79b9_7f4a_7c15, Ordering::Relaxed)
+            .rotate_left(23);
+    // xorshift64: enough mixing for a delay spread, nothing more.
+    seed ^= seed << 13;
+    seed ^= seed >> 7;
+    seed ^= seed << 17;
+    let permille = u32::try_from(seed % 1001).expect("permille fits");
+    delay / 2 + delay * permille / 1000
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
@@ -81,7 +106,7 @@ mod tests {
 
     use dekki_store::StoreError;
 
-    use super::{Attempt, resend_after_unknown};
+    use super::{Attempt, jittered, resend_after_unknown};
     use crate::{block_on, runtime_handle};
 
     /// Run the policy over a scripted sequence of attempts, returning the
@@ -172,6 +197,18 @@ mod tests {
         let (result, calls) = run(vec![Attempt::Transient("first"), Attempt::Failed("other")]);
         assert_eq!(unavailable(&result), Some("first"));
         assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn jitter_spreads_a_wait_by_up_to_half_either_way() {
+        assert_eq!(jittered(Duration::ZERO), Duration::ZERO);
+        for _ in 0..100 {
+            let wait = jittered(Duration::from_millis(100));
+            assert!(
+                (Duration::from_millis(50)..=Duration::from_millis(150)).contains(&wait),
+                "{wait:?}"
+            );
+        }
     }
 
     #[test]

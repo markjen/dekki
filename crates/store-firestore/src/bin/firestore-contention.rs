@@ -35,7 +35,10 @@
 //! * The Firestore client's `run_transaction` retries an `ABORTED`
 //!   transaction internally (up to four times), re-reading the head each
 //!   time, invisibly to this binary. Reported reads are therefore a lower
-//!   bound on billed document reads.
+//!   bound on billed document reads. The adapter likewise re-sends a
+//!   write after a transient `UNAVAILABLE` (up to twice, #758) inside one
+//!   counted attempt: its extra reads and writes are invisible here too,
+//!   while the re-send waits do land in that attempt's commit latency.
 //! * An attempt that fails `Unavailable` may or may not have read the head
 //!   inside its transaction, so its transaction read is not counted; and
 //!   the production path ([`dekki_store::execute`]) reads the receipt

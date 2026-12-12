@@ -91,12 +91,12 @@ const MAX_COMMIT_WRITES: usize = 500;
 /// so it stays well under the write limit.
 const TRIM_BATCH: u32 = 400;
 
-/// One process-wide Tokio runtime, owned by a dedicated thread, shared by
-/// every store in the process. Created lazily on first use.
 mod resend;
 
 use resend::{Attempt, FIRST_DELAY, RESENDS, resend_after_unknown};
 
+/// One process-wide Tokio runtime, owned by a dedicated thread, shared by
+/// every store in the process. Created lazily on first use.
 fn runtime_handle() -> tokio::runtime::Handle {
     static HANDLE: std::sync::OnceLock<tokio::runtime::Handle> = std::sync::OnceLock::new();
     HANDLE
