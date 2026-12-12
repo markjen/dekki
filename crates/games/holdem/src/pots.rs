@@ -57,6 +57,10 @@ pub enum PotsError {
     /// A seat appears twice in one input.
     #[error("seat {0:?} appears twice")]
     DuplicateSeat(Seat),
+    /// A pot holding chips has neither winners nor a refund seat, so
+    /// paying it out would drop its chips.
+    #[error("a pot with chips has no winners or refund seat")]
+    NoWinners,
     /// Pot arithmetic overflowed `u64` (total chips in play exceed it).
     #[error("pot arithmetic overflowed")]
     Overflow,
@@ -252,7 +256,11 @@ fn finish_layer(
 ///
 /// # Errors
 ///
-/// Pot arithmetic that overflows `u64`.
+/// Pot arithmetic that overflows `u64`, a pot holding chips with neither
+/// winners nor a refund seat (paying it would drop its chips — for
+/// example the mid-hand pots from `Holdem::current_pots`, whose winners
+/// are not decided yet), or a seat listed twice among one pot's winners
+/// (it would be paid a double share).
 pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
     let mut totals: BTreeMap<Seat, u64> = BTreeMap::new();
     for pot in pots {
@@ -261,7 +269,15 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             continue;
         }
         if pot.winners.is_empty() {
+            if pot.amount > 0 {
+                return Err(PotsError::NoWinners);
+            }
             continue;
+        }
+        for (index, seat) in pot.winners.iter().enumerate() {
+            if pot.winners[..index].contains(seat) {
+                return Err(PotsError::DuplicateSeat(*seat));
+            }
         }
         let n = u64::from(pot.winners.len() as u32);
         let base = pot.amount / n;
@@ -275,6 +291,9 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
 }
 
 fn add_credit(totals: &mut BTreeMap<Seat, u64>, seat: Seat, amount: u64) -> Result<(), PotsError> {
+    if amount == 0 {
+        return Ok(());
+    }
     let entry = totals.entry(seat).or_insert(0);
     *entry = entry.checked_add(amount).ok_or(PotsError::Overflow)?;
     Ok(())
@@ -409,6 +428,51 @@ mod tests {
             decompose(&[(Seat(1), 10), (Seat(1), 5)], &[], &[], Seat(1), 2).unwrap_err(),
             PotsError::DuplicateSeat(Seat(1))
         );
+    }
+
+    #[test]
+    fn credits_refuses_a_pot_it_cannot_pay_without_dropping_chips() {
+        // Regression: a non-refund pot with no winners was silently
+        // skipped, so credits summed to less than the pot amounts,
+        // breaking the conservation this function documents. The
+        // mid-hand pots from `Holdem::current_pots` have exactly this
+        // shape (winners cleared), so settling them must refuse loudly
+        // instead of dropping every chip.
+        let undecided = vec![Pot {
+            amount: 30,
+            eligible: vec![Seat(1), Seat(2)],
+            winners: Vec::new(),
+            refund_to: None,
+        }];
+        assert_eq!(credits(&undecided).unwrap_err(), PotsError::NoWinners);
+        // A zero-chip pot drops nothing and stays payable.
+        let empty = vec![Pot {
+            amount: 0,
+            eligible: Vec::new(),
+            winners: Vec::new(),
+            refund_to: None,
+        }];
+        assert!(credits(&empty).expect("credits").is_empty());
+        // A duplicated winner would be paid a double share.
+        let duplicated = vec![Pot {
+            amount: 20,
+            eligible: vec![Seat(1), Seat(2)],
+            winners: vec![Seat(1), Seat(1)],
+            refund_to: None,
+        }];
+        assert_eq!(
+            credits(&duplicated).unwrap_err(),
+            PotsError::DuplicateSeat(Seat(1))
+        );
+        // Zero shares are omitted, as documented: one chip split three
+        // ways credits only the odd-chip winner.
+        let short = vec![Pot {
+            amount: 1,
+            eligible: vec![Seat(1), Seat(2), Seat(3)],
+            winners: vec![Seat(1), Seat(2), Seat(3)],
+            refund_to: None,
+        }];
+        assert_eq!(credits(&short).expect("credits"), vec![(Seat(1), 1)]);
     }
 
     #[test]
