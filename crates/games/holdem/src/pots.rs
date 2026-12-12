@@ -61,6 +61,10 @@ pub enum PotsError {
     /// paying it out would drop its chips.
     #[error("a pot with chips has no winners or refund seat")]
     NoWinners,
+    /// A pot names both a refund seat and winners, so there is no
+    /// documented way to pay it: a refund layer has no winners.
+    #[error("a pot has both a refund seat and winners")]
+    RefundWithWinners,
     /// Pot arithmetic overflowed `u64` (total chips in play exceed it).
     #[error("pot arithmetic overflowed")]
     Overflow,
@@ -259,12 +263,21 @@ fn finish_layer(
 /// Pot arithmetic that overflows `u64`, a pot holding chips with neither
 /// winners nor a refund seat (paying it would drop its chips — for
 /// example the mid-hand pots from `Holdem::current_pots`, whose winners
-/// are not decided yet), or a seat listed twice among one pot's winners
-/// (it would be paid a double share).
+/// are not decided yet), a pot naming both a refund seat and winners
+/// (paying either side would silently ignore the other), a seat listed
+/// twice among one pot's winners (it would be paid a double share), or
+/// a payee of `Seat(0)`, which is not a seat in any hand (seats are
+/// 1-based; [`decompose`] refuses it as [`PotsError::BadSeat`]).
 pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
     let mut totals: BTreeMap<Seat, u64> = BTreeMap::new();
     for pot in pots {
         if let Some(seat) = pot.refund_to {
+            if seat.0 == 0 {
+                return Err(PotsError::BadSeat(seat));
+            }
+            if !pot.winners.is_empty() {
+                return Err(PotsError::RefundWithWinners);
+            }
             add_credit(&mut totals, seat, pot.amount)?;
             continue;
         }
@@ -275,6 +288,9 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             continue;
         }
         for (index, seat) in pot.winners.iter().enumerate() {
+            if seat.0 == 0 {
+                return Err(PotsError::BadSeat(*seat));
+            }
             if pot.winners[..index].contains(seat) {
                 return Err(PotsError::DuplicateSeat(*seat));
             }
@@ -473,6 +489,53 @@ mod tests {
             refund_to: None,
         }];
         assert_eq!(credits(&short).expect("credits"), vec![(Seat(1), 1)]);
+    }
+
+    #[test]
+    fn credits_refuses_contradictory_or_seatless_pots() {
+        // Regression: a pot naming both a refund seat and winners was
+        // paid to the refund seat alone, silently ignoring the winners
+        // — but a refund layer has no winners by definition, so the pot
+        // contradicts itself and must refuse instead of picking a side.
+        // `decompose` never produces this shape; `Pot` is a public,
+        // deserializable struct, so a restored or hand-built pot can.
+        let both = vec![Pot {
+            amount: 20,
+            eligible: vec![Seat(1), Seat(2)],
+            winners: vec![Seat(2)],
+            refund_to: Some(Seat(1)),
+        }];
+        assert_eq!(credits(&both).unwrap_err(), PotsError::RefundWithWinners);
+        // `Seat(0)` is not a seat in any hand (seats are 1-based, and
+        // `decompose` refuses it); paying it would credit a non-seat.
+        let seatless_winner = vec![Pot {
+            amount: 20,
+            eligible: vec![Seat(1)],
+            winners: vec![Seat(0)],
+            refund_to: None,
+        }];
+        assert_eq!(
+            credits(&seatless_winner).unwrap_err(),
+            PotsError::BadSeat(Seat(0))
+        );
+        let seatless_refund = vec![Pot {
+            amount: 20,
+            eligible: Vec::new(),
+            winners: Vec::new(),
+            refund_to: Some(Seat(0)),
+        }];
+        assert_eq!(
+            credits(&seatless_refund).unwrap_err(),
+            PotsError::BadSeat(Seat(0))
+        );
+        // A plain refund pot still pays its seat in full.
+        let refund = vec![Pot {
+            amount: 20,
+            eligible: vec![Seat(1)],
+            winners: Vec::new(),
+            refund_to: Some(Seat(1)),
+        }];
+        assert_eq!(credits(&refund).expect("credits"), vec![(Seat(1), 20)]);
     }
 
     #[test]
