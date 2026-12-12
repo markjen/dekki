@@ -109,6 +109,32 @@ void main() {
     });
   });
 
+  group('chipEntryActorLabel', () {
+    test('names a host who adjusted another member', () {
+      // The acting leader stays on the row after a leadership
+      // transfer, so the ledger can still say who topped the viewer
+      // up — as the lobby chip ledger already does.
+      final entry = ChipEntry(memberId: 'rowan', actorMemberId: 'priya');
+      expect(chipEntryActorLabel(entry), 'by priya');
+    });
+
+    test('stays silent for own entries and system awards', () {
+      // Own commits/refunds carry the member as their own actor;
+      // settlement awards carry no actor at all.
+      expect(
+        chipEntryActorLabel(
+          ChipEntry(memberId: 'rowan', actorMemberId: 'rowan'),
+        ),
+        isNull,
+      );
+      expect(chipEntryActorLabel(ChipEntry(memberId: 'rowan')), isNull);
+      expect(
+        chipEntryActorLabel(ChipEntry(memberId: 'rowan', actorMemberId: '')),
+        isNull,
+      );
+    });
+  });
+
   group('handResultLabel', () {
     test('in-progress hands have no result', () {
       final hand = HandSummary(

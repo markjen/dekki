@@ -254,6 +254,11 @@ void main() {
       expect(find.text('Pot award · Hand 12'), findsOneWidget);
       expect(find.text('Pot award · Balance 1,150'), findsOneWidget);
       expect(find.text('top-up to 1,000'), findsOneWidget);
+      // The host who made the top-up is named on its row.
+      expect(
+        find.text('Host adjustment · by priya · Balance 1,000'),
+        findsOneWidget,
+      );
       expect(find.text('+510'), findsOneWidget);
       expect(find.text('−140'), findsOneWidget);
     });
