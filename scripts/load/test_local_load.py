@@ -6,7 +6,17 @@ Run: python3 -m unittest discover -s scripts/load -v
 
 import unittest
 
-from local_load import Stats, auto_command, is_loopback, percentile, summarize
+from local_load import (
+    Stats,
+    auto_command,
+    contention_report,
+    extrapolate_per_table_hour,
+    idle_report,
+    is_loopback,
+    percentile,
+    summarize,
+    tally_contention,
+)
 
 
 class PercentileTest(unittest.TestCase):
@@ -84,6 +94,70 @@ class AutoCommandTest(unittest.TestCase):
         command = auto_command(self.view(legal))
         self.assertEqual(command["act"]["hearts"]["playCard"], card)
         self.assertEqual(command["act"]["handId"], "hand-1")
+
+
+class ContentionTest(unittest.TestCase):
+    def test_tally_one_winner(self):
+        tally = tally_contention(
+            [None, "failed_precondition", "failed_precondition", "aborted"]
+        )
+        self.assertEqual(tally["attempts"], 4)
+        self.assertEqual(tally["winners"], 1)
+        self.assertEqual(tally["rejected"], 3)
+        self.assertEqual(
+            tally["errors_by_code"],
+            {"aborted": 1, "failed_precondition": 2},
+        )
+
+    def test_tally_empty_and_all_rejected(self):
+        self.assertEqual(tally_contention([])["winners"], 0)
+        self.assertEqual(tally_contention(["aborted"])["rejected"], 1)
+
+    def test_report_counts_exactly_one_winner_rounds(self):
+        rounds = [
+            [None, "failed_precondition"],
+            [None, None],  # two winners: unhealthy
+            ["aborted", "aborted"],  # no winner: unhealthy
+        ]
+        report = contention_report(rounds, [1.0, 2.0, 3.0], threads=2)
+        self.assertEqual(report["threads"], 2)
+        self.assertEqual(report["rounds"], 3)
+        self.assertEqual(report["attempts"], 6)
+        self.assertEqual(report["winners"], 3)
+        self.assertEqual(report["rounds_with_exactly_one_winner"], 1)
+        self.assertEqual(report["attempt_latency"]["count"], 3)
+
+
+class IdleTest(unittest.TestCase):
+    def test_extrapolation(self):
+        # 80 requests over 4 tables in 10 s = 2/table/s = 7200/table-hour.
+        self.assertEqual(extrapolate_per_table_hour(80, 4, 10.0), 7200.0)
+        # One poller at 1 s intervals for an hour is 3600 requests.
+        self.assertEqual(extrapolate_per_table_hour(3600, 1, 3600.0), 3600.0)
+
+    def test_extrapolation_degenerate(self):
+        self.assertIsNone(extrapolate_per_table_hour(10, 0, 10.0))
+        self.assertIsNone(extrapolate_per_table_hour(10, 2, 0.0))
+
+    def test_idle_report(self):
+        report = idle_report(
+            total_requests=80,
+            errors=2,
+            tables=4,
+            pollers_per_table=1,
+            duration_s=10.0,
+            latencies_ms=[1.0, 2.0, 3.0],
+        )
+        self.assertEqual(report["requests_per_table_per_s"], 2.0)
+        self.assertEqual(report["requests_per_idle_table_hour"], 7200.0)
+        self.assertEqual(report["error_rate"], 0.025)
+        self.assertEqual(report["latency"]["p50_ms"], 2.0)
+
+    def test_idle_report_no_requests(self):
+        report = idle_report(0, 0, 2, 1, 5.0, [])
+        self.assertEqual(report["error_rate"], 0.0)
+        self.assertEqual(report["requests_per_idle_table_hour"], 0.0)
+        self.assertEqual(report["latency"], {"count": 0})
 
 
 class LoopbackTest(unittest.TestCase):

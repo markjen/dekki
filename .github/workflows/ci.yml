@@ -51,6 +51,9 @@ jobs:
           DEKKI_REPORT_DIR: ${{ runner.temp }}/dekki-ci-report
         run: python3 scripts/ci-checks.py
 
+      - name: Load harness unit tests
+        run: python3 -m unittest discover -s scripts/load -v
+
       - name: Set up pinned Dart formatter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
