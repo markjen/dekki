@@ -18,7 +18,9 @@ Screens:
   If no host advertising the typed code appears within the search
   wait (client isolation, another network, wrong code), the screen
   explains that, offers the QR path and a retry, and keeps browsing
-  so a late host still lists.
+  so a late host still lists. Leaving the search — Back, Change
+  code, a QR outcome, or pairing — stops browsing; closing the
+  scanner does not, so a late host still lists behind the fallback.
 - `local_table_read_transport.dart` — table reads and commands over a
   paired host for `TableReadSync`/`TableCommandSync` (`GetSession`,
   `ReadEvents`, head from `GetSession`, `ApplyCommand`) with the

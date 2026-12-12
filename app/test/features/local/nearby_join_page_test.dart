@@ -209,6 +209,9 @@ void main() {
     expect(paired!.fingerprint, _fp);
     expect(await paired!.isPaired, isTrue);
     expect(host.requests, ['/local/v1/info', '/local/v1/pair']);
+    // Pairing ends the search: discovery must not keep running
+    // behind the join screen.
+    expect(browser.controller.hasListener, isFalse);
   });
 
   testWidgets(
@@ -458,6 +461,83 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('nearby-scan')));
       await tester.pumpAndSettle();
       expect(paired?.fingerprint, _fp);
+    });
+
+    testWidgets('a failed QR scan from the no-host fallback stops browsing', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        scan: (_) async => throw const LocalQrCameraDenied(),
+        searchTimeout: const Duration(seconds: 5),
+      );
+      await search(tester, 'ABCD-EFGH');
+      await tester.pump(const Duration(seconds: 5));
+      expect(find.byKey(const ValueKey('nearby-no-host')), findsOneWidget);
+      expect(browser.controller.hasListener, isTrue);
+
+      // The camera refusal lands back on the code step: browsing
+      // must stop there, as Back and Change code already stop it,
+      // instead of platform discovery running on unseen.
+      await tester.tap(find.byKey(const ValueKey('nearby-scan')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('camera access'), findsOneWidget);
+      expect(find.byKey(const ValueKey('nearby-code')), findsOneWidget);
+      expect(browser.controller.hasListener, isFalse);
+
+      // A late error from the abandoned browse cannot yank the
+      // player off the code step, and searching again browses
+      // afresh and can find the host.
+      browser.controller.addError(const LocalDiscoveryDenied());
+      await tester.pump();
+      expect(find.byKey(const ValueKey('nearby-code')), findsOneWidget);
+      await tester.tap(find.text('Find table'));
+      await tester.pump();
+      await announce(tester, _record());
+      expect(find.text('Kitchen host'), findsOneWidget);
+    });
+
+    testWidgets('pairing by QR from the no-host fallback stops browsing', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        scan: (_) async => _qr,
+        searchTimeout: const Duration(seconds: 5),
+      );
+      await search(tester, 'ABCD-EFGH');
+      await tester.pump(const Duration(seconds: 5));
+      expect(find.byKey(const ValueKey('nearby-no-host')), findsOneWidget);
+      expect(browser.controller.hasListener, isTrue);
+
+      await tester.tap(find.byKey(const ValueKey('nearby-scan')));
+      await tester.pumpAndSettle();
+      expect(paired?.fingerprint, _fp);
+      // Discovery has done its job once paired; it must not keep
+      // running behind the join screen.
+      expect(browser.controller.hasListener, isFalse);
+    });
+
+    testWidgets('closing the scanner from the fallback keeps browsing', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        scan: (_) async => null,
+        searchTimeout: const Duration(seconds: 5),
+      );
+      await search(tester, 'ABCD-EFGH');
+      await tester.pump(const Duration(seconds: 5));
+      expect(find.byKey(const ValueKey('nearby-no-host')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('nearby-scan')));
+      await tester.pumpAndSettle();
+      // Still on the fallback, still browsing: a late host lists.
+      expect(find.byKey(const ValueKey('nearby-no-host')), findsOneWidget);
+      expect(browser.controller.hasListener, isTrue);
+      await announce(tester, _record());
+      await tester.pump();
+      expect(find.text('Kitchen host'), findsOneWidget);
     });
   });
 }
