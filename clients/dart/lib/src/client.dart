@@ -483,6 +483,24 @@ class DekkiClient {
     ),
   );
 
+  /// Remove another member ([memberId]) from the session. Owner only,
+  /// between hands; the removed member becomes retired (no seat, no live
+  /// views, frozen stack) and rejoining needs a fresh invite and a new ID.
+  Future<ApplyCommandResponse> removeMember(
+    String sessionId,
+    String memberId, {
+    ApplyOptions options = const ApplyOptions(),
+  }) => applyCommand(
+    ApplyCommandRequest(
+      sessionId: sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
+      authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
+      expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
+      removeMember: RemoveMember(memberId: memberId),
+    ),
+  );
+
   /// Page events after a cursor. `nextCursor` is the cursor to pass next;
   /// `hasMore` says another page follows. When the cursor has fallen out of
   /// the retained log the server answers with a `resetSnapshot` instead of

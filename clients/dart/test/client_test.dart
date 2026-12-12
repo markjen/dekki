@@ -104,7 +104,7 @@ void main() {
   );
 
   test(
-    'setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips, moveDeal and setDefaultStack send the same commands as the TS helpers',
+    'setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips, moveDeal, setDefaultStack and removeMember send the same commands as the TS helpers',
     () async {
       final sent = <({Uri url, ApplyCommandRequest request})>[];
       final client = DekkiClient(
@@ -239,8 +239,18 @@ void main() {
         ),
       );
       await client.setDefaultStack('table', Int64(500));
+      await client.removeMember(
+        'table',
+        'member-3',
+        options: ApplyOptions(
+          requestId: 'remove-member-request',
+          expectedStateVersion: Int64(15),
+          authorityEpoch: Int64(3),
+        ),
+      );
+      await client.removeMember('table', 'member-4');
 
-      expect(sent, hasLength(21));
+      expect(sent, hasLength(23));
       for (final entry in sent) {
         expect(
           entry.url.toString(),
@@ -439,6 +449,29 @@ void main() {
       expect(defaultedDefault.setDefaultStack, Int64(500));
       expect(defaultedDefault.requestId, isNotEmpty);
       expect(defaultedDefault.expectedStateVersion, Int64.ZERO);
+
+      final removed = sent[21].request;
+      expect(removed.sessionId, 'table');
+      expect(removed.requestId, 'remove-member-request');
+      expect(removed.expectedStateVersion, Int64(15));
+      expect(removed.authorityEpoch, Int64(3));
+      expect(
+        removed.whichCommand(),
+        ApplyCommandRequest_Command.removeMember,
+      );
+      expect(removed.hasRemoveMember(), isTrue);
+      expect(removed.removeMember.memberId, 'member-3');
+
+      // Default options still send the removeMember command, with a
+      // generated request ID rather than an empty one.
+      final removedDefault = sent[22].request;
+      expect(
+        removedDefault.whichCommand(),
+        ApplyCommandRequest_Command.removeMember,
+      );
+      expect(removedDefault.removeMember.memberId, 'member-4');
+      expect(removedDefault.requestId, isNotEmpty);
+      expect(removedDefault.expectedStateVersion, Int64.ZERO);
     },
   );
 
