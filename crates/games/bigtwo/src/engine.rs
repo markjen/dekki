@@ -1359,6 +1359,91 @@ mod tests {
     }
 
     #[test]
+    fn automatic_action_equal_strength_plays_spend_the_lower_cards() {
+        // A full house's pair and a four's kicker do not affect
+        // strength (docs/rules/big-two.md), so when several
+        // equal-strength plays beat the current combination, the
+        // timeout fallback spends the lower pair or kicker rather
+        // than whichever play enumeration happens to reach first.
+        let module = engine();
+
+        // Following a flush, seat 1 can answer with 3s full of 4s or
+        // 3s full of 5s. Both beat the flush and tie each other; the
+        // fallback plays the lower pair.
+        let house = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Three, Suit::Hearts),
+            card(Rank::Four, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+        ];
+        let mut seat1 = house.clone();
+        seat1.extend([
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Five, Suit::Clubs),
+        ]);
+        let cards = hands_as_dealt([
+            vec![card(Rank::Two, Suit::Clubs)],
+            seat1,
+            vec![card(Rank::Two, Suit::Hearts)],
+            vec![card(Rank::Two, Suit::Spades)],
+        ]);
+        let state = BigTwoState {
+            opening: OpeningRule::ThreeOfDiamonds,
+            stop_on_first_out: false,
+            turn: Seat(1),
+            current_play: vec![
+                card(Rank::Six, Suit::Spades),
+                card(Rank::Eight, Suit::Spades),
+                card(Rank::Nine, Suit::Spades),
+                card(Rank::Jack, Suit::Spades),
+                card(Rank::King, Suit::Spades),
+            ],
+            current_owner: Some(Seat(0)),
+            passed: [false; SEATS as usize],
+            finish_order: Vec::new(),
+            phase: Phase::Playing,
+            opening_done: true,
+        };
+        assert_eq!(
+            module.automatic_action(&state, &cards, Seat(1)),
+            Some(Action::Play(house))
+        );
+
+        // Following a full house, seat 1 can answer with four 3s and
+        // either kicker. The fallback spends the lower kicker.
+        let four = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Three, Suit::Hearts),
+            card(Rank::Three, Suit::Spades),
+            card(Rank::Four, Suit::Diamonds),
+        ];
+        let mut seat1 = four.clone();
+        seat1.push(card(Rank::Five, Suit::Diamonds));
+        let cards = hands_as_dealt([
+            vec![card(Rank::Two, Suit::Clubs)],
+            seat1,
+            vec![card(Rank::Two, Suit::Hearts)],
+            vec![card(Rank::Two, Suit::Spades)],
+        ]);
+        let state = BigTwoState {
+            current_play: vec![
+                card(Rank::Nine, Suit::Diamonds),
+                card(Rank::Nine, Suit::Clubs),
+                card(Rank::Nine, Suit::Hearts),
+                card(Rank::Eight, Suit::Diamonds),
+                card(Rank::Eight, Suit::Clubs),
+            ],
+            ..state
+        };
+        assert_eq!(
+            module.automatic_action(&state, &cards, Seat(1)),
+            Some(Action::Play(four))
+        );
+    }
+
+    #[test]
     fn finishing_order_is_a_permutation_and_hand_ends() {
         let module = engine();
         let cards = mockup_deal();
