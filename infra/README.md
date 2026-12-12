@@ -153,6 +153,17 @@ or folder.
   `roles/storage.admin` (may administer any bucket except the
   `dekki-tfstate` state bucket — for the #52 audit bucket). Budgets
   stay operator-held: no billing roles are granted.
+- Runtime user deletion (#787): the custom role
+  `dekki_identity_user_deleter` carries only
+  `firebaseauth.users.delete` and is granted to
+  `dekki-runtime-staging` and `dekki-runtime-production`, so account
+  deletion (#97) can delete the Identity Platform user through the
+  Identity Toolkit admin API. It lives in this root because the apply
+  identities cannot create custom roles, and `local.grantable_roles`
+  is not extended: without a member restriction, CI could then grant
+  user deletion to anyone. It takes effect with the next operator
+  bootstrap apply; until then the admin call answers 403 and deletion
+  stays `Retired` and retry-safe.
 
 ### State bucket
 

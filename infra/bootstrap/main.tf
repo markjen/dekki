@@ -681,6 +681,44 @@ resource "google_project_iam_member" "apply_firebase_app_registrar" {
   member  = "serviceAccount:${google_service_account.apply[each.key].email}"
 }
 
+# #787: account deletion (#97) ends by deleting the Identity Platform
+# user through the Identity Toolkit admin API (accounts:delete,
+# authorized as the runtime identity), which needs
+# firebaseauth.users.delete. The predefined roles that carry it
+# (roles/firebaseauth.admin, roles/identityplatform.admin) also
+# create, read and update every user, so this custom role carries
+# that one permission only. Both the role and the binding live in
+# this operator-applied root: the apply identities cannot create
+# custom roles, and their conditional projectIamAdmin may grant only
+# local.grantable_roles project-wide. That list is deliberately not
+# extended, because its condition cannot restrict members (see
+# grantable_roles), so CI could then grant user deletion to anyone.
+# The runtime identity is created by the app root
+# (infra/modules/app) and referenced here by email; staging and
+# production runtime identities exist, so the binding is
+# order-free. Staging and production only: the sandbox runs no
+# account deletion against real users, and dekki-runtime-sandbox
+# does not exist until the first sandbox apply.
+resource "google_project_iam_custom_role" "identity_user_deleter" {
+  for_each = { for k, v in local.envs : k => v if k != "sandbox" }
+
+  project     = each.value.project_id
+  role_id     = "dekki_identity_user_deleter"
+  title       = "Dekki Identity Platform user deleter"
+  description = "Delete one Identity Platform user by ID, the last step of account deletion (#97). No create, read or update."
+  permissions = [
+    "firebaseauth.users.delete",
+  ]
+}
+
+resource "google_project_iam_member" "runtime_identity_user_deleter" {
+  for_each = { for k, v in local.envs : k => v if k != "sandbox" }
+
+  project = each.value.project_id
+  role    = google_project_iam_custom_role.identity_user_deleter[each.key].id
+  member  = "serviceAccount:dekki-runtime-${each.key}@${each.value.project_id}.iam.gserviceaccount.com"
+}
+
 # #93/#304: promotion deploys the staging-built image digest into
 # production, so the production Cloud Run service agent must be able
 # to pull from the staging `dekki` repository. The first production
