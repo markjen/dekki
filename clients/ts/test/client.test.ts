@@ -364,7 +364,7 @@ test('pollEvents resolves with the last cursor when the signal times out mid-rea
   }
 });
 
-test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive and restore send the same commands as the Dart client helpers', async () => {
+test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore and resetChips send the same commands as the Dart client helpers', async () => {
   type SentRequest = ReturnType<typeof fromBinary<typeof ApplyCommandRequestSchema>>;
   const sent: { url: string; request: SentRequest }[] = [];
   const client = new DekkiClient('http://localhost', {
@@ -455,8 +455,14 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive and r
     authorityEpoch: 3n,
   });
   await client.restore('table');
+  await client.resetChips('table', {
+    requestId: 'reset-chips-request',
+    expectedStateVersion: 12n,
+    authorityEpoch: 3n,
+  });
+  await client.resetChips('table');
 
-  assert.equal(sent.length, 15);
+  assert.equal(sent.length, 17);
   for (const { url } of sent) {
     assert.equal(url, 'http://localhost/dekki.card.v1.CardTableService/ApplyCommand');
   }
@@ -476,6 +482,8 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive and r
     archivedDefault,
     restored,
     restoredDefault,
+    reset,
+    resetDefault,
   ] = sent.map(({ request }) => request);
   assert.ok(
     readied &&
@@ -492,7 +500,9 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive and r
       archived &&
       archivedDefault &&
       restored &&
-      restoredDefault,
+      restoredDefault &&
+      reset &&
+      resetDefault,
   );
   assert.equal(readied.sessionId, 'table');
   assert.equal(readied.requestId, 'ready-request');
@@ -605,6 +615,16 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive and r
   assert.equal(restoredDefault.command.case, 'restore');
   assert.notEqual(restoredDefault.requestId, '');
   assert.equal(restoredDefault.expectedStateVersion, 0n);
+  assert.equal(reset.sessionId, 'table');
+  assert.equal(reset.requestId, 'reset-chips-request');
+  assert.equal(reset.expectedStateVersion, 12n);
+  assert.equal(reset.authorityEpoch, 3n);
+  assert.equal(reset.command.case, 'resetChips');
+  // Default options still send the resetChips command, with a generated
+  // request ID rather than an empty one.
+  assert.equal(resetDefault.command.case, 'resetChips');
+  assert.notEqual(resetDefault.requestId, '');
+  assert.equal(resetDefault.expectedStateVersion, 0n);
 });
 
 test('entry point exports the command schema and error detail types', () => {

@@ -53,8 +53,8 @@ class DekkiException implements Exception {
 /// Options for the `ApplyCommand` helpers ([DekkiClient.selectGame],
 /// [DekkiClient.setReady], [DekkiClient.startHand], [DekkiClient.setSeat],
 /// [DekkiClient.act], [DekkiClient.endHand], [DekkiClient.leaveSession],
-/// [DekkiClient.rotateInvite], [DekkiClient.archive] and
-/// [DekkiClient.restore]).
+/// [DekkiClient.rotateInvite], [DekkiClient.archive],
+/// [DekkiClient.restore] and [DekkiClient.resetChips]).
 class ApplyOptions {
   const ApplyOptions({
     this.requestId,
@@ -427,6 +427,22 @@ class DekkiClient {
       authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
       expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
       restore: Empty(),
+    ),
+  );
+
+  /// Restore every funded member's stack to the table's default stack.
+  /// Leader only, between hands; refused when no default stack is set.
+  Future<ApplyCommandResponse> resetChips(
+    String sessionId, {
+    ApplyOptions options = const ApplyOptions(),
+  }) => applyCommand(
+    ApplyCommandRequest(
+      sessionId: sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
+      authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
+      expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
+      resetChips: Empty(),
     ),
   );
 

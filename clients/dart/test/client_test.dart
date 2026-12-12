@@ -104,7 +104,7 @@ void main() {
   );
 
   test(
-    'setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive and restore send the same commands as the TS helpers',
+    'setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore and resetChips send the same commands as the TS helpers',
     () async {
       final sent = <({Uri url, ApplyCommandRequest request})>[];
       final client = DekkiClient(
@@ -210,8 +210,17 @@ void main() {
         ),
       );
       await client.restore('table');
+      await client.resetChips(
+        'table',
+        options: ApplyOptions(
+          requestId: 'reset-chips-request',
+          expectedStateVersion: Int64(12),
+          authorityEpoch: Int64(3),
+        ),
+      );
+      await client.resetChips('table');
 
-      expect(sent, hasLength(15));
+      expect(sent, hasLength(17));
       for (final entry in sent) {
         expect(
           entry.url.toString(),
@@ -350,6 +359,24 @@ void main() {
       );
       expect(restoredDefault.requestId, isNotEmpty);
       expect(restoredDefault.expectedStateVersion, Int64.ZERO);
+
+      final reset = sent[15].request;
+      expect(reset.sessionId, 'table');
+      expect(reset.requestId, 'reset-chips-request');
+      expect(reset.expectedStateVersion, Int64(12));
+      expect(reset.authorityEpoch, Int64(3));
+      expect(reset.whichCommand(), ApplyCommandRequest_Command.resetChips);
+      expect(reset.hasResetChips(), isTrue);
+
+      // Default options still send the resetChips command, with a generated
+      // request ID rather than an empty one.
+      final resetDefault = sent[16].request;
+      expect(
+        resetDefault.whichCommand(),
+        ApplyCommandRequest_Command.resetChips,
+      );
+      expect(resetDefault.requestId, isNotEmpty);
+      expect(resetDefault.expectedStateVersion, Int64.ZERO);
     },
   );
 
