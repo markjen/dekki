@@ -27,7 +27,10 @@ GitHub environment `ios-testflight` already exists and is restricted to
   `app.dekki`. The workflow reads the team ID, profile name and UUID,
   and bundle ID from the profile and the project, and refuses to sign
   when the profile's app ID does not match the bundle ID — regenerate
-  the profile if the bundle ID changes.
+  the profile if the bundle ID changes. It also refuses an expired
+  profile or one that is not App Store distribution (development,
+  ad-hoc, and enterprise profiles cannot upload to TestFlight), naming
+  the profile so the secret can be replaced before archiving starts.
 - `IOS_ASC_API_KEY_ID` is the API key ID.
 - `IOS_ASC_API_KEY_ISSUER_ID` is the issuer ID.
 - `IOS_ASC_API_KEY_P8_BASE64` contains the base64-encoded API key

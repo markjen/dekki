@@ -188,6 +188,27 @@ jobs:
           profile_name=$(plutil -extract Name raw "$RUNNER_TEMP/profile.plist")
           team_id=$(plutil -extract TeamIdentifier.0 raw "$RUNNER_TEMP/profile.plist")
           profile_app_id=$(plutil -extract Entitlements.application-identifier raw "$RUNNER_TEMP/profile.plist")
+          # Fail fast when the secret holds the wrong kind of profile or
+          # an expired one: a development, ad-hoc, or enterprise profile
+          # pasted in during setup (or one that has since expired) passes
+          # the app-ID check below and only fails later with a cryptic
+          # archive/export signing error. An App Store distribution
+          # profile is unexpired, has get-task-allow false, and carries
+          # neither ProvisionedDevices (development/ad-hoc) nor
+          # ProvisionsAllDevices (enterprise).
+          profile_expiration=$(plutil -extract ExpirationDate raw "$RUNNER_TEMP/profile.plist")
+          expiration_digits=$(printf '%s' "$profile_expiration" | tr -cd '0-9')
+          if [ "${#expiration_digits}" -ne 14 ] || \
+             (( expiration_digits <= $(date -u +%Y%m%d%H%M%S) )); then
+            echo "Provisioning profile '$profile_name' expired or has an unreadable ExpirationDate ($profile_expiration); regenerate the App Store distribution profile and update IOS_DISTRIBUTION_PROFILE_BASE64." >&2
+            exit 1
+          fi
+          if [ "$(plutil -extract Entitlements.get-task-allow raw "$RUNNER_TEMP/profile.plist" 2>/dev/null || echo missing)" != "false" ] || \
+             plutil -type ProvisionedDevices "$RUNNER_TEMP/profile.plist" >/dev/null 2>&1 || \
+             plutil -type ProvisionsAllDevices "$RUNNER_TEMP/profile.plist" >/dev/null 2>&1; then
+            echo "Provisioning profile '$profile_name' is not an App Store distribution profile (development, ad-hoc, and enterprise profiles cannot upload to TestFlight); regenerate it as App Store distribution and update IOS_DISTRIBUTION_PROFILE_BASE64." >&2
+            exit 1
+          fi
           bundle_id=$(xcodebuild -workspace ios/Runner.xcworkspace -scheme prod \
             -configuration Release-prod -showBuildSettings 2>/dev/null \
             | awk -F' = ' '/PRODUCT_BUNDLE_IDENTIFIER/ {print $2; exit}')
