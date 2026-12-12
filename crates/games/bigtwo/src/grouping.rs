@@ -335,4 +335,105 @@ mod tests {
         assert_eq!(straight_low_rank(&groups[2]), Some(Rank::Nine));
         assert_eq!(straight_low_rank(&groups[3]), Some(Rank::Ten));
     }
+
+    #[test]
+    fn straight_options_are_the_cartesian_product_of_held_ranks() {
+        // Straight 3-4-5-6-7 with 3s held twice and 5s held three times:
+        // every concrete card set realizing the pattern is an option
+        // (2 x 3 = 6), ordered by the lower duplicated rank first, then
+        // suit ascending within each rank. The pair and triple groups
+        // for those ranks are returned alongside, not instead.
+        let hand = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Four, Suit::Spades),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Six, Suit::Hearts),
+            card(Rank::Seven, Suit::Diamonds),
+        ];
+        let groups = group_patterns(&hand);
+        assert_eq!(
+            groups.iter().map(|group| group.kind).collect::<Vec<_>>(),
+            vec![
+                PatternKind::Pair,
+                PatternKind::Triple,
+                PatternKind::Straight,
+            ]
+        );
+        let straight = &groups[2];
+        assert_eq!(straight_low_rank(straight), Some(Rank::Three));
+        let expected: Vec<Vec<Card>> = [
+            (Suit::Diamonds, Suit::Diamonds),
+            (Suit::Diamonds, Suit::Clubs),
+            (Suit::Diamonds, Suit::Hearts),
+            (Suit::Clubs, Suit::Diamonds),
+            (Suit::Clubs, Suit::Clubs),
+            (Suit::Clubs, Suit::Hearts),
+        ]
+        .into_iter()
+        .map(|(three_suit, five_suit)| {
+            vec![
+                card(Rank::Three, three_suit),
+                card(Rank::Four, Suit::Spades),
+                card(Rank::Five, five_suit),
+                card(Rank::Six, Suit::Hearts),
+                card(Rank::Seven, Suit::Diamonds),
+            ]
+        })
+        .collect();
+        assert_eq!(straight.options, expected);
+        // Every offered option is a legal straight when played together.
+        for option in &straight.options {
+            assert_eq!(
+                crate::combo::classify_selection(option),
+                Some(CombinationKind::Straight)
+            );
+        }
+    }
+
+    #[test]
+    fn a_flush_is_not_a_rank_pattern_group() {
+        // Flushes are suit patterns, not rank patterns: five diamonds
+        // with no pair and no straight produce no groups at all.
+        let hand = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Seven, Suit::Diamonds),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Jack, Suit::Diamonds),
+        ];
+        assert!(group_patterns(&hand).is_empty());
+    }
+
+    #[test]
+    fn pattern_kind_maps_to_the_combination_it_plays_as() {
+        assert_eq!(
+            PatternGroup::combination_kind(PatternKind::Pair),
+            Some(CombinationKind::Pair)
+        );
+        assert_eq!(
+            PatternGroup::combination_kind(PatternKind::Triple),
+            Some(CombinationKind::Triple)
+        );
+        // A four needs a kicker added before it is a legal play.
+        assert_eq!(
+            PatternGroup::combination_kind(PatternKind::FourOfAKind),
+            None
+        );
+        assert_eq!(
+            PatternGroup::combination_kind(PatternKind::Straight),
+            Some(CombinationKind::Straight)
+        );
+        // straight_low_rank is None outside straight groups.
+        let pair = PatternGroup {
+            kind: PatternKind::Pair,
+            options: vec![vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Clubs),
+            ]],
+        };
+        assert_eq!(straight_low_rank(&pair), None);
+    }
 }
