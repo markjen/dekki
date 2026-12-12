@@ -331,15 +331,19 @@ impl State {
     /// no action either. Only the range is checked: a button that
     /// folded or went all-in during the hand is a legitimate engine
     /// state. The same states may carry a `last_acted_bet` marker
-    /// above the seat's own `street_bet` (the engine sets the marker
-    /// to that seat's street total at action time, and `street_bet`
-    /// never decreases within a street — both reset together at
-    /// street close): `may_raise` would compute reopening from the
+    /// that differs from the seat's own `street_bet`: every action
+    /// writer sets the marker to that seat's street total at action
+    /// time (or to the wager target that becomes its street bet),
+    /// and `street_bet` only grows through that seat's own wager —
+    /// which rewrites the marker — until both reset together at
+    /// street close, so a `Some` marker always equals the street
+    /// bet. Above it, `may_raise` would compute reopening from the
     /// inflated level, wrongly denying a raise the reopening rules
     /// allow, and `needs_action` would treat the seat as already
-    /// acted, so an inflated marker admits no action either. Only
-    /// the bound is checked: a marker at or below the street bet is
-    /// what an action leaves behind. The same states may carry a
+    /// acted; below it, `may_raise` would compute reopening from
+    /// the deflated level, wrongly granting a raise after a short
+    /// all-in raise. Either way the marker admits no action. The
+    /// same states may carry a
     /// `last_full_raise` above every size the engine can leave
     /// behind: the deal and every street close set it to the big
     /// blind, and a full raise sets it to `target - current_bet`
@@ -422,7 +426,7 @@ impl State {
         }
         if (1..=self.seats()).any(|n| {
             let j = Self::idx(Seat(n));
-            self.last_acted_bet[j].is_some_and(|marker| marker > self.street_bet[j])
+            self.last_acted_bet[j].is_some_and(|marker| marker != self.street_bet[j])
         }) {
             return false;
         }
@@ -2983,6 +2987,71 @@ mod tests {
         // The consistent state still acts normally, and a marker at
         // exactly the seat's street bet (as an action leaves it) is not
         // refused: only a marker above the street bet is gated.
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).wager, Some((4, 100)));
+        let mut at_bet = state.clone();
+        at_bet.last_acted_bet[2] = Some(2);
+        assert_eq!(Holdem.legal_options(&at_bet, Seat(1)).call_amount, Some(2));
+        let transition = Holdem
+            .apply(&state, &cards, Seat(1), &Action::Call)
+            .expect("button call is legal");
+        assert_eq!(transition.state.turn, Some(Seat(2)));
+        assert_conservation(&transition.state);
+    }
+
+    #[test]
+    fn restored_last_acted_bet_must_equal_the_street_bet() {
+        // Regression: `State` is public and deserializable, so a restored
+        // or hand-built state can carry a `last_acted_bet` marker below
+        // the seat's `street_bet`, which no engine state has. Every
+        // action writer sets the marker to the seat's own street total
+        // at action time (check, call, fold, all-in call) or to the
+        // wager target that becomes its street bet, and `street_bet`
+        // only grows through that seat's own wager — which rewrites
+        // the marker — until both reset together at street close, so a
+        // `Some` marker always equals the seat's street bet. The
+        // existing gate only refused a marker above the street bet, so
+        // a restored state with a deflated marker still offered legal
+        // options and `apply` admitted actions, while `may_raise`
+        // computed reopening from the deflated level — wrongly
+        // granting a raise after a short all-in raise that the
+        // reopening rules deny.
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_eq!(state.street_bet, [0, 1, 2, 0, 0, 0, 0, 0, 0, 0]);
+        assert!(state.last_acted_bet.iter().all(|marker| marker.is_none()));
+
+        // Deflated marker on the small blind (street bet 1) and on the
+        // big blind (street bet 2); neither is the turn seat.
+        let mut small_deflated = state.clone();
+        small_deflated.last_acted_bet[1] = Some(0);
+        let mut big_deflated = state.clone();
+        big_deflated.last_acted_bet[2] = Some(1);
+
+        for bad in [&small_deflated, &big_deflated] {
+            assert_eq!(Holdem.legal_options(bad, Seat(1)), LegalOptions::default());
+            assert!(Holdem.legal_actions(bad, &cards, Seat(1)).is_empty());
+            assert_eq!(Holdem.automatic_action(bad, &cards, Seat(1)), None);
+            for action in [
+                Action::Check,
+                Action::Call,
+                Action::Fold,
+                Action::AllIn,
+                Action::WagerTo(4),
+            ] {
+                assert!(
+                    matches!(
+                        Holdem.apply(bad, &cards, Seat(1), &action),
+                        Err(Error::IllegalAction)
+                    ),
+                    "{action:?} must be refused when a last-acted marker is deflated"
+                );
+            }
+        }
+
+        // The consistent state still acts normally, and a marker at
+        // exactly the seat's street bet (as an action leaves it) is
+        // not refused.
         assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
         assert_eq!(Holdem.legal_options(&state, Seat(1)).wager, Some((4, 100)));
         let mut at_bet = state.clone();
