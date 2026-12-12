@@ -14,7 +14,9 @@
 
 use std::collections::BTreeMap;
 
-use dekki_ledger::{AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId};
+use dekki_ledger::{
+    AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, split_pot,
+};
 use proptest::prelude::*;
 
 const N: usize = 3;
@@ -407,6 +409,20 @@ fn head_size_stays_flat_across_hands() {
         sizes[0],
         sizes[4]
     );
+}
+
+#[test]
+fn split_pot_pays_the_pot_exactly_with_odd_chips_first() {
+    // The Verus contract (#79) pins `winners * base + odd == amount` and
+    // `odd < winners`; these cases pin the same split at the API the
+    // Hold'em module calls, including the refusal and the extremes.
+    assert_eq!(split_pot(100, 0), None);
+    assert_eq!(split_pot(0, 3), Some((0, 0)));
+    assert_eq!(split_pot(99, 3), Some((33, 0)));
+    assert_eq!(split_pot(100, 3), Some((33, 1)));
+    assert_eq!(split_pot(7, 2), Some((3, 1)));
+    assert_eq!(split_pot(u64::MAX, 1), Some((u64::MAX, 0)));
+    assert_eq!(split_pot(u64::MAX, 2), Some((u64::MAX / 2, 1)));
 }
 
 #[derive(Clone, Debug)]

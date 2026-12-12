@@ -20,11 +20,13 @@
 //!   layer — are credited.
 //! * `TiedShare`: tied winners differ by at most one chip.
 //!
-//! These are the properties the Verus proof in #79's acceptance criteria
-//! would show. That proof is still open (the `crates/ledger/src/verified/`
-//! work needs the ledger owner; see the crate docs), so they are checked
-//! here with proptest instead — the proptest-only fallback recorded in
-//! #46.
+//! The payout split arithmetic inside [`credits`] is the Verus-proved
+//! `dekki_ledger::split_pot` (`crates/ledger/src/verified/pots.rs`,
+//! #79): its contract pins total shares equal to the pot amount with
+//! tied shares differing by at most one chip. The decomposition
+//! properties above — layering, eligibility, refunds — are still
+//! checked here with proptest, the fallback recorded in #46; a Verus
+//! proof of the decomposition itself remains open on #79.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -307,8 +309,12 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             }
         }
         let n = u64::from(pot.winners.len() as u32);
-        let base = pot.amount / n;
-        let remainder = (pot.amount % n) as usize;
+        // The split arithmetic is the Verus-proved `split_pot` (#79):
+        // `n * base + remainder == pot.amount` and `remainder < n`, so
+        // the shares below sum to the pot amount exactly.
+        let (base, remainder) =
+            dekki_ledger::split_pot(pot.amount, n).expect("winners checked non-empty above");
+        let remainder = remainder as usize;
         for (index, seat) in pot.winners.iter().enumerate() {
             let share = base + u64::from(u8::from(index < remainder));
             add_credit(&mut totals, *seat, share)?;
