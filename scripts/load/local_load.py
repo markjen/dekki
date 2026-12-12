@@ -31,9 +31,11 @@ not pollute the main error rate):
   --idle-poll-ms M [--idle-pollers-per-table P]): T created-but-idle
   tables are polled with GetSession for S seconds; reports total
   requests, per-table rate, extrapolated requests per idle
-  table-hour, latency percentiles, and errors. Multiply the
-  per-table-hour figure by the number of seats that would poll an
-  idle table in production (P defaults to 1).
+  table-hour, latency percentiles, and errors. The per-table-hour
+  figure already includes all P pollers (every poller reads as the
+  table owner, modeling P seats' request volume); at the default
+  P=1, multiply it by the number of seats that would poll an idle
+  table in production.
 
 This slice is local only: the endpoint must be loopback unless
 --allow-remote is passed explicitly, no credentials beyond test
@@ -745,7 +747,8 @@ def main(argv: list[str] | None = None) -> int:
         "--idle-pollers-per-table",
         type=int,
         default=1,
-        help="pollers per idle table (e.g. 4 for every seat polling)",
+        help="pollers per idle table, all reading as the table owner "
+        "(e.g. 4 to model four seats' polling volume)",
     )
     parser.add_argument("--timeout", type=float, default=10.0,
                         help="per-request timeout, seconds")

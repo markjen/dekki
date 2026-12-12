@@ -52,8 +52,10 @@ Workload:
   polled with `GetSession` for S seconds (setup excluded from the
   measured window); reports total requests, per-table rate,
   extrapolated requests per idle table-hour, latency percentiles, and
-  errors. Multiply the per-table-hour figure by the number of seats
-  that would poll an idle table in production (P defaults to 1).
+  errors. The per-table-hour figure already includes all P pollers
+  (every poller reads as the table owner, modeling P seats' request
+  volume); at the default P=1, multiply it by the number of seats
+  that would poll an idle table in production.
 
 Output is a human summary, or with `--json` one object carrying the
 configuration, per-method latency percentiles, `ApplyCommand`
