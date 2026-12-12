@@ -68,10 +68,12 @@ final class NearbyTableCreator implements TableCreator {
   ///
   /// [clientFactory] and [credentialStore] are injection seams; they
   /// default to the pinned-TLS client and secure storage.
+  /// [startTimeout] bounds starting the host and pairing with it.
   NearbyTableCreator({
     required this.runner,
     PinnedClientFactory? clientFactory,
     LocalCredentialStore? credentialStore,
+    this.startTimeout = const Duration(seconds: 20),
   }) : _clientFactory =
            clientFactory ??
            (({required endpoint, required fingerprint}) =>
@@ -80,6 +82,13 @@ final class NearbyTableCreator implements TableCreator {
 
   /// Starts the host.
   final LocalHostRunner runner;
+
+  /// How long starting the host and pairing may take before Create
+  /// reports the host unavailable instead of creating forever, as
+  /// offline Resume does. The start itself is not cancelled: the
+  /// runner keeps it, so a later retry can still succeed once the
+  /// host is up.
+  final Duration startTimeout;
 
   final PinnedClientFactory _clientFactory;
   final LocalCredentialStore _credentialStore;
@@ -102,8 +111,7 @@ final class NearbyTableCreator implements TableCreator {
     // only ever reports the host of the last successful create.
     _host = null;
     try {
-      final host = await runner.ensureStarted();
-      final token = await _pairedToken(host);
+      final (host, token) = await _startAndPair().timeout(startTimeout);
       final client = _clientFactory(
         endpoint: host.loopback,
         fingerprint: host.fingerprint,
@@ -141,6 +149,12 @@ final class NearbyTableCreator implements TableCreator {
     } on Object catch (error) {
       throw InviteException(localInviteFailure(error));
     }
+  }
+
+  Future<(LocalHostInfo, String)> _startAndPair() async {
+    final host = await runner.ensureStarted();
+    final token = await _pairedToken(host);
+    return (host, token);
   }
 
   /// This device's credential on its own host, pairing first if none
