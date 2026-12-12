@@ -373,6 +373,10 @@ impl HeadDoc {
 /// after the commit that produced the event (#387).
 #[derive(Clone, Serialize, Deserialize)]
 struct EventDoc {
+    // Terraform's `events_by_cursor` index names this field `tableId`
+    // (#52); the alias keeps documents written before the rename
+    // readable.
+    #[serde(rename = "tableId", alias = "table_id")]
     table_id: String,
     cursor: String,
     version: String,
@@ -393,6 +397,10 @@ struct ReceiptDoc {
     first_cursor: String,
     end_cursor: String,
     committed_at_ms: String,
+    // Terraform's receipt TTL policy names this field `expiresAt`
+    // (#52); the alias keeps documents written before the rename
+    // readable.
+    #[serde(rename = "expiresAt", alias = "expires_at")]
     expires_at: FirestoreTimestamp,
 }
 
@@ -1284,6 +1292,96 @@ where
 #[must_use]
 pub const fn crate_name() -> &'static str {
     "dekki-store-firestore"
+}
+
+#[cfg(test)]
+mod field_name_tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    /// The serialized Firestore field names of one document struct.
+    fn field_names<T: Serialize>(doc: &T) -> BTreeSet<String> {
+        firestore::firestore_document_from_serializable(
+            "projects/p/databases/(default)/documents/x/y",
+            doc,
+        )
+        .expect("serialize document")
+        .fields
+        .into_keys()
+        .collect()
+    }
+
+    /// Terraform (`infra/modules/app/main.tf`, #52) declares the receipt
+    /// TTL on the `expiresAt` field and the `events_by_cursor`
+    /// collection-group index on `tableId` + `cursor`. The adapter must
+    /// write those exact field names or the TTL never fires and the
+    /// index never matches a document (#74). The emulator suite reads
+    /// documents back through the same structs, so it cannot catch a
+    /// name drift; this hermetic check can.
+    #[test]
+    fn receipt_and_event_fields_match_terraform() {
+        let receipt = ReceiptDoc {
+            digest: Bytes::from(vec![0_u8; 32]),
+            expected_version: enc_u64(0),
+            expected_turn_token: enc_u64(0),
+            authority_epoch: enc_u64(0),
+            committed_version: enc_u64(1),
+            first_cursor: enc_u64(0),
+            end_cursor: enc_u64(1),
+            committed_at_ms: enc_u64(1_000),
+            expires_at: FirestoreTimestamp::try_from(
+                SystemTime::UNIX_EPOCH + Duration::from_millis(1_000),
+            )
+            .unwrap(),
+        };
+        let fields = field_names(&receipt);
+        assert!(
+            fields.contains("expiresAt"),
+            "receipt TTL field must be expiresAt, got {fields:?}"
+        );
+        assert!(!fields.contains("expires_at"), "got {fields:?}");
+
+        let event = EventDoc {
+            table_id: "t".into(),
+            cursor: enc_u64(0),
+            version: enc_u64(1),
+            payload: Bytes::from_static(b"[]"),
+        };
+        let fields = field_names(&event);
+        assert!(
+            fields.contains("tableId"),
+            "event index field must be tableId, got {fields:?}"
+        );
+        assert!(fields.contains("cursor"), "got {fields:?}");
+        assert!(fields.contains("payload"), "got {fields:?}");
+        assert!(!fields.contains("table_id"), "got {fields:?}");
+    }
+
+    /// The single-field index exemptions Terraform declares
+    /// (`infra/modules/app/firestore.tf`, #74) name `tables.state` and
+    /// `keyed_entries.value`; those fields must keep those names.
+    #[test]
+    fn exempt_fields_match_terraform() {
+        let head = HeadDoc {
+            version: enc_u64(0),
+            next_cursor: enc_u64(0),
+            oldest_retained: enc_u64(0),
+            authority_epoch: enc_u64(0),
+            state: Bytes::from_static(b"0"),
+        };
+        assert!(field_names(&head).contains("state"));
+
+        let keyed = KeyedDoc {
+            index: "i".into(),
+            key: "k".into(),
+            value: Bytes::from_static(b"v"),
+        };
+        let fields = field_names(&keyed);
+        assert!(fields.contains("index"), "got {fields:?}");
+        assert!(fields.contains("key"), "got {fields:?}");
+        assert!(fields.contains("value"), "got {fields:?}");
+    }
 }
 
 #[cfg(all(test, feature = "emulator"))]
