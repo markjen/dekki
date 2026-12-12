@@ -424,6 +424,26 @@ fn opening_rule_is_legal(state: &BigTwoState) -> bool {
     }
 }
 
+/// Whether the opening leader has actually played once the opening
+/// is done: the opening combination came out of the leader's hand
+/// (`Play` in `spec/BigTwo.tla` moves its cards to the table and
+/// sets `opening_done`), so under
+/// [`OpeningRule::PreviousWinnerLeads`] the previous winner holds
+/// fewer than the 13 cards `Init` dealt them for the rest of the
+/// hand. A restored state where they still hold all 13 was opened
+/// by somebody else. Under the 3♦ rule the same fact is already
+/// pinned by 3♦ being among the played cards (see
+/// [`card_locations_are_legal`]).
+fn opening_leader_has_played(state: &BigTwoState, left: &[u8; SEATS as usize]) -> bool {
+    match state.opening {
+        OpeningRule::ThreeOfDiamonds => true,
+        OpeningRule::PreviousWinnerLeads(winner) => {
+            !state.opening_done
+                || (is_seat(winner) && usize::from(left[seat_index(winner)]) < HAND_SIZE)
+        }
+    }
+}
+
 /// Whether a completed state could have been produced by legal play
 /// against `cards`, per the `phase = "done"` branch of
 /// `FinishingOrderValid` and the hand-ending branch of `Play` in
@@ -452,7 +472,9 @@ fn completed_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool
         return false;
     }
     let left = cards_left(cards);
-    if left.iter().any(|count| usize::from(*count) > HAND_SIZE) {
+    if left.iter().any(|count| usize::from(*count) > HAND_SIZE)
+        || !opening_leader_has_played(state, &left)
+    {
         return false;
     }
     let order = &state.finish_order;
@@ -718,7 +740,7 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     // state from a deal nobody opened.
     let played_count = cards.cards_in(Zone::Trick).len() + cards.cards_in(Zone::Discard).len();
     let opening_is_consistent = if state.opening_done {
-        played_count > 0
+        played_count > 0 && opening_leader_has_played(state, &left)
     } else {
         played_count == 0
             && left.iter().all(|count| usize::from(*count) == HAND_SIZE)
@@ -2290,6 +2312,20 @@ mod tests {
         assert_eq!(result.cards_left, [0, 2, 0, 0]);
 
         let mut cases: Vec<(BigTwoState, HandCards)> = Vec::new();
+        // The previous winner who was to lead finishes last still
+        // holding all 13 cards: the opening combination came out of
+        // the leader's hand, so this hand was never opened by them.
+        let mut state = base.clone();
+        state.opening = OpeningRule::PreviousWinnerLeads(Seat(2));
+        cases.push((
+            state,
+            hands_as_dealt([
+                Vec::new(),
+                Card::standard_deck()[..HAND_SIZE].to_vec(),
+                Vec::new(),
+                Vec::new(),
+            ]),
+        ));
         // The last seat also emptied its hand: nobody is fourth.
         cases.push((
             base.clone(),
@@ -2987,6 +3023,35 @@ mod tests {
             cards.clone(),
             Seat(2),
             vec![cards_in(&cards, Seat(2))[0]],
+        ));
+        // The opening is done and cards have been played, but the
+        // previous winner who was to lead still holds all 13 cards:
+        // the opening combination came out of the leader's hand, so
+        // no legal hand reaches this state — somebody else opened a
+        // hand that was not theirs to open. (Under the 3♦ rule the
+        // same shape is already refused because 3♦ must be among
+        // the played cards.)
+        let mut played_by_another = cards.clone();
+        let extra = cards_in(&played_by_another, Seat(1))[0];
+        played_by_another
+            .move_card(extra, Zone::Hand(Seat(1)), Zone::Discard)
+            .expect("move a card to the discard");
+        let state = BigTwoState {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(2)),
+            stop_on_first_out: false,
+            turn: Seat(3),
+            current_play: Vec::new(),
+            current_owner: None,
+            passed: [false; SEATS as usize],
+            finish_order: Vec::new(),
+            phase: Phase::Playing,
+            opening_done: true,
+        };
+        cases.push((
+            state,
+            played_by_another,
+            Seat(3),
+            vec![cards_in(&cards, Seat(3))[0]],
         ));
 
         for (state, cards, turn, play) in cases {
