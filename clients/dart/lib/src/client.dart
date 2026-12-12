@@ -51,8 +51,8 @@ class DekkiException implements Exception {
 }
 
 /// Options for the `ApplyCommand` helpers ([DekkiClient.selectGame],
-/// [DekkiClient.startHand], [DekkiClient.setSeat], [DekkiClient.act] and
-/// [DekkiClient.endHand]).
+/// [DekkiClient.setReady], [DekkiClient.startHand], [DekkiClient.setSeat],
+/// [DekkiClient.act] and [DekkiClient.endHand]).
 class ApplyOptions {
   const ApplyOptions({
     this.requestId,
@@ -277,6 +277,23 @@ class DekkiClient {
       authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
       expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
       selectGame: rules,
+    ),
+  );
+
+  /// Mark the caller ready (or not) for the next hand. A lobby signal
+  /// only; it never gates a hand start.
+  Future<ApplyCommandResponse> setReady(
+    String sessionId,
+    bool ready, {
+    ApplyOptions options = const ApplyOptions(),
+  }) => applyCommand(
+    ApplyCommandRequest(
+      sessionId: sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
+      authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
+      expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
+      setReady: SetReady(ready: ready),
     ),
   );
 

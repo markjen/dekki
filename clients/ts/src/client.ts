@@ -374,6 +374,25 @@ export class DekkiClient {
     });
   }
 
+  /**
+   * Mark the caller ready (or not) for the next hand. A lobby signal
+   * only; it never gates a hand start.
+   */
+  setReady(
+    sessionId: string,
+    ready: boolean,
+    options: ApplyOptions = {},
+  ): Promise<ApplyCommandResponse> {
+    return this.applyCommand({
+      sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? 0n,
+      authorityEpoch: options.authorityEpoch ?? 0n,
+      expectedTurnToken: options.expectedTurnToken ?? 0n,
+      command: { case: 'setReady', value: { ready } },
+    });
+  }
+
   /** Start a hand under the selected game. */
   startHand(sessionId: string, options: ApplyOptions = {}): Promise<ApplyCommandResponse> {
     return this.applyCommand({

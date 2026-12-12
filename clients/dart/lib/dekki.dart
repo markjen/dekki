@@ -9,6 +9,7 @@ export 'src/gen/dekki/card/v1/commands.pb.dart'
         ApplyCommandRequest,
         ApplyCommandRequest_Command,
         ApplyCommandResponse,
+        SetReady,
         TurnCommand;
 export 'src/gen/dekki/card/v1/common.pb.dart'
     show Card, CardList, ErrorInfo, Game, Rank, Suit;
