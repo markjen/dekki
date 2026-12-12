@@ -1084,8 +1084,9 @@ mod tests {
         }
     }
 
-    /// Run one machine command against the store, as `apply_command` does.
-    fn execute_command(
+    /// Run one machine command against the store, as `apply_command` does,
+    /// returning the outcome for commands expected to be refused.
+    fn execute_command_outcome(
         service: &Service<
             MemoryStore<SessionState, TableEvent, Principal>,
             dekki_auth::TestVerifier,
@@ -1094,7 +1095,7 @@ mod tests {
         who: &Principal,
         command: TableCommand,
         request_number: u128,
-    ) {
+    ) -> dekki_store::Outcome<SessionState, TableEvent, Principal, crate::machine::TableError> {
         let head = service.store().head(table).expect("the table exists");
         let request = Request {
             key: ReceiptKey {
@@ -1107,14 +1108,27 @@ mod tests {
             authority_epoch: 0,
             command,
         };
-        let outcome = execute(
+        execute(
             service.store(),
             &TableMachine::default(),
             table,
             &request,
             &ctx(),
         )
-        .expect("the store answers");
+        .expect("the store answers")
+    }
+
+    fn execute_command(
+        service: &Service<
+            MemoryStore<SessionState, TableEvent, Principal>,
+            dekki_auth::TestVerifier,
+        >,
+        table: &TableId,
+        who: &Principal,
+        command: TableCommand,
+        request_number: u128,
+    ) {
+        let outcome = execute_command_outcome(service, table, who, command, request_number);
         assert!(
             matches!(outcome, dekki_store::Outcome::Committed(_)),
             "command commits: {outcome:?}"
@@ -1541,14 +1555,19 @@ mod tests {
         // no scores for a void hand.
         assert_eq!(listed.hands[0].completed_at_unix_ms, 1_000);
         assert!(listed.hands[0].scores.is_empty());
-        // A repeated EndHand between hands records no second
-        // completion: exactly one HandEnded lands in the log.
-        execute_command(
+        // A repeated EndHand between hands is refused (no hand in
+        // progress) and records no second completion: exactly one
+        // HandEnded lands in the log.
+        let repeated = execute_command_outcome(
             &service,
             &table,
             &principal("owner"),
             TableCommand::EndHand,
             11,
+        );
+        assert!(
+            matches!(repeated, dekki_store::Outcome::Refused(_)),
+            "repeated EndHand is refused: {repeated:?}"
         );
         let recorded = service
             .read_all_events(&table)
