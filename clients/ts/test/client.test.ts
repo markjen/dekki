@@ -365,7 +365,7 @@ test('pollEvents resolves with the last cursor when the signal times out mid-rea
   }
 });
 
-test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips, moveDeal, setDefaultStack, removeMember and adjustStack send the same commands as the Dart client helpers', async () => {
+test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips, moveDeal, setDefaultStack, removeMember, adjustStack and bulkAdjustStack send the same commands as the Dart client helpers', async () => {
   type SentRequest = ReturnType<typeof fromBinary<typeof ApplyCommandRequestSchema>>;
   const sent: { url: string; request: SentRequest }[] = [];
   const client = new DekkiClient('http://localhost', {
@@ -499,8 +499,38 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
     'correction',
     AdjustKind.CORRECTION,
   );
+  await client.bulkAdjustStack(
+    'table',
+    [
+      {
+        memberId: 'member-5',
+        delta: 250n,
+        reason: 'rebuy',
+        kind: AdjustKind.GRANT,
+      },
+      {
+        memberId: 'member-6',
+        delta: -50n,
+        reason: 'rake fix',
+        kind: AdjustKind.REMOVAL,
+      },
+    ],
+    {
+      requestId: 'bulk-adjust-stack-request',
+      expectedStateVersion: 17n,
+      authorityEpoch: 3n,
+    },
+  );
+  await client.bulkAdjustStack('table', [
+    {
+      memberId: 'member-7',
+      delta: 100n,
+      reason: 'correction',
+      kind: AdjustKind.CORRECTION,
+    },
+  ]);
 
-  assert.equal(sent.length, 25);
+  assert.equal(sent.length, 27);
   for (const { url } of sent) {
     assert.equal(url, 'http://localhost/dekki.card.v1.CardTableService/ApplyCommand');
   }
@@ -530,6 +560,8 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
     removedDefault,
     adjusted,
     adjustedDefault,
+    bulkAdjusted,
+    bulkAdjustedDefault,
   ] = sent.map(({ request }) => request);
   assert.ok(
     readied &&
@@ -556,7 +588,9 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
       removed &&
       removedDefault &&
       adjusted &&
-      adjustedDefault,
+      adjustedDefault &&
+      bulkAdjusted &&
+      bulkAdjustedDefault,
   );
   assert.equal(readied.sessionId, 'table');
   assert.equal(readied.requestId, 'ready-request');
@@ -749,6 +783,36 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
   }
   assert.notEqual(adjustedDefault.requestId, '');
   assert.equal(adjustedDefault.expectedStateVersion, 0n);
+  assert.equal(bulkAdjusted.sessionId, 'table');
+  assert.equal(bulkAdjusted.requestId, 'bulk-adjust-stack-request');
+  assert.equal(bulkAdjusted.expectedStateVersion, 17n);
+  assert.equal(bulkAdjusted.authorityEpoch, 3n);
+  assert.equal(bulkAdjusted.command.case, 'bulkAdjustStack');
+  if (bulkAdjusted.command.case === 'bulkAdjustStack') {
+    assert.equal(bulkAdjusted.command.value.adjustments.length, 2);
+    const [grant, removal] = bulkAdjusted.command.value.adjustments;
+    assert.equal(grant?.memberId, 'member-5');
+    assert.equal(grant?.delta, 250n);
+    assert.equal(grant?.reason, 'rebuy');
+    assert.equal(grant?.kind, AdjustKind.GRANT);
+    assert.equal(removal?.memberId, 'member-6');
+    assert.equal(removal?.delta, -50n);
+    assert.equal(removal?.reason, 'rake fix');
+    assert.equal(removal?.kind, AdjustKind.REMOVAL);
+  }
+  // Default options still send the bulkAdjustStack command, with a
+  // generated request ID rather than an empty one.
+  assert.equal(bulkAdjustedDefault.command.case, 'bulkAdjustStack');
+  if (bulkAdjustedDefault.command.case === 'bulkAdjustStack') {
+    assert.equal(bulkAdjustedDefault.command.value.adjustments.length, 1);
+    const [only] = bulkAdjustedDefault.command.value.adjustments;
+    assert.equal(only?.memberId, 'member-7');
+    assert.equal(only?.delta, 100n);
+    assert.equal(only?.reason, 'correction');
+    assert.equal(only?.kind, AdjustKind.CORRECTION);
+  }
+  assert.notEqual(bulkAdjustedDefault.requestId, '');
+  assert.equal(bulkAdjustedDefault.expectedStateVersion, 0n);
 });
 
 test('entry point exports the command schema and error detail types', () => {

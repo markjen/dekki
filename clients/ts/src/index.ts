@@ -49,6 +49,7 @@ export {
 } from './gen/dekki/card/v1/commands_pb';
 export type {
   AdjustStack,
+  BulkAdjustStack,
   ApplyCommandRequest,
   ApplyCommandResponse,
   SetReady,

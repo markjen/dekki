@@ -24,6 +24,7 @@ import {
 import { EmptySchema } from './gen/dekki/card/v1/common_pb';
 import { ErrorInfoSchema, type ErrorInfo } from './gen/dekki/card/v1/common_pb';
 import {
+  AdjustStackSchema,
   ApplyCommandRequestSchema,
   ApplyCommandResponseSchema,
   TurnCommandSchema,
@@ -616,6 +617,30 @@ export class DekkiClient {
       command: {
         case: 'adjustStack',
         value: { memberId, delta, reason, kind },
+      },
+    });
+  }
+
+  /**
+   * Apply several host stack adjustments atomically: `adjustments` is
+   * the ordered batch (each entry as in `adjustStack`), applied as a
+   * whole or refused as a whole. Must be non-empty, at most 100
+   * entries. Leader only, between hands.
+   */
+  bulkAdjustStack(
+    sessionId: string,
+    adjustments: MessageInitShape<typeof AdjustStackSchema>[],
+    options: ApplyOptions = {},
+  ): Promise<ApplyCommandResponse> {
+    return this.applyCommand({
+      sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? 0n,
+      authorityEpoch: options.authorityEpoch ?? 0n,
+      expectedTurnToken: options.expectedTurnToken ?? 0n,
+      command: {
+        case: 'bulkAdjustStack',
+        value: { adjustments },
       },
     });
   }
