@@ -364,6 +364,39 @@ void main() {
     expect(captured, isEmpty);
   });
 
+  testWidgets('an over-limit bulk top-up is explained, not reviewed', (
+    tester,
+  ) async {
+    final captured = <ApplyCommandRequest>[];
+    await _pump(
+      tester,
+      captured,
+      chipLimits: const TableChipLimits(
+        tableMaximum: 10000,
+        ceiling: 5000,
+        issued: 4050,
+      ),
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('host-chips-bulk-threshold')),
+      '2000',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('host-chips-bulk-reason')),
+      'top-up',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('That issues more than the table limit of 5,000 chips'),
+      findsOneWidget,
+    );
+    final review = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('host-chips-bulk-review')),
+    );
+    expect(review.onPressed, isNull);
+    expect(captured, isEmpty);
+  });
+
   testWidgets('a default stack above the table maximum cannot be set', (
     tester,
   ) async {

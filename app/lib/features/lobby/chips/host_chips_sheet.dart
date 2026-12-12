@@ -593,8 +593,25 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
     final threshold = _number(_bulkThreshold);
     final count = threshold > 0 ? _topUpCount(threshold) : 0;
     final reasonEmpty = _bulkReason.text.trim().isEmpty;
+    // A batch past the table limits is explained here rather than
+    // leaving Review to do nothing (#100).
+    final bulkError = threshold > 0 && count > 0 && !reasonEmpty
+        ? ChipBulkDraft(
+            adjustments: topUpBelow(
+              members: widget.members,
+              threshold: threshold,
+              reason: _bulkReason.text,
+            ),
+            reason: _bulkReason.text,
+          ).validate(limits: widget.chipLimits)
+        : null;
     final canReview =
-        !_editingDisabled && threshold > 0 && count > 0 && !reasonEmpty;
+        !_editingDisabled &&
+        threshold > 0 &&
+        count > 0 &&
+        !reasonEmpty &&
+        bulkError == null;
+    final scheme = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -638,6 +655,18 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
           onChanged: (_) => setState(() {}),
           enabled: !_editingDisabled,
         ),
+        if (bulkError != null) ...[
+          const SizedBox(height: 8),
+          Semantics(
+            container: true,
+            liveRegion: true,
+            child: Text(
+              bulkError,
+              key: const ValueKey('host-chips-bulk-error'),
+              style: TextStyle(color: scheme.error),
+            ),
+          ),
+        ],
       ],
     );
   }

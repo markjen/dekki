@@ -76,11 +76,12 @@ class TableChipLimits {
     required int issued,
   }) {
     if (delta <= 0) return null;
-    if (previousBalance + delta > tableMaximum) {
+    // Compared by subtraction so a huge typed amount cannot wrap.
+    if (delta > tableMaximum - previousBalance) {
       return 'That puts the stack above the table maximum of '
           '${formatChips(tableMaximum)}';
     }
-    if (issued + delta > ceiling) {
+    if (delta > ceiling - issued) {
       return 'That issues more than the table limit of '
           '${formatChips(ceiling)} chips';
     }
