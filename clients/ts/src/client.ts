@@ -552,6 +552,26 @@ export class DekkiClient {
   }
 
   /**
+   * Set the default stack for newly funded players to `stack`. Leader
+   * only, between hands; moves no chips. This is the stack `resetChips`
+   * restores funded members to.
+   */
+  setDefaultStack(
+    sessionId: string,
+    stack: bigint,
+    options: ApplyOptions = {},
+  ): Promise<ApplyCommandResponse> {
+    return this.applyCommand({
+      sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? 0n,
+      authorityEpoch: options.authorityEpoch ?? 0n,
+      expectedTurnToken: options.expectedTurnToken ?? 0n,
+      command: { case: 'setDefaultStack', value: stack },
+    });
+  }
+
+  /**
    * Page events after a cursor. `nextCursor` is the cursor to pass next;
    * `hasMore` says another page follows. When the cursor has fallen out of
    * the retained log the server answers with a `resetSnapshot` instead of

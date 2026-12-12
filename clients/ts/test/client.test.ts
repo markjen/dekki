@@ -364,7 +364,7 @@ test('pollEvents resolves with the last cursor when the signal times out mid-rea
   }
 });
 
-test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips and moveDeal send the same commands as the Dart client helpers', async () => {
+test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips, moveDeal and setDefaultStack send the same commands as the Dart client helpers', async () => {
   type SentRequest = ReturnType<typeof fromBinary<typeof ApplyCommandRequestSchema>>;
   const sent: { url: string; request: SentRequest }[] = [];
   const client = new DekkiClient('http://localhost', {
@@ -467,8 +467,14 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
     authorityEpoch: 3n,
   });
   await client.moveDeal('table', 1);
+  await client.setDefaultStack('table', 1000n, {
+    requestId: 'set-default-stack-request',
+    expectedStateVersion: 14n,
+    authorityEpoch: 3n,
+  });
+  await client.setDefaultStack('table', 500n);
 
-  assert.equal(sent.length, 19);
+  assert.equal(sent.length, 21);
   for (const { url } of sent) {
     assert.equal(url, 'http://localhost/dekki.card.v1.CardTableService/ApplyCommand');
   }
@@ -492,6 +498,8 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
     resetDefault,
     moved,
     movedDefault,
+    defaulted,
+    defaultedDefault,
   ] = sent.map(({ request }) => request);
   assert.ok(
     readied &&
@@ -512,7 +520,9 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
       reset &&
       resetDefault &&
       moved &&
-      movedDefault,
+      movedDefault &&
+      defaulted &&
+      defaultedDefault,
   );
   assert.equal(readied.sessionId, 'table');
   assert.equal(readied.requestId, 'ready-request');
@@ -651,6 +661,22 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
   }
   assert.notEqual(movedDefault.requestId, '');
   assert.equal(movedDefault.expectedStateVersion, 0n);
+  assert.equal(defaulted.sessionId, 'table');
+  assert.equal(defaulted.requestId, 'set-default-stack-request');
+  assert.equal(defaulted.expectedStateVersion, 14n);
+  assert.equal(defaulted.authorityEpoch, 3n);
+  assert.equal(defaulted.command.case, 'setDefaultStack');
+  if (defaulted.command.case === 'setDefaultStack') {
+    assert.equal(defaulted.command.value, 1000n);
+  }
+  // Default options still send the setDefaultStack command, with a
+  // generated request ID rather than an empty one.
+  assert.equal(defaultedDefault.command.case, 'setDefaultStack');
+  if (defaultedDefault.command.case === 'setDefaultStack') {
+    assert.equal(defaultedDefault.command.value, 500n);
+  }
+  assert.notEqual(defaultedDefault.requestId, '');
+  assert.equal(defaultedDefault.expectedStateVersion, 0n);
 });
 
 test('entry point exports the command schema and error detail types', () => {

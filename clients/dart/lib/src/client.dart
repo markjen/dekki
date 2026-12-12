@@ -54,8 +54,8 @@ class DekkiException implements Exception {
 /// [DekkiClient.setReady], [DekkiClient.startHand], [DekkiClient.setSeat],
 /// [DekkiClient.act], [DekkiClient.endHand], [DekkiClient.leaveSession],
 /// [DekkiClient.rotateInvite], [DekkiClient.archive],
-/// [DekkiClient.restore], [DekkiClient.resetChips] and
-/// [DekkiClient.moveDeal]).
+/// [DekkiClient.restore], [DekkiClient.resetChips], [DekkiClient.moveDeal]
+/// and [DekkiClient.setDefaultStack]).
 class ApplyOptions {
   const ApplyOptions({
     this.requestId,
@@ -462,6 +462,24 @@ class DekkiClient {
       authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
       expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
       moveDeal: MoveDeal(seatNumber: seatNumber),
+    ),
+  );
+
+  /// Set the default stack for newly funded players to [stack]. Leader
+  /// only, between hands; moves no chips. This is the stack [resetChips]
+  /// restores funded members to.
+  Future<ApplyCommandResponse> setDefaultStack(
+    String sessionId,
+    Int64 stack, {
+    ApplyOptions options = const ApplyOptions(),
+  }) => applyCommand(
+    ApplyCommandRequest(
+      sessionId: sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
+      authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
+      expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
+      setDefaultStack: stack,
     ),
   );
 
