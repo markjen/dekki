@@ -303,7 +303,13 @@ impl State {
     /// `outcome` while still betting (the engine sets an outcome only
     /// together with `Phase::Complete` at settlement): acting would
     /// continue, and eventually re-settle, a hand already recorded as
-    /// settled, so that admits no action either.
+    /// settled, so that admits no action either. The same states may
+    /// break chip conservation (model `ChipConservation`, documented
+    /// on `issued`): `sum(stacks) + sum(contribution) == issued` at
+    /// every step, so a state with minted or burned chips — including
+    /// chips parked on an unseated seat, or sums that overflow —
+    /// admits no action either, lest chips no one was issued be
+    /// wagered and settled into stacks.
     fn is_live_turn(&self, seat: Seat) -> bool {
         let i = Self::idx(seat);
         if self.outcome.is_some()
@@ -324,6 +330,15 @@ impl State {
             let j = Self::idx(Seat(n));
             self.contribution[j] < self.street_bet[j]
         }) {
+            return false;
+        }
+        let conserved = self
+            .stacks
+            .iter()
+            .chain(self.contribution.iter())
+            .try_fold(0u64, |sum, &chips| sum.checked_add(chips))
+            .is_some_and(|total| total == self.issued);
+        if !conserved {
             return false;
         }
         if self.can_act().len() <= 1 {
@@ -2295,22 +2310,27 @@ mod tests {
 
         // Street total past `u64::MAX` for the turn seat.
         // `current_bet` tracks the highest street bet and escrow
-        // covers it, so the turn stays live and the overflow paths
-        // are what refuse.
+        // covers it, but the stack also breaks chip conservation
+        // (`sum(stacks) + sum(contribution) != issued`), so the
+        // conservation gate in `is_live_turn` now refuses the turn
+        // before the overflow paths are reached. A conserved live
+        // turn cannot overflow `street_bet + stack` at all:
+        // `street_bet <= contribution` and
+        // `stack + contribution <= issued <= u64::MAX`. The checked
+        // arithmetic stays as defense in depth.
         state.street_bet = [10, 1, 2, 0, 0, 0, 0, 0, 0, 0];
         state.contribution[0] = 10;
         state.current_bet = 10;
         state.stacks[0] = u64::MAX;
         let options = Holdem.legal_options(&state, Seat(1));
-        assert_eq!(options.wager, None);
-        assert_eq!(options.all_in_total, None);
+        assert_eq!(options, LegalOptions::default());
         assert!(matches!(
             Holdem.apply(&state, &cards, Seat(1), &Action::AllIn),
-            Err(Error::Overflow)
+            Err(Error::IllegalAction)
         ));
         assert!(matches!(
             Holdem.apply(&state, &cards, Seat(1), &Action::WagerTo(u64::MAX)),
-            Err(Error::Overflow)
+            Err(Error::IllegalAction)
         ));
 
         // Street bet above `current_bet`, wager target between them:
@@ -2545,6 +2565,69 @@ mod tests {
             .apply(&state, &cards, Seat(1), &Action::Call)
             .expect("button call is legal");
         assert_eq!(transition.state.turn, Some(Seat(2)));
+    }
+
+    #[test]
+    fn restored_chip_conservation_must_hold() {
+        // Regression: `State` is public and deserializable, so a restored
+        // or hand-built state can mint or burn chips no engine state
+        // has. The engine invariant (model `ChipConservation`,
+        // documented on `issued`) is
+        // `sum(stacks) + sum(contribution) == issued` at every step.
+        // A restored state breaking it still offered legal options and
+        // `apply` admitted actions, so chips no one was issued could
+        // be wagered and settled into stacks, or issued chips could
+        // silently vanish from the pot.
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_eq!(state.issued, 300);
+        assert_conservation(&state);
+
+        let mut minted = state.clone();
+        minted.stacks[0] += 50;
+        let mut burned = state.clone();
+        burned.stacks[0] -= 50;
+        let mut issued_tampered = state.clone();
+        issued_tampered.issued += 1;
+        let mut unseated_mint = state.clone();
+        unseated_mint.stacks[MAX_SEATS - 1] = 10;
+        let mut overflowing = state.clone();
+        overflowing.stacks[1] = u64::MAX;
+
+        for bad in [
+            &minted,
+            &burned,
+            &issued_tampered,
+            &unseated_mint,
+            &overflowing,
+        ] {
+            assert_eq!(Holdem.legal_options(bad, Seat(1)), LegalOptions::default());
+            assert!(Holdem.legal_actions(bad, &cards, Seat(1)).is_empty());
+            assert_eq!(Holdem.automatic_action(bad, &cards, Seat(1)), None);
+            for action in [
+                Action::Check,
+                Action::Call,
+                Action::Fold,
+                Action::AllIn,
+                Action::WagerTo(4),
+            ] {
+                assert!(
+                    matches!(
+                        Holdem.apply(bad, &cards, Seat(1), &action),
+                        Err(Error::IllegalAction)
+                    ),
+                    "{action:?} must be refused when chip conservation does not hold"
+                );
+            }
+        }
+
+        // The consistent state still acts normally.
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
+        let transition = Holdem
+            .apply(&state, &cards, Seat(1), &Action::Call)
+            .expect("button call is legal");
+        assert_eq!(transition.state.turn, Some(Seat(2)));
+        assert_conservation(&transition.state);
     }
 
     #[test]
