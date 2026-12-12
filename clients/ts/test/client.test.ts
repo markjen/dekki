@@ -10,6 +10,7 @@ import { DekkiClient, DekkiError } from '../src/client';
 import {
   AdjustKind,
   ApplyCommandRequestSchema as EntryApplyCommandRequestSchema,
+  ChipEntryKind,
   HandOutcome,
   Phase,
   Rank,
@@ -31,6 +32,8 @@ import { ErrorInfoSchema } from '../src/gen/dekki/card/v1/common_pb';
 import {
   GetHandRequestSchema,
   GetHandResponseSchema,
+  ListChipEntriesRequestSchema,
+  ListChipEntriesResponseSchema,
   ListHandsRequestSchema,
   ListHandsResponseSchema,
   ListMySessionsRequestSchema,
@@ -990,6 +993,77 @@ test('getHand fetches a hand summary and event page like the Dart helper', async
     );
     assert.equal(entry.request.sessionId, 'table-1');
     assert.equal(entry.request.handId, 'hand-9');
+  }
+  assert.equal(sent[0]?.request.pageToken, 'page-2');
+  assert.equal(sent[0]?.request.pageSize, 2);
+  assert.equal(sent[1]?.request.pageToken, '');
+  assert.equal(sent[1]?.request.pageSize, 50);
+});
+
+test('listChipEntries pages a session ledger like the Dart helper', async () => {
+  type SentRequest = ReturnType<
+    typeof fromBinary<typeof ListChipEntriesRequestSchema>
+  >;
+  const sent: { url: string; request: SentRequest }[] = [];
+  const client = new DekkiClient('http://localhost', {
+    fetch: async (url, init) => {
+      sent.push({
+        url: String(url),
+        request: fromBinary(
+          ListChipEntriesRequestSchema,
+          new Uint8Array(init?.body as Uint8Array),
+        ),
+      });
+      const body = toBinary(
+        ListChipEntriesResponseSchema,
+        create(ListChipEntriesResponseSchema, {
+          entries: [
+            {
+              entryId: 'entry-7',
+              sessionId: 'table-1',
+              handId: 'hand-9',
+              memberId: 'member-2',
+              delta: -25n,
+              balanceAfter: 975n,
+              reason: 'settlement',
+              kind: ChipEntryKind.AWARD,
+              eventCursor: 41n,
+            },
+          ],
+          nextPageToken: 'next-page',
+        }),
+      );
+      return new Response(Buffer.from(body), { status: 200 });
+    },
+  });
+
+  const page = await client.listChipEntries('table-1', {
+    pageToken: 'page-2',
+    pageSize: 2,
+  });
+  assert.equal(page.entries.length, 1);
+  const [entry] = page.entries;
+  assert.equal(entry?.entryId, 'entry-7');
+  assert.equal(entry?.sessionId, 'table-1');
+  assert.equal(entry?.handId, 'hand-9');
+  assert.equal(entry?.memberId, 'member-2');
+  assert.equal(entry?.delta, -25n);
+  assert.equal(entry?.balanceAfter, 975n);
+  assert.equal(entry?.reason, 'settlement');
+  assert.equal(entry?.kind, ChipEntryKind.AWARD);
+  assert.equal(entry?.eventCursor, 41n);
+  assert.equal(page.nextPageToken, 'next-page');
+
+  // Default options read the first page at the default size.
+  await client.listChipEntries('table-1');
+
+  assert.equal(sent.length, 2);
+  for (const sentEntry of sent) {
+    assert.equal(
+      sentEntry.url,
+      'http://localhost/dekki.card.v1.CardTableService/ListChipEntries',
+    );
+    assert.equal(sentEntry.request.sessionId, 'table-1');
   }
   assert.equal(sent[0]?.request.pageToken, 'page-2');
   assert.equal(sent[0]?.request.pageSize, 2);
