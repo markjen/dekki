@@ -1,9 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'api/identity_auth.dart';
 import 'app/router.dart';
 import 'app_config.dart';
 import 'core/core.dart';
+import 'features/account/account_auth.dart';
+import 'features/account/auth_provider_client.dart';
 import 'features/account/delete_guest_data.dart';
+import 'features/account/sign_in_sheet.dart';
 import 'features/history/history_source.dart';
 import 'features/home/home_shell.dart';
 import 'features/home/recent_tables.dart';
@@ -45,6 +49,15 @@ class _DekkiAppState extends State<DekkiApp> {
   /// at most once.
   final _nearby = nearbyFlows();
 
+  /// The shared Identity Platform credential (#69): guest sign-in and
+  /// Google/Apple upgrade adopt into the same store, so the table
+  /// session survives sign-in. Null in dev (fake services).
+  IdentityPlatformAuth? _guestAuth;
+
+  /// Accounts controller for the sign-in sheet / Settings row (#88,
+  /// #69). Built once the stored session metadata is restored.
+  AccountController? _accountController;
+
   @override
   void initState() {
     super.initState();
@@ -61,6 +74,33 @@ class _DekkiAppState extends State<DekkiApp> {
     );
     _settingsController.addListener(_onSettingsChanged);
     _settingsController.load();
+    if (widget.config.flavor != AppFlavor.dev) {
+      final guestAuth = IdentityPlatformAuth(
+        apiKey: widget.config.identityApiKey,
+      );
+      _guestAuth = guestAuth;
+      final authClient = IdentityToolkitAccountAuthClient(
+        apiKey: widget.config.identityApiKey,
+        guestAuth: guestAuth,
+        // Platform credential sources land with the provider
+        // configuration (#69); until then sign-in explains itself
+        // and guest play is unaffected.
+        credentialSource: const UnavailableProviderCredentialSource(),
+        requestUri: widget.config.joinLinkBase,
+      );
+      authClient.restore().catchError((Object _) {}).then((_) {
+        if (!mounted) return;
+        setState(() {
+          _accountController = AccountController(
+            authClient: authClient,
+            linkClient: ConnectAccountLinkClient(
+              baseUrl: widget.config.apiBaseUrl,
+              bearerToken: () => guestAuth.token(refresh: false),
+            ),
+          );
+        });
+      });
+    }
   }
 
   @override
@@ -84,7 +124,10 @@ class _DekkiAppState extends State<DekkiApp> {
     // use the real table-service client (#73).
     final inviteServices = isDev
         ? const FakeInviteServices()
-        : TableServiceInviteServices.forConfig(widget.config);
+        : TableServiceInviteServices(
+            apiBaseUrl: widget.config.apiBaseUrl,
+            tokens: _guestAuth!,
+          );
     // Create/Join land in the live lobby (#541): the dev fake table
     // in dev, the table-service syncs in staging/prod.
     final liveTableBuilder = inviteServices is TableServiceInviteServices
@@ -146,25 +189,60 @@ class _DekkiAppState extends State<DekkiApp> {
         // Offline Resume (#576): tables on this device when the
         // cloud list is unavailable; Android and iOS only.
         localTables: _nearby?.resume,
-        settingsBuilder: (context) => SettingsPage(
-          controller: _settingsController,
-          config: widget.config,
-          onClearGuestData: () => GuestDataStore().clear(),
-          onAccountTap: () {
-            // Accounts UI is #88 (sign-in is #69); until it lands, the
-            // entry point explains that sign-in is not available yet.
-            Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (context) => Scaffold(
-                  appBar: AppBar(title: const Text('Account')),
-                  body: const Center(
-                    child: Text('Sign-in is not available yet.'),
+        settingsBuilder: (context) {
+          final accountController = _accountController;
+          final providers = <AccountProvider>[
+            if (widget.config.googleSignInEnabled) AccountProvider.google,
+            if (widget.config.appleSignInEnabled) AccountProvider.apple,
+          ];
+          // The Settings route is pushed over Home, so rebuilding
+          // this app state does not rebuild the open page: listen to
+          // the account controller so sign-in/sign-out update the
+          // account row in place.
+          Widget settingsPage() => SettingsPage(
+            controller: _settingsController,
+            config: widget.config,
+            onClearGuestData: () => GuestDataStore().clear(),
+            accountStatus:
+                accountController?.session.statusLabel ?? 'Guest on this phone',
+            onSignOut: accountController != null && accountController.isSignedIn
+                ? accountController.signOut
+                : null,
+            onAccountTap: () {
+              // Sign-in (#69): the sheet returns to Settings when
+              // done or cancelled. Providers appear only once
+              // configured for this build; with none configured the
+              // entry point explains that plainly instead of opening
+              // a sheet with no way forward.
+              if (accountController == null || providers.isEmpty) {
+                Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (context) => Scaffold(
+                      appBar: AppBar(title: const Text('Account')),
+                      body: const Center(
+                        child: Text('Sign-in is not available yet.'),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            );
-          },
-        ),
+                );
+                return;
+              }
+              showSignInFlow(
+                context,
+                controller: accountController,
+                entryPoint: SignInEntryPoint.settings,
+                providers: providers,
+              );
+            },
+          );
+          final controller = accountController;
+          return controller == null
+              ? settingsPage()
+              : ListenableBuilder(
+                  listenable: controller,
+                  builder: (context, _) => settingsPage(),
+                );
+        },
       ),
     );
   }
