@@ -247,6 +247,54 @@ mod tests {
     }
 
     #[test]
+    fn bogus_previous_result_names_no_winner_or_leader() {
+        // `HandResult` fields are public, so a restored or hand-built run
+        // can carry a result `hand_result` would never produce. Its first
+        // entry must not become a winner, a standings win, or the next
+        // hand's leader — a non-seat leader would deal a hand nobody can
+        // act in. The rules and `spec/BigTwo.tla` require a completed
+        // hand's finish order to be a permutation of the four seats.
+        for finish_order in [
+            vec![Seat(9), Seat(0), Seat(1), Seat(2)],
+            vec![Seat(1), Seat(1), Seat(2), Seat(3)],
+            vec![Seat(1), Seat(2), Seat(3)],
+            Vec::new(),
+        ] {
+            let result = HandResult {
+                finish_order,
+                cards_left: [0; SEATS as usize],
+            };
+            assert_eq!(result.winner(), None, "no winner for {result:?}");
+            assert_eq!(tally_wins(std::slice::from_ref(&result)), [0; 4]);
+            let run = BigTwoRun {
+                results: vec![result],
+                hand_number: 2,
+                three_diamonds_every_hand: false,
+                stop_on_first_out: false,
+            };
+            assert_eq!(run.previous_winner(), None);
+            assert_eq!(run.standings(), [0; 4]);
+            assert_eq!(run.next_config().opening, OpeningRule::ThreeOfDiamonds);
+        }
+        // A genuine permutation still names its winner and leader.
+        let run = BigTwoRun {
+            results: vec![HandResult {
+                finish_order: vec![Seat(2), Seat(0), Seat(3), Seat(1)],
+                cards_left: [0, 4, 0, 0],
+            }],
+            hand_number: 2,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+        };
+        assert_eq!(run.previous_winner(), Some(Seat(2)));
+        assert_eq!(run.standings(), [0, 0, 1, 0]);
+        assert_eq!(
+            run.next_config().opening,
+            OpeningRule::PreviousWinnerLeads(Seat(2))
+        );
+    }
+
+    #[test]
     fn finish_hand_refuses_an_incomplete_hand() {
         let mut entropy = DeterministicEntropy::new(22);
         let mut run = BigTwoRun::new();
