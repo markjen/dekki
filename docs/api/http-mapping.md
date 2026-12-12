@@ -21,7 +21,7 @@ the environment:
 | Local server | `http://127.0.0.1:8080` (binds `0.0.0.0:${PORT:-8080}`; override with `DEKKI_INTEROP_ADDR`) |
 | Staging | `staging.` subdomain of `dekki.games` (private alpha; see #53) |
 | Production | `api.dekki.games` (not published yet) |
-| Sandbox | `sandbox.dekki.games` (planned; see [sandbox](sandbox.md)) |
+| Sandbox | `api.sandbox.dekki.games` (defined in code, not live; see [sandbox](sandbox.md)) |
 
 Health probes, which need no authentication, are `GET /health` and
 `GET /healthz` and answer `{"status": "ok"}`.
