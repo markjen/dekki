@@ -131,12 +131,39 @@ impl BigTwoRun {
             == Some(self.hand_number)
     }
 
+    /// Whether every recorded result is one a hand of this run could
+    /// have produced: a genuine completed-hand result (see
+    /// [`HandResult::winner`]) of the ending this run selected. A
+    /// hand-built or restored run can carry a result no legal hand
+    /// produces, or a genuine result of the other ending; either
+    /// names a hand this run never dealt, yet the numbering counts
+    /// it as played.
+    fn recorded_results_are_genuine(&self) -> bool {
+        self.results.iter().all(|result| {
+            if result.winner().is_none() {
+                return false;
+            }
+            let left = |seat: Seat| result.cards_left[(seat.0 - 1) as usize];
+            let order = &result.finish_order;
+            if self.stop_on_first_out {
+                left(order[0]) == 0
+                    && order[1..].iter().all(|seat| left(*seat) > 0)
+                    && order[1..]
+                        .windows(2)
+                        .all(|pair| (left(pair[0]), pair[0].0) < (left(pair[1]), pair[1].0))
+            } else {
+                order[..3].iter().all(|seat| left(*seat) == 0) && left(order[3]) > 0
+            }
+        })
+    }
+
     /// Deal the next hand of the run, with the opening rule from
     /// [`Self::next_config`].
     ///
     /// # Errors
     ///
-    /// This run's numbering disagrees with its results (see
+    /// This run's numbering disagrees with its results, or a recorded
+    /// result is not one a hand of this run could have produced (see
     /// [`Self::finish_hand`]): dealing would produce a hand
     /// `finish_hand` then refuses to fold, so its result could never
     /// enter the standings, and a skipped numbering would let an
@@ -146,7 +173,7 @@ impl BigTwoRun {
         &self,
         entropy: &mut dyn Entropy,
     ) -> Result<Dealt<BigTwoState, Event>, BigTwoError> {
-        if !self.numbering_is_consistent() {
+        if !self.numbering_is_consistent() || !self.recorded_results_are_genuine() {
             return Err(BigTwoError::HandIncomplete);
         }
         BigTwo.deal(&self.next_config(), SEATS, entropy)
@@ -186,6 +213,7 @@ impl BigTwoRun {
             return Err(BigTwoError::HandIncomplete);
         };
         if !self.numbering_is_consistent()
+            || !self.recorded_results_are_genuine()
             || state.stop_on_first_out() != self.stop_on_first_out
             || state.opening() != self.next_config().opening
             || self
