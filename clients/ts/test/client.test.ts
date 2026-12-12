@@ -364,7 +364,7 @@ test('pollEvents resolves with the last cursor when the signal times out mid-rea
   }
 });
 
-test('setReady, setSeat, act, endHand and leaveSession send the same commands as the Dart client helpers', async () => {
+test('setReady, setSeat, act, endHand, leaveSession and rotateInvite send the same commands as the Dart client helpers', async () => {
   type SentRequest = ReturnType<typeof fromBinary<typeof ApplyCommandRequestSchema>>;
   const sent: { url: string; request: SentRequest }[] = [];
   const client = new DekkiClient('http://localhost', {
@@ -437,15 +437,43 @@ test('setReady, setSeat, act, endHand and leaveSession send the same commands as
     authorityEpoch: 3n,
   });
   await client.leaveSession('table');
+  await client.rotateInvite('table', {
+    requestId: 'rotate-request',
+    expectedStateVersion: 11n,
+    authorityEpoch: 3n,
+  });
+  await client.rotateInvite('table');
 
-  assert.equal(sent.length, 9);
+  assert.equal(sent.length, 11);
   for (const { url } of sent) {
     assert.equal(url, 'http://localhost/dekki.card.v1.CardTableService/ApplyCommand');
   }
-  const [readied, unreadied, seated, railed, acted, ordinary, settled, left, leftDefault] = sent.map(
-    ({ request }) => request,
+  const [
+    readied,
+    unreadied,
+    seated,
+    railed,
+    acted,
+    ordinary,
+    settled,
+    left,
+    leftDefault,
+    rotated,
+    rotatedDefault,
+  ] = sent.map(({ request }) => request);
+  assert.ok(
+    readied &&
+      unreadied &&
+      seated &&
+      railed &&
+      acted &&
+      ordinary &&
+      settled &&
+      left &&
+      leftDefault &&
+      rotated &&
+      rotatedDefault,
   );
-  assert.ok(readied && unreadied && seated && railed && acted && ordinary && settled && left && leftDefault);
   assert.equal(readied.sessionId, 'table');
   assert.equal(readied.requestId, 'ready-request');
   assert.equal(readied.expectedStateVersion, 6n);
@@ -527,6 +555,16 @@ test('setReady, setSeat, act, endHand and leaveSession send the same commands as
   assert.equal(leftDefault.command.case, 'leaveSession');
   assert.notEqual(leftDefault.requestId, '');
   assert.equal(leftDefault.expectedStateVersion, 0n);
+  assert.equal(rotated.sessionId, 'table');
+  assert.equal(rotated.requestId, 'rotate-request');
+  assert.equal(rotated.expectedStateVersion, 11n);
+  assert.equal(rotated.authorityEpoch, 3n);
+  assert.equal(rotated.command.case, 'rotateInvite');
+  // Default options still send the rotate command, with a generated
+  // request ID rather than an empty one.
+  assert.equal(rotatedDefault.command.case, 'rotateInvite');
+  assert.notEqual(rotatedDefault.requestId, '');
+  assert.equal(rotatedDefault.expectedStateVersion, 0n);
 });
 
 test('entry point exports the command schema and error detail types', () => {
