@@ -82,6 +82,26 @@ bool sessionIsResumable(SessionSummary session) {
   return session.phase != Phase.PHASE_ARCHIVED;
 }
 
+/// Sessions newest-first by last activity, as a new list.
+///
+/// `ListMySessions` returns sessions in session-ID order and the wire
+/// contract leaves display order to the client: "Clients sort each
+/// page by `updated_at_unix_ms` for newest-first display"
+/// (api/dekki/card/v1/history.proto). Sorting the loaded sessions
+/// keeps each section newest-first as further pages append. A table
+/// with no recorded activity time (`updatedAtUnixMs` 0, created
+/// before activity times were recorded) sorts last, and equal times
+/// keep the order the API returned — Dart's sort is not stable, so
+/// ties break on the original index.
+List<SessionSummary> sortSessionsByRecency(List<SessionSummary> sessions) {
+  final indexed = sessions.indexed.toList();
+  indexed.sort((a, b) {
+    final byRecency = b.$2.updatedAtUnixMs.compareTo(a.$2.updatedAtUnixMs);
+    return byRecency != 0 ? byRecency : a.$1.compareTo(b.$1);
+  });
+  return [for (final entry in indexed) entry.$2];
+}
+
 /// Outcome label for a hand row.
 String handOutcomeLabel(HandSummary hand) {
   return switch (hand.outcome) {
