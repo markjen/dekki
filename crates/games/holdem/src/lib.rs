@@ -339,7 +339,18 @@ impl State {
     /// allow, and `needs_action` would treat the seat as already
     /// acted, so an inflated marker admits no action either. Only
     /// the bound is checked: a marker at or below the street bet is
-    /// what an action leaves behind.
+    /// what an action leaves behind. The same states may carry a
+    /// `last_full_raise` above every size the engine can leave
+    /// behind: the deal and every street close set it to the big
+    /// blind, and a full raise sets it to `target - current_bet`
+    /// while `current_bet` becomes `target`, so it never exceeds
+    /// `max(big_blind, current_bet)` (the big-blind term covers a
+    /// short all-in big blind and a fresh street, where it sits
+    /// above `current_bet`). An inflated size would raise the
+    /// minimum wager above the legal full raise and make
+    /// `may_raise` compute reopening against a raise nobody made,
+    /// wrongly denying raises the reopening rules allow, so that
+    /// admits no action either.
     fn is_live_turn(&self, seat: Seat) -> bool {
         let i = Self::idx(seat);
         if self.outcome.is_some()
@@ -351,6 +362,7 @@ impl State {
             || self.config.small_blind == 0
             || self.config.small_blind > self.config.big_blind
             || self.last_full_raise < self.config.big_blind
+            || self.last_full_raise > self.config.big_blind.max(self.current_bet)
         {
             return false;
         }
@@ -2715,13 +2727,21 @@ mod tests {
         }
 
         // The consistent state still acts normally, and a last full raise
-        // above the big blind (as a full raise leaves it) is not refused:
-        // it only raises the minimum wager.
+        // above the big blind (as a full raise leaves it, with
+        // `current_bet` risen to match) is not refused: it only raises
+        // the minimum wager.
         assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
         assert_eq!(Holdem.legal_options(&state, Seat(1)).wager, Some((4, 100)));
-        let mut raised = state.clone();
-        raised.last_full_raise = 4;
-        assert_eq!(Holdem.legal_options(&raised, Seat(1)).wager, Some((6, 100)));
+        let raised = Holdem
+            .apply(&state, &cards, Seat(1), &Action::WagerTo(6))
+            .expect("button raise to 6 is legal")
+            .state;
+        assert_eq!(raised.last_full_raise, 4);
+        assert_eq!(raised.turn, Some(Seat(2)));
+        assert_eq!(
+            Holdem.legal_options(&raised, Seat(2)).wager,
+            Some((10, 100))
+        );
         let transition = Holdem
             .apply(&state, &cards, Seat(1), &Action::Call)
             .expect("button call is legal");
@@ -2908,6 +2928,79 @@ mod tests {
             .expect("button call is legal");
         assert_eq!(transition.state.turn, Some(Seat(2)));
         assert_conservation(&transition.state);
+    }
+
+    #[test]
+    fn restored_last_full_raise_must_not_exceed_the_last_raise() {
+        // Regression: `State` is public and deserializable, so a restored
+        // or hand-built state can carry a `last_full_raise` no engine
+        // state has. The deal and every street close set it to the big
+        // blind, and a full raise sets it to `target - current_bet`
+        // while `current_bet` becomes `target`, so it never exceeds
+        // `max(big_blind, current_bet)`. A restored state above that
+        // bound still offered legal options and `apply` admitted
+        // actions, while the minimum wager was computed from the
+        // inflated size — refusing legal full raises below it — and
+        // `may_raise` computed reopening against a raise nobody made.
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_eq!(state.current_bet, 2);
+        assert_eq!(state.last_full_raise, 2);
+
+        // Just above the bound, and far above it.
+        let mut above = state.clone();
+        above.last_full_raise = 3;
+        let mut inflated = state.clone();
+        inflated.last_full_raise = 50;
+
+        for bad in [&above, &inflated] {
+            assert_eq!(Holdem.legal_options(bad, Seat(1)), LegalOptions::default());
+            assert!(Holdem.legal_actions(bad, &cards, Seat(1)).is_empty());
+            assert_eq!(Holdem.automatic_action(bad, &cards, Seat(1)), None);
+            for action in [
+                Action::Check,
+                Action::Call,
+                Action::Fold,
+                Action::AllIn,
+                Action::WagerTo(4),
+            ] {
+                assert!(
+                    matches!(
+                        Holdem.apply(bad, &cards, Seat(1), &action),
+                        Err(Error::IllegalAction)
+                    ),
+                    "{action:?} must be refused when last_full_raise is inflated"
+                );
+            }
+        }
+
+        // The consistent state still acts normally. A full raise leaves
+        // `last_full_raise` at exactly the bound (`target - current_bet`
+        // with `current_bet` now the target) and is not refused.
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).wager, Some((4, 100)));
+        let raised = Holdem
+            .apply(&state, &cards, Seat(1), &Action::WagerTo(6))
+            .expect("button raise to 6 is legal")
+            .state;
+        assert_eq!(raised.current_bet, 6);
+        assert_eq!(raised.last_full_raise, 4);
+        assert_eq!(raised.turn, Some(Seat(2)));
+        assert_eq!(Holdem.legal_options(&raised, Seat(2)).call_amount, Some(5));
+        assert_eq!(
+            Holdem.legal_options(&raised, Seat(2)).wager,
+            Some((10, 100))
+        );
+
+        // A short all-in big blind leaves `last_full_raise` at the big
+        // blind, above `current_bet`: the big-blind term of the bound
+        // keeps that engine state live.
+        let (short, _short_cards) = dealt(7, 3, &[100, 100, 1], Seat(1));
+        assert_eq!(short.turn, Some(Seat(1)));
+        assert_eq!(short.current_bet, 1);
+        assert_eq!(short.last_full_raise, 2);
+        assert_eq!(Holdem.legal_options(&short, Seat(1)).call_amount, Some(1));
+        assert_eq!(Holdem.legal_options(&short, Seat(1)).wager, Some((3, 100)));
     }
 
     #[test]
