@@ -79,6 +79,15 @@ jobs:
               exit 1
               ;;
           esac
+          # The URL is later written to GITHUB_ENV as DEKKI_URL:
+          # whitespace (above all a newline) could inject extra
+          # environment entries into later steps.
+          case "$DEKKI_SANDBOX_URL" in
+            *[[:space:]]*)
+              echo "::error::DEKKI_SANDBOX_URL must not contain whitespace."
+              exit 1
+              ;;
+          esac
 
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -98,6 +107,7 @@ jobs:
       - name: Mint anonymous sandbox principals
         shell: bash
         env:
+          DEKKI_SANDBOX_URL: ${{ vars.DEKKI_SANDBOX_URL }}
           DEKKI_SANDBOX_IDP_API_KEY: ${{ secrets.DEKKI_SANDBOX_IDP_API_KEY }}
         run: |
           set -euo pipefail
@@ -123,7 +133,7 @@ jobs:
           mint DEKKI_BOB_TOKEN
           mint DEKKI_CAROL_TOKEN
           mint DEKKI_DAVE_TOKEN
-          echo "DEKKI_URL=${{ vars.DEKKI_SANDBOX_URL }}" >> "$GITHUB_ENV"
+          echo "DEKKI_URL=${DEKKI_SANDBOX_URL}" >> "$GITHUB_ENV"
 
       - name: TypeScript starter example against the sandbox
         run: |
