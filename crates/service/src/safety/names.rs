@@ -185,15 +185,35 @@ pub fn validate_name(kind: NameKind, raw: &str) -> Result<String, NameRejection>
 }
 
 /// Control, format, line/paragraph-separator and zero-width characters.
-/// `char::is_control` covers Cc; the ranges below cover Cf (including
-/// bidi controls and the byte-order mark) plus Zl/Zp.
+/// `char::is_control` covers Cc; the ranges below cover every Cf
+/// codepoint (including bidi controls/isolates, tag characters and the
+/// byte-order mark) plus Zl/Zp. None of these has a visible glyph in a
+/// name, so each is only usable to spoof or hide text. Keep in sync with
+/// the client mirror in `report_name_validation.dart`.
 fn is_disallowed_char(c: char) -> bool {
     c.is_control()
         || matches!(c,
-            '\u{200b}'..='\u{200f}' // zero-width space/joiners, LRM/RLM
+            '\u{00ad}' // soft hyphen
+            | '\u{0600}'..='\u{0605}' // Arabic number signs/marks
+            | '\u{061c}' // Arabic letter mark (bidi mark)
+            | '\u{06dd}' // Arabic end of ayah
+            | '\u{070f}' // Syriac abbreviation mark
+            | '\u{0890}'..='\u{0891}' // Arabic pound/piastre marks above
+            | '\u{08e2}' // Arabic disputed end of ayah
+            | '\u{180e}' // Mongolian vowel separator
+            | '\u{200b}'..='\u{200f}' // zero-width space/joiners, LRM/RLM
             | '\u{2028}'..='\u{202e}' // line/paragraph separators, bidi controls
             | '\u{2060}'..='\u{2064}' // word joiner, invisible operators
+            | '\u{2066}'..='\u{206f}' // bidi isolates, deprecated format chars
             | '\u{feff}' // byte-order mark
+            | '\u{fff9}'..='\u{fffb}' // interlinear annotation anchors
+            | '\u{110bd}' // Kaithi number sign
+            | '\u{110cd}' // Kaithi number sign above
+            | '\u{13430}'..='\u{1343f}' // Egyptian hieroglyph format controls
+            | '\u{1bca0}'..='\u{1bca3}' // shorthand format controls
+            | '\u{1d173}'..='\u{1d17a}' // musical symbol format controls
+            | '\u{e0001}' // language tag
+            | '\u{e0020}'..='\u{e007f}' // tag characters
         )
 }
 
@@ -367,6 +387,67 @@ mod tests {
         assert_eq!(
             validate_name(NameKind::DisplayName, "Sa\tm"),
             Err(NameRejection::InvalidCharacter)
+        );
+    }
+
+    #[test]
+    fn format_characters_are_rejected() {
+        // Every Cf codepoint outside the zero-width/bidi-embedding ranges
+        // above: bidi isolates, tag characters, and the script-specific
+        // format marks. None has a visible glyph in a name, so each is
+        // only usable to spoof or hide text.
+        for c in [
+            '\u{00ad}',  // soft hyphen
+            '\u{0600}',  // Arabic number sign
+            '\u{0605}',  // Arabic number mark above
+            '\u{061c}',  // Arabic letter mark (bidi mark)
+            '\u{06dd}',  // Arabic end of ayah
+            '\u{070f}',  // Syriac abbreviation mark
+            '\u{0890}',  // Arabic pound mark above
+            '\u{0891}',  // Arabic piastre mark above
+            '\u{08e2}',  // Arabic disputed end of ayah
+            '\u{180e}',  // Mongolian vowel separator
+            '\u{2066}',  // left-to-right isolate
+            '\u{2067}',  // right-to-left isolate
+            '\u{2068}',  // first strong isolate
+            '\u{2069}',  // pop directional isolate
+            '\u{206a}',  // inhibit symmetric swapping (deprecated)
+            '\u{206f}',  // nominal digit shapes (deprecated)
+            '\u{fff9}',  // interlinear annotation anchor
+            '\u{fffb}',  // interlinear annotation terminator
+            '\u{110bd}', // Kaithi number sign
+            '\u{110cd}', // Kaithi number sign above
+            '\u{13430}', // Egyptian hieroglyph vertical joiner
+            '\u{1343f}', // Egyptian hieroglyph end walled enclosure
+            '\u{1bca0}', // shorthand format letter overlap
+            '\u{1bca3}', // shorthand format up step
+            '\u{1d173}', // musical symbol begin beam
+            '\u{1d17a}', // musical symbol end phrase
+            '\u{e0001}', // language tag
+            '\u{e0020}', // tag space
+            '\u{e0041}', // tag Latin capital letter A
+            '\u{e007f}', // cancel tag
+        ] {
+            assert_eq!(
+                validate_name(NameKind::DisplayName, &format!("Sa{c}m")),
+                Err(NameRejection::InvalidCharacter),
+                "U+{:04X} must be rejected",
+                c as u32
+            );
+        }
+        // Ordinary RTL names and emoji presentation selectors are not
+        // format characters and stay valid.
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "ليلى").expect("arabic name"),
+            "ليلى"
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "שלום").expect("hebrew name"),
+            "שלום"
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "Sam\u{2764}\u{fe0f}").expect("emoji selector"),
+            "Sam\u{2764}\u{fe0f}"
         );
     }
 
