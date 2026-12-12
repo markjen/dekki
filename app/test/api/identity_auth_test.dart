@@ -24,6 +24,20 @@ final class MemoryStore implements SecureValueStore {
   }
 }
 
+/// [SecureValueStore] whose every operation throws, like web secure
+/// storage failing decryption/quota/private-mode checks (#737).
+final class ThrowingStore implements SecureValueStore {
+  @override
+  Future<String?> read(String key) async => throw StateError('store read');
+
+  @override
+  Future<void> write(String key, String value) async =>
+      throw StateError('store write');
+
+  @override
+  Future<void> delete(String key) async => throw StateError('store delete');
+}
+
 void main() {
   test('no API key answers null without a network call', () async {
     var calls = 0;
@@ -237,24 +251,49 @@ void main() {
     expect(store.values['dekki.identity.expiresAtMs'], '0');
   });
 
+  test('an unrecognized refresh 400 signs up a fresh guest (#737)', () async {
+    // A 400 is a deterministic refusal of this credential: retrying
+    // the same refresh token can never succeed, so even an error
+    // code we do not recognize recovers via fresh sign-up instead
+    // of answering unavailable forever.
+    final client = MockClient((request) async {
+      if (request.url.host == 'securetoken.googleapis.com') {
+        return http.Response(jsonEncode({'error': 'SOME_OTHER_ERROR'}), 400);
+      }
+      return http.Response(
+        jsonEncode({
+          'idToken': 'id-new',
+          'refreshToken': 'rt-new',
+          'localId': 'user-2',
+          'expiresIn': '3600',
+        }),
+        200,
+      );
+    });
+    addTearDown(client.close);
+
+    final store = MemoryStore()
+      ..values['dekki.identity.idToken'] = 'id-old'
+      ..values['dekki.identity.refreshToken'] = 'rt-old'
+      ..values['dekki.identity.expiresAtMs'] = '0';
+    final auth = IdentityPlatformAuth(
+      apiKey: 'test-key',
+      store: store,
+      httpClient: client,
+    );
+    expect(await auth.token(refresh: false), 'id-new');
+    expect(store.values['dekki.identity.idToken'], 'id-new');
+    expect(store.values['dekki.identity.refreshToken'], 'rt-new');
+  });
+
   test(
-    'a 400 without a dead-token error keeps the stored credential',
+    'a rejected refresh keeps the credential when sign-up fails (#737)',
     () async {
-      var signUps = 0;
       final client = MockClient((request) async {
         if (request.url.host == 'securetoken.googleapis.com') {
           return http.Response(jsonEncode({'error': 'SOME_OTHER_ERROR'}), 400);
         }
-        signUps++;
-        return http.Response(
-          jsonEncode({
-            'idToken': 'id-new',
-            'refreshToken': 'rt-new',
-            'localId': 'user-2',
-            'expiresIn': '3600',
-          }),
-          200,
-        );
+        return http.Response('Service Unavailable', 503);
       });
       addTearDown(client.close);
 
@@ -263,16 +302,40 @@ void main() {
         ..values['dekki.identity.refreshToken'] = 'rt-old'
         ..values['dekki.identity.expiresAtMs'] = '0';
       final auth = IdentityPlatformAuth(
-        apiKey: 'api-key',
+        apiKey: 'test-key',
         store: store,
         httpClient: client,
       );
+      // Recovery failed: the old guest is not discarded.
       expect(await auth.token(refresh: false), isNull);
-      expect(signUps, 0);
+      expect(store.values['dekki.identity.idToken'], 'id-old');
       expect(store.values['dekki.identity.refreshToken'], 'rt-old');
     },
   );
 
+  test('a throwing secure store still signs up fresh (#737)', () async {
+    final client = MockClient((request) async {
+      return http.Response(
+        jsonEncode({
+          'idToken': 'id-new',
+          'refreshToken': 'rt-new',
+          'localId': 'user-2',
+          'expiresIn': '3600',
+        }),
+        200,
+      );
+    });
+    addTearDown(client.close);
+
+    final auth = IdentityPlatformAuth(
+      apiKey: 'test-key',
+      store: ThrowingStore(),
+      httpClient: client,
+    );
+    // Read throws -> treated as no credential; save throws -> the
+    // minted token is still returned instead of discarded.
+    expect(await auth.token(refresh: false), 'id-new');
+  });
   test('a forced refresh chains after a plain lookup in flight', () async {
     var refreshes = 0;
     var signUps = 0;

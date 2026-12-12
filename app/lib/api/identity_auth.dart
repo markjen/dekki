@@ -9,11 +9,17 @@
 /// The guest credential is kept across sessions: the ID token, refresh
 /// token and expiry go into secure storage, so the same guest principal
 /// keeps its tables. When the ID token is expired the refresh token mints
-/// a new one; only a dead refresh token (revoked, or the user deleted)
-/// signs up a fresh guest (which is a new principal — see
-/// docs/api/authentication.md). A transient refresh failure keeps the
-/// stored credential, so the next call retries the refresh instead of
-/// silently replacing the guest and losing its tables.
+/// a new one; only a refresh the Secure Token endpoint rejects with a
+/// 400 (revoked, the user deleted, or any other deterministic refusal
+/// of this credential) signs up a fresh guest (which is a new
+/// principal — see docs/api/authentication.md). A transient refresh
+/// failure (5xx, 429, network) keeps the stored credential, so the
+/// next call retries the refresh instead of silently replacing the
+/// guest and losing its tables. The stored credential is only
+/// replaced once the fresh sign-up succeeds, so a failed recovery
+/// never discards the guest either. Secure-storage failures are
+/// best-effort throughout: a store that throws (web decryption,
+/// quota, private mode) must not brick token acquisition (#737).
 ///
 /// The provider never logs tokens. A failure to produce a token answers
 /// `null`; callers map that to "unavailable" rather than retrying
@@ -133,9 +139,11 @@ final class IdentityPlatformAuth implements TableTokenProvider {
       // the stored credential: answer null so callers map it to
       // unavailable, and the next call retries the refresh.
       if (!attempt.dead) return null;
-      // A dead refresh token (revoked, or the user was deleted) must
-      // not keep failing: drop the stored credential and sign up fresh.
-      await _clearStored();
+      // A rejected refresh token (revoked, the user was deleted, or
+      // any other deterministic 400) must not keep failing forever
+      // (#737): sign up fresh. The stored credential is replaced
+      // only when that sign-up succeeds (its save overwrites), so a
+      // failed recovery keeps the old guest for the next attempt.
     }
     return _signUp(apiKey);
   }
@@ -145,9 +153,20 @@ final class IdentityPlatformAuth implements TableTokenProvider {
       credential.expiresAtMs;
 
   Future<_GuestCredential?> _readStored() async {
-    final idToken = await _store.read(_idTokenKey);
-    final refreshToken = await _store.read(_refreshTokenKey);
-    final expiresAt = await _store.read(_expiresAtKey);
+    // A store that throws (web secure storage can fail decryption,
+    // quota, or private-mode checks) reads as "no credential": the
+    // caller signs up fresh instead of failing every token call
+    // forever with no request ever reaching the service (#737).
+    final String? idToken;
+    final String? refreshToken;
+    final String? expiresAt;
+    try {
+      idToken = await _store.read(_idTokenKey);
+      refreshToken = await _store.read(_refreshTokenKey);
+      expiresAt = await _store.read(_expiresAtKey);
+    } on Object {
+      return null;
+    }
     if (idToken == null || refreshToken == null || expiresAt == null) {
       return null;
     }
@@ -160,16 +179,17 @@ final class IdentityPlatformAuth implements TableTokenProvider {
     );
   }
 
+  /// Persist [credential], best-effort: a store that throws must not
+  /// discard a token that was just minted (#737). The next call
+  /// simply signs up or refreshes again.
   Future<void> _saveStored(_GuestCredential credential) async {
-    await _store.write(_idTokenKey, credential.idToken);
-    await _store.write(_refreshTokenKey, credential.refreshToken);
-    await _store.write(_expiresAtKey, credential.expiresAtMs.toString());
-  }
-
-  Future<void> _clearStored() async {
-    await _store.delete(_idTokenKey);
-    await _store.delete(_refreshTokenKey);
-    await _store.delete(_expiresAtKey);
+    try {
+      await _store.write(_idTokenKey, credential.idToken);
+      await _store.write(_refreshTokenKey, credential.refreshToken);
+      await _store.write(_expiresAtKey, credential.expiresAtMs.toString());
+    } on Object {
+      // Persistence is an optimization; the token still counts.
+    }
   }
 
   /// Anonymous sign-up: one fresh Identity Platform user.
@@ -190,21 +210,17 @@ final class IdentityPlatformAuth implements TableTokenProvider {
 
   /// Outcome of a refresh attempt: the fresh ID token when it
   /// succeeded, and whether the stored refresh token is dead. Only a
-  /// dead token may drop the stored credential and sign up a fresh
-  /// guest; any other failure keeps it for the next call to retry.
+  /// dead token may sign up a fresh guest; any other failure keeps
+  /// the stored credential for the next call to retry.
   ///
-  /// The Secure Token endpoint reports a dead token with a 400 whose
-  /// error names the reason: `invalid_grant`, or `INVALID_REFRESH_TOKEN`
-  /// / `TOKEN_EXPIRED` / `USER_NOT_FOUND` / `USER_DISABLED`. The reason
-  /// may arrive as `<CODE> : <detail>`; only the code before the
-  /// separator is matched.
-  static const _deadRefreshErrors = {
-    'invalid_grant',
-    'INVALID_REFRESH_TOKEN',
-    'TOKEN_EXPIRED',
-    'USER_NOT_FOUND',
-    'USER_DISABLED',
-  };
+  /// The Secure Token endpoint rejects a dead token with a 400
+  /// (`invalid_grant`, `INVALID_REFRESH_TOKEN`, `TOKEN_EXPIRED`,
+  /// `USER_NOT_FOUND`, `USER_DISABLED`, …). Every 400 is a
+  /// deterministic refusal of this credential: retrying the same
+  /// refresh token can never succeed, so an unrecognized 400 is
+  /// treated as dead too instead of looping "unavailable" forever
+  /// (#737). Transient failures answer 5xx/429 or throw, and keep
+  /// the credential.
 
   /// Mint a fresh ID token from a stored refresh token. A thrown
   /// network error propagates without clearing anything.
@@ -219,7 +235,7 @@ final class IdentityPlatformAuth implements TableTokenProvider {
           'grant_type=refresh_token&refresh_token=${Uri.encodeQueryComponent(refreshToken)}',
     );
     if (response.statusCode != 200) {
-      return (idToken: null, dead: _isDeadRefresh(response));
+      return (idToken: null, dead: response.statusCode == 400);
     }
     final Object? body = jsonDecode(utf8.decode(response.bodyBytes));
     if (body is! Map<String, Object?>) {
@@ -231,29 +247,6 @@ final class IdentityPlatformAuth implements TableTokenProvider {
     }
     await _saveStored(credential);
     return (idToken: credential.idToken, dead: false);
-  }
-
-  /// Whether a failed refresh means the stored token is dead. Only a
-  /// 400 whose error names a dead-token reason counts (matching the code
-  /// before any ` : ` detail suffix); every other failure (5xx, 429, an
-  /// unrecognized 400) is transient.
-  static bool _isDeadRefresh(http.Response response) {
-    if (response.statusCode != 400) return false;
-    try {
-      final Object? body = jsonDecode(utf8.decode(response.bodyBytes));
-      if (body is! Map<String, Object?>) return false;
-      final error = body['error'];
-      final message = error is String
-          ? error
-          : error is Map<String, Object?>
-          ? error['message']
-          : null;
-      if (message is! String) return false;
-      final code = message.split(' : ').first.trim();
-      return _deadRefreshErrors.contains(code);
-    } on FormatException {
-      return false;
-    }
   }
 
   static _GuestCredential? _credentialFromSignUp(Map<String, Object?> body) {
