@@ -1,5 +1,6 @@
 # Terraform checks: format and validate every root, plus credential-free
-# plan tests of the app module (terraform test with a mock provider).
+# plan tests of the app module and the sandbox root (terraform test
+# with a mock provider).
 #
 # Runs WITHOUT cloud credentials on purpose: untrusted PRs must never get
 # Google access. `terraform validate` needs no credentials
@@ -89,9 +90,18 @@ jobs:
 
   # Credential-free plan tests (#289): `terraform validate` accepts
   # self-referential blocks, but `terraform plan` rejects them — so
-  # plan the app module against a mock provider. Runs without cloud
+  # plan against a mock provider. The sandbox root (#106) is in the
+  # matrix so its isolation guardrails (project/domain pins,
+  # instance cap, uptime checks off) are exercised on every infra
+  # PR, not only when someone runs them by hand. Runs without cloud
   # credentials, like the jobs above.
   terraform-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        root:
+          - infra/modules/app
+          - infra/envs/sandbox
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -104,8 +114,8 @@ jobs:
         with:
           terraform_version: 1.9.8
 
-      - name: Plan-test the app module
-        working-directory: infra/modules/app
+      - name: Plan-test ${{ matrix.root }}
+        working-directory: ${{ matrix.root }}
         run: |
           terraform init -backend=false -input=false
           terraform test

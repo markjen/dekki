@@ -4,8 +4,12 @@
 # variable values; plan against a mock provider catches both, with
 # no cloud credentials and no state. The guardrail runs pin the
 # sandbox isolation contract: this root must refuse another
-# environment's project and an uncapped instance count. Run from
-# this directory: `terraform init -backend=false && terraform test`.
+# environment's project or name, a domain its delegation and CORS
+# origin do not describe, an uncapped instance count, and uptime
+# checks that would page on the sandbox apex. CI runs this file
+# from .github/workflows/terraform.yml (terraform-test job). Run
+# locally from this directory:
+# `terraform init -backend=false && terraform test`.
 
 mock_provider "google" {}
 
@@ -67,5 +71,41 @@ run "refuses_uncapped_instances" {
 
   expect_failures = [
     var.max_instances,
+  ]
+}
+
+run "refuses_other_environment_name" {
+  command = plan
+
+  variables {
+    env = "production"
+  }
+
+  expect_failures = [
+    var.env,
+  ]
+}
+
+run "refuses_other_domain" {
+  command = plan
+
+  variables {
+    domain = "example.com"
+  }
+
+  expect_failures = [
+    var.domain,
+  ]
+}
+
+run "refuses_uptime_checks" {
+  command = plan
+
+  variables {
+    observability_enable_uptime_checks = true
+  }
+
+  expect_failures = [
+    var.observability_enable_uptime_checks,
   ]
 }

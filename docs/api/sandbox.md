@@ -49,6 +49,13 @@ What the code enforces today, and what it does not yet:
 | Data | No production data; sandbox tables, members and chips are not portable to production. |
 | Browser origins | No first-party web app is served for the sandbox, and CORS allows no third-party browser origin. Native and server-to-server clients are unaffected. |
 
+The root's pins — project, environment name, domain, instance
+cap, and uptime checks staying off (the observability module
+would otherwise page on the sandbox apex, which serves no web
+app) — are validated in the root and plan-tested credential-free
+in CI (`.github/workflows/terraform.yml`, `terraform-test` job)
+on every infrastructure change.
+
 ## Smoke test
 
 `.github/workflows/sandbox-smoke.yml` runs the TypeScript and Dart

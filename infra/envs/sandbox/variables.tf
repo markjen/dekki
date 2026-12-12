@@ -1,9 +1,11 @@
-# Inputs for the sandbox environment root (#106). The project and
-# environment are pinned by validation, not just defaulted: this
-# root is publicly reachable and holds no production data by
-# construction, and a stray -var must not be able to point it at
-# dekki-prod or dekki-staging. Recreating the sandbox under a new
-# project means editing these validations in a reviewed PR.
+# Inputs for the sandbox environment root (#106). The project,
+# environment and domain are pinned by validation, not just
+# defaulted: this root is publicly reachable and holds no
+# production data by construction, and a stray -var must not be
+# able to point it at dekki-prod or dekki-staging, or at a domain
+# whose delegation and CORS origin this root does not describe.
+# Recreating the sandbox under a new project or domain means
+# editing these validations in a reviewed PR.
 
 variable "project_id" {
   description = "GCP project ID for the sandbox. Pinned to dekki-sandbox (bootstrap, #39) so this root can never apply into staging or production."
@@ -34,9 +36,14 @@ variable "env" {
 }
 
 variable "domain" {
-  description = "Apex domain this environment's DNS zone belongs to (no trailing dot)."
+  description = "Apex domain this environment's DNS zone belongs to (no trailing dot). Pinned to dekki.games: the planned sandbox. delegation from the apex zone (a pending operator step, not yet in the production root), the api.sandbox host and the hardcoded CORS origin in main.tf all name this domain, so a stray -var must not silently diverge from them."
   type        = string
   default     = "dekki.games"
+
+  validation {
+    condition     = var.domain == "dekki.games"
+    error_message = "domain is pinned to dekki.games in the sandbox root: the planned apex delegation, api.sandbox host and CORS origin are defined for that domain."
+  }
 }
 
 variable "service_image" {
