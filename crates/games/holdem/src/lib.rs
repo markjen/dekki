@@ -330,7 +330,16 @@ impl State {
     /// could keep betting into a pot it could not settle and admits
     /// no action either. Only the range is checked: a button that
     /// folded or went all-in during the hand is a legitimate engine
-    /// state.
+    /// state. The same states may carry a `last_acted_bet` marker
+    /// above the seat's own `street_bet` (the engine sets the marker
+    /// to that seat's street total at action time, and `street_bet`
+    /// never decreases within a street — both reset together at
+    /// street close): `may_raise` would compute reopening from the
+    /// inflated level, wrongly denying a raise the reopening rules
+    /// allow, and `needs_action` would treat the seat as already
+    /// acted, so an inflated marker admits no action either. Only
+    /// the bound is checked: a marker at or below the street bet is
+    /// what an action leaves behind.
     fn is_live_turn(&self, seat: Seat) -> bool {
         let i = Self::idx(seat);
         if self.outcome.is_some()
@@ -355,6 +364,12 @@ impl State {
         if (1..=self.seats()).any(|n| {
             let j = Self::idx(Seat(n));
             self.contribution[j] < self.street_bet[j]
+        }) {
+            return false;
+        }
+        if (1..=self.seats()).any(|n| {
+            let j = Self::idx(Seat(n));
+            self.last_acted_bet[j].is_some_and(|marker| marker > self.street_bet[j])
         }) {
             return false;
         }
@@ -2827,6 +2842,67 @@ mod tests {
             Holdem.legal_options(&last_seat, Seat(1)).call_amount,
             Some(2)
         );
+        let transition = Holdem
+            .apply(&state, &cards, Seat(1), &Action::Call)
+            .expect("button call is legal");
+        assert_eq!(transition.state.turn, Some(Seat(2)));
+        assert_conservation(&transition.state);
+    }
+
+    #[test]
+    fn restored_last_acted_bet_must_not_exceed_the_street_bet() {
+        // Regression: `State` is public and deserializable, so a restored
+        // or hand-built state can carry a `last_acted_bet` marker no
+        // engine state has. The engine only ever sets a seat's marker to
+        // that seat's own `street_bet` at action time, and `street_bet`
+        // never decreases within a street (both reset together at street
+        // close), so the marker never exceeds the seat's street bet. A
+        // restored state with an inflated marker still offered legal
+        // options and `apply` admitted actions, while `may_raise`
+        // computed reopening from the inflated level — wrongly denying
+        // a raise the reopening rules allow — and `needs_action`
+        // treated the seat as already acted.
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_eq!(state.street_bet, [0, 1, 2, 0, 0, 0, 0, 0, 0, 0]);
+        assert!(state.last_acted_bet.iter().all(|marker| marker.is_none()));
+
+        // Inflated marker on the turn seat (street bet 0) and on the
+        // big blind (street bet 2), who is not the turn seat.
+        let mut turn_inflated = state.clone();
+        turn_inflated.last_acted_bet[0] = Some(50);
+        let mut blind_inflated = state.clone();
+        blind_inflated.last_acted_bet[2] = Some(50);
+
+        for bad in [&turn_inflated, &blind_inflated] {
+            assert_eq!(Holdem.legal_options(bad, Seat(1)), LegalOptions::default());
+            assert!(Holdem.legal_actions(bad, &cards, Seat(1)).is_empty());
+            assert_eq!(Holdem.automatic_action(bad, &cards, Seat(1)), None);
+            for action in [
+                Action::Check,
+                Action::Call,
+                Action::Fold,
+                Action::AllIn,
+                Action::WagerTo(4),
+            ] {
+                assert!(
+                    matches!(
+                        Holdem.apply(bad, &cards, Seat(1), &action),
+                        Err(Error::IllegalAction)
+                    ),
+                    "{action:?} must be refused when a last-acted marker is inflated"
+                );
+            }
+        }
+
+        // The consistent state still acts normally, and a marker at
+        // exactly the seat's street bet (as an action leaves it) is not
+        // refused: only a marker above the street bet is gated.
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).wager, Some((4, 100)));
+        let mut at_bet = state.clone();
+        at_bet.last_acted_bet[2] = Some(2);
+        assert_eq!(Holdem.legal_options(&at_bet, Seat(1)).call_amount, Some(2));
         let transition = Holdem
             .apply(&state, &cards, Seat(1), &Action::Call)
             .expect("button call is legal");
