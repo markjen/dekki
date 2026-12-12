@@ -573,34 +573,6 @@ resource "google_secret_manager_secret_iam_member" "jwks_accessor" {
   member    = "serviceAccount:${google_service_account.runtime.email}"
 }
 
-# -------------------------------------------------------- Identity Platform
-# Anonymous sign-in only for now: a guest can create, join and play.
-# Other providers (email, OAuth) are #69; authorized domains for web
-# sign-in are #61/#69 and stay at the API defaults here.
-
-resource "google_identity_platform_config" "default" {
-  project = var.project_id
-
-  sign_in {
-    allow_duplicate_emails = false
-
-    anonymous {
-      enabled = true
-    }
-
-    # Declared explicitly (all disabled) because the API returns these
-    # blocks with enabled = false on every read; omitting them leaves
-    # a perpetual diff. Sign-in methods beyond anonymous are #61/#69.
-    email {
-      enabled = false
-    }
-
-    phone_number {
-      enabled = false
-    }
-  }
-}
-
 # ------------------------------------------------------------ Cloud Tasks
 # Timer queue for turn deadlines and presence (#94 owns the invoker
 # identity dekki-invoker-<env> and the HTTP target wiring; this queue

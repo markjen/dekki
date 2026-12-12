@@ -51,6 +51,24 @@ table. The guest's memberships are tied to the guest principal, so keep
 the same anonymous credential across sessions (the app stores it) or the
 tables will not recognise the player.
 
+## Google and Apple sign-in
+
+Google (`google.com`) and Apple (`apple.com`) providers are declared
+in Terraform (`infra/modules/app/identity.tf`, #69) but created only
+when the operator supplies their OAuth client credentials at apply
+time (`google_sign_in` / `apple_sign_in` sensitive variables, fed
+from Secret Manager — never Git). Until then no provider exists, the
+app offers guest play only, and nothing about guest sign-in changes.
+The Apple client secret is an ES256 JWT minted from the Sign in with
+Apple key; it expires within six months and must be re-minted and
+re-applied before expiry.
+
+Web sign-in redirects are gated by Identity Platform authorized
+domains: the Firebase defaults (`<project>.firebaseapp.com`,
+`<project>.web.app`) plus each environment's play host
+(`play.staging.dekki.games`, `play.dekki.games`), declared in the
+same Terraform file.
+
 ## Upgrading a guest to an account
 
 A principal is identified by `(iss, sub)` only — the sign-in provider is

@@ -41,6 +41,13 @@ module "app" {
   # its built-in default, http://localhost:8081).
   allowed_origin = "https://play.dekki.games"
 
+  # Web sign-in (#69): the play host must be an Identity Platform
+  # authorized domain or Google/Apple redirects are refused. The
+  # Firebase default domains are added by the module. Provider
+  # credentials (google_sign_in / apple_sign_in) stay unset until the
+  # operator supplies them from Secret Manager at apply time.
+  identity_authorized_domains = ["play.dekki.games"]
+
   # Daily Firestore backups kept 35 days in production (#102); the
   # module default (7 days) is the staging retention. PITR (7-day
   # window) is declared in the module for every environment.

@@ -35,6 +35,13 @@ module "app" {
   max_instances  = var.max_instances
   allowed_origin = "https://play.staging.dekki.games"
 
+  # Web sign-in (#69): the play host must be an Identity Platform
+  # authorized domain or Google/Apple redirects are refused. The
+  # Firebase default domains are added by the module. Provider
+  # credentials (google_sign_in / apple_sign_in) stay unset until the
+  # operator supplies them from Secret Manager at apply time.
+  identity_authorized_domains = ["play.staging.dekki.games"]
+
   # JWKS secrets (#93): the deploy workflow owns the containers and
   # writes a fresh key version on every deploy; the module wires them
   # as secret env vars and grants the runtime identity access. Names

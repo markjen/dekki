@@ -123,3 +123,37 @@ variable "firestore_backup_retention" {
     error_message = "firestore_backup_retention must be a whole number of days in seconds (e.g. \"604800s\" for 7 days), between 1 day and 14 weeks."
   }
 }
+
+variable "identity_authorized_domains" {
+  description = "Extra Identity Platform authorized domains for web sign-in (#69), beyond the Firebase defaults (<project>.firebaseapp.com and <project>.web.app, always included). Each environment passes its play host: staging play.staging.dekki.games, production play.dekki.games. Hostnames only, no scheme or path."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for domain in var.identity_authorized_domains :
+      can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", domain))
+    ])
+    error_message = "identity_authorized_domains entries must be bare hostnames (no scheme, port, or path)."
+  }
+}
+
+variable "google_sign_in" {
+  description = "Google sign-in OAuth client for Identity Platform (#69). Null (the default) leaves the google.com provider unconfigured and guest play unaffected. The operator supplies both values at apply time from Secret Manager; the secret never enters Git. client_id is the project's Web OAuth client ID."
+  type = object({
+    client_id     = string
+    client_secret = string
+  })
+  default   = null
+  sensitive = true
+}
+
+variable "apple_sign_in" {
+  description = "Sign in with Apple client for Identity Platform (#69). Null (the default) leaves the apple.com provider unconfigured. client_id is the Apple Services ID; client_secret is the ES256 JWT minted from the Sign in with Apple key (expires within six months; re-mint and re-apply before expiry). Supplied by the operator at apply time from Secret Manager; never in Git."
+  type = object({
+    client_id     = string
+    client_secret = string
+  })
+  default   = null
+  sensitive = true
+}
