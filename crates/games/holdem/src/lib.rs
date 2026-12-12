@@ -294,7 +294,12 @@ impl State {
     /// both): below the highest street bet the turn seat could check
     /// against chips already wagered above it, and above every
     /// street bet seats would call chips nobody wagered, so such a
-    /// street admits no action at all.
+    /// street admits no action at all. The same states may break the
+    /// escrow invariant `contribution >= street_bet` for a seated
+    /// seat (every chip wagered on the street is already in that
+    /// seat's cumulative contribution): acting on such a street would
+    /// close or settle from escrow missing chips already wagered, so
+    /// it also admits no action.
     fn is_live_turn(&self, seat: Seat) -> bool {
         let i = Self::idx(seat);
         if self.folded[i] || self.stacks[i] == 0 || self.contenders().len() < 2 {
@@ -305,6 +310,12 @@ impl State {
             .max()
             .unwrap_or(0);
         if self.current_bet != highest {
+            return false;
+        }
+        if (1..=self.seats()).any(|n| {
+            let j = Self::idx(Seat(n));
+            self.contribution[j] < self.street_bet[j]
+        }) {
             return false;
         }
         if self.can_act().len() <= 1 {
@@ -2275,9 +2286,11 @@ mod tests {
         );
 
         // Street total past `u64::MAX` for the turn seat.
-        // `current_bet` tracks the highest street bet so the turn
-        // stays live and the overflow paths are what refuse.
+        // `current_bet` tracks the highest street bet and escrow
+        // covers it, so the turn stays live and the overflow paths
+        // are what refuse.
         state.street_bet = [10, 1, 2, 0, 0, 0, 0, 0, 0, 0];
+        state.contribution[0] = 10;
         state.current_bet = 10;
         state.stacks[0] = u64::MAX;
         let options = Holdem.legal_options(&state, Seat(1));
@@ -2295,6 +2308,7 @@ mod tests {
         // Street bet above `current_bet`, wager target between them:
         // `target - street_bet` must not underflow.
         state.street_bet = [50, 1, 2, 0, 0, 0, 0, 0, 0, 0];
+        state.contribution[0] = 50;
         state.stacks[0] = 100;
         state.current_bet = 2;
         assert!(matches!(
@@ -2400,6 +2414,60 @@ mod tests {
                         Err(Error::IllegalAction)
                     ),
                     "{action:?} must be refused when current_bet breaks the invariant"
+                );
+            }
+        }
+
+        // The consistent state still acts normally.
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
+        let transition = Holdem
+            .apply(&state, &cards, Seat(1), &Action::Call)
+            .expect("button call is legal");
+        assert_eq!(transition.state.turn, Some(Seat(2)));
+    }
+
+    #[test]
+    fn restored_contribution_must_cover_the_street_bet() {
+        // Regression: `State` is public and deserializable, so a
+        // restored or hand-built state can carry escrow no engine
+        // state has. Every chip wagered on the current street is
+        // already in the seat's cumulative contribution, so the
+        // engine invariant is `contribution >= street_bet` for every
+        // seated seat. Below that, the turn seat could keep acting
+        // and the street would close or settle from escrow missing
+        // chips already wagered.
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_eq!(state.street_bet[..3], [0, 1, 2]);
+        assert_eq!(state.contribution[..3], [0, 1, 2]);
+
+        let mut turn_short = state.clone();
+        turn_short.street_bet[0] = 2;
+        turn_short.contribution[0] = 1;
+        turn_short.stacks[0] = 98;
+        let mut contender_short = state.clone();
+        contender_short.contribution[2] = 1;
+        let mut folded_short = state.clone();
+        folded_short.folded[1] = true;
+        folded_short.contribution[1] = 0;
+
+        for bad in [&turn_short, &contender_short, &folded_short] {
+            assert_eq!(Holdem.legal_options(bad, Seat(1)), LegalOptions::default());
+            assert!(Holdem.legal_actions(bad, &cards, Seat(1)).is_empty());
+            assert_eq!(Holdem.automatic_action(bad, &cards, Seat(1)), None);
+            for action in [
+                Action::Check,
+                Action::Call,
+                Action::Fold,
+                Action::AllIn,
+                Action::WagerTo(4),
+            ] {
+                assert!(
+                    matches!(
+                        Holdem.apply(bad, &cards, Seat(1), &action),
+                        Err(Error::IllegalAction)
+                    ),
+                    "{action:?} must be refused when escrow does not cover the street bet"
                 );
             }
         }
