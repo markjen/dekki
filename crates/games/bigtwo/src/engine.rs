@@ -296,7 +296,7 @@ pub enum BigTwoError {
     /// 4-card play), or the combination on the table is not one a legal
     /// play could have left there (a restored state whose current play is
     /// illegal or ownerless, or whose owner/passed/turn/finish order break
-    /// the lead, finishing-order, or opening invariants).
+    /// the lead, finishing-order, opening, or card-location invariants).
     #[error("the cards are not a legal Big Two combination")]
     IllegalCombination,
     /// A card in the play is not in the seat's hand.
@@ -511,8 +511,12 @@ fn current_combination(state: &BigTwoState) -> Option<Option<Combination>> {
 }
 
 /// Whether an in-progress state could have been produced by legal play
-/// against `cards`, per `Init`, `FinishingOrderValid` and
-/// `LeadResetExact` in `spec/BigTwo.tla`: before the first play the
+/// against `cards`, per `Init`, `CardConservation`,
+/// `FinishingOrderValid` and `LeadResetExact` in `spec/BigTwo.tla`:
+/// the Trick zone holds exactly the current play (so no table card is
+/// still in a hand or already discarded, and no card is stranded on
+/// the table of a fresh lead), no hand holds more than the 13 cards
+/// it was dealt, and before the first play the
 /// table is empty, nobody has passed or finished, and the turn belongs
 /// to the opening leader (the 3♦ holder, or the previous winner); the
 /// finish order is exactly the empty-handed seats (nobody, under
@@ -548,6 +552,22 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     let passed_are_active = all_seats()
         .iter()
         .all(|seat| !state.has_passed(*seat) || active[seat_index(*seat)]);
+    // `CardConservation`: the current play is a subset of the played
+    // cards and every card is in exactly one place, so in zones the
+    // Trick holds exactly the current play. A table card still in a
+    // hand could be played a second time; one in the discard is an
+    // already-played card resurrected as the combination to beat; and
+    // a card stranded in the Trick on a fresh lead would be silently
+    // discarded by the next play.
+    let mut trick = cards.cards_in(Zone::Trick);
+    sort_cards(&mut trick);
+    let mut current = state.current_play.clone();
+    sort_cards(&mut current);
+    let trick_is_current = trick == current;
+    // `Init` deals 13 cards to each seat and cards only leave hands.
+    let hand_sizes_are_legal = all_seats()
+        .iter()
+        .all(|seat| cards_in(cards, *seat).len() <= HAND_SIZE);
     // `Play` sets `opening_done` and `Pass` needs a combination on the
     // table, so a pending opening is the pristine `Init` state: empty
     // table, nobody passed or finished, and the opening leader to act.
@@ -562,7 +582,9 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
                 }
                 OpeningRule::PreviousWinnerLeads(winner) => is_seat(winner) && state.turn == winner,
             });
-    finish_order_is_exact
+    trick_is_current
+        && hand_sizes_are_legal
+        && finish_order_is_exact
         && active_count_is_legal
         && turn_is_active
         && !state.has_passed(state.turn)
@@ -1474,12 +1496,17 @@ mod tests {
 
         let mut seat1 = straight.clone();
         seat1.extend(flush.iter().copied());
-        let cards = hands_as_dealt([
+        let mut cards = hands_as_dealt([
             vec![card(Rank::Two, Suit::Clubs)],
             seat1,
             vec![card(Rank::Two, Suit::Hearts)],
             vec![card(Rank::Two, Suit::Spades)],
         ]);
+        for card in &current {
+            cards
+                .move_card(*card, Zone::Discard, Zone::Trick)
+                .expect("current play starts in the discard");
+        }
         let state = BigTwoState {
             opening: OpeningRule::ThreeOfDiamonds,
             stop_on_first_out: false,
@@ -1521,23 +1548,29 @@ mod tests {
             card(Rank::Five, Suit::Diamonds),
             card(Rank::Five, Suit::Clubs),
         ]);
-        let cards = hands_as_dealt([
+        let mut cards = hands_as_dealt([
             vec![card(Rank::Two, Suit::Clubs)],
             seat1,
             vec![card(Rank::Two, Suit::Hearts)],
             vec![card(Rank::Two, Suit::Spades)],
         ]);
+        let flush = [
+            card(Rank::Six, Suit::Spades),
+            card(Rank::Eight, Suit::Spades),
+            card(Rank::Nine, Suit::Spades),
+            card(Rank::Jack, Suit::Spades),
+            card(Rank::King, Suit::Spades),
+        ];
+        for card in flush {
+            cards
+                .move_card(card, Zone::Discard, Zone::Trick)
+                .expect("current play starts in the discard");
+        }
         let state = BigTwoState {
             opening: OpeningRule::ThreeOfDiamonds,
             stop_on_first_out: false,
             turn: Seat(2),
-            current_play: vec![
-                card(Rank::Six, Suit::Spades),
-                card(Rank::Eight, Suit::Spades),
-                card(Rank::Nine, Suit::Spades),
-                card(Rank::Jack, Suit::Spades),
-                card(Rank::King, Suit::Spades),
-            ],
+            current_play: flush.to_vec(),
             current_owner: Some(Seat(1)),
             passed: [false; SEATS as usize],
             finish_order: Vec::new(),
@@ -1560,20 +1593,26 @@ mod tests {
         ];
         let mut seat1 = four.clone();
         seat1.push(card(Rank::Five, Suit::Diamonds));
-        let cards = hands_as_dealt([
+        let mut cards = hands_as_dealt([
             vec![card(Rank::Two, Suit::Clubs)],
             seat1,
             vec![card(Rank::Two, Suit::Hearts)],
             vec![card(Rank::Two, Suit::Spades)],
         ]);
+        let house = [
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Nine, Suit::Hearts),
+            card(Rank::Eight, Suit::Diamonds),
+            card(Rank::Eight, Suit::Clubs),
+        ];
+        for card in house {
+            cards
+                .move_card(card, Zone::Discard, Zone::Trick)
+                .expect("current play starts in the discard");
+        }
         let state = BigTwoState {
-            current_play: vec![
-                card(Rank::Nine, Suit::Diamonds),
-                card(Rank::Nine, Suit::Clubs),
-                card(Rank::Nine, Suit::Hearts),
-                card(Rank::Eight, Suit::Diamonds),
-                card(Rank::Eight, Suit::Clubs),
-            ],
+            current_play: house.to_vec(),
             ..state
         };
         assert_eq!(
@@ -2106,9 +2145,13 @@ mod tests {
         valid.current_play = vec![card(Rank::Three, Suit::Clubs)];
         valid.current_owner = Some(Seat(3));
         valid.passed[3] = true;
+        let mut valid_cards = cards.clone();
+        valid_cards
+            .move_card(card(Rank::Three, Suit::Clubs), Zone::Discard, Zone::Trick)
+            .expect("current play starts in the discard");
         assert!(
             module
-                .legal_actions(&valid, &cards, Seat(1))
+                .legal_actions(&valid, &valid_cards, Seat(1))
                 .contains(&Action::Pass)
         );
 
@@ -2267,6 +2310,120 @@ mod tests {
             vec![card(Rank::Four, Suit::Diamonds)],
         ));
 
+        for (state, cards, turn, play) in cases {
+            assert!(
+                module.legal_actions(&state, &cards, turn).is_empty(),
+                "no legal actions against {state:?}"
+            );
+            assert_eq!(module.automatic_action(&state, &cards, turn), None);
+            assert_eq!(
+                module
+                    .apply(&state, &cards, turn, &Action::Play(play))
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "play refused against {state:?}"
+            );
+            assert_eq!(
+                module
+                    .apply(&state, &cards, turn, &Action::Pass)
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "pass refused against {state:?}"
+            );
+        }
+    }
+    #[test]
+    fn restored_state_breaking_card_location_invariants_refuses() {
+        // `CardConservation` in `spec/BigTwo.tla`: every card is in
+        // exactly one place, the current play is a subset of the played
+        // cards, and `Init` deals 13 cards to each seat. In the engine's
+        // zones that means the Trick holds exactly the current play and
+        // no hand holds more than 13 cards. A restored state breaking
+        // those invariants could otherwise be played on: a table card
+        // still in a hand can be played a second time, a card stranded
+        // in the Trick on a fresh lead is silently discarded by the
+        // next play, and an oversized hand was never dealt.
+        let module = engine();
+        let three_clubs = card(Rank::Three, Suit::Clubs);
+        let follow_state = BigTwoState {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(1)),
+            stop_on_first_out: false,
+            turn: Seat(2),
+            current_play: vec![three_clubs],
+            current_owner: Some(Seat(1)),
+            passed: [false; SEATS as usize],
+            finish_order: Vec::new(),
+            phase: Phase::Playing,
+            opening_done: true,
+        };
+        let kept = [
+            vec![card(Rank::Two, Suit::Clubs)],
+            vec![card(Rank::Four, Suit::Diamonds)],
+            vec![card(Rank::Five, Suit::Diamonds)],
+            vec![card(Rank::Six, Suit::Diamonds)],
+        ];
+
+        // Valid control: the current play is in the Trick zone.
+        let mut valid_cards = hands_as_dealt(kept.clone());
+        valid_cards
+            .move_card(three_clubs, Zone::Discard, Zone::Trick)
+            .expect("3♣ starts in the discard");
+        assert!(
+            module
+                .legal_actions(&follow_state, &valid_cards, Seat(2))
+                .contains(&Action::Pass)
+        );
+
+        let mut cases: Vec<(BigTwoState, HandCards, Seat, Vec<Card>)> = Vec::new();
+        // The current play is in the discard, not on the table: an
+        // already-played card resurrected as the combination to beat.
+        cases.push((
+            follow_state.clone(),
+            hands_as_dealt(kept.clone()),
+            Seat(2),
+            vec![card(Rank::Four, Suit::Diamonds)],
+        ));
+        // The current play is still in the following seat's hand, so it
+        // could be played a second time.
+        let mut reused = kept.clone();
+        reused[1].push(three_clubs);
+        cases.push((
+            follow_state.clone(),
+            hands_as_dealt(reused),
+            Seat(2),
+            vec![card(Rank::Four, Suit::Diamonds)],
+        ));
+        // A fresh lead with a card stranded in the Trick zone.
+        let mut stranded = hands_as_dealt(kept);
+        stranded
+            .move_card(three_clubs, Zone::Discard, Zone::Trick)
+            .expect("3♣ starts in the discard");
+        let lead_state = BigTwoState {
+            current_play: Vec::new(),
+            current_owner: None,
+            turn: Seat(1),
+            ..follow_state.clone()
+        };
+        cases.push((
+            lead_state,
+            stranded,
+            Seat(1),
+            vec![card(Rank::Two, Suit::Clubs)],
+        ));
+        // A hand holding more than the 13 cards it was dealt.
+        let mut oversized = mockup_deal();
+        let extra = cards_in(&oversized, Seat(2))[0];
+        oversized
+            .move_card(extra, Zone::Hand(Seat(2)), Zone::Hand(Seat(1)))
+            .expect("move a card into seat 1's hand");
+        let mut state = initial_state(&oversized, OpeningRule::PreviousWinnerLeads(Seat(1)));
+        state.opening_done = true;
+        cases.push((
+            state,
+            oversized,
+            Seat(1),
+            vec![card(Rank::Three, Suit::Diamonds)],
+        ));
         for (state, cards, turn, play) in cases {
             assert!(
                 module.legal_actions(&state, &cards, turn).is_empty(),
