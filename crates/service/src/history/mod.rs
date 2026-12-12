@@ -4,11 +4,16 @@
 //!
 //! Every read verifies membership first, and accepts active, leaving or
 //! retired members: a retired member keeps access to the history they
-//! took part in (#70). Membership is scoped to the table, not to a single
-//! hand: the log does not yet record per-hand participants, so a retired
-//! member can read any hand on a table they belonged to. Per-hand
-//! participation scoping is a follow-up once hand starts record seats
-//! (#55/#70).
+//! took part in (#70). Hand starts record their seated participants
+//! (#86, `spec/Membership.tla` `RecordedParticipantsMatchSeats`), so a
+//! retired member's `ListHands`/`GetHand` are scoped to hands whose
+//! recorded participants include one of their member IDs — hands played
+//! before they joined or after they left are not theirs to read. A hand
+//! whose log row predates participant recording carries none and stays
+//! table-scoped: non-participation cannot be proved from the log, and
+//! denying it could take away history the member did take part in.
+//! Active and leaving members are unscoped — they can watch the table
+//! live — and `ListChipEntries` is always the viewer's own rows.
 //!
 //! The reads are read-time projections over the committed log (see
 //! `dekki_table::projection`): no worker, no second store. Hand summaries
@@ -61,7 +66,7 @@ use dekki_rules_core::{
 use dekki_store::{Page, Store, StoreError, TableId};
 use dekki_table::{
     command::{CommandError, Head, Sequenced},
-    lifecycle::MemberId,
+    lifecycle::{MemberId, MemberState},
     projection::{
         HandSettlement, HandStart, chip_entry, clamp_page_size, decode_cursor_token, hand_id_for,
         page, summarize_hand,
@@ -95,12 +100,16 @@ where
     ) -> Result<ListHandsResponse, ServiceError> {
         let table = TableId(request.session_id.clone());
         let head = self.store().head(&table)?;
-        let _member = self.history_member(&head, principal)?;
+        let viewer = self.history_member(&head, principal)?;
         let events = self.read_all_events(&table)?;
         let starts = hand_starts(&events);
         let settlements = hand_settlements(&events);
-        // Newest first.
-        let mut starts: Vec<&HandStart> = starts.iter().collect();
+        // Newest first, scoped to the hands a retired viewer took
+        // part in (see the module docs).
+        let mut starts: Vec<&HandStart> = starts
+            .iter()
+            .filter(|start| self.hand_visible_to(&head, principal, viewer, start))
+            .collect();
         starts.reverse();
         let page_size = clamp_page_size(request.page_size);
         let after = decode_page_token(&request.page_token)?;
@@ -141,12 +150,18 @@ where
     ) -> Result<GetHandResponse, ServiceError> {
         let table = TableId(request.session_id.clone());
         let head = self.store().head(&table)?;
-        let _member = self.history_member(&head, principal)?;
+        let viewer = self.history_member(&head, principal)?;
         let events = self.read_all_events(&table)?;
         let starts = hand_starts(&events);
+        // A hand outside a retired viewer's participation scope reads
+        // as unknown, exactly like a hand that never started: the
+        // response does not confirm that other hands exist.
         let start = starts
             .iter()
-            .find(|start| start.hand_id == request.hand_id)
+            .find(|start| {
+                start.hand_id == request.hand_id
+                    && self.hand_visible_to(&head, principal, viewer, start)
+            })
             .ok_or(ServiceError::NotFound)?;
         // The hand's window runs from its start to the next hand start
         // or game selection, whichever comes first: a selection is only
@@ -403,6 +418,33 @@ where
             )))
     }
 
+    /// Whether `viewer` may read `start`'s hand in history. Everyone
+    /// but a retired member may: active and leaving members can watch
+    /// the table live. A retired member may read the hands they took
+    /// part in — a recorded participant list containing any member ID
+    /// bound to their principal (an account link can leave one person
+    /// holding a retired ID and a later one) — plus hands whose log
+    /// row predates participant recording, where non-participation
+    /// cannot be proved.
+    fn hand_visible_to(
+        &self,
+        head: &Head<SessionState>,
+        principal: &Principal,
+        viewer: MemberId,
+        start: &HandStart,
+    ) -> bool {
+        if head.state.membership.state(viewer) != Some(MemberState::Retired) {
+            return true;
+        }
+        start.participants.is_empty()
+            || head
+                .state
+                .membership
+                .members_for(principal)
+                .iter()
+                .any(|member| start.participants.contains(member))
+    }
+
     /// Every committed event on the table, in cursor order.
     fn read_all_events(&self, table: &TableId) -> Result<Vec<Sequenced<TableEvent>>, ServiceError> {
         let mut after = 0u64;
@@ -449,7 +491,11 @@ fn hand_starts(events: &[Sequenced<TableEvent>]) -> Vec<HandStart> {
                     hand_number = 0;
                 }
             }
-            TableEvent::HandStarted { rules, game_run_id } => {
+            TableEvent::HandStarted {
+                rules,
+                game_run_id,
+                participants,
+            } => {
                 if current_run.as_deref() != Some(game_run_id.as_str()) {
                     current_run = Some(game_run_id.clone());
                     hand_number = 0;
@@ -461,6 +507,7 @@ fn hand_starts(events: &[Sequenced<TableEvent>]) -> Vec<HandStart> {
                     rules: rules.clone(),
                     game_run_id: game_run_id.clone(),
                     started_cursor: sequenced.cursor,
+                    participants: participants.clone(),
                 });
             }
             TableEvent::SessionChanged => {}
@@ -1404,10 +1451,12 @@ mod tests {
                 TableEvent::HandStarted {
                     rules: holdem_rules(),
                     game_run_id: run_id.clone(),
+                    participants: Vec::new(),
                 },
                 TableEvent::HandStarted {
                     rules: holdem_rules(),
                     game_run_id: run_id,
+                    participants: Vec::new(),
                 },
             ],
         );
@@ -1610,6 +1659,7 @@ mod tests {
                 TableEvent::HandStarted {
                     rules: holdem_rules(),
                     game_run_id: "run-b".to_owned(),
+                    participants: Vec::new(),
                 },
             ],
         );
@@ -2036,7 +2086,11 @@ mod tests {
             },
             8,
         );
-        // The retired member reads history...
+        // The hand started after guest one retired and its recorded
+        // participants are the owner and guest two, so it is outside
+        // the retired member's participation scope (#86): the list is
+        // empty and the replay reads as unknown, without confirming
+        // the hand exists.
         let hands = service
             .list_hands(
                 &principal("guest-one"),
@@ -2047,19 +2101,21 @@ mod tests {
                 },
             )
             .expect("a retired member keeps history access");
-        assert_eq!(hands.hands.len(), 1);
-        let hand_id = hands.hands[0].hand_id.clone();
-        service
-            .get_hand(
-                &principal("guest-one"),
-                &GetHandRequest {
-                    session_id: session_id.clone(),
-                    hand_id,
-                    page_token: String::new(),
-                    page_size: 0,
-                },
-            )
-            .expect("a retired member replays a hand");
+        assert!(
+            hands.hands.is_empty(),
+            "hands they did not play are scoped out"
+        );
+        let hand_id = hand_id_of(&service, &session_id);
+        let replay = service.get_hand(
+            &principal("guest-one"),
+            &GetHandRequest {
+                session_id: session_id.clone(),
+                hand_id,
+                page_token: String::new(),
+                page_size: 0,
+            },
+        );
+        assert!(matches!(replay, Err(ServiceError::NotFound)));
         // ...but not the live view.
         let live = service.get_session(
             &principal("guest-one"),
@@ -2073,6 +2129,114 @@ mod tests {
                 TableError::NotMember
             )))
         ));
+    }
+
+    #[test]
+    fn retired_member_reads_only_hands_they_played_and_legacy_hands() {
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let table = TableId(session_id.clone());
+        let played = hand_id_of(&service, &session_id);
+        // End the hand guest one played in (participants recorded as
+        // members 1, 2 and 3 at BeginHand), then guest one leaves
+        // while idle and retires.
+        execute_command(
+            &service,
+            &table,
+            &principal("owner"),
+            TableCommand::EndHand,
+            10,
+        );
+        execute_command(
+            &service,
+            &table,
+            &principal("guest-one"),
+            TableCommand::Leave,
+            11,
+        );
+        // Two later hands land in the log: one with recorded
+        // participants guest one is not among, and a legacy hand whose
+        // row predates participant recording.
+        let run_id = service
+            .store()
+            .head(&table)
+            .expect("head")
+            .state
+            .game_run_id
+            .clone()
+            .expect("a run");
+        append_events(
+            &service,
+            &table,
+            vec![
+                TableEvent::HandStarted {
+                    rules: holdem_rules(),
+                    game_run_id: run_id.clone(),
+                    participants: vec![MemberId(1), MemberId(3)],
+                },
+                TableEvent::HandStarted {
+                    rules: holdem_rules(),
+                    game_run_id: run_id,
+                    participants: Vec::new(),
+                },
+            ],
+        );
+        let owner_hands = service
+            .list_hands(
+                &principal("owner"),
+                &ListHandsRequest {
+                    session_id: session_id.clone(),
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("the owner lists every hand");
+        assert_eq!(owner_hands.hands.len(), 3);
+        // Newest first: legacy, scoped-out, played.
+        let legacy = owner_hands.hands[0].hand_id.clone();
+        let scoped_out = owner_hands.hands[1].hand_id.clone();
+        let retired_hands = service
+            .list_hands(
+                &principal("guest-one"),
+                &ListHandsRequest {
+                    session_id: session_id.clone(),
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("a retired member keeps history access");
+        assert_eq!(
+            retired_hands
+                .hands
+                .iter()
+                .map(|hand| hand.hand_id.clone())
+                .collect::<Vec<_>>(),
+            vec![legacy.clone(), played.clone()],
+            "the played hand and the unscoped legacy hand, not the scoped-out hand"
+        );
+        for hand_id in [played, legacy] {
+            service
+                .get_hand(
+                    &principal("guest-one"),
+                    &GetHandRequest {
+                        session_id: session_id.clone(),
+                        hand_id,
+                        page_token: String::new(),
+                        page_size: 0,
+                    },
+                )
+                .expect("a retired member replays hands in scope");
+        }
+        let replay = service.get_hand(
+            &principal("guest-one"),
+            &GetHandRequest {
+                session_id: session_id.clone(),
+                hand_id: scoped_out,
+                page_token: String::new(),
+                page_size: 0,
+            },
+        );
+        assert!(matches!(replay, Err(ServiceError::NotFound)));
     }
 
     #[test]
@@ -2622,6 +2786,7 @@ mod tests {
                 event: TableEvent::HandStarted {
                     rules: holdem_rules(),
                     game_run_id: run_a.clone(),
+                    participants: Vec::new(),
                 },
             },
             Sequenced {
@@ -2630,6 +2795,7 @@ mod tests {
                 event: TableEvent::HandStarted {
                     rules: holdem_rules(),
                     game_run_id: run_a.clone(),
+                    participants: Vec::new(),
                 },
             },
             Sequenced {
@@ -2646,6 +2812,7 @@ mod tests {
                 event: TableEvent::HandStarted {
                     rules: holdem_rules(),
                     game_run_id: run_b.clone(),
+                    participants: Vec::new(),
                 },
             },
         ];
@@ -2695,6 +2862,7 @@ mod tests {
             event: TableEvent::HandStarted {
                 rules: holdem_rules(),
                 game_run_id: "run-a".to_owned(),
+                participants: Vec::new(),
             },
         };
         let events = vec![
@@ -2767,6 +2935,7 @@ mod tests {
                 event: TableEvent::HandStarted {
                     rules: holdem_rules(),
                     game_run_id: "run-a".to_owned(),
+                    participants: Vec::new(),
                 },
             },
             chip(
@@ -2789,6 +2958,7 @@ mod tests {
                 event: TableEvent::HandStarted {
                     rules: holdem_rules(),
                     game_run_id: "run-b".to_owned(),
+                    participants: Vec::new(),
                 },
             },
         ];

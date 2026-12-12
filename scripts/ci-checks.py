@@ -58,7 +58,11 @@ MODEL_STATE_BUDGET = {
     # and the both-directions Join precondition) joined the model;
     # the 40,000 budget leaves headroom for one more blocking-related
     # field.
-    "Membership": 40_000,
+    # Grew from 34,656 to 78,408 states when the #86 recorded hand
+    # participants (the `hands` log record plus its `started` ghost)
+    # joined the model; the 90,000 budget leaves headroom for one more
+    # history-related field.
+    "Membership": 90_000,
     # #70: the account-level deletion coordinator across tables — the
     # retirement sequence, the all-tables-committed ordering, and the
     # deferral while any hand is in progress. 96 distinct states for two

@@ -139,6 +139,20 @@ impl<P: Ord + Clone> Membership<P> {
         Some(latest)
     }
 
+    /// Every member ID ever bound to `principal` — active, leaving or
+    /// retired, in ID order. History participation scoping (#86) uses
+    /// this rather than [`Self::member_for`]: after an account link a
+    /// principal can hold a retired ID that played earlier hands and a
+    /// live ID that plays later ones, and both are the same person.
+    #[must_use]
+    pub fn members_for(&self, principal: &P) -> Vec<MemberId> {
+        self.principals
+            .iter()
+            .filter(|(_, bound)| *bound == principal)
+            .map(|(member, _)| *member)
+            .collect()
+    }
+
     /// Link the `guest` principal's membership to `account` on this
     /// table (#66, `spec/AccountLink.tla` `Transfer` and `Resolve`).
     ///

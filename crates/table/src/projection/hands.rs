@@ -9,6 +9,8 @@
 
 use dekki_proto::v1::{GameRules, GameScore, HandOutcome, HandSummary, MemberAmount};
 
+use crate::lifecycle::MemberId;
+
 /// The facts a hand start contributes to its summary.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HandStart {
@@ -22,6 +24,11 @@ pub struct HandStart {
     pub game_run_id: String,
     /// Cursor of the `HandStarted` event, for paging.
     pub started_cursor: u64,
+    /// The seated members dealt into the hand, as recorded on the
+    /// `HandStarted` event (#86). Empty when the log row predates
+    /// participant recording: such a hand is unscoped, because
+    /// non-participation cannot be proved from the log.
+    pub participants: Vec<MemberId>,
 }
 
 /// The facts a hand settlement contributes to its summary.
@@ -88,6 +95,7 @@ mod tests {
             rules: rules(),
             game_run_id: "run-abc".to_owned(),
             started_cursor: 7,
+            participants: vec![MemberId(1), MemberId(2)],
         }
     }
 
