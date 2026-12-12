@@ -82,10 +82,12 @@ impl BigTwoRun {
     /// The config for the next hand: when `three_diamonds_every_hand` is
     /// false (official default), 3♦ opens hand 1 and the previous hand's
     /// 1st-place finisher leads every later hand with any legal combination;
-    /// when `three_diamonds_every_hand` is true, 3♦ opens every hand.
+    /// when `three_diamonds_every_hand` is true, 3♦ opens every hand. A
+    /// run still numbered hand 1 opens with 3♦ even if it carries results
+    /// a hand-built or restored run should not have yet.
     #[must_use]
     pub fn next_config(&self) -> BigTwoConfig {
-        let opening = if self.three_diamonds_every_hand {
+        let opening = if self.three_diamonds_every_hand || self.hand_number <= 1 {
             OpeningRule::ThreeOfDiamonds
         } else {
             match self.previous_winner() {
@@ -125,15 +127,32 @@ impl BigTwoRun {
     ///
     /// # Errors
     ///
-    /// The hand has no full finishing order yet.
+    /// The hand has no full finishing order yet, or this run's numbering
+    /// disagrees with its results: `hand_number` is the next hand to play
+    /// (1-based), so a run built by [`Self::new`] and advanced here always
+    /// has `hand_number == results.len() + 1`. A hand-built or restored
+    /// run breaking that is refused without mutation rather than folding
+    /// a hand into standings its numbering disowns.
     pub fn finish_hand(
         &mut self,
         state: &BigTwoState,
         cards: &HandCards,
     ) -> Result<HandResult, BigTwoError> {
+        let numbering_is_consistent = self
+            .results
+            .len()
+            .checked_add(1)
+            .and_then(|next| u32::try_from(next).ok())
+            == Some(self.hand_number);
+        let Some(next_hand_number) = self.hand_number.checked_add(1) else {
+            return Err(BigTwoError::HandIncomplete);
+        };
+        if !numbering_is_consistent {
+            return Err(BigTwoError::HandIncomplete);
+        }
         let result = hand_result(state, cards).ok_or(BigTwoError::HandIncomplete)?;
         self.results.push(result.clone());
-        self.hand_number += 1;
+        self.hand_number = next_hand_number;
         Ok(result)
     }
 }
@@ -340,6 +359,53 @@ mod tests {
             run.next_config().opening,
             OpeningRule::PreviousWinnerLeads(Seat(3))
         );
+    }
+
+    #[test]
+    fn finish_hand_refuses_a_run_whose_numbering_disagrees_with_its_results() {
+        // `BigTwoRun` fields are public, so a restored or hand-built run
+        // can carry a `hand_number` that is not `results.len() + 1` — the
+        // numbering `new` starts and `finish_hand` maintains. Folding a
+        // completed hand into such a run would count it in the standings
+        // while advancing a numbering that already disowns it (and at
+        // `u32::MAX` the advance itself overflows). Refuse without
+        // mutating the run, as with a bogus completed hand.
+        let mut entropy = DeterministicEntropy::new(23);
+        let mut run = BigTwoRun::new();
+        let dealt = run.start_hand(&mut entropy).expect("first hand");
+        let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+        for hand_number in [0, 2, u32::MAX] {
+            run.hand_number = hand_number;
+            assert_eq!(
+                run.finish_hand(&state, &cards),
+                Err(BigTwoError::HandIncomplete),
+                "hand_number {hand_number} with no results"
+            );
+            assert_eq!(run.hand_number, hand_number);
+            assert!(run.results.is_empty());
+        }
+        // The consistent numbering still folds the same hand.
+        run.hand_number = 1;
+        run.finish_hand(&state, &cards).expect("fold the hand");
+        assert_eq!(run.hand_number, 2);
+        assert_eq!(run.results.len(), 1);
+    }
+
+    #[test]
+    fn hand_one_opens_with_three_of_diamonds_even_if_results_are_carried() {
+        // A hand-built run numbered hand 1 but already carrying a result
+        // must not let that result's winner lead: hand 1 always opens
+        // with the 3♦ holder (`docs/rules/big-two.md`).
+        let run = BigTwoRun {
+            results: vec![HandResult {
+                finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+                cards_left: [0, 4, 0, 0],
+            }],
+            hand_number: 1,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+        };
+        assert_eq!(run.next_config().opening, OpeningRule::ThreeOfDiamonds);
     }
 
     #[test]
