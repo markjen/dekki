@@ -20,13 +20,16 @@
 //!   layer — are credited.
 //! * `TiedShare`: tied winners differ by at most one chip.
 //!
-//! The payout split arithmetic inside [`credits`] is the Verus-proved
-//! `dekki_ledger::split_pot` (`crates/ledger/src/verified/pots.rs`,
-//! #79): its contract pins total shares equal to the pot amount with
-//! tied shares differing by at most one chip. The decomposition
-//! properties above — layering, eligibility, refunds — are still
-//! checked here with proptest, the fallback recorded in #46; a Verus
-//! proof of the decomposition itself remains open on #79.
+//! The layer amount arithmetic in [`decompose`] and the payout split
+//! arithmetic inside [`credits`] are the Verus-proved
+//! `dekki_ledger::layer_amount` and `dekki_ledger::split_pot`
+//! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
+//! each layer's amount to its height times its contributor count
+//! (refusing overflow) and total shares equal to the pot amount with
+//! tied shares differing by at most one chip. Which seats contribute
+//! to, are eligible for, or refund from a layer is still checked
+//! here with proptest, the fallback recorded in #46; a Verus proof
+//! of that remainder remains open on #79.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -211,9 +214,10 @@ fn finish_layer(
     button: Seat,
     seat_count: u8,
 ) -> Result<Pot, PotsError> {
-    let height = run_end - run_start;
-    let amount = height
-        .checked_mul(u64::from(contributors.len() as u32))
+    // The layer amount is the Verus-proved `layer_amount` (#79):
+    // exactly `(run_end - run_start) * contributors`, refusing an
+    // inverted range or a product that overflows `u64`.
+    let amount = dekki_ledger::layer_amount(run_start, run_end, contributors.len() as u64)
         .ok_or(PotsError::Overflow)?;
     let eligible: Vec<Seat> = contributors
         .iter()

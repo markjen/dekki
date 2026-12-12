@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 
 use dekki_ledger::{
-    AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, split_pot,
+    AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, layer_amount, split_pot,
 };
 use proptest::prelude::*;
 
@@ -423,6 +423,27 @@ fn split_pot_pays_the_pot_exactly_with_odd_chips_first() {
     assert_eq!(split_pot(7, 2), Some((3, 1)));
     assert_eq!(split_pot(u64::MAX, 1), Some((u64::MAX, 0)));
     assert_eq!(split_pot(u64::MAX, 2), Some((u64::MAX / 2, 1)));
+}
+
+#[test]
+fn layer_amount_is_height_times_contributors_or_refused() {
+    // The Verus contract (#79) pins the amount to
+    // `(run_end - run_start) * contributors`, refusing exactly the
+    // inverted-range and overflow cases; these cases pin the same
+    // arithmetic at the API the Hold'em module calls.
+    assert_eq!(layer_amount(0, 2, 3), Some(6));
+    assert_eq!(layer_amount(2, 16, 2), Some(28));
+    assert_eq!(layer_amount(16, 17, 1), Some(1));
+    assert_eq!(layer_amount(5, 5, 4), Some(0));
+    assert_eq!(layer_amount(0, 10, 0), Some(0));
+    assert_eq!(layer_amount(17, 16, 2), None);
+    assert_eq!(layer_amount(0, u64::MAX, 1), Some(u64::MAX));
+    assert_eq!(layer_amount(0, u64::MAX, 2), None);
+    assert_eq!(
+        layer_amount(u64::MAX - 1, u64::MAX, u64::MAX),
+        Some(u64::MAX)
+    );
+    assert_eq!(layer_amount(u64::MAX - 2, u64::MAX, u64::MAX), None);
 }
 
 #[derive(Clone, Debug)]

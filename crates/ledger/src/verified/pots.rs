@@ -1,26 +1,34 @@
-//! The pot payout split built by Cargo and proved by Verus (#79).
+//! The pot layer amount and payout split built by Cargo and proved by
+//! Verus (#79).
 //!
-//! A pot layer that splits among tied winners pays every winner the same
-//! base share, with the odd chips going one at a time to the first
-//! winners in odd-chip order (`spec/HoldemPots.tla`, `TiedShare`). This
-//! function is that arithmetic: the Hold'em module's `pots::credits`
-//! calls it for every split pot instead of dividing inline. The solver
-//! does not unfold `u64` div/mod into the contract's identity on its
-//! own, so the proof needs the fundamental div/mod lemmas — and proof
+//! A merged pot layer holds its height times its contributor count,
+//! and a layer that splits among tied winners pays every winner the
+//! same base share, with the odd chips going one at a time to the
+//! first winners in odd-chip order (`spec/HoldemPots.tla`, `Width`
+//! and `TiedShare`). These functions are that arithmetic: the
+//! Hold'em module calls [`layer_amount`] for every layer instead of
+//! multiplying inline, and `pots::credits` calls [`split_pot`] for
+//! every split pot instead of dividing inline. The solver does not
+//! unfold `u64` div/mod into the contract's identity on its own, so
+//! the split proof needs the fundamental div/mod lemmas — and proof
 //! code cannot live in a `verus_spec` body, which is plain Rust. The
-//! definition therefore appears twice below, once for Cargo and once
-//! inside `verus!` with the proof; the executable bodies are identical
-//! apart from the proof block, and the ledger tests pin the split at
-//! the public API.
+//! definitions therefore appear twice below, once for Cargo and once
+//! inside `verus!` with the contracts; the executable bodies are
+//! identical apart from the proof block, and the ledger tests pin
+//! both at the public API.
 //!
-//! The contract is the payout half of #79's Verus acceptance criteria:
-//! with `odd` winners receiving one extra chip, total awards are
-//! `winners * base + odd`, which the contract pins equal to the pot
-//! amount, and every share is `base` or `base + 1`, so tied shares
-//! differ by at most one chip and no share is negative (`u64`). Pot
-//! decomposition itself — layering contributions, eligibility, refunds —
-//! stays in the Hold'em module under proptest; this proof covers only
-//! the split arithmetic.
+//! The contracts are the arithmetic halves of #79's Verus acceptance
+//! criteria. [`layer_amount`] pins a merged layer's amount to its
+//! height times its contributor count — the decomposition step that
+//! turns contribution levels into pot amounts (`spec/HoldemPots.tla`,
+//! `Width`) — refusing an inverted range or a product that overflows
+//! `u64` instead of wrapping. [`split_pot`] pins the payout: with
+//! `odd` winners receiving one extra chip, total awards are
+//! `winners * base + odd`, equal to the pot amount, and every share
+//! is `base` or `base + 1`, so tied shares differ by at most one
+//! chip and no share is negative (`u64`). The rest of decomposition
+//! — which seats contribute to, are eligible for, or refund from a
+//! layer — stays in the Hold'em module under proptest.
 
 // The standalone verifier enables this cfg without a Cargo dependency on
 // vstd; the cfg is declared in the workspace Cargo.toml so a typo still warns.
@@ -75,5 +83,41 @@ verus! {
                 by (nonlinear_arith);
         }
         Some((base, odd))
+    }
+}
+
+/// Chips in one merged pot layer: the layer spans contribution
+/// levels `(run_start, run_end]` and every one of its `contributors`
+/// seats put in the full height, so the layer holds
+/// `(run_end - run_start) * contributors` chips.
+///
+/// `None` when the range is inverted (`run_end < run_start`) or the
+/// product overflows `u64` — the caller refuses the decomposition
+/// rather than wrapping the amount.
+#[cfg(not(dekki_verus))]
+pub fn layer_amount(run_start: u64, run_end: u64, contributors: u64) -> Option<u64> {
+    run_end.checked_sub(run_start)?.checked_mul(contributors)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the amount to height times contributor count and
+// the refusal to exactly the inverted-range and overflow cases.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn layer_amount(run_start: u64, run_end: u64, contributors: u64)
+        -> (result: Option<u64>)
+        ensures
+            match result {
+                None => run_end < run_start
+                    || ((run_end as int) - (run_start as int))
+                        * (contributors as int)
+                        > u64::MAX as int,
+                Some(amount) => run_start <= run_end
+                    && (amount as int)
+                        == ((run_end as int) - (run_start as int))
+                            * (contributors as int),
+            },
+    {
+        run_end.checked_sub(run_start)?.checked_mul(contributors)
     }
 }

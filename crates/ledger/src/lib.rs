@@ -43,11 +43,12 @@
 //! escrow back to the same stack and so conserves them.
 //!
 //! Stack arithmetic uses the checked addition proved by Verus, and
-//! [`split_pot`] is the pot payout split proved the same way (#79).
+//! [`layer_amount`] and [`split_pot`] are the pot layer amount and
+//! payout split proved the same way (#79).
 
 mod verified;
 
-pub use verified::pots::split_pot;
+pub use verified::pots::{layer_amount, split_pot};
 
 use std::collections::BTreeMap;
 
