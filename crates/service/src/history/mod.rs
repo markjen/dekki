@@ -30,8 +30,10 @@
 //! it, and no chip or settlement row after a selection is attributed
 //! to that hand. A settled hand's replay ends with a `HandCompleted`
 //! event carrying the same summary as the response, placed at the
-//! last settlement-proving row's cursor and version; an in-progress
-//! hand has no such event.
+//! last settlement-proving row's cursor and version, and nothing after
+//! that row is replayed: events committed between settlement and the
+//! next hand (a member joining, say) belong to the table, not to the
+//! settled hand. An in-progress hand has no such event.
 //!
 //! `GetHand` card faces are decided by the #55 visibility function:
 //! the hand's stored public card events (#452) are replayed through
@@ -190,18 +192,21 @@ where
         // event carries the same summary as the response, at the last
         // settlement-proving row's cursor and version. That row is a
         // chip event, which the replay itself never emits, so the
-        // cursor cannot collide with a projected event.
+        // cursor cannot collide with a projected event. Projected
+        // events after that row — the window runs to the next hand
+        // start or selection, so a member joining between hands lands
+        // in it — belong to the table after the hand, not to the hand,
+        // and are dropped so the completion stays last.
         if let Some(found) = settlements.get(&start.hand_id) {
-            let completed = EventView {
+            projected.retain(|view| view.cursor < found.terminal_cursor);
+            projected.push(EventView {
                 cursor: found.terminal_cursor,
                 state_version: found.terminal_version,
                 hand_id: Some(start.hand_id.clone()),
                 event: Some(event_view::Event::HandCompleted(HandCompleted {
                     summary: Some(summary.clone()),
                 })),
-            };
-            let at = projected.partition_point(|view| view.cursor < completed.cursor);
-            projected.insert(at, completed);
+            });
         }
         let page_size = clamp_page_size(request.page_size);
         let after = decode_page_token(&request.page_token)?;
@@ -1293,6 +1298,62 @@ mod tests {
             other => panic!("last replay event is the completion, got {other:?}"),
         }
         assert_eq!(completed.hand_id.as_deref(), Some(hand.hand_id.as_str()));
+    }
+
+    #[test]
+    fn settled_hand_replay_ends_at_completion_despite_later_table_events() {
+        // The hand window runs to the next hand start or selection, so
+        // table events committed after settlement (a member joining
+        // between hands) fall inside it. They belong to the table
+        // after the hand: the replay still ends with HandCompleted
+        // and carries nothing past the terminal settlement row.
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let table = TableId(session_id.clone());
+        let hand_id = hand_id_of(&service, &session_id);
+        append_events(
+            &service,
+            &table,
+            vec![
+                TableEvent::ChipAdjusted {
+                    entry: dekki_ledger::Entry {
+                        seq: 100,
+                        session: session_id.clone(),
+                        member: MemberId(2),
+                        actor: None,
+                        hand: Some(1),
+                        reason: dekki_ledger::Reason::Award,
+                        amount: 50,
+                        balance: 0,
+                    },
+                },
+                TableEvent::SessionChanged,
+            ],
+        );
+        let fetched = service
+            .get_hand(
+                &principal("owner"),
+                &GetHandRequest {
+                    session_id,
+                    hand_id,
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("get succeeds");
+        assert!(
+            fetched
+                .events
+                .iter()
+                .all(|view| !matches!(view.event, Some(WireEvent::SessionChanged(_)))),
+            "no post-settlement table event in the replay"
+        );
+        let last = fetched.events.last().expect("replay events");
+        assert!(
+            matches!(last.event, Some(WireEvent::HandCompleted(_))),
+            "the completion is the last replay event, got {:?}",
+            last.event
+        );
     }
 
     #[test]
