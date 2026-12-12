@@ -169,16 +169,16 @@ pub fn decompose(
     // same contributor set merge into one pot (model `Ends` / `Width`).
     let mut pots = Vec::new();
     let mut run_start = 0u64;
-    let mut run_contributors: Vec<Seat> = Vec::new();
+    let mut run_contributors: Vec<(Seat, u64)> = Vec::new();
     let mut prev_level = 0u64;
     for &level in &levels {
         // Contributor selection is the Verus-proved
         // `contributes_to_layer` (#79): the model's
         // `Contributors(level)` set.
-        let contributors: Vec<Seat> = contrib
+        let contributors: Vec<(Seat, u64)> = contrib
             .iter()
             .filter(|&(_, &amount)| dekki_ledger::contributes_to_layer(amount, level))
-            .map(|(&seat, _)| seat)
+            .map(|(&seat, &amount)| (seat, amount))
             .collect();
         if contributors != run_contributors {
             if !run_contributors.is_empty() {
@@ -186,7 +186,6 @@ pub fn decompose(
                     run_start,
                     prev_level,
                     &run_contributors,
-                    &contrib,
                     &folded_set,
                     &rank_map,
                     button,
@@ -203,7 +202,6 @@ pub fn decompose(
             run_start,
             prev_level,
             &run_contributors,
-            &contrib,
             &folded_set,
             &rank_map,
             button,
@@ -218,8 +216,7 @@ pub fn decompose(
 fn finish_layer(
     run_start: u64,
     run_end: u64,
-    contributors: &[Seat],
-    contrib: &BTreeMap<Seat, u64>,
+    contributors: &[(Seat, u64)],
     folded: &BTreeSet<Seat>,
     ranks: &BTreeMap<Seat, HandRank>,
     button: Seat,
@@ -238,13 +235,10 @@ fn finish_layer(
     let eligible: Vec<Seat> = contributors
         .iter()
         .copied()
-        .filter(|seat| {
-            dekki_ledger::eligible_for_layer(
-                contrib.get(seat).copied().unwrap_or(0),
-                run_end,
-                folded.contains(seat),
-            )
+        .filter(|&(seat, amount)| {
+            dekki_ledger::eligible_for_layer(amount, run_end, folded.contains(&seat))
         })
+        .map(|(seat, _)| seat)
         .collect();
     // The refund decision is the Verus-proved `is_refund_layer`
     // (#79): exactly the single-contributor case.
@@ -254,7 +248,7 @@ fn finish_layer(
             amount,
             eligible,
             winners: Vec::new(),
-            refund_to: Some(contributors[0]),
+            refund_to: Some(contributors[0].0),
         });
     }
     if eligible.is_empty() {
@@ -264,7 +258,7 @@ fn finish_layer(
             amount,
             eligible,
             winners: Vec::new(),
-            refund_to: Some(contributors[0]),
+            refund_to: Some(contributors[0].0),
         });
     }
     // Winners: eligible contenders with the best rank; a missing rank is
