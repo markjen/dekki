@@ -170,7 +170,7 @@ impl BigTwoRun {
     /// is the next hand to play (1-based), so a run built by
     /// [`Self::new`] and advanced here always has
     /// `hand_number == results.len() + 1`; or this exact hand (state
-    /// and cards) is the one most recently folded — a repeated
+    /// and cards) was already folded into this run — a repeated
     /// delivery, which the opening check cannot tell from the next
     /// hand when that hand opens the same way (every hand of a
     /// `three_diamonds_every_hand` run, or a repeat winner leading
