@@ -14,8 +14,9 @@
 //! (`StoreError::Unavailable`), which the client resolves by retrying the
 //! exact request, the path `spec/CommandProtocol.tla` already models
 //! (`Handle` with a lost acknowledgement, then the same key again).
-//! Two callers are idempotent rather than guarded this way: `put_entry`
-//! is an upsert, and a trim pass reads the head and recomputes its
+//! Three callers are idempotent rather than guarded this way: `put_entry`
+//! is an upsert, `delete_entry` deletes an absent document happily, and
+//! a trim pass reads the head and recomputes its
 //! boundary, so for them a committed re-send is right whether or not
 //! the first attempt applied.
 

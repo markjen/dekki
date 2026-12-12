@@ -165,6 +165,11 @@ impl Store<SessionState, TableEvent, Principal> for Counted {
         self.store.put_entry(index, key, value)
     }
 
+    fn delete_entry(&self, index: &str, key: &str) -> Result<(), StoreError> {
+        self.write();
+        self.store.delete_entry(index, key)
+    }
+
     fn list_entries(
         &self,
         index: &str,

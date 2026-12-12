@@ -1049,6 +1049,41 @@ where
         )
     }
 
+    fn delete_entry(&self, index: &str, key: &str) -> Result<(), StoreError> {
+        let index = index.to_owned();
+        let key = key.to_owned();
+        // Deleting an absent document succeeds, so re-sending it is
+        // safe whatever the first outcome, like the upsert above.
+        let (db, index, key) = (&self.db, &index, &key);
+        block_on(
+            &self.handle,
+            resend_after_unknown(
+                move || async move {
+                    write_attempt(
+                        db.run_transaction(|tx_db, txn| {
+                            let index = index.clone();
+                            let key = key.clone();
+                            async move {
+                                tx_db
+                                    .fluent()
+                                    .delete()
+                                    .from(KEYED)
+                                    .document_id(keyed_doc(&index, &key))
+                                    .add_to_transaction(txn)?;
+                                Ok(None)
+                            }
+                            .boxed()
+                        })
+                        .await,
+                    )
+                },
+                FIRST_DELAY,
+                RESENDS,
+                unavailable,
+            ),
+        )
+    }
+
     fn list_entries(
         &self,
         index: &str,
