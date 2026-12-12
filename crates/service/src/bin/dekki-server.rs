@@ -80,7 +80,7 @@ use dekki_service::{
     Service,
     http::{catalog_router, health_router, service_router},
     jwks_refresh::{IDP_JWKS_URL, JwksRefresher, TASK_JWKS_URL, http_fetch},
-    logging::{emit_warn, scrub_text},
+    logging::{emit_warn, install_panic_hook, log_reported_error, scrub_text},
     safety::FirestoreReportStore,
     storage::SharedStore,
     timer_gcp::{TaskOidcVerifier, TimerConfig, timer_router},
@@ -117,7 +117,18 @@ impl Verifier for AnyVerifier {
     }
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() {
+    // First, before anything that can panic: panics and fatal errors
+    // are scrubbed reported errors for Cloud Error Reporting, never
+    // the runtime's unscrubbed stderr print (#101).
+    install_panic_hook();
+    if let Err(error) = serve() {
+        log_reported_error("fatal", &format!("{error:?}"), &[]);
+        std::process::exit(1);
+    }
+}
+
+fn serve() -> Result<(), Box<dyn std::error::Error>> {
     // Build the blocking JWKS client before entering the runtime:
     // reqwest documents that blocking `ClientBuilder::build()` panics
     // when called from within an async runtime, and in debug builds

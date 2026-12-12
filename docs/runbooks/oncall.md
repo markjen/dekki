@@ -59,3 +59,15 @@ emitted logs and crash payloads for card and code patterns. Client
 crashes are scrubbed the same way before they reach the sink
 (`app/lib/core/crash_reporting.dart`); until the Crashlytics backend
 lands (see #101) they only log locally and never leave the device.
+
+Failures that need a human are `ERROR`-severity lines in the
+ReportedErrorEvent shape (`@type`, `serviceContext`, scrubbed
+`message`) that Cloud Error Reporting ingests from Cloud Logging and
+groups there — check Error Reporting first, then filter Cloud
+Logging on `severity>=ERROR` or the event: `event="panic"` (the
+panic hook's scrubbed location + payload), `event="fatal"` (a fatal
+startup/run error; the process then exits non-zero), and
+`event="blocking_worker_failed"` with `reason="panic"` (the worker
+category; the hook's `panic` line carries the payload). A cancelled
+blocking worker stays a `WARNING` with `reason="cancelled"` — an
+expected shutdown path, not an error.
