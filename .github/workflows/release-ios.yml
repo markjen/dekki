@@ -196,10 +196,10 @@ jobs:
           # profile is unexpired, has get-task-allow false, and carries
           # neither ProvisionedDevices (development/ad-hoc) nor
           # ProvisionsAllDevices (enterprise).
-          profile_expiration=$(plutil -extract ExpirationDate raw "$RUNNER_TEMP/profile.plist")
+          profile_expiration=$(plutil -extract ExpirationDate raw "$RUNNER_TEMP/profile.plist" 2>/dev/null || echo missing)
           expiration_digits=$(printf '%s' "$profile_expiration" | tr -cd '0-9')
           if [ "${#expiration_digits}" -ne 14 ] || \
-             (( expiration_digits <= $(date -u +%Y%m%d%H%M%S) )); then
+             (( 10#$expiration_digits <= 10#$(date -u +%Y%m%d%H%M%S) )); then
             echo "Provisioning profile '$profile_name' expired or has an unreadable ExpirationDate ($profile_expiration); regenerate the App Store distribution profile and update IOS_DISTRIBUTION_PROFILE_BASE64." >&2
             exit 1
           fi
