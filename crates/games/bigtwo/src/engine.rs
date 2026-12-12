@@ -678,7 +678,12 @@ fn current_combination(state: &BigTwoState) -> Option<Option<Combination>> {
 /// owner went out on that combination and is therefore the most
 /// recent finisher. The current combination came out of its owner's
 /// dealt hand, so the owner's cards left plus the combination on the
-/// table never exceed the 13 cards `Init` dealt them.
+/// table never exceed the 13 cards `Init` dealt them. Likewise a
+/// fresh lead after the opening belongs to the seat whose
+/// combination everyone else passed on — a seat that has played, so
+/// holds fewer than 13 cards — or, when that seat went out on it, to
+/// the next active seat clockwise from the most recent finisher; a
+/// leader still holding all 13 cards is only the second of those.
 fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     let left = cards_left(cards);
     let active: [bool; SEATS as usize] = std::array::from_fn(|index| left[index] > 0);
@@ -787,7 +792,23 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
                 }
         }
     };
+    // The lead-reset branches of `Play` and `Pass` name the leader of
+    // a fresh lead once the opening is done: the owner everyone else
+    // passed on, who played that combination and so holds fewer than
+    // the 13 cards dealt, or — when the owner went out on it — the
+    // next active seat clockwise from them, the most recent finisher.
+    // A leader still holding all 13 cards never played, so only the
+    // second case can name them. Before the opening play the leader
+    // legitimately holds all 13.
+    let fresh_lead_leader_is_legal = !state.opening_done
+        || !state.current_play.is_empty()
+        || (is_seat(state.turn)
+            && (usize::from(left[seat_index(state.turn)]) < HAND_SIZE
+                || state.finish_order.last().is_some_and(|finisher| {
+                    is_seat(*finisher) && state.turn == next_clockwise(*finisher, &active)
+                })));
     trick_is_current
+        && fresh_lead_leader_is_legal
         && turn_order_is_legal
         && opening_rule_is_legal(state)
         && card_locations_are_legal(state, cards)
@@ -2643,6 +2664,98 @@ mod tests {
         ));
 
         for (state, cards, turn, play) in cases {
+            assert!(
+                module.legal_actions(&state, &cards, turn).is_empty(),
+                "no legal actions against {state:?}"
+            );
+            assert_eq!(module.automatic_action(&state, &cards, turn), None);
+            assert_eq!(
+                module
+                    .apply(&state, &cards, turn, &Action::Play(play))
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "play refused against {state:?}"
+            );
+            assert_eq!(
+                module
+                    .apply(&state, &cards, turn, &Action::Pass)
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "pass refused against {state:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn restored_state_whose_fresh_lead_leader_never_played_refuses() {
+        // The lead-reset branches of `Play`/`Pass` in `spec/BigTwo.tla`
+        // name the leader of a fresh lead after the opening: the seat
+        // whose combination everyone else passed on, or — when that
+        // seat went out on it — the next active seat clockwise from
+        // them. So a leader still holding all 13 dealt cards, who has
+        // never played, can only lead when the most recent finisher
+        // sits immediately counterclockwise of the next active seat:
+        // themselves. A restored fresh lead naming any other
+        // never-played seat hands the lead to a seat no legal round
+        // produced. Every entry point must refuse it instead.
+        let module = engine();
+        // Kept hands are slices of the deck without 3♦, so 3♦ is among
+        // the played cards (the discard) as a done opening requires.
+        let deck: Vec<Card> = Card::standard_deck()
+            .into_iter()
+            .filter(|card| *card != opening_card())
+            .collect();
+        let kept = |sizes: [usize; SEATS as usize]| {
+            let mut hands: [Vec<Card>; SEATS as usize] = Default::default();
+            let mut rest = deck.iter();
+            for (hand, size) in hands.iter_mut().zip(sizes) {
+                *hand = rest.by_ref().take(size).copied().collect();
+            }
+            hands_as_dealt(hands)
+        };
+        let fresh_lead = |turn: Seat, finish_order: Vec<Seat>| BigTwoState {
+            opening: OpeningRule::ThreeOfDiamonds,
+            stop_on_first_out: false,
+            turn,
+            current_play: Vec::new(),
+            current_owner: None,
+            passed: [false; SEATS as usize],
+            finish_order,
+            phase: Phase::Playing,
+            opening_done: true,
+        };
+
+        // Valid controls: the leader played the opening single and
+        // everyone passed, so the lead reset to them; and a leader who
+        // never played leads only because the finisher counterclockwise
+        // of them went out on the combination everyone passed on.
+        for (cards, state) in [
+            (kept([12, 13, 13, 13]), fresh_lead(Seat(1), Vec::new())),
+            (kept([5, 0, 13, 5]), fresh_lead(Seat(3), vec![Seat(2)])),
+        ] {
+            assert!(
+                !module
+                    .legal_actions(&state, &cards, state.turn())
+                    .is_empty(),
+                "valid fresh lead against {state:?}"
+            );
+        }
+
+        // Nobody has finished and seat 2 still holds all 13 cards, so
+        // seat 1's opening combination cannot have reset the lead to
+        // seat 2. With seat 2 finished, the lead resets to seat 3, not
+        // to the never-played seat 4. With seats 2 and 3 finished, it
+        // resets to seat 4, not to the never-played seat 1.
+        for (cards, state) in [
+            (kept([12, 13, 13, 13]), fresh_lead(Seat(2), Vec::new())),
+            (kept([5, 0, 5, 13]), fresh_lead(Seat(4), vec![Seat(2)])),
+            (
+                kept([13, 0, 0, 5]),
+                fresh_lead(Seat(1), vec![Seat(2), Seat(3)]),
+            ),
+        ] {
+            let turn = state.turn();
+            let play = vec![cards_in(&cards, turn)[0]];
             assert!(
                 module.legal_actions(&state, &cards, turn).is_empty(),
                 "no legal actions against {state:?}"
