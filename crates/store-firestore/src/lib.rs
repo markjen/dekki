@@ -91,6 +91,10 @@ const MAX_COMMIT_WRITES: usize = 500;
 /// so it stays well under the write limit.
 const TRIM_BATCH: u32 = 400;
 
+mod resend;
+
+use resend::{Attempt, FIRST_DELAY, RESENDS, resend_after_unknown};
+
 /// One process-wide Tokio runtime, owned by a dedicated thread, shared by
 /// every store in the process. Created lazily on first use.
 fn runtime_handle() -> tokio::runtime::Handle {
@@ -279,6 +283,26 @@ mod block_on_tests {
 /// or may not have committed, so the client retries the exact request.
 fn unavailable(error: FirestoreError) -> StoreError {
     StoreError::Unavailable(format!("Firestore operation failed: {error}"))
+}
+
+/// Whether a Firestore failure is a transient `UNAVAILABLE`: the backend
+/// could not be reached or dropped the call, so the same transaction may
+/// go through if sent again (#758). The outcome of a commit that failed
+/// this way is still unknown, which `resend_after_unknown` accounts for.
+fn is_transient_unavailable(error: &FirestoreError) -> bool {
+    matches!(error, FirestoreError::DatabaseError(error) if error.public.code == "Unavailable")
+}
+
+/// Classify one write transaction's result for `resend_after_unknown`.
+fn write_attempt(
+    result: Result<Option<StoreError>, FirestoreError>,
+) -> Attempt<(), FirestoreError> {
+    match result {
+        Ok(None) => Attempt::Answered(Ok(())),
+        Ok(Some(refusal)) => Attempt::Answered(Err(refusal)),
+        Err(error) if is_transient_unavailable(&error) => Attempt::Transient(error),
+        Err(error) => Attempt::Failed(error),
+    }
 }
 
 /// A stored record is corrupt or not what this adapter wrote.
@@ -961,31 +985,37 @@ where
         let index = index.to_owned();
         let key = key.to_owned();
         let value = Bytes::copy_from_slice(value);
-        let outcome = block_on(&self.handle, async {
-            self.db
-                .run_transaction(|tx_db, txn| {
-                    let index = index.clone();
-                    let key = key.clone();
-                    let value = value.clone();
-                    async move {
-                        tx_db
-                            .fluent()
-                            .update()
-                            .in_col(KEYED)
-                            .document_id(keyed_doc(&index, &key))
-                            .object(&KeyedDoc { index, key, value })
-                            .add_to_transaction(txn)?;
-                        Ok(None)
-                    }
-                    .boxed()
-                })
-                .await
-                .map_err(unavailable)
-        })?;
-        match outcome {
-            Some(error) => Err(error),
-            None => Ok(()),
-        }
+        // An upsert: re-sending it is safe whatever the first outcome.
+        let (db, index, key, value) = (&self.db, &index, &key, &value);
+        block_on(
+            &self.handle,
+            resend_after_unknown(
+                move || async move {
+                    write_attempt(
+                        db.run_transaction(|tx_db, txn| {
+                            let index = index.clone();
+                            let key = key.clone();
+                            let value = value.clone();
+                            async move {
+                                tx_db
+                                    .fluent()
+                                    .update()
+                                    .in_col(KEYED)
+                                    .document_id(keyed_doc(&index, &key))
+                                    .object(&KeyedDoc { index, key, value })
+                                    .add_to_transaction(txn)?;
+                                Ok(None)
+                            }
+                            .boxed()
+                        })
+                        .await,
+                    )
+                },
+                FIRST_DELAY,
+                RESENDS,
+                unavailable,
+            ),
+        )
     }
 
     fn list_entries(
@@ -1153,37 +1183,41 @@ where
         doc: HeadDoc,
         ops: &[IndexOp],
     ) -> Result<(), StoreError> {
-        let outcome = self
-            .db
-            .run_transaction(|tx_db, txn| {
-                // See `trim_pass`: the returned future must own its data.
-                let table = table.clone();
-                let doc = doc.clone();
-                let ops = ops.to_vec();
-                async move {
-                    if read_head(&tx_db, &table).await?.is_some() {
-                        return Ok(Some(StoreError::AlreadyExists));
-                    }
-                    if let Some(refusal) = apply_index_ops(&tx_db, txn, &ops).await? {
-                        return Ok(Some(refusal));
-                    }
-                    tx_db
-                        .fluent()
-                        .update()
-                        .in_col(HEADS)
-                        .document_id(table_doc(&table))
-                        .object(&doc)
-                        .add_to_transaction(txn)?;
-                    Ok(None)
-                }
-                .boxed()
-            })
-            .await
-            .map_err(unavailable)?;
-        match outcome {
-            Some(error) => Err(error),
-            None => Ok(()),
-        }
+        let (db, doc) = (&self.db, &doc);
+        resend_after_unknown(
+            move || async move {
+                write_attempt(
+                    db.run_transaction(|tx_db, txn| {
+                        // See `trim_pass`: the returned future must own its data.
+                        let table = table.clone();
+                        let doc = doc.clone();
+                        let ops = ops.to_vec();
+                        async move {
+                            if read_head(&tx_db, &table).await?.is_some() {
+                                return Ok(Some(StoreError::AlreadyExists));
+                            }
+                            if let Some(refusal) = apply_index_ops(&tx_db, txn, &ops).await? {
+                                return Ok(Some(refusal));
+                            }
+                            tx_db
+                                .fluent()
+                                .update()
+                                .in_col(HEADS)
+                                .document_id(table_doc(&table))
+                                .object(&doc)
+                                .add_to_transaction(txn)?;
+                            Ok(None)
+                        }
+                        .boxed()
+                    })
+                    .await,
+                )
+            },
+            FIRST_DELAY,
+            RESENDS,
+            unavailable,
+        )
+        .await
     }
 
     /// One commit as a Firestore transaction: check the head version and
@@ -1210,77 +1244,83 @@ where
         }
         let receipt_doc = ReceiptDoc::from_receipt(&commit.receipt)?;
         let receipt_id = receipt_doc_id(&commit.receipt.key)?;
-        let outcome = self
-            .db
-            .run_transaction(|tx_db, txn| {
-                // See `trim_pass`: the returned future must own its data.
-                // Cloning is cheap here — payloads are `Bytes`, and the
-                // head/events/receipt are rebuilt from `commit` per attempt.
-                let table = table.clone();
-                let commit = commit.clone();
-                let ops = ops.to_vec();
-                let event_docs = event_docs.clone();
-                let receipt_doc = receipt_doc.clone();
-                let receipt_id = receipt_id.clone();
-                async move {
-                    let Some(head) = read_head(&tx_db, &table).await? else {
-                        return Ok(Some(StoreError::NotFound));
-                    };
-                    let version = match dec_u64(&head.version) {
-                        Ok(version) => version,
-                        Err(error) => return Ok(Some(unavailable(error))),
-                    };
-                    if version != read_version {
-                        return Ok(Some(StoreError::Conflict));
-                    }
-                    // The new head keeps the stored retention boundary:
-                    // trimming is a separate pass, not part of a commit.
-                    let mut head_doc = match HeadDoc::from_head(&commit.head) {
-                        Ok(doc) => doc,
-                        Err(error) => return Ok(Some(error)),
-                    };
-                    head_doc.oldest_retained = head.oldest_retained;
-                    // Check every index operation against the live indexes
-                    // before writing anything, and queue the index writes
-                    // with them. A refusal writes nothing at all.
-                    if let Some(refusal) = apply_index_ops(&tx_db, txn, &ops).await? {
-                        return Ok(Some(refusal));
-                    }
-                    tx_db
-                        .fluent()
-                        .update()
-                        .in_col(HEADS)
-                        .document_id(table_doc(&table))
-                        .object(&head_doc)
-                        .add_to_transaction(txn)?;
-                    for (id, doc) in &event_docs {
-                        tx_db
-                            .fluent()
-                            .update()
-                            .in_col(EVENTS)
-                            .document_id(id)
-                            .parent(table_parent(&tx_db, &table))
-                            .object(doc)
-                            .add_to_transaction(txn)?;
-                    }
-                    tx_db
-                        .fluent()
-                        .update()
-                        .in_col(RECEIPTS)
-                        .document_id(&receipt_id)
-                        .parent(table_parent(&tx_db, &table))
-                        .object(&receipt_doc)
-                        .add_to_transaction(txn)?;
-                    Ok(None)
-                }
-                .boxed()
-            })
-            .await
-            .map_err(unavailable)?;
-        match outcome {
-            Some(error) => Err(error),
-            None => Ok(()),
-        }
+        // Owned copies are rebuilt from these per attempt and re-send.
+        let (db, event_docs, receipt_doc, receipt_id) =
+            (&self.db, &event_docs, &receipt_doc, &receipt_id);
+        resend_after_unknown(
+            move || async move {
+                write_attempt(
+                    db.run_transaction(|tx_db, txn| {
+                        // See `trim_pass`: the returned future must own its data.
+                        // Cloning is cheap here — payloads are `Bytes`, and the
+                        // head/events/receipt are rebuilt from `commit` per attempt.
+                        let table = table.clone();
+                        let commit = commit.clone();
+                        let ops = ops.to_vec();
+                        let event_docs = event_docs.clone();
+                        let receipt_doc = receipt_doc.clone();
+                        let receipt_id = receipt_id.clone();
+                        async move {
+                            let Some(head) = read_head(&tx_db, &table).await? else {
+                                return Ok(Some(StoreError::NotFound));
+                            };
+                            let version = match dec_u64(&head.version) {
+                                Ok(version) => version,
+                                Err(error) => return Ok(Some(unavailable(error))),
+                            };
+                            if version != read_version {
+                                return Ok(Some(StoreError::Conflict));
+                            }
+                            // The new head keeps the stored retention boundary:
+                            // trimming is a separate pass, not part of a commit.
+                            let mut head_doc = match HeadDoc::from_head(&commit.head) {
+                                Ok(doc) => doc,
+                                Err(error) => return Ok(Some(error)),
+                            };
+                            head_doc.oldest_retained = head.oldest_retained;
+                            // Check every index operation against the live indexes
+                            // before writing anything, and queue the index writes
+                            // with them. A refusal writes nothing at all.
+                            if let Some(refusal) = apply_index_ops(&tx_db, txn, &ops).await? {
+                                return Ok(Some(refusal));
+                            }
+                            tx_db
+                                .fluent()
+                                .update()
+                                .in_col(HEADS)
+                                .document_id(table_doc(&table))
+                                .object(&head_doc)
+                                .add_to_transaction(txn)?;
+                            for (id, doc) in &event_docs {
+                                tx_db
+                                    .fluent()
+                                    .update()
+                                    .in_col(EVENTS)
+                                    .document_id(id)
+                                    .parent(table_parent(&tx_db, &table))
+                                    .object(doc)
+                                    .add_to_transaction(txn)?;
+                            }
+                            tx_db
+                                .fluent()
+                                .update()
+                                .in_col(RECEIPTS)
+                                .document_id(&receipt_id)
+                                .parent(table_parent(&tx_db, &table))
+                                .object(&receipt_doc)
+                                .add_to_transaction(txn)?;
+                            Ok(None)
+                        }
+                        .boxed()
+                    })
+                    .await,
+                )
+            },
+            FIRST_DELAY,
+            RESENDS,
+            unavailable,
+        )
+        .await
     }
 }
 
@@ -1386,3 +1426,58 @@ mod field_name_tests {
 
 #[cfg(all(test, feature = "emulator"))]
 mod tests;
+
+#[cfg(test)]
+mod transient_tests {
+    use dekki_store::StoreError;
+    use firestore::errors::{
+        FirestoreDatabaseError, FirestoreError, FirestoreErrorPublicGenericDetails,
+    };
+
+    use super::{Attempt, is_transient_unavailable, write_attempt};
+
+    fn database_error(code: &str, retry_possible: bool) -> FirestoreError {
+        FirestoreError::DatabaseError(FirestoreDatabaseError {
+            public: FirestoreErrorPublicGenericDetails { code: code.into() },
+            details: "test".into(),
+            retry_possible,
+        })
+    }
+
+    #[test]
+    fn only_unavailable_is_transient() {
+        // A commit's UNAVAILABLE arrives with `retry_possible` cleared
+        // (its outcome is unknown); it is still the blip #758 re-sends.
+        assert!(is_transient_unavailable(&database_error(
+            "Unavailable",
+            false
+        )));
+        assert!(is_transient_unavailable(&database_error(
+            "Unavailable",
+            true
+        )));
+        for code in ["PermissionDenied", "InvalidArgument", "FailedPrecondition"] {
+            assert!(
+                !is_transient_unavailable(&database_error(code, true)),
+                "{code}"
+            );
+        }
+    }
+
+    #[test]
+    fn write_attempts_classify_answers_and_failures() {
+        assert!(matches!(write_attempt(Ok(None)), Attempt::Answered(Ok(()))));
+        assert!(matches!(
+            write_attempt(Ok(Some(StoreError::Conflict))),
+            Attempt::Answered(Err(StoreError::Conflict))
+        ));
+        assert!(matches!(
+            write_attempt(Err(database_error("Unavailable", false))),
+            Attempt::Transient(_)
+        ));
+        assert!(matches!(
+            write_attempt(Err(database_error("PermissionDenied", false))),
+            Attempt::Failed(_)
+        ));
+    }
+}
