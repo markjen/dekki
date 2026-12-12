@@ -134,13 +134,35 @@ String nameRejectionMessage(NameKind kind, NameRejection rejection) {
 }
 
 /// Control, format, line/paragraph-separator and zero-width characters.
+/// The first two ranges cover Cc; the rest cover every Cf codepoint
+/// (including bidi controls/isolates, tag characters and the byte-order
+/// mark) plus Zl/Zp. None of these has a visible glyph in a name, so
+/// each is only usable to spoof or hide text. Keep in sync with the
+/// server ranges in `crates/service/src/safety/names.rs`.
 bool _isDisallowedRune(int rune) {
   return rune < 0x20 ||
       (rune >= 0x7f && rune <= 0x9f) ||
-      (rune >= 0x200b && rune <= 0x200f) ||
-      (rune >= 0x2028 && rune <= 0x202e) ||
-      (rune >= 0x2060 && rune <= 0x2064) ||
-      rune == 0xfeff;
+      rune == 0x00ad || // soft hyphen
+      (rune >= 0x0600 && rune <= 0x0605) || // Arabic number signs/marks
+      rune == 0x061c || // Arabic letter mark (bidi mark)
+      rune == 0x06dd || // Arabic end of ayah
+      rune == 0x070f || // Syriac abbreviation mark
+      (rune >= 0x0890 && rune <= 0x0891) || // Arabic pound/piastre marks
+      rune == 0x08e2 || // Arabic disputed end of ayah
+      rune == 0x180e || // Mongolian vowel separator
+      (rune >= 0x200b && rune <= 0x200f) || // zero-width, LRM/RLM
+      (rune >= 0x2028 && rune <= 0x202e) || // Zl/Zp, bidi controls
+      (rune >= 0x2060 && rune <= 0x2064) || // word joiner, invisible ops
+      (rune >= 0x2066 && rune <= 0x206f) || // bidi isolates, deprecated
+      rune == 0xfeff || // byte-order mark
+      (rune >= 0xfff9 && rune <= 0xfffb) || // interlinear annotation
+      rune == 0x110bd || // Kaithi number sign
+      rune == 0x110cd || // Kaithi number sign above
+      (rune >= 0x13430 && rune <= 0x1343f) || // hieroglyph format ctrls
+      (rune >= 0x1bca0 && rune <= 0x1bca3) || // shorthand format ctrls
+      (rune >= 0x1d173 && rune <= 0x1d17a) || // musical format ctrls
+      rune == 0xe0001 || // language tag
+      (rune >= 0xe0020 && rune <= 0xe007f); // tag characters
 }
 
 /// Lookalike letters that a spoof name borrows from another script, each
