@@ -83,3 +83,15 @@ run "window_must_be_a_seconds_duration" {
     var.kms_destroy_scheduled_duration,
   ]
 }
+
+run "window_must_not_exceed_120_day_cap" {
+  command = plan
+
+  variables {
+    kms_destroy_scheduled_duration = "11232000s"
+  }
+
+  expect_failures = [
+    var.kms_destroy_scheduled_duration,
+  ]
+}
