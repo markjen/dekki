@@ -309,12 +309,16 @@ fn scrub_jwt(input: &str) -> String {
 }
 
 /// Emit one structured log line: `severity`, `event`, and only the
-/// allowlisted `fields`. No caller can add a field it did not name.
+/// allowlisted `fields`. No caller can add a field it did not name,
+/// and every string field value is scrubbed centrally (see
+/// [`emit_with_severity`]), so a caller cannot leak a card, code, or
+/// token by forgetting to scrub free text itself.
 pub fn emit(event: &str, fields: &[(&str, Value)]) {
     emit_with_severity("INFO", event, fields);
 }
 
-/// Emit one structured log line at `WARNING` severity.
+/// Emit one structured log line at `WARNING` severity. Field values
+/// are scrubbed centrally, exactly as in [`emit`].
 pub fn emit_warn(event: &str, fields: &[(&str, Value)]) {
     emit_with_severity("WARNING", event, fields);
 }
@@ -498,12 +502,23 @@ pub(crate) fn log_blocking_worker_failure(worker: &'static str, error: &tokio::t
     );
 }
 
+/// The plain structured-log line: `severity`, `event`, and only the
+/// allowlisted `fields`, with every string field value scrubbed
+/// centrally — nested arrays and objects included, via
+/// [`scrub_value`], exactly as [`reported_error_line`] does — so the
+/// redaction guarantee does not depend on each caller remembering to
+/// scrub free text first. Scrubbing is idempotent, so callers that
+/// already scrub stay correct. A field naming a reserved key
+/// (`severity` or `event`) is dropped, never an override.
 fn emit_with_severity(severity: &str, event: &str, fields: &[(&str, Value)]) {
     let mut line = serde_json::Map::with_capacity(fields.len() + 2);
     line.insert("severity".to_owned(), Value::String(severity.to_owned()));
     line.insert("event".to_owned(), Value::String(event.to_owned()));
     for (key, value) in fields {
-        line.insert((*key).to_owned(), value.clone());
+        if matches!(*key, "severity" | "event") {
+            continue;
+        }
+        line.insert((*key).to_owned(), scrub_value(value));
     }
     write_line(&Value::Object(line).to_string());
 }
@@ -721,6 +736,82 @@ mod tests {
     fn scrub_is_idempotent() {
         let once = scrub_text("A♠ 011Z-2ABY Bearer secret");
         assert_eq!(scrub_text(&once), once);
+    }
+
+    #[test]
+    fn emit_scrubs_field_values_centrally_and_drops_reserved_keys() {
+        let capture = capture_logs();
+        emit(
+            "emit_scrub_test",
+            &[
+                ("detail", json!("hole A♠, share code 011Z-2ABY")),
+                // Nested strings are scrubbed too, not just top-level.
+                (
+                    "nested",
+                    json!({ "notes": ["Bearer abc123def", "played QS"] }),
+                ),
+                // Already-scrubbed values pass through unchanged:
+                // scrubbing is idempotent, so callers that scrub
+                // first stay correct.
+                ("prescrubbed", json!(scrub_text("code 011Z-2ABY"))),
+                // Non-string values are untouched.
+                ("attempt", json!(2)),
+                ("ok", json!(true)),
+                // Reserved keys are dropped, never overrides.
+                ("severity", json!("ERROR")),
+                ("event", json!("spoofed_event")),
+            ],
+        );
+        emit_warn(
+            "emit_scrub_warn_test",
+            &[("detail", json!("bare code 011Z2ABY"))],
+        );
+        // Other service tests can emit lines while the process-wide
+        // sink is installed; keep only this fixture's events. The
+        // spoofed `event` field must not produce a line either.
+        let lines: Vec<Value> = capture
+            .lines()
+            .iter()
+            .map(|line| serde_json::from_str::<Value>(line).expect("captured line is JSON"))
+            .filter(|line| {
+                matches!(
+                    line["event"].as_str(),
+                    Some("emit_scrub_test" | "emit_scrub_warn_test" | "spoofed_event")
+                )
+            })
+            .collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(
+            lines[0],
+            json!({
+                "severity": "INFO",
+                "event": "emit_scrub_test",
+                "detail": format!("hole {REDACTED_CARD}, share code {REDACTED_CODE}"),
+                "nested": {
+                    "notes": [
+                        format!("Bearer {REDACTED_TOKEN}"),
+                        format!("played {REDACTED_CARD}"),
+                    ],
+                },
+                "prescrubbed": format!("code {REDACTED_CODE}"),
+                "attempt": 2,
+                "ok": true,
+            })
+        );
+        assert_eq!(
+            lines[1],
+            json!({
+                "severity": "WARNING",
+                "event": "emit_scrub_warn_test",
+                "detail": format!("bare code {REDACTED_CODE}"),
+            })
+        );
+        for line in &lines {
+            let text = line.to_string();
+            assert!(!text.contains('♠'), "{text}");
+            assert!(!text.contains("011Z"), "{text}");
+            assert!(!text.contains("abc123def"), "{text}");
+        }
     }
 
     #[test]

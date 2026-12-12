@@ -52,11 +52,17 @@ p95 (`dekki_poll_latency_ms`). On lockout events, `scope` is `code` or `ip`,
 and `bucket` is a truncated hash of the rate-limit bucket key. Filter
 in Cloud Logging on `jsonPayload.event`. Table IDs appear only as
 truncated hashes.
-Free text is scrubbed of cards, invite codes, bearer <redacted> and JWTs
+Every string field value is scrubbed centrally in the emit path
+(nested values included, reserved `severity`/`event` fields
+dropped) of cards, invite codes, bearer <redacted> and JWTs
 (`crates/service/src/logging.rs`); the redaction test in CI
 (`crates/service/tests/redaction.rs`) runs a hand and greps the
-emitted logs and crash payloads for card and code patterns. Client
-crashes are scrubbed the same way before they reach the sink
+emitted logs and crash payloads for card and code patterns. That
+includes `report_filed`'s `reported_name`: a name that looks like a
+card face or an invite code shows as a redaction marker in the log
+line, so read the real name from the report document in Firestore
+when acting on a report. Client crashes are scrubbed the same way
+before they reach the sink
 (`app/lib/core/crash_reporting.dart`); until the Crashlytics backend
 lands (see #101) they only log locally and never leave the device.
 
