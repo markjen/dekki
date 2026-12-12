@@ -14,6 +14,15 @@ import 'account_collision_screen.dart';
 
 /// Opens the sign-in flow and returns an [AccountFlowResult] once it
 /// finishes or is cancelled, leaving the caller on the same screen.
+///
+/// Dismissing the sheet (close button, Escape, barrier, drag) while a
+/// provider sign-in is in flight does not cancel that sign-in: the
+/// credential exchange and any account link it started are already
+/// under way, so the flow still owns the outcome. It waits for the
+/// in-flight step and then reports it — opening the collision screen
+/// if resolution is needed — instead of reporting a cancellation
+/// while the session changed underneath or a pending link was left
+/// with no screen to resolve it (#88).
 Future<AccountFlowResult> showSignInFlow(
   BuildContext context, {
   required AccountController controller,
@@ -21,16 +30,22 @@ Future<AccountFlowResult> showSignInFlow(
   ConflictDisplayResolver? conflictInfo,
   List<AccountProvider> providers = AccountProvider.values,
 }) async {
-  final step = await showDekkiBottomSheet<SignInStepResult>(
+  Future<SignInStepResult>? inFlightStep;
+  var step = await showDekkiBottomSheet<SignInStepResult>(
     context: context,
     title: controller.session.isGuest ? 'Sign in to Dekki' : 'Account',
     subtitle: entryPoint.subtitle,
     bodyBuilder: (sheetContext) => _SignInSheetBody(
       controller: controller,
       providers: providers,
+      onSignInStarted: (started) => inFlightStep = started,
       onDone: (result) => Navigator.of(sheetContext).pop(result),
     ),
   );
+  // Null means the sheet was dismissed. If a sign-in was in flight,
+  // its outcome still decides the flow result (see above); the sheet
+  // body is gone by then, so nothing else would surface it.
+  step ??= await inFlightStep;
   if (step == null || !context.mounted) {
     return AccountFlowResult.cancelled;
   }
@@ -58,11 +73,16 @@ class _SignInSheetBody extends StatefulWidget {
   const _SignInSheetBody({
     required this.controller,
     required this.providers,
+    required this.onSignInStarted,
     required this.onDone,
   });
 
   final AccountController controller;
   final List<AccountProvider> providers;
+
+  /// Reports each started sign-in so [showSignInFlow] can still own
+  /// its outcome if the sheet is dismissed while it runs.
+  final ValueChanged<Future<SignInStepResult>> onSignInStarted;
   final ValueChanged<SignInStepResult> onDone;
 
   @override
@@ -79,7 +99,18 @@ class _SignInSheetBodyState extends State<_SignInSheetBody> {
       _busyProvider = provider;
       _error = null;
     });
-    final step = await widget.controller.signInWith(provider);
+    // Guard the future so it always completes with a step: if the
+    // sheet is dismissed mid-flight, showSignInFlow awaits this same
+    // future and must not inherit a throw instead of an outcome.
+    final stepFuture = () async {
+      try {
+        return await widget.controller.signInWith(provider);
+      } on Object {
+        return const SignInStepError('Couldn’t sign in. Please try again.');
+      }
+    }();
+    widget.onSignInStarted(stepFuture);
+    final step = await stepFuture;
     if (!mounted) return;
     switch (step) {
       case SignInStepCompleted():
