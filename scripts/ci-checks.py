@@ -30,9 +30,12 @@ MODEL_STATE_BUDGET = {
     # 6,074 states. The Abort (#73) and MoveDeal admin actions took it
     # to 63,554 states: the per-run `aborts` counter (MaxAborts = 2) and
     # the new abort / move-dealer branches multiply the reachable
-    # (phase, dealer, hand) combinations. The 100,000 budget leaves
-    # headroom for one more admin action.
-    "GameFlow": 100_000,
+    # (phase, dealer, hand) combinations. The SetTurnTimer setting
+    # (#581, off by default, pinned at StartHand) doubles it to 127,108
+    # states locally: every reachable state exists with the timer off
+    # and with it on. The 200,000 budget leaves headroom for one more
+    # boolean table setting.
+    "GameFlow": 200_000,
     "Hearts": 40_000,
     # HeartsMatch checks two-hand matches (Target 16, MaxHands 2):
     # score folding, the target end, the shared tie, the cap end, and
