@@ -7,8 +7,8 @@
 use std::time::Duration;
 
 use dekki_proto::v1::{
-    ApplyCommandRequest, CreateSessionRequest, GetSessionRequest, ReadEventsRequest, SetReady,
-    apply_command_request,
+    ApplyCommandRequest, CreateSessionRequest, GetSessionRequest, JoinSessionRequest,
+    ReadEventsRequest, SetReady, apply_command_request,
 };
 
 use crate::auth;
@@ -24,8 +24,19 @@ fn failed(detail: String) -> Outcome {
     Failed(detail)
 }
 
-/// A fresh table owned by `owner`, with its session ID and version 0.
-async fn create_table(client: &Client, owner: &str) -> Result<String, Outcome> {
+/// A fresh table owned by `owner`. Scenarios derive every expected
+/// version and cursor from the create response instead of assuming a
+/// starting version: the invite-mint commit means a fresh table is
+/// already past version 0, and that offset is the service's business,
+/// not the suite's.
+struct CreatedTable {
+    session_id: String,
+    state_version: u64,
+    event_cursor: u64,
+    join_code: String,
+}
+
+async fn create_table(client: &Client, owner: &str) -> Result<CreatedTable, Outcome> {
     let created = client
         .create_session(
             owner,
@@ -40,7 +51,19 @@ async fn create_table(client: &Client, owner: &str) -> Result<String, Outcome> {
     let session = created
         .session
         .ok_or_else(|| failed("CreateSession returned no session".to_owned()))?;
-    Ok(session.session_id)
+    // The owner view carries the join code; the response field is the
+    // fallback for a service that only sets it there.
+    let join_code = session
+        .join_code
+        .clone()
+        .filter(|code| !code.is_empty())
+        .unwrap_or(created.join_code);
+    Ok(CreatedTable {
+        session_id: session.session_id,
+        state_version: session.state_version,
+        event_cursor: session.event_cursor,
+        join_code,
+    })
 }
 
 fn set_ready(
@@ -119,15 +142,17 @@ pub async fn competing_writes(cfg: &Config) -> SResult {
     let client = Client::new(&cfg.base_url);
     let http = reqwest::Client::new();
     let owner = auth::identities(cfg, &http).await.map_err(failed)?.owner;
-    let session_id = create_table(&client, &owner).await?;
+    let table = create_table(&client, &owner).await?;
+    let session_id = table.session_id.clone();
+    let base = table.state_version;
     let client_a = client.clone();
     let client_b = client.clone();
     let session_a = session_id.clone();
     let session_b = session_id.clone();
     let owner_a = owner.clone();
     let owner_b = owner.clone();
-    let apply_a = set_ready(&session_a, new_request_id(), 0, true);
-    let apply_b = set_ready(&session_b, new_request_id(), 0, false);
+    let apply_a = set_ready(&session_a, new_request_id(), base, true);
+    let apply_b = set_ready(&session_b, new_request_id(), base, false);
     let (first, second) = tokio::join!(
         client_a.apply_command(&owner_a, &apply_a),
         client_b.apply_command(&owner_b, &apply_b),
@@ -152,10 +177,11 @@ pub async fn competing_writes(cfg: &Config) -> SResult {
             loser.status, loser.code
         )));
     }
-    if winner.committed_state_version != 1 {
+    if winner.committed_state_version != base + 1 {
         return Err(failed(format!(
-            "winning apply committed version {} (expected 1)",
-            winner.committed_state_version
+            "winning apply committed version {} (expected {})",
+            winner.committed_state_version,
+            base + 1
         )));
     }
     let view = client
@@ -170,10 +196,11 @@ pub async fn competing_writes(cfg: &Config) -> SResult {
     let session = view
         .session
         .ok_or_else(|| failed("GetSession after race returned no session".to_owned()))?;
-    if session.state_version != 1 {
+    if session.state_version != base + 1 {
         return Err(failed(format!(
-            "head version is {} after the race (expected 1)",
-            session.state_version
+            "head version is {} after the race (expected {})",
+            session.state_version,
+            base + 1
         )));
     }
     let events = client
@@ -181,7 +208,7 @@ pub async fn competing_writes(cfg: &Config) -> SResult {
             &owner,
             &ReadEventsRequest {
                 session_id: session_id.clone(),
-                after_cursor: 0,
+                after_cursor: table.event_cursor,
                 limit: 100,
             },
         )
@@ -189,12 +216,13 @@ pub async fn competing_writes(cfg: &Config) -> SResult {
         .map_err(|error| failed(format!("ReadEvents after race failed: {error}")))?;
     if events.events.len() != 1 {
         return Err(failed(format!(
-            "event log holds {} events after the race (expected exactly 1)",
+            "event log holds {} new events after the race (expected exactly 1)",
             events.events.len()
         )));
     }
     Ok(format!(
-        "exactly one commit per version: winner committed v1 (ready={}), loser refused HTTP 409 aborted, log holds 1 event",
+        "exactly one commit per version: winner committed v{} (ready={}), loser refused HTTP 409 aborted, log holds 1 new event",
+        base + 1,
         session.members.first().map(|m| m.ready).unwrap_or(false)
     ))
 }
@@ -206,17 +234,20 @@ pub async fn lost_response(cfg: &Config) -> SResult {
     let client = Client::new(&cfg.base_url);
     let http = reqwest::Client::new();
     let owner = auth::identities(cfg, &http).await.map_err(failed)?.owner;
-    let session_id = create_table(&client, &owner).await?;
+    let table = create_table(&client, &owner).await?;
+    let session_id = table.session_id.clone();
+    let base = table.state_version;
     let request_id = new_request_id();
-    let apply = set_ready(&session_id, request_id.clone(), 0, true);
+    let apply = set_ready(&session_id, request_id.clone(), base, true);
     let committed = client
         .apply_command(&owner, &apply)
         .await
         .map_err(|error| failed(format!("first apply failed: {error}")))?;
-    if committed.committed_state_version != 1 {
+    if committed.committed_state_version != base + 1 {
         return Err(failed(format!(
-            "first apply committed version {} (expected 1)",
-            committed.committed_state_version
+            "first apply committed version {} (expected {})",
+            committed.committed_state_version,
+            base + 1
         )));
     }
     // The retry: same request ID, same preconditions, same command.
@@ -224,10 +255,11 @@ pub async fn lost_response(cfg: &Config) -> SResult {
         .apply_command(&owner, &apply)
         .await
         .map_err(|error| failed(format!("replay of the lost response failed: {error}")))?;
-    if replayed.committed_state_version != 1 {
+    if replayed.committed_state_version != base + 1 {
         return Err(failed(format!(
-            "replay committed version {} (expected the original receipt at 1)",
-            replayed.committed_state_version
+            "replay committed version {} (expected the original receipt at {})",
+            replayed.committed_state_version,
+            base + 1
         )));
     }
     if replayed.committed_event_cursor != committed.committed_event_cursor {
@@ -244,13 +276,13 @@ pub async fn lost_response(cfg: &Config) -> SResult {
         )
         .await
         .map_err(|error| failed(format!("GetSession after replay failed: {error}")))?;
-    if view.session.map(|s| s.state_version).unwrap_or(0) != 1 {
+    if view.session.map(|s| s.state_version).unwrap_or(0) != base + 1 {
         return Err(failed(
             "replaying the receipt advanced the version; the command applied twice".to_owned(),
         ));
     }
     // Same request ID, different command: refused as a reuse.
-    let reused = set_ready(&session_id, request_id, 1, false);
+    let reused = set_ready(&session_id, request_id, base + 1, false);
     expect_error(
         client.apply_command(&owner, &reused).await.map(|_| ()),
         409,
@@ -295,7 +327,10 @@ pub async fn lost_response(cfg: &Config) -> SResult {
                 .to_owned(),
         ));
     }
-    Ok("lost response recovered: replay returned the original receipt at v1, reuse refused already_exists, create retry returned the same session".to_owned())
+    Ok(format!(
+        "lost response recovered: replay returned the original receipt at v{}, reuse refused already_exists, create retry returned the same session",
+        base + 1
+    ))
 }
 
 /// The receipt probe: what `plant` records so `recheck` can replay it
@@ -345,16 +380,20 @@ async fn plant_receipt(cfg: &Config) -> Result<(), Outcome> {
     let client = Client::new(&cfg.base_url);
     let http = reqwest::Client::new();
     let owner = auth::identities(cfg, &http).await.map_err(failed)?.owner;
-    let session_id = create_table(&client, &owner).await?;
+    let table = create_table(&client, &owner).await?;
+    let session_id = table.session_id.clone();
     let request_id = new_request_id();
     let committed = client
-        .apply_command(&owner, &set_ready(&session_id, request_id.clone(), 0, true))
+        .apply_command(
+            &owner,
+            &set_ready(&session_id, request_id.clone(), table.state_version, true),
+        )
         .await
         .map_err(|error| failed(format!("probe apply failed: {error}")))?;
     let probe = ReceiptProbe {
         session_id,
         request_id,
-        expected_state_version: 0,
+        expected_state_version: table.state_version,
         committed_state_version: committed.committed_state_version,
         committed_at_ms: now_ms(),
     };
@@ -439,7 +478,8 @@ pub async fn authorization(cfg: &Config) -> SResult {
     let client = Client::new(&cfg.base_url);
     let http = reqwest::Client::new();
     let ids = auth::identities(cfg, &http).await.map_err(failed)?;
-    let session_id = create_table(&client, &ids.owner).await?;
+    let table = create_table(&client, &ids.owner).await?;
+    let session_id = table.session_id.clone();
     let get = GetSessionRequest {
         session_id: session_id.clone(),
     };
@@ -457,7 +497,7 @@ pub async fn authorization(cfg: &Config) -> SResult {
         client
             .apply_command(
                 &ids.stranger,
-                &set_ready(&session_id, new_request_id(), 0, true),
+                &set_ready(&session_id, new_request_id(), table.state_version, true),
             )
             .await
             .map(|_| ()),
@@ -495,70 +535,121 @@ pub async fn authorization(cfg: &Config) -> SResult {
         "unauthenticated",
         "GetSession without credentials",
     )?;
-    // The retired-member check lives in its own scenario: the owner
-    // cannot leave their own table, so there is no live way to retire
-    // the owner yet (see `retired_member`). A second member can join
-    // now (`JoinSession`, #73), so the scenario can retire a guest
-    // once it drives the join → leave flow.
+    // The retired-member check lives in its own scenario
+    // (`retired_member`): a guest joins with the invite code, leaves,
+    // and loses live access.
     Ok("authorization holds: non-member, guest refused permission_denied; missing credentials unauthenticated".to_owned())
 }
 
-/// A retired member loses live views. Blocked until the scenario drives
-/// the join → leave flow: the owner cannot leave their own table
-/// (`LifecycleError::PermissionDenied` — ownership transfer does not
-/// exist yet). A second member can join now (`JoinSession`, #73), so
-/// this becomes a real join → leave → denied-read check once the
-/// scenario drives that flow. The machine-level property (a retired
-/// member can no longer act or read) is covered by the service unit
-/// tests.
+/// A retired member loses live views: a guest joins with the invite
+/// code (`JoinSession`, #73), reads the table as a member, leaves
+/// while idle (retiring at once), and is then refused the live view,
+/// the event log and commands — while the owner keeps access. The
+/// owner cannot leave their own table, so the guest is the member who
+/// retires. History access for a retired member is a separate,
+/// deliberate allowance (#86) and is not asserted here.
 pub async fn retired_member(cfg: &Config) -> SResult {
     let client = Client::new(&cfg.base_url);
     let http = reqwest::Client::new();
     let ids = auth::identities(cfg, &http).await.map_err(failed)?;
-    let session_id = create_table(&client, &ids.owner).await?;
+    let table = create_table(&client, &ids.owner).await?;
+    if table.join_code.is_empty() {
+        return Err(failed(
+            "CreateSession returned no join code for the owner; the guest cannot join".to_owned(),
+        ));
+    }
+    let session_id = table.session_id.clone();
     let get = GetSessionRequest {
         session_id: session_id.clone(),
     };
-    // Read the head first: the leave must expect the current version.
-    let head = client
-        .get_session(Some(&ids.owner), &get)
+    // The guest joins under the invite code and can read as a member.
+    let joined = client
+        .join_session(
+            &ids.guest,
+            &JoinSessionRequest {
+                request_id: new_request_id(),
+                join_code: table.join_code.clone(),
+                display_name: "Staging Guest".to_owned(),
+            },
+        )
         .await
-        .map_err(|error| failed(format!("GetSession before leave failed: {error}")))?
+        .map_err(|error| failed(format!("guest JoinSession failed: {error}")))?;
+    let joined_view = joined
         .session
-        .ok_or_else(|| failed("GetSession before leave returned no session".to_owned()))?;
+        .ok_or_else(|| failed("JoinSession returned no session".to_owned()))?;
+    if joined_view.session_id != session_id {
+        return Err(failed(
+            "JoinSession returned a different session than the invite named".to_owned(),
+        ));
+    }
+    client
+        .get_session(Some(&ids.guest), &get)
+        .await
+        .map_err(|error| failed(format!("joined guest GetSession failed: {error}")))?;
+    // The guest leaves while idle, expecting the joined head version.
     let leave = ApplyCommandRequest {
         session_id: session_id.clone(),
         request_id: new_request_id(),
-        expected_state_version: head.state_version,
+        expected_state_version: joined_view.state_version,
         authority_epoch: 0,
         expected_turn_token: 0,
         command: Some(apply_command_request::Command::LeaveSession(
             dekki_proto::v1::Empty {},
         )),
     };
-    match client.apply_command(&ids.owner, &leave).await {
-        Ok(_) => {
-            // The owner could leave: the retired member must now be denied.
-            expect_error(
-                client.get_session(Some(&ids.owner), &get).await.map(|_| ()),
-                403,
-                "permission_denied",
-                "retired member GetSession",
-            )?;
-            Ok("retired member refused permission_denied after leaving".to_owned())
-        }
-        Err(error) if error.status == 403 && error.code == "permission_denied" => Err(Blocked(
-            "owner LeaveSession is refused permission_denied: the owner cannot leave \
-                 their own table until ownership transfer exists. A second member can \
-                 join now (JoinSession, #73), so the scenario still needs the join → leave \
-                 flow to retire one; the machine-level retired-member denial is covered by \
-                 service unit tests"
-                .to_owned(),
-        )),
-        Err(error) => Err(failed(format!(
-            "owner LeaveSession failed unexpectedly: {error}"
-        ))),
-    }
+    let left = client
+        .apply_command(&ids.guest, &leave)
+        .await
+        .map_err(|error| failed(format!("guest LeaveSession failed: {error}")))?;
+    // Retired: no live view, no event log, no commands.
+    expect_error(
+        client.get_session(Some(&ids.guest), &get).await.map(|_| ()),
+        403,
+        "permission_denied",
+        "retired member GetSession",
+    )?;
+    expect_error(
+        client
+            .read_events(
+                &ids.guest,
+                &ReadEventsRequest {
+                    session_id: session_id.clone(),
+                    after_cursor: 0,
+                    limit: 10,
+                },
+            )
+            .await
+            .map(|_| ()),
+        403,
+        "permission_denied",
+        "retired member ReadEvents",
+    )?;
+    expect_error(
+        client
+            .apply_command(
+                &ids.guest,
+                &set_ready(
+                    &session_id,
+                    new_request_id(),
+                    left.committed_state_version,
+                    true,
+                ),
+            )
+            .await
+            .map(|_| ()),
+        403,
+        "permission_denied",
+        "retired member ApplyCommand",
+    )?;
+    // The owner is unaffected.
+    client
+        .get_session(Some(&ids.owner), &get)
+        .await
+        .map_err(|error| failed(format!("owner GetSession after guest left failed: {error}")))?;
+    Ok(
+        "retired member refused permission_denied on GetSession, ReadEvents and ApplyCommand after join -> leave; owner kept access"
+            .to_owned(),
+    )
 }
 
 /// The restart state: what `before` records so `after` can compare.
@@ -584,9 +675,13 @@ pub async fn restart(cfg: &Config) -> SResult {
             let client = Client::new(&cfg.base_url);
             let http = reqwest::Client::new();
             let owner = auth::identities(cfg, &http).await.map_err(failed)?.owner;
-            let session_id = create_table(&client, &owner).await?;
+            let table = create_table(&client, &owner).await?;
+            let session_id = table.session_id.clone();
             // Two commands, so recovery has a version and a cursor to match.
-            for (version, ready) in [(0, true), (1, false)] {
+            for (version, ready) in [
+                (table.state_version, true),
+                (table.state_version + 1, false),
+            ] {
                 client
                     .apply_command(
                         &owner,
@@ -776,12 +871,13 @@ pub async fn cost(cfg: &Config) -> SResult {
     let client = Client::new(&cfg.base_url);
     let http = reqwest::Client::new();
     let owner = auth::identities(cfg, &http).await.map_err(failed)?.owner;
-    let session_id = create_table(&client, &owner).await?;
+    let table = create_table(&client, &owner).await?;
+    let session_id = table.session_id.clone();
     let started = std::time::Instant::now();
     let mut polls = 0u64;
     // One hand's worth of commands (30), alternating ready, each a
     // committed version.
-    let mut version = 0u64;
+    let mut version = table.state_version;
     for step in 0..30 {
         let committed = client
             .apply_command(
