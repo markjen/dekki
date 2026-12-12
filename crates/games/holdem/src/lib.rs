@@ -394,7 +394,18 @@ impl State {
     /// river aggressor would start showdown order — hence which hole
     /// cards are shown or mucked — at a seat that never bet, so an
     /// aggressor that does not match the betting admits no action
-    /// either.
+    /// either. The same states may carry postflop chips wagered on
+    /// the street with no `last_acted_bet` marker: street close
+    /// resets `street_bet` and the markers together, and every
+    /// postflop chip moves through an action writer that sets the
+    /// marker (wager target, call, fold, all-in call) — the blinds,
+    /// the only markerless chips, are preflop-only — so postflop a
+    /// positive `street_bet` implies a `Some` marker. A markerless
+    /// postflop contributor would be counted by `needs_action` as
+    /// still to act and get a second action on the street after
+    /// already matching the bet, so that admits no action either.
+    /// Only postflop is checked: preflop blinds legitimately sit
+    /// markerless until their seat acts.
     fn is_live_turn(&self, seat: Seat) -> bool {
         let i = Self::idx(seat);
         if self.outcome.is_some()
@@ -427,6 +438,9 @@ impl State {
         if (1..=self.seats()).any(|n| {
             let j = Self::idx(Seat(n));
             self.last_acted_bet[j].is_some_and(|marker| marker != self.street_bet[j])
+                || (self.street != Street::Preflop
+                    && self.street_bet[j] > 0
+                    && self.last_acted_bet[j].is_none())
         }) {
             return false;
         }
@@ -3376,6 +3390,81 @@ mod tests {
             Holdem.legal_options(&river_bet.state, Seat(2)).call_amount,
             Some(2)
         );
+    }
+
+    #[test]
+    fn restored_postflop_street_bet_requires_an_acted_marker() {
+        // Regression: `State` is public and deserializable, so a restored
+        // or hand-built state can carry a postflop seat with chips
+        // wagered on the street but no `last_acted_bet` marker, which no
+        // engine state has. Street close resets `street_bet` and the
+        // markers together, and every postflop chip moves through an
+        // action writer that sets the marker (wager target, call, fold,
+        // all-in call); the blinds — the only markerless chips — are
+        // preflop-only. The existing gates only checked that a `Some`
+        // marker equals the street bet and that the aggressor has one,
+        // so a restored flop state whose caller matched the bet with a
+        // `None` marker still offered legal options and `apply` admitted
+        // actions, while `needs_action` counted that caller as still to
+        // act — it would get a second action on the street after
+        // already matching the bet.
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        // Preflop blinds are markerless chips and act normally.
+        assert_eq!(state.street_bet[..3], [0, 1, 2]);
+        assert!(state.last_acted_bet.iter().all(|marker| marker.is_none()));
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
+
+        // Check through preflop to the flop, seat 2 bets 10, seat 3
+        // calls; the button (seat 1) is to act facing 10.
+        let (state, cards, _) = apply(&state, &cards, Seat(1), Action::Call);
+        let (state, cards, _) = apply(&state, &cards, Seat(2), Action::Call);
+        let (state, cards, _) = apply(&state, &cards, Seat(3), Action::Check);
+        assert_eq!(state.street, Street::Flop);
+        assert_eq!(state.turn, Some(Seat(2)));
+        // A fresh street: markerless seats with no chips wagered act.
+        assert!(Holdem.legal_options(&state, Seat(2)).check);
+        let (state, cards, _) = apply(&state, &cards, Seat(2), Action::WagerTo(10));
+        let (state, cards, _) = apply(&state, &cards, Seat(3), Action::Call);
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_eq!(state.street_bet[..3], [0, 10, 10]);
+        assert_eq!(state.last_acted_bet[1], Some(10));
+        assert_eq!(state.last_acted_bet[2], Some(10));
+
+        // The caller with its marker erased, and the same contributor
+        // folded with no marker; neither is the turn seat.
+        let mut markerless_caller = state.clone();
+        markerless_caller.last_acted_bet[2] = None;
+        let mut markerless_folded = state.clone();
+        markerless_folded.last_acted_bet[2] = None;
+        markerless_folded.folded[2] = true;
+
+        for bad in [&markerless_caller, &markerless_folded] {
+            assert_eq!(Holdem.legal_options(bad, Seat(1)), LegalOptions::default());
+            assert!(Holdem.legal_actions(bad, &cards, Seat(1)).is_empty());
+            assert_eq!(Holdem.automatic_action(bad, &cards, Seat(1)), None);
+            for action in [
+                Action::Check,
+                Action::Call,
+                Action::Fold,
+                Action::AllIn,
+                Action::WagerTo(20),
+            ] {
+                assert!(
+                    matches!(
+                        Holdem.apply(bad, &cards, Seat(1), &action),
+                        Err(Error::IllegalAction)
+                    ),
+                    "{action:?} must be refused when a postflop street bet has no acted marker"
+                );
+            }
+        }
+
+        // The consistent flop state still acts normally.
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(10));
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).wager, Some((20, 98)));
+        let (state, _cards, _) = apply(&state, &cards, Seat(1), Action::Call);
+        assert_eq!(state.street, Street::Turn);
+        assert_conservation(&state);
     }
 
     #[test]
