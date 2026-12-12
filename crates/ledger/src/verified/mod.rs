@@ -1,5 +1,5 @@
-//! The checked stack update and the pot payout split built by Cargo and
-//! proved by Verus.
+//! The checked stack update and the pot layer amount and payout split
+//! built by Cargo and proved by Verus.
 
 pub(crate) mod pots;
 
