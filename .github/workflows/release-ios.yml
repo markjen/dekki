@@ -160,9 +160,11 @@ jobs:
           : "${IOS_DISTRIBUTION_PROFILE_BASE64:?}"
           keychain="$RUNNER_TEMP/dekki-release.keychain-db"
           keychain_password=$(openssl rand -hex 16)
-          # The keychain must survive until the archive step, so this
-          # step only removes the credential files; the archive step
-          # deletes the keychain when it exits.
+          # The keychain must survive through archiving AND export:
+          # exportArchive re-signs with the manual distribution profile,
+          # so it needs the identity too. This step only removes the
+          # credential files; the always-run cleanup step at the end of
+          # the job deletes the keychain.
           trap 'rm -f "$RUNNER_TEMP/dist.p12" "$RUNNER_TEMP/profile.mobileprovision" "$RUNNER_TEMP/profile.plist"' EXIT
           security create-keychain -p "$keychain_password" "$keychain"
           security set-keychain-settings -lut 3600 "$keychain"
@@ -197,8 +199,9 @@ jobs:
       - name: Archive with manual signing
         run: |
           set -euo pipefail
-          keychain="$RUNNER_TEMP/dekki-release.keychain-db"
-          trap 'security delete-keychain "$keychain" || true' EXIT
+          # No keychain cleanup here: the export step still needs the
+          # distribution identity to re-sign. The cleanup step below
+          # deletes it.
           xcodebuild -workspace ios/Runner.xcworkspace -scheme prod \
             -configuration Release-prod -destination 'generic/platform=iOS' \
             -archivePath build/Runner.xcarchive archive \
@@ -208,6 +211,13 @@ jobs:
             PROVISIONING_PROFILE_SPECIFIER="${{ steps.signing.outputs.profile_name }}"
           codesign -dv --verbose=4 build/Runner.xcarchive/Products/Applications/Runner.app 2>&1 \
             | grep -q 'Authority=Apple Distribution'
+          # Verify the embedded host is in the signed archive before
+          # upload. With destination: upload, exportArchive is not
+          # guaranteed to leave a local IPA behind, so checking the
+          # archive here is the reliable gate — and it fails before
+          # anything reaches TestFlight, not after a successful upload.
+          find build/Runner.xcarchive/Products/Applications/Runner.app \
+            -name 'libdekki_ffi.dylib' | grep -q .
       - name: Export and upload to TestFlight
         env:
           VERSION_NAME: ${{ steps.version.outputs.name }}
@@ -255,8 +265,19 @@ jobs:
             -authenticationKeyPath "$key_file" \
             -authenticationKeyID "$ASC_API_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_API_KEY_ISSUER_ID"
-          ipa=$(echo build/ipa/*.ipa)
-          test -f "$ipa"
-          unzip -l "$ipa" | grep -q 'libdekki_ffi'
           printf 'Uploaded Dekki iOS %s (build %s) to TestFlight.\n' \
             "$VERSION_NAME" "$VERSION_CODE"
+      - name: Delete the signing keychain and installed profile
+        if: always()
+        working-directory: .
+        env:
+          PROFILE_UUID: ${{ steps.signing.outputs.profile_uuid }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/dekki-release.keychain-db"
+          if [ -f "$keychain" ]; then
+            security delete-keychain "$keychain" || true
+          fi
+          if [ -n "${PROFILE_UUID:-}" ]; then
+            rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+          fi
