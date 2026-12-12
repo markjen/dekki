@@ -150,8 +150,16 @@ pub fn evaluate_showdown(
         }
     }
 
+    // `ranks` is documented as in show order, so reorder the
+    // contender-input-order evaluation to match `order` — a consumer
+    // pairing `ranks[i]` with `order[i]` must get that shower's hand.
+    let ranks: Vec<(Seat, HandRank)> = order
+        .iter()
+        .filter_map(|seat| ranked.iter().find(|(holder, _)| holder == seat).copied())
+        .collect();
+
     Ok(ShowdownResult {
-        ranks: ranked,
+        ranks,
         order,
         shown,
         mucked,
@@ -226,8 +234,13 @@ mod tests {
         // seat 1's royal beats it and shows.
         assert_eq!(result.shown, vec![Seat(2), Seat(1)]);
         assert_eq!(result.mucked, vec![Seat(3)]);
+        // Regression: `ranks` is documented as in show order, but was
+        // returned in contender input order, so `ranks[0]` was seat 1's
+        // royal while the first shower was seat 2.
+        let rank_seats: Vec<Seat> = result.ranks.iter().map(|(seat, _)| *seat).collect();
+        assert_eq!(rank_seats, result.order);
         assert_eq!(
-            result.ranks[0].1.category(),
+            result.ranks[2].1.category(),
             dekki_holdem_eval::HandCategory::StraightFlush
         );
     }
