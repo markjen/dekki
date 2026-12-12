@@ -9,8 +9,8 @@ import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { DekkiClient, DekkiError } from '../src/client';
 import {
   AdjustKind,
-  HandOutcome,
   ApplyCommandRequestSchema as EntryApplyCommandRequestSchema,
+  HandOutcome,
   Phase,
   Rank,
   Suit,
@@ -877,7 +877,6 @@ test('listMySessions pages the caller sessions like the Dart helper', async () =
   assert.equal(sent[1]?.request.pageToken, '');
   assert.equal(sent[1]?.request.pageSize, 50);
 });
-
 
 test('listHands pages a session hands like the Dart helper', async () => {
   type SentRequest = ReturnType<typeof fromBinary<typeof ListHandsRequestSchema>>;
