@@ -30,6 +30,8 @@ export {
   enumerateBigTwoCombinations,
   sortBigTwoCards,
 } from './bigtwo-bot';
+export { chooseHoldemAction, holdemRules } from './holdem-bot';
+export type { HoldemBotAction } from './holdem-bot';
 export { Game, Phase, Rank, Suit } from './gen/dekki/card/v1/common_pb';
 export type { Card, ErrorInfo } from './gen/dekki/card/v1/common_pb';
 export type {
