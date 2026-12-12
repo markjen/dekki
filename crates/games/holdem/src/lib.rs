@@ -169,7 +169,7 @@ pub struct Showdown {
     pub shown: Vec<Seat>,
     /// Contenders whose hole cards stay hidden (mucked).
     pub mucked: Vec<Seat>,
-    /// Best hand per contender.
+    /// Best hand per contender, in show order (same order as `order`).
     pub ranks: Vec<(Seat, HandRank)>,
 }
 
@@ -1961,9 +1961,18 @@ mod tests {
             state.seat_count,
         )
         .expect("recompute showdown");
-        // The stored ranks and reveal sets match the recomputation (the
-        // river aggressor is not needed to check ranks).
-        assert_eq!(showdown.ranks, recomputed.ranks);
+        // The stored ranks match the recomputation per seat (the river
+        // aggressor is not needed to check the ranks themselves, but it
+        // does set their order: stored ranks are in show order, while
+        // this recomputation without the aggressor orders clockwise
+        // from the button, so compare sorted by seat).
+        let rank_seats: Vec<Seat> = showdown.ranks.iter().map(|(seat, _)| *seat).collect();
+        assert_eq!(rank_seats, showdown.order);
+        let mut stored_ranks = showdown.ranks.clone();
+        stored_ranks.sort_by_key(|(seat, _)| *seat);
+        let mut recomputed_ranks = recomputed.ranks.clone();
+        recomputed_ranks.sort_by_key(|(seat, _)| *seat);
+        assert_eq!(stored_ranks, recomputed_ranks);
         // Shown + mucked cover exactly the contenders.
         let mut revealed: Vec<Seat> = showdown.shown.clone();
         revealed.extend(showdown.mucked.iter().copied());
