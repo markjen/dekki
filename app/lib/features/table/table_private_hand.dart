@@ -73,7 +73,13 @@ class _TablePrivateHandState extends State<TablePrivateHand> {
     widget.onSelectionChanged(next);
   }
 
-  Widget _privateCard(PlayingCard card, {required bool showFace}) {
+  /// [showFace] draws the face; [named] announces the card by name,
+  /// which a screen reader gets even while the face stays down.
+  Widget _privateCard(
+    PlayingCard card, {
+    required bool showFace,
+    required bool named,
+  }) {
     final selected = widget.selectedCards.contains(card);
     final canSelect = widget.eligibleCards.contains(card);
     final tile = DekkiPlayingCard(
@@ -87,11 +93,26 @@ class _TablePrivateHandState extends State<TablePrivateHand> {
     if (!canSelect) {
       // Face-down cards have nothing to explain. Face-up unplayable
       // cards explain themselves when the game supplies the callback.
-      final explain = showFace ? widget.onUnplayableTap : null;
+      final explain = named ? widget.onUnplayableTap : null;
       if (explain == null) {
+        // A face drawn down but announced by name: the tile alone
+        // would say "Face-down card".
+        if (named && !showFace) {
+          return Semantics(
+            // Its own node, so each card is reached alone, as the
+            // selectable cards are, instead of merging into the hand.
+            container: true,
+            label: card.accessibleName,
+            excludeSemantics: true,
+            child: tile,
+          );
+        }
         return tile;
       }
       return Semantics(
+        // Its own node, so each card is reached and chosen alone
+        // instead of merging into the hand's label.
+        container: true,
         label: '${card.accessibleName}, not playable',
         excludeSemantics: true,
         onTap: () => explain(card),
@@ -104,8 +125,11 @@ class _TablePrivateHandState extends State<TablePrivateHand> {
     }
 
     return Semantics(
+      // Its own node, so each card is reached and chosen alone
+      // instead of merging into the hand's label.
+      container: true,
       checked: selected,
-      label: showFace ? card.accessibleName : 'Face-down card',
+      label: named ? card.accessibleName : 'Face-down card',
       onTap: () => _toggle(card),
       excludeSemantics: true,
       child: Focus(
@@ -134,7 +158,13 @@ class _TablePrivateHandState extends State<TablePrivateHand> {
     );
     if (cards.isEmpty) return const SizedBox.shrink();
 
-    final canPeek = widget.holdToPeek && widget.revealAllowed;
+    // Hold to peek keeps the screen private. A screen reader's long
+    // press fires press and release back to back, so it can never hold
+    // the faces up; with one on, the cards are announced by name
+    // instead while the faces stay down. Speech reaches only the
+    // player, so the screen stays as private as before.
+    final screenReader = MediaQuery.accessibleNavigationOf(context);
+    final canPeek = widget.holdToPeek && widget.revealAllowed && !screenReader;
     final showFaces =
         widget.revealAllowed &&
         (!widget.holdToPeek || _touchHeld || _spaceHeld);
@@ -152,40 +182,45 @@ class _TablePrivateHandState extends State<TablePrivateHand> {
         ),
       );
     }
-    final hand = Semantics(
-      container: true,
-      label: canPeek ? 'Your hand. Press and hold to peek' : 'Your hand',
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            const size = PlayingCardSize.large;
-            final available = math.max(0.0, constraints.maxWidth - size.width);
-            final step = cards.length == 1
-                ? 0.0
-                : math.min(size.width + 4, available / (cards.length - 1));
-            return Center(
-              child: SizedBox(
-                width: size.width + step * (cards.length - 1),
-                height: size.height,
-                child: Stack(
-                  children: [
-                    for (var i = 0; i < cards.length; i++)
-                      PositionedDirectional(
-                        start: i * step,
-                        child: _privateCard(cards[i], showFace: showFaces),
+    final named = showFaces || (screenReader && widget.revealAllowed);
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          const size = PlayingCardSize.large;
+          final available = math.max(0.0, constraints.maxWidth - size.width);
+          final step = cards.length == 1
+              ? 0.0
+              : math.min(size.width + 4, available / (cards.length - 1));
+          return Center(
+            child: SizedBox(
+              width: size.width + step * (cards.length - 1),
+              height: size.height,
+              child: Stack(
+                children: [
+                  for (var i = 0; i < cards.length; i++)
+                    PositionedDirectional(
+                      start: i * step,
+                      child: _privateCard(
+                        cards[i],
+                        showFace: showFaces,
+                        named: named,
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
-    if (!canPeek) return hand;
+    if (!canPeek) {
+      return Semantics(container: true, label: 'Your hand', child: content);
+    }
 
-    return Focus(
+    // The label sits on the press-and-hold target itself, so its
+    // long-press action is announced with what it does.
+    final peek = Focus(
       onKeyEvent: _onKey,
       onFocusChange: (focused) {
         if (!focused && _spaceHeld) setState(() => _spaceHeld = false);
@@ -198,9 +233,14 @@ class _TablePrivateHandState extends State<TablePrivateHand> {
           behavior: HitTestBehavior.opaque,
           onLongPressStart: (_) => setState(() => _touchHeld = true),
           onLongPressEnd: (_) => setState(() => _touchHeld = false),
-          child: hand,
+          child: content,
         ),
       ),
+    );
+    return Semantics(
+      container: true,
+      label: 'Your hand. Press and hold to peek',
+      child: peek,
     );
   }
 }

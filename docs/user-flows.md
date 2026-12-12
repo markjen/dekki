@@ -89,7 +89,7 @@ The table shows one primary game area and a stable action area. On a phone, a fu
 - **Big Two** lets players select a combination, review its type and submit it or pass. Keep the last combination and its owner visible until the lead resets, and announce the reset.
 - **Euchre** uses a contextual trump prompt with the upcard, a dealer-discard step, a confirmation for going alone, and calls out the left bower where it is played. When the table allows defending alone and the maker goes alone, each defender in turn sees **Defend alone** or **Play with partner**; anyone sitting out sees why. Show teammate, trick counts and score.
 - **13-card hands** stack into a fan. When an exposed strip is under 48dp, the fan uses drag-to-select: press and slide across, every card crossed takes the first card's new state, and a loupe shows the card under the finger. Each card is also a checkbox for keyboard and screen-reader users.
-- **Hold to peek** keeps your cards face down until pressed; it defaults on for Nearby tables.
+- **Hold to peek** keeps your cards face down until pressed; it defaults on for Nearby tables. With a screen reader on, the cards are announced by name and stay face down on screen.
 
 A member with no authenticated activity for 60 seconds is shown **Away** (dotted ring, "Away" seat tag); any authenticated activity clears Away at once. Away also drives leadership and seating (#87): while the owner is Away a connected member is the acting leader, an Away rail member does not hold a hand start, and the owner retakes the lead the moment they act again. Away still does not retire, unseat or skip the member, and a stale presence sweep never marks a member who has just acted.
 
