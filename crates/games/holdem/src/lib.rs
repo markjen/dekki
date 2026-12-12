@@ -282,6 +282,24 @@ impl State {
         self.contenders().len() <= 1 || self.needs_action().is_empty()
     }
 
+    /// Whether `seat` (assumed in `1..=seats()`) can be the live turn:
+    /// it needs to act and at least two contenders remain, so the
+    /// street is not already ready to close. Engine states always
+    /// satisfy this for their turn seat; a restored or hand-built
+    /// state may name a folded, all-in, or already-acted seat, or the
+    /// sole contender, none of which may act again.
+    fn is_live_turn(&self, seat: Seat) -> bool {
+        let i = Self::idx(seat);
+        if self.folded[i] || self.stacks[i] == 0 || self.contenders().len() < 2 {
+            return false;
+        }
+        if self.can_act().len() <= 1 {
+            self.street_bet[i] < self.current_bet
+        } else {
+            self.last_acted_bet[i].is_none() || self.street_bet[i] < self.current_bet
+        }
+    }
+
     /// Whether `seat` may bet or raise (model `MayRaise`, standard TDA
     /// per-player reopening, confirmed in #161): it has not
     /// yet voluntarily acted on this street, or `current_bet` has risen
@@ -730,6 +748,12 @@ impl Holdem {
         if state.phase != Phase::Betting || state.turn != Some(seat) {
             return LegalOptions::default();
         }
+        // A restored turn naming a seat that needs no action (folded,
+        // all-in, already acted and matched, or sole contender) has
+        // no legal options; engine turns always need action.
+        if !state.is_live_turn(seat) {
+            return LegalOptions::default();
+        }
         let i = State::idx(seat);
         let street_bet = state.street_bet[i];
         let stack = state.stacks[i];
@@ -1176,6 +1200,12 @@ impl GameModule for Holdem {
         }
         if state.turn != Some(seat) {
             return Err(Error::NotYourTurn(seat));
+        }
+        // Refuse a restored turn that needs no action (see
+        // `legal_options`): a folded seat must not call, and the sole
+        // contender must not fold into a contender-less runout.
+        if !state.is_live_turn(seat) {
+            return Err(Error::IllegalAction);
         }
         let mut next = state.clone();
         let mut next_cards = cards.clone();
@@ -2244,6 +2274,61 @@ mod tests {
             Holdem.apply(&state, &cards, Seat(1), &Action::WagerTo(10)),
             Err(Error::IllegalAction)
         ));
+    }
+
+    #[test]
+    fn restored_turn_must_need_action_on_a_live_street() {
+        // Regression: `State` is public and deserializable, so a
+        // restored or hand-built state can name a turn seat no engine
+        // state has: folded, all-in, already acted and matched while
+        // others still need to act, or the sole contender on a street
+        // already ready to close. `legal_options` offered such seats
+        // actions and `apply` admitted them (a folded seat could call,
+        // the sole contender could fold and send the hand into a
+        // contender-less runout). Engine states always have the turn
+        // in `needs_action` on a street that is not ready to close.
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        assert_eq!(state.turn, Some(Seat(1)));
+
+        let mut folded = state.clone();
+        folded.folded[0] = true;
+        let mut all_in = state.clone();
+        all_in.stacks[0] = 0;
+        let mut acted = state.clone();
+        acted.street_bet[0] = 2;
+        acted.contribution[0] = 2;
+        acted.stacks[0] = 98;
+        acted.last_acted_bet[0] = Some(2);
+        let mut sole = state.clone();
+        sole.folded[1] = true;
+        sole.folded[2] = true;
+        assert!(sole.street_ready());
+
+        for bad in [&folded, &all_in, &acted, &sole] {
+            assert_eq!(Holdem.legal_options(bad, Seat(1)), LegalOptions::default());
+            assert!(Holdem.legal_actions(bad, &cards, Seat(1)).is_empty());
+            assert_eq!(Holdem.automatic_action(bad, &cards, Seat(1)), None);
+            for action in [Action::Check, Action::Call, Action::Fold, Action::AllIn] {
+                assert!(
+                    matches!(
+                        Holdem.apply(bad, &cards, Seat(1), &action),
+                        Err(Error::IllegalAction)
+                    ),
+                    "{action:?} must be refused for a restored turn that needs no action"
+                );
+            }
+            assert!(matches!(
+                Holdem.apply(bad, &cards, Seat(1), &Action::WagerTo(4)),
+                Err(Error::IllegalAction)
+            ));
+        }
+
+        // The real turn seat can still act.
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
+        let transition = Holdem
+            .apply(&state, &cards, Seat(1), &Action::Call)
+            .expect("button call is legal");
+        assert_eq!(transition.state.turn, Some(Seat(2)));
     }
 
     #[test]
