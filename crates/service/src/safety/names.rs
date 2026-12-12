@@ -319,9 +319,27 @@ fn occurrence_starts<'a>(haystack: &'a str, needle: &'a str) -> impl Iterator<It
         .filter(move |start| haystack[*start..].starts_with(needle))
 }
 
-/// Whether any token is a reserved word.
+/// Whether any token is a reserved word, or consecutive tokens join
+/// to spell one (separator evasion: `a.d.m.i.n`, `ad-min`). Joining
+/// stops at token boundaries, so innocent words that merely contain a
+/// reserved word inside one token (`badminton`, `flagstaff`) pass —
+/// unlike blocked words, reserved words get no compacted-substring
+/// match. Keep in sync with the client mirror in
+/// `report_name_validation.dart`.
 fn contains_reserved_word(skeleton: &str) -> bool {
-    tokens(skeleton).any(|token| RESERVED_WORDS.contains(&token))
+    let tokens: Vec<&str> = tokens(skeleton).collect();
+    let longest = RESERVED_WORDS
+        .iter()
+        .map(|word| word.len())
+        .max()
+        .unwrap_or(0);
+    tokens.iter().enumerate().any(|(start, _)| {
+        let mut joined = String::new();
+        tokens[start..].iter().any(|token| {
+            joined.push_str(token);
+            joined.len() <= longest && RESERVED_WORDS.contains(&joined.as_str())
+        })
+    })
 }
 
 #[cfg(test)]
@@ -638,6 +656,32 @@ mod tests {
             validate_name(NameKind::DisplayName, "moderator"),
             Err(NameRejection::ReservedWord)
         );
+    }
+
+    #[test]
+    fn reserved_separator_evasion_is_rejected() {
+        // Separator evasion must not slip a reserved word past the
+        // token match: joining consecutive skeleton tokens that spell
+        // a reserved word rejects, wherever the run sits.
+        for name in [
+            "a.d.m.i.n",
+            "ad-min",
+            "the a.d.m.i.n",
+            "s t a f f",
+            "sup-port",
+            "dek ki",
+        ] {
+            assert_eq!(
+                validate_name(NameKind::DisplayName, name),
+                Err(NameRejection::ReservedWord),
+                "{name}"
+            );
+        }
+        // Innocent words that merely contain a reserved word as a
+        // substring of one token still pass.
+        for name in ["Badminton", "Flagstaff", "Supporter", "Systematic"] {
+            assert!(validate_name(NameKind::DisplayName, name).is_ok(), "{name}");
+        }
     }
 
     #[test]
