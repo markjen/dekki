@@ -125,7 +125,18 @@ jobs:
           # linked to dekki-staging); required by the observability
           # module (#101, #289).
           TF_VAR_observability_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
+          # Sign-in providers (#69): same credentials the apply
+          # workflow uses, or the plan would show false drift /
+          # provider destruction once they are configured.
+          GOOGLE_SIGN_IN_TFVAR: ${{ secrets.STAGING_GOOGLE_SIGN_IN_TFVAR }}
+          APPLE_SIGN_IN_TFVAR: ${{ secrets.STAGING_APPLE_SIGN_IN_TFVAR }}
         run: |
+          if [[ -n "$GOOGLE_SIGN_IN_TFVAR" ]]; then
+            export TF_VAR_google_sign_in="$GOOGLE_SIGN_IN_TFVAR"
+          fi
+          if [[ -n "$APPLE_SIGN_IN_TFVAR" ]]; then
+            export TF_VAR_apple_sign_in="$APPLE_SIGN_IN_TFVAR"
+          fi
           # Redirected to a file, never printed: a plan can carry
           # sensitive values. On failure only the tail is shown.
           terraform init -input=false
@@ -175,7 +186,15 @@ jobs:
           # linked to dekki-prod, #53 apply); required by the
           # observability module (#101, #289).
           TF_VAR_observability_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
+          GOOGLE_SIGN_IN_TFVAR: ${{ secrets.PRODUCTION_GOOGLE_SIGN_IN_TFVAR }}
+          APPLE_SIGN_IN_TFVAR: ${{ secrets.PRODUCTION_APPLE_SIGN_IN_TFVAR }}
         run: |
+          if [[ -n "$GOOGLE_SIGN_IN_TFVAR" ]]; then
+            export TF_VAR_google_sign_in="$GOOGLE_SIGN_IN_TFVAR"
+          fi
+          if [[ -n "$APPLE_SIGN_IN_TFVAR" ]]; then
+            export TF_VAR_apple_sign_in="$APPLE_SIGN_IN_TFVAR"
+          fi
           terraform init -input=false
           terraform plan -input=false -out=tfplan
 

@@ -86,7 +86,18 @@ jobs:
           TF_VAR_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
           TF_VAR_operator_email: ${{ vars.TF_VAR_OPERATOR_EMAIL }}
           TF_VAR_observability_billing_account_id: ${{ vars.TF_VAR_BILLING_ACCOUNT_ID }}
+          # Sign-in providers (#69, staging root only; bootstrap
+          # ignores undeclared TF_VARs): without these the drift plan
+          # would report an enabled provider as drift once configured.
+          GOOGLE_SIGN_IN_TFVAR: ${{ secrets.STAGING_GOOGLE_SIGN_IN_TFVAR }}
+          APPLE_SIGN_IN_TFVAR: ${{ secrets.STAGING_APPLE_SIGN_IN_TFVAR }}
         run: |
+          if [[ -n "$GOOGLE_SIGN_IN_TFVAR" ]]; then
+            export TF_VAR_google_sign_in="$GOOGLE_SIGN_IN_TFVAR"
+          fi
+          if [[ -n "$APPLE_SIGN_IN_TFVAR" ]]; then
+            export TF_VAR_apple_sign_in="$APPLE_SIGN_IN_TFVAR"
+          fi
           set +e
           terraform init -input=false >/dev/null
           terraform plan -input=false -detailed-exitcode -out=tfplan > plan-output.txt 2>&1
