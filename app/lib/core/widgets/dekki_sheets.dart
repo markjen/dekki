@@ -284,9 +284,7 @@ class _DekkiDetailRowView extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     )
-                  : textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                  : textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
             ),
             if (onTap != null) ...[
               const SizedBox(width: 4),

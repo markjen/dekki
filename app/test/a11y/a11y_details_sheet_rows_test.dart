@@ -48,11 +48,7 @@ Future<void> _openSheet(
               statusSummary: 'Owner',
               rows: [
                 const DekkiDetailRow(label: 'Seat', value: 'Seat 2'),
-                DekkiDetailRow(
-                  label: 'Stack',
-                  value: '760',
-                  onTap: onStackTap,
-                ),
+                DekkiDetailRow(label: 'Stack', value: '760', onTap: onStackTap),
                 const DekkiDetailRow(label: 'Ready', value: 'Not ready'),
               ],
             ),
