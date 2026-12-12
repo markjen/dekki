@@ -281,7 +281,7 @@ pub enum BigTwoError {
     /// 4-card play), or the combination on the table is not one a legal
     /// play could have left there (a restored state whose current play is
     /// illegal or ownerless, or whose owner/passed/turn/finish order break
-    /// the lead or finishing-order invariants).
+    /// the lead, finishing-order, or opening invariants).
     #[error("the cards are not a legal Big Two combination")]
     IllegalCombination,
     /// A card in the play is not in the seat's hand.
@@ -497,12 +497,15 @@ fn current_combination(state: &BigTwoState) -> Option<Option<Combination>> {
 }
 
 /// Whether an in-progress state could have been produced by legal play
-/// against `cards`, per `FinishingOrderValid` and `LeadResetExact` in
-/// `spec/BigTwo.tla`: the finish order is exactly the empty-handed seats
-/// (nobody, under stop-on-first-out, whose hand ends at the first empty
-/// hand; at least two active seats otherwise), the turn belongs to an
-/// active seat that has not passed, only active seats are marked passed,
-/// and the combination on the table is itself consistent (see
+/// against `cards`, per `Init`, `FinishingOrderValid` and
+/// `LeadResetExact` in `spec/BigTwo.tla`: before the first play the
+/// table is empty, nobody has passed or finished, and the turn belongs
+/// to the opening leader (the 3♦ holder, or the previous winner); the
+/// finish order is exactly the empty-handed seats (nobody, under
+/// stop-on-first-out, whose hand ends at the first empty hand; at least
+/// two active seats otherwise), the turn belongs to an active seat that
+/// has not passed, only active seats are marked passed, and the
+/// combination on the table is itself consistent (see
 /// [`current_combination`]). A restored state breaking these invariants
 /// is refused rather than played on into a duplicated or bogus finish
 /// order. The current owner may be finished — going out on the current
@@ -531,11 +534,28 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     let passed_are_active = all_seats()
         .iter()
         .all(|seat| !state.has_passed(*seat) || active[seat.0 as usize]);
+    // `Play` sets `opening_done` and `Pass` needs a combination on the
+    // table, so a pending opening is the pristine `Init` state: empty
+    // table, nobody passed or finished, and the opening leader to act.
+    let opening_is_consistent = state.opening_done
+        || (state.current_play.is_empty()
+            && state.current_owner.is_none()
+            && state.passed.iter().all(|passed| !passed)
+            && state.finish_order.is_empty()
+            && match state.opening {
+                OpeningRule::ThreeOfDiamonds => {
+                    cards_in(cards, state.turn).contains(&opening_card())
+                }
+                OpeningRule::PreviousWinnerLeads(winner) => {
+                    winner.0 < SEATS && state.turn == winner
+                }
+            });
     finish_order_is_exact
         && active_count_is_legal
         && turn_is_active
         && !state.has_passed(state.turn)
         && passed_are_active
+        && opening_is_consistent
         && current_combination(state).is_some()
 }
 
@@ -2104,6 +2124,117 @@ mod tests {
             assert_eq!(
                 module
                     .apply(&state, &cards, turn, &Action::Play(play.clone()))
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "play refused against {state:?}"
+            );
+            assert_eq!(
+                module
+                    .apply(&state, &cards, turn, &Action::Pass)
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "pass refused against {state:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn restored_state_breaking_opening_invariants_refuses() {
+        // `Init` in `spec/BigTwo.tla`: before the first play
+        // (`opening_done = false`) the table is empty, nobody has passed
+        // or finished, and the turn belongs to the opening leader — the
+        // 3♦ holder, or the previous winner. `Play` sets
+        // `opening_done` and `Pass` needs a combination on the table, so
+        // no legal hand reaches a state where the opening is still
+        // pending but play has already moved on. A restored state like
+        // that would let the wrong seat open, apply the 3♦ requirement
+        // to a follow, or deadlock on a leader who does not hold 3♦.
+        // Every entry point must refuse it instead.
+        let module = engine();
+        let cards = mockup_deal();
+        // Seat 0 holds 3♦ in the mockup deal.
+        let base = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
+        assert_eq!(base.turn(), Seat(0));
+        assert!(!module.legal_actions(&base, &cards, Seat(0)).is_empty());
+        let winner_base = initial_state(&cards, OpeningRule::PreviousWinnerLeads(Seat(1)));
+        assert!(
+            !module
+                .legal_actions(&winner_base, &cards, Seat(1))
+                .is_empty()
+        );
+
+        let mut cases: Vec<(BigTwoState, HandCards, Seat, Vec<Card>)> = Vec::new();
+        // The 3♦ opening is pending but the turn is not the 3♦ holder:
+        // no legal play exists and passing on the lead is illegal.
+        let mut state = base.clone();
+        state.turn = Seat(1);
+        let play = vec![cards_in(&cards, Seat(1))[0]];
+        cases.push((state, cards.clone(), Seat(1), play));
+        // The previous winner should lead, but another seat is to act
+        // before the opening play.
+        let mut state = winner_base.clone();
+        state.turn = Seat(0);
+        cases.push((
+            state,
+            cards.clone(),
+            Seat(0),
+            vec![card(Rank::Three, Suit::Diamonds)],
+        ));
+        // The named previous winner is not one of the four seats.
+        let mut state = initial_state(&cards, OpeningRule::PreviousWinnerLeads(Seat(9)));
+        state.turn = Seat(0);
+        cases.push((
+            state,
+            cards.clone(),
+            Seat(0),
+            vec![card(Rank::Three, Suit::Diamonds)],
+        ));
+        // A combination is already on the table while the opening play
+        // is still pending.
+        let mut state = initial_state(&cards, OpeningRule::PreviousWinnerLeads(Seat(0)));
+        state.current_play = vec![card(Rank::Three, Suit::Clubs)];
+        state.current_owner = Some(Seat(1));
+        cases.push((
+            state,
+            cards.clone(),
+            Seat(0),
+            vec![card(Rank::Two, Suit::Clubs)],
+        ));
+        // A seat has already finished while the opening play is still
+        // pending.
+        let partial = hands_as_dealt([
+            vec![card(Rank::Four, Suit::Diamonds)],
+            vec![card(Rank::Five, Suit::Diamonds)],
+            Vec::new(),
+            vec![card(Rank::Six, Suit::Diamonds)],
+        ]);
+        let state = BigTwoState {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(0)),
+            stop_on_first_out: false,
+            turn: Seat(0),
+            current_play: Vec::new(),
+            current_owner: None,
+            passed: [false; SEATS as usize],
+            finish_order: vec![Seat(2)],
+            phase: Phase::Playing,
+            opening_done: false,
+        };
+        cases.push((
+            state,
+            partial,
+            Seat(0),
+            vec![card(Rank::Four, Suit::Diamonds)],
+        ));
+
+        for (state, cards, turn, play) in cases {
+            assert!(
+                module.legal_actions(&state, &cards, turn).is_empty(),
+                "no legal actions against {state:?}"
+            );
+            assert_eq!(module.automatic_action(&state, &cards, turn), None);
+            assert_eq!(
+                module
+                    .apply(&state, &cards, turn, &Action::Play(play))
                     .map(|_| ()),
                 Err(BigTwoError::IllegalCombination),
                 "play refused against {state:?}"
