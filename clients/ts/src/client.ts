@@ -532,6 +532,26 @@ export class DekkiClient {
   }
 
   /**
+   * Move the dealer button to `seatNumber`, the flow seat (1-based, in
+   * hand order). Leader only, available in any phase; the moved seat is
+   * the rotation origin for the next deal.
+   */
+  moveDeal(
+    sessionId: string,
+    seatNumber: number,
+    options: ApplyOptions = {},
+  ): Promise<ApplyCommandResponse> {
+    return this.applyCommand({
+      sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? 0n,
+      authorityEpoch: options.authorityEpoch ?? 0n,
+      expectedTurnToken: options.expectedTurnToken ?? 0n,
+      command: { case: 'moveDeal', value: { seatNumber } },
+    });
+  }
+
+  /**
    * Page events after a cursor. `nextCursor` is the cursor to pass next;
    * `hasMore` says another page follows. When the cursor has fallen out of
    * the retained log the server answers with a `resetSnapshot` instead of

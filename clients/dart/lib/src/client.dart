@@ -54,7 +54,8 @@ class DekkiException implements Exception {
 /// [DekkiClient.setReady], [DekkiClient.startHand], [DekkiClient.setSeat],
 /// [DekkiClient.act], [DekkiClient.endHand], [DekkiClient.leaveSession],
 /// [DekkiClient.rotateInvite], [DekkiClient.archive],
-/// [DekkiClient.restore] and [DekkiClient.resetChips]).
+/// [DekkiClient.restore], [DekkiClient.resetChips] and
+/// [DekkiClient.moveDeal]).
 class ApplyOptions {
   const ApplyOptions({
     this.requestId,
@@ -443,6 +444,24 @@ class DekkiClient {
       authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
       expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
       resetChips: Empty(),
+    ),
+  );
+
+  /// Move the dealer button to [seatNumber], the flow seat (1-based, in
+  /// hand order). Leader only, available in any phase; the moved seat is
+  /// the rotation origin for the next deal.
+  Future<ApplyCommandResponse> moveDeal(
+    String sessionId,
+    int seatNumber, {
+    ApplyOptions options = const ApplyOptions(),
+  }) => applyCommand(
+    ApplyCommandRequest(
+      sessionId: sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
+      authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
+      expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
+      moveDeal: MoveDeal(seatNumber: seatNumber),
     ),
   );
 

@@ -104,7 +104,7 @@ void main() {
   );
 
   test(
-    'setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore and resetChips send the same commands as the TS helpers',
+    'setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips and moveDeal send the same commands as the TS helpers',
     () async {
       final sent = <({Uri url, ApplyCommandRequest request})>[];
       final client = DekkiClient(
@@ -219,8 +219,18 @@ void main() {
         ),
       );
       await client.resetChips('table');
+      await client.moveDeal(
+        'table',
+        3,
+        options: ApplyOptions(
+          requestId: 'move-deal-request',
+          expectedStateVersion: Int64(13),
+          authorityEpoch: Int64(3),
+        ),
+      );
+      await client.moveDeal('table', 1);
 
-      expect(sent, hasLength(17));
+      expect(sent, hasLength(19));
       for (final entry in sent) {
         expect(
           entry.url.toString(),
@@ -377,6 +387,26 @@ void main() {
       );
       expect(resetDefault.requestId, isNotEmpty);
       expect(resetDefault.expectedStateVersion, Int64.ZERO);
+
+      final moved = sent[17].request;
+      expect(moved.sessionId, 'table');
+      expect(moved.requestId, 'move-deal-request');
+      expect(moved.expectedStateVersion, Int64(13));
+      expect(moved.authorityEpoch, Int64(3));
+      expect(moved.whichCommand(), ApplyCommandRequest_Command.moveDeal);
+      expect(moved.hasMoveDeal(), isTrue);
+      expect(moved.moveDeal.seatNumber, 3);
+
+      // Default options still send the moveDeal command, with a generated
+      // request ID rather than an empty one.
+      final movedDefault = sent[18].request;
+      expect(
+        movedDefault.whichCommand(),
+        ApplyCommandRequest_Command.moveDeal,
+      );
+      expect(movedDefault.moveDeal.seatNumber, 1);
+      expect(movedDefault.requestId, isNotEmpty);
+      expect(movedDefault.expectedStateVersion, Int64.ZERO);
     },
   );
 
