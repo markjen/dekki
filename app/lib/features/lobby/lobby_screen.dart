@@ -641,6 +641,30 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Sets the host turn-timer table setting (#581): off by default, or
+  /// 15, 30, 60 or 120 seconds per turn, between hands only. Takes
+  /// effect at the next deal; the hand in progress keeps the timer it
+  /// was dealt under.
+  Future<void> _turnTimer(LobbyViewModel model) async {
+    final chosen = await showDekkiBottomSheet<({int? seconds})>(
+      context: context,
+      title: 'Turn timer',
+      subtitle: 'Applies to the next hand',
+      bodyBuilder: (sheetContext) => _TurnTimerSheet(
+        seconds: model.turnTimerSeconds,
+        onSave: (seconds) => Navigator.of(sheetContext).pop((seconds: seconds)),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    await _submit(
+      ApplyCommandRequest(
+        setTurnTimer: chosen.seconds == null
+            ? SetTurnTimer()
+            : SetTurnTimer(seconds: chosen.seconds!),
+      ),
+    );
+  }
+
   /// Ends the current hand (#286, `end_hand`): a finished hand settles
   /// and credits the winner one run point; an unfinished hand is voided
   /// with no winner. The UI cannot tell which, so the confirm says both.
@@ -756,6 +780,8 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
                   unawaited(_euchreSettings(model));
                 case 'bigTwoSettings':
                   unawaited(_bigTwoSettings(model));
+                case 'turnTimer':
+                  unawaited(_turnTimer(model));
                 case 'endHand':
                   unawaited(_endHand(model));
                 case 'rotate':
@@ -791,6 +817,12 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
                 const PopupMenuItem(
                   value: 'bigTwoSettings',
                   child: Text('Big Two settings'),
+                ),
+              if ((model.viewerIsLeader || model.viewerIsOwner) &&
+                  model.isBetweenHands)
+                const PopupMenuItem(
+                  value: 'turnTimer',
+                  child: Text('Turn timer'),
                 ),
               if (model.viewerIsLeader && !model.isArchived && model.isPlaying)
                 const PopupMenuItem(value: 'endHand', child: Text('End hand')),
@@ -1505,6 +1537,64 @@ class _BigTwoSettingsSheetState extends State<_BigTwoSettingsSheet> {
             onPressed: () =>
                 widget.onSave(_threeDiamondsEveryHand, _stopOnFirstOut),
             child: const Text('Save Big Two settings'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Host turn-timer sheet (#581): off by default, or one of the fixed
+/// per-turn durations (`15`, `30`, `60`, `120` seconds).
+class _TurnTimerSheet extends StatefulWidget {
+  const _TurnTimerSheet({required this.seconds, required this.onSave});
+
+  final int? seconds;
+  final ValueChanged<int?> onSave;
+
+  @override
+  State<_TurnTimerSheet> createState() => _TurnTimerSheetState();
+}
+
+class _TurnTimerSheetState extends State<_TurnTimerSheet> {
+  int? _seconds;
+
+  @override
+  void initState() {
+    super.initState();
+    _seconds = widget.seconds;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          RadioGroup<int?>(
+            groupValue: _seconds,
+            onChanged: (next) => setState(() => _seconds = next),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const RadioListTile<int?>(
+                  value: null,
+                  title: Text('Off'),
+                  subtitle: Text('No per-turn time limit (default).'),
+                ),
+                for (final duration in LobbyViewModel.turnTimerDurationOptions)
+                  RadioListTile<int?>(
+                    value: duration,
+                    title: Text('$duration seconds'),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          FilledButton(
+            onPressed: () => widget.onSave(_seconds),
+            child: const Text('Save turn timer'),
           ),
         ],
       ),

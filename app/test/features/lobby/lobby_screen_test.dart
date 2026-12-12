@@ -1012,6 +1012,80 @@ void main() {
     await sync.dispose();
   });
 
+  testWidgets('turn timer sheet sets a duration and turns off (#581)', (
+    tester,
+  ) async {
+    final transport = _Transport();
+    final commands = _CommandTransport();
+    final sync = _sync(transport);
+    await _show(tester, sync, commands);
+
+    await tester.tap(find.byTooltip('Table menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Turn timer'), findsOneWidget);
+
+    await tester.tap(find.text('Turn timer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Applies to the next hand'), findsOneWidget);
+    await tester.tap(find.widgetWithText(RadioListTile<int?>, '30 seconds'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Save turn timer'));
+    await tester.pumpAndSettle();
+
+    expect(commands.submitted, hasLength(1));
+    final enable = commands.submitted.single;
+    expect(enable.whichCommand(), ApplyCommandRequest_Command.setTurnTimer);
+    expect(enable.setTurnTimer.hasSeconds(), isTrue);
+    expect(enable.setTurnTimer.seconds, 30);
+
+    // Turning it back off submits SetTurnTimer with seconds absent.
+    transport.turnTimerSeconds = 30;
+    await sync.refresh();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Table menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Turn timer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(RadioListTile<int?>, 'Off'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Save turn timer'));
+    await tester.pumpAndSettle();
+
+    expect(commands.submitted, hasLength(2));
+    final disable = commands.submitted.last;
+    expect(disable.whichCommand(), ApplyCommandRequest_Command.setTurnTimer);
+    expect(disable.setTurnTimer.hasSeconds(), isFalse);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets(
+    'turn timer menu entry is hidden for non-owner/leader and during a hand (#581)',
+    (tester) async {
+      final memberTransport = _Transport()..viewerId = 'sam';
+      final memberSync = _sync(memberTransport);
+      await _show(tester, memberSync, _CommandTransport());
+
+      await tester.tap(find.byTooltip('Table menu'));
+      await tester.pumpAndSettle();
+      expect(find.text('Turn timer'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await memberSync.dispose();
+
+      final playingTransport = _Transport()..phase = wire.Phase.PHASE_PLAYING;
+      final playingSync = _sync(playingTransport);
+      await _show(tester, playingSync, _CommandTransport());
+
+      await tester.tap(find.byTooltip('Table menu'));
+      await tester.pumpAndSettle();
+      expect(find.text('Turn timer'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await playingSync.dispose();
+    },
+  );
+
   testWidgets('move deal with gapped seats submits the flow seat', (
     tester,
   ) async {
@@ -1323,6 +1397,7 @@ class _Transport implements TableReadTransport {
   var snapshots = 0;
   var eventReads = 0;
   var waitingForHost = false;
+  int? turnTimerSeconds;
 
   @override
   Future<SessionView> getSession(String sessionId, String? token) async {
@@ -1337,6 +1412,7 @@ class _Transport implements TableReadTransport {
       selectedRules: rules,
       defaultStack: Int64(1000),
       leaderMemberId: leaderId,
+      turnTimerSeconds: turnTimerSeconds,
     );
   }
 
