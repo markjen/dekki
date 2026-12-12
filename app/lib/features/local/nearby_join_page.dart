@@ -228,13 +228,20 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
     );
   }
 
-  void _stopSearching(_Step step) {
+  /// Actually stops browsing: leaving the subscription live keeps
+  /// the platform discovery running and lets a late error or record
+  /// from the abandoned search reach the next step. Every exit from
+  /// the search — Back, Change code, a QR outcome, pairing — goes
+  /// through here; closing the scanner is not an exit, so browsing
+  /// continues behind the fallback and a late host still lists.
+  void _cancelBrowse() {
     _searchTimer?.cancel();
-    // Actually stop browsing: leaving the subscription live keeps
-    // the platform discovery running and lets a late error or
-    // record from the abandoned search reach the next step.
     unawaited(_subscription?.cancel());
     _subscription = null;
+  }
+
+  void _stopSearching(_Step step) {
+    _cancelBrowse();
     setState(() {
       _message = null;
       _searchTimedOut = false;
@@ -359,7 +366,10 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
   }
 
   void _showQrMessage(String message) {
-    _searchTimer?.cancel();
+    // A QR failure returns to the code step, leaving any search
+    // behind: stop browsing, as Back and Change code do, instead
+    // of leaving platform discovery running unseen.
+    _cancelBrowse();
     _pairing?.close();
     setState(() {
       _pairing = null;
@@ -370,6 +380,9 @@ class _NearbyJoinPageState extends State<NearbyJoinPage> {
   }
 
   Future<void> _joinWith(LocalJoinService join) async {
+    // Paired: discovery has done its job and must not keep running
+    // behind the join screen.
+    _cancelBrowse();
     final onPaired = widget.onPaired;
     if (onPaired != null) {
       onPaired(join);
