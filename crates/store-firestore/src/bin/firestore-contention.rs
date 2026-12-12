@@ -58,6 +58,14 @@
 //!   --project dekki-staging --clients 8 --hands 50
 //! ```
 //!
+//! Safety guard: a credentialed (non-emulator) run refuses a project
+//! whose ID has no `staging` or `test` hyphen-delimited segment (so
+//! `dekki-staging` and `dekki-test` pass, `dekki-prod` does not), so a
+//! typo cannot write contention tables into production. Pass
+//! `--allow-non-staging-project` to override deliberately. Runs with
+//! `FIRESTORE_EMULATOR_HOST` set are exempt: they never leave the
+//! emulator.
+//!
 //! No CI identity holds that grant today, so there is no credentialed
 //! staging workflow for this binary yet — issue #74 records the
 //! blocker. The only holders on `dekki-staging` are
@@ -70,7 +78,8 @@
 //! nothing here is faked.
 //!
 //! Exit code is 0 only when every hand committed with no unavailable
-//! error; 1 when any hand failed or setup failed; 2 on a usage error.
+//! error; 1 when any hand failed or setup failed; 2 on a usage error
+//! or when the staging-project guard refuses the project.
 //!
 //! [`Store`]: dekki_store::Store
 //! [`StoreError::Conflict`]: dekki_store::StoreError::Conflict
@@ -106,10 +115,12 @@ struct Args {
     events_per_commit: usize,
     table: String,
     max_attempts: u32,
+    allow_non_staging_project: bool,
 }
 
 const USAGE: &str = "usage: firestore-contention --project <project> [--clients N] [--hands N] \
-     [--events-per-commit N] [--table <id>] [--max-attempts N]";
+     [--events-per-commit N] [--table <id>] [--max-attempts N] \
+     [--allow-non-staging-project]";
 
 fn usage() -> ! {
     eprintln!("{USAGE}");
@@ -132,10 +143,15 @@ fn parse_args() -> Args {
     let mut events_per_commit = 1_usize;
     let mut table: Option<String> = None;
     let mut max_attempts = DEFAULT_MAX_ATTEMPTS;
+    let mut allow_non_staging_project = false;
     let mut argv = env::args().skip(1);
     while let Some(arg) = argv.next() {
         if arg == "--help" || arg == "-h" {
             help();
+        }
+        if arg == "--allow-non-staging-project" {
+            allow_non_staging_project = true;
+            continue;
         }
         let (flag, inline) = match arg.split_once('=') {
             Some((flag, value)) => (flag, Some(value.to_owned())),
@@ -179,7 +195,26 @@ fn parse_args() -> Args {
         events_per_commit,
         table,
         max_attempts,
+        allow_non_staging_project,
     }
+}
+
+/// Whether a project ID looks like a staging or test project: one of
+/// its hyphen-delimited segments is exactly `staging` or `test`
+/// (case-insensitive). Segment matching, not substring, so `contest`
+/// and `stagington` do not pass.
+fn looks_like_staging_or_test(project: &str) -> bool {
+    project.split('-').any(|segment| {
+        segment.eq_ignore_ascii_case("staging") || segment.eq_ignore_ascii_case("test")
+    })
+}
+
+/// Whether a run may proceed against `project`: emulator runs never
+/// leave the local emulator, an explicit override is the operator's
+/// deliberate choice, and otherwise the project must look like
+/// staging/test (see the module docs).
+fn project_allowed(project: &str, emulator: bool, allow_non_staging_project: bool) -> bool {
+    emulator || allow_non_staging_project || looks_like_staging_or_test(project)
 }
 
 fn now_ms() -> u64 {
@@ -368,6 +403,18 @@ fn ms(duration: Duration) -> f64 {
 
 fn main() -> ExitCode {
     let args = parse_args();
+    let emulator = env::var_os("FIRESTORE_EMULATOR_HOST").is_some_and(|host| !host.is_empty());
+    if !project_allowed(&args.project, emulator, args.allow_non_staging_project) {
+        eprintln!(
+            "refusing credentialed run against project {}: the project ID has no \
+             `staging` or `test` segment, so it does not look like a staging/test \
+             project and this run would write contention tables there. Re-run \
+             against the staging project, or pass --allow-non-staging-project \
+             to override deliberately.",
+            args.project
+        );
+        return ExitCode::from(2);
+    }
     let table = TableId(args.table.clone());
     let setup = match ContentionStore::open(&args.project) {
         Ok(store) => store,
@@ -483,5 +530,49 @@ fn main() -> ExitCode {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{looks_like_staging_or_test, project_allowed};
+
+    #[test]
+    fn staging_and_test_projects_pass() {
+        for project in [
+            "dekki-staging",
+            "dekki-test",
+            "staging",
+            "test",
+            "staging-123",
+            "my-test-project",
+            "DEKKI-STAGING",
+        ] {
+            assert!(looks_like_staging_or_test(project), "{project}");
+        }
+    }
+
+    #[test]
+    fn production_like_projects_do_not_pass() {
+        for project in [
+            "dekki-prod",
+            "dekki",
+            "production",
+            "contest",
+            "latest",
+            "stagington",
+            "test123",
+            "",
+        ] {
+            assert!(!looks_like_staging_or_test(project), "{project}");
+        }
+    }
+
+    #[test]
+    fn emulator_and_override_bypass_the_guard() {
+        assert!(project_allowed("dekki-prod", true, false));
+        assert!(project_allowed("dekki-prod", false, true));
+        assert!(project_allowed("dekki-staging", false, false));
+        assert!(!project_allowed("dekki-prod", false, false));
     }
 }
