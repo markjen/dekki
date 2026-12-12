@@ -277,8 +277,10 @@ pub enum Event {
 /// Why a Big Two action was refused. A refusal changes nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum BigTwoError {
-    /// Big Two needs exactly 4 seats.
-    #[error("Big Two needs exactly 4 seats, got {0}")]
+    /// Big Two needs exactly 4 seats, and a previous-winner opening
+    /// leader among them. The payload is the offending seat count, or
+    /// the non-seat leader a hand-built config named.
+    #[error("Big Two needs exactly 4 seats with the opening leader among them, got {0}")]
     SeatCount(u8),
     /// The hand already has a full finishing order.
     #[error("the hand is complete")]
@@ -897,6 +899,22 @@ impl GameModule for BigTwo {
         if seats != SEATS {
             return Err(BigTwoError::SeatCount(seats));
         }
+        // `three_diamonds_every_hand` means 3♦ opens every hand instead
+        // of the previous winner leading, so it overrides a carried
+        // previous winner (`ThreeDiamondsOpens` in `spec/BigTwo.tla`).
+        // Otherwise the previous winner must be one of the four seats
+        // (`Seats == 1..4`, `turn \in Seats`): a hand-built config
+        // naming a non-seat would deal a hand nobody can act in.
+        let opening = if config.three_diamonds_every_hand {
+            OpeningRule::ThreeOfDiamonds
+        } else {
+            match config.opening {
+                OpeningRule::PreviousWinnerLeads(winner) if !is_seat(winner) => {
+                    return Err(BigTwoError::SeatCount(winner.0));
+                }
+                opening => opening,
+            }
+        };
         let (mut cards, record) = HandCards::shuffle(&self.composition(config), entropy)?;
         // Deal round-robin: card i goes to seat i % 4, 13 cards each.
         for _ in 0..HAND_SIZE {
@@ -904,7 +922,7 @@ impl GameModule for BigTwo {
                 cards.draw(Zone::Hand(seat))?;
             }
         }
-        let leader = match config.opening {
+        let leader = match opening {
             OpeningRule::ThreeOfDiamonds => all_seats()
                 .iter()
                 .copied()
@@ -913,7 +931,7 @@ impl GameModule for BigTwo {
             OpeningRule::PreviousWinnerLeads(winner) => winner,
         };
         let state = BigTwoState {
-            opening: config.opening,
+            opening,
             stop_on_first_out: config.stop_on_first_out,
             turn: leader,
             current_play: Vec::new(),
@@ -1476,6 +1494,55 @@ mod tests {
             .expect("deal succeeds");
         assert_eq!(dealt.transition.state.turn(), Seat(3));
         assert!(!dealt.transition.state.opening_card_required());
+    }
+
+    #[test]
+    fn deal_refuses_a_previous_winner_who_is_not_a_seat() {
+        // `Seats == 1..4` and `turn \in Seats` in `spec/BigTwo.tla`: a
+        // hand-built config naming a non-seat previous winner would deal
+        // a hand nobody can act in, so the deal refuses it instead. The
+        // run layer already keeps a bogus result from naming such a
+        // leader; this pins the direct deal path the same way.
+        let module = engine();
+        for winner in [Seat(0), Seat(5), Seat(9)] {
+            let mut entropy = DeterministicEntropy::new(7);
+            let config = BigTwoConfig {
+                opening: OpeningRule::PreviousWinnerLeads(winner),
+                ..BigTwoConfig::default()
+            };
+            assert_eq!(
+                module.deal(&config, SEATS, &mut entropy),
+                Err(BigTwoError::SeatCount(winner.0)),
+                "non-seat previous winner {winner:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn deal_three_diamonds_every_hand_overrides_the_previous_winner() {
+        // `three_diamonds_every_hand` means 3♦ opens every hand instead
+        // of the previous winner leading (`docs/rules/big-two.md`, and
+        // `ThreeDiamondsOpens` in `spec/BigTwo.tla`): a config carrying
+        // both the flag and a previous winner still deals a 3♦ opening,
+        // and the named winner is not consulted at all.
+        let module = engine();
+        for winner in [Seat(3), Seat(9)] {
+            let mut entropy = DeterministicEntropy::new(7);
+            let config = BigTwoConfig {
+                opening: OpeningRule::PreviousWinnerLeads(winner),
+                three_diamonds_every_hand: true,
+                ..BigTwoConfig::default()
+            };
+            let dealt = module
+                .deal(&config, SEATS, &mut entropy)
+                .expect("deal succeeds");
+            let leader = dealt.transition.state.turn();
+            assert!(
+                cards_in(&dealt.transition.cards, leader).contains(&opening_card()),
+                "3♦ holder leads over previous winner {winner:?}"
+            );
+            assert!(dealt.transition.state.opening_card_required());
+        }
     }
 
     #[test]
