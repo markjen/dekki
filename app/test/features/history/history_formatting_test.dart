@@ -211,18 +211,36 @@ void main() {
         ),
         'priya bets 30',
       );
+      // A raise reads as the resulting street total: priya already
+      // had 200 in on this street, so adding 1,000 raises to 1,200,
+      // not to the 1,000 increment.
       expect(
         replayEventDescription(
           EventView(
             wager: BettingEvent(
               memberId: 'priya',
               kind: BetKind.BET_KIND_RAISE,
-              additionalChips: Int64(1200),
+              additionalChips: Int64(1000),
               streetTotal: Int64(1200),
             ),
           ),
         ),
         'priya raises to 1,200',
+      );
+      // The other verbs name the chips the action adds: a call that
+      // tops a 1,000 street commitment up to 1,200 calls 200.
+      expect(
+        replayEventDescription(
+          EventView(
+            wager: BettingEvent(
+              memberId: 'priya',
+              kind: BetKind.BET_KIND_CALL,
+              additionalChips: Int64(200),
+              streetTotal: Int64(1200),
+            ),
+          ),
+        ),
+        'priya calls 200',
       );
       expect(
         replayEventDescription(

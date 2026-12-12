@@ -271,9 +271,18 @@ String _describeWager(BettingEvent wager) {
     BetKind.BET_KIND_ALL_IN => 'goes all-in',
     _ => 'wagers',
   };
-  final amount = wager.additionalChips == Int64.ZERO
-      ? ''
-      : ' ${formatChipAmount(wager.additionalChips)}';
+  // "Raises to" names the resulting street total, not the increment:
+  // a member who already had chips in on this street (a blind, an
+  // earlier call) raises by `additionalChips` to reach `streetTotal`
+  // (api/dekki/card/v1/holdem.proto). The other verbs name the chips
+  // this action adds, as the live "Call <amount>" label does. A raise
+  // with no street total recorded falls back to the increment rather
+  // than printing "raises to 0".
+  final chips =
+      wager.kind == BetKind.BET_KIND_RAISE && wager.streetTotal != Int64.ZERO
+      ? wager.streetTotal
+      : wager.additionalChips;
+  final amount = chips == Int64.ZERO ? '' : ' ${formatChipAmount(chips)}';
   return '${wager.memberId} $verb$amount';
 }
 
