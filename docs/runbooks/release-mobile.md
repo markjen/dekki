@@ -89,9 +89,13 @@ flavor with version name `0.2.3` and version code `2003`. The code is
 `major × 1,000,000 + minor × 1,000 + patch`. Each component uses decimal
 digits without leading zeros, minor and patch are below 1,000, and the code
 must be in the range 1 through 2,100,000,000. Choose a tag whose code is
-higher than every code previously uploaded for this package. The workflow
-verifies the bundle's upload certificate and that the bundle contains the
-embedded-host libraries, then commits an edit on the internal track. The
+higher than every code previously uploaded for this package. Before
+uploading, the workflow checks the tag's code against the highest code
+already on a Play track and fails, naming that code, when the tag is not
+higher — so a repeated or lower tag does not burn its version code on an
+upload Play would reject. The workflow verifies the bundle's upload
+certificate and that the bundle contains the embedded-host libraries,
+then commits an edit on the internal track. The
 track update replaces the internal track rather than appending to it: it
 deactivates any prior internal release, so only the new version code stays
 active. Confirm the version appears there and install it as an internal
