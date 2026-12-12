@@ -77,7 +77,9 @@ players' cards reveal at their seat; folded hands stay hidden.
 
 **Hold to peek.** With the setting on, your cards stay face down until you
 press and hold them. It defaults on for Nearby tables, where others can see
-your screen, and can be set to Always or Never.
+your screen, and can be set to Always or Never. With a screen reader on, a
+held press cannot be kept up, so the cards are announced by name while the
+faces stay down on screen; speech reaches only the player.
 
 ### Hand: always one row, always sorted
 
