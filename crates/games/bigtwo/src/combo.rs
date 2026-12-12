@@ -80,10 +80,29 @@ impl Combination {
     /// * full house: the triple's rank value;
     /// * four of a kind: the four's rank value.
     ///
-    /// Total even for a hand-built combination with no cards (which
-    /// [`classify`] never returns): its key is 0 for every kind.
+    /// Total even for a hand-built combination [`classify`] would never
+    /// return — no cards, an illegal card set, or a kind that does not
+    /// match the cards: its key is 0. A legal combination whose cards are
+    /// merely unsorted keys as its sorted form.
     #[must_use]
     pub fn key(&self) -> u32 {
+        match self.validated() {
+            Some(combination) => combination.key_of_validated(),
+            None => 0,
+        }
+    }
+
+    /// This combination in canonical (sorted) form, when its cards are a
+    /// legal combination of exactly the labelled kind; `None` for a
+    /// hand-built combination whose kind does not match its cards.
+    fn validated(&self) -> Option<Combination> {
+        let combination = classify(&self.cards)?;
+        (combination.kind == self.kind).then_some(combination)
+    }
+
+    /// The tie-break key of a combination already known to be legal,
+    /// kind-matching and sorted (see [`Combination::validated`]).
+    fn key_of_validated(&self) -> u32 {
         match self.kind {
             CombinationKind::Single
             | CombinationKind::Pair
@@ -115,18 +134,24 @@ impl Combination {
 
     /// Whether this combination strictly beats `other`: same card count, and
     /// a higher category, or the same category with a higher key. Matches
-    /// `Beats` in `spec/BigTwo.tla`.
+    /// `Beats` in `spec/BigTwo.tla`. A hand-built combination whose kind
+    /// does not match its cards (which [`classify`] never returns) neither
+    /// beats nor is beaten, as with an illegal hand in the free [`beats`].
     #[must_use]
     pub fn beats(&self, other: &Self) -> bool {
-        if self.cards.len() != other.cards.len() {
+        let (Some(this), Some(other)) = (self.validated(), other.validated()) else {
+            return false;
+        };
+        if this.cards.len() != other.cards.len() {
             return false;
         }
-        if self.cards.len() == 5 {
-            let (self_category, other_category) = (self.kind.category(), other.kind.category());
-            self_category > other_category
-                || (self_category == other_category && self.key() > other.key())
+        if this.cards.len() == 5 {
+            let (this_category, other_category) = (this.kind.category(), other.kind.category());
+            this_category > other_category
+                || (this_category == other_category
+                    && this.key_of_validated() > other.key_of_validated())
         } else {
-            self.key() > other.key()
+            this.key_of_validated() > other.key_of_validated()
         }
     }
 }
@@ -667,6 +692,97 @@ mod tests {
             assert_eq!(empty.key(), 0, "{kind:?}");
             assert!(!empty.beats(&empty), "{kind:?}");
         }
+    }
+
+    #[test]
+    fn hand_built_combinations_must_match_their_cards() {
+        // `Combination` fields are public, so a caller can attach a kind
+        // `classify` would never return for those cards. The label alone
+        // must not win: an invalid or kind-mismatched combination keys to
+        // 0 and neither beats nor is beaten, exactly as the free `beats`
+        // treats an illegal hand.
+        let legit_four = classify(&[
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Three, Suit::Hearts),
+            card(Rank::Three, Suit::Spades),
+            card(Rank::Two, Suit::Spades),
+        ])
+        .expect("four of a kind");
+        // Two pair is illegal, however it is labelled.
+        let labelled_straight_flush = Combination {
+            kind: CombinationKind::StraightFlush,
+            cards: vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Clubs),
+                card(Rank::Five, Suit::Hearts),
+                card(Rank::Five, Suit::Spades),
+                card(Rank::Nine, Suit::Diamonds),
+            ],
+        };
+        assert_eq!(labelled_straight_flush.key(), 0);
+        assert!(!labelled_straight_flush.beats(&legit_four));
+        assert!(!legit_four.beats(&labelled_straight_flush));
+
+        // A single card labelled as a pair, and a duplicated pair.
+        let ace_single = classify(&[card(Rank::Ace, Suit::Spades)]).expect("single");
+        let labelled_pair = Combination {
+            kind: CombinationKind::Pair,
+            cards: vec![card(Rank::Two, Suit::Spades)],
+        };
+        assert_eq!(labelled_pair.key(), 0);
+        assert!(!labelled_pair.beats(&ace_single));
+        assert!(!ace_single.beats(&labelled_pair));
+        let duplicate_pair = Combination {
+            kind: CombinationKind::Pair,
+            cards: vec![card(Rank::Two, Suit::Spades), card(Rank::Two, Suit::Spades)],
+        };
+        let ace_pair = classify(&[
+            card(Rank::Ace, Suit::Diamonds),
+            card(Rank::Ace, Suit::Clubs),
+        ])
+        .expect("pair");
+        assert_eq!(duplicate_pair.key(), 0);
+        assert!(!duplicate_pair.beats(&ace_pair));
+
+        // Four-card plays are never legal, even labelled as a four.
+        let four_cards = Combination {
+            kind: CombinationKind::FourOfAKind,
+            cards: vec![
+                card(Rank::Two, Suit::Diamonds),
+                card(Rank::Two, Suit::Clubs),
+                card(Rank::Two, Suit::Hearts),
+                card(Rank::Two, Suit::Spades),
+            ],
+        };
+        assert_eq!(four_cards.key(), 0);
+        assert!(!four_cards.beats(&four_cards));
+
+        // A legal combination whose cards are merely unsorted still
+        // compares by its real kind: the interleaved 9s-full house keys
+        // by its triple, not by the first run of equal ranks.
+        let unsorted_house = Combination {
+            kind: CombinationKind::FullHouse,
+            cards: vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Nine, Suit::Diamonds),
+                card(Rank::Three, Suit::Clubs),
+                card(Rank::Nine, Suit::Clubs),
+                card(Rank::Nine, Suit::Hearts),
+            ],
+        };
+        let sorted_house = classify(&unsorted_house.cards).expect("full house");
+        assert_eq!(unsorted_house.key(), sorted_house.key());
+        let lower_house = classify(&[
+            card(Rank::Eight, Suit::Diamonds),
+            card(Rank::Eight, Suit::Clubs),
+            card(Rank::Eight, Suit::Hearts),
+            card(Rank::Two, Suit::Diamonds),
+            card(Rank::Two, Suit::Clubs),
+        ])
+        .expect("full house");
+        assert!(unsorted_house.beats(&lower_house));
+        assert!(!lower_house.beats(&unsorted_house));
     }
 
     #[test]
