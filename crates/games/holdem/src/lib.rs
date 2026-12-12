@@ -1312,6 +1312,13 @@ impl GameModule for Holdem {
     /// their owner. Everything else follows the default (own hand to its
     /// owner, board and public zones to all, burn and stock hidden). The
     /// projections and replays that consume this hook belong to #55.
+    ///
+    /// `State` is public and deserializable, so a restored or hand-built
+    /// state can carry a `Showdown` outcome no engine state has: during
+    /// betting, or with a folded (or unseated) seat in `shown`. The
+    /// engine only sets an outcome on a complete hand and only lists
+    /// non-folded contenders in `shown`, so the reveal is gated on that
+    /// invariant instead of trusting the stored list alone.
     fn card_visible(
         &self,
         state: &Self::State,
@@ -1319,8 +1326,11 @@ impl GameModule for Holdem {
         card: Card,
         viewer: Viewer,
     ) -> bool {
-        if let Some(Outcome::Showdown(showdown)) = &state.outcome
+        if state.phase == Phase::Complete
+            && let Some(Outcome::Showdown(showdown)) = &state.outcome
             && let Some(Zone::Hand(owner)) = cards.zone_of(card)
+            && (1..=state.seats()).contains(&owner.0)
+            && !state.folded[State::idx(owner)]
             && showdown.shown.contains(&owner)
         {
             return true;
@@ -2329,6 +2339,65 @@ mod tests {
             .apply(&state, &cards, Seat(1), &Action::Call)
             .expect("button call is legal");
         assert_eq!(transition.state.turn, Some(Seat(2)));
+    }
+
+    #[test]
+    fn restored_showdown_outcome_does_not_reveal_hidden_cards() {
+        // Regression: `State` is public and deserializable, so a restored
+        // or hand-built state can carry a `Showdown` outcome no engine
+        // state has. `card_visible` trusted the stored `shown` list
+        // alone, so a betting state carrying a showdown outcome, or a
+        // `shown` list naming a folded or unseated seat, exposed hole
+        // cards the rules keep hidden. Engine states set an outcome only
+        // on a complete hand and list only non-folded contenders in
+        // `shown`; the reveal is gated on that invariant.
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        let hole = |seat: Seat| cards.cards_in(Zone::Hand(seat));
+        let showdown = |shown: Vec<Seat>| {
+            Some(Outcome::Showdown(Showdown {
+                pots: Vec::new(),
+                awards: Vec::new(),
+                order: Vec::new(),
+                shown,
+                mucked: Vec::new(),
+                ranks: Vec::new(),
+            }))
+        };
+
+        // Betting phase carrying a showdown outcome: nothing reveals.
+        let mut betting = state.clone();
+        assert_eq!(betting.phase, Phase::Betting);
+        betting.outcome = showdown(vec![Seat(1)]);
+        for card in hole(Seat(1)) {
+            assert!(!Holdem.card_visible(&betting, &cards, card, Viewer::Rail));
+            assert!(!Holdem.card_visible(&betting, &cards, card, Viewer::Seat(Seat(2))));
+            assert!(Holdem.card_visible(&betting, &cards, card, Viewer::Seat(Seat(1))));
+        }
+
+        // Complete hand whose `shown` names a folded seat: the folded
+        // hand stays hidden; a shown contender still reveals.
+        let mut complete = state.clone();
+        complete.phase = Phase::Complete;
+        complete.folded[1] = true;
+        complete.outcome = showdown(vec![Seat(1), Seat(2)]);
+        for card in hole(Seat(1)) {
+            assert!(Holdem.card_visible(&complete, &cards, card, Viewer::Rail));
+        }
+        for card in hole(Seat(2)) {
+            assert!(!Holdem.card_visible(&complete, &cards, card, Viewer::Rail));
+            assert!(!Holdem.card_visible(&complete, &cards, card, Viewer::Seat(Seat(1))));
+            assert!(Holdem.card_visible(&complete, &cards, card, Viewer::Seat(Seat(2))));
+        }
+
+        // Complete hand whose `shown` names a seat past the seat count.
+        let mut unseated = state;
+        unseated.phase = Phase::Complete;
+        unseated.seat_count = 2;
+        unseated.outcome = showdown(vec![Seat(3)]);
+        for card in hole(Seat(3)) {
+            assert!(!Holdem.card_visible(&unseated, &cards, card, Viewer::Rail));
+            assert!(Holdem.card_visible(&unseated, &cards, card, Viewer::Seat(Seat(3))));
+        }
     }
 
     #[test]
