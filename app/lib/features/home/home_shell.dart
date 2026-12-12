@@ -78,6 +78,8 @@ class HomeShell extends StatefulWidget {
     this.liveTableBuilder,
     this.activeTable,
     this.onActiveTableChanged,
+    this.homeSignInEntry,
+    this.historySignInEntry,
     super.key,
   });
 
@@ -126,6 +128,14 @@ class HomeShell extends StatefulWidget {
 
   /// Notified when the active table changes (opened, left, archived).
   final ValueChanged<LiveTableHandle?>? onActiveTableChanged;
+
+  /// Guest sign-in entry points for the Home and History tabs
+  /// (#88). The app passes a builder only while the player is a
+  /// guest and a sign-in provider is enabled and configured;
+  /// null hides the entry. Opening sign-in from either stays on
+  /// the same tab.
+  final WidgetBuilder? homeSignInEntry;
+  final WidgetBuilder? historySignInEntry;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -286,9 +296,10 @@ class _HomeShellState extends State<HomeShell> {
         onTableOpened: _setActiveTable,
         onTableClosed: () => _setActiveTable(null),
         onFlowReturned: _retryRecentTables,
+        signInEntry: widget.homeSignInEntry,
       ),
       _Destination.table => _buildTableTab(context),
-      _Destination.history => HistoryPage(source: widget.historySource),
+      _Destination.history => _buildHistoryTab(context),
     };
   }
 
@@ -311,6 +322,24 @@ class _HomeShellState extends State<HomeShell> {
       builder: builder,
       table: table,
       onClosed: () => _setActiveTable(null),
+    );
+  }
+
+  Widget _buildHistoryTab(BuildContext context) {
+    final entry = widget.historySignInEntry;
+    final page = HistoryPage(source: widget.historySource);
+    if (entry == null) return page;
+    // The guest sign-in entry (#88) sits above the history list;
+    // signing in from it returns to this same tab.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Builder(builder: entry),
+        ),
+        Expanded(child: page),
+      ],
     );
   }
 
@@ -681,6 +710,7 @@ class _HomePage extends StatelessWidget {
     this.onTableOpened,
     this.onTableClosed,
     this.onFlowReturned,
+    this.signInEntry,
   });
 
   /// The Recent tables section: loading spinner, retryable error, or the
@@ -712,6 +742,10 @@ class _HomePage extends StatelessWidget {
   /// Called when a Create/Join flow returns, to refresh Recent tables.
   final VoidCallback? onFlowReturned;
 
+  /// Guest sign-in entry (#88), shown above the Create/Join
+  /// actions; null hides it.
+  final WidgetBuilder? signInEntry;
+
   @override
   Widget build(BuildContext context) {
     final nearby = nearbyJoinBuilder;
@@ -723,6 +757,11 @@ class _HomePage extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(child: recentTablesSection),
+            if (signInEntry != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Builder(builder: signInEntry!),
+              ),
             SafeArea(
               top: false,
               minimum: const EdgeInsets.all(16),

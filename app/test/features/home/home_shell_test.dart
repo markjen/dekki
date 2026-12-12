@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
+import 'package:dekki/app.dart';
+import 'package:dekki/features/account/guest_sign_in_entry.dart';
 import 'package:dekki/features/history/history_source.dart';
 import 'package:dekki/features/home/home_shell.dart';
 import 'package:dekki/features/home/recent_tables.dart';
@@ -45,6 +47,18 @@ final class FlakyRecentTablesSource implements RecentTablesSource {
       throw StateError('ListMySessions unavailable');
     }
     return FakeRecentTablesSource().listMySessions(pageSize: pageSize);
+  }
+}
+
+/// A [RecentTablesSource] that counts its loads, so a test can prove
+/// the shell was not torn down and rebuilt (which reloads the list).
+final class CountingRecentTablesSource implements RecentTablesSource {
+  var calls = 0;
+
+  @override
+  Future<ListMySessionsResponse> listMySessions({int pageSize = 50}) {
+    calls++;
+    return const EmptyRecentTablesSource().listMySessions(pageSize: pageSize);
   }
 }
 
@@ -286,5 +300,112 @@ void main() {
     // The primary actions are back with the error state (#469).
     expect(find.text('Create table'), findsOneWidget);
     expect(find.text('Join table'), findsOneWidget);
+  });
+
+  testWidgets('guest sign-in entries show on Home and History only '
+      'when wired (#88)', (tester) async {
+    // Not wired (signed in, or no provider configured): no entry.
+    await openShell(tester, const EmptyRecentTablesSource());
+    expect(find.byType(GuestSignInEntry), findsNothing);
+    expect(find.text('Sign in'), findsNothing);
+
+    var homeTaps = 0;
+    var historyTaps = 0;
+    await tester.pumpWidget(
+      buildDekkiTestApp(
+        child: HomeShell(
+          appName: 'Dekki',
+          recentTablesSource: const EmptyRecentTablesSource(),
+          historySource: FakeHistorySource(),
+          settingsBuilder: (context) =>
+              const Scaffold(body: Center(child: Text('Settings'))),
+          homeSignInEntry: (context) => GuestSignInEntry(
+            key: const ValueKey('home-sign-in-entry'),
+            onSignIn: () => homeTaps++,
+          ),
+          historySignInEntry: (context) => GuestSignInEntry(
+            key: const ValueKey('history-sign-in-entry'),
+            onSignIn: () => historyTaps++,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Home entry is present alongside the primary actions and
+    // opens sign-in in place (the shell stays on Home).
+    expect(find.byKey(const ValueKey('home-sign-in-entry')), findsOneWidget);
+    expect(find.text('Create table'), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('home-sign-in-entry')),
+        matching: find.text('Sign in'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(homeTaps, 1);
+    expect(find.text('Recent tables'), findsOneWidget);
+
+    // History entry sits above the history list on its own tab.
+    await tester.tap(find.text('History'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('history-sign-in-entry')), findsOneWidget);
+    expect(find.text('Family Big Two'), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('history-sign-in-entry')),
+        matching: find.text('Sign in'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(historyTaps, 1);
+    expect(find.text('Family Big Two'), findsOneWidget);
+  });
+
+  testWidgets('selected tab survives the account controller arriving '
+      'asynchronously (#88)', (tester) async {
+    // In staging and prod the account controller starts null and is
+    // set only after the stored session restores. The wrapper must
+    // keep one widget type across that flip, or the shell state is
+    // disposed: the tab resets to Home and recent tables reload.
+    final source = CountingRecentTablesSource();
+    Widget shell(Listenable? accountController) => buildDekkiTestApp(
+      child: accountAwareHome(
+        accountController: accountController,
+        builder: (context) => HomeShell(
+          appName: 'Dekki',
+          recentTablesSource: source,
+          historySource: FakeHistorySource(),
+          settingsBuilder: (context) =>
+              const Scaffold(body: Center(child: Text('Settings'))),
+          // The entry appears only once the controller has arrived,
+          // as in app.dart's guest gating.
+          historySignInEntry: accountController == null
+              ? null
+              : (context) => GuestSignInEntry(
+                  key: const ValueKey('history-sign-in-entry'),
+                  onSignIn: () {},
+                ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(shell(null));
+    await tester.pumpAndSettle();
+    expect(source.calls, 1);
+
+    // The player moves to History before the restore completes.
+    await tester.tap(find.text('History'));
+    await tester.pumpAndSettle();
+    expect(find.text('Family Big Two'), findsOneWidget);
+    expect(find.byKey(const ValueKey('history-sign-in-entry')), findsNothing);
+
+    // The controller arrives: the entry appears, the tab stays on
+    // History, and the recent tables are not loaded a second time.
+    await tester.pumpWidget(shell(ChangeNotifier()));
+    await tester.pumpAndSettle();
+    expect(find.text('Family Big Two'), findsOneWidget);
+    expect(find.byKey(const ValueKey('history-sign-in-entry')), findsOneWidget);
+    expect(source.calls, 1);
   });
 }
