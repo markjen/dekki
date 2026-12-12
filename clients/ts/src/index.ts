@@ -57,8 +57,12 @@ export type {
   SetReady,
   TurnCommand,
 } from './gen/dekki/card/v1/commands_pb';
+export { HandOutcome } from './gen/dekki/card/v1/history_pb';
 export type {
   EventView,
+  HandSummary,
+  ListHandsRequest,
+  ListHandsResponse,
   ListMySessionsRequest,
   ListMySessionsResponse,
   ReadEventsResponse,
