@@ -79,6 +79,9 @@ impl Combination {
     ///   order, 2 high and 3 low) times 4, plus the suit;
     /// * full house: the triple's rank value;
     /// * four of a kind: the four's rank value.
+    ///
+    /// Total even for a hand-built combination with no cards (which
+    /// [`classify`] never returns): its key is 0 for every kind.
     #[must_use]
     pub fn key(&self) -> u32 {
         match self.kind {
@@ -98,7 +101,8 @@ impl Combination {
                     .cards
                     .iter()
                     .fold(0u32, |mask, card| mask | (1u32 << rank_value(card.rank())));
-                bitmask * 4 + u32::from(suit_value(self.cards[0].suit()))
+                let suit = self.cards.first().map_or(0, |card| suit_value(card.suit()));
+                bitmask * 4 + u32::from(suit)
             }
             CombinationKind::FullHouse => {
                 u32::from(rank_value(triple_rank(&self.cards).unwrap_or(Rank::Three)))
@@ -638,6 +642,31 @@ mod tests {
             ],
             &[card(Rank::Two, Suit::Spades)]
         ));
+    }
+
+    #[test]
+    fn key_of_an_empty_combination_is_zero_for_every_kind() {
+        // `Combination` fields are public, so a caller can construct one
+        // `classify` would never return. `key` must stay total for those:
+        // every kind already fell back to 0 on empty cards except Flush,
+        // which indexed `cards[0]` for the suit and panicked.
+        for kind in [
+            CombinationKind::Single,
+            CombinationKind::Pair,
+            CombinationKind::Triple,
+            CombinationKind::Straight,
+            CombinationKind::Flush,
+            CombinationKind::FullHouse,
+            CombinationKind::FourOfAKind,
+            CombinationKind::StraightFlush,
+        ] {
+            let empty = Combination {
+                kind,
+                cards: Vec::new(),
+            };
+            assert_eq!(empty.key(), 0, "{kind:?}");
+            assert!(!empty.beats(&empty), "{kind:?}");
+        }
     }
 
     #[test]
