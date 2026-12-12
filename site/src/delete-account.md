@@ -11,17 +11,28 @@ Dekki account, you can ask for it — and the personal data tied to it —
 to be deleted. Deleting your account is permanent: deleted accounts and
 memberships can never be regained.
 
-## How to request deletion today
+## Delete in the app
 
-Email the support address on the [support page](/support/) **from the
-email address you signed in with**, with the subject "Delete my Dekki
-account". Include your display name if you remember it. Support will
-confirm the request before acting on it.
+If you're signed in, open **Settings** in the app and choose **Delete
+account**. You'll be asked to confirm — the confirmation spells out
+what deletion does (below) before anything happens. Deletion then runs
+on the server: a hand in progress finishes first, and your sign-in
+credentials are deleted after your last table retires. If deletion is
+still finishing — for example, a hand hasn't settled yet — you stay
+signed in, and choosing **Delete account** in Settings again picks up
+the same request and drives it further, even after restarting the app.
 
-Self-serve deletion inside the app and on this page is not available
-yet — it arrives with the account-deletion work tracked in
-[issue #97](https://github.com/markjen/dekki/issues/97). This page will
-be updated when that flow ships.
+## Request deletion by email
+
+You don't need the app to request deletion. Email the support address
+on the [support page](/support/) **from the email address you signed
+in with**, with the subject "Delete my Dekki account". Include your
+display name if you remember it. Support will confirm the request
+before acting on it.
+
+This page itself can't sign you in or start a deletion — it's a static
+page with no sign-in — so the email request above is the web path, and
+the in-app flow is the self-serve path.
 
 If you can't access your account, email support from the address
 associated with your sign-in provider, as described on the
@@ -60,7 +71,8 @@ so the hand in progress still names its players.
 ## Guests and local tables
 
 - **Guest data on a device** can be cleared from Settings in the app
-  (arriving with issue #97). Clearing removes the local guest identity
+  with **Clear guest data** (guests see that instead of Delete
+  account). Clearing removes the local guest identity
   and reconnect credential from that device; tables hosted on the device
   keep their durable record, and your memberships on those tables retire
   as above.
