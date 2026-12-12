@@ -474,6 +474,7 @@ mod tests {
         };
         assert_eq!(straight_low_rank(&pair), None);
     }
+
     #[test]
     fn duplicate_cards_do_not_create_phantom_groups() {
         // The same physical card listed twice is not a pair, and must not
