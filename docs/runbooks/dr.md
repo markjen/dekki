@@ -2,11 +2,16 @@
 
 Use this runbook for a Firestore restore drill or a data-loss incident.
 The app module declares a regional Native-mode database named
-`(default)` in each environment. The default region is `us-central1`
+`(default)` in each environment, with point-in-time recovery (PITR)
+enabled and a daily backup schedule (`infra/modules/app/main.tf`).
+Backups are kept 7 days in staging and 35 days in production
+(`firestore_backup_retention`). The default region is `us-central1`
 for `dekki-staging` and `dekki-prod`. Read the actual database location
-and recovery settings before choosing a recovery point. The production
-backup schedule, point-in-time recovery (PITR), and restore
-drill are tracked in [#102](https://github.com/markjen/dekki/issues/102).
+and recovery settings before choosing a recovery point: declared in
+Terraform is not the same as applied, so confirm PITR and the schedule
+are live in the environment before relying on them. The protected
+apply and the staging restore drill are tracked in
+[#102](https://github.com/markjen/dekki/issues/102).
 
 A database recovery restores the Firestore collections in that copy.
 That includes table sessions: the service keeps them in the environment's
@@ -20,8 +25,10 @@ Check the running revision's `DEKKI_STORE` before promising table recovery. [Rep
 Use an operator identity with Firestore backup read and restore permissions
 on staging. Select a ready backup of the staging `(default)` database
 that contains a known synthetic record. Record its expected value and the
-backup timestamp. If there is no such backup, record the blocker on #102
-and arrange a backup schedule through the reviewed infrastructure path.
+backup timestamp. The daily backup schedule is declared in Terraform
+(`infra/modules/app/main.tf`), so if there is no such backup, first
+check whether the schedule has been applied to staging and has had a
+day to produce one; record the blocker on #102 either way.
 
 ```bash
 project=dekki-staging
@@ -59,7 +66,8 @@ cutover time.
 
 Identify the first bad write or the last known good timestamp. Choose an
 earlier whole UTC minute within the retention window shown by the source
-database's `earliestVersionTime`. PITR must be enabled for a clone time
+database's `earliestVersionTime`. PITR is declared enabled in
+Terraform for every environment and must be live for a clone time
 older than one hour (standard PITR covers up to 7 days). If the chosen
 time is unavailable, check for a ready backup from before the incident
 and record the expected data loss window. [Firestore PITR](https://docs.cloud.google.com/firestore/native/docs/use-pitr)

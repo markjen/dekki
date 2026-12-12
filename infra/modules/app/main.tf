@@ -265,20 +265,40 @@ resource "google_cloud_run_v2_service_iam_member" "table_public_invoker" {
 # -------------------------------------------------------------- Firestore
 # Single regional Standard database, Native mode. Delete protection is
 # on: tearing the environment down requires disabling it first.
+# Point-in-time recovery is on (#102): reads and clones can target any
+# whole minute within the past 7 days (the standard PITR window; the
+# provider exposes version_retention_period as computed-only, so a
+# longer window is not declarable here). The daily backup schedule
+# below covers recovery points older than that. Restore procedure:
+# docs/runbooks/dr.md.
 # Indexes and TTL below are the query contract in docs/architecture.md:
 # per-table event reads by cursor, per-user membership by recency,
 # per-table hand history, per-member ledger entries, and TTL only on
 # transient receipts (expiresAt).
 
 resource "google_firestore_database" "default" {
-  project                     = var.project_id
-  name                        = "(default)"
-  location_id                 = var.region
-  type                        = "FIRESTORE_NATIVE"
-  concurrency_mode            = "OPTIMISTIC"
-  app_engine_integration_mode = "DISABLED"
-  delete_protection_state     = "DELETE_PROTECTION_ENABLED"
-  deletion_policy             = "ABANDON"
+  project                           = var.project_id
+  name                              = "(default)"
+  location_id                       = var.region
+  type                              = "FIRESTORE_NATIVE"
+  concurrency_mode                  = "OPTIMISTIC"
+  app_engine_integration_mode       = "DISABLED"
+  delete_protection_state           = "DELETE_PROTECTION_ENABLED"
+  deletion_policy                   = "ABANDON"
+  point_in_time_recovery_enablement = "POINT_IN_TIME_RECOVERY_ENABLED"
+}
+
+# Daily scheduled backups of the (default) database (#102). Retention
+# is per environment (var.firestore_backup_retention): 7 days by
+# default for staging, longer in production. Deleting the schedule
+# stops future backups; backups already taken expire on their own
+# retention clock.
+resource "google_firestore_backup_schedule" "daily" {
+  project   = var.project_id
+  database  = google_firestore_database.default.name
+  retention = var.firestore_backup_retention
+
+  daily_recurrence {}
 }
 
 # Per-table event reads: collection-group query on events, scoped by

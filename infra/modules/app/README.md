@@ -2,9 +2,12 @@
 
 One instantiation per environment. Creates the cloud slice in
 `docs/architecture.md`: Artifact Registry, the Cloud Run table service
-with its own identity, the regional Firestore database with indexes
-and receipt TTL, KMS keys, the restricted audit bucket, Secret Manager
-containers, Identity Platform, and the Cloud Tasks timer queue.
+with its own identity, the regional Firestore database with indexes,
+receipt TTL, point-in-time recovery and a daily backup schedule
+(#102; retention via `firestore_backup_retention`, restore procedure
+in `docs/runbooks/dr.md`), KMS keys, the restricted audit bucket,
+Secret Manager containers, Identity Platform, and the Cloud Tasks
+timer queue.
 
 ## Resources and who may use them
 

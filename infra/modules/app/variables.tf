@@ -101,3 +101,25 @@ variable "task_jwks_secret" {
   type        = string
   default     = "dekki-task-jwks"
 }
+
+variable "firestore_backup_retention" {
+  description = "How long each daily Firestore backup is kept before deletion (#102), as a duration in seconds. The default keeps 7 days of staging backups — enough for the restore drill in docs/runbooks/dr.md; production passes a longer retention from its root. Firestore caps retention at 14 weeks (8467200s)."
+  type        = string
+  default     = "604800s"
+
+  validation {
+    # try() keeps a malformed value (e.g. "7d") on the friendly
+    # error_message path: && does not short-circuit past the erroring
+    # tonumber() call.
+    condition = (
+      can(regex("^[0-9]+s$", var.firestore_backup_retention)) &&
+      try(
+        tonumber(trimsuffix(var.firestore_backup_retention, "s")) >= 86400 &&
+        tonumber(trimsuffix(var.firestore_backup_retention, "s")) <= 8467200 &&
+        tonumber(trimsuffix(var.firestore_backup_retention, "s")) % 86400 == 0,
+        false
+      )
+    )
+    error_message = "firestore_backup_retention must be a whole number of days in seconds (e.g. \"604800s\" for 7 days), between 1 day and 14 weeks."
+  }
+}
