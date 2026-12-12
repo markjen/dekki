@@ -5,6 +5,7 @@
 /// [SettingsPage], driven by a [SettingsController] owned by the app.
 library;
 
+export 'hold_to_peek_scope.dart';
 export 'info_site_links.dart';
 export 'settings_controller.dart';
 export 'settings_page.dart';

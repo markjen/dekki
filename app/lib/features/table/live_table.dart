@@ -41,6 +41,8 @@ import '../lobby/game_settings.dart';
 import '../lobby/lobby_screen.dart';
 import '../lobby/lobby_view_model.dart'
     show LobbyRailHand, LobbyViewModel, seatCountForGame;
+import '../settings/hold_to_peek_scope.dart';
+import '../settings/settings_preferences.dart';
 import 'live_game_views.dart';
 import 'report_name_dialog.dart';
 import 'switch/switch_preview.dart';
@@ -76,12 +78,13 @@ final class LiveTableHandle {
   /// Base URL for invite join links; null keeps the prod default.
   final Uri? linkBase;
 
-  /// Whether this table is hosted on a nearby device (#575). A Nearby
-  /// table applies the hold-to-peek default (`HoldToPeek.nearby`):
-  /// cards stay face down until held, because the other players are
-  /// in the room. The session view's authority does not carry this
-  /// yet (the service reports cloud authority for local sessions), so
-  /// the flow that opened the table marks it here.
+  /// Whether this table is hosted on a nearby device (#575). It feeds
+  /// `tablePeekMode` (#775): under the hold-to-peek default
+  /// (`HoldToPeek.nearby`) a Nearby table keeps cards face down until
+  /// held, because the other players are in the room, while a saved
+  /// Always or Never overrides that. The session view's authority
+  /// does not carry this yet (the service reports cloud authority for
+  /// local sessions), so the flow that opened the table marks it here.
   final bool isNearby;
 
   /// The builder that opened this table, when it is not Home's online
@@ -299,12 +302,11 @@ class _LiveTablePageState extends State<LiveTablePage> {
           _ => TableSeatCount.ten,
         },
         adapter: _adapterFor(game),
-        // A table marked Nearby holds cards face down until held
-        // (#575, the HoldToPeek.nearby default); online tables keep
-        // the authority-based default.
-        peekMode: widget.table.isNearby
-            ? TablePeekMode.always
-            : TablePeekMode.nearby,
+        // The saved Settings choice (#775).
+        peekMode: tablePeekMode(
+          HoldToPeekScope.of(context),
+          isNearby: widget.table.isNearby,
+        ),
         onReportPlayer: widget.onReportName,
         onBlockPlayer: widget.onBlockPlayer,
         onSwitchGame: _switchGame,
@@ -504,3 +506,17 @@ final class FakeLiveTableTransport
     );
   }
 }
+
+/// The table's peek mode for the saved Settings choice (#775).
+///
+/// [HoldToPeek.always] and [HoldToPeek.never] apply at every table. The
+/// default, [HoldToPeek.nearby], holds cards face down at a table marked
+/// Nearby (#575), where the other players can see the screen; elsewhere
+/// it holds them only for a table with local authority.
+TablePeekMode tablePeekMode(HoldToPeek setting, {required bool isNearby}) =>
+    switch (setting) {
+      HoldToPeek.always => TablePeekMode.always,
+      HoldToPeek.never => TablePeekMode.never,
+      HoldToPeek.nearby =>
+        isNearby ? TablePeekMode.always : TablePeekMode.nearby,
+    };

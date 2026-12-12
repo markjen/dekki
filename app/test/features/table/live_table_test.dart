@@ -11,6 +11,7 @@ import 'package:dekki/app.dart';
 import 'package:dekki/app_config.dart';
 import 'package:dekki/core/core.dart';
 import 'package:dekki/features/lobby/lobby_screen.dart';
+import 'package:dekki/features/settings/settings.dart';
 import 'package:dekki/features/table/live_game_views.dart';
 import 'package:dekki/features/table/live_table.dart';
 import 'package:dekki/features/table/table_screen.dart';
@@ -581,6 +582,126 @@ void main() {
       expect(find.byType(DekkiPlayingCard), findsNWidgets(3));
     },
   );
+
+  group('hold to peek follows the saved setting (#775)', () {
+    test('maps each setting to the table peek mode', () {
+      expect(
+        tablePeekMode(HoldToPeek.never, isNearby: true),
+        TablePeekMode.never,
+      );
+      expect(
+        tablePeekMode(HoldToPeek.never, isNearby: false),
+        TablePeekMode.never,
+      );
+      expect(
+        tablePeekMode(HoldToPeek.always, isNearby: false),
+        TablePeekMode.always,
+      );
+      expect(
+        tablePeekMode(HoldToPeek.always, isNearby: true),
+        TablePeekMode.always,
+      );
+      // The default keeps today's behaviour: always on a table marked
+      // Nearby, else by the table's authority.
+      expect(
+        tablePeekMode(HoldToPeek.nearby, isNearby: true),
+        TablePeekMode.always,
+      );
+      expect(
+        tablePeekMode(HoldToPeek.nearby, isNearby: false),
+        TablePeekMode.nearby,
+      );
+    });
+
+    testWidgets('an open table follows a change to the setting', (
+      tester,
+    ) async {
+      const table = LiveTableHandle(
+        sessionId: 'friday-cards',
+        title: 'Friday cards',
+        displayName: 'Alice',
+        isHost: true,
+        isNearby: true,
+      );
+      final transport = _SwitchTableTransport();
+      final sync = TableReadSync(
+        sessionId: table.sessionId,
+        transport: transport,
+        tokens: _Tokens(),
+      );
+      final commands = TableCommandSync(
+        reads: sync,
+        transport: transport,
+        tokens: _Tokens(),
+      );
+      final setting = ValueNotifier(HoldToPeek.nearby);
+      addTearDown(setting.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DekkiTheme.light(),
+          builder: (context, child) => ValueListenableBuilder(
+            valueListenable: setting,
+            builder: (context, value, _) =>
+                HoldToPeekScope(holdToPeek: value, child: child!),
+          ),
+          home: LiveTablePage(table: table, sync: sync, commands: commands),
+        ),
+      );
+      await tester.pumpAndSettle();
+      TablePeekMode peekMode() =>
+          tester.widget<TableScreen>(find.byType(TableScreen)).peekMode;
+
+      // Default at a Nearby table: face down until held.
+      expect(peekMode(), TablePeekMode.always);
+      expect(
+        find.bySemanticsLabel('Your hand. Press and hold to peek'),
+        findsOneWidget,
+      );
+
+      setting.value = HoldToPeek.never;
+      await tester.pumpAndSettle();
+      expect(peekMode(), TablePeekMode.never);
+      expect(
+        find.bySemanticsLabel('Your hand. Press and hold to peek'),
+        findsNothing,
+      );
+
+      setting.value = HoldToPeek.always;
+      await tester.pumpAndSettle();
+      expect(peekMode(), TablePeekMode.always);
+    });
+
+    testWidgets('without a scope the table keeps the default', (tester) async {
+      const table = LiveTableHandle(
+        sessionId: 'friday-cards',
+        title: 'Friday cards',
+        displayName: 'Alice',
+        isHost: true,
+      );
+      final transport = _SwitchTableTransport();
+      final sync = TableReadSync(
+        sessionId: table.sessionId,
+        transport: transport,
+        tokens: _Tokens(),
+      );
+      final commands = TableCommandSync(
+        reads: sync,
+        transport: transport,
+        tokens: _Tokens(),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DekkiTheme.light(),
+          home: LiveTablePage(table: table, sync: sync, commands: commands),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TableScreen>(find.byType(TableScreen)).peekMode,
+        TablePeekMode.nearby,
+      );
+    });
+  });
 }
 
 /// Pumps the live page on a four-seat Hearts table where Alice leads,
