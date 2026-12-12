@@ -1,10 +1,11 @@
 # On-call runbook
 
 How alerts reach on-call and what to do when one fires (#101). The
-alerts, dashboard and budget are declared in
+alerts and dashboard are declared in
 `infra/modules/observability` and instantiated per environment by
-`infra/envs/<env>/observability.tf`; this runbook is the human side
-of that wiring.
+`infra/envs/<env>/observability.tf` (the billing budget lives in
+the operator-only root, `infra/operator/`); this runbook is the
+human side of that wiring.
 
 ## Routing
 
@@ -21,7 +22,7 @@ of that wiring.
   current spend. Budget alerts go to the same billing notification
   setup as the project, not to the alert email above.
 
-## The four alerts
+## The five alerts
 
 All thresholds are placeholders tuned from staging traffic, not
 measured figures (defaults in
@@ -30,6 +31,7 @@ measured figures (defaults in
 | Alert | Fires when | First check |
 | --- | --- | --- |
 | RPC errors | More than 10 RPC errors in 5 minutes (default) | Cloud Logging: `jsonPayload.event="rpc"` with `code != ok`; the operations dashboard ("Dekki `<env>` — operations") shows the error breakdown by method. |
+| CreateSession errors | First qualifying error in 5 minutes (default threshold 0; `invalid_argument` excluded, #587) | Cloud Logging: `jsonPayload.event="rpc"`, `method="CreateSession"`, `code` neither `ok` nor `invalid_argument`. A user who cannot create a table for a service-side reason. |
 | RPC p95 latency | RPC p95 above 2000 ms over 10 minutes (default) | Compare with the Cloud Run request-latency panel on the same dashboard; a service-side p95 far above the Cloud Run p95 points at Firestore commit latency (see the cost metrics in `docs/architecture.md`). |
 | Invite-lockout spikes | More than 5 lockouts in 10 minutes (default) | In Cloud Logging, filter for `jsonPayload.event="invite_lockout"` in the affected environment. Compare the `code` and `ip` scopes and look for repeated bucket hashes. |
 | Uptime-check failures | A public host is down | Check the uptime-check panel and the Cloud Run service before touching DNS (#53). Uptime checks are off by default (`observability_enable_uptime_checks = false`) until play., api. and the info site answer (#53/#61). |
@@ -39,8 +41,14 @@ measured figures (defaults in
 The service emits one JSON line per RPC (`event="rpc"`, `method`,
 `code`, `latency_ms`, hashed `table`), one per filed report
 (`event="report_filed"`), one per started hand
-(`event="hand_started"`), and one per code or IP lockout that starts
-(`event="invite_lockout"`). On lockout events, `scope` is `code` or `ip`,
+(`event="hand_started"`), one per code or IP lockout that starts
+(`event="invite_lockout"`), one per store commit attempt
+(`event="store_commit"`, hashed `table`, `outcome`, `latency_ms` —
+its successful-commit p95 is the commit-latency series), and one
+per authorized member view (`event="table_liveness"`, hashed
+`table`, lifecycle `phase` — the idle/playing liveness series).
+Successful `GetSession` rpc lines also feed the active-wait poll
+p95 (`dekki_poll_latency_ms`). On lockout events, `scope` is `code` or `ip`,
 and `bucket` is a truncated hash of the rate-limit bucket key. Filter
 in Cloud Logging on `jsonPayload.event`. Table IDs appear only as
 truncated hashes.

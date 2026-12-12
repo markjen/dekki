@@ -19,6 +19,8 @@ output "log_based_metrics" {
     rpc_total              = google_logging_metric.rpc_total.name
     rpc_errors             = google_logging_metric.rpc_errors.name
     rpc_latency_ms         = google_logging_metric.rpc_latency.name
+    poll_latency_ms        = google_logging_metric.poll_latency.name
+    create_session_errors  = google_logging_metric.create_session_errors.name
     hands_started          = google_logging_metric.hands_started.name
     invite_lockouts        = google_logging_metric.invite_lockouts.name
     commit_latency_ms      = google_logging_metric.commit_latency.name
