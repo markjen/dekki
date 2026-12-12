@@ -364,7 +364,7 @@ test('pollEvents resolves with the last cursor when the signal times out mid-rea
   }
 });
 
-test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore and resetChips send the same commands as the Dart client helpers', async () => {
+test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips and moveDeal send the same commands as the Dart client helpers', async () => {
   type SentRequest = ReturnType<typeof fromBinary<typeof ApplyCommandRequestSchema>>;
   const sent: { url: string; request: SentRequest }[] = [];
   const client = new DekkiClient('http://localhost', {
@@ -461,8 +461,14 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
     authorityEpoch: 3n,
   });
   await client.resetChips('table');
+  await client.moveDeal('table', 3, {
+    requestId: 'move-deal-request',
+    expectedStateVersion: 13n,
+    authorityEpoch: 3n,
+  });
+  await client.moveDeal('table', 1);
 
-  assert.equal(sent.length, 17);
+  assert.equal(sent.length, 19);
   for (const { url } of sent) {
     assert.equal(url, 'http://localhost/dekki.card.v1.CardTableService/ApplyCommand');
   }
@@ -484,6 +490,8 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
     restoredDefault,
     reset,
     resetDefault,
+    moved,
+    movedDefault,
   ] = sent.map(({ request }) => request);
   assert.ok(
     readied &&
@@ -502,7 +510,9 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
       restored &&
       restoredDefault &&
       reset &&
-      resetDefault,
+      resetDefault &&
+      moved &&
+      movedDefault,
   );
   assert.equal(readied.sessionId, 'table');
   assert.equal(readied.requestId, 'ready-request');
@@ -625,6 +635,22 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
   assert.equal(resetDefault.command.case, 'resetChips');
   assert.notEqual(resetDefault.requestId, '');
   assert.equal(resetDefault.expectedStateVersion, 0n);
+  assert.equal(moved.sessionId, 'table');
+  assert.equal(moved.requestId, 'move-deal-request');
+  assert.equal(moved.expectedStateVersion, 13n);
+  assert.equal(moved.authorityEpoch, 3n);
+  assert.equal(moved.command.case, 'moveDeal');
+  if (moved.command.case === 'moveDeal') {
+    assert.equal(moved.command.value.seatNumber, 3);
+  }
+  // Default options still send the moveDeal command, with a generated
+  // request ID rather than an empty one.
+  assert.equal(movedDefault.command.case, 'moveDeal');
+  if (movedDefault.command.case === 'moveDeal') {
+    assert.equal(movedDefault.command.value.seatNumber, 1);
+  }
+  assert.notEqual(movedDefault.requestId, '');
+  assert.equal(movedDefault.expectedStateVersion, 0n);
 });
 
 test('entry point exports the command schema and error detail types', () => {
