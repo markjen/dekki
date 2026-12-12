@@ -57,9 +57,13 @@ Deliberate placeholders, all documented on the pages themselves:
 - The **API docs** link points at the public protobuf API in the repo
   (`api/dekki/card/v1`); it moves to the published API docs when #33
   lands.
-- The **deletion page** describes the email request flow that works
-  today; self-serve in-app/web deletion arrives with #97 and the page
-  says so.
+- The **deletion page** describes the shipped in-app flow (Settings →
+  **Delete account** for signed-in players, **Clear guest data** for
+  guests, with a still-finishing deletion resuming the same recorded
+  request) and keeps email as the web path. Self-serve deletion
+  started from the page itself is not available — the static site
+  ships no JavaScript and cannot sign anyone in (sign-in providers
+  are gated under #69) — and the page says so.
 
 The **Play** button points at `https://play.dekki.games`, live since
 Dec 5 2026 (#61); lychee checks it like any other link.

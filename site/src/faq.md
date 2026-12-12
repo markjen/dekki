@@ -52,10 +52,14 @@ Two and Euchre, generated from the pinned rules the game enforces.
 
 ## How do I delete my account and data?
 
-See [account &amp; data deletion](/delete-account/). You can request
-deletion by email today; in-app and self-serve web deletion arrive with
-the account-deletion work tracked in
-[issue #97](https://github.com/markjen/dekki/issues/97).
+See [account &amp; data deletion](/delete-account/). If you're signed
+in, choose **Delete account** in Settings in the app and confirm; if
+deletion is still finishing (for example, a hand hasn't settled),
+choosing it again picks up the same request, even after restarting
+the app. Guests can clear the guest data on their device with
+**Clear guest data** in Settings instead. You can also request
+deletion by email — that is the web path, since this static site
+can't sign you in or start a deletion itself.
 
 ## Where do I get help or report a problem?
 
