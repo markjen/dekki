@@ -65,6 +65,11 @@ pub enum PotsError {
     /// documented way to pay it: a refund layer has no winners.
     #[error("a pot has both a refund seat and winners")]
     RefundWithWinners,
+    /// A pot names a winner who is not in its eligible set, so paying
+    /// it would credit a seat that cannot win the pot (folded, or not
+    /// a contributor to this layer).
+    #[error("winner {0:?} is not eligible for the pot")]
+    IneligibleWinner(Seat),
     /// Pot arithmetic overflowed `u64` (total chips in play exceed it).
     #[error("pot arithmetic overflowed")]
     Overflow,
@@ -265,9 +270,12 @@ fn finish_layer(
 /// example the mid-hand pots from `Holdem::current_pots`, whose winners
 /// are not decided yet), a pot naming both a refund seat and winners
 /// (paying either side would silently ignore the other), a seat listed
-/// twice among one pot's winners (it would be paid a double share), or
-/// a payee of `Seat(0)`, which is not a seat in any hand (seats are
-/// 1-based; [`decompose`] refuses it as [`PotsError::BadSeat`]).
+/// twice among one pot's winners (it would be paid a double share), a
+/// winner outside the pot's eligible set (winners are tied best
+/// eligible contenders, so paying one would break the model's
+/// `Eligibility` invariant), or a payee of `Seat(0)`, which is not a
+/// seat in any hand (seats are 1-based; [`decompose`] refuses it as
+/// [`PotsError::BadSeat`]).
 pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
     let mut totals: BTreeMap<Seat, u64> = BTreeMap::new();
     for pot in pots {
@@ -293,6 +301,9 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             }
             if pot.winners[..index].contains(seat) {
                 return Err(PotsError::DuplicateSeat(*seat));
+            }
+            if !pot.eligible.contains(seat) {
+                return Err(PotsError::IneligibleWinner(*seat));
             }
         }
         let n = u64::from(pot.winners.len() as u32);
@@ -536,6 +547,49 @@ mod tests {
             refund_to: Some(Seat(1)),
         }];
         assert_eq!(credits(&refund).expect("credits"), vec![(Seat(1), 20)]);
+    }
+
+    #[test]
+    fn credits_refuses_a_winner_who_is_not_eligible() {
+        // Regression: `credits` paid every named winner without checking
+        // the pot's eligible set, so a pot naming a folded (or
+        // side-pot-ineligible) seat as winner paid that seat, breaking
+        // the Eligibility invariant. Winners are by definition tied
+        // best *eligible* contenders; `decompose` never produces this
+        // shape, but `Pot` is public and deserializable.
+        let ineligible = vec![Pot {
+            amount: 40,
+            eligible: vec![Seat(2), Seat(3)],
+            winners: vec![Seat(1)],
+            refund_to: None,
+        }];
+        assert_eq!(
+            credits(&ineligible).unwrap_err(),
+            PotsError::IneligibleWinner(Seat(1))
+        );
+        // One ineligible winner among eligible ones refuses the pot
+        // rather than paying a partial split.
+        let mixed = vec![Pot {
+            amount: 40,
+            eligible: vec![Seat(2), Seat(3)],
+            winners: vec![Seat(2), Seat(1)],
+            refund_to: None,
+        }];
+        assert_eq!(
+            credits(&mixed).unwrap_err(),
+            PotsError::IneligibleWinner(Seat(1))
+        );
+        // Eligible winners still split the pot, odd chip first.
+        let eligible = vec![Pot {
+            amount: 41,
+            eligible: vec![Seat(2), Seat(3)],
+            winners: vec![Seat(2), Seat(3)],
+            refund_to: None,
+        }];
+        assert_eq!(
+            credits(&eligible).expect("credits"),
+            vec![(Seat(2), 21), (Seat(3), 20)]
+        );
     }
 
     #[test]
