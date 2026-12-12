@@ -66,8 +66,12 @@ ReportedErrorEvent shape (`@type`, `serviceContext`, scrubbed
 groups there — check Error Reporting first, then filter Cloud
 Logging on `severity>=ERROR` or the event: `event="panic"` (the
 panic hook's scrubbed location + payload), `event="fatal"` (a fatal
-startup/run error; the process then exits non-zero), and
-`event="blocking_worker_failed"` with `reason="panic"` (the worker
-category; the hook's `panic` line carries the payload). A cancelled
-blocking worker stays a `WARNING` with `reason="cancelled"` — an
+startup/run error; the process then exits non-zero).
+`event="panic"` carries a `backtrace` field when `RUST_BACKTRACE=1`
+is set on the service, else a `backtrace_hint` naming that variable.
+A panicked blocking worker adds one `WARNING`
+`event="blocking_worker_failed"` with `reason="panic"` naming the
+worker category — the hook's `panic` line is the single reported
+error for that panic, so Error Reporting counts it once. A cancelled
+blocking worker is the same warning with `reason="cancelled"` — an
 expected shutdown path, not an error.
