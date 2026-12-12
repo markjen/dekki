@@ -145,6 +145,9 @@ final class IdentityToolkitAccountAuthClient implements AccountAuthClient {
         .where((value) => value.name == providerName)
         .firstOrNull;
     if (provider == null) return;
+    // Metadata without a stored credential is stale (e.g. guest data
+    // was cleared); do not present a signed-in session for it.
+    if (!await guestAuth.hasStoredCredential()) return;
     _session = AccountSession.signedIn(
       provider: provider,
       email: await _store.read(_emailKey),
@@ -154,6 +157,9 @@ final class IdentityToolkitAccountAuthClient implements AccountAuthClient {
 
   @override
   Future<SignInOutcome> signInOrUpgrade(AccountProvider provider) async {
+    // A fresh attempt supersedes any target credential held from an
+    // abandoned link flow; never retain it across attempts.
+    _pendingTarget = null;
     final apiKey = this.apiKey;
     if (apiKey == null || apiKey.isEmpty) {
       return const SignInFailed('Sign-in is not available yet.');
@@ -168,8 +174,19 @@ final class IdentityToolkitAccountAuthClient implements AccountAuthClient {
     }
 
     // Attach the guest token so the provider credential links to the
-    // guest in place (same UID) when it is not already taken.
-    final guestToken = await guestAuth.token(refresh: false);
+    // guest in place (same UID) when it is not already taken. If the
+    // guest token is unavailable (transient refresh failure), abort:
+    // signing in without it would create/enter the provider account
+    // standalone and adopting it would orphan the guest's tables.
+    final String? guestToken;
+    try {
+      guestToken = await guestAuth.token(refresh: false);
+    } on Object {
+      return const SignInFailed('Couldn’t sign in. Please try again.');
+    }
+    if (guestToken == null || guestToken.isEmpty) {
+      return const SignInFailed('Couldn’t sign in. Please try again.');
+    }
     final linked = await _signInWithIdp(
       apiKey,
       provider,
@@ -201,13 +218,14 @@ final class IdentityToolkitAccountAuthClient implements AccountAuthClient {
   Future<void> completeAccountLink(AccountSession targetSession) async {
     final pending = _pendingTarget;
     _pendingTarget = null;
-    if (pending != null) {
-      await guestAuth.adoptCredential(
-        idToken: pending.idToken,
-        refreshToken: pending.refreshToken,
-        expiresInSeconds: pending.expiresInSeconds,
-      );
-    }
+    // Without the held target credential there is nothing to adopt;
+    // do not claim a signed-in session over the guest credential.
+    if (pending == null) return;
+    await guestAuth.adoptCredential(
+      idToken: pending.idToken,
+      refreshToken: pending.refreshToken,
+      expiresInSeconds: pending.expiresInSeconds,
+    );
     _session = targetSession;
     await _saveSessionMetadata(targetSession);
   }
@@ -271,10 +289,21 @@ final class IdentityToolkitAccountAuthClient implements AccountAuthClient {
   Future<void> _saveSessionMetadata(AccountSession session) async {
     final provider = session.provider;
     if (provider == null) return;
+    // Metadata without a stored credential is stale (e.g. guest data
+    // was cleared); do not present a signed-in session for it.
+    if (!await guestAuth.hasStoredCredential()) return;
     await _store.write(_providerKey, provider.name);
-    if (session.email != null) await _store.write(_emailKey, session.email!);
+    // Delete rather than keep a previous account's metadata when the
+    // new session has none.
+    if (session.email != null) {
+      await _store.write(_emailKey, session.email!);
+    } else {
+      await _store.delete(_emailKey);
+    }
     if (session.displayName != null) {
       await _store.write(_displayNameKey, session.displayName!);
+    } else {
+      await _store.delete(_displayNameKey);
     }
   }
 

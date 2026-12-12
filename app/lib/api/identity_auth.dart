@@ -142,6 +142,11 @@ final class IdentityPlatformAuth implements TableTokenProvider {
         DateTime.now().millisecondsSinceEpoch + expiresInSeconds * 1000,
   ));
 
+  /// Whether a credential is stored, without minting or refreshing
+  /// one. Used to tell a restored signed-in session from stale
+  /// display metadata after guest data was cleared (#69).
+  Future<bool> hasStoredCredential() async => await _readStored() != null;
+
   /// Drops the stored credential (sign-out, #69). The next [token]
   /// call signs up a fresh guest — a new principal with no tables.
   Future<void> clearCredential() => _clearStored();

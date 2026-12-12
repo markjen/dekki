@@ -256,6 +256,9 @@ void main() {
   });
 
   test('restore reloads signed-in metadata', () async {
+    store.values['dekki.identity.idToken'] = 'signed-in-id-token';
+    store.values['dekki.identity.refreshToken'] = 'signed-in-refresh';
+    store.values['dekki.identity.expiresAtMs'] = '9999999999999';
     store.values['dekki.account.provider'] = 'apple';
     store.values['dekki.account.email'] = 'player@example.com';
     final httpClient = MockClient((request) async => http.Response('{}', 200));
@@ -267,5 +270,57 @@ void main() {
     expect(client.currentSession.isGuest, isFalse);
     expect(client.currentSession.provider, AccountProvider.apple);
     expect(client.currentSession.email, 'player@example.com');
+  });
+
+  test('unavailable guest token aborts instead of orphaning tables', () async {
+    // Stored guest credential is expired and refresh fails
+    // transiently (500): token() answers null and keeps the guest.
+    store.values['dekki.identity.idToken'] = 'expired-guest-token';
+    store.values['dekki.identity.refreshToken'] = 'guest-refresh';
+    store.values['dekki.identity.expiresAtMs'] = '0';
+    final httpClient = MockClient((request) async {
+      requests.add(request);
+      return http.Response('{}', 500);
+    });
+    addTearDown(httpClient.close);
+    final client = buildClient(httpClient);
+
+    final outcome = await client.signInOrUpgrade(AccountProvider.google);
+
+    expect(outcome, isA<SignInFailed>());
+    // Only the refresh attempt happened; no signInWithIdp call.
+    expect(requests, hasLength(1));
+    expect(requests.single.url.host, 'securetoken.googleapis.com');
+    expect(store.values['dekki.identity.idToken'], 'expired-guest-token');
+    expect(client.currentSession.isGuest, isTrue);
+  });
+
+  test('throwing guest token lookup fails cleanly', () async {
+    store.values['dekki.identity.idToken'] = 'expired-guest-token';
+    store.values['dekki.identity.refreshToken'] = 'guest-refresh';
+    store.values['dekki.identity.expiresAtMs'] = '0';
+    final httpClient = MockClient((request) async {
+      requests.add(request);
+      throw http.ClientException('offline');
+    });
+    addTearDown(httpClient.close);
+    final client = buildClient(httpClient);
+
+    final outcome = await client.signInOrUpgrade(AccountProvider.google);
+
+    expect(outcome, isA<SignInFailed>());
+    expect(store.values['dekki.identity.idToken'], 'expired-guest-token');
+  });
+
+  test('restore ignores metadata with no stored credential', () async {
+    store.values['dekki.account.provider'] = 'google';
+    store.values['dekki.account.email'] = 'player@example.com';
+    final httpClient = MockClient((request) async => http.Response('{}', 200));
+    addTearDown(httpClient.close);
+    final client = buildClient(httpClient);
+
+    await client.restore();
+
+    expect(client.currentSession.isGuest, isTrue);
   });
 }

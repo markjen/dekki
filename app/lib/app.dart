@@ -88,7 +88,7 @@ class _DekkiAppState extends State<DekkiApp> {
         credentialSource: const UnavailableProviderCredentialSource(),
         requestUri: widget.config.joinLinkBase,
       );
-      authClient.restore().then((_) {
+      authClient.restore().catchError((Object _) {}).then((_) {
         if (!mounted) return;
         setState(() {
           _accountController = AccountController(
