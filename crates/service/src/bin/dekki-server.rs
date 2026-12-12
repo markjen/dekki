@@ -208,8 +208,7 @@ async fn run(http_client: reqwest::blocking::Client) -> Result<(), Box<dyn std::
             // 403 and deletions stay `Retired` and retry-safe.
             // Reuse the blocking client built before the runtime
             // started (#306): building one here would panic.
-            let deleter =
-                IdentityToolkitDeleter::identity_platform(http_client.clone(), &project);
+            let deleter = IdentityToolkitDeleter::identity_platform(http_client.clone(), &project);
             (
                 AnyVerifier::IdentityPlatform(verifier),
                 Some(refresher),
