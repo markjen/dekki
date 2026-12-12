@@ -137,6 +137,12 @@ impl BigTwoState {
         self.stop_on_first_out
     }
 
+    /// Who led this hand, and whether its opening play had to contain 3♦.
+    #[must_use]
+    pub const fn opening(&self) -> OpeningRule {
+        self.opening
+    }
+
     /// The combination on the table, sorted ascending; empty on a fresh lead.
     #[must_use]
     pub fn current_play(&self) -> &[Card] {

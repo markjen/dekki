@@ -150,9 +150,13 @@ impl BigTwoRun {
     ///
     /// The hand has no full finishing order yet, was played under the
     /// other ending than this run selected (`stop_on_first_out` differs
-    /// from the state's — [`Self::start_hand`] deals every hand under
-    /// the run's own option, so such a hand was not dealt by this run),
-    /// or this run's numbering disagrees with its results: `hand_number`
+    /// from the state's) or opened under a different rule than this run
+    /// deals its next hand with ([`Self::next_config`]'s opening — 3♦
+    /// for hand 1 and every hand of a `three_diamonds_every_hand` run,
+    /// the previous winner otherwise; [`Self::start_hand`] deals every
+    /// hand under the run's own options, so such a hand was not dealt
+    /// by this run), or this run's numbering disagrees with its
+    /// results: `hand_number`
     /// is the next hand to play (1-based), so a run built by
     /// [`Self::new`] and advanced here always has
     /// `hand_number == results.len() + 1`. Each is refused without
@@ -166,7 +170,10 @@ impl BigTwoRun {
         let Some(next_hand_number) = self.hand_number.checked_add(1) else {
             return Err(BigTwoError::HandIncomplete);
         };
-        if !self.numbering_is_consistent() || state.stop_on_first_out() != self.stop_on_first_out {
+        if !self.numbering_is_consistent()
+            || state.stop_on_first_out() != self.stop_on_first_out
+            || state.opening() != self.next_config().opening
+        {
             return Err(BigTwoError::HandIncomplete);
         }
         let result = hand_result(state, cards).ok_or(BigTwoError::HandIncomplete)?;
@@ -443,6 +450,90 @@ mod tests {
             assert_eq!(matching.hand_number, 2);
             assert_eq!(matching.results.len(), 1);
         }
+    }
+
+    #[test]
+    fn finish_hand_refuses_a_hand_opened_under_a_different_rule() {
+        // `start_hand` deals each hand under the opening `next_config`
+        // picks for it — 3♦ for hand 1 (and every hand when
+        // `three_diamonds_every_hand`), the previous hand's winner
+        // otherwise — so a completed hand opened any other way was not
+        // dealt by this run: folding it would count a result whose
+        // leader the run never chose (a later hand's winner leading
+        // hand 1, the 3♦ holder leading over the previous winner, or
+        // the wrong seat leading as "previous winner") and let its
+        // winner lead the next hand. Refuse without mutating the run,
+        // as with the other ending.
+        let result_won_by = |winner: Seat| {
+            // A genuine standard-ending result: winner and the next two
+            // seats empty, last seat still holding cards.
+            let mut order = vec![winner];
+            order.extend(all_seats_for_test().into_iter().filter(|s| *s != winner));
+            let mut cards_left = [0; SEATS as usize];
+            cards_left[(order[3].0 - 1) as usize] = 4;
+            HandResult {
+                finish_order: order,
+                cards_left,
+            }
+        };
+        let run_after = |winner: Seat, three_diamonds_every_hand: bool| BigTwoRun {
+            results: vec![result_won_by(winner)],
+            hand_number: 2,
+            three_diamonds_every_hand,
+            stop_on_first_out: false,
+        };
+        let completed = |run: &BigTwoRun, seed: u64| {
+            let mut entropy = DeterministicEntropy::new(seed);
+            let dealt = run.start_hand(&mut entropy).expect("deal a hand");
+            play_hand(&dealt.transition.state, &dealt.transition.cards)
+        };
+
+        // A previous-winner-led hand does not fold as hand 1, nor into
+        // a run whose previous winner is a different seat, nor into a
+        // `three_diamonds_every_hand` run.
+        let (state, cards) = completed(&run_after(Seat(3), false), 26);
+        assert_eq!(state.opening(), OpeningRule::PreviousWinnerLeads(Seat(3)));
+        for mut run in [
+            BigTwoRun::new(),
+            run_after(Seat(1), false),
+            run_after(Seat(3), true),
+        ] {
+            let before = run.clone();
+            assert_eq!(
+                run.finish_hand(&state, &cards),
+                Err(BigTwoError::HandIncomplete),
+                "run {before:?}"
+            );
+            assert_eq!(run, before);
+        }
+        // The same hand still folds into the run that dealt it.
+        run_after(Seat(3), false)
+            .finish_hand(&state, &cards)
+            .expect("matching opening folds");
+
+        // A 3♦-opened hand does not fold as a later hand the previous
+        // winner should have led.
+        let (state, cards) = completed(&BigTwoRun::new(), 27);
+        assert_eq!(state.opening(), OpeningRule::ThreeOfDiamonds);
+        let mut run = run_after(Seat(3), false);
+        let before = run.clone();
+        assert_eq!(
+            run.finish_hand(&state, &cards),
+            Err(BigTwoError::HandIncomplete)
+        );
+        assert_eq!(run, before);
+        // It still folds as hand 1, and as a later hand of a
+        // `three_diamonds_every_hand` run.
+        BigTwoRun::new()
+            .finish_hand(&state, &cards)
+            .expect("hand 1 folds");
+        run_after(Seat(3), true)
+            .finish_hand(&state, &cards)
+            .expect("3♦ every hand folds");
+    }
+
+    fn all_seats_for_test() -> [Seat; SEATS as usize] {
+        [Seat(1), Seat(2), Seat(3), Seat(4)]
     }
 
     #[test]
