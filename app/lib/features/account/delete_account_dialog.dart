@@ -7,13 +7,16 @@ import 'package:material_ui/material_ui.dart';
 /// player" in other players' history, and deletes the sign-in
 /// credentials after the last table retires. A hand in progress
 /// finishes first. Returns true when the user confirms, false otherwise.
+///
+/// The title is a heading so a screen reader user can jump to the
+/// question before the consequences are read.
 class DeleteAccountDialog extends StatelessWidget {
   const DeleteAccountDialog({super.key});
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Delete your account?'),
+      title: Semantics(header: true, child: const Text('Delete your account?')),
       content: const Text(
         'This retires your membership on every table and replaces your '
         'name with "Deleted player" in other players\u2019 history. Your '
@@ -55,7 +58,7 @@ class ClearGuestDataDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Clear guest data?'),
+      title: Semantics(header: true, child: const Text('Clear guest data?')),
       content: const Text(
         'This removes the guest data stored on this phone. Tables hosted '
         'on this phone keep their history. This can\u2019t be undone.',
