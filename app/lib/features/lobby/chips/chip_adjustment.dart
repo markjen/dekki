@@ -10,13 +10,18 @@
 /// * `Chips::apply` (`crates/table/src/chips`): a bulk batch is non-empty
 ///   and holds at most `MAX_BULK_ADJUSTMENTS` (100) adjustments; the
 ///   engine applies it atomically or refuses it as a whole.
+/// * The table limits, from the session view's `chip_limits` (#100):
+///   a positive adjustment may not take the stack above the table
+///   maximum nor the table's issued total above the ceiling, and the
+///   default stack may not exceed either. When the view carries no
+///   limits (a server that predates the field) these checks are
+///   skipped and the server's refusal at commit is the answer.
 ///
-/// Two server checks have no client-side mirror and are refused at
-/// commit instead: the table maximum and the ceiling on what an
-/// adjustment may add (the projection carries no limits), and authority
-/// (the actor must be the current leader, between hands). The sheet
-/// disables editing during a hand; a refused draft still shows the
-/// refreshed lobby, never an error toast, per the lobby's `_submit`.
+/// Authority has no client-side mirror beyond hiding the controls: the
+/// actor must be the current leader, between hands, and the server
+/// re-checks at commit. The sheet disables editing during a hand; a
+/// refused draft still shows the refreshed lobby, never an error toast,
+/// per the lobby's `_submit`.
 library;
 
 import 'package:fixnum/fixnum.dart';
@@ -29,6 +34,71 @@ import '../lobby_view_model.dart';
 /// The most adjustments one bulk command may carry
 /// (`MAX_BULK_ADJUSTMENTS`, `crates/table/src/chips`, #63).
 const int maxBulkAdjustments = 100;
+
+/// The table's chip limits from the session view (#100,
+/// `dekki_ledger::Limits` plus the ledger's issued total).
+class TableChipLimits {
+  const TableChipLimits({
+    required this.tableMaximum,
+    required this.ceiling,
+    required this.issued,
+  });
+
+  /// The view's limits, or null when the server sent none (it predates
+  /// the field), so callers skip the limit checks.
+  static TableChipLimits? fromSession(SessionView session) {
+    if (!session.hasChipLimits()) return null;
+    final limits = session.chipLimits;
+    return TableChipLimits(
+      tableMaximum: limits.tableMaximum.toInt(),
+      ceiling: limits.ceiling.toInt(),
+      issued: limits.issued.toInt(),
+    );
+  }
+
+  /// The largest stack a host adjustment or the default stack may set.
+  final int tableMaximum;
+
+  /// The most chips the table may issue in total.
+  final int ceiling;
+
+  /// The chips issued so far, including any committed to a hand.
+  final int issued;
+
+  /// Why a positive change of [delta] to a stack of [previousBalance]
+  /// would be refused, with [issued] as the table total before it, or
+  /// null when it fits. Mirrors `Ledger::adjust`: the stack is capped by
+  /// the table maximum and the total by the ceiling. A reduction is
+  /// never capped.
+  String? exceededBy({
+    required int previousBalance,
+    required int delta,
+    required int issued,
+  }) {
+    if (delta <= 0) return null;
+    if (previousBalance + delta > tableMaximum) {
+      return 'That puts the stack above the table maximum of '
+          '${formatChips(tableMaximum)}';
+    }
+    if (issued + delta > ceiling) {
+      return 'That issues more than the table limit of '
+          '${formatChips(ceiling)} chips';
+    }
+    return null;
+  }
+
+  /// Why [amount] cannot be the default stack, or null when it can.
+  /// Mirrors `ChipCommand::SetDefaultStack`.
+  String? defaultStackError(int amount) {
+    if (amount > tableMaximum) {
+      return 'The table maximum is ${formatChips(tableMaximum)}';
+    }
+    if (amount > ceiling) {
+      return 'The table limit is ${formatChips(ceiling)}';
+    }
+    return null;
+  }
+}
 
 /// Formats a signed chip change the way the mockups show it: `+1,000`,
 /// `-500`.
@@ -94,8 +164,19 @@ class ChipAdjustmentDraft {
   String get signedChange => formatSignedChips(delta);
 
   /// Why this draft cannot be submitted yet, or null when it can.
-  /// Mirrors `Ledger::adjust` (#63).
-  String? validate() {
+  /// Mirrors `Ledger::adjust` (#63), including the table [limits] when
+  /// the session view carries them (#100).
+  String? validate({TableChipLimits? limits}) {
+    final error = _validateShape();
+    if (error != null || limits == null) return error;
+    return limits.exceededBy(
+      previousBalance: previousBalance,
+      delta: delta,
+      issued: limits.issued,
+    );
+  }
+
+  String? _validateShape() {
     if (reason.trim().isEmpty) {
       return 'Add a reason first';
     }
@@ -136,7 +217,12 @@ class ChipBulkDraft {
   final String reason;
 
   /// Why this batch cannot be submitted yet, or null when it can.
-  String? validate() {
+  ///
+  /// With [limits] (#100) the batch is checked the way the engine
+  /// applies it: in order, each adjustment against the issued total the
+  /// ones before it left, so a batch that passes the ceiling part-way
+  /// through is refused here as the server refuses it as a whole.
+  String? validate({TableChipLimits? limits}) {
     if (adjustments.isEmpty) {
       return 'Nothing to change';
     }
@@ -146,9 +232,17 @@ class ChipBulkDraft {
     if (reason.trim().isEmpty) {
       return 'Add a reason first';
     }
+    var issued = limits?.issued ?? 0;
     for (final adjustment in adjustments) {
-      final error = adjustment.validate();
+      final error =
+          adjustment._validateShape() ??
+          limits?.exceededBy(
+            previousBalance: adjustment.previousBalance,
+            delta: adjustment.delta,
+            issued: issued,
+          );
       if (error != null) return error;
+      issued += adjustment.delta;
     }
     return null;
   }

@@ -1,6 +1,7 @@
 import 'package:dekki/api/gen/dekki/card/v1/commands.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
 import 'package:dekki/core/core.dart';
+import 'package:dekki/features/lobby/chips/chip_adjustment.dart';
 import 'package:dekki/features/lobby/chips/host_chips_sheet.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,6 +30,7 @@ Future<void> _pump(
   bool handInProgress = false,
   String viewerMemberId = 'priya',
   int defaultStack = 1000,
+  TableChipLimits? chipLimits,
 }) async {
   tester.view.physicalSize = const Size(390, 1200);
   tester.view.devicePixelRatio = 1.0;
@@ -45,6 +47,7 @@ Future<void> _pump(
           viewerMemberId: viewerMemberId,
           leaderMemberId: 'priya',
           handInProgress: handInProgress,
+          chipLimits: chipLimits,
           onSubmit: captured.add,
         ),
       ),
@@ -324,6 +327,67 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('host-chips-bulk-back')));
     await tester.pumpAndSettle();
     expect(find.text('Top up everyone below'), findsOneWidget);
+    expect(captured, isEmpty);
+  });
+
+  testWidgets('a grant above the table maximum is refused in the sheet', (
+    tester,
+  ) async {
+    final captured = <ApplyCommandRequest>[];
+    await _pump(
+      tester,
+      captured,
+      chipLimits: const TableChipLimits(
+        tableMaximum: 3000,
+        ceiling: 10000,
+        issued: 4050,
+      ),
+    );
+    await _selectLeo(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('host-chips-amount')),
+      '3500',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('host-chips-reason')),
+      'rebuy',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('That puts the stack above the table maximum of 3,000'),
+      findsOneWidget,
+    );
+    final apply = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('host-chips-apply')),
+    );
+    expect(apply.onPressed, isNull);
+    expect(captured, isEmpty);
+  });
+
+  testWidgets('a default stack above the table maximum cannot be set', (
+    tester,
+  ) async {
+    final captured = <ApplyCommandRequest>[];
+    await _pump(
+      tester,
+      captured,
+      defaultStack: 0,
+      chipLimits: const TableChipLimits(
+        tableMaximum: 3000,
+        ceiling: 10000,
+        issued: 4050,
+      ),
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('host-chips-default-stack')),
+      '3500',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('The table maximum is 3,000'), findsOneWidget);
+    final set = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('host-chips-set-default-stack')),
+    );
+    expect(set.onPressed, isNull);
     expect(captured, isEmpty);
   });
 

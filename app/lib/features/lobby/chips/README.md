@@ -5,9 +5,11 @@ Host chips UI (owned by #100).
   #63 engine enforces where the client can know the answer (reason
   required, non-zero amount, sign matches the kind, new balance at or
   above zero), plus the top-up-below batch builder and ledger kind
-  labels. The table maximum and ceiling have no client-side mirror —
-  the projection carries no limits — so an over-maximum grant is
-  refused at commit.
+  labels. `TableChipLimits` mirrors the table maximum and issued-chip ceiling
+  from `SessionView.chip_limits`, so an over-limit grant, bulk batch or
+  default stack is explained before it is sent; without the field the
+  server's refusal is the answer. Authority (who may adjust) is still
+  checked only at commit.
 - `host_chips_sheet.dart` — the "Host: adjust chips" mockup: default
   stack, per-member edits showing before / signed change / after with
   a required reason, and bulk top-up through a review list. Disabled

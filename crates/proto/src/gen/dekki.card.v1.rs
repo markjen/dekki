@@ -2229,11 +2229,40 @@ pub struct SessionView {
     /// correct after the switch reseats the table.
     #[prost(message, repeated, tag="18")]
     pub saved_run_scores: ::prost::alloc::vec::Vec<SavedRunScore>,
+    /// The table's chip limits and how many chips it has issued (#100),
+    /// so the host chips sheet can explain an over-limit adjustment
+    /// before sending it. The server still enforces every limit at
+    /// commit; absent from a server that predates the field, in which
+    /// case the client skips the limit checks and relies on the refusal.
+    #[prost(message, optional, tag="20")]
+    pub chip_limits: ::core::option::Option<ChipLimits>,
 }
 impl ::prost::Name for SessionView {
 const NAME: &'static str = "SessionView";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.SessionView".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.SessionView".into() }}
+/// The table's chip limits (#100, `dekki_ledger::Limits`). Every amount
+/// is at most 2^53 - 1, so it is exact in a JSON number.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct ChipLimits {
+    /// The largest stack a host adjustment (grant or positive correction)
+    /// or the default stack may set. Winnings are not capped by it.
+    #[prost(uint64, tag="1")]
+    pub table_maximum: u64,
+    /// The most chips the table may issue in total.
+    #[prost(uint64, tag="2")]
+    pub ceiling: u64,
+    /// The chips issued so far: every stack plus any chips committed to
+    /// the hand in progress. A positive adjustment raises it by its
+    /// amount and is refused when the result would pass `ceiling`.
+    #[prost(uint64, tag="3")]
+    pub issued: u64,
+}
+impl ::prost::Name for ChipLimits {
+const NAME: &'static str = "ChipLimits";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ChipLimits".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ChipLimits".into() }}
 /// One game's saved run scores: the outgoing run's per-member scores,
 /// kept under its game when a switch leaves it (#84 `HistoryKeptOnSwitch`).
 #[allow(clippy::derive_partial_eq_without_eq)]

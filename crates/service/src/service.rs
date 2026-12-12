@@ -1824,6 +1824,17 @@ where
             // member-keyed at the switch that left the game, so the
             // switch sheet can show the target game's kept scores.
             saved_run_scores: state.saved_scores.clone(),
+            // The chip limits and issued total (#100), so the host
+            // chips sheet can explain an over-limit adjustment before
+            // sending it. The ledger still enforces both at commit.
+            chip_limits: {
+                let limits = state.chips.limits();
+                Some(dekki_proto::v1::ChipLimits {
+                    table_maximum: limits.table_maximum,
+                    ceiling: limits.ceiling,
+                    issued: state.chips.ledger().issued(),
+                })
+            },
         })
     }
 }

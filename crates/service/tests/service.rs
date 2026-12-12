@@ -1585,6 +1585,15 @@ async fn host_chip_commands_round_trip() {
     assert_eq!(applied.committed_state_version, 3);
     let session = applied.session.expect("apply returns a session");
     assert_eq!(session.members[0].stack, 500);
+    // The view mirrors the table's chip limits and issued total (#100).
+    assert_eq!(
+        session.chip_limits,
+        Some(dekki_proto::v1::ChipLimits {
+            table_maximum: dekki_ledger::AMOUNT_CEILING,
+            ceiling: dekki_ledger::AMOUNT_CEILING,
+            issued: 500,
+        })
+    );
 
     // Replaying the same grant returns the original receipt.
     let (status, replayed) = proto::<ApplyCommandRequest, ApplyCommandResponse>(

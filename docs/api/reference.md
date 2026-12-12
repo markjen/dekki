@@ -69,7 +69,11 @@ unauthenticated.
   `event_cursor`, `authority_epoch`, `authority`, `phase`,
   `owner_member_id`, `viewer_member_id`, `members`, `selected_rules`,
   `active_hand`, `join_code` (owner only),
-  `default_stack`, `game_run_id`, `game_scores`.
+  `default_stack`, `game_run_id`, `game_scores`, `chip_limits`.
+- **`ChipLimits`** — `table_maximum` (the largest stack a host grant
+  may leave), `ceiling` (the most chips the table may ever issue) and
+  `issued` (chips issued so far), so a client can explain an
+  over-limit grant before sending it. Absent from older servers.
 - **`MemberView`** — `member_id`, `display_name`, `seat_number`
   (absent on the rail), `stack`, `ready`, `blocked_by_viewer`
   (whether the viewer blocked this member, #71; the reverse is never

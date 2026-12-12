@@ -1620,6 +1620,7 @@ class SessionView extends $pb.GeneratedMessage {
     $core.Iterable<$1.GameScore>? gameScores,
     $core.String? leaderMemberId,
     $core.Iterable<SavedRunScore>? savedRunScores,
+    ChipLimits? chipLimits,
   }) {
     final $result = create();
     if (sessionId != null) {
@@ -1676,6 +1677,9 @@ class SessionView extends $pb.GeneratedMessage {
     if (savedRunScores != null) {
       $result.savedRunScores.addAll(savedRunScores);
     }
+    if (chipLimits != null) {
+      $result.chipLimits = chipLimits;
+    }
     return $result;
   }
   SessionView._() : super();
@@ -1729,6 +1733,8 @@ class SessionView extends $pb.GeneratedMessage {
     ..pc<SavedRunScore>(
         18, _omitFieldNames ? '' : 'savedRunScores', $pb.PbFieldType.PM,
         subBuilder: SavedRunScore.create)
+    ..aOM<ChipLimits>(20, _omitFieldNames ? '' : 'chipLimits',
+        subBuilder: ChipLimits.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -1975,6 +1981,130 @@ class SessionView extends $pb.GeneratedMessage {
   /// correct after the switch reseats the table.
   @$pb.TagNumber(18)
   $core.List<SavedRunScore> get savedRunScores => $_getList(17);
+
+  /// The table's chip limits and how many chips it has issued (#100),
+  /// so the host chips sheet can explain an over-limit adjustment
+  /// before sending it. The server still enforces every limit at
+  /// commit; absent from a server that predates the field, in which
+  /// case the client skips the limit checks and relies on the refusal.
+  @$pb.TagNumber(20)
+  ChipLimits get chipLimits => $_getN(18);
+  @$pb.TagNumber(20)
+  set chipLimits(ChipLimits v) {
+    setField(20, v);
+  }
+
+  @$pb.TagNumber(20)
+  $core.bool hasChipLimits() => $_has(18);
+  @$pb.TagNumber(20)
+  void clearChipLimits() => clearField(20);
+  @$pb.TagNumber(20)
+  ChipLimits ensureChipLimits() => $_ensure(18);
+}
+
+/// The table's chip limits (#100, `dekki_ledger::Limits`). Every amount
+/// is at most 2^53 - 1, so it is exact in a JSON number.
+class ChipLimits extends $pb.GeneratedMessage {
+  factory ChipLimits({
+    $fixnum.Int64? tableMaximum,
+    $fixnum.Int64? ceiling,
+    $fixnum.Int64? issued,
+  }) {
+    final $result = create();
+    if (tableMaximum != null) {
+      $result.tableMaximum = tableMaximum;
+    }
+    if (ceiling != null) {
+      $result.ceiling = ceiling;
+    }
+    if (issued != null) {
+      $result.issued = issued;
+    }
+    return $result;
+  }
+  ChipLimits._() : super();
+  factory ChipLimits.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory ChipLimits.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ChipLimits',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..a<$fixnum.Int64>(
+        1, _omitFieldNames ? '' : 'tableMaximum', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(2, _omitFieldNames ? '' : 'ceiling', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..a<$fixnum.Int64>(3, _omitFieldNames ? '' : 'issued', $pb.PbFieldType.OU6,
+        defaultOrMaker: $fixnum.Int64.ZERO)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  ChipLimits clone() => ChipLimits()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  ChipLimits copyWith(void Function(ChipLimits) updates) =>
+      super.copyWith((message) => updates(message as ChipLimits)) as ChipLimits;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ChipLimits create() => ChipLimits._();
+  ChipLimits createEmptyInstance() => create();
+  static $pb.PbList<ChipLimits> createRepeated() => $pb.PbList<ChipLimits>();
+  @$core.pragma('dart2js:noInline')
+  static ChipLimits getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ChipLimits>(create);
+  static ChipLimits? _defaultInstance;
+
+  /// The largest stack a host adjustment (grant or positive correction)
+  /// or the default stack may set. Winnings are not capped by it.
+  @$pb.TagNumber(1)
+  $fixnum.Int64 get tableMaximum => $_getI64(0);
+  @$pb.TagNumber(1)
+  set tableMaximum($fixnum.Int64 v) {
+    $_setInt64(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasTableMaximum() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearTableMaximum() => clearField(1);
+
+  /// The most chips the table may issue in total.
+  @$pb.TagNumber(2)
+  $fixnum.Int64 get ceiling => $_getI64(1);
+  @$pb.TagNumber(2)
+  set ceiling($fixnum.Int64 v) {
+    $_setInt64(1, v);
+  }
+
+  @$pb.TagNumber(2)
+  $core.bool hasCeiling() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearCeiling() => clearField(2);
+
+  /// The chips issued so far: every stack plus any chips committed to
+  /// the hand in progress. A positive adjustment raises it by its
+  /// amount and is refused when the result would pass `ceiling`.
+  @$pb.TagNumber(3)
+  $fixnum.Int64 get issued => $_getI64(2);
+  @$pb.TagNumber(3)
+  set issued($fixnum.Int64 v) {
+    $_setInt64(2, v);
+  }
+
+  @$pb.TagNumber(3)
+  $core.bool hasIssued() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearIssued() => clearField(3);
 }
 
 /// One game's saved run scores: the outgoing run's per-member scores,
