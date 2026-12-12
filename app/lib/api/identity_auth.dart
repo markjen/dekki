@@ -217,11 +217,15 @@ final class IdentityPlatformAuth implements TableTokenProvider {
     } on Object {
       return _cached;
     }
+    // A failed write means durable storage does not hold the current
+    // credential — it may hold a previous guest or a mixed triple
+    // from a partial write — so the in-memory credential wins (#737).
+    if (_storeWriteFailed && _cached != null) return _cached;
     if (idToken == null || refreshToken == null || expiresAt == null) {
-      return _storeWriteFailed ? _cached : null;
+      return null;
     }
     final expiresAtMs = int.tryParse(expiresAt);
-    if (expiresAtMs == null) return _storeWriteFailed ? _cached : null;
+    if (expiresAtMs == null) return null;
     return (
       idToken: idToken,
       refreshToken: refreshToken,

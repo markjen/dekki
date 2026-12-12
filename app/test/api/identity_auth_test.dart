@@ -39,6 +39,24 @@ final class ThrowingStore implements SecureValueStore {
   Future<void> delete(String key) async => throw StateError('store delete');
 }
 
+/// [SecureValueStore] whose reads work but writes throw, like quota or
+/// private-mode failures over a previously stored credential (#737).
+final class WriteThrowingStore implements SecureValueStore {
+  final values = <String, String>{};
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String value) async =>
+      throw StateError('store write');
+
+  @override
+  Future<void> delete(String key) async {
+    values.remove(key);
+  }
+}
+
 void main() {
   test('no API key answers null without a network call', () async {
     var calls = 0;
@@ -466,6 +484,47 @@ void main() {
       store.values.clear();
       expect(await auth.token(refresh: false), 'id-2');
       expect(signUps, 2);
+    },
+  );
+
+  test(
+    'a write-throwing store does not flip back to the old guest (#737)',
+    () async {
+      var signUps = 0;
+      final client = MockClient((request) async {
+        if (request.url.host == 'securetoken.googleapis.com') {
+          // The stored guest's refresh token is dead.
+          return http.Response('{}', 400);
+        }
+        signUps++;
+        return http.Response(
+          jsonEncode({
+            'idToken': 'id-$signUps',
+            'refreshToken': 'rt-$signUps',
+            'localId': 'user-$signUps',
+            'expiresIn': '3600',
+          }),
+          200,
+        );
+      });
+      addTearDown(client.close);
+
+      // Reads work and return the old, expired guest; writes throw, so
+      // the fresh guest can only live in memory.
+      final store = WriteThrowingStore()
+        ..values['dekki.identity.idToken'] = 'id-old'
+        ..values['dekki.identity.refreshToken'] = 'rt-old'
+        ..values['dekki.identity.expiresAtMs'] = '0';
+      final auth = IdentityPlatformAuth(
+        apiKey: 'test-key',
+        store: store,
+        httpClient: client,
+      );
+      expect(await auth.token(refresh: false), 'id-1');
+      // The next call must keep the fresh principal from memory, not
+      // re-read the old stored guest and mint yet another one.
+      expect(await auth.token(refresh: false), 'id-1');
+      expect(signUps, 1);
     },
   );
 

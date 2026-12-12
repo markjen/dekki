@@ -102,9 +102,9 @@ Map<String, String> _headers(String? token) => {
   if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
 };
 
-/// Default timeout for invite/session RPCs, matching
-/// `ConnectTableTransport` so stalled mobile connections fail into the
-/// caller's retry instead of hanging indefinitely (#737).
+/// Default timeout for invite/session RPCs, so stalled mobile
+/// connections fail into the caller's retry instead of hanging
+/// indefinitely (#737).
 const Duration defaultInviteTimeout = Duration(seconds: 15);
 
 /// Create a session (table) over Connect ProtoJSON.
