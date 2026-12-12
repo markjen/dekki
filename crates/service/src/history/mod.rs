@@ -23,7 +23,10 @@
 //! hand's history window: selection is only possible between hands,
 //! so the next run's `GameSelected` is never part of the hand before
 //! it, and no chip or settlement row after a selection is attributed
-//! to that hand.
+//! to that hand. A settled hand's replay ends with a `HandCompleted`
+//! event carrying the same summary as the response, placed at the
+//! last settlement-proving row's cursor and version; an in-progress
+//! hand has no such event.
 //!
 //! `GetHand` card faces are decided by the #55 visibility function:
 //! the hand's stored public card events (#452) are replayed through
@@ -45,8 +48,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use dekki_auth::{Principal, Verifier};
 use dekki_proto::v1::{
-    CardList, CardsRevealed, ChipEntry, EventView, GetHandRequest, GetHandResponse, HandOutcome,
-    HandStarted, ListChipEntriesRequest, ListChipEntriesResponse, ListHandsRequest,
+    CardList, CardsRevealed, ChipEntry, EventView, GetHandRequest, GetHandResponse, HandCompleted,
+    HandOutcome, HandStarted, ListChipEntriesRequest, ListChipEntriesResponse, ListHandsRequest,
     ListHandsResponse, ListMySessionsRequest, ListMySessionsResponse, MemberAmount, PlayedCards,
     SessionSummary, event_view,
 };
@@ -111,7 +114,14 @@ where
         Ok(ListHandsResponse {
             hands: items
                 .iter()
-                .map(|start| summarize_hand(start, settlements.get(&start.hand_id)))
+                .map(|start| {
+                    summarize_hand(
+                        start,
+                        settlements
+                            .get(&start.hand_id)
+                            .map(|found| &found.settlement),
+                    )
+                })
                 .collect(),
             next_page_token,
         })
@@ -153,14 +163,37 @@ where
                     )
             })
             .collect();
-        let projected = project_hand_events(&hand_events, &start.hand_id);
+        let mut projected = project_hand_events(&hand_events, &start.hand_id);
+        let settlements = hand_settlements(&events);
+        let summary = summarize_hand(
+            start,
+            settlements
+                .get(&start.hand_id)
+                .map(|found| &found.settlement),
+        );
+        // A settled hand's replay ends with its completion: the wire
+        // event carries the same summary as the response, at the last
+        // settlement-proving row's cursor and version. That row is a
+        // chip event, which the replay itself never emits, so the
+        // cursor cannot collide with a projected event.
+        if let Some(found) = settlements.get(&start.hand_id) {
+            let completed = EventView {
+                cursor: found.terminal_cursor,
+                state_version: found.terminal_version,
+                hand_id: Some(start.hand_id.clone()),
+                event: Some(event_view::Event::HandCompleted(HandCompleted {
+                    summary: Some(summary.clone()),
+                })),
+            };
+            let at = projected.partition_point(|view| view.cursor < completed.cursor);
+            projected.insert(at, completed);
+        }
         let page_size = clamp_page_size(request.page_size);
         let after = decode_page_token(&request.page_token)?;
         let (items, next_page_token) =
             page(&projected, |view| view.cursor, after, false, page_size);
-        let settlements = hand_settlements(&events);
         Ok(GetHandResponse {
-            hand: Some(summarize_hand(start, settlements.get(&start.hand_id))),
+            hand: Some(summary),
             events: items.into_iter().cloned().collect(),
             next_page_token,
         })
@@ -458,12 +491,23 @@ fn hand_starts(events: &[Sequenced<TableEvent>]) -> Vec<HandStart> {
 /// still in progress, or a score-only hand the log carries no result
 /// for — has no settlement here. Scores and the completion time are
 /// not in the log, so they stay unset.
-fn hand_settlements(events: &[Sequenced<TableEvent>]) -> BTreeMap<String, HandSettlement> {
+/// A hand's settlement plus where its replay completion event sits:
+/// the cursor and version of the last row that proves the outcome
+/// (the last award for a played hand, the last refund for a void).
+struct FoundSettlement {
+    settlement: HandSettlement,
+    terminal_cursor: u64,
+    terminal_version: u64,
+}
+
+fn hand_settlements(events: &[Sequenced<TableEvent>]) -> BTreeMap<String, FoundSettlement> {
     #[derive(Default)]
     struct Rows {
         awards: BTreeMap<MemberId, u64>,
         committed: i128,
         refunded: i128,
+        last_award: Option<(u64, u64)>,
+        last_refund: Option<(u64, u64)>,
     }
     let mut by_hand: BTreeMap<String, Rows> = BTreeMap::new();
     let mut current: Option<String> = None;
@@ -486,6 +530,7 @@ fn hand_settlements(events: &[Sequenced<TableEvent>]) -> BTreeMap<String, HandSe
                         {
                             let total = rows.awards.entry(entry.member).or_default();
                             *total = total.saturating_add(amount);
+                            rows.last_award = Some((sequenced.cursor, sequenced.version));
                         }
                     }
                     dekki_ledger::Reason::Commit(_) => {
@@ -493,6 +538,7 @@ fn hand_settlements(events: &[Sequenced<TableEvent>]) -> BTreeMap<String, HandSe
                     }
                     dekki_ledger::Reason::Refund => {
                         rows.refunded += i128::from(entry.amount);
+                        rows.last_refund = Some((sequenced.cursor, sequenced.version));
                     }
                     dekki_ledger::Reason::Grant(_)
                     | dekki_ledger::Reason::Correction(_)
@@ -505,27 +551,32 @@ fn hand_settlements(events: &[Sequenced<TableEvent>]) -> BTreeMap<String, HandSe
     by_hand
         .into_iter()
         .filter_map(|(hand_id, rows)| {
-            let outcome = if !rows.awards.is_empty() {
-                HandOutcome::Played
+            let (outcome, terminal) = if !rows.awards.is_empty() {
+                (HandOutcome::Played, rows.last_award)
             } else if rows.committed < 0 && rows.refunded == -rows.committed {
-                HandOutcome::Void
+                (HandOutcome::Void, rows.last_refund)
             } else {
                 return None;
             };
+            let (terminal_cursor, terminal_version) = terminal?;
             Some((
                 hand_id,
-                HandSettlement {
-                    outcome,
-                    awards: rows
-                        .awards
-                        .into_iter()
-                        .map(|(member, amount)| MemberAmount {
-                            member_id: member.0.to_string(),
-                            amount,
-                        })
-                        .collect(),
-                    scores: Vec::new(),
-                    completed_at_unix_ms: 0,
+                FoundSettlement {
+                    settlement: HandSettlement {
+                        outcome,
+                        awards: rows
+                            .awards
+                            .into_iter()
+                            .map(|(member, amount)| MemberAmount {
+                                member_id: member.0.to_string(),
+                                amount,
+                            })
+                            .collect(),
+                        scores: Vec::new(),
+                        completed_at_unix_ms: 0,
+                    },
+                    terminal_cursor,
+                    terminal_version,
                 },
             ))
         })
@@ -1176,7 +1227,50 @@ mod tests {
                 },
             )
             .expect("get succeeds");
-        assert_eq!(fetched.hand.expect("summary"), *hand);
+        assert_eq!(fetched.hand.clone().expect("summary"), *hand);
+        // The replay ends with the completion event: same summary as
+        // the response, at the last award row's cursor (the log's
+        // last event here), after every projected event.
+        let completed = fetched.events.last().expect("replay events");
+        assert!(
+            fetched
+                .events
+                .windows(2)
+                .all(|pair| pair[0].cursor < pair[1].cursor),
+            "replay cursors strictly increase"
+        );
+        match &completed.event {
+            Some(WireEvent::HandCompleted(done)) => {
+                assert_eq!(done.summary.as_ref(), fetched.hand.as_ref());
+            }
+            other => panic!("last replay event is the completion, got {other:?}"),
+        }
+        assert_eq!(completed.hand_id.as_deref(), Some(hand.hand_id.as_str()));
+    }
+
+    #[test]
+    fn in_progress_hand_replay_has_no_completion_event() {
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let hand_id = hand_id_of(&service, &session_id);
+        let fetched = service
+            .get_hand(
+                &principal("owner"),
+                &GetHandRequest {
+                    session_id,
+                    hand_id,
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("get succeeds");
+        assert!(
+            fetched
+                .events
+                .iter()
+                .all(|view| !matches!(view.event, Some(WireEvent::HandCompleted(_)))),
+            "no settlement rows, no completion event"
+        );
     }
 
     #[test]
@@ -1209,6 +1303,36 @@ mod tests {
             dekki_proto::v1::HandOutcome::Void as i32
         );
         assert!(listed.hands[0].awards.is_empty());
+        // The void hand's replay carries its completion too, with the
+        // same summary, in cursor order.
+        let fetched = service
+            .get_hand(
+                &principal("owner"),
+                &GetHandRequest {
+                    session_id,
+                    hand_id: listed.hands[0].hand_id.clone(),
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("get succeeds");
+        assert!(
+            fetched
+                .events
+                .windows(2)
+                .all(|pair| pair[0].cursor < pair[1].cursor),
+            "replay cursors strictly increase"
+        );
+        let completions: Vec<_> = fetched
+            .events
+            .iter()
+            .filter_map(|view| match &view.event {
+                Some(WireEvent::HandCompleted(done)) => Some(done),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(completions.len(), 1, "exactly one completion event");
+        assert_eq!(completions[0].summary.as_ref(), fetched.hand.as_ref());
     }
 
     #[test]
