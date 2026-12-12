@@ -259,12 +259,31 @@ fn contains_blocked_word(skeleton: &str) -> bool {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .collect();
+    // An exception exempts only the occurrences that sit inside it:
+    // `scunthorpe` covers its own embedded term, but must not also
+    // exempt a second occurrence elsewhere (`Scunthorpe c.u.n.t`).
+    // The compacted skeleton is ASCII, so byte offsets are exact.
+    let exception_spans: Vec<(usize, usize)> = COMPACTED_EXCEPTIONS
+        .iter()
+        .flat_map(|exception| {
+            occurrence_starts(&compacted, exception)
+                .map(move |start| (start, start + exception.len()))
+        })
+        .collect();
     BLOCKED_WORDS.iter().any(|word| {
-        compacted.contains(word)
-            && !COMPACTED_EXCEPTIONS
-                .iter()
-                .any(|exception| exception.contains(word) && compacted.contains(exception))
+        occurrence_starts(&compacted, word).any(|start| {
+            !exception_spans.iter().any(|(span_start, span_end)| {
+                *span_start <= start && start + word.len() <= *span_end
+            })
+        })
     })
+}
+
+/// Every start offset of `needle` in `haystack`, including overlapping
+/// occurrences (`match_indices` would skip those).
+fn occurrence_starts<'a>(haystack: &'a str, needle: &'a str) -> impl Iterator<Item = usize> + 'a {
+    (0..=haystack.len().saturating_sub(needle.len()))
+        .filter(move |start| haystack[*start..].starts_with(needle))
 }
 
 /// Whether any token is a reserved word.
@@ -434,6 +453,25 @@ mod tests {
         assert_eq!(
             validate_name(NameKind::DisplayName, "Cockburn").expect("cockburn"),
             "Cockburn"
+        );
+        // The exception still covers a longer innocent word built on it.
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "Dickensian").expect("dickensian"),
+            "Dickensian"
+        );
+    }
+
+    #[test]
+    fn innocent_exception_does_not_cover_a_second_blocked_term() {
+        // An exception word elsewhere in the name must not exempt a
+        // separate, separator-evading occurrence of the blocked term.
+        assert_eq!(
+            validate_name(NameKind::TableTitle, "Scunthorpe c.u.n.t"),
+            Err(NameRejection::BlockedWord)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "Dickens d.i.c.k"),
+            Err(NameRejection::BlockedWord)
         );
     }
 
