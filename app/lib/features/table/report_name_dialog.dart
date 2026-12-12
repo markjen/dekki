@@ -170,7 +170,10 @@ class _ReportNameDialogState extends State<_ReportNameDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text('Report ${widget.reportedName}'),
+      title: Semantics(
+        header: true,
+        child: Text('Report ${widget.reportedName}'),
+      ),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,

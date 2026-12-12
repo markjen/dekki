@@ -468,7 +468,9 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(title),
+        // Heading, so a screen reader user can jump to the question
+        // before the consequences are read (as in #767).
+        title: Semantics(header: true, child: Text(title)),
         content: Text(body),
         actions: [
           TextButton(

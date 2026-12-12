@@ -155,7 +155,12 @@ void main() {
         final nodes = await _semantics(tester);
         // Title and body name the seat and member in words, so the
         // choice does not rest on the picker's row position.
-        _byLabel(nodes, 'Move deal to seat 2');
+        // The shared lobby confirm dialog's title is a heading, so a
+        // screen reader user can jump to the question.
+        expect(
+          _byLabel(nodes, 'Move deal to seat 2').flagsCollection.isHeader,
+          isTrue,
+        );
         _byLabel(nodes, 'Seat 2 (Sam) deals the next hand.');
         // Both actions are labelled, enabled buttons; neither is a
         // bare icon.

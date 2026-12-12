@@ -48,10 +48,13 @@ Widget? blockMemberAction({
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text(
-            blocked
-                ? 'Unblock ${member.displayName}?'
-                : 'Block ${member.displayName}?',
+          title: Semantics(
+            header: true,
+            child: Text(
+              blocked
+                  ? 'Unblock ${member.displayName}?'
+                  : 'Block ${member.displayName}?',
+            ),
           ),
           content: Text(
             blocked

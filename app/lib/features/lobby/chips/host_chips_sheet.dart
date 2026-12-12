@@ -215,7 +215,7 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Reset all chips'),
+        title: Semantics(header: true, child: const Text('Reset all chips')),
         content: Text(
           'Every funded member’s stack returns to the default stack '
           '(${formatChips(widget.defaultStack)}). Members with no chip '

@@ -81,6 +81,12 @@ void main() {
         // screen reader announces the current choice.
         final semantics = tester.ensureSemantics();
         try {
+          // The title is a heading, so a screen reader user can jump
+          // to who is being reported before the reasons are read.
+          expect(
+            tester.getSemantics(find.text('Report Taylor')),
+            isSemantics(label: 'Report Taylor', isHeader: true),
+          );
           for (final entry in reportReasonLabels.entries) {
             expect(
               tester.getSemantics(find.text(entry.value)),
