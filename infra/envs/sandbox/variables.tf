@@ -36,13 +36,13 @@ variable "env" {
 }
 
 variable "domain" {
-  description = "Apex domain this environment's DNS zone belongs to (no trailing dot). Pinned to dekki.games: the sandbox. delegation in the production root, the api.sandbox host and the hardcoded CORS origin in main.tf all name this domain, so a stray -var must not silently diverge from them."
+  description = "Apex domain this environment's DNS zone belongs to (no trailing dot). Pinned to dekki.games: the planned sandbox. delegation from the apex zone (a pending operator step, not yet in the production root), the api.sandbox host and the hardcoded CORS origin in main.tf all name this domain, so a stray -var must not silently diverge from them."
   type        = string
   default     = "dekki.games"
 
   validation {
     condition     = var.domain == "dekki.games"
-    error_message = "domain is pinned to dekki.games in the sandbox root: the apex delegation, api.sandbox host and CORS origin are defined for that domain."
+    error_message = "domain is pinned to dekki.games in the sandbox root: the planned apex delegation, api.sandbox host and CORS origin are defined for that domain."
   }
 }
 
