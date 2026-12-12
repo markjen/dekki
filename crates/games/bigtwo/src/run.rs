@@ -108,16 +108,37 @@ impl BigTwoRun {
         tally_wins(&self.results)
     }
 
+    /// Whether `hand_number` is the next hand after the recorded
+    /// results: `hand_number == results.len() + 1`, the numbering
+    /// [`Self::new`] starts and [`Self::finish_hand`] maintains. A
+    /// hand-built or restored run can break it, since the fields are
+    /// public.
+    fn numbering_is_consistent(&self) -> bool {
+        self.results
+            .len()
+            .checked_add(1)
+            .and_then(|next| u32::try_from(next).ok())
+            == Some(self.hand_number)
+    }
+
     /// Deal the next hand of the run, with the opening rule from
     /// [`Self::next_config`].
     ///
     /// # Errors
     ///
-    /// The seat count is not four, or a card operation failed.
+    /// This run's numbering disagrees with its results (see
+    /// [`Self::finish_hand`]): dealing would produce a hand
+    /// `finish_hand` then refuses to fold, so its result could never
+    /// enter the standings, and a skipped numbering would let an
+    /// earlier winner lead a hand whose predecessors were never
+    /// played. Also when a card operation failed.
     pub fn start_hand(
         &self,
         entropy: &mut dyn Entropy,
     ) -> Result<Dealt<BigTwoState, Event>, BigTwoError> {
+        if !self.numbering_is_consistent() {
+            return Err(BigTwoError::HandIncomplete);
+        }
         BigTwo.deal(&self.next_config(), SEATS, entropy)
     }
 
@@ -138,16 +159,10 @@ impl BigTwoRun {
         state: &BigTwoState,
         cards: &HandCards,
     ) -> Result<HandResult, BigTwoError> {
-        let numbering_is_consistent = self
-            .results
-            .len()
-            .checked_add(1)
-            .and_then(|next| u32::try_from(next).ok())
-            == Some(self.hand_number);
         let Some(next_hand_number) = self.hand_number.checked_add(1) else {
             return Err(BigTwoError::HandIncomplete);
         };
-        if !numbering_is_consistent {
+        if !self.numbering_is_consistent() {
             return Err(BigTwoError::HandIncomplete);
         }
         let result = hand_result(state, cards).ok_or(BigTwoError::HandIncomplete)?;
@@ -389,6 +404,52 @@ mod tests {
         run.finish_hand(&state, &cards).expect("fold the hand");
         assert_eq!(run.hand_number, 2);
         assert_eq!(run.results.len(), 1);
+    }
+
+    #[test]
+    fn start_hand_refuses_a_run_whose_numbering_disagrees_with_its_results() {
+        // The same numbering invariant `finish_hand` enforces: a
+        // hand-built or restored run whose `hand_number` is not
+        // `results.len() + 1` must not deal the next hand either —
+        // dealing it would produce a hand `finish_hand` then refuses
+        // to fold, so its result could never enter the standings, and
+        // a skipped numbering would let an earlier winner lead a hand
+        // whose predecessors were never played.
+        let valid_result = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        for (results, hand_number) in [
+            (Vec::new(), 0),
+            (Vec::new(), 2),
+            (Vec::new(), u32::MAX),
+            (vec![valid_result.clone()], 1),
+            (vec![valid_result.clone()], 3),
+        ] {
+            let run = BigTwoRun {
+                results,
+                hand_number,
+                three_diamonds_every_hand: false,
+                stop_on_first_out: false,
+            };
+            let mut entropy = DeterministicEntropy::new(24);
+            assert_eq!(
+                run.start_hand(&mut entropy).map(|_| ()),
+                Err(BigTwoError::HandIncomplete),
+                "hand_number {hand_number} with {} results",
+                run.results.len()
+            );
+        }
+        // A consistent numbering still deals.
+        let run = BigTwoRun {
+            results: vec![valid_result],
+            hand_number: 2,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+        };
+        let mut entropy = DeterministicEntropy::new(24);
+        let dealt = run.start_hand(&mut entropy).expect("consistent run deals");
+        assert_eq!(dealt.transition.state.turn(), Seat(3));
     }
 
     #[test]
