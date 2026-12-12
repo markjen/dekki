@@ -1,15 +1,15 @@
 //! History projections: read-time derivations of hand summaries, chip
 //! ledger rows and page tokens from committed data.
 //!
-//! Projections are **published with settlement, not by a worker** — but
-//! the service machine does not run game flow yet (#73 slices still to
-//! land), so there is no settlement transaction to publish them in. Until
-//! then the service derives them at read time from the committed event
-//! log (`crates/service/src/history`): the same pure functions consume
-//! settlement events once they exist, and a cursor-tracked idempotent
-//! worker is only justified if volume or retention demands it. Nothing
-//! here invents data the log does not hold: a hand with no settlement is
-//! in progress, and a ledger with no chip events has no rows.
+//! Projections are **published with settlement, not by a worker**: the
+//! settlement chip rows commit in the same transaction as the hand's
+//! end (#288), and the service derives summaries from them at read time
+//! over the committed event log (`crates/service/src/history`). A
+//! cursor-tracked idempotent worker is only justified if volume or
+//! retention demands it. Nothing here invents data the log does not
+//! hold: a hand whose rows prove no settlement is in progress, scores
+//! and completion times stay unset until the log records them, and a
+//! ledger with no chip events has no rows.
 
 pub mod chips;
 pub mod hands;
