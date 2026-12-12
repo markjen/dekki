@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
+import 'package:dekki/features/account/guest_sign_in_entry.dart';
 import 'package:dekki/features/history/history_source.dart';
 import 'package:dekki/features/home/home_shell.dart';
 import 'package:dekki/features/home/recent_tables.dart';
@@ -286,5 +287,55 @@ void main() {
     // The primary actions are back with the error state (#469).
     expect(find.text('Create table'), findsOneWidget);
     expect(find.text('Join table'), findsOneWidget);
+  });
+
+  testWidgets('guest sign-in entries show on Home and History only '
+      'when wired (#88)', (tester) async {
+    // Not wired (signed in, or no provider configured): no entry.
+    await openShell(tester, const EmptyRecentTablesSource());
+    expect(find.byType(GuestSignInEntry), findsNothing);
+    expect(find.text('Sign in'), findsNothing);
+
+    var homeTaps = 0;
+    var historyTaps = 0;
+    await tester.pumpWidget(
+      buildDekkiTestApp(
+        child: HomeShell(
+          appName: 'Dekki',
+          recentTablesSource: const EmptyRecentTablesSource(),
+          historySource: FakeHistorySource(),
+          settingsBuilder: (context) =>
+              const Scaffold(body: Center(child: Text('Settings'))),
+          homeSignInEntry: (context) => GuestSignInEntry(
+            key: const ValueKey('home-sign-in-entry'),
+            onSignIn: () => homeTaps++,
+          ),
+          historySignInEntry: (context) => GuestSignInEntry(
+            key: const ValueKey('history-sign-in-entry'),
+            onSignIn: () => historyTaps++,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Home entry is present alongside the primary actions and
+    // opens sign-in in place (the shell stays on Home).
+    expect(find.byKey(const ValueKey('home-sign-in-entry')), findsOneWidget);
+    expect(find.text('Create table'), findsOneWidget);
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    expect(homeTaps, 1);
+    expect(find.text('Recent tables'), findsOneWidget);
+
+    // History entry sits above the history list on its own tab.
+    await tester.tap(find.text('History'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('history-sign-in-entry')), findsOneWidget);
+    expect(find.text('Family Big Two'), findsOneWidget);
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    expect(historyTaps, 1);
+    expect(find.text('Family Big Two'), findsOneWidget);
   });
 }

@@ -8,6 +8,7 @@ import 'core/core.dart';
 import 'features/account/account_auth.dart';
 import 'features/account/auth_provider_client.dart';
 import 'features/account/delete_guest_data.dart';
+import 'features/account/guest_sign_in_entry.dart';
 import 'features/account/provider_credential_source.dart';
 import 'features/account/sign_in_sheet.dart';
 import 'features/history/history_source.dart';
@@ -151,6 +152,61 @@ class _DekkiAppState extends State<DekkiApp> {
       if (mounted) setState(() => _activeTable = null);
     }
 
+    // Sign-in providers offered in this build (#69, #88): only when
+    // enabled *and* configured — never a button that leads to a
+    // broken sign-in. Shared by Settings and the Home/History guest
+    // entry points so every entry gates identically.
+    final providers = <AccountProvider>[
+      if (widget.config.googleSignInAvailable) AccountProvider.google,
+      // Android Apple sign-in is gated off until the callback
+      // bounce endpoint lands (#69).
+      if (widget.config.appleSignInAvailable &&
+          (kIsWeb || defaultTargetPlatform != TargetPlatform.android))
+        AccountProvider.apple,
+    ];
+
+    // Opens the sign-in sheet over the current screen; completion
+    // or cancellation returns to that same screen/tab (#88). With
+    // no provider configured the entry point explains that plainly
+    // instead of opening a sheet with no way forward.
+    void openSignIn(BuildContext context, SignInEntryPoint entryPoint) {
+      final accountController = _accountController;
+      if (accountController == null || providers.isEmpty) {
+        Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (context) => Scaffold(
+              appBar: AppBar(title: const Text('Account')),
+              body: const Center(child: Text('Sign-in is not available yet.')),
+            ),
+          ),
+        );
+        return;
+      }
+      showSignInFlow(
+        context,
+        controller: accountController,
+        entryPoint: entryPoint,
+        providers: providers,
+      );
+    }
+
+    // Home/History guest entry points (#88): shown only while the
+    // player is a guest and a provider can actually complete
+    // sign-in. The shell is rebuilt on account changes below, so
+    // the entries disappear after sign-in and return on sign-out.
+    WidgetBuilder? signInEntry(SignInEntryPoint entryPoint, Key key) {
+      final accountController = _accountController;
+      if (accountController == null ||
+          !accountController.session.isGuest ||
+          providers.isEmpty) {
+        return null;
+      }
+      return (context) => GuestSignInEntry(
+        key: key,
+        onSignIn: () => openSignIn(context, entryPoint),
+      );
+    }
+
     return MaterialApp(
       title: widget.config.appName,
       theme: DekkiTheme.light(),
@@ -175,95 +231,104 @@ class _DekkiAppState extends State<DekkiApp> {
         onTableOpened: onTableOpened,
         onTableClosed: onTableClosed,
       ),
-      home: HomeShell(
-        appName: widget.config.appName,
-        linkBase: widget.config.joinLinkBase,
-        // Recent tables (#541): fake data in dev, live
-        // ListMySessions (#257) in staging/prod.
-        recentTablesSource: inviteServices is TableServiceInviteServices
-            ? inviteServices
-            : FakeRecentTablesSource(),
-        // History reads (#99): fake data in dev, live in
-        // staging/prod.
-        historySource: inviteServices is TableServiceInviteServices
-            ? inviteServices
-            : FakeHistorySource(),
-        liveTableBuilder: liveTableBuilder,
-        activeTable: _activeTable,
-        onActiveTableChanged: (table) {
-          if (mounted) setState(() => _activeTable = table);
-        },
-        inviteResolver: inviteServices,
-        tableCreator: inviteServices,
-        tableJoiner: inviteServices,
-        // Join nearby (#111): Android and iOS only.
-        nearbyJoinBuilder: nearbyJoinBuilder(),
-        // Create → Nearby (#111): Android and iOS only.
-        nearbyCreate: _nearby?.create,
-        // Offline Resume (#576): tables on this device when the
-        // cloud list is unavailable; Android and iOS only.
-        localTables: _nearby?.resume,
-        settingsBuilder: (context) {
-          final accountController = _accountController;
-          final providers = <AccountProvider>[
-            // Offered only when enabled *and* configured (#69):
-            // never a button that leads to a broken sign-in.
-            if (widget.config.googleSignInAvailable) AccountProvider.google,
-            // Android Apple sign-in is gated off until the
-            // callback bounce endpoint lands (#69).
-            if (widget.config.appleSignInAvailable &&
-                (kIsWeb || defaultTargetPlatform != TargetPlatform.android))
-              AccountProvider.apple,
-          ];
-          // The Settings route is pushed over Home, so rebuilding
-          // this app state does not rebuild the open page: listen to
-          // the account controller so sign-in/sign-out update the
-          // account row in place.
-          Widget settingsPage() => SettingsPage(
-            controller: _settingsController,
-            config: widget.config,
-            onClearGuestData: () => GuestDataStore().clear(),
-            accountStatus:
-                accountController?.session.statusLabel ?? 'Guest on this phone',
-            onSignOut: accountController != null && accountController.isSignedIn
-                ? accountController.signOut
-                : null,
-            onAccountTap: () {
-              // Sign-in (#69): the sheet returns to Settings when
-              // done or cancelled. Providers appear only once
-              // configured for this build; with none configured the
-              // entry point explains that plainly instead of opening
-              // a sheet with no way forward.
-              if (accountController == null || providers.isEmpty) {
-                Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                    builder: (context) => Scaffold(
-                      appBar: AppBar(title: const Text('Account')),
-                      body: const Center(
-                        child: Text('Sign-in is not available yet.'),
-                      ),
-                    ),
-                  ),
-                );
-                return;
-              }
-              showSignInFlow(
-                context,
-                controller: accountController,
-                entryPoint: SignInEntryPoint.settings,
-                providers: providers,
-              );
-            },
-          );
-          final controller = accountController;
-          return controller == null
-              ? settingsPage()
-              : ListenableBuilder(
-                  listenable: controller,
-                  builder: (context, _) => settingsPage(),
-                );
-        },
+      // Rebuild the shell on account changes so the Home/History
+      // guest sign-in entries (#88) track sign-in/sign-out; the
+      // shell's own state (selected tab, loaded tables) is kept.
+      home: _accountController == null
+          ? _homeShell(
+              inviteServices: inviteServices,
+              liveTableBuilder: liveTableBuilder,
+              onTableOpened: onTableOpened,
+              onTableClosed: onTableClosed,
+              openSignIn: openSignIn,
+              signInEntry: signInEntry,
+            )
+          : ListenableBuilder(
+              listenable: _accountController!,
+              builder: (context, _) => _homeShell(
+                inviteServices: inviteServices,
+                liveTableBuilder: liveTableBuilder,
+                onTableOpened: onTableOpened,
+                onTableClosed: onTableClosed,
+                openSignIn: openSignIn,
+                signInEntry: signInEntry,
+              ),
+            ),
+    );
+  }
+
+  Widget _homeShell({
+    required InviteServices inviteServices,
+    required LiveTableBuilder liveTableBuilder,
+    required void Function(LiveTableHandle) onTableOpened,
+    required VoidCallback onTableClosed,
+    required void Function(BuildContext, SignInEntryPoint) openSignIn,
+    required WidgetBuilder? Function(SignInEntryPoint, Key) signInEntry,
+  }) {
+    return HomeShell(
+      appName: widget.config.appName,
+      linkBase: widget.config.joinLinkBase,
+      // Recent tables (#541): fake data in dev, live
+      // ListMySessions (#257) in staging/prod.
+      recentTablesSource: inviteServices is TableServiceInviteServices
+          ? inviteServices
+          : FakeRecentTablesSource(),
+      // History reads (#99): fake data in dev, live in
+      // staging/prod.
+      historySource: inviteServices is TableServiceInviteServices
+          ? inviteServices
+          : FakeHistorySource(),
+      liveTableBuilder: liveTableBuilder,
+      activeTable: _activeTable,
+      onActiveTableChanged: (table) {
+        if (mounted) setState(() => _activeTable = table);
+      },
+      inviteResolver: inviteServices,
+      tableCreator: inviteServices,
+      tableJoiner: inviteServices,
+      // Join nearby (#111): Android and iOS only.
+      nearbyJoinBuilder: nearbyJoinBuilder(),
+      // Create → Nearby (#111): Android and iOS only.
+      nearbyCreate: _nearby?.create,
+      // Offline Resume (#576): tables on this device when the
+      // cloud list is unavailable; Android and iOS only.
+      localTables: _nearby?.resume,
+      homeSignInEntry: signInEntry(
+        SignInEntryPoint.home,
+        const ValueKey('home-sign-in-entry'),
       ),
+      historySignInEntry: signInEntry(
+        SignInEntryPoint.history,
+        const ValueKey('history-sign-in-entry'),
+      ),
+      settingsBuilder: (context) {
+        final accountController = _accountController;
+        // The Settings route is pushed over Home, so rebuilding
+        // this app state does not rebuild the open page: listen to
+        // the account controller so sign-in/sign-out update the
+        // account row in place.
+        Widget settingsPage() => SettingsPage(
+          controller: _settingsController,
+          config: widget.config,
+          onClearGuestData: () => GuestDataStore().clear(),
+          accountStatus:
+              accountController?.session.statusLabel ?? 'Guest on this phone',
+          onSignOut: accountController != null && accountController.isSignedIn
+              ? accountController.signOut
+              : null,
+          // Sign-in (#69, #88): the sheet returns to Settings
+          // when done or cancelled; unconfigured builds explain
+          // that plainly (see openSignIn).
+          onAccountTap: () => openSignIn(context, SignInEntryPoint.settings),
+        );
+        final controller = accountController;
+        return controller == null
+            ? settingsPage()
+            : ListenableBuilder(
+                listenable: controller,
+                builder: (context, _) => settingsPage(),
+              );
+      },
     );
   }
 }
