@@ -434,6 +434,15 @@ pub enum TableEvent {
         rules: GameRules,
         /// The run ID.
         game_run_id: String,
+        /// The seated members dealt into the hand, in compacted seat
+        /// order (#86, `spec/Membership.tla`
+        /// `RecordedParticipantsMatchSeats`): recorded in the same
+        /// commit that starts the hand so history reads can scope a
+        /// retired member to the hands they took part in. Empty only
+        /// in log rows written before participants were recorded;
+        /// history treats those hands as unscoped rather than guess.
+        #[serde(default)]
+        participants: Vec<MemberId>,
     },
     /// One chip ledger entry was appended (#63). One event per entry, so a
     /// bulk adjustment commits one event per adjustment and each entry
@@ -1350,6 +1359,7 @@ impl TableMachine {
                 let mut deal_entropy = RequestEntropy::from_seed(ctx.seed);
                 let (run, movements) =
                     run.start_hand(seat_count, starting_stacks, &mut deal_entropy)?;
+                let participants = seated.clone();
                 let flow_state = FlowState {
                     run,
                     hand_members: seated,
@@ -1368,6 +1378,7 @@ impl TableMachine {
                 let mut events = vec![TableEvent::HandStarted {
                     rules,
                     game_run_id: run_id,
+                    participants,
                 }];
                 events.extend(
                     entries
@@ -2087,7 +2098,45 @@ mod tests {
         )
         .expect("leader begins the hand");
         assert_eq!(begun.state.lifecycle().phase(), Phase::Playing);
-        assert!(matches!(begun.events[0], TableEvent::HandStarted { .. }));
+        // The start records exactly the seated members as participants
+        // (#86, `spec/Membership.tla` `RecordedParticipantsMatchSeats`),
+        // so history can scope a retired member to hands they played.
+        match &begun.events[0] {
+            TableEvent::HandStarted { participants, .. } => {
+                assert_eq!(participants, &vec![MemberId(1), MemberId(2)]);
+            }
+            other => panic!("first event is the hand start: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn hand_started_rows_without_participants_still_decode() {
+        // Log rows written before participants were recorded (#86)
+        // carry no `participants` field; they decode with an empty
+        // list, which history treats as unscoped.
+        let rules = dekki_proto::v1::GameRules {
+            game: dekki_proto::v1::Game::TexasHoldEm as i32,
+            rules_version: "1".to_owned(),
+            settings: None,
+        };
+        let mut value = serde_json::to_value(TableEvent::HandStarted {
+            rules,
+            game_run_id: "run-a".to_owned(),
+            participants: vec![MemberId(1)],
+        })
+        .expect("event serializes");
+        value
+            .get_mut("HandStarted")
+            .and_then(serde_json::Value::as_object_mut)
+            .expect("variant object")
+            .remove("participants");
+        let decoded: TableEvent = serde_json::from_value(value).expect("legacy row decodes");
+        match decoded {
+            TableEvent::HandStarted { participants, .. } => {
+                assert!(participants.is_empty());
+            }
+            other => panic!("hand start expected: {other:?}"),
+        }
     }
 
     /// The same user (same `iss` + `sub`) keeps their membership when

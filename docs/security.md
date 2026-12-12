@@ -165,11 +165,14 @@ Verified in `crates/service/src/http/mod.rs`, `service.rs`,
 
 Findings:
 
-- **F-04 (open, #55/#70): history is scoped to the table, not the hand.**
-  Membership is table-wide and the log does not yet record per-hand
-  participants, so a retired member can read any hand on a table they
-  belonged to. Documented in `history/mod.rs`; per-hand scoping is a
-  follow-up once hand starts record seats.
+- **F-04 (resolved, #86): retired history is scoped to the hand.**
+  Hand starts record their seated participants in the log, and a
+  retired member's `ListHands`/`GetHand` cover only hands whose
+  recorded participants include them; a scoped-out hand reads as
+  unknown. Hands whose log rows predate participant recording stay
+  table-scoped, because non-participation cannot be proved from the
+  log. Active and leaving members stay unscoped — they can watch the
+  table live.
 - **F-05 (resolved, #86): `ListMySessions` is caller-scoped.** It scans
   only the caller's own `{issuer}/{subject}/` prefix of the account table
   index and checks each entry against the table's head. An entry the head

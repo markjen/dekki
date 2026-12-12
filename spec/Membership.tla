@@ -1,7 +1,8 @@
 ---------------------------- MODULE Membership ----------------------------
 EXTENDS Integers, FiniteSets
 
-CONSTANTS Ids, Principals, OwnerId, OwnerPrincipal, None, MaxEpoch, DeleteWaits
+CONSTANTS Ids, Principals, OwnerId, OwnerPrincipal, None, MaxEpoch, DeleteWaits,
+  RecordParticipants
 VARIABLE s
 
 Known == {m \in Ids : s.principal[m] # None}
@@ -20,7 +21,8 @@ Init ==
        deleting |-> {}, deleted |-> {},
        tombstone |-> [p \in Principals |-> FALSE],
        acctIndex |-> Principals, creds |-> Principals,
-       blocked |-> [p \in Principals |-> {}]]
+       blocked |-> [p \in Principals |-> {}],
+       hands |-> {}, started |-> {}]
 
 Join(p, m, code) ==
   /\ m \notin Known
@@ -84,9 +86,19 @@ Seat(m) ==
   /\ ~s.playing /\ m \in Active \ s.leaving /\ m \notin s.seats
   /\ s' = [s EXCEPT !.seats = @ \cup {m}]
 
+\* Starting a hand records its participants — exactly the seated
+\* members — in the same step (#86): the HandStarted log event carries
+\* them, so a retired member's history reads can later be scoped to
+\* the hands they took part in. `started` is the ghost of every seat
+\* set a hand started with; `hands` is what the log recorded. With
+\* RecordParticipants = FALSE (the MembershipUnrecordedParticipants
+\* alternative) the log records no participants, history stays
+\* table-scoped, and RecordedParticipantsMatchSeats breaks.
 Start ==
   /\ ~s.playing /\ Cardinality(s.seats) >= 2
-  /\ s' = [s EXCEPT !.playing = TRUE]
+  /\ s' = [s EXCEPT !.playing = TRUE,
+                     !.started = @ \cup {s.seats},
+                     !.hands = @ \cup {IF RecordParticipants THEN s.seats ELSE {}}]
 
 End ==
   /\ s.playing
@@ -196,11 +208,26 @@ TypeOK ==
        /\ \E m \in s.leaving : s.principal[m] = p
   /\ s.blocked \in [Principals -> SUBSET Principals]
   /\ \A p \in Principals : p \notin s.blocked[p]
+  /\ s.hands \subseteq SUBSET Ids
+  /\ s.started \subseteq SUBSET Ids
 
 SingleActiveMembership ==
   \A p \in Principals : Cardinality({m \in Active : s.principal[m] = p}) <= 1
 
 Conserved == Total = 1
+
+\* The recorded participants of every hand are exactly the members
+\* seated when it started (#86): no hand is recorded without its
+\* participants, and nobody is recorded who was not seated. A retired
+\* member's history scope is then the recorded hands containing one
+\* of their member IDs (plus hands recorded before participants were
+\* kept, which this model does not reach: every Start records).
+RecordedParticipantsMatchSeats == s.hands = s.started
+
+\* Recorded hands are never rewritten or dropped: retirement, deletion
+\* and later hands leave earlier participants intact, so history a
+\* member took part in stays attributable to them.
+RecordedHandsStable == [][s.hands \subseteq s'.hands]_s
 
 \* IDs and balances outlive retirement. Retired members cannot perform any
 \* later live activity, regain seats or spend the stack frozen at retirement.
