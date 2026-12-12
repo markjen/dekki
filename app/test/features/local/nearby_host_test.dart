@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dekki/features/join/invite_resolution.dart';
@@ -17,11 +18,15 @@ const _info = LocalHostInfo(
 class _Runner implements LocalHostRunner {
   _Runner({this.error});
   final Object? error;
+
+  /// When set, the start never answers (a hung platform channel).
+  Completer<LocalHostInfo>? pending;
   int starts = 0;
 
   @override
   Future<LocalHostInfo> ensureStarted() async {
     starts++;
+    if (pending case final pending?) return pending.future;
     if (error case final error?) throw error;
     return _info;
   }
@@ -80,8 +85,12 @@ void main() {
     memory = _MemoryStore();
   });
 
-  NearbyTableCreator creator(_Runner runner) => NearbyTableCreator(
+  NearbyTableCreator creator(
+    _Runner runner, {
+    Duration startTimeout = const Duration(seconds: 20),
+  }) => NearbyTableCreator(
     runner: runner,
+    startTimeout: startTimeout,
     clientFactory: ({required endpoint, required fingerprint}) {
       expect(fingerprint, _fp);
       return host.client();
@@ -120,6 +129,31 @@ void main() {
 
   test('a host that does not start reports unavailable', () async {
     final nearby = creator(_Runner(error: StateError('ffi')));
+    await expectLater(
+      nearby.createTable(
+        title: 'Friday',
+        mode: TableMode.nearby,
+        displayName: 'Ada',
+      ),
+      throwsA(
+        isA<InviteException>().having(
+          (error) => error.failure,
+          'failure',
+          InviteFailure.unavailable,
+        ),
+      ),
+    );
+    expect(host.paths, isEmpty);
+    expect(nearby.host, isNull);
+  });
+
+  test('a host start that never answers times out as unavailable '
+      'instead of creating forever', () async {
+    final runner = _Runner()..pending = Completer<LocalHostInfo>();
+    final nearby = creator(
+      runner,
+      startTimeout: const Duration(milliseconds: 10),
+    );
     await expectLater(
       nearby.createTable(
         title: 'Friday',
