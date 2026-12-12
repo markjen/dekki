@@ -31,11 +31,13 @@ export type {
 } from './gen/dekki/card/v1/table_pb';
 export {
   ApplyCommandRequestSchema,
+  SetReadySchema,
   TurnCommandSchema,
 } from './gen/dekki/card/v1/commands_pb';
 export type {
   ApplyCommandRequest,
   ApplyCommandResponse,
+  SetReady,
   TurnCommand,
 } from './gen/dekki/card/v1/commands_pb';
 export type { EventView, ReadEventsResponse } from './gen/dekki/card/v1/history_pb';

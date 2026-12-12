@@ -104,7 +104,7 @@ void main() {
   );
 
   test(
-    'setSeat, act and endHand send the same commands as the TS helpers',
+    'setReady, setSeat, act and endHand send the same commands as the TS helpers',
     () async {
       final sent = <({Uri url, ApplyCommandRequest request})>[];
       final client = DekkiClient(
@@ -123,6 +123,16 @@ void main() {
       );
       addTearDown(client.close);
 
+      await client.setReady(
+        'table',
+        true,
+        options: ApplyOptions(
+          requestId: 'ready-request',
+          expectedStateVersion: Int64(6),
+          authorityEpoch: Int64(3),
+        ),
+      );
+      await client.setReady('table', false);
       await client.setSeat(
         'table',
         'member-2',
@@ -164,14 +174,29 @@ void main() {
         ),
       );
 
-      expect(sent, hasLength(5));
+      expect(sent, hasLength(7));
       for (final entry in sent) {
         expect(
           entry.url.toString(),
           'http://localhost/dekki.card.v1.CardTableService/ApplyCommand',
         );
       }
-      final seated = sent[0].request;
+      final readied = sent[0].request;
+      expect(readied.sessionId, 'table');
+      expect(readied.requestId, 'ready-request');
+      expect(readied.expectedStateVersion, Int64(6));
+      expect(readied.authorityEpoch, Int64(3));
+      expect(readied.whichCommand(), ApplyCommandRequest_Command.setReady);
+      expect(readied.setReady.ready, isTrue);
+
+      // Clearing readiness sends ready=false (not an omitted command),
+      // with a generated request ID.
+      final unreadied = sent[1].request;
+      expect(unreadied.whichCommand(), ApplyCommandRequest_Command.setReady);
+      expect(unreadied.setReady.ready, isFalse);
+      expect(unreadied.requestId, isNotEmpty);
+
+      final seated = sent[2].request;
       expect(seated.sessionId, 'table');
       expect(seated.requestId, 'seat-request');
       expect(seated.expectedStateVersion, Int64(7));
@@ -184,7 +209,7 @@ void main() {
       // A null seat number moves the member back to the rail: the proto
       // field is omitted, and an omitted request ID is generated rather
       // than sent empty.
-      final railed = sent[1].request;
+      final railed = sent[3].request;
       expect(railed.whichCommand(), ApplyCommandRequest_Command.setSeat);
       expect(railed.setSeat.memberId, 'member-2');
       expect(railed.setSeat.hasSeatNumber(), isFalse);
@@ -195,7 +220,7 @@ void main() {
       // A turn action carries its hand and per-game slot; the turn token
       // is passed through for a timeout action and defaults to 0 (no
       // check) for ordinary play, with a generated request ID.
-      final acted = sent[2].request;
+      final acted = sent[4].request;
       expect(acted.sessionId, 'table');
       expect(acted.requestId, 'act-request');
       expect(acted.expectedStateVersion, Int64(8));
@@ -206,13 +231,13 @@ void main() {
       expect(acted.act.hearts.playCard.rank, Rank.RANK_TWO);
       expect(acted.act.hearts.playCard.suit, Suit.SUIT_CLUBS);
 
-      final ordinary = sent[3].request;
+      final ordinary = sent[5].request;
       expect(ordinary.whichCommand(), ApplyCommandRequest_Command.act);
       expect(ordinary.requestId, isNotEmpty);
       expect(ordinary.expectedTurnToken, Int64.ZERO);
       expect(ordinary.act.hearts.playCard.rank, Rank.RANK_THREE);
 
-      final settled = sent[4].request;
+      final settled = sent[6].request;
       expect(settled.requestId, 'settle-request');
       expect(settled.expectedStateVersion, Int64(9));
       expect(settled.whichCommand(), ApplyCommandRequest_Command.endHand);
@@ -233,6 +258,7 @@ void main() {
     );
     expect(request.whichCommand(), ApplyCommandRequest_Command.act);
     expect(request.act.hearts.passCards.cards, hasLength(1));
+    expect(SetReady(ready: true).ready, isTrue);
     final detail = ErrorInfo(domain: 'dekki.card.v1');
     expect(detail.domain, 'dekki.card.v1');
   });

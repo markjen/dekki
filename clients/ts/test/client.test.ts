@@ -11,14 +11,17 @@ import {
   ApplyCommandRequestSchema as EntryApplyCommandRequestSchema,
   Rank,
   Suit,
+  SetReadySchema as EntrySetReadySchema,
   TurnCommandSchema as EntryTurnCommandSchema,
   type ApplyCommandRequest,
   type ErrorInfo,
+  type SetReady,
   type TurnCommand,
 } from '../src/index';
 import {
   ApplyCommandRequestSchema,
   ApplyCommandResponseSchema,
+  SetReadySchema,
   TurnCommandSchema,
 } from '../src/gen/dekki/card/v1/commands_pb';
 import { ErrorInfoSchema } from '../src/gen/dekki/card/v1/common_pb';
@@ -361,7 +364,7 @@ test('pollEvents resolves with the last cursor when the signal times out mid-rea
   }
 });
 
-test('setSeat, act and endHand send the same commands as the Dart client helpers', async () => {
+test('setReady, setSeat, act and endHand send the same commands as the Dart client helpers', async () => {
   type SentRequest = ReturnType<typeof fromBinary<typeof ApplyCommandRequestSchema>>;
   const sent: { url: string; request: SentRequest }[] = [];
   const client = new DekkiClient('http://localhost', {
@@ -382,6 +385,12 @@ test('setSeat, act and endHand send the same commands as the Dart client helpers
     },
   });
 
+  await client.setReady('table', true, {
+    requestId: 'ready-request',
+    expectedStateVersion: 6n,
+    authorityEpoch: 3n,
+  });
+  await client.setReady('table', false);
   await client.setSeat('table', 'member-2', 2, {
     requestId: 'seat-request',
     expectedStateVersion: 7n,
@@ -423,12 +432,29 @@ test('setSeat, act and endHand send the same commands as the Dart client helpers
   });
   await client.endHand('table', { requestId: 'settle-request', expectedStateVersion: 9n });
 
-  assert.equal(sent.length, 5);
+  assert.equal(sent.length, 7);
   for (const { url } of sent) {
     assert.equal(url, 'http://localhost/dekki.card.v1.CardTableService/ApplyCommand');
   }
-  const [seated, railed, acted, ordinary, settled] = sent.map(({ request }) => request);
-  assert.ok(seated && railed && acted && ordinary && settled);
+  const [readied, unreadied, seated, railed, acted, ordinary, settled] = sent.map(
+    ({ request }) => request,
+  );
+  assert.ok(readied && unreadied && seated && railed && acted && ordinary && settled);
+  assert.equal(readied.sessionId, 'table');
+  assert.equal(readied.requestId, 'ready-request');
+  assert.equal(readied.expectedStateVersion, 6n);
+  assert.equal(readied.authorityEpoch, 3n);
+  assert.equal(readied.command.case, 'setReady');
+  if (readied.command.case === 'setReady') {
+    assert.equal(readied.command.value.ready, true);
+  }
+  // Clearing readiness sends ready=false (not an omitted command),
+  // with a generated request ID.
+  assert.equal(unreadied.command.case, 'setReady');
+  if (unreadied.command.case === 'setReady') {
+    assert.equal(unreadied.command.value.ready, false);
+  }
+  assert.notEqual(unreadied.requestId, '');
   assert.equal(seated.sessionId, 'table');
   assert.equal(seated.requestId, 'seat-request');
   assert.equal(seated.expectedStateVersion, 7n);
@@ -492,6 +518,9 @@ test('entry point exports the command schema and error detail types', () => {
   // without importing generated paths; DekkiError.details is ErrorInfo[].
   assert.equal(EntryApplyCommandRequestSchema, ApplyCommandRequestSchema);
   assert.equal(EntryTurnCommandSchema, TurnCommandSchema);
+  assert.equal(EntrySetReadySchema, SetReadySchema);
+  const ready: SetReady = create(EntrySetReadySchema, { ready: true });
+  assert.equal(ready.ready, true);
   const turn: TurnCommand = create(EntryTurnCommandSchema, { handId: 'hand-1' });
   assert.equal(turn.handId, 'hand-1');
   const request: ApplyCommandRequest = create(EntryApplyCommandRequestSchema, {
