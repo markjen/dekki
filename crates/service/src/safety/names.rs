@@ -250,9 +250,9 @@ fn has_confusable(name: &str) -> bool {
 /// unaffected: the fold is for matching only, never stored. Used for
 /// blocklist and reserved-word matching only.
 ///
-/// The Dart mirror has no normalization API, so until its table-based
-/// sync lands, accented and compatibility spellings are caught here
-/// only; the server is authoritative.
+/// The Dart mirror has no normalization API, so it folds through the
+/// generated table in `report_name_fold_table.dart`, which reproduces
+/// this skeleton for every codepoint; the server stays authoritative.
 fn skeleton(name: &str) -> String {
     name.nfkd()
         .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
