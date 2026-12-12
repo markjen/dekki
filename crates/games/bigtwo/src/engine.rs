@@ -624,10 +624,14 @@ fn current_combination(state: &BigTwoState) -> Option<Option<Combination>> {
 /// two active seats otherwise), the turn belongs to an active seat that
 /// has not passed, only active seats are marked passed, and the
 /// combination on the table is itself consistent (see
-/// [`current_combination`]). A restored state breaking these invariants
-/// is refused rather than played on into a duplicated or bogus finish
-/// order. The current owner may be finished — going out on the current
-/// combination is legal — so the owner is not required to be active.
+/// [`current_combination`]). The opening flag must also match the
+/// played cards: before the opening play the deal is pristine (13
+/// cards in each hand, nothing in the Trick or discard), and once it
+/// is done at least one card has been played. A restored state
+/// breaking these invariants is refused rather than played on into a
+/// duplicated or bogus finish order. The current owner may be
+/// finished — going out on the current combination is legal — so the
+/// owner is not required to be active.
 fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     let left = cards_left(cards);
     let active: [bool; SEATS as usize] = std::array::from_fn(|index| left[index] > 0);
@@ -668,11 +672,21 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     let hand_sizes_are_legal = all_seats()
         .iter()
         .all(|seat| cards_in(cards, *seat).len() <= HAND_SIZE);
-    // `Play` sets `opening_done` and `Pass` needs a combination on the
-    // table, so a pending opening is the pristine `Init` state: empty
-    // table, nobody passed or finished, and the opening leader to act.
-    let opening_is_consistent = state.opening_done
-        || (state.current_play.is_empty()
+    // `Play` sets `opening_done` and moves its cards to the table,
+    // and `Pass` needs a combination on the table, so a pending
+    // opening is the pristine `Init` state: 13 cards in each hand,
+    // nothing played, nobody passed or finished, and the opening
+    // leader to act. Once the opening is done, at least the opening
+    // combination is among the played cards (the Trick or discard);
+    // under the previous-winner rule nothing else distinguishes that
+    // state from a deal nobody opened.
+    let played_count = cards.cards_in(Zone::Trick).len() + cards.cards_in(Zone::Discard).len();
+    let opening_is_consistent = if state.opening_done {
+        played_count > 0
+    } else {
+        played_count == 0
+            && left.iter().all(|count| usize::from(*count) == HAND_SIZE)
+            && state.current_play.is_empty()
             && state.current_owner.is_none()
             && state.passed.iter().all(|passed| !passed)
             && state.finish_order.is_empty()
@@ -681,7 +695,8 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
                     cards_in(cards, state.turn).contains(&opening_card())
                 }
                 OpeningRule::PreviousWinnerLeads(winner) => is_seat(winner) && state.turn == winner,
-            });
+            }
+    };
     trick_is_current
         && card_locations_are_legal(state, cards)
         && hand_sizes_are_legal
@@ -1408,8 +1423,12 @@ mod tests {
                 card(Rank::Queen, Suit::Hearts),
             ],
         ]);
-        let state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
-        // Seat 1 opens with the pair of 3s.
+        // Mid-hand, so the opening play is already done and seat 1 is
+        // on a fresh lead (a pending opening only ever sits over the
+        // pristine 13-card deal).
+        let mut state = initial_state(&cards, OpeningRule::PreviousWinnerLeads(Seat(1)));
+        state.opening_done = true;
+        // Seat 1 leads the pair of 3s.
         let first = module
             .apply(
                 &state,
@@ -1933,7 +1952,7 @@ mod tests {
         //   Seat 2: 5 cards
         //   Seat 3: 2 cards
         //   Seat 4: 1 card  (2S)
-        // Seat 1 opens with 3D; seats 2 and 3 pass; seat 4 plays 2S and goes out.
+        // Seat 1 leads 3D; seats 2 and 3 pass; seat 4 plays 2S and goes out.
         // With stop_on_first_out=true, the hand stops immediately:
         //   1st: Seat 4 (0 cards)
         //   2nd: Seat 3 (2 cards)
@@ -1959,8 +1978,12 @@ mod tests {
             }
         }
         assert_eq!(cards_left(&cards), [5, 5, 2, 1]);
-        let mut state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
+        // The trimmed hands are a mid-hand state, so the opening play
+        // is already done and seat 1 is on a fresh lead (a pending
+        // opening only ever sits over the pristine 13-card deal).
+        let mut state = initial_state(&cards, OpeningRule::PreviousWinnerLeads(Seat(1)));
         state.stop_on_first_out = true;
+        state.opening_done = true;
 
         let t1 = module
             .apply(
@@ -1969,7 +1992,7 @@ mod tests {
                 Seat(1),
                 &Action::Play(vec![card(Rank::Three, Suit::Diamonds)]),
             )
-            .expect("seat 1 opens with 3D");
+            .expect("seat 1 leads 3D");
         assert!(!t1.state.is_complete());
         let t2 = module
             .apply(&t1.state, &t1.cards, Seat(2), &Action::Pass)
@@ -2023,6 +2046,9 @@ mod tests {
             }
         }
         assert_eq!(cards_left(&cards), [5, 2, 2, 1]);
+        // The trimmed hands are a mid-hand state, so the opening play
+        // is already done and seat 4 is on a fresh lead (a pending
+        // opening only ever sits over the pristine 13-card deal).
         let state = BigTwoState {
             opening: OpeningRule::PreviousWinnerLeads(Seat(4)),
             stop_on_first_out: true,
@@ -2032,7 +2058,7 @@ mod tests {
             passed: [false; SEATS as usize],
             finish_order: Vec::new(),
             phase: Phase::Playing,
-            opening_done: false,
+            opening_done: true,
         };
         let done = module
             .apply(
@@ -2509,15 +2535,19 @@ mod tests {
     #[test]
     fn restored_state_breaking_opening_invariants_refuses() {
         // `Init` in `spec/BigTwo.tla`: before the first play
-        // (`opening_done = false`) the table is empty, nobody has passed
-        // or finished, and the turn belongs to the opening leader — the
-        // 3♦ holder, or the previous winner. `Play` sets
-        // `opening_done` and `Pass` needs a combination on the table, so
-        // no legal hand reaches a state where the opening is still
-        // pending but play has already moved on. A restored state like
-        // that would let the wrong seat open, apply the 3♦ requirement
-        // to a follow, or deadlock on a leader who does not hold 3♦.
-        // Every entry point must refuse it instead.
+        // (`opening_done = false`) the deal is pristine (13 cards in
+        // each hand, nothing played), nobody has passed or finished,
+        // and the turn belongs to the opening leader — the 3♦ holder,
+        // or the previous winner. `Play` sets `opening_done` and moves
+        // its cards to the table, and `Pass` needs a combination on
+        // the table, so no legal hand reaches a state where the
+        // opening is still pending but play has already moved on, or
+        // where the opening is done but nothing has been played. A
+        // restored state like that would let the wrong seat open,
+        // apply the 3♦ requirement to a follow, deadlock on a leader
+        // who does not hold 3♦, or hand a fresh lead to a seat in a
+        // hand that never opened. Every entry point must refuse it
+        // instead.
         let module = engine();
         let cards = mockup_deal();
         // Seat 1 holds 3♦ in the mockup deal.
@@ -2592,6 +2622,45 @@ mod tests {
             partial,
             Seat(1),
             vec![card(Rank::Four, Suit::Diamonds)],
+        ));
+        // Cards are already in the discard while the opening play is
+        // still pending, under either opening rule: `Init` deals 13
+        // cards to each seat with nothing played, and only `Play`
+        // moves a card out of a hand, so a pending opening over a
+        // short hand is a deal that never happened.
+        for (state, turn, play) in [
+            (
+                base.clone(),
+                Seat(1),
+                vec![card(Rank::Three, Suit::Diamonds)],
+            ),
+            (
+                winner_base.clone(),
+                Seat(2),
+                vec![cards_in(&cards, Seat(2))[0]],
+            ),
+        ] {
+            let mut discarded = cards.clone();
+            let extra = cards_in(&discarded, Seat(3))[0];
+            discarded
+                .move_card(extra, Zone::Hand(Seat(3)), Zone::Discard)
+                .expect("move a card to the discard");
+            cases.push((state, discarded, turn, play));
+        }
+        // The opening play is marked done, yet nothing has been
+        // played: every card is still in a hand. `Play` is the only
+        // action that sets `opening_done`, and it moves its cards to
+        // the table, so this state would otherwise hand the previous
+        // winner a fresh lead in a hand that never opened. (Under the
+        // 3♦ rule the same state is already refused because 3♦ is
+        // still in a hand; see the card-location test.)
+        let mut state = winner_base;
+        state.opening_done = true;
+        cases.push((
+            state,
+            cards.clone(),
+            Seat(2),
+            vec![cards_in(&cards, Seat(2))[0]],
         ));
 
         for (state, cards, turn, play) in cases {
