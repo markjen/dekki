@@ -17,9 +17,6 @@
 import 'dart:io';
 
 import 'package:dekki/dekki.dart';
-import 'package:dekki/src/gen/dekki/card/v1/commands.pb.dart';
-import 'package:dekki/src/gen/dekki/card/v1/common.pb.dart';
-import 'package:dekki/src/gen/dekki/card/v1/hearts.pb.dart';
 import 'package:fixnum/fixnum.dart';
 
 Future<void> main() async {

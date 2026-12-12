@@ -19,7 +19,7 @@ export {
   shouldOrderUp,
 } from './euchre-bot';
 export { Game, Rank, Suit } from './gen/dekki/card/v1/common_pb';
-export type { Card } from './gen/dekki/card/v1/common_pb';
+export type { Card, ErrorInfo } from './gen/dekki/card/v1/common_pb';
 export type {
   CreateSessionResponse,
   GameRules,
@@ -29,5 +29,9 @@ export type {
   ResolveInviteResponse,
   SessionView,
 } from './gen/dekki/card/v1/table_pb';
-export type { ApplyCommandResponse } from './gen/dekki/card/v1/commands_pb';
+export { ApplyCommandRequestSchema } from './gen/dekki/card/v1/commands_pb';
+export type {
+  ApplyCommandRequest,
+  ApplyCommandResponse,
+} from './gen/dekki/card/v1/commands_pb';
 export type { EventView, ReadEventsResponse } from './gen/dekki/card/v1/history_pb';

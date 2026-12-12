@@ -4,8 +4,15 @@
 library;
 
 export 'src/client.dart';
-export 'src/gen/dekki/card/v1/commands.pb.dart' show ApplyCommandResponse;
-export 'src/gen/dekki/card/v1/common.pb.dart' show Card, Game, Rank, Suit;
+export 'src/gen/dekki/card/v1/commands.pb.dart'
+    show
+        ApplyCommandRequest,
+        ApplyCommandRequest_Command,
+        ApplyCommandResponse,
+        TurnCommand;
+export 'src/gen/dekki/card/v1/common.pb.dart'
+    show Card, CardList, ErrorInfo, Game, Rank, Suit;
+export 'src/gen/dekki/card/v1/hearts.pb.dart' show HeartsCommand;
 export 'src/gen/dekki/card/v1/history.pb.dart'
     show EventView, EventView_Event, ReadEventsResponse;
 export 'src/gen/dekki/card/v1/table.pb.dart'
