@@ -46,9 +46,19 @@ class _Host {
   /// The fingerprint `/local/v1/info` serves; defaults to the pinned one.
   String? served;
 
+  /// While set, `/local/v1/info` waits for it, then fails when
+  /// [infoFails] — a host that hangs, then drops.
+  Completer<void>? infoGate;
+  bool infoFails = false;
+
   MockClient client(String fingerprint) => MockClient((request) async {
     requests.add(request.url.path);
     if (request.url.path == '/local/v1/info') {
+      final gate = infoGate;
+      if (gate != null) {
+        await gate.future;
+        if (infoFails) throw http.ClientException('host dropped');
+      }
       return http.Response(
         jsonEncode({'fingerprint': served ?? fingerprint}),
         200,
@@ -259,6 +269,45 @@ void main() {
     );
     expect(find.byKey(const ValueKey('nearby-sas')), findsNothing);
     expect(host.requests, ['/local/v1/info']);
+  });
+
+  testWidgets('cancelling while the pairing code loads returns to the '
+      'list and a late failure cannot yank it', (tester) async {
+    // The host hangs on /local/v1/info: the confirm step is a bare
+    // spinner with no timeout behind it, so it must offer a way
+    // back to the list instead of trapping the player there.
+    host.infoGate = Completer<void>();
+    host.infoFails = true;
+    await pump(tester);
+    await search(tester, 'ABCD-EFGH');
+    await announce(tester, _record());
+    await tester.tap(find.text('Kitchen host'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('nearby-sas')), findsNothing);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    expect(find.text('Pairing cancelled.'), findsOneWidget);
+    expect(find.text('Kitchen host'), findsOneWidget);
+    // Cancelling the pairing attempt is not leaving the search:
+    // browsing continues behind the list.
+    expect(browser.controller.hasListener, isTrue);
+
+    // The abandoned attempt now fails late: it must not replace
+    // the cancellation or yank the player off the list.
+    host.infoGate!.complete();
+    host.infoGate = null;
+    host.infoFails = false;
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Pairing cancelled.'), findsOneWidget);
+    expect(find.textContaining('Could not reach the host'), findsNothing);
+    expect(find.text('Kitchen host'), findsOneWidget);
+
+    // Choosing the host again starts a fresh attempt that loads.
+    await tester.tap(find.text('Kitchen host'));
+    await tester.pumpAndSettle();
+    expect(find.text(shortAuthString(_fp)), findsOneWidget);
   });
 
   testWidgets('a permission denial explains it and offers the QR path', (
