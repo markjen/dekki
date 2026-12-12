@@ -124,6 +124,10 @@ void main() {
       String? seenHashedNonce;
       final source = PlatformProviderCredentialSource(
         config: config(),
+        // flutter test defaults to Android, where Apple is gated
+        // off; pin iOS for the native-sheet path.
+        isWeb: false,
+        platform: TargetPlatform.iOS,
         appleFetcher: (hashedNonce) async {
           seenHashedNonce = hashedNonce;
           return 'apple-id-token';
@@ -192,6 +196,8 @@ void main() {
     test('cancellation propagates as cancelled', () async {
       final source = PlatformProviderCredentialSource(
         config: config(),
+        isWeb: false,
+        platform: TargetPlatform.iOS,
         appleFetcher: (_) async => throw const ProviderSignInCancelled(),
       );
       await expectLater(
@@ -203,6 +209,8 @@ void main() {
     test('failure propagates as failed', () async {
       final source = PlatformProviderCredentialSource(
         config: config(),
+        isWeb: false,
+        platform: TargetPlatform.iOS,
         appleFetcher: (_) async => throw const ProviderSignInFailed('nope'),
       );
       await expectLater(
