@@ -252,6 +252,21 @@ jobs:
 
           edit=$(play -X POST -H 'Content-Type: application/json' \
             --data '{}' "$api/edits" | jq -er '.id')
+          # Until the commit succeeds, delete the edit on exit so a
+          # failed run does not leave a dangling edit holding the
+          # uploaded version code, which can block re-uploading the
+          # same tag on retry. Best effort: a delete failure (for
+          # example the commit landed but its response was lost, so
+          # the edit no longer exists) must not mask the real result.
+          committed=""
+          cleanup_edit() {
+            status=$?
+            if [ -z "$committed" ]; then
+              play -X DELETE "$api/edits/$edit" > /dev/null 2>&1 || true
+            fi
+            exit "$status"
+          }
+          trap cleanup_edit EXIT
           uploaded=$(play -X POST -H 'Content-Type: application/octet-stream' \
             --data-binary @build/app/outputs/bundle/prodRelease/app-prod-release.aab \
             "$upload/edits/$edit/bundles?uploadType=media" | jq -er '.versionCode')
@@ -261,5 +276,6 @@ jobs:
           play -X PUT -H 'Content-Type: application/json' --data "$release" \
             "$api/edits/$edit/tracks/internal" > /dev/null
           play -X POST "$api/edits/$edit:commit" > /dev/null
+          committed=1
           printf 'Published Dekki Android %s (version code %s) to the internal track.\n' \
             "$VERSION_NAME" "$VERSION_CODE"
