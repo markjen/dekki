@@ -471,8 +471,7 @@ pub fn hand_result(state: &BigTwoState, cards: &HandCards) -> Option<HandResult>
 
 /// Run standings: hand wins per seat, in seat order. The Finish mockup
 /// counts wins ("Jo 1 win"); no per-card points rule is pinned. A result
-/// with no winner (its finish order is not a permutation of the four
-/// seats) counts for nobody.
+/// with no winner (see [`HandResult::winner`]) counts for nobody.
 #[must_use]
 pub fn tally_wins(results: &[HandResult]) -> [u32; SEATS as usize] {
     let mut wins = [0u32; SEATS as usize];
