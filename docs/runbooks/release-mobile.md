@@ -30,7 +30,11 @@ GitHub environment `ios-testflight` already exists and is restricted to
   the profile if the bundle ID changes. It also refuses an expired
   profile or one that is not App Store distribution (development,
   ad-hoc, and enterprise profiles cannot upload to TestFlight), naming
-  the profile so the secret can be replaced before archiving starts.
+  the profile so the secret can be replaced before archiving starts. It
+  also refuses to sign when no Apple Distribution identity in the
+  certificate secret matches a certificate in the profile — the two
+  secrets are not a pair (wrong team, or a renewed certificate whose
+  profile was not regenerated) and must be replaced together.
 - `IOS_ASC_API_KEY_ID` is the API key ID.
 - `IOS_ASC_API_KEY_ISSUER_ID` is the issuer ID.
 - `IOS_ASC_API_KEY_P8_BASE64` contains the base64-encoded API key
