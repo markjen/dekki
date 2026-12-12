@@ -37,7 +37,7 @@ use dekki_proto::{
     v1::{
         ApplyCommandRequest, ApplyCommandResponse, Card, CardList, CreateSessionRequest,
         CreateSessionResponse, Empty, EventView, Game, GameRules, GetHandRequest, GetHandResponse,
-        GetSessionRequest, GetSessionResponse, HeartsCommand, JoinSessionRequest,
+        GetSessionRequest, GetSessionResponse, HandOutcome, HeartsCommand, JoinSessionRequest,
         JoinSessionResponse, ListHandsRequest, ListHandsResponse, ReadEventsRequest,
         ReadEventsResponse, ResolveInviteRequest, ResolveInviteResponse, SeatChange, SessionView,
         TurnCommand, apply_command_request, event_view, hearts_command, legal_action, turn_command,
@@ -739,22 +739,29 @@ async fn run(restart: bool, backend: Backend) -> Baseline {
                 },
             )
             .await;
-        // The summary's outcome and scores stay empty until the history
-        // projection consumes settlements (the #86 remainder), and no
-        // `HandCompleted` event reaches the log yet; the run scores read
-        // after `EndHand` above are the settlement evidence.
-        assert!(
-            listed.hands.iter().any(|hand| hand.hand_id == hand_id),
-            "the completed hand is listed"
-        );
+        // The recorded completion (#86) settles the summary: a played
+        // Hearts hand carries its outcome, scores and completion time.
+        let summary = listed
+            .hands
+            .iter()
+            .find(|hand| hand.hand_id == hand_id)
+            .expect("the completed hand is listed")
+            .clone();
+        assert_eq!(summary.outcome, HandOutcome::Played as i32);
+        assert!(summary.scores.iter().any(|score| score.points != 0));
+        assert!(summary.completed_at_unix_ms > 0);
         slice.step();
 
         // 5. The replay matches the hand's events the client read live.
         let replay = slice.replay(client.token, &session_id, &hand_id).await;
         // Live events carry no hand ID; the replay tags its hand. Past
-        // that, the replay is exactly the run of events the client read
-        // live from the hand's start through its settlement. Both ends
-        // come from the live log, so a replay that stops early fails.
+        // that, the replay is the run of events the client read live
+        // from the hand's start through its settlement, except the
+        // closing event: live readers see the completion record as a
+        // `SessionChanged`, while the replay ends with the synthesized
+        // `HandCompleted` carrying the summary, at the same cursor.
+        // Both ends come from the live log, so a replay that stops
+        // early fails.
         let started_cursor = client
             .events
             .iter()
@@ -789,9 +796,31 @@ async fn run(restart: bool, backend: Backend) -> Baseline {
         );
         let replayed: Vec<_> = replay.iter().map(untagged).collect();
         assert_eq!(
-            replayed, live,
-            "{}'s replay matches its live projection",
+            replayed.len(),
+            live.len(),
+            "{}'s replay covers its live segment",
             client.token
+        );
+        assert_eq!(
+            replayed[..replayed.len() - 1],
+            live[..live.len() - 1],
+            "{}'s replay matches its live projection up to the completion",
+            client.token
+        );
+        let closing = replay.last().expect("the replay has a closing event");
+        assert_eq!(closing.cursor, settled_cursor);
+        match &closing.event {
+            Some(event_view::Event::HandCompleted(done)) => {
+                assert_eq!(done.summary.as_ref(), Some(&summary));
+            }
+            other => panic!("the replay ends with HandCompleted, got {other:?}"),
+        }
+        assert!(
+            matches!(
+                live.last().map(|event| &event.event),
+                Some(Some(event_view::Event::SessionChanged(_)))
+            ),
+            "live readers see the completion record as SessionChanged"
         );
         assert!(
             matches!(replay[0].event, Some(event_view::Event::HandStarted(_))),
