@@ -235,6 +235,10 @@ where
     /// they belong to — the latest `HandStarted` before the entry, the
     /// same hand_id `hand_starts` derives, unless a game selection
     /// intervened: a selection ends the previous hand's attribution.
+    /// A refund row's reason tells the two refunds apart: the escrow a
+    /// voided hand returns in its terminal commit is not an uncalled
+    /// excess return, even though the ledger records both as
+    /// `Reason::Refund`.
     ///
     /// # Errors
     ///
@@ -257,6 +261,7 @@ where
             .map(|member| member.0.to_string())
             .collect();
         let events = self.read_all_events(&table)?;
+        let settlements = hand_settlements(&events);
         let mut current_hand: Option<String> = None;
         let entries: Vec<ChipEntry> = events
             .iter()
@@ -276,7 +281,21 @@ where
                     // hand counter marks them (`entry.hand`), and the
                     // hand is the latest one started before this entry.
                     let hand_id = entry.hand.is_some().then(|| current_hand.clone()).flatten();
-                    Some(chip_entry(&table.0, entry, hand_id, sequenced.cursor))
+                    let mut row = chip_entry(&table.0, entry, hand_id.clone(), sequenced.cursor);
+                    // The projection labels every refund an uncalled
+                    // excess return. A voided hand's escrow refunds
+                    // land in its terminal commit — the version the
+                    // settlement derivation reports — and are not
+                    // uncalled excess; an earlier mid-hand return in
+                    // the same hand keeps its reason.
+                    if matches!(entry.reason, dekki_ledger::Reason::Refund)
+                        && let Some(found) = hand_id.as_ref().and_then(|id| settlements.get(id))
+                        && found.settlement.outcome == HandOutcome::Void
+                        && sequenced.version == found.terminal_version
+                    {
+                        row.reason = "hand voided; escrow returned".to_owned();
+                    }
+                    Some(row)
                 }
                 _ => None,
             })
@@ -1521,7 +1540,7 @@ mod tests {
             .list_hands(
                 &principal("owner"),
                 &ListHandsRequest {
-                    session_id,
+                    session_id: session_id.clone(),
                     page_token: String::new(),
                     page_size: 0,
                 },
@@ -1532,6 +1551,24 @@ mod tests {
             dekki_proto::v1::HandOutcome::Unspecified as i32
         );
         assert!(listed.hands[0].awards.is_empty());
+        // The mid-hand return keeps its uncalled-excess reason: only a
+        // voided hand's terminal escrow refunds are relabeled.
+        let rows = service
+            .list_chip_entries(
+                &principal("guest-one"),
+                &ListChipEntriesRequest {
+                    session_id,
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("list succeeds");
+        let refund = rows
+            .entries
+            .iter()
+            .find(|entry| entry.delta == 15)
+            .expect("the refund row");
+        assert_eq!(refund.reason, "uncalled excess returned");
     }
 
     #[test]
@@ -2638,6 +2675,10 @@ mod tests {
         let (refund, commit, grant) = (&rows.entries[0], &rows.entries[1], &rows.entries[2]);
         assert_eq!(refund.hand_id.as_deref(), Some(hand_id.as_str()));
         assert_eq!(refund.kind, ChipEntryKind::Refund as i32);
+        assert_eq!(
+            refund.reason, "hand voided; escrow returned",
+            "an aborted hand's escrow refund is not an uncalled excess return"
+        );
         assert_eq!(commit.hand_id.as_deref(), Some(hand_id.as_str()));
         assert_eq!(commit.kind, ChipEntryKind::Contribution as i32);
         assert_eq!(
