@@ -69,8 +69,8 @@ class SettingsPage extends StatefulWidget {
   final Future<void> Function()? onSignOut;
 
   /// Deletes the signed-in account (#97). The page asks for explicit
-  /// confirmation before calling this. Null until sign-in lands (#69)
-  /// supplies the account token; the row is hidden while null.
+  /// confirmation before calling this. Null for guests; the row is
+  /// hidden while null.
   final Future<void> Function()? onDeleteAccount;
 
   /// Clears the guest data stored on this device (#97). The page asks

@@ -7,6 +7,7 @@ import 'app_config.dart';
 import 'core/core.dart';
 import 'features/account/account_auth.dart';
 import 'features/account/auth_provider_client.dart';
+import 'features/account/delete_account.dart';
 import 'features/account/delete_guest_data.dart';
 import 'features/account/guest_sign_in_entry.dart';
 import 'features/account/post_hand_prompt_scope.dart';
@@ -84,6 +85,12 @@ class _DekkiAppState extends State<DekkiApp> {
   /// #69). Built once the stored session metadata is restored.
   AccountController? _accountController;
 
+  /// Settings account deletion for the signed-in player (#97), built
+  /// with [_accountController]: it retains the deletion request ID
+  /// across retries for the life of the app, so a retry re-drives the
+  /// same request instead of starting a second one.
+  AccountDeletionCoordinator? _deletionCoordinator;
+
   @override
   void initState() {
     super.initState();
@@ -120,12 +127,21 @@ class _DekkiAppState extends State<DekkiApp> {
       authClient.restore().catchError((Object _) {}).then((_) {
         if (!mounted) return;
         setState(() {
-          _accountController = AccountController(
+          final controller = AccountController(
             authClient: authClient,
             linkClient: ConnectAccountLinkClient(
               baseUrl: widget.config.apiBaseUrl,
               bearerToken: () => guestAuth.token(refresh: false),
             ),
+          );
+          _accountController = controller;
+          _deletionCoordinator = AccountDeletionCoordinator(
+            baseUrl: widget.config.apiBaseUrl,
+            bearerToken: () => guestAuth.token(refresh: false),
+            // A completed deletion has already deleted the Identity
+            // Platform user server-side; sign out locally so the dead
+            // credential and signed-in metadata are dropped (#97).
+            onComplete: controller.signOut,
           );
         });
       });
@@ -354,7 +370,21 @@ class _DekkiAppState extends State<DekkiApp> {
         Widget settingsPage() => SettingsPage(
           controller: _settingsController,
           config: widget.config,
-          onClearGuestData: () => GuestDataStore().clear(),
+          // Signed-in players delete their account (#97); guests
+          // clear the guest data on this device. Each row shows only
+          // for the session it applies to.
+          onDeleteAccount:
+              accountController != null &&
+                  accountController.isSignedIn &&
+                  _deletionCoordinator != null
+              ? () async {
+                  await _deletionCoordinator!.requestDeletion();
+                }
+              : null,
+          onClearGuestData:
+              accountController != null && accountController.isSignedIn
+              ? null
+              : () => GuestDataStore().clear(),
           accountStatus:
               accountController?.session.statusLabel ?? 'Guest on this phone',
           onSignOut: accountController != null && accountController.isSignedIn
