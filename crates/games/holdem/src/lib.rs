@@ -405,7 +405,16 @@ impl State {
     /// still to act and get a second action on the street after
     /// already matching the bet, so that admits no action either.
     /// Only postflop is checked: preflop blinds legitimately sit
-    /// markerless until their seat acts.
+    /// markerless until their seat acts. The same states may name an
+    /// aggressor below the big blind who still holds chips:
+    /// `check_wager` admits a wager below the minimum full size
+    /// (`current_bet + last_full_raise`, with `last_full_raise` at
+    /// least the big blind) only as an all-in, so an aggressor at a
+    /// `current_bet` below the big blind wagered its whole stack, and
+    /// no chips return to it until street close resets the aggressor.
+    /// Acting against a sub-big-blind bet from an aggressor with chips
+    /// behind would settle a bet size the engine cannot produce, so
+    /// that admits no action either.
     fn is_live_turn(&self, seat: Seat) -> bool {
         let i = Self::idx(seat);
         if self.outcome.is_some()
@@ -462,6 +471,8 @@ impl State {
                     && self.current_bet > 0
                     && self.street_bet[Self::idx(aggressor)] == self.current_bet
                     && self.last_acted_bet[Self::idx(aggressor)] == Some(self.current_bet)
+                    && (self.current_bet >= self.config.big_blind
+                        || self.stacks[Self::idx(aggressor)] == 0)
             }
             None => self.street == Street::Preflop || self.current_bet == 0,
         };
@@ -3465,6 +3476,100 @@ mod tests {
         let (state, _cards, _) = apply(&state, &cards, Seat(1), Action::Call);
         assert_eq!(state.street, Street::Turn);
         assert_conservation(&state);
+    }
+
+    #[test]
+    fn restored_sub_big_blind_aggressor_must_be_all_in() {
+        // Regression: `State` is public and deserializable, so a restored
+        // or hand-built state can name an aggressor whose bet sits below
+        // the big blind while it still holds chips, which no engine state
+        // has. `check_wager` admits a wager below the minimum full size
+        // (`current_bet + last_full_raise`, with `last_full_raise` at
+        // least the big blind) only as an all-in, so an aggressor at a
+        // `current_bet` below the big blind wagered its whole stack, and
+        // no chips return to it until street close resets the aggressor.
+        // The aggressor gate only checked that the named seat is matched
+        // at a positive `current_bet`, so a restored flop state with a
+        // 1-chip bet (big blind 2) from an aggressor still holding chips
+        // offered legal options and `apply` admitted actions against a
+        // bet size the engine cannot produce.
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        let (state, cards, _) = apply(&state, &cards, Seat(1), Action::Call);
+        let (state, cards, _) = apply(&state, &cards, Seat(2), Action::Call);
+        let (state, cards, _) = apply(&state, &cards, Seat(3), Action::Check);
+        assert_eq!(state.street, Street::Flop);
+        assert_eq!(state.turn, Some(Seat(2)));
+        assert_eq!(state.config.big_blind, 2);
+
+        // Seat 2 named aggressor of a 1-chip flop bet while still
+        // holding 97 chips; the same on the river (both aggressors), and
+        // a preflop 1-chip aggressor with chips behind.
+        let mut short_bet = state.clone();
+        short_bet.street_bet[1] = 1;
+        short_bet.contribution[1] += 1;
+        short_bet.stacks[1] -= 1;
+        short_bet.current_bet = 1;
+        short_bet.last_acted_bet[1] = Some(1);
+        short_bet.last_aggressor = Some(Seat(2));
+        short_bet.turn = Some(Seat(3));
+        let mut short_river_bet = short_bet.clone();
+        short_river_bet.street = Street::River;
+        short_river_bet.river_aggressor = Some(Seat(2));
+
+        let (preflop, preflop_cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        let mut short_raise = preflop;
+        short_raise.street_bet = [1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
+        short_raise.contribution = short_raise.street_bet;
+        short_raise.stacks = [99, 99, 99, 0, 0, 0, 0, 0, 0, 0];
+        short_raise.current_bet = 1;
+        short_raise.last_acted_bet[0] = Some(1);
+        short_raise.last_aggressor = Some(Seat(1));
+        short_raise.turn = Some(Seat(2));
+
+        for (bad, bad_cards, turn) in [
+            (&short_bet, &cards, Seat(3)),
+            (&short_river_bet, &cards, Seat(3)),
+            (&short_raise, &preflop_cards, Seat(2)),
+        ] {
+            assert_eq!(Holdem.legal_options(bad, turn), LegalOptions::default());
+            assert!(Holdem.legal_actions(bad, bad_cards, turn).is_empty());
+            assert_eq!(Holdem.automatic_action(bad, bad_cards, turn), None);
+            for action in [
+                Action::Check,
+                Action::Call,
+                Action::Fold,
+                Action::AllIn,
+                Action::WagerTo(4),
+            ] {
+                assert!(
+                    matches!(
+                        Holdem.apply(bad, bad_cards, turn, &action),
+                        Err(Error::IllegalAction)
+                    ),
+                    "{action:?} must be refused against a sub-big-blind aggressor with chips behind"
+                );
+            }
+        }
+
+        // A real short all-in bet below the big blind still acts: seat 2
+        // wagered its last chip, so the next seat can call the 1.
+        let mut all_in_bet = short_bet.clone();
+        all_in_bet.issued -= all_in_bet.stacks[1];
+        all_in_bet.stacks[1] = 0;
+        assert_eq!(
+            Holdem.legal_options(&all_in_bet, Seat(3)).call_amount,
+            Some(1)
+        );
+        assert_eq!(
+            Holdem.legal_options(&all_in_bet, Seat(3)).wager,
+            Some((3, 98))
+        );
+
+        // A full-size bet from an aggressor with chips behind still acts.
+        let (state, _cards, _) = apply(&state, &cards, Seat(2), Action::WagerTo(2));
+        assert_eq!(state.last_aggressor, Some(Seat(2)));
+        assert_eq!(state.turn, Some(Seat(3)));
+        assert_eq!(Holdem.legal_options(&state, Seat(3)).call_amount, Some(2));
     }
 
     #[test]
