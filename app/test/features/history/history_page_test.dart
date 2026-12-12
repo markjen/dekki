@@ -97,7 +97,7 @@ void main() {
       expect(find.text('Balance'), findsNothing);
       await tester.tap(loadMore);
       await tester.pumpAndSettle();
-      expect(find.text('1150'), findsOneWidget);
+      expect(find.text('1,150'), findsOneWidget);
       expect(loadMore, findsNothing);
     });
 
@@ -216,8 +216,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Balance'), findsOneWidget);
-      expect(find.text('1150'), findsOneWidget);
+      expect(find.text('1,150'), findsOneWidget);
       expect(find.text('Pot award · Hand 12'), findsOneWidget);
+      expect(find.text('Pot award · Balance 1,150'), findsOneWidget);
       expect(find.text('top-up to 1,000'), findsOneWidget);
       expect(find.text('+510'), findsOneWidget);
       expect(find.text('−140'), findsOneWidget);
@@ -324,7 +325,7 @@ void main() {
       await tester.tap(find.text('Retry'));
       await tester.pumpAndSettle();
       expect(find.text('Balance'), findsOneWidget);
-      expect(find.text('1150'), findsOneWidget);
+      expect(find.text('1,150'), findsOneWidget);
     });
   });
 

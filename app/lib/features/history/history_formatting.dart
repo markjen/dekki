@@ -111,15 +111,32 @@ String handResultLabel(HandSummary hand) {
   return handOutcomeLabel(hand);
 }
 
-/// Signed chip amount, e.g. `+510`, `−140`, `0`.
+/// Chip amount with thousands separators, e.g. `1,150`, `−1,150`, `0`.
+///
+/// Matches how the lobby and the chip ledger format the same amounts
+/// (`formatChips` in the lobby view model); deliberately duplicated
+/// here rather than imported from the lobby, as the table switch
+/// preview does — the two must agree.
+String formatChipAmount(Int64 amount) {
+  final digits = amount.abs().toString();
+  final buffer = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) buffer.write(',');
+    buffer.write(digits[i]);
+  }
+  final formatted = buffer.toString();
+  return amount < Int64.ZERO ? '−$formatted' : formatted;
+}
+
+/// Signed chip amount, e.g. `+510`, `−140`, `0`, `+1,150`.
 String formatChipDelta(Int64 delta) {
   if (delta == Int64.ZERO) {
     return '0';
   }
   if (delta < Int64.ZERO) {
-    return '−${-delta}';
+    return formatChipAmount(delta);
   }
-  return '+$delta';
+  return '+${formatChipAmount(delta)}';
 }
 
 /// Short label for a chip entry kind.
@@ -256,7 +273,7 @@ String _describeWager(BettingEvent wager) {
   };
   final amount = wager.additionalChips == Int64.ZERO
       ? ''
-      : ' ${wager.additionalChips}';
+      : ' ${formatChipAmount(wager.additionalChips)}';
   return '${wager.memberId} $verb$amount';
 }
 

@@ -145,14 +145,14 @@ void main() {
 
       final nodes = await _semantics(tester);
       // The balance card reads as one label with its amount.
-      expect(_labelled(nodes, 'Balance\n1150'), hasLength(1));
+      expect(_labelled(nodes, 'Balance\n1,150'), hasLength(1));
       // A row linked to a hand is a button whose hint names the
       // replay it opens; the unlinked top-up is not a button and
       // carries no such hint.
-      const linked = 'Pot award · Hand 12\nPot award · Balance 1150\n+510';
+      const linked = 'Pot award · Hand 12\nPot award · Balance 1,150\n+510';
       _expectButton(nodes, linked);
       expect(_labelled(nodes, linked).single.hint, 'Opens hand 12 replay');
-      const unlinked = 'top-up to 1,000\nHost adjustment · Balance 1000\n+240';
+      const unlinked = 'top-up to 1,000\nHost adjustment · Balance 1,000\n+240';
       final unlinkedMatches = _labelled(nodes, unlinked);
       expect(unlinkedMatches, hasLength(1));
       expect(unlinkedMatches.single.flagsCollection.isButton, isFalse);

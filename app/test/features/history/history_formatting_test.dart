@@ -27,11 +27,26 @@ void main() {
     });
   });
 
+  group('formatChipAmount', () {
+    test('groups thousands like the lobby and chip ledger', () {
+      expect(formatChipAmount(Int64.ZERO), '0');
+      expect(formatChipAmount(Int64(950)), '950');
+      expect(formatChipAmount(Int64(1150)), '1,150');
+      expect(formatChipAmount(Int64(1000000)), '1,000,000');
+      expect(formatChipAmount(Int64(-1150)), '−1,150');
+    });
+  });
+
   group('formatChipDelta', () {
     test('signs deltas like the mockup', () {
       expect(formatChipDelta(Int64(510)), '+510');
       expect(formatChipDelta(Int64(-140)), '−140');
       expect(formatChipDelta(Int64.ZERO), '0');
+    });
+
+    test('groups thousands in large deltas', () {
+      expect(formatChipDelta(Int64(1150)), '+1,150');
+      expect(formatChipDelta(Int64(-1234567)), '−1,234,567');
     });
   });
 
@@ -195,6 +210,19 @@ void main() {
           ),
         ),
         'priya bets 30',
+      );
+      expect(
+        replayEventDescription(
+          EventView(
+            wager: BettingEvent(
+              memberId: 'priya',
+              kind: BetKind.BET_KIND_RAISE,
+              additionalChips: Int64(1200),
+              streetTotal: Int64(1200),
+            ),
+          ),
+        ),
+        'priya raises to 1,200',
       );
       expect(
         replayEventDescription(
