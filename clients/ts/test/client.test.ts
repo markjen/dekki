@@ -364,7 +364,7 @@ test('pollEvents resolves with the last cursor when the signal times out mid-rea
   }
 });
 
-test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips, moveDeal and setDefaultStack send the same commands as the Dart client helpers', async () => {
+test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips, moveDeal, setDefaultStack and removeMember send the same commands as the Dart client helpers', async () => {
   type SentRequest = ReturnType<typeof fromBinary<typeof ApplyCommandRequestSchema>>;
   const sent: { url: string; request: SentRequest }[] = [];
   const client = new DekkiClient('http://localhost', {
@@ -473,8 +473,14 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
     authorityEpoch: 3n,
   });
   await client.setDefaultStack('table', 500n);
+  await client.removeMember('table', 'member-3', {
+    requestId: 'remove-member-request',
+    expectedStateVersion: 15n,
+    authorityEpoch: 3n,
+  });
+  await client.removeMember('table', 'member-4');
 
-  assert.equal(sent.length, 21);
+  assert.equal(sent.length, 23);
   for (const { url } of sent) {
     assert.equal(url, 'http://localhost/dekki.card.v1.CardTableService/ApplyCommand');
   }
@@ -500,6 +506,8 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
     movedDefault,
     defaulted,
     defaultedDefault,
+    removed,
+    removedDefault,
   ] = sent.map(({ request }) => request);
   assert.ok(
     readied &&
@@ -522,7 +530,9 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
       moved &&
       movedDefault &&
       defaulted &&
-      defaultedDefault,
+      defaultedDefault &&
+      removed &&
+      removedDefault,
   );
   assert.equal(readied.sessionId, 'table');
   assert.equal(readied.requestId, 'ready-request');
@@ -677,6 +687,22 @@ test('setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, rest
   }
   assert.notEqual(defaultedDefault.requestId, '');
   assert.equal(defaultedDefault.expectedStateVersion, 0n);
+  assert.equal(removed.sessionId, 'table');
+  assert.equal(removed.requestId, 'remove-member-request');
+  assert.equal(removed.expectedStateVersion, 15n);
+  assert.equal(removed.authorityEpoch, 3n);
+  assert.equal(removed.command.case, 'removeMember');
+  if (removed.command.case === 'removeMember') {
+    assert.equal(removed.command.value.memberId, 'member-3');
+  }
+  // Default options still send the removeMember command, with a generated
+  // request ID rather than an empty one.
+  assert.equal(removedDefault.command.case, 'removeMember');
+  if (removedDefault.command.case === 'removeMember') {
+    assert.equal(removedDefault.command.value.memberId, 'member-4');
+  }
+  assert.notEqual(removedDefault.requestId, '');
+  assert.equal(removedDefault.expectedStateVersion, 0n);
 });
 
 test('entry point exports the command schema and error detail types', () => {
