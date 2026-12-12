@@ -321,13 +321,24 @@ impl State {
     /// zero blinds pass the `last_full_raise >= big_blind` check
     /// above and the next street close resets `last_full_raise` to
     /// the zero big blind, collapsing the minimum bet/raise to
-    /// zero, so invalid pinned blinds admit no action either.
+    /// zero, so invalid pinned blinds admit no action either. The
+    /// same states may carry a button off the table (model `TypeOK`
+    /// in HoldemPots and SettlementIntegration: `button \in Seats`;
+    /// the deal enforces it): the button anchors the odd-chip and
+    /// showdown orders and the first postflop actor, and pot
+    /// decomposition refuses an unseated button, so such a hand
+    /// could keep betting into a pot it could not settle and admits
+    /// no action either. Only the range is checked: a button that
+    /// folded or went all-in during the hand is a legitimate engine
+    /// state.
     fn is_live_turn(&self, seat: Seat) -> bool {
         let i = Self::idx(seat);
         if self.outcome.is_some()
             || self.folded[i]
             || self.stacks[i] == 0
             || self.contenders().len() < 2
+            || self.button.0 < 1
+            || self.button.0 > self.seats()
             || self.config.small_blind == 0
             || self.config.small_blind > self.config.big_blind
             || self.last_full_raise < self.config.big_blind
@@ -2751,6 +2762,71 @@ mod tests {
         // The consistent state still acts normally.
         assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
         assert_eq!(Holdem.legal_options(&state, Seat(1)).wager, Some((4, 100)));
+        let transition = Holdem
+            .apply(&state, &cards, Seat(1), &Action::Call)
+            .expect("button call is legal");
+        assert_eq!(transition.state.turn, Some(Seat(2)));
+        assert_conservation(&transition.state);
+    }
+
+    #[test]
+    fn restored_button_must_be_seated() {
+        // Regression: `State` is public and deserializable, so a restored
+        // or hand-built state can carry a button no engine state has.
+        // The engine invariant (model `TypeOK` in HoldemPots and
+        // SettlementIntegration: `button \in Seats`; the deal enforces
+        // it) anchors the odd-chip order, the showdown order, and the
+        // first postflop actor. A restored state with the button off
+        // the table still offered legal options and `apply` admitted
+        // actions, while `current_pots` silently returned no pots and
+        // showdown settlement could never complete (`decompose`
+        // refuses the button), so the hand could keep betting into a
+        // pot it could not settle.
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_eq!(state.button, Seat(1));
+        assert!(!Holdem.current_pots(&state).is_empty());
+
+        let mut zero = state.clone();
+        zero.button = Seat(0);
+        let mut past_seats = state.clone();
+        past_seats.button = Seat(4);
+        let mut past_max = state.clone();
+        past_max.button = Seat(11);
+
+        for bad in [&zero, &past_seats, &past_max] {
+            assert_eq!(Holdem.legal_options(bad, Seat(1)), LegalOptions::default());
+            assert!(Holdem.legal_actions(bad, &cards, Seat(1)).is_empty());
+            assert_eq!(Holdem.automatic_action(bad, &cards, Seat(1)), None);
+            for action in [
+                Action::Check,
+                Action::Call,
+                Action::Fold,
+                Action::AllIn,
+                Action::WagerTo(4),
+            ] {
+                assert!(
+                    matches!(
+                        Holdem.apply(bad, &cards, Seat(1), &action),
+                        Err(Error::IllegalAction)
+                    ),
+                    "{action:?} must be refused when the button is not seated"
+                );
+            }
+        }
+
+        // The consistent state still acts normally, and a button on the
+        // last seat (as a rotated deal leaves it) is not refused: only
+        // the range is gated, since a button that folded or went
+        // all-in during the hand is a legitimate engine state.
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).wager, Some((4, 100)));
+        let mut last_seat = state.clone();
+        last_seat.button = Seat(3);
+        assert_eq!(
+            Holdem.legal_options(&last_seat, Seat(1)).call_amount,
+            Some(2)
+        );
         let transition = Holdem
             .apply(&state, &cards, Seat(1), &Action::Call)
             .expect("button call is legal");
