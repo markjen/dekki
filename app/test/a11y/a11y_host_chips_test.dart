@@ -253,6 +253,19 @@ void main() {
       // The dialog says in words what resets, to what, and that it
       // applies at once even during a hand — not colour or position.
       _expectLabelPresent(nodes, 'Reset all chips');
+      // The dialog title is a heading (the sheet behind it also says
+      // "Reset all chips", but only the dialog title is the heading),
+      // so a screen reader user can jump to the question.
+      expect(
+        nodes
+            .where(
+              (node) =>
+                  node.label == 'Reset all chips' &&
+                  node.flagsCollection.isHeader,
+            )
+            .length,
+        1,
+      );
       _byLabel(
         nodes,
         'Every funded member’s stack returns to the default stack '

@@ -101,6 +101,12 @@ void main() {
         // and neither is a bare icon.
         final semantics = tester.ensureSemantics();
         try {
+          // The title is a heading, so a screen reader user can jump
+          // to the question before the consequences are read.
+          expect(
+            tester.getSemantics(find.text('Block Taylor?')),
+            isSemantics(label: 'Block Taylor?', isHeader: true),
+          );
           for (final label in ['Cancel', 'Block']) {
             expect(
               tester.getSemantics(find.text(label)),
@@ -146,6 +152,15 @@ void main() {
         expect(find.text('Unblock Taylor?'), findsOneWidget);
         expect(find.textContaining('share new'), findsOneWidget);
         await checkA11yGuidelines(tester);
+        final titleSemantics = tester.ensureSemantics();
+        try {
+          expect(
+            tester.getSemantics(find.text('Unblock Taylor?')),
+            isSemantics(label: 'Unblock Taylor?', isHeader: true),
+          );
+        } finally {
+          titleSemantics.dispose();
+        }
 
         await tester.tap(find.widgetWithText(FilledButton, 'Unblock'));
         await tester.pumpAndSettle();
