@@ -220,6 +220,109 @@ void main() {
     });
   });
 
+  group('TableChipLimits', () {
+    const limits = TableChipLimits(
+      tableMaximum: 5000,
+      ceiling: 8000,
+      issued: 6000,
+    );
+
+    ChipAdjustmentDraft grant(String member, int previous, int delta) =>
+        ChipAdjustmentDraft(
+          memberId: member,
+          previousBalance: previous,
+          delta: delta,
+          kind: AdjustKind.ADJUST_KIND_GRANT,
+          reason: 'rebuy',
+        );
+
+    test('a grant within both limits is valid', () {
+      expect(grant('leo', 1000, 2000).validate(limits: limits), isNull);
+    });
+
+    test('a grant above the table maximum is refused', () {
+      expect(
+        grant('leo', 4000, 1500).validate(limits: limits),
+        'That puts the stack above the table maximum of 5,000',
+      );
+    });
+
+    test('a grant past the issued ceiling is refused', () {
+      expect(
+        grant('leo', 0, 2500).validate(limits: limits),
+        'That issues more than the table limit of 8,000 chips',
+      );
+    });
+
+    test('a removal is never capped, even above the table maximum', () {
+      const removal = ChipAdjustmentDraft(
+        memberId: 'leo',
+        previousBalance: 9000,
+        delta: -100,
+        kind: AdjustKind.ADJUST_KIND_REMOVAL,
+        reason: 'cash out',
+      );
+      expect(removal.validate(limits: limits), isNull);
+    });
+
+    test('a bulk batch counts the issued total in order', () {
+      final passes = ChipBulkDraft(
+        adjustments: [grant('leo', 0, 1500), grant('jo', 0, 500)],
+        reason: 'top-up',
+      );
+      expect(passes.validate(limits: limits), isNull);
+      final crosses = ChipBulkDraft(
+        adjustments: [grant('leo', 0, 1500), grant('jo', 0, 1000)],
+        reason: 'top-up',
+      );
+      expect(
+        crosses.validate(limits: limits),
+        'That issues more than the table limit of 8,000 chips',
+      );
+    });
+
+    test('a removal earlier in the batch makes room for a grant', () {
+      final bulk = ChipBulkDraft(
+        adjustments: [
+          const ChipAdjustmentDraft(
+            memberId: 'mo',
+            previousBalance: 3000,
+            delta: -1000,
+            kind: AdjustKind.ADJUST_KIND_REMOVAL,
+            reason: 'rebalance',
+          ),
+          grant('leo', 0, 2500),
+        ],
+        reason: 'rebalance',
+      );
+      expect(bulk.validate(limits: limits), isNull);
+    });
+
+    test('the default stack is checked against both limits', () {
+      expect(limits.defaultStackError(5000), isNull);
+      expect(limits.defaultStackError(5001), 'The table maximum is 5,000');
+    });
+
+    test('a view without limits yields none and skips the checks', () {
+      expect(TableChipLimits.fromSession(SessionView()), isNull);
+      expect(grant('leo', 0, 1 << 40).validate(), isNull);
+    });
+
+    test('a view with limits mirrors them', () {
+      final view = SessionView(
+        chipLimits: ChipLimits(
+          tableMaximum: Int64(5000),
+          ceiling: Int64(8000),
+          issued: Int64(6000),
+        ),
+      );
+      final mirrored = TableChipLimits.fromSession(view)!;
+      expect(mirrored.tableMaximum, 5000);
+      expect(mirrored.ceiling, 8000);
+      expect(mirrored.issued, 6000);
+    });
+  });
+
   group('topUpBelow', () {
     test('grants only members below the threshold, up to it', () {
       final members = [

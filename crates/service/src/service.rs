@@ -1829,6 +1829,17 @@ where
             // derived from it here — stored-deadline creation at
             // turn start is a later slice.
             turn_timer_seconds: state.turn_timer_seconds,
+            // The chip limits and issued total (#100), so the host
+            // chips sheet can explain an over-limit adjustment before
+            // sending it. The ledger still enforces both at commit.
+            chip_limits: {
+                let limits = state.chips.limits();
+                Some(dekki_proto::v1::ChipLimits {
+                    table_maximum: limits.table_maximum,
+                    ceiling: limits.ceiling,
+                    issued: state.chips.ledger().issued(),
+                })
+            },
         })
     }
 }

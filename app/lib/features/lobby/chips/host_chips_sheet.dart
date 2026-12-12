@@ -46,6 +46,7 @@ class HostChipsSheet extends StatefulWidget {
     required this.viewerMemberId,
     required this.leaderMemberId,
     required this.handInProgress,
+    this.chipLimits,
     this.onSubmit,
     this.onClose,
     super.key,
@@ -69,6 +70,11 @@ class HostChipsSheet extends StatefulWidget {
   /// True while a hand is in play: editing is disabled, with a note on
   /// when chips become available again. Reset chips stays enabled.
   final bool handInProgress;
+
+  /// The table's chip limits from the session view (#100), so an
+  /// over-limit draft is explained before it is sent. Null when the
+  /// view carries none; the server's refusal is then the answer.
+  final TableChipLimits? chipLimits;
 
   /// Called with the drafted command when the host applies a change.
   /// The caller submits it and pops the sheet after a commit.
@@ -153,7 +159,9 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
 
   void _applySingle() {
     final draft = _draft();
-    if (draft == null || draft.validate() != null) return;
+    if (draft == null || draft.validate(limits: widget.chipLimits) != null) {
+      return;
+    }
     widget.onSubmit?.call(ApplyCommandRequest(adjustStack: draft.toCommand()));
     setState(() {
       _amount.clear();
@@ -163,7 +171,9 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
 
   void _applyDefaultStack() {
     final value = _number(_defaultStack);
-    if (value <= 0) return;
+    if (value <= 0 || widget.chipLimits?.defaultStackError(value) != null) {
+      return;
+    }
     widget.onSubmit?.call(ApplyCommandRequest(setDefaultStack: Int64(value)));
   }
 
@@ -175,7 +185,7 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
       reason: _bulkReason.text,
     );
     final bulk = ChipBulkDraft(adjustments: drafts, reason: _bulkReason.text);
-    if (bulk.validate() != null) return;
+    if (bulk.validate(limits: widget.chipLimits) != null) return;
     setState(() {
       _bulkDrafts = drafts;
       _reviewingBulk = true;
@@ -186,7 +196,7 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
     final drafts = _bulkDrafts;
     if (drafts == null) return;
     final bulk = ChipBulkDraft(adjustments: drafts, reason: _bulkReason.text);
-    if (bulk.validate() != null) return;
+    if (bulk.validate(limits: widget.chipLimits) != null) return;
     widget.onSubmit?.call(
       ApplyCommandRequest(bulkAdjustStack: bulk.toCommand()),
     );
@@ -314,9 +324,11 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
   Widget _defaultStackSection(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final value = _number(_defaultStack);
-    final error = _defaultStack.text.isNotEmpty && value <= 0
+    final error = _defaultStack.text.isEmpty
+        ? null
+        : value <= 0
         ? 'Enter a stack above 0'
-        : null;
+        : widget.chipLimits?.defaultStackError(value);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -406,7 +418,7 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
   Widget _editSection(BuildContext context) {
     final member = _selectedMember!;
     final draft = _draft();
-    final error = draft?.validate();
+    final error = draft?.validate(limits: widget.chipLimits);
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     return Card(
@@ -581,8 +593,25 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
     final threshold = _number(_bulkThreshold);
     final count = threshold > 0 ? _topUpCount(threshold) : 0;
     final reasonEmpty = _bulkReason.text.trim().isEmpty;
+    // A batch past the table limits is explained here rather than
+    // leaving Review to do nothing (#100).
+    final bulkError = threshold > 0 && count > 0 && !reasonEmpty
+        ? ChipBulkDraft(
+            adjustments: topUpBelow(
+              members: widget.members,
+              threshold: threshold,
+              reason: _bulkReason.text,
+            ),
+            reason: _bulkReason.text,
+          ).validate(limits: widget.chipLimits)
+        : null;
     final canReview =
-        !_editingDisabled && threshold > 0 && count > 0 && !reasonEmpty;
+        !_editingDisabled &&
+        threshold > 0 &&
+        count > 0 &&
+        !reasonEmpty &&
+        bulkError == null;
+    final scheme = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -626,6 +655,18 @@ class _HostChipsSheetState extends State<HostChipsSheet> {
           onChanged: (_) => setState(() {}),
           enabled: !_editingDisabled,
         ),
+        if (bulkError != null) ...[
+          const SizedBox(height: 8),
+          Semantics(
+            container: true,
+            liveRegion: true,
+            child: Text(
+              bulkError,
+              key: const ValueKey('host-chips-bulk-error'),
+              style: TextStyle(color: scheme.error),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -681,6 +722,7 @@ Future<void> showHostChipsSheet({
   required String leaderMemberId,
   required bool handInProgress,
   required ValueChanged<ApplyCommandRequest> onSubmit,
+  TableChipLimits? chipLimits,
 }) {
   return showDekkiBottomSheet<void>(
     context: context,
@@ -699,6 +741,7 @@ Future<void> showHostChipsSheet({
         viewerMemberId: viewerMemberId,
         leaderMemberId: leaderMemberId,
         handInProgress: handInProgress,
+        chipLimits: chipLimits,
         onSubmit: (request) {
           onSubmit(request);
           Navigator.of(sheetContext).pop();

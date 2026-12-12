@@ -494,6 +494,14 @@ const SessionView$json = {
       '10': 'turnTimerSeconds',
       '17': true
     },
+    {
+      '1': 'chip_limits',
+      '3': 20,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.ChipLimits',
+      '10': 'chipLimits'
+    },
   ],
   '8': [
     {'1': '_join_code'},
@@ -520,9 +528,25 @@ final $typed_data.Uint8List sessionViewDescriptor = $convert.base64Decode(
     'MhguZGVra2kuY2FyZC52MS5HYW1lU2NvcmVSCmdhbWVTY29yZXMSLQoQbGVhZGVyX21lbWJlcl'
     '9pZBgRIAEoCUgCUg5sZWFkZXJNZW1iZXJJZIgBARJGChBzYXZlZF9ydW5fc2NvcmVzGBIgAygL'
     'MhwuZGVra2kuY2FyZC52MS5TYXZlZFJ1blNjb3JlUg5zYXZlZFJ1blNjb3JlcxIxChJ0dXJuX3'
-    'RpbWVyX3NlY29uZHMYEyABKA1IA1IQdHVyblRpbWVyU2Vjb25kc4gBAUIMCgpfam9pbl9jb2Rl'
-    'Qg4KDF9nYW1lX3J1bl9pZEITChFfbGVhZGVyX21lbWJlcl9pZEIVChNfdHVybl90aW1lcl9zZW'
-    'NvbmRz');
+    'RpbWVyX3NlY29uZHMYEyABKA1IA1IQdHVyblRpbWVyU2Vjb25kc4gBARI6CgtjaGlwX2xpbWl0'
+    'cxgUIAEoCzIZLmRla2tpLmNhcmQudjEuQ2hpcExpbWl0c1IKY2hpcExpbWl0c0IMCgpfam9pbl'
+    '9jb2RlQg4KDF9nYW1lX3J1bl9pZEITChFfbGVhZGVyX21lbWJlcl9pZEIVChNfdHVybl90aW1l'
+    'cl9zZWNvbmRz');
+
+@$core.Deprecated('Use chipLimitsDescriptor instead')
+const ChipLimits$json = {
+  '1': 'ChipLimits',
+  '2': [
+    {'1': 'table_maximum', '3': 1, '4': 1, '5': 4, '10': 'tableMaximum'},
+    {'1': 'ceiling', '3': 2, '4': 1, '5': 4, '10': 'ceiling'},
+    {'1': 'issued', '3': 3, '4': 1, '5': 4, '10': 'issued'},
+  ],
+};
+
+/// Descriptor for `ChipLimits`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List chipLimitsDescriptor = $convert.base64Decode(
+    'CgpDaGlwTGltaXRzEiMKDXRhYmxlX21heGltdW0YASABKARSDHRhYmxlTWF4aW11bRIYCgdjZW'
+    'lsaW5nGAIgASgEUgdjZWlsaW5nEhYKBmlzc3VlZBgDIAEoBFIGaXNzdWVk');
 
 @$core.Deprecated('Use savedRunScoreDescriptor instead')
 const SavedRunScore$json = {

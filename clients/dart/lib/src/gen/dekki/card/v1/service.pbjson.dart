@@ -124,6 +124,7 @@ const $core.Map<$core.String, $core.Map<$core.String, $core.dynamic>>
   '.dekki.card.v1.MemberAmount': $1.MemberAmount$json,
   '.dekki.card.v1.GameScore': $1.GameScore$json,
   '.dekki.card.v1.SavedRunScore': $6.SavedRunScore$json,
+  '.dekki.card.v1.ChipLimits': $6.ChipLimits$json,
   '.dekki.card.v1.ResolveInviteRequest': $6.ResolveInviteRequest$json,
   '.dekki.card.v1.ResolveInviteResponse': $6.ResolveInviteResponse$json,
   '.dekki.card.v1.JoinSessionRequest': $6.JoinSessionRequest$json,

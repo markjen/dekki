@@ -42,6 +42,7 @@ import '../../core/core.dart';
 import '../join/invite_clipboard.dart';
 import '../table/block_member_action.dart';
 import '../table/report_name_dialog.dart';
+import 'chips/chip_adjustment.dart' show TableChipLimits;
 import 'chips/chip_ledger_sheet.dart';
 import 'chips/host_chips_sheet.dart';
 import 'game_settings.dart';
@@ -514,6 +515,7 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
       viewerMemberId: model.session.viewerMemberId,
       leaderMemberId: model.leaderMemberId,
       handInProgress: model.isPlaying,
+      chipLimits: TableChipLimits.fromSession(model.session),
       onSubmit: (request) => unawaited(_submit(request)),
     );
   }
