@@ -104,7 +104,7 @@ void main() {
   );
 
   test(
-    'setReady, setSeat, act and endHand send the same commands as the TS helpers',
+    'command helpers send the same commands as the TS helpers',
     () async {
       final sent = <({Uri url, ApplyCommandRequest request})>[];
       final client = DekkiClient(
@@ -173,8 +173,17 @@ void main() {
           expectedStateVersion: Int64(9),
         ),
       );
+      await client.leaveSession(
+        'table',
+        options: ApplyOptions(
+          requestId: 'leave-request',
+          expectedStateVersion: Int64(10),
+          authorityEpoch: Int64(3),
+        ),
+      );
+      await client.leaveSession('table');
 
-      expect(sent, hasLength(7));
+      expect(sent, hasLength(9));
       for (final entry in sent) {
         expect(
           entry.url.toString(),
@@ -241,6 +250,23 @@ void main() {
       expect(settled.requestId, 'settle-request');
       expect(settled.expectedStateVersion, Int64(9));
       expect(settled.whichCommand(), ApplyCommandRequest_Command.endHand);
+
+      final left = sent[7].request;
+      expect(left.sessionId, 'table');
+      expect(left.requestId, 'leave-request');
+      expect(left.expectedStateVersion, Int64(10));
+      expect(left.authorityEpoch, Int64(3));
+      expect(left.whichCommand(), ApplyCommandRequest_Command.leaveSession);
+
+      // An omitted request ID is generated rather than sent empty.
+      final leftDefault = sent[8].request;
+      expect(
+        leftDefault.whichCommand(),
+        ApplyCommandRequest_Command.leaveSession,
+      );
+      expect(leftDefault.requestId, isNotEmpty);
+      expect(leftDefault.expectedStateVersion, Int64.ZERO);
+      expect(leftDefault.authorityEpoch, Int64.ZERO);
     },
   );
 

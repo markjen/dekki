@@ -52,7 +52,8 @@ class DekkiException implements Exception {
 
 /// Options for the `ApplyCommand` helpers ([DekkiClient.selectGame],
 /// [DekkiClient.setReady], [DekkiClient.startHand], [DekkiClient.setSeat],
-/// [DekkiClient.act] and [DekkiClient.endHand]).
+/// [DekkiClient.act], [DekkiClient.endHand] and
+/// [DekkiClient.leaveSession]).
 class ApplyOptions {
   const ApplyOptions({
     this.requestId,
@@ -363,6 +364,24 @@ class DekkiClient {
       authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
       expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
       endHand: Empty(),
+    ),
+  );
+
+  /// Leave the table: retire now when idle, or when the current hand
+  /// ends. Between hands the response carries no session view — the
+  /// caller is no longer a member — so check `hasSession()` before
+  /// reading it; the receipt still proves the committed change.
+  Future<ApplyCommandResponse> leaveSession(
+    String sessionId, {
+    ApplyOptions options = const ApplyOptions(),
+  }) => applyCommand(
+    ApplyCommandRequest(
+      sessionId: sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
+      authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
+      expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
+      leaveSession: Empty(),
     ),
   );
 

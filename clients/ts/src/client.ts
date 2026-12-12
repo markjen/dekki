@@ -463,6 +463,23 @@ export class DekkiClient {
   }
 
   /**
+   * Leave the table: retire now when idle, or when the current hand
+   * ends. Between hands the response carries no session view — the
+   * caller is no longer a member — so check `session` before reading
+   * it; the receipt still proves the committed change.
+   */
+  leaveSession(sessionId: string, options: ApplyOptions = {}): Promise<ApplyCommandResponse> {
+    return this.applyCommand({
+      sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? 0n,
+      authorityEpoch: options.authorityEpoch ?? 0n,
+      expectedTurnToken: options.expectedTurnToken ?? 0n,
+      command: { case: 'leaveSession', value: create(EmptySchema, {}) },
+    });
+  }
+
+  /**
    * Page events after a cursor. `nextCursor` is the cursor to pass next;
    * `hasMore` says another page follows. When the cursor has fallen out of
    * the retained log the server answers with a `resetSnapshot` instead of

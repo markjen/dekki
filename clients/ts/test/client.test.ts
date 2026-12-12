@@ -364,7 +364,7 @@ test('pollEvents resolves with the last cursor when the signal times out mid-rea
   }
 });
 
-test('setReady, setSeat, act and endHand send the same commands as the Dart client helpers', async () => {
+test('command helpers send the same commands as the Dart client helpers', async () => {
   type SentRequest = ReturnType<typeof fromBinary<typeof ApplyCommandRequestSchema>>;
   const sent: { url: string; request: SentRequest }[] = [];
   const client = new DekkiClient('http://localhost', {
@@ -431,15 +431,30 @@ test('setReady, setSeat, act and endHand send the same commands as the Dart clie
     },
   });
   await client.endHand('table', { requestId: 'settle-request', expectedStateVersion: 9n });
+  await client.leaveSession('table', {
+    requestId: 'leave-request',
+    expectedStateVersion: 10n,
+    authorityEpoch: 3n,
+  });
+  await client.leaveSession('table');
 
-  assert.equal(sent.length, 7);
+  assert.equal(sent.length, 9);
   for (const { url } of sent) {
     assert.equal(url, 'http://localhost/dekki.card.v1.CardTableService/ApplyCommand');
   }
-  const [readied, unreadied, seated, railed, acted, ordinary, settled] = sent.map(
-    ({ request }) => request,
+  const [readied, unreadied, seated, railed, acted, ordinary, settled, left, leftDefault] =
+    sent.map(({ request }) => request);
+  assert.ok(
+    readied &&
+      unreadied &&
+      seated &&
+      railed &&
+      acted &&
+      ordinary &&
+      settled &&
+      left &&
+      leftDefault,
   );
-  assert.ok(readied && unreadied && seated && railed && acted && ordinary && settled);
   assert.equal(readied.sessionId, 'table');
   assert.equal(readied.requestId, 'ready-request');
   assert.equal(readied.expectedStateVersion, 6n);
@@ -511,6 +526,16 @@ test('setReady, setSeat, act and endHand send the same commands as the Dart clie
   assert.equal(settled.requestId, 'settle-request');
   assert.equal(settled.expectedStateVersion, 9n);
   assert.equal(settled.command.case, 'endHand');
+  assert.equal(left.sessionId, 'table');
+  assert.equal(left.requestId, 'leave-request');
+  assert.equal(left.expectedStateVersion, 10n);
+  assert.equal(left.authorityEpoch, 3n);
+  assert.equal(left.command.case, 'leaveSession');
+  // An omitted request ID is generated rather than sent empty.
+  assert.equal(leftDefault.command.case, 'leaveSession');
+  assert.notEqual(leftDefault.requestId, '');
+  assert.equal(leftDefault.expectedStateVersion, 0n);
+  assert.equal(leftDefault.authorityEpoch, 0n);
 });
 
 test('entry point exports the command schema and error detail types', () => {
