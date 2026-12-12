@@ -314,10 +314,18 @@ pub struct HandResult {
 }
 
 impl HandResult {
-    /// The hand's winner: the first seat in the finishing order.
+    /// The hand's winner: the first seat in the finishing order. A
+    /// hand-built or restored result whose finish order is not a
+    /// permutation of the four seats — no legal hand could produce one —
+    /// has no winner, so it counts for nobody in the standings and
+    /// names no leader for the next hand.
     #[must_use]
     pub fn winner(&self) -> Option<Seat> {
-        self.finish_order.first().copied()
+        if is_finish_order(&self.finish_order) {
+            self.finish_order.first().copied()
+        } else {
+            None
+        }
     }
 }
 
@@ -349,7 +357,8 @@ pub fn hand_result(state: &BigTwoState, cards: &HandCards) -> Option<HandResult>
 
 /// Run standings: hand wins per seat, in seat order. The Finish mockup
 /// counts wins ("Jo 1 win"); no per-card points rule is pinned. A result
-/// whose winner is not one of the four seats counts for nobody.
+/// with no winner (its finish order is not a permutation of the four
+/// seats) counts for nobody.
 #[must_use]
 pub fn tally_wins(results: &[HandResult]) -> [u32; SEATS as usize] {
     let mut wins = [0u32; SEATS as usize];
