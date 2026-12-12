@@ -193,8 +193,6 @@ Future<void> showDekkiDetailsSheet({
   FocusNode? openerFocusNode,
 }) {
   final colors = context.dekkiColors;
-  final scheme = Theme.of(context).colorScheme;
-  final textTheme = Theme.of(context).textTheme;
 
   return showDekkiBottomSheet<void>(
     context: context,
@@ -229,47 +227,7 @@ Future<void> showDekkiDetailsSheet({
         children: [
           for (var i = 0; i < rows.length; i++) ...[
             if (i > 0) const SizedBox(height: 8),
-            InkWell(
-              onTap: rows[i].onTap,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: rows[i].onTap == null
-                      ? 0
-                      : kMinInteractiveDimension,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        rows[i].label,
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      rows[i].value,
-                      textAlign: TextAlign.end,
-                      style: rows[i].tabular
-                          ? DekkiTheme.tabular(
-                              textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            )
-                          : textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                    ),
-                    if (rows[i].onTap != null) ...[
-                      const SizedBox(width: 4),
-                      Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
-                    ],
-                  ],
-                ),
-              ),
-            ),
+            _DekkiDetailRowView(row: rows[i]),
           ],
           if (actions.isNotEmpty) ...[
             const SizedBox(height: 16),
@@ -279,4 +237,73 @@ Future<void> showDekkiDetailsSheet({
       );
     },
   );
+}
+
+/// One [DekkiDetailRow] in the details sheet.
+///
+/// A tappable row is announced as a single enabled button carrying
+/// label and value together: the [Semantics] node owns the button
+/// role, enabled flag, label, and tap action, and the row's own
+/// semantics (the [InkWell] and the two texts) are excluded so a
+/// screen reader does not meet them as separate plain-text nodes
+/// (#115). A plain row stays plain text with no button role.
+class _DekkiDetailRowView extends StatelessWidget {
+  const _DekkiDetailRowView({required this.row});
+
+  final DekkiDetailRow row;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final onTap = row.onTap;
+    final content = InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minHeight: onTap == null ? 0 : kMinInteractiveDimension,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                row.label,
+                style: textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Text(
+              row.value,
+              textAlign: TextAlign.end,
+              style: row.tabular
+                  ? DekkiTheme.tabular(
+                      textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    )
+                  : textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+            ),
+            if (onTap != null) ...[
+              const SizedBox(width: 4),
+              Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+            ],
+          ],
+        ),
+      ),
+    );
+    if (onTap == null) return content;
+    return Semantics(
+      button: true,
+      enabled: true,
+      label: '${row.label}\n${row.value}',
+      onTap: onTap,
+      excludeSemantics: true,
+      child: content,
+    );
+  }
 }
