@@ -649,11 +649,13 @@ export class DekkiClient {
   }
 
   /**
-   * Page the caller's own sessions (their Recent tables), in session-ID
-   * order; sort each page by `updatedAtUnixMs` for newest-first display.
+   * Page the caller's own sessions (their Recent tables), newest first.
    * Pass the previous page's `nextPageToken` as `pageToken` to continue;
    * an empty `nextPageToken` means there are no more pages. `pageSize`
    * defaults to 50; the server clamps larger values to 100.
+   *
+   * The server currently answers `unimplemented` until the store gains
+   * enumeration (#86).
    */
   listMySessions(
     options: { pageToken?: string; pageSize?: number } = {},
