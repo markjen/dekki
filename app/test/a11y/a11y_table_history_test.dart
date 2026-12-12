@@ -152,7 +152,8 @@ void main() {
       const linked = 'Pot award · Hand 12\nPot award · Balance 1,150\n+510';
       _expectButton(nodes, linked);
       expect(_labelled(nodes, linked).single.hint, 'Opens hand 12 replay');
-      const unlinked = 'top-up to 1,000\nHost adjustment · Balance 1,000\n+240';
+      const unlinked =
+          'top-up to 1,000\nHost adjustment · by priya · Balance 1,000\n+240';
       final unlinkedMatches = _labelled(nodes, unlinked);
       expect(unlinkedMatches, hasLength(1));
       expect(unlinkedMatches.single.flagsCollection.isButton, isFalse);

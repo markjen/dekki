@@ -168,6 +168,26 @@ String chipEntryTitle(ChipEntry entry, {int? handNumber}) {
   return '$base · Hand $handNumber';
 }
 
+/// Who made a chip entry, as `by <memberId>`, or null when there is
+/// nobody else to name.
+///
+/// The wire carries `actorMemberId` so a host adjustment still names
+/// the acting leader after a leadership transfer
+/// (`crates/table/src/projection/chips.rs`), and the lobby chip ledger
+/// renders it the same way. A member's own commits and refunds carry
+/// the member as their own actor, and settlement awards carry none —
+/// naming the viewer on their own rows would be noise, so only an
+/// actor other than the entry's member is shown. Member IDs are shown
+/// verbatim: the history API carries no display names.
+String? chipEntryActorLabel(ChipEntry entry) {
+  if (!entry.hasActorMemberId() ||
+      entry.actorMemberId.isEmpty ||
+      entry.actorMemberId == entry.memberId) {
+    return null;
+  }
+  return 'by ${entry.actorMemberId}';
+}
+
 /// One group of hands sharing a game and a completion date, in the order
 /// the API returned them (newest first). [inProgress] hands have no
 /// outcome yet; a finished group can still have a null [date] when the

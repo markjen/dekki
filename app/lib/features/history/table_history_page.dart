@@ -498,8 +498,10 @@ class _ChipRow extends StatelessWidget {
     final delta = formatChipDelta(entry.delta);
     final isPositive = entry.delta > Int64.ZERO;
     final title = chipEntryTitle(entry, handNumber: handNumber);
+    final actor = chipEntryActorLabel(entry);
     final subtitle = [
       chipKindLabel(entry.kind),
+      ?actor,
       'Balance ${formatChipAmount(entry.balanceAfter)}',
     ].join(' · ');
     final row = ListTile(
