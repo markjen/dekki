@@ -600,6 +600,61 @@ mod tests {
     }
 
     #[test]
+    fn finish_hand_refuses_to_fold_the_same_hand_twice() {
+        // Folding is how a completed hand enters the standings, so a
+        // repeated delivery of the same completed hand must not count
+        // it again. The opening check alone cannot stop that when the
+        // next hand opens the same way as the hand just folded: every
+        // hand of a `three_diamonds_every_hand` run opens with 3♦, and
+        // a default run whose winner repeats leads the next hand just
+        // as they led the one they won. Refuse without mutating the
+        // run, as with a foreign hand.
+        let mut entropy = DeterministicEntropy::new(28);
+        let mut run = BigTwoRun::with_options(true, false);
+        let dealt = run.start_hand(&mut entropy).expect("first hand");
+        let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+        run.finish_hand(&state, &cards).expect("fold the hand");
+        let before = run.clone();
+        assert_eq!(
+            run.finish_hand(&state, &cards),
+            Err(BigTwoError::HandIncomplete)
+        );
+        assert_eq!(run, before);
+        // A genuinely new hand still folds.
+        let dealt = run.start_hand(&mut entropy).expect("second hand");
+        let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+        run.finish_hand(&state, &cards).expect("fold the new hand");
+        assert_eq!(run.hand_number, 3);
+        assert_eq!(run.results.len(), 2);
+
+        // Default run, repeat winner: hand 2 is led by hand 1's winner
+        // and won by the same seat, so hand 3 opens exactly as hand 2
+        // did and the opening check cannot tell a re-fold from hand 3.
+        let mut repeat = None;
+        for seed in 0..200u64 {
+            let mut entropy = DeterministicEntropy::new(seed);
+            let mut run = BigTwoRun::new();
+            let dealt = run.start_hand(&mut entropy).expect("first hand");
+            let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+            let first = run.finish_hand(&state, &cards).expect("fold hand 1");
+            let dealt = run.start_hand(&mut entropy).expect("second hand");
+            let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+            let second = run.finish_hand(&state, &cards).expect("fold hand 2");
+            if first.winner() == second.winner() {
+                repeat = Some((run, state, cards));
+                break;
+            }
+        }
+        let (mut run, state, cards) = repeat.expect("a repeat winner within 200 seeds");
+        let before = run.clone();
+        assert_eq!(
+            run.finish_hand(&state, &cards),
+            Err(BigTwoError::HandIncomplete)
+        );
+        assert_eq!(run, before);
+    }
+
+    #[test]
     fn finish_hand_refuses_an_incomplete_hand() {
         let mut entropy = DeterministicEntropy::new(22);
         let mut run = BigTwoRun::new();
