@@ -51,13 +51,14 @@ class DekkiException implements Exception {
 }
 
 /// Options for the `ApplyCommand` helpers ([DekkiClient.selectGame],
-/// [DekkiClient.startHand], [DekkiClient.setSeat] and
+/// [DekkiClient.startHand], [DekkiClient.setSeat], [DekkiClient.act] and
 /// [DekkiClient.endHand]).
 class ApplyOptions {
   const ApplyOptions({
     this.requestId,
     this.expectedStateVersion,
     this.authorityEpoch,
+    this.expectedTurnToken,
   });
 
   /// Idempotency key. Generated when omitted; pass your own to retry safely.
@@ -74,6 +75,12 @@ class ApplyOptions {
   /// it advances when the authority moves, for example on restore). Pass
   /// the epoch from the caller's latest view for later commands.
   final Int64? authorityEpoch;
+
+  /// Expected turn token for system timeout actions. Defaults to 0, which
+  /// means no turn-token check applies; real turn tokens are per-hand
+  /// sequence numbers starting at 1, so a timeout action passes the token
+  /// of the turn it is timing out.
+  final Int64? expectedTurnToken;
 }
 
 /// A random UUIDv4-shaped request ID (an idempotency key).
@@ -252,7 +259,8 @@ class DekkiClient {
     GetSessionResponse.fromBuffer,
   );
 
-  /// Apply one command; see [selectGame] and [startHand] for the common ones.
+  /// Apply one command; see [selectGame], [startHand] and [act] for the
+  /// common ones.
   Future<ApplyCommandResponse> applyCommand(ApplyCommandRequest request) =>
       _call('ApplyCommand', request, ApplyCommandResponse.fromBuffer);
 
@@ -267,7 +275,7 @@ class DekkiClient {
       requestId: options.requestId ?? newRequestId(),
       expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
       authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
-      expectedTurnToken: Int64.ZERO,
+      expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
       selectGame: rules,
     ),
   );
@@ -282,7 +290,7 @@ class DekkiClient {
       requestId: options.requestId ?? newRequestId(),
       expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
       authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
-      expectedTurnToken: Int64.ZERO,
+      expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
       startHand: Empty(),
     ),
   );
@@ -302,8 +310,27 @@ class DekkiClient {
       requestId: options.requestId ?? newRequestId(),
       expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
       authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
-      expectedTurnToken: Int64.ZERO,
+      expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
       setSeat: SeatChange(memberId: memberId, seatNumber: seatNumber),
+    ),
+  );
+
+  /// Take a turn action inside the active hand: exactly one per-game slot
+  /// of [turn] is set, naming the hand it belongs to. Pass
+  /// [ApplyOptions.expectedTurnToken] only for a system timeout action;
+  /// ordinary play leaves it unset (no turn-token check).
+  Future<ApplyCommandResponse> act(
+    String sessionId,
+    TurnCommand turn, {
+    ApplyOptions options = const ApplyOptions(),
+  }) => applyCommand(
+    ApplyCommandRequest(
+      sessionId: sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
+      authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
+      expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
+      act: turn,
     ),
   );
 
@@ -317,7 +344,7 @@ class DekkiClient {
       requestId: options.requestId ?? newRequestId(),
       expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
       authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
-      expectedTurnToken: Int64.ZERO,
+      expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
       endHand: Empty(),
     ),
   );

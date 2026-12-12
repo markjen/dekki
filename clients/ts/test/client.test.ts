@@ -9,12 +9,17 @@ import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { DekkiClient, DekkiError } from '../src/client';
 import {
   ApplyCommandRequestSchema as EntryApplyCommandRequestSchema,
+  Rank,
+  Suit,
+  TurnCommandSchema as EntryTurnCommandSchema,
   type ApplyCommandRequest,
   type ErrorInfo,
+  type TurnCommand,
 } from '../src/index';
 import {
   ApplyCommandRequestSchema,
   ApplyCommandResponseSchema,
+  TurnCommandSchema,
 } from '../src/gen/dekki/card/v1/commands_pb';
 import { ErrorInfoSchema } from '../src/gen/dekki/card/v1/common_pb';
 import { ReadEventsResponseSchema } from '../src/gen/dekki/card/v1/history_pb';
@@ -356,7 +361,7 @@ test('pollEvents resolves with the last cursor when the signal times out mid-rea
   }
 });
 
-test('setSeat and endHand send the same commands as the Dart client helpers', async () => {
+test('setSeat, act and endHand send the same commands as the Dart client helpers', async () => {
   type SentRequest = ReturnType<typeof fromBinary<typeof ApplyCommandRequestSchema>>;
   const sent: { url: string; request: SentRequest }[] = [];
   const client = new DekkiClient('http://localhost', {
@@ -383,14 +388,47 @@ test('setSeat and endHand send the same commands as the Dart client helpers', as
     authorityEpoch: 3n,
   });
   await client.setSeat('table', 'member-2');
+  await client.act(
+    'table',
+    {
+      handId: 'hand-1',
+      action: {
+        case: 'hearts',
+        value: {
+          action: {
+            case: 'playCard',
+            value: { rank: Rank.TWO, suit: Suit.CLUBS },
+          },
+        },
+      },
+    },
+    {
+      requestId: 'act-request',
+      expectedStateVersion: 8n,
+      authorityEpoch: 3n,
+      expectedTurnToken: 5n,
+    },
+  );
+  await client.act('table', {
+    handId: 'hand-1',
+    action: {
+      case: 'hearts',
+      value: {
+        action: {
+          case: 'playCard',
+          value: { rank: Rank.THREE, suit: Suit.CLUBS },
+        },
+      },
+    },
+  });
   await client.endHand('table', { requestId: 'settle-request', expectedStateVersion: 9n });
 
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 5);
   for (const { url } of sent) {
     assert.equal(url, 'http://localhost/dekki.card.v1.CardTableService/ApplyCommand');
   }
-  const [seated, railed, settled] = sent.map(({ request }) => request);
-  assert.ok(seated && railed && settled);
+  const [seated, railed, acted, ordinary, settled] = sent.map(({ request }) => request);
+  assert.ok(seated && railed && acted && ordinary && settled);
   assert.equal(seated.sessionId, 'table');
   assert.equal(seated.requestId, 'seat-request');
   assert.equal(seated.expectedStateVersion, 7n);
@@ -410,6 +448,40 @@ test('setSeat and endHand send the same commands as the Dart client helpers', as
   assert.notEqual(railed.requestId, '');
   assert.equal(railed.expectedStateVersion, 0n);
   assert.equal(railed.authorityEpoch, 0n);
+  // A turn action carries its hand and per-game slot; the turn token is
+  // passed through for a timeout action and defaults to 0 (no check) for
+  // ordinary play, with a generated request ID.
+  assert.equal(acted.sessionId, 'table');
+  assert.equal(acted.requestId, 'act-request');
+  assert.equal(acted.expectedStateVersion, 8n);
+  assert.equal(acted.authorityEpoch, 3n);
+  assert.equal(acted.expectedTurnToken, 5n);
+  assert.equal(acted.command.case, 'act');
+  if (acted.command.case === 'act') {
+    assert.equal(acted.command.value.handId, 'hand-1');
+    assert.equal(acted.command.value.action.case, 'hearts');
+    if (acted.command.value.action.case === 'hearts') {
+      const hearts = acted.command.value.action.value.action;
+      assert.equal(hearts.case, 'playCard');
+      if (hearts.case === 'playCard') {
+        assert.equal(hearts.value.rank, Rank.TWO);
+        assert.equal(hearts.value.suit, Suit.CLUBS);
+      }
+    }
+  }
+  assert.equal(ordinary.command.case, 'act');
+  assert.notEqual(ordinary.requestId, '');
+  assert.equal(ordinary.expectedTurnToken, 0n);
+  if (ordinary.command.case === 'act') {
+    assert.equal(ordinary.command.value.action.case, 'hearts');
+    if (ordinary.command.value.action.case === 'hearts') {
+      const hearts = ordinary.command.value.action.value.action;
+      assert.equal(hearts.case, 'playCard');
+      if (hearts.case === 'playCard') {
+        assert.equal(hearts.value.rank, Rank.THREE);
+      }
+    }
+  }
   assert.equal(settled.requestId, 'settle-request');
   assert.equal(settled.expectedStateVersion, 9n);
   assert.equal(settled.command.case, 'endHand');
@@ -419,6 +491,9 @@ test('entry point exports the command schema and error detail types', () => {
   // A direct applyCommand caller (like the Hearts example) names these
   // without importing generated paths; DekkiError.details is ErrorInfo[].
   assert.equal(EntryApplyCommandRequestSchema, ApplyCommandRequestSchema);
+  assert.equal(EntryTurnCommandSchema, TurnCommandSchema);
+  const turn: TurnCommand = create(EntryTurnCommandSchema, { handId: 'hand-1' });
+  assert.equal(turn.handId, 'hand-1');
   const request: ApplyCommandRequest = create(EntryApplyCommandRequestSchema, {
     sessionId: 'table',
   });

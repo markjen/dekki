@@ -29,9 +29,13 @@ export type {
   ResolveInviteResponse,
   SessionView,
 } from './gen/dekki/card/v1/table_pb';
-export { ApplyCommandRequestSchema } from './gen/dekki/card/v1/commands_pb';
+export {
+  ApplyCommandRequestSchema,
+  TurnCommandSchema,
+} from './gen/dekki/card/v1/commands_pb';
 export type {
   ApplyCommandRequest,
   ApplyCommandResponse,
+  TurnCommand,
 } from './gen/dekki/card/v1/commands_pb';
 export type { EventView, ReadEventsResponse } from './gen/dekki/card/v1/history_pb';

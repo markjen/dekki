@@ -76,6 +76,9 @@ principals with another server.
   authority epoch from your latest view (`expectedStateVersion`,
   `authorityEpoch`). The server refuses a stale command with `aborted` and
   names the current version in the `ErrorInfo` detail.
+  Turn actions go through the `act` helper; pass `expectedTurnToken`
+  only for a system timeout action (0, the default, means no
+  turn-token check).
 - `pollEvents` resumes from a cursor: keep the returned cursor and pass it
   as `afterCursor` after a restart instead of replaying from zero.
   Supply `onReset(snapshot)` to replace local state if the server has

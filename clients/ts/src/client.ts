@@ -26,6 +26,7 @@ import { ErrorInfoSchema, type ErrorInfo } from './gen/dekki/card/v1/common_pb';
 import {
   ApplyCommandRequestSchema,
   ApplyCommandResponseSchema,
+  TurnCommandSchema,
   type ApplyCommandResponse,
 } from './gen/dekki/card/v1/commands_pb';
 import {
@@ -104,6 +105,13 @@ export interface ApplyOptions {
    * the epoch from the caller's latest view for later commands.
    */
   authorityEpoch?: bigint;
+  /**
+   * Expected turn token for system timeout actions. Defaults to 0, which
+   * means no turn-token check applies; real turn tokens are per-hand
+   * sequence numbers starting at 1, so a timeout action passes the token
+   * of the turn it is timing out.
+   */
+  expectedTurnToken?: bigint;
 }
 
 export interface PollOptions {
@@ -338,7 +346,7 @@ export class DekkiClient {
     );
   }
 
-  /** Apply one command; see `selectGame` and `startHand` for the common ones. */
+  /** Apply one command; see `selectGame`, `startHand` and `act` for the common ones. */
   applyCommand(
     request: MessageInitShape<typeof ApplyCommandRequestSchema>,
   ): Promise<ApplyCommandResponse> {
@@ -361,7 +369,7 @@ export class DekkiClient {
       requestId: options.requestId ?? newRequestId(),
       expectedStateVersion: options.expectedStateVersion ?? 0n,
       authorityEpoch: options.authorityEpoch ?? 0n,
-      expectedTurnToken: 0n,
+      expectedTurnToken: options.expectedTurnToken ?? 0n,
       command: { case: 'selectGame', value: rules },
     });
   }
@@ -373,7 +381,7 @@ export class DekkiClient {
       requestId: options.requestId ?? newRequestId(),
       expectedStateVersion: options.expectedStateVersion ?? 0n,
       authorityEpoch: options.authorityEpoch ?? 0n,
-      expectedTurnToken: 0n,
+      expectedTurnToken: options.expectedTurnToken ?? 0n,
       command: { case: 'startHand', value: create(EmptySchema, {}) },
     });
   }
@@ -394,11 +402,32 @@ export class DekkiClient {
       requestId: options.requestId ?? newRequestId(),
       expectedStateVersion: options.expectedStateVersion ?? 0n,
       authorityEpoch: options.authorityEpoch ?? 0n,
-      expectedTurnToken: 0n,
+      expectedTurnToken: options.expectedTurnToken ?? 0n,
       command: {
         case: 'setSeat',
         value: seatNumber === undefined ? { memberId } : { memberId, seatNumber },
       },
+    });
+  }
+
+  /**
+   * Take a turn action inside the active hand: exactly one per-game slot
+   * of `turn` is set, naming the hand it belongs to. Pass
+   * `expectedTurnToken` only for a system timeout action; ordinary play
+   * leaves it unset (no turn-token check).
+   */
+  act(
+    sessionId: string,
+    turn: MessageInitShape<typeof TurnCommandSchema>,
+    options: ApplyOptions = {},
+  ): Promise<ApplyCommandResponse> {
+    return this.applyCommand({
+      sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? 0n,
+      authorityEpoch: options.authorityEpoch ?? 0n,
+      expectedTurnToken: options.expectedTurnToken ?? 0n,
+      command: { case: 'act', value: turn },
     });
   }
 
@@ -409,7 +438,7 @@ export class DekkiClient {
       requestId: options.requestId ?? newRequestId(),
       expectedStateVersion: options.expectedStateVersion ?? 0n,
       authorityEpoch: options.authorityEpoch ?? 0n,
-      expectedTurnToken: 0n,
+      expectedTurnToken: options.expectedTurnToken ?? 0n,
       command: { case: 'endHand', value: create(EmptySchema, {}) },
     });
   }
