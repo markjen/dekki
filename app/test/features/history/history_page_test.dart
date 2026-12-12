@@ -8,6 +8,7 @@ import 'package:dekki/features/history/hand_replay_page.dart';
 import 'package:dekki/features/history/history_page.dart';
 import 'package:dekki/features/history/history_source.dart';
 import 'package:dekki/features/history/table_history_page.dart';
+import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 // `Card` is the wire card from common.pb.dart in this file, not the
 // material widget.
@@ -30,6 +31,41 @@ void main() {
       expect(find.text('Sunday Hearts'), findsOneWidget);
       expect(find.text('Archived'), findsOneWidget);
       expect(find.text('Family Big Two'), findsOneWidget);
+    });
+
+    testWidgets('lists tables newest activity first in each section', (
+      tester,
+    ) async {
+      // The API returns session-ID order; display order is the
+      // client's job (history.proto), so an older table must not sit
+      // above a newer one just because its ID sorts first.
+      SessionSummary session(String title, Phase phase, int updated) =>
+          SessionSummary(
+            sessionId: title,
+            title: title,
+            phase: phase,
+            updatedAtUnixMs: Int64(updated),
+          );
+      await tester.pumpWidget(
+        buildDekkiTestApp(
+          child: HistoryPage(
+            source: FakeHistorySource(
+              sessions: [
+                session('Older resumable', Phase.PHASE_PLAYING, 1000),
+                session('Newer resumable', Phase.PHASE_PLAYING, 3000),
+                session('Older archived', Phase.PHASE_ARCHIVED, 2000),
+                session('Newer archived', Phase.PHASE_ARCHIVED, 4000),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      double top(String title) => tester.getTopLeft(find.text(title)).dy;
+      expect(top('Newer resumable'), lessThan(top('Older resumable')));
+      expect(top('Older resumable'), lessThan(top('Newer archived')));
+      expect(top('Newer archived'), lessThan(top('Older archived')));
     });
 
     testWidgets('loads more tables across pages', (tester) async {

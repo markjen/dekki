@@ -130,8 +130,11 @@ class _HistoryPageState extends State<HistoryPage> {
         message: 'No tables yet.\nTables you join will appear here.',
       );
     }
-    final resumable = _sessions.where(sessionIsResumable).toList();
-    final archived = _sessions
+    // The API returns sessions in session-ID order; each section
+    // shows newest activity first (see sortSessionsByRecency).
+    final sorted = sortSessionsByRecency(_sessions);
+    final resumable = sorted.where(sessionIsResumable).toList();
+    final archived = sorted
         .where((session) => !sessionIsResumable(session))
         .toList();
     return ListView(

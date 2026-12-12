@@ -27,6 +27,38 @@ void main() {
     });
   });
 
+  group('sortSessionsByRecency', () {
+    SessionSummary session(String id, int updatedAtUnixMs) => SessionSummary(
+      sessionId: id,
+      title: id,
+      updatedAtUnixMs: Int64(updatedAtUnixMs),
+    );
+
+    test('orders newest activity first, no activity time last', () {
+      // ListMySessions returns session-ID order; the client sorts for
+      // newest-first display (history.proto).
+      final sorted = sortSessionsByRecency([
+        session('old', 1000),
+        session('unknown', 0),
+        session('newest', 3000),
+        session('middle', 2000),
+      ]);
+      expect(sorted.map((s) => s.sessionId), [
+        'newest',
+        'middle',
+        'old',
+        'unknown',
+      ]);
+    });
+
+    test('keeps API order on equal activity times and does not mutate', () {
+      final sessions = [session('b', 1000), session('a', 1000)];
+      final sorted = sortSessionsByRecency(sessions);
+      expect(sorted.map((s) => s.sessionId), ['b', 'a']);
+      expect(sessions.map((s) => s.sessionId), ['b', 'a']);
+    });
+  });
+
   group('formatChipAmount', () {
     test('groups thousands like the lobby and chip ledger', () {
       expect(formatChipAmount(Int64.ZERO), '0');
