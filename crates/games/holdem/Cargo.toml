@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 serde = { workspace = true }
 dekki-holdem-eval = { workspace = true }
+dekki-ledger = { workspace = true }
 dekki-rules-core = { workspace = true }
 thiserror = { workspace = true }
 

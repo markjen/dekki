@@ -1,4 +1,7 @@
-//! The checked stack update built by Cargo and proved by Verus.
+//! The checked stack update and the pot payout split built by Cargo and
+//! proved by Verus.
+
+pub(crate) mod pots;
 
 // The standalone verifier enables this cfg without a Cargo dependency on
 // vstd; the cfg is declared in the workspace Cargo.toml so a typo still warns.

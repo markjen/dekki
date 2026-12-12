@@ -42,9 +42,12 @@
 //! architecture requires and the model abstracts away; it moves chips from
 //! escrow back to the same stack and so conserves them.
 //!
-//! Stack arithmetic uses the checked addition proved by Verus.
+//! Stack arithmetic uses the checked addition proved by Verus, and
+//! [`split_pot`] is the pot payout split proved the same way (#79).
 
 mod verified;
+
+pub use verified::pots::split_pot;
 
 use std::collections::BTreeMap;
 

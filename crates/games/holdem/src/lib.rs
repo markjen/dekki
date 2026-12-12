@@ -28,12 +28,14 @@
 //!   the [`GameModule::card_visible`] hook #55 consumes (rule-authorized
 //!   showdown reveals, folded and mucked hands hidden); the projections
 //!   and replay machinery themselves belong to #55.
-//! * **Verus pot proofs (#79 acceptance) are still open.** Pot
-//!   decomposition and payout arithmetic live in [`pots`] as pure
-//!   functions with proptest checks of the model invariants (the
-//!   proptest-only fallback from #46); the Verus proof in
-//!   `crates/ledger/src/verified/` needs the ledger owner and is not
-//!   attempted here. Settlement executes inside this module's state
+//! * **Verus pot proof (#79 acceptance) covers the payout split.**
+//!   [`pots::credits`] splits each pot through the Verus-proved
+//!   `dekki_ledger::split_pot` (`crates/ledger/src/verified/pots.rs`):
+//!   total shares equal the pot amount and tied shares differ by at
+//!   most one chip, by contract. Pot decomposition in [`pots`] remains
+//!   a pure function with proptest checks of the model invariants (the
+//!   proptest-only fallback from #46); proving the decomposition
+//!   itself remains open on #79. Settlement executes inside this module's state
 //!   (awards credited to stacks, escrow emptied); the ledger write-through
 //!   belongs to the table / service layer.
 //! * **Run-layer wiring.** The run layer (`dekki-table`, #64) deals

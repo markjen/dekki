@@ -773,6 +773,7 @@ version = "0.1.0"
 dependencies = [
  "criterion",
  "dekki-holdem-eval",
+ "dekki-ledger",
  "dekki-rules-core",
  "proptest",
  "serde",
