@@ -7,6 +7,10 @@
 # binding is not — GCP rejects a binding for a service account
 # that does not exist yet (400, Dec 4 2026), so it waits for the
 # production app root to create dekki-runtime-production (#304).
+# The sandbox binding (#106) is gated off for the same reason:
+# dekki-runtime-sandbox does not exist until the first sandbox
+# apply, so it is defined here but only created once the operator
+# flips enable_sandbox_firestore_binding after that apply.
 
 provider "google" {
   project = var.project_id
@@ -65,6 +69,33 @@ resource "google_project_iam_member" "runtime_firestore_production" {
     title       = "dekki-runtime-production Firestore access"
     description = "Restrict dekki-runtime-production datastore.user to the (default) Firestore database."
     expression  = "resource.name == \"projects/dekki-prod/databases/(default)\""
+  }
+}
+
+# Sandbox binding (#106): same grant for dekki-runtime-sandbox on
+# dekki-sandbox, with sandbox values pinned like the production
+# binding above. Unlike production, it is gated off by default
+# (enable_sandbox_firestore_binding): the sandbox app root has
+# never been applied, so the runtime service account does not
+# exist and an ungated binding would fail every operator apply
+# with the 400 above — including an apply that only wants the
+# sandbox budget below — and would show as a pending create in
+# every operator plan until the first sandbox apply. The operator
+# flips the gate in their tfvars and re-applies this root after
+# the first sandbox apply creates dekki-runtime-sandbox; until
+# then the sandbox service has no Firestore access, which is one
+# of the reasons the endpoint is not live (docs/api/sandbox.md).
+resource "google_project_iam_member" "runtime_firestore_sandbox" {
+  count = var.enable_sandbox_firestore_binding ? 1 : 0
+
+  project = "dekki-sandbox"
+  role    = "roles/datastore.user"
+  member  = "serviceAccount:dekki-runtime-sandbox@dekki-sandbox.iam.gserviceaccount.com"
+
+  condition {
+    title       = "dekki-runtime-sandbox Firestore access"
+    description = "Restrict dekki-runtime-sandbox datastore.user to the (default) Firestore database."
+    expression  = "resource.name == \"projects/dekki-sandbox/databases/(default)\""
   }
 }
 
@@ -155,4 +186,48 @@ resource "google_billing_budget" "dekki_production" {
   # (live describe shows allUpdatesRule null), so including one
   # shows a perpetual diff. Default IAM recipients stay enabled and
   # no notification channels are configured.
+}
+
+# Sandbox budget (#106): the third per-project budget, for the
+# public sandbox endpoint. Its amount is a separate, tighter
+# placeholder than staging/production (sandbox_monthly_budget_usd):
+# the sandbox is publicly reachable (anonymous sign-in only)
+# and scales to zero with a 2-instance cap, so its spend should stay far below the other
+# environments, and a budget alert is the cost signal that fires
+# if it does not. Like the budgets above it only alerts — it does
+# not cap spend — and it is created by an operator apply of this
+# root, which needs nothing from the sandbox app root, so it can
+# be in place before the first sandbox apply.
+resource "google_billing_budget" "dekki_sandbox" {
+  billing_account = var.billing_account_id
+  display_name    = "Dekki sandbox"
+
+  budget_filter {
+    # Project NUMBER, not ID (see the staging budget above).
+    projects = ["projects/1058726932536"]
+  }
+
+  amount {
+    specified_amount {
+      currency_code = "USD"
+      units         = tostring(var.sandbox_monthly_budget_usd)
+    }
+  }
+
+  threshold_rules {
+    threshold_percent = 0.5
+    spend_basis       = "CURRENT_SPEND"
+  }
+
+  threshold_rules {
+    threshold_percent = 0.9
+    spend_basis       = "CURRENT_SPEND"
+  }
+
+  threshold_rules {
+    threshold_percent = 1
+    spend_basis       = "CURRENT_SPEND"
+  }
+
+  # No all_updates_rule block (see the staging budget above).
 }

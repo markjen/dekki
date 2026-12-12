@@ -41,6 +41,7 @@ What the code enforces today, and what it does not yet:
 | Limit | Value |
 | --- | --- |
 | Instance cap | At most 2 Cloud Run instances by default, never more than 3 (validated in the root), scaling to zero when idle. This bounds public-endpoint cost; it is not a per-caller quota. |
+| Budget alerts | A sandbox billing budget is defined in `infra/operator/` ($25/month placeholder, alerts at 50/90/100% of current spend, tighter than staging/production). It only alerts, it does not cap spend, and it takes effect at an operator apply of that root. |
 | Invite guessing | The service-wide limits apply unchanged: at most 10 failed guesses per code and 50 per client IP per rolling hour, then a 1-hour lockout (see [invites](invites.md)). |
 | Per-principal / per-IP API quotas | **Not implemented.** Beyond invite guessing, the service has no general request quota in any environment. Tight sandbox quotas need a service or edge design (and, for durable counters, a model) before numbers can be promised here. |
 | Table lifetime | **Not implemented.** Tables are not auto-archived after inactivity in any environment yet. |
@@ -80,12 +81,21 @@ happen by merging code:
 2. The JWKS secret containers (`dekki-idp-jwks`, `dekki-task-jwks`)
    created with versions in `dekki-sandbox`; the deploy pipeline
    creates them in staging only.
-3. The operator-held Firestore grant for `dekki-runtime-sandbox`
-   and a sandbox billing budget in `infra/operator/`.
+3. An operator apply of `infra/operator/`, which now defines the
+   sandbox billing budget in code ($25/month placeholder, 50/90/100%
+   alerts; it needs nothing from the sandbox root, so it can be in
+   place before the first sandbox apply). The operator-held
+   Firestore grant for `dekki-runtime-sandbox` is defined in the
+   same root but gated off (`enable_sandbox_firestore_binding`):
+   GCP rejects an IAM binding for a service account that does not
+   exist yet, and the sandbox root has never been applied.
 4. A first apply through `terraform-apply.yml` with an exact image
-   digest, then `service_url` set from the `service_uri` output
-   and a re-apply to enable timers, and sandbox-only invite keys
-   seeded before invite joins can work.
+   digest, then the operator flips
+   `enable_sandbox_firestore_binding` and re-applies
+   `infra/operator/` so the runtime identity the first apply
+   created can access Firestore, `service_url` set from the
+   `service_uri` output and a re-apply to enable timers, and
+   sandbox-only invite keys seeded before invite joins can work.
 5. Domain verification for `dekki-sandbox`, the `sandbox.`
    delegation (NS + DS) in the production root, then
    `enable_api_mapping = true` and a re-apply.
