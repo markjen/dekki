@@ -86,6 +86,21 @@ void main() {
       expect(validateName(NameKind.displayName, 'Dickens').isValid, isTrue);
       expect(validateName(NameKind.displayName, 'Dickinson').isValid, isTrue);
       expect(validateName(NameKind.displayName, 'Cockburn').isValid, isTrue);
+      // The exception still covers a longer innocent word built on it.
+      expect(validateName(NameKind.displayName, 'Dickensian').isValid, isTrue);
+    });
+
+    test('innocent exception does not cover a second blocked term', () {
+      // An exception word elsewhere in the name must not exempt a
+      // separate, separator-evading occurrence of the blocked term.
+      expect(
+        validateName(NameKind.tableTitle, 'Scunthorpe c.u.n.t').rejection,
+        NameRejection.blockedWord,
+      );
+      expect(
+        validateName(NameKind.displayName, 'Dickens d.i.c.k').rejection,
+        NameRejection.blockedWord,
+      );
     });
 
     test('reserved words are rejected', () {
