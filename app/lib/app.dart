@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api/identity_auth.dart';
@@ -199,7 +200,11 @@ class _DekkiAppState extends State<DekkiApp> {
             // Offered only when enabled *and* configured (#69):
             // never a button that leads to a broken sign-in.
             if (widget.config.googleSignInAvailable) AccountProvider.google,
-            if (widget.config.appleSignInAvailable) AccountProvider.apple,
+            // Android Apple sign-in is gated off until the
+            // callback bounce endpoint lands (#69).
+            if (widget.config.appleSignInAvailable &&
+                (kIsWeb || defaultTargetPlatform != TargetPlatform.android))
+              AccountProvider.apple,
           ];
           // The Settings route is pushed over Home, so rebuilding
           // this app state does not rebuild the open page: listen to

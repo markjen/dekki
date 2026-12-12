@@ -86,7 +86,8 @@ same Terraform file.
 
 The app side is complete but dormant: platform credential sources
 (native Google, Google Identity Services One Tap on web, Sign in
-with Apple native/web) exchange provider ID tokens at
+with Apple native/web; Android Apple gated off until its callback
+bounce endpoint lands) exchange provider ID tokens at
 `accounts:signInWithIdp`, linking to the guest in place. A
 provider button appears only when the build sets both its enable
 define (`DEKKI_GOOGLE_SIGN_IN` / `DEKKI_APPLE_SIGN_IN`, fed by the

@@ -17,8 +17,13 @@
 /// - **Apple, iOS**: native AuthenticationServices sheet via
 ///   `sign_in_with_apple` (needs the Sign in with Apple capability
 ///   on the App ID + entitlement; operator step on #69).
-/// - **Apple, web/Android**: Apple's web flow with the Services ID
-///   and the Identity Platform auth-handler redirect.
+/// - **Apple, web**: Apple's web flow with the Services ID and
+///   the Identity Platform auth-handler redirect. Android is
+///   gated off for now: the plugin's Custom Tab flow needs a
+///   callback endpoint that bounces back into the app
+///   (`signinwithapple` intent), which the auth handler does not
+///   do — remaining work on #69, and until it lands Android must
+///   not show an Apple button that dead-ends.
 ///
 /// Every path is gated on operator-supplied configuration
 /// ([AppConfig] client IDs). Missing configuration answers
@@ -87,6 +92,13 @@ final class PlatformProviderCredentialSource
   }
 
   Future<ProviderCredential> _googleCredential() async {
+    // Fail closed at the source too, not just the button: a
+    // configured-but-not-enabled build must never run the flow.
+    if (!config.googleSignInEnabled) {
+      throw const ProviderSignInUnavailable(
+        'Google sign-in is not available yet.',
+      );
+    }
     final webClientId = config.googleWebClientId;
     if (webClientId == null || webClientId.isEmpty) {
       throw const ProviderSignInUnavailable(
@@ -112,6 +124,18 @@ final class PlatformProviderCredentialSource
   }
 
   Future<ProviderCredential> _appleCredential() async {
+    if (!config.appleSignInEnabled) {
+      throw const ProviderSignInUnavailable(
+        'Apple sign-in is not available yet.',
+      );
+    }
+    // Android Apple flow needs a callback bounce endpoint that
+    // does not exist yet (#69); never dead-end in a Custom Tab.
+    if (!_isWeb && _platform == TargetPlatform.android) {
+      throw const ProviderSignInUnavailable(
+        'Apple sign-in is not available yet.',
+      );
+    }
     final servicesId = config.appleServicesId;
     final redirectUri = config.appleRedirectUri;
     if (servicesId == null || servicesId.isEmpty || redirectUri == null) {
@@ -153,9 +177,13 @@ final class PlatformProviderCredentialSource
       final eventFuture = signIn.authenticationEvents.firstWhere(
         (event) => event is GoogleSignInAuthenticationEventSignIn,
       );
+      // Errors also arrive on authenticationEvents (awaited
+      // above); swallow the future's copy so it is never an
+      // unhandled async error.
       unawaited(
-        signIn.attemptLightweightAuthentication(reportAllExceptions: true) ??
-            Future<void>.value(),
+        (signIn.attemptLightweightAuthentication(reportAllExceptions: true) ??
+                Future<void>.value())
+            .catchError((Object _) {}),
       );
       final event = await eventFuture.timeout(
         const Duration(minutes: 2),
@@ -180,13 +208,18 @@ final class PlatformProviderCredentialSource
       clientId: _isWeb ? webClientId : config.googleIosClientId,
       serverClientId: _isWeb ? null : webClientId,
     );
-    _googleInitialized = future;
-    return future.catchError((Object error) {
-      if (identical(_googleInitialized, future)) {
+    // Cache a future that clears itself on failure, so every
+    // concurrent caller observes the same outcome and the next
+    // attempt retries initialization.
+    late final Future<void> cached;
+    cached = future.catchError((Object error) {
+      if (identical(_googleInitialized, cached)) {
         _googleInitialized = null;
       }
       throw error;
     });
+    _googleInitialized = cached;
+    return cached;
   }
 
   Exception _mapGoogleException(GoogleSignInException error) {
@@ -218,7 +251,9 @@ final class PlatformProviderCredentialSource
           AppleIDAuthorizationScopes.fullName,
         ],
         nonce: hashedNonce,
-        // Required on Android/web; ignored by the native iOS sheet.
+        // Required on web; ignored by the native iOS sheet.
+        // (Android is gated off above until the callback bounce
+        // endpoint lands, #69.)
         webAuthenticationOptions: WebAuthenticationOptions(
           clientId: servicesId,
           redirectUri: redirectUri,

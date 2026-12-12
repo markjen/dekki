@@ -80,6 +80,22 @@ void main() {
       }
     });
 
+    test('disabled but configured: unavailable, fetcher untouched', () async {
+      var fetched = false;
+      final source = PlatformProviderCredentialSource(
+        config: config(googleSignInEnabled: false),
+        googleFetcher: () async {
+          fetched = true;
+          return 'token';
+        },
+      );
+      await expectLater(
+        source.credentialFor(AccountProvider.google),
+        throwsA(isA<ProviderSignInUnavailable>()),
+      );
+      expect(fetched, isFalse);
+    });
+
     test('cancellation propagates as cancelled', () async {
       final source = PlatformProviderCredentialSource(
         config: config(),
@@ -131,6 +147,40 @@ void main() {
           fetched = true;
           return 'token';
         },
+      );
+      await expectLater(
+        source.credentialFor(AccountProvider.apple),
+        throwsA(isA<ProviderSignInUnavailable>()),
+      );
+      expect(fetched, isFalse);
+    });
+
+    test('disabled but configured: unavailable, fetcher untouched', () async {
+      var fetched = false;
+      final source = PlatformProviderCredentialSource(
+        config: config(appleSignInEnabled: false),
+        appleFetcher: (_) async {
+          fetched = true;
+          return 'token';
+        },
+      );
+      await expectLater(
+        source.credentialFor(AccountProvider.apple),
+        throwsA(isA<ProviderSignInUnavailable>()),
+      );
+      expect(fetched, isFalse);
+    });
+
+    test('gated off on Android until callback bounce lands', () async {
+      var fetched = false;
+      final source = PlatformProviderCredentialSource(
+        config: config(),
+        appleFetcher: (_) async {
+          fetched = true;
+          return 'token';
+        },
+        isWeb: false,
+        platform: TargetPlatform.android,
       );
       await expectLater(
         source.credentialFor(AccountProvider.apple),
