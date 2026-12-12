@@ -24,6 +24,7 @@ class _HistoryPageState extends State<HistoryPage> {
 
   final _sessions = <SessionSummary>[];
   String _nextPageToken = '';
+  final _seenPageTokens = <String>{};
   bool _hasMore = true;
   bool _loading = false;
   bool _loadingMore = false;
@@ -53,7 +54,8 @@ class _HistoryPageState extends State<HistoryPage> {
           ..clear()
           ..addAll(response.sessions);
         _nextPageToken = response.nextPageToken;
-        _hasMore = response.nextPageToken.isNotEmpty;
+        _seenPageTokens.clear();
+        _hasMore = historyNextPageIsNew(_seenPageTokens, _nextPageToken);
       });
     } catch (error) {
       if (!mounted) {
@@ -86,7 +88,7 @@ class _HistoryPageState extends State<HistoryPage> {
       setState(() {
         _sessions.addAll(response.sessions);
         _nextPageToken = response.nextPageToken;
-        _hasMore = response.nextPageToken.isNotEmpty;
+        _hasMore = historyNextPageIsNew(_seenPageTokens, _nextPageToken);
       });
     } catch (error) {
       if (!mounted) {
