@@ -98,7 +98,10 @@ active. Confirm the version appears there and install it as an internal
 tester. If Play Console requires an initial manual bundle upload, use the
 registered upload key and choose a lower version code than the next tag.
 After a failed workflow, check the internal track before retrying so a
-successfully committed release is not submitted again.
+successfully committed release is not submitted again. When publishing
+fails before the edit commits, the workflow deletes the Play edit on a
+best-effort basis so the uploaded version code is not held by a
+dangling edit when the same tag is retried.
 
 For Android App Links, copy the SHA-256 fingerprint of the **app signing
 certificate** from Play Console into the deployed `assetlinks.json` under
