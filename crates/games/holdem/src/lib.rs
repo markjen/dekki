@@ -309,13 +309,20 @@ impl State {
     /// every step, so a state with minted or burned chips — including
     /// chips parked on an unseated seat, or sums that overflow —
     /// admits no action either, lest chips no one was issued be
-    /// wagered and settled into stacks.
+    /// wagered and settled into stacks. The same states may carry a
+    /// `last_full_raise` below the big blind (model `TypeOK`:
+    /// `lastFullRaise >= BigBlind`; the deal and every street close
+    /// set it to the big blind and a full raise only grows it):
+    /// acting would offer a minimum wager below a full raise, count
+    /// a sub-big-blind raise as full, and reopen raising for seats
+    /// that already acted, so that admits no action either.
     fn is_live_turn(&self, seat: Seat) -> bool {
         let i = Self::idx(seat);
         if self.outcome.is_some()
             || self.folded[i]
             || self.stacks[i] == 0
             || self.contenders().len() < 2
+            || self.last_full_raise < self.config.big_blind
         {
             return false;
         }
@@ -2623,6 +2630,64 @@ mod tests {
 
         // The consistent state still acts normally.
         assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
+        let transition = Holdem
+            .apply(&state, &cards, Seat(1), &Action::Call)
+            .expect("button call is legal");
+        assert_eq!(transition.state.turn, Some(Seat(2)));
+        assert_conservation(&transition.state);
+    }
+
+    #[test]
+    fn restored_last_full_raise_must_cover_the_big_blind() {
+        // Regression: `State` is public and deserializable, so a restored
+        // or hand-built state can carry a `last_full_raise` no engine
+        // state has. The engine invariant (model `TypeOK`:
+        // `lastFullRaise >= BigBlind`; the deal and every street close
+        // set it to the big blind and a full raise only grows it) bounds
+        // the minimum full bet/raise and the action-reopening rule. A
+        // restored state below the big blind still offered legal options
+        // and `apply` admitted actions, so a sub-big-blind raise counted
+        // as full and raising reopened for seats that had already acted.
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_eq!(state.config.big_blind, 2);
+        assert_eq!(state.last_full_raise, 2);
+
+        let mut zero = state.clone();
+        zero.last_full_raise = 0;
+        let mut below_big_blind = state.clone();
+        below_big_blind.last_full_raise = 1;
+
+        for bad in [&zero, &below_big_blind] {
+            assert_eq!(Holdem.legal_options(bad, Seat(1)), LegalOptions::default());
+            assert!(Holdem.legal_actions(bad, &cards, Seat(1)).is_empty());
+            assert_eq!(Holdem.automatic_action(bad, &cards, Seat(1)), None);
+            for action in [
+                Action::Check,
+                Action::Call,
+                Action::Fold,
+                Action::AllIn,
+                Action::WagerTo(3),
+                Action::WagerTo(4),
+            ] {
+                assert!(
+                    matches!(
+                        Holdem.apply(bad, &cards, Seat(1), &action),
+                        Err(Error::IllegalAction)
+                    ),
+                    "{action:?} must be refused when last_full_raise is below the big blind"
+                );
+            }
+        }
+
+        // The consistent state still acts normally, and a last full raise
+        // above the big blind (as a full raise leaves it) is not refused:
+        // it only raises the minimum wager.
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).wager, Some((4, 100)));
+        let mut raised = state.clone();
+        raised.last_full_raise = 4;
+        assert_eq!(Holdem.legal_options(&raised, Seat(1)).wager, Some((6, 100)));
         let transition = Holdem
             .apply(&state, &cards, Seat(1), &Action::Call)
             .expect("button call is legal");
