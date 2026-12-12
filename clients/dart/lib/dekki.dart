@@ -42,6 +42,9 @@ export 'src/gen/dekki/card/v1/table.pb.dart'
         GetRuleCatalogResponse,
         GetSessionResponse,
         JoinSessionResponse,
+        ReportNameRequest,
+        ReportNameResponse,
+        ReportReason,
         ResolveInviteResponse,
         SessionView;
 export 'src/hearts_bot.dart';

@@ -14,6 +14,7 @@ import {
   HandOutcome,
   Phase,
   Rank,
+  ReportReason,
   Suit,
   SetReadySchema as EntrySetReadySchema,
   TurnCommandSchema as EntryTurnCommandSchema,
@@ -40,6 +41,10 @@ import {
   ListMySessionsResponseSchema,
   ReadEventsResponseSchema,
 } from '../src/gen/dekki/card/v1/history_pb';
+import {
+  ReportNameRequestSchema,
+  ReportNameResponseSchema,
+} from '../src/gen/dekki/card/v1/table_pb';
 
 test('a malformed Connect detail does not discard valid ErrorInfo entries', async () => {
   const before = create(ErrorInfoSchema, {
@@ -1069,6 +1074,62 @@ test('listChipEntries pages a session ledger like the Dart helper', async () => 
   assert.equal(sent[0]?.request.pageSize, 2);
   assert.equal(sent[1]?.request.pageToken, '');
   assert.equal(sent[1]?.request.pageSize, 50);
+});
+
+test('reportName reports a member or the title like the Dart helper', async () => {
+  type SentRequest = ReturnType<
+    typeof fromBinary<typeof ReportNameRequestSchema>
+  >;
+  const sent: { url: string; request: SentRequest }[] = [];
+  const client = new DekkiClient('http://localhost', {
+    fetch: async (url, init) => {
+      sent.push({
+        url: String(url),
+        request: fromBinary(
+          ReportNameRequestSchema,
+          new Uint8Array(init?.body as Uint8Array),
+        ),
+      });
+      const body = toBinary(
+        ReportNameResponseSchema,
+        create(ReportNameResponseSchema, { reportId: 'report-3' }),
+      );
+      return new Response(Buffer.from(body), { status: 200 });
+    },
+  });
+
+  const report = await client.reportName({
+    sessionId: 'table-1',
+    reportedMemberId: 'member-2',
+    reason: ReportReason.OFFENSIVE_NAME,
+    detail: 'see chat',
+    requestId: 'req-1',
+  });
+  assert.equal(report.reportId, 'report-3');
+
+  // Omitting the member targets the table title; the request ID and
+  // detail default to a generated ID and empty text.
+  await client.reportName({
+    sessionId: 'table-1',
+    reason: ReportReason.SPAM,
+  });
+
+  assert.equal(sent.length, 2);
+  for (const sentEntry of sent) {
+    assert.equal(
+      sentEntry.url,
+      'http://localhost/dekki.card.v1.CardTableService/ReportName',
+    );
+    assert.equal(sentEntry.request.sessionId, 'table-1');
+  }
+  assert.equal(sent[0]?.request.requestId, 'req-1');
+  assert.equal(sent[0]?.request.reportedMemberId, 'member-2');
+  assert.equal(sent[0]?.request.reason, ReportReason.OFFENSIVE_NAME);
+  assert.equal(sent[0]?.request.detail, 'see chat');
+  assert.ok(sent[1]?.request.requestId);
+  assert.equal(sent[1]?.request.reportedMemberId, '');
+  assert.equal(sent[1]?.request.reason, ReportReason.SPAM);
+  assert.equal(sent[1]?.request.detail, '');
 });
 
 test('entry point exports the command schema and error detail types', () => {

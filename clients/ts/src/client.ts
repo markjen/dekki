@@ -40,6 +40,8 @@ import {
   GetSessionResponseSchema,
   JoinSessionRequestSchema,
   JoinSessionResponseSchema,
+  ReportNameRequestSchema,
+  ReportNameResponseSchema,
   ResolveInviteRequestSchema,
   ResolveInviteResponseSchema,
   type CreateSessionResponse,
@@ -47,6 +49,8 @@ import {
   type GetRuleCatalogResponse,
   type GetSessionResponse,
   type JoinSessionResponse,
+  type ReportNameResponse,
+  type ReportReason,
   type ResolveInviteResponse,
   type SessionView,
 } from './gen/dekki/card/v1/table_pb';
@@ -748,6 +752,34 @@ export class DekkiClient {
         pageSize: options.pageSize ?? 50,
       },
       ListChipEntriesResponseSchema,
+    );
+  }
+
+  /**
+   * Report a member's display name, or the table title when
+   * `reportedMemberId` is omitted. `detail` is free text, at most 500
+   * characters. The request ID is the idempotency key: reusing it with
+   * the same report replays the original receipt instead of recording a
+   * second report. Returns the recorded report's ID.
+   */
+  reportName(input: {
+    sessionId: string;
+    reportedMemberId?: string;
+    reason: ReportReason;
+    detail?: string;
+    requestId?: string;
+  }): Promise<ReportNameResponse> {
+    return this.call(
+      'ReportName',
+      ReportNameRequestSchema,
+      {
+        requestId: input.requestId ?? newRequestId(),
+        sessionId: input.sessionId,
+        reportedMemberId: input.reportedMemberId ?? '',
+        reason: input.reason,
+        detail: input.detail ?? '',
+      },
+      ReportNameResponseSchema,
     );
   }
 
