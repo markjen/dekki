@@ -30,7 +30,7 @@ export {
   enumerateBigTwoCombinations,
   sortBigTwoCards,
 } from './bigtwo-bot';
-export { Game, Rank, Suit } from './gen/dekki/card/v1/common_pb';
+export { Game, Phase, Rank, Suit } from './gen/dekki/card/v1/common_pb';
 export type { Card, ErrorInfo } from './gen/dekki/card/v1/common_pb';
 export type {
   CreateSessionResponse,
@@ -55,4 +55,10 @@ export type {
   SetReady,
   TurnCommand,
 } from './gen/dekki/card/v1/commands_pb';
-export type { EventView, ReadEventsResponse } from './gen/dekki/card/v1/history_pb';
+export type {
+  EventView,
+  ListMySessionsRequest,
+  ListMySessionsResponse,
+  ReadEventsResponse,
+  SessionSummary,
+} from './gen/dekki/card/v1/history_pb';

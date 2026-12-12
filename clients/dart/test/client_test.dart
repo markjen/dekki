@@ -594,6 +594,65 @@ void main() {
     },
   );
 
+  test(
+    'listMySessions pages the caller sessions like the TS helper',
+    () async {
+      final sent = <({Uri url, ListMySessionsRequest request})>[];
+      final client = DekkiClient(
+        baseUrl: Uri.parse('http://localhost'),
+        token: 'test:alice',
+        httpClient: MockClient((request) async {
+          sent.add((
+            url: request.url,
+            request: ListMySessionsRequest.fromBuffer(request.bodyBytes),
+          ));
+          return http.Response.bytes(
+            ListMySessionsResponse(
+              sessions: [
+                SessionSummary(
+                  sessionId: 'table-1',
+                  title: 'Friday Hearts',
+                  phase: Phase.PHASE_BETWEEN_HANDS,
+                  updatedAtUnixMs: Int64(1234),
+                ),
+              ],
+              nextPageToken: 'next-page',
+            ).writeToBuffer(),
+            200,
+          );
+        }),
+      );
+      addTearDown(client.close);
+
+      final page = await client.listMySessions(
+        pageToken: 'page-2',
+        pageSize: 2,
+      );
+      expect(page.sessions, hasLength(1));
+      final summary = page.sessions.single;
+      expect(summary.sessionId, 'table-1');
+      expect(summary.title, 'Friday Hearts');
+      expect(summary.phase, Phase.PHASE_BETWEEN_HANDS);
+      expect(summary.updatedAtUnixMs, Int64(1234));
+      expect(page.nextPageToken, 'next-page');
+
+      // Default options read the first page at the default size.
+      await client.listMySessions();
+
+      expect(sent, hasLength(2));
+      for (final entry in sent) {
+        expect(
+          entry.url.toString(),
+          'http://localhost/dekki.card.v1.CardTableService/ListMySessions',
+        );
+      }
+      expect(sent[0].request.pageToken, 'page-2');
+      expect(sent[0].request.pageSize, 2);
+      expect(sent[1].request.pageToken, isEmpty);
+      expect(sent[1].request.pageSize, 50);
+    },
+  );
+
   test('entry point exports the command and error surface types', () {
     // A direct applyCommand caller (like the Hearts example) builds these
     // without importing generated paths; DekkiException.details is ErrorInfo.
