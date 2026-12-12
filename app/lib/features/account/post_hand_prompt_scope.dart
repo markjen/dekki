@@ -36,7 +36,14 @@ class PostHandSignInScope extends InheritedWidget {
       .dependOnInheritedWidgetOfExactType<PostHandSignInScope>()
       ?.promptBuilder;
 
+  /// Notify only when the offer itself appears or disappears. The
+  /// app root builds a fresh builder closure on every rebuild, so
+  /// comparing closures would rebuild every open table on any app
+  /// rebuild (theme or settings included). A builder that stays
+  /// offered is interchangeable: it opens the same sign-in flow
+  /// over the current table and reads the live account controller
+  /// when tapped, so dependents may keep the one they already hold.
   @override
   bool updateShouldNotify(PostHandSignInScope oldWidget) =>
-      oldWidget.promptBuilder != promptBuilder;
+      (oldWidget.promptBuilder == null) != (promptBuilder == null);
 }
