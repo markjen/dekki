@@ -195,17 +195,18 @@ class _DekkiAppState extends State<DekkiApp> {
             if (widget.config.googleSignInEnabled) AccountProvider.google,
             if (widget.config.appleSignInEnabled) AccountProvider.apple,
           ];
-          return SettingsPage(
+          // The Settings route is pushed over Home, so rebuilding
+          // this app state does not rebuild the open page: listen to
+          // the account controller so sign-in/sign-out update the
+          // account row in place.
+          Widget settingsPage() => SettingsPage(
             controller: _settingsController,
             config: widget.config,
             onClearGuestData: () => GuestDataStore().clear(),
             accountStatus:
                 accountController?.session.statusLabel ?? 'Guest on this phone',
             onSignOut: accountController != null && accountController.isSignedIn
-                ? () async {
-                    await accountController.signOut();
-                    if (mounted) setState(() {});
-                  }
+                ? accountController.signOut
                 : null,
             onAccountTap: () {
               // Sign-in (#69): the sheet returns to Settings when
@@ -231,11 +232,16 @@ class _DekkiAppState extends State<DekkiApp> {
                 controller: accountController,
                 entryPoint: SignInEntryPoint.settings,
                 providers: providers,
-              ).then((_) {
-                if (mounted) setState(() {});
-              });
+              );
             },
           );
+          final controller = accountController;
+          return controller == null
+              ? settingsPage()
+              : ListenableBuilder(
+                  listenable: controller,
+                  builder: (context, _) => settingsPage(),
+                );
         },
       ),
     );

@@ -149,7 +149,17 @@ final class IdentityPlatformAuth implements TableTokenProvider {
 
   /// Drops the stored credential (sign-out, #69). The next [token]
   /// call signs up a fresh guest — a new principal with no tables.
-  Future<void> clearCredential() => _clearStored();
+  Future<void> clearCredential() async {
+    // Best-effort, matching _saveStored (#737): a store that throws
+    // must not fail sign-out.
+    try {
+      await _store.delete(_idTokenKey);
+      await _store.delete(_refreshTokenKey);
+      await _store.delete(_expiresAtKey);
+    } on Object {
+      // Nothing else to do; the next sign-up overwrites.
+    }
+  }
 
   Future<String?> _token({required bool refresh}) async {
     final apiKey = this.apiKey;
