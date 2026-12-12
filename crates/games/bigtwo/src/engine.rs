@@ -296,7 +296,8 @@ pub enum BigTwoError {
     /// 4-card play), or the combination on the table is not one a legal
     /// play could have left there (a restored state whose current play is
     /// illegal or ownerless, or whose owner/passed/turn/finish order break
-    /// the lead, finishing-order, opening, or card-location invariants).
+    /// the lead, turn-order, finishing-order, opening, or card-location
+    /// invariants).
     #[error("the cards are not a legal Big Two combination")]
     IllegalCombination,
     /// A card in the play is not in the seat's hand.
@@ -626,11 +627,16 @@ fn current_combination(state: &BigTwoState) -> Option<Option<Combination>> {
 /// ends at the first empty hand; at least two active seats otherwise),
 /// the turn belongs to an active seat that has not passed, only active
 /// seats are marked passed, and the combination on the table is itself
-/// consistent (see [`current_combination`]). A restored state
-/// breaking these invariants is refused rather than played on into a
-/// duplicated or bogus finish order. The current owner may be
-/// finished — going out on the current combination is legal — so the
-/// owner is not required to be active.
+/// consistent (see [`current_combination`]). The turn also follows
+/// the clockwise order of `Play`/`Pass`: every active seat strictly
+/// clockwise between the current owner and the seat to act has passed
+/// on the combination, so no seat is skipped without a pass. A
+/// restored state breaking these invariants is refused rather than
+/// played on into a duplicated or bogus finish order. The current
+/// owner may be finished — going out on the current combination is
+/// legal — so the owner is not required to be active, but a finished
+/// owner went out on that combination and is therefore the most
+/// recent finisher.
 fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     let left = cards_left(cards);
     let active: [bool; SEATS as usize] = std::array::from_fn(|index| left[index] > 0);
@@ -696,7 +702,40 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
                 OpeningRule::PreviousWinnerLeads(winner) => is_seat(winner) && state.turn == winner,
             }
     };
+    // `Play` and `Pass` advance the turn clockwise to the next
+    // eligible seat (`NextClockwise` over the active, unpassed seats
+    // other than the owner), so the seats strictly clockwise between
+    // the owner and the seat to act were each skipped only because
+    // they had passed or finished. A seat skipped while still active
+    // and unpassed would be locked out of the round without passing.
+    // A finished owner emptied their hand on the current combination,
+    // so they are the most recent finisher: any later finisher would
+    // have taken the table with their own play, or reset the lead.
+    let turn_order_is_legal = match state.current_owner {
+        None => true,
+        Some(owner) => {
+            is_seat(owner)
+                && is_seat(state.turn)
+                && (active[seat_index(owner)] || state.finish_order.last() == Some(&owner))
+                && {
+                    let mut seat = owner.0 % SEATS + 1;
+                    let mut skipped_are_passed = true;
+                    for _ in 0..SEATS {
+                        if seat == state.turn.0 {
+                            break;
+                        }
+                        if active[seat_index(Seat(seat))] && !state.passed[seat_index(Seat(seat))] {
+                            skipped_are_passed = false;
+                            break;
+                        }
+                        seat = seat % SEATS + 1;
+                    }
+                    skipped_are_passed
+                }
+        }
+    };
     trick_is_current
+        && turn_order_is_legal
         && card_locations_are_legal(state, cards)
         && hand_sizes_are_legal
         && finish_order_is_exact
@@ -2404,6 +2443,138 @@ mod tests {
             assert_eq!(
                 module
                     .apply(&state, &cards, turn, &Action::Play(vec![hand[0]]))
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "play refused against {state:?}"
+            );
+            assert_eq!(
+                module
+                    .apply(&state, &cards, turn, &Action::Pass)
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "pass refused against {state:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn restored_state_breaking_turn_order_invariants_refuses() {
+        // `Play`/`Pass` in `spec/BigTwo.tla` advance the turn clockwise
+        // to the next eligible seat, so with a combination on the table
+        // every active seat strictly clockwise between the owner and
+        // the seat to act has already passed on it (or finished). A
+        // restored state that skips such a seat locks it out of the
+        // round without a pass. Likewise a finished owner went out on
+        // the current combination, so they are the most recent
+        // finisher; an earlier finisher still owning the table means a
+        // later finisher played on without taking it. Every entry
+        // point must refuse those states instead.
+        let module = engine();
+        let three_clubs = card(Rank::Three, Suit::Clubs);
+        let mut cards = hands_as_dealt([
+            vec![card(Rank::Four, Suit::Diamonds)],
+            vec![card(Rank::Five, Suit::Diamonds)],
+            vec![card(Rank::Six, Suit::Diamonds)],
+            vec![card(Rank::Seven, Suit::Diamonds)],
+        ]);
+        cards
+            .move_card(three_clubs, Zone::Discard, Zone::Trick)
+            .expect("current play starts in the discard");
+        let base = BigTwoState {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(1)),
+            stop_on_first_out: false,
+            turn: Seat(2),
+            current_play: vec![three_clubs],
+            current_owner: Some(Seat(1)),
+            passed: [false; SEATS as usize],
+            finish_order: Vec::new(),
+            phase: Phase::Playing,
+            opening_done: true,
+        };
+
+        // Valid controls: the next seat clockwise is to act; a passed
+        // seat between owner and turn was skipped legitimately; and a
+        // seat that passed before the owner beat the previous
+        // combination stays locked out after the turn wraps past it.
+        for (owner, turn, passed) in [
+            (Seat(1), Seat(2), [false, false, false, false]),
+            (Seat(1), Seat(3), [false, true, false, false]),
+            (Seat(3), Seat(1), [false, true, false, true]),
+        ] {
+            let mut state = base.clone();
+            state.current_owner = Some(owner);
+            state.turn = turn;
+            state.passed = passed;
+            assert!(
+                module
+                    .legal_actions(&state, &cards, turn)
+                    .contains(&Action::Pass),
+                "valid turn order against {state:?}"
+            );
+        }
+
+        let mut cases: Vec<(BigTwoState, HandCards, Seat, Vec<Card>)> = Vec::new();
+        // Seat 2 was skipped without passing.
+        let mut state = base.clone();
+        state.turn = Seat(3);
+        cases.push((
+            state,
+            cards.clone(),
+            Seat(3),
+            vec![card(Rank::Six, Suit::Diamonds)],
+        ));
+        // Seat 2 passed, but seat 3 was skipped without passing.
+        let mut state = base.clone();
+        state.turn = Seat(4);
+        state.passed[1] = true;
+        cases.push((
+            state,
+            cards.clone(),
+            Seat(4),
+            vec![card(Rank::Seven, Suit::Diamonds)],
+        ));
+        // The skip wraps past seat 4: seat 1 never passed.
+        let mut state = base.clone();
+        state.current_owner = Some(Seat(4));
+        state.turn = Seat(2);
+        cases.push((
+            state,
+            cards.clone(),
+            Seat(2),
+            vec![card(Rank::Five, Suit::Diamonds)],
+        ));
+        // A finished owner who is not the most recent finisher: seat 3
+        // finished after seat 2, so seat 3's play (or a lead reset)
+        // would have taken the table from seat 2.
+        let mut finished_cards = hands_as_dealt([
+            vec![card(Rank::Four, Suit::Diamonds)],
+            Vec::new(),
+            Vec::new(),
+            vec![card(Rank::Seven, Suit::Diamonds)],
+        ]);
+        finished_cards
+            .move_card(three_clubs, Zone::Discard, Zone::Trick)
+            .expect("current play starts in the discard");
+        let mut state = base.clone();
+        state.current_owner = Some(Seat(2));
+        state.turn = Seat(4);
+        state.finish_order = vec![Seat(2), Seat(3)];
+        cases.push((
+            state,
+            finished_cards,
+            Seat(4),
+            vec![card(Rank::Seven, Suit::Diamonds)],
+        ));
+
+        for (state, cards, turn, play) in cases {
+            assert!(
+                module.legal_actions(&state, &cards, turn).is_empty(),
+                "no legal actions against {state:?}"
+            );
+            assert_eq!(module.automatic_action(&state, &cards, turn), None);
+            assert_eq!(
+                module
+                    .apply(&state, &cards, turn, &Action::Play(play))
                     .map(|_| ()),
                 Err(BigTwoError::IllegalCombination),
                 "play refused against {state:?}"
