@@ -372,7 +372,25 @@ impl State {
     /// sums contribution, so the winner would collect chips no one
     /// wagered on any street; that admits no action either. Only
     /// preflop is checked: once a street closes, contribution
-    /// legitimately sits above the reset street bet.
+    /// legitimately sits above the reset street bet. The same states
+    /// may name an aggressor no wager produced: `apply_wager` is the
+    /// only writer of `last_aggressor` and `river_aggressor`, setting
+    /// them to the wagering seat with its `street_bet` and
+    /// `last_acted_bet` marker at the new `current_bet`, while the
+    /// deal and every street close reset `last_aggressor` and
+    /// `river_aggressor` is set only by a river wager and cleared
+    /// before any later street starts. So during betting the river
+    /// aggressor is `None` before the river and equals the last
+    /// aggressor on it, a named aggressor is a seated non-folded seat
+    /// matched at a positive `current_bet` (it cannot have folded
+    /// since: folding needs a higher bet, and the raise that made it
+    /// would have replaced the aggressor), and a postflop
+    /// `current_bet` above zero implies someone wagered — preflop
+    /// blinds are the exception, posted with no aggressor. A bogus
+    /// river aggressor would start showdown order — hence which hole
+    /// cards are shown or mucked — at a seat that never bet, so an
+    /// aggressor that does not match the betting admits no action
+    /// either.
     fn is_live_turn(&self, seat: Seat) -> bool {
         let i = Self::idx(seat);
         if self.outcome.is_some()
@@ -411,6 +429,25 @@ impl State {
         if (usize::from(self.seats())..MAX_SEATS)
             .any(|j| self.stacks[j] > 0 || self.street_bet[j] > 0 || self.contribution[j] > 0)
         {
+            return false;
+        }
+        let river_aggressor_ok = if self.street == Street::River {
+            self.river_aggressor == self.last_aggressor
+        } else {
+            self.river_aggressor.is_none()
+        };
+        let aggressor_ok = match self.last_aggressor {
+            Some(aggressor) => {
+                aggressor.0 >= 1
+                    && aggressor.0 <= self.seats()
+                    && !self.folded[Self::idx(aggressor)]
+                    && self.current_bet > 0
+                    && self.street_bet[Self::idx(aggressor)] == self.current_bet
+                    && self.last_acted_bet[Self::idx(aggressor)] == Some(self.current_bet)
+            }
+            None => self.street == Street::Preflop || self.current_bet == 0,
+        };
+        if !river_aggressor_ok || !aggressor_ok {
             return false;
         }
         let conserved = self
@@ -3159,6 +3196,117 @@ mod tests {
         assert!(flop.contribution[1] > flop.street_bet[1]);
         assert!(Holdem.legal_options(&flop, Seat(1)).check);
         assert_eq!(Holdem.legal_options(&flop, Seat(1)).wager, Some((2, 100)));
+    }
+
+    #[test]
+    fn restored_aggressor_must_match_the_betting() {
+        // Regression: `State` is public and deserializable, so a restored
+        // or hand-built state can name an aggressor no engine state has.
+        // `apply_wager` is the only writer of `last_aggressor` and
+        // `river_aggressor`: it sets them to the wagering seat with its
+        // `street_bet` and `last_acted_bet` marker at the new
+        // `current_bet`, the deal and every street close reset
+        // `last_aggressor`, and `river_aggressor` is set only by a river
+        // wager and cleared before any later street starts. So during
+        // betting the river aggressor is `None` before the river and
+        // equals the last aggressor on it, a named aggressor is a seated
+        // non-folded seat matched at a positive `current_bet`, and a
+        // postflop `current_bet` above zero implies someone wagered
+        // (preflop blinds are the exception). Nothing re-checked it: a
+        // restored river state naming a contender that never bet as the
+        // river aggressor still offered options and admitted actions,
+        // and showdown order — hence which hole cards are shown or
+        // mucked — would start at that seat instead of the last bettor
+        // or the first seat clockwise from the button.
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_eq!(state.current_bet, 2);
+        assert_eq!(state.last_aggressor, None);
+        assert_eq!(state.river_aggressor, None);
+
+        // A river aggressor before the river, a last aggressor whose
+        // street bet is below `current_bet` (the small blind), and the
+        // big blind named aggressor without ever wagering (its street
+        // bet matches, but it has no acted marker).
+        let mut early_river = state.clone();
+        early_river.river_aggressor = Some(Seat(2));
+        let mut short_aggressor = state.clone();
+        short_aggressor.last_aggressor = Some(Seat(2));
+        let mut blind_aggressor = state.clone();
+        blind_aggressor.last_aggressor = Some(Seat(3));
+
+        // A river state checked to the button with a contender that
+        // never bet named as both aggressors, and the same river state
+        // with a bet on the table but no aggressor recorded.
+        let mut river = state.clone();
+        river.street = Street::River;
+        river.street_bet = [0; MAX_SEATS];
+        river.current_bet = 0;
+        let mut phantom_river = river.clone();
+        phantom_river.last_aggressor = Some(Seat(2));
+        phantom_river.river_aggressor = Some(Seat(2));
+        let mut anonymous_bet = river.clone();
+        anonymous_bet.street_bet[1] = 10;
+        anonymous_bet.contribution[1] += 10;
+        anonymous_bet.stacks[1] -= 10;
+        anonymous_bet.current_bet = 10;
+        anonymous_bet.last_full_raise = 10;
+        anonymous_bet.last_acted_bet[1] = Some(10);
+
+        for bad in [
+            &early_river,
+            &short_aggressor,
+            &blind_aggressor,
+            &phantom_river,
+            &anonymous_bet,
+        ] {
+            assert_eq!(Holdem.legal_options(bad, Seat(1)), LegalOptions::default());
+            assert!(Holdem.legal_actions(bad, &cards, Seat(1)).is_empty());
+            assert_eq!(Holdem.automatic_action(bad, &cards, Seat(1)), None);
+            for action in [
+                Action::Check,
+                Action::Call,
+                Action::Fold,
+                Action::AllIn,
+                Action::WagerTo(4),
+            ] {
+                assert!(
+                    matches!(
+                        Holdem.apply(bad, &cards, Seat(1), &action),
+                        Err(Error::IllegalAction)
+                    ),
+                    "{action:?} must be refused when the aggressor does not match the betting"
+                );
+            }
+        }
+
+        // The consistent preflop state (blinds posted, no aggressor)
+        // still acts, and a real raise records a consistent aggressor
+        // the next seat can act against.
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
+        let raised = Holdem
+            .apply(&state, &cards, Seat(1), &Action::WagerTo(6))
+            .expect("preflop raise is legal");
+        assert_eq!(raised.state.last_aggressor, Some(Seat(1)));
+        assert_eq!(raised.state.river_aggressor, None);
+        assert_eq!(raised.state.turn, Some(Seat(2)));
+        assert_eq!(
+            Holdem.legal_options(&raised.state, Seat(2)).call_amount,
+            Some(5)
+        );
+
+        // A real river bet records both aggressors consistently and
+        // the next seat can act against it.
+        let river_bet = Holdem
+            .apply(&river, &cards, Seat(1), &Action::WagerTo(2))
+            .expect("river bet is legal");
+        assert_eq!(river_bet.state.last_aggressor, Some(Seat(1)));
+        assert_eq!(river_bet.state.river_aggressor, Some(Seat(1)));
+        assert_eq!(river_bet.state.turn, Some(Seat(2)));
+        assert_eq!(
+            Holdem.legal_options(&river_bet.state, Seat(2)).call_amount,
+            Some(2)
+        );
     }
 
     #[test]
