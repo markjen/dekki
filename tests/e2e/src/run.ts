@@ -51,7 +51,7 @@ import {
   type Card,
   type GameRules,
 } from '../../../clients/ts/src/index';
-import { CardListSchema, EmptySchema } from '../../../clients/ts/src/gen/dekki/card/v1/common_pb';
+import { CardListSchema, EmptySchema, Phase } from '../../../clients/ts/src/gen/dekki/card/v1/common_pb';
 import { TurnCommandSchema } from '../../../clients/ts/src/gen/dekki/card/v1/commands_pb';
 import {
   EuchreCommandSchema,
@@ -494,10 +494,12 @@ async function main(): Promise<number> {
       } else if (!joined) {
         ledger.skip('needs three joined guests', 'join-by-invite');
       } else {
-        // A Hearts step that failed mid-hand leaves its hand open, and
+        // A Hearts step that failed mid-hand leaves its hand in play, and
         // selecting a game is only allowed between hands: end it first
         // so this step reports on Euchre, not on the Hearts failure (#745).
-        if ((await freshView(ownerClient, sessionId)).activeHand?.handId) {
+        // The phase decides, not `activeHand`, which still shows a
+        // settled hand between hands.
+        if ((await freshView(ownerClient, sessionId)).phase === Phase.PLAYING) {
           await apply(ownerClient, sessionId, { case: 'endHand', value: create(EmptySchema, {}) });
         }
         await seatAndReady(ownerClient, sessionId, euchreRules(), joinedClients);
