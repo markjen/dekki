@@ -71,6 +71,34 @@ void main() {
       expect(chipEntryTitle(entry), 'top-up to 1,000');
     });
 
+    test('appends the hand number to a server reason', () {
+      // The server always sends a reason for hand rows, so the linked
+      // hand must be named alongside it, not only in the fallback.
+      for (final reason in [
+        'settlement award',
+        'chips committed to the hand',
+        'uncalled excess returned',
+      ]) {
+        final entry = ChipEntry(handId: 'hand-12', reason: reason);
+        expect(chipEntryTitle(entry, handNumber: 12), '$reason · Hand 12');
+        expect(chipEntryTitle(entry), reason);
+      }
+    });
+
+    test('does not repeat a hand the reason already names', () {
+      final entry = ChipEntry(handId: 'hand-12', reason: 'Pot award · Hand 12');
+      expect(chipEntryTitle(entry, handNumber: 12), 'Pot award · Hand 12');
+      // A longer hand number is a different hand, not a match.
+      final other = ChipEntry(
+        handId: 'hand-12',
+        reason: 'Pot award · Hand 123',
+      );
+      expect(
+        chipEntryTitle(other, handNumber: 12),
+        'Pot award · Hand 123 · Hand 12',
+      );
+    });
+
     test('falls back to kind and hand number', () {
       final entry = ChipEntry(
         handId: 'hand-12',

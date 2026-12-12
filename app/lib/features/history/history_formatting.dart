@@ -151,16 +151,21 @@ String chipKindLabel(ChipEntryKind kind) {
 }
 
 /// Title for a chip ledger row: the entry's own reason when the server
-/// supplied one, otherwise the kind plus the linked hand when known.
+/// supplied one, otherwise the kind — plus the linked hand when known.
+///
+/// The server always sends a reason for hand rows (`settlement award`,
+/// `chips committed to the hand`, `uncalled excess returned`), so the
+/// hand number must be appended to the reason too, or a real linked row
+/// never names its hand. A reason that already names that hand (the
+/// fake source embeds `· Hand 12`) is left as-is.
 String chipEntryTitle(ChipEntry entry, {int? handNumber}) {
-  if (entry.reason.isNotEmpty) {
-    return entry.reason;
+  final base = entry.reason.isNotEmpty
+      ? entry.reason
+      : chipKindLabel(entry.kind);
+  if (handNumber == null || RegExp('\\bHand $handNumber\\b').hasMatch(base)) {
+    return base;
   }
-  final kind = chipKindLabel(entry.kind);
-  if (handNumber != null) {
-    return '$kind · Hand $handNumber';
-  }
-  return kind;
+  return '$base · Hand $handNumber';
 }
 
 /// One group of hands sharing a game and a completion date, in the order
