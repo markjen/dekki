@@ -10,6 +10,8 @@ import 'package:dekki/api/table_read_sync.dart';
 import 'package:dekki/app.dart';
 import 'package:dekki/app_config.dart';
 import 'package:dekki/core/core.dart';
+import 'package:dekki/features/account/post_hand_prompt_scope.dart';
+import 'package:dekki/features/account/post_hand_sign_in_banner.dart';
 import 'package:dekki/features/lobby/lobby_screen.dart';
 import 'package:dekki/features/settings/settings.dart';
 import 'package:dekki/features/table/live_game_views.dart';
@@ -582,6 +584,160 @@ void main() {
       expect(find.byType(DekkiPlayingCard), findsNWidgets(3));
     },
   );
+
+  group('post-hand sign-in prompt (#88)', () {
+    // Pumps the live page in the lobby with [offer] publishing the
+    // prompt builder (or null, as for a signed-in player), and
+    // returns the command/read pair that drives hand transitions.
+    Future<({TableCommandSync commands, TableReadSync sync})> openTable(
+      WidgetTester tester,
+      ValueNotifier<PostHandPromptBuilder?> offer,
+    ) async {
+      const table = LiveTableHandle(
+        sessionId: 'friday-cards',
+        title: 'Friday cards',
+        inviteCode: 'K7QX-4MND',
+        displayName: 'Alice',
+        isHost: true,
+      );
+      final transport = FakeLiveTableTransport(table);
+      final sync = TableReadSync(
+        sessionId: table.sessionId,
+        transport: transport,
+        tokens: _Tokens(),
+      );
+      final commands = TableCommandSync(
+        reads: sync,
+        transport: transport,
+        tokens: _Tokens(),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: DekkiTheme.light(),
+          builder: (context, child) => ValueListenableBuilder(
+            valueListenable: offer,
+            builder: (context, builder, _) =>
+                PostHandSignInScope(promptBuilder: builder, child: child!),
+          ),
+          home: LiveTablePage(table: table, sync: sync, commands: commands),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return (commands: commands, sync: sync);
+    }
+
+    Future<void> playHand(
+      WidgetTester tester,
+      ({TableCommandSync commands, TableReadSync sync}) table,
+    ) async {
+      await table.commands.submit(
+        ApplyCommandRequest(
+          selectGame: GameRules(
+            game: wire.Game.GAME_HEARTS,
+            hearts: HeartsRules(targetScore: 100),
+          ),
+        ),
+      );
+      await table.sync.refresh();
+      await table.commands.submit(
+        ApplyCommandRequest(
+          setSeat: SeatChange(memberId: 'you', seatNumber: 1),
+        ),
+      );
+      await table.sync.refresh();
+      await table.commands.submit(
+        ApplyCommandRequest(setReady: SetReady(ready: true)),
+      );
+      await table.sync.refresh();
+      await table.commands.submit(ApplyCommandRequest(startHand: wire.Empty()));
+      await table.sync.refresh();
+      await tester.pumpAndSettle();
+      expect(find.byType(TableScreen), findsOneWidget);
+    }
+
+    Future<void> endHand(
+      WidgetTester tester,
+      ({TableCommandSync commands, TableReadSync sync}) table,
+    ) async {
+      await table.commands.submit(ApplyCommandRequest(endHand: wire.Empty()));
+      await table.sync.refresh();
+      await tester.pumpAndSettle();
+      expect(find.byType(LobbyScreen), findsOneWidget);
+    }
+
+    testWidgets(
+      'offered after a hand ends, dismiss hides it, next hand re-offers',
+      (tester) async {
+        var signIns = 0;
+        final offer = ValueNotifier<PostHandPromptBuilder?>(
+          (context, onDismiss) => PostHandSignInPrompt(
+            onSignIn: () => signIns++,
+            onDismiss: onDismiss,
+          ),
+        );
+        addTearDown(offer.dispose);
+        final table = await openTable(tester, offer);
+
+        // Between hands before any hand: no prompt.
+        expect(find.byType(PostHandSignInPrompt), findsNothing);
+
+        await playHand(tester, table);
+        expect(find.byType(PostHandSignInPrompt), findsNothing);
+
+        await endHand(tester, table);
+        expect(find.byType(PostHandSignInPrompt), findsOneWidget);
+        expect(
+          find.text('Save your tables and history across devices.'),
+          findsOneWidget,
+        );
+
+        // Sign in is wired and leaves the player at this table.
+        await tester.tap(
+          find.descendant(
+            of: find.byType(PostHandSignInPrompt),
+            matching: find.text('Sign in'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(signIns, 1);
+        expect(find.byType(LobbyScreen), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Dismiss'));
+        await tester.pumpAndSettle();
+        expect(find.byType(PostHandSignInPrompt), findsNothing);
+
+        // Dismissal is per hand: the next hand ending offers again.
+        await playHand(tester, table);
+        await endHand(tester, table);
+        expect(find.byType(PostHandSignInPrompt), findsOneWidget);
+      },
+    );
+
+    testWidgets('not offered without a builder, withdrawn on sign-in', (
+      tester,
+    ) async {
+      final offer = ValueNotifier<PostHandPromptBuilder?>(null);
+      addTearDown(offer.dispose);
+      final table = await openTable(tester, offer);
+
+      await playHand(tester, table);
+      await endHand(tester, table);
+      expect(find.byType(PostHandSignInPrompt), findsNothing);
+
+      // The offer arriving (guest with a configured provider)
+      // shows the still-pending prompt...
+      offer.value = (context, onDismiss) =>
+          PostHandSignInPrompt(onSignIn: () {}, onDismiss: onDismiss);
+      await tester.pumpAndSettle();
+      expect(find.byType(PostHandSignInPrompt), findsOneWidget);
+
+      // ...and signing in withdraws it from the open table.
+      offer.value = null;
+      await tester.pumpAndSettle();
+      expect(find.byType(PostHandSignInPrompt), findsNothing);
+      expect(find.byType(LobbyScreen), findsOneWidget);
+    });
+  });
 
   group('hold to peek follows the saved setting (#775)', () {
     test('maps each setting to the table peek mode', () {

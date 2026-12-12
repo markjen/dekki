@@ -35,6 +35,7 @@ import '../../games/bigtwo/bigtwo_table_adapter.dart';
 import '../../games/euchre/euchre_table_adapter.dart';
 import '../../games/hearts/hearts_table_adapter.dart';
 import '../../games/holdem/holdem_table_adapter.dart';
+import '../account/post_hand_prompt_scope.dart';
 import '../join/share_invite_page.dart';
 import '../lobby/chips/chip_ledger_sheet.dart' show ChipLedgerSource;
 import '../lobby/game_settings.dart';
@@ -170,12 +171,30 @@ class _LiveTablePageState extends State<LiveTablePage> {
   late StreamSubscription<TableReadState> _subscription;
   final _adapters = <wire.Game, GameTableAdapter>{};
 
+  /// A hand this page watched has just ended, so the quiet
+  /// post-hand sign-in prompt may show between hands (#88). Set on
+  /// the playing → between-hands transition only — opening a table
+  /// that is already between hands does not offer it — and cleared
+  /// on dismissal or when the next hand starts, so a later hand
+  /// offers it again.
+  var _postHandPromptPending = false;
+
   @override
   void initState() {
     super.initState();
     _state = widget.sync.current;
     _subscription = widget.sync.updates.listen((next) {
-      if (mounted) setState(() => _state = next);
+      if (!mounted) return;
+      final wasPlaying = _state.session?.phase == wire.Phase.PHASE_PLAYING;
+      final phase = next.session?.phase;
+      setState(() {
+        _state = next;
+        if (wasPlaying && phase == wire.Phase.PHASE_BETWEEN_HANDS) {
+          _postHandPromptPending = true;
+        } else if (phase != wire.Phase.PHASE_BETWEEN_HANDS) {
+          _postHandPromptPending = false;
+        }
+      });
     });
   }
 
@@ -317,9 +336,21 @@ class _LiveTablePageState extends State<LiveTablePage> {
     final inviteCode =
         widget.table.inviteCode ??
         (session != null && session.hasJoinCode() ? session.joinCode : null);
+    // The post-hand sign-in prompt (#88): offered only while the
+    // app root publishes a builder (guest with a configured
+    // provider) and a hand this page watched has just ended.
+    // Signing in opens the sheet over this table, so cancelling
+    // returns here; dismissing hides it until the next hand ends.
+    final promptBuilder = PostHandSignInScope.of(context);
     return LobbyScreen(
       sync: widget.sync,
       commands: widget.commands,
+      postHandPrompt: _postHandPromptPending && promptBuilder != null
+          ? promptBuilder(
+              context,
+              () => setState(() => _postHandPromptPending = false),
+            )
+          : null,
       inviteCode: inviteCode,
       onShareInvite: inviteCode == null && widget.sharePageBuilder == null
           ? null
