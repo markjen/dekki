@@ -125,41 +125,19 @@ void main() {
   });
 
   group('AccountDeletionCoordinator', () {
-    // A coordinator over a stub service that answers [phases] in
-    // order (a null phase answers 500), recording request IDs.
+    // A coordinator over [_FakeDeletionService], which answers
+    // [phases] in order (a null phase answers 500) and models the
+    // server's recorded-request semantics.
     ({
       AccountDeletionCoordinator coordinator,
-      List<String> requestIds,
+      _FakeDeletionService service,
       List<String> completions,
     })
     harness(List<AccountDeletionPhase?> phases, {String? token = 'id-token'}) {
-      final requestIds = <String>[];
+      final service = _FakeDeletionService(phases);
       final completions = <String>[];
-      var call = 0;
       var minted = 0;
-      final client = MockClient((request) async {
-        expect(
-          request.url.toString(),
-          'http://localhost/dekki.card.v1.AccountDeletionService/DeleteAccount',
-        );
-        expect(request.headers['Authorization'], 'Bearer id-token');
-        requestIds.add(
-          DeleteAccountRequest.fromBuffer(request.bodyBytes).requestId,
-        );
-        final phase = phases[call++];
-        if (phase == null) {
-          return http.Response('{"code":"unavailable"}', 500);
-        }
-        return http.Response.bytes(
-          DeleteAccountResponse(
-            status: AccountDeletionStatus(
-              requestId: requestIds.last,
-              phase: phase,
-            ),
-          ).writeToBuffer(),
-          200,
-        );
-      });
+      final client = service.client;
       addTearDown(client.close);
       return (
         coordinator: AccountDeletionCoordinator(
@@ -169,27 +147,29 @@ void main() {
           httpClient: client,
           requestIdGenerator: () => 'req-${++minted}',
         ),
-        requestIds: requestIds,
+        service: service,
         completions: completions,
       );
     }
 
-    test(
-      'a complete deletion signs out and the next request is fresh',
-      () async {
-        final h = harness([
-          AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE,
-          AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE,
-        ]);
-        expect(
-          await h.coordinator.requestDeletion(),
-          AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE,
-        );
-        expect(h.completions, ['signed-out']);
-        await h.coordinator.requestDeletion();
-        expect(h.requestIds, ['req-1', 'req-2']);
-      },
-    );
+    test('a complete deletion signs out; a later request re-drives the '
+        'recorded ID', () async {
+      final h = harness([
+        AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE,
+        AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE,
+      ]);
+      expect(
+        await h.coordinator.requestDeletion(),
+        AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE,
+      );
+      expect(h.completions, ['signed-out']);
+      // The server's deletion record persists after completion, so
+      // a fresh request ID would be refused; the coordinator
+      // recovers and re-drives the recorded one instead.
+      await h.coordinator.requestDeletion();
+      expect(h.service.deleteRequestIds, ['req-1', 'req-1']);
+      expect(h.completions, ['signed-out', 'signed-out']);
+    });
 
     test('pending and retired keep the session and the request ID', () async {
       final h = harness([
@@ -209,7 +189,7 @@ void main() {
       // staying signed in is what lets the player retry.
       expect(h.completions, isEmpty);
       await h.coordinator.requestDeletion();
-      expect(h.requestIds, ['req-1', 'req-1', 'req-1']);
+      expect(h.service.deleteRequestIds, ['req-1', 'req-1', 'req-1']);
       expect(h.completions, ['signed-out']);
     });
 
@@ -224,7 +204,7 @@ void main() {
       );
       expect(h.completions, isEmpty);
       await h.coordinator.requestDeletion();
-      expect(h.requestIds, ['req-1', 'req-1']);
+      expect(h.service.deleteRequestIds, ['req-1', 'req-1']);
       expect(h.completions, ['signed-out']);
     });
 
@@ -236,8 +216,153 @@ void main() {
         h.coordinator.requestDeletion(),
         throwsA(isA<StateError>()),
       );
-      expect(h.requestIds, isEmpty);
+      expect(h.service.deleteRequestIds, isEmpty);
+      expect(h.service.statusReads, 0);
       expect(h.completions, isEmpty);
     });
+
+    test('a fresh coordinator adopts the recorded request ID instead of '
+        'minting one the server would refuse', () async {
+      // The app restarted while a deletion was pending or retired:
+      // this coordinator holds no ID, but the server has one
+      // recorded. Minting 'req-1' here would be refused forever.
+      final h = harness([AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE]);
+      h.service.recordedRequestId = 'req-recorded';
+      expect(
+        await h.coordinator.requestDeletion(),
+        AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE,
+      );
+      expect(h.service.deleteRequestIds, ['req-recorded']);
+      expect(h.service.statusReads, 1);
+      expect(h.completions, ['signed-out']);
+    });
+
+    test('a failed status read mints nothing and drives nothing', () async {
+      final h = harness([AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE]);
+      h.service.statusFails = true;
+      await expectLater(
+        h.coordinator.requestDeletion(),
+        throwsA(isA<DeleteAccountConnectError>()),
+      );
+      expect(h.service.deleteRequestIds, isEmpty);
+      expect(h.completions, isEmpty);
+      // The next tap retries the recovery; with no deletion
+      // recorded it mints and drives as a first request.
+      h.service.statusFails = false;
+      expect(
+        await h.coordinator.requestDeletion(),
+        AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE,
+      );
+      expect(h.service.deleteRequestIds, ['req-1']);
+      expect(h.completions, ['signed-out']);
+    });
+
+    test(
+      'losing the race to another device recovers in the same call',
+      () async {
+        final h = harness([
+          AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE,
+        ]);
+        // Another device records its deletion between this
+        // coordinator's status read and its drive, so the minted
+        // 'req-1' is refused as a second request.
+        h.service.recordAfterNextStatusRead = 'req-other';
+        expect(
+          await h.coordinator.requestDeletion(),
+          AccountDeletionPhase.ACCOUNT_DELETION_PHASE_COMPLETE,
+        );
+        expect(h.service.deleteRequestIds, ['req-1', 'req-other']);
+        expect(h.service.statusReads, 2);
+        expect(h.completions, ['signed-out']);
+      },
+    );
   });
+}
+
+/// A stub `AccountDeletionService` modeling the server's
+/// recorded-request semantics (#97): the first request ID driven is
+/// recorded, a different ID is refused while one is recorded, and
+/// the status read reports the recorded ID (empty when none).
+/// `DeleteAccount` answers [phases] in order; a null phase answers
+/// 500.
+final class _FakeDeletionService {
+  _FakeDeletionService(this.phases);
+
+  final List<AccountDeletionPhase?> phases;
+
+  /// The request ID the server has recorded, if any.
+  String? recordedRequestId;
+
+  /// Answer status reads with 500 while true.
+  bool statusFails = false;
+
+  /// Record this ID right after answering the next status read,
+  /// simulating another device winning the race.
+  String? recordAfterNextStatusRead;
+
+  /// Request IDs driven through `DeleteAccount`, in order.
+  final List<String> deleteRequestIds = [];
+
+  /// How many status reads were served.
+  int statusReads = 0;
+
+  int _call = 0;
+
+  MockClient get client => MockClient(_handle);
+
+  Future<http.Response> _handle(http.Request request) async {
+    expect(request.headers['Authorization'], 'Bearer id-token');
+    if (request.url.path.endsWith('/GetAccountDeletionStatus')) {
+      statusReads++;
+      if (statusFails) {
+        return http.Response('{"code":"unavailable"}', 500);
+      }
+      final recorded = recordedRequestId;
+      final response = http.Response.bytes(
+        GetAccountDeletionStatusResponse(
+          status: recorded == null
+              ? AccountDeletionStatus()
+              : AccountDeletionStatus(
+                  requestId: recorded,
+                  phase: AccountDeletionPhase.ACCOUNT_DELETION_PHASE_PENDING,
+                ),
+        ).writeToBuffer(),
+        200,
+      );
+      final racing = recordAfterNextStatusRead;
+      if (racing != null) {
+        recordAfterNextStatusRead = null;
+        recordedRequestId = racing;
+      }
+      return response;
+    }
+    expect(
+      request.url.toString(),
+      'http://localhost/dekki.card.v1.AccountDeletionService/DeleteAccount',
+    );
+    final requestId = DeleteAccountRequest.fromBuffer(request.bodyBytes)
+        .requestId;
+    deleteRequestIds.add(requestId);
+    final recorded = recordedRequestId;
+    if (recorded != null && recorded != requestId) {
+      return http.Response(
+        jsonEncode({
+          'code': 'invalid_argument',
+          'message': 'another account deletion is already in progress',
+        }),
+        400,
+      );
+    }
+    recordedRequestId ??= requestId;
+    final phase = phases[_call++];
+    if (phase == null) {
+      return http.Response('{"code":"unavailable"}', 500);
+    }
+    return http.Response.bytes(
+      DeleteAccountResponse(
+        status: AccountDeletionStatus(requestId: requestId, phase: phase),
+      ).writeToBuffer(),
+      200,
+    );
+  }
 }
