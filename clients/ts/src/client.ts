@@ -51,6 +51,8 @@ import {
   type SessionView,
 } from './gen/dekki/card/v1/table_pb';
 import {
+  GetHandRequestSchema,
+  GetHandResponseSchema,
   ListHandsRequestSchema,
   ListHandsResponseSchema,
   ListMySessionsRequestSchema,
@@ -58,6 +60,7 @@ import {
   ReadEventsRequestSchema,
   ReadEventsResponseSchema,
   type EventView,
+  type GetHandResponse,
   type ListHandsResponse,
   type ListMySessionsResponse,
   type ReadEventsResponse,
@@ -695,6 +698,31 @@ export class DekkiClient {
         pageSize: options.pageSize ?? 50,
       },
       ListHandsResponseSchema,
+    );
+  }
+
+  /**
+   * Fetch one hand's summary and a page of its events, in cursor
+   * order. Pass the previous page's `nextPageToken` as `pageToken`
+   * to continue; an empty `nextPageToken` means there are no more
+   * pages. `pageSize` defaults to 50; the server clamps larger
+   * values to 100.
+   */
+  getHand(
+    sessionId: string,
+    handId: string,
+    options: { pageToken?: string; pageSize?: number } = {},
+  ): Promise<GetHandResponse> {
+    return this.call(
+      'GetHand',
+      GetHandRequestSchema,
+      {
+        sessionId,
+        handId,
+        pageToken: options.pageToken ?? '',
+        pageSize: options.pageSize ?? 50,
+      },
+      GetHandResponseSchema,
     );
   }
 

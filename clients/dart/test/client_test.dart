@@ -716,6 +716,67 @@ void main() {
     },
   );
 
+  test(
+    'getHand fetches a hand summary and event page like the TS helper',
+    () async {
+      final sent = <({Uri url, GetHandRequest request})>[];
+      final client = DekkiClient(
+        baseUrl: Uri.parse('http://localhost'),
+        token: 'test-token',
+        httpClient: MockClient((request) async {
+          sent.add((
+            url: request.url,
+            request: GetHandRequest.fromBuffer(request.bodyBytes),
+          ));
+          return http.Response.bytes(
+            GetHandResponse(
+              hand: HandSummary(
+                handId: 'hand-9',
+                handNumber: Int64(9),
+                outcome: HandOutcome.HAND_OUTCOME_PLAYED,
+                gameRunId: 'run-1',
+                completedAtUnixMs: Int64(5678),
+              ),
+              events: [EventView(cursor: Int64(41))],
+              nextPageToken: 'next-page',
+            ).writeToBuffer(),
+            200,
+          );
+        }),
+      );
+      addTearDown(client.close);
+
+      final page = await client.getHand(
+        'table-1',
+        'hand-9',
+        pageToken: 'page-2',
+        pageSize: 2,
+      );
+      expect(page.hand.handId, 'hand-9');
+      expect(page.hand.handNumber, Int64(9));
+      expect(page.hand.outcome, HandOutcome.HAND_OUTCOME_PLAYED);
+      expect(page.events.single.cursor, Int64(41));
+      expect(page.nextPageToken, 'next-page');
+
+      // Default options read the first page at the default size.
+      await client.getHand('table-1', 'hand-9');
+
+      expect(sent, hasLength(2));
+      for (final entry in sent) {
+        expect(
+          entry.url.toString(),
+          'http://localhost/dekki.card.v1.CardTableService/GetHand',
+        );
+        expect(entry.request.sessionId, 'table-1');
+        expect(entry.request.handId, 'hand-9');
+      }
+      expect(sent[0].request.pageToken, 'page-2');
+      expect(sent[0].request.pageSize, 2);
+      expect(sent[1].request.pageToken, isEmpty);
+      expect(sent[1].request.pageSize, 50);
+    },
+  );
+
   test('entry point exports the command and error surface types', () {
     // A direct applyCommand caller (like the Hearts example) builds these
     // without importing generated paths; DekkiException.details is ErrorInfo.

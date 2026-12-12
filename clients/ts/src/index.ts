@@ -60,6 +60,8 @@ export type {
 export { HandOutcome } from './gen/dekki/card/v1/history_pb';
 export type {
   EventView,
+  GetHandRequest,
+  GetHandResponse,
   HandSummary,
   ListHandsRequest,
   ListHandsResponse,
