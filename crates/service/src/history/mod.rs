@@ -643,11 +643,22 @@ fn hand_settlements(events: &[Sequenced<TableEvent>]) -> BTreeMap<String, FoundS
                 current = None;
             }
             TableEvent::HandEnded {
-                hand_id,
                 played,
                 scores,
                 completed_at_unix_ms,
+                ..
             } => {
+                // Attribute the record to the hand in progress at this
+                // point in the log — the cursor-derived ID `hand_starts`
+                // keys by, the same attribution chip rows use. The
+                // event's stored `hand_id` is the client-supplied
+                // `BeginHand` ID, a different namespace, so keying by it
+                // would orphan the record under an ID no summary lookup
+                // uses. A record with no hand in progress (before any
+                // start, or after a game selection ended attribution)
+                // is stray and settles nothing: it must not create a
+                // phantom settlement.
+                let Some(hand_id) = &current else { continue };
                 // The first record wins: exactly one is appended per
                 // ended hand, and a later duplicate (a replayed log
                 // row) must not move the completion.
@@ -1591,8 +1602,11 @@ mod tests {
         append_events(
             &service,
             &table,
+            // Stamped as the machine stamps it: the client-supplied
+            // BeginHand ID, not history's cursor-derived ID. History
+            // attributes the record by log position.
             vec![TableEvent::HandEnded {
-                hand_id: hand_id.clone(),
+                hand_id: "hand-6".to_owned(),
                 played: true,
                 scores: vec![
                     dekki_proto::v1::GameScore {
@@ -1631,6 +1645,91 @@ mod tests {
                 &GetHandRequest {
                     session_id,
                     hand_id,
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("get succeeds");
+        assert_eq!(fetched.hand.as_ref(), Some(hand));
+        let completions: Vec<_> = fetched
+            .events
+            .iter()
+            .filter_map(|view| match &view.event {
+                Some(WireEvent::HandCompleted(done)) => Some(done),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(completions.len(), 1, "exactly one completion event");
+        assert_eq!(completions[0].summary.as_ref(), fetched.hand.as_ref());
+    }
+
+    #[test]
+    fn played_hand_through_end_hand_reports_recorded_completion() {
+        // End to end through the real commands (#86): fold the hand to
+        // a winner, end it with EndHand, and read the history back.
+        // The machine stamps HandEnded with the client BeginHand ID
+        // ("hand-6"); history must still attribute the record to the
+        // hand it ended, with outcome, scores and completion time.
+        use crate::flow::TurnAction;
+        let service = service();
+        let session_id = session_with_hand(&service);
+        let table = TableId(session_id.clone());
+        let principals = ["owner", "guest-one", "guest-two"];
+        let mut request_number = 10;
+        loop {
+            let head = service.store().head(&table).expect("the table exists");
+            let flow = head.state.flow.as_ref().expect("a flow exists");
+            if flow.run.is_complete() {
+                break;
+            }
+            let seat = flow.run.acting_seat().expect("a member is to act");
+            let member = flow.member_at(seat).expect("the acting member");
+            execute_command(
+                &service,
+                &table,
+                &principal(principals[usize::try_from(member.0 - 1).expect("member fits")]),
+                TableCommand::Act {
+                    hand_id: "hand-6".to_owned(),
+                    action: TurnAction::Holdem(dekki_game_holdem::Action::Fold),
+                },
+                request_number,
+            );
+            request_number += 1;
+            assert!(request_number < 20, "the hand completes by folding");
+        }
+        execute_command(
+            &service,
+            &table,
+            &principal("owner"),
+            TableCommand::EndHand,
+            request_number,
+        );
+        let listed = service
+            .list_hands(
+                &principal("owner"),
+                &ListHandsRequest {
+                    session_id: session_id.clone(),
+                    page_token: String::new(),
+                    page_size: 0,
+                },
+            )
+            .expect("list succeeds");
+        assert_eq!(listed.hands.len(), 1);
+        let hand = &listed.hands[0];
+        assert_eq!(hand.outcome, dekki_proto::v1::HandOutcome::Played as i32);
+        assert_eq!(hand.completed_at_unix_ms, 1_000);
+        assert_eq!(
+            hand.scores.iter().map(|score| score.points).sum::<i32>(),
+            1,
+            "the winner's point is recorded"
+        );
+        assert!(!hand.awards.is_empty(), "the pot award is recorded");
+        let fetched = service
+            .get_hand(
+                &principal("owner"),
+                &GetHandRequest {
+                    session_id,
+                    hand_id: hand.hand_id.clone(),
                     page_token: String::new(),
                     page_size: 0,
                 },
@@ -3380,6 +3479,45 @@ mod tests {
                     participants: Vec::new(),
                 },
             },
+        ];
+        assert!(hand_settlements(&events).is_empty());
+    }
+
+    #[test]
+    fn hand_settlements_ignore_a_stray_completion_record() {
+        // A HandEnded with no hand in progress — before any start, or
+        // after a game selection ended attribution — settles nothing
+        // and creates no phantom entry keyed by its stored client ID.
+        let ended = |cursor: u64| Sequenced {
+            cursor,
+            version: cursor,
+            event: TableEvent::HandEnded {
+                hand_id: "client-hand".to_owned(),
+                played: true,
+                scores: Vec::new(),
+                completed_at_unix_ms: 1_000,
+            },
+        };
+        let events = vec![
+            ended(1),
+            Sequenced {
+                cursor: 2,
+                version: 2,
+                event: TableEvent::HandStarted {
+                    rules: holdem_rules(),
+                    game_run_id: "run-a".to_owned(),
+                    participants: Vec::new(),
+                },
+            },
+            Sequenced {
+                cursor: 3,
+                version: 3,
+                event: TableEvent::GameSelected {
+                    rules: holdem_rules(),
+                    game_run_id: "run-b".to_owned(),
+                },
+            },
+            ended(4),
         ];
         assert!(hand_settlements(&events).is_empty());
     }

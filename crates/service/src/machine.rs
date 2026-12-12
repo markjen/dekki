@@ -515,7 +515,10 @@ pub enum TableEvent {
     /// Exactly one per ended hand; a repeated `EndHand` between hands
     /// records nothing. Scores are empty for a void hand.
     HandEnded {
-        /// The hand that ended.
+        /// The client-supplied `BeginHand` ID of the hand that ended.
+        /// History does not key by this ID (its hand IDs are derived
+        /// from the `HandStarted` cursor); it attributes the record to
+        /// the hand in progress at this point in the log.
         hand_id: String,
         /// Whether the hand played to a result (`true`) or was voided.
         played: bool,
