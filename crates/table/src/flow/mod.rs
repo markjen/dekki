@@ -39,10 +39,17 @@
 //! | `Settle` | [`FlowAction::Settle`] |
 //! | `NextHand` | [`FlowAction::NextHand`] |
 //!
-//! The dealer rotates by seat number within the seats in play. That is
-//! enough for the scripted mini-game; Hold'em's dead-button rule (#161)
-//! needs the dealer to come from the seat map or module instead, which
-//! belongs to the Hold'em module wiring (#79).
+//! The dealer rotates by seat number within the seats in play, and
+//! `Deal` passes the hand's pinned dealer into the module
+//! ([`GameModule::deal_with_dealer`]): Hold'em deals that seat as the
+//! button and Euchre as the dealer, instead of each drawing its own
+//! from entropy while the flow's dealer rotates unused (#79). The
+//! proper dead-button advance (`docs/rules/holdem.md` §2.3: the big
+//! blind always advances one eligible seat when seats bust or join)
+//! needs big-blind and member tracking across seat-map changes, which
+//! this flow does not carry yet; a dealer seat that cannot play the
+//! hand refuses in the module (Hold'em's dead button) and the leader
+//! moves the deal, rather than the flow guessing an advance.
 //!
 //! The machine is pure: [`GameFlow::apply`] takes the current state, the
 //! module, one [`FlowAction`] and the entropy the deal draws from, and
@@ -945,12 +952,17 @@ where
                 // (#288): a chip game deals the stacks its table holds,
                 // so the escrow the deal posts is the members' chips.
                 // Score-only games ignore the stacks in their default
-                // `deal_with_stacks` and deal as before.
+                // `deal_with_stacks` and deal as before. The hand's
+                // pinned dealer goes in too (#79): a module with a
+                // dealer/button seat deals that seat instead of drawing
+                // one from entropy, so the run's rotating dealer (and a
+                // leader's `MoveDealer`) is the button the blinds hang
+                // off.
                 let stacks: Vec<u64> = (1..=hand.seat_count)
                     .map(|seat| hand.starting_stacks.get(&Seat(seat)).copied().unwrap_or(0))
                     .collect();
                 let dealt = module
-                    .deal_with_stacks(&self.config, hand.seat_count, &stacks, entropy)
+                    .deal_with_dealer(&self.config, hand.seat_count, &stacks, hand.dealer, entropy)
                     .map_err(FlowError::Module)?;
                 let mut next = self.clone();
                 let mut next_hand = hand.clone();

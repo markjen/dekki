@@ -36,13 +36,20 @@
 //!   attempted here. Settlement executes inside this module's state
 //!   (awards credited to stacks, escrow emptied); the ledger write-through
 //!   belongs to the table / service layer.
-//! * **Run-layer wiring is a follow-up.** The run layer (`dekki-table`,
-//!   #64) calls [`GameModule::deal`], which deals a fresh hand with equal
-//!   stacks ([`Config::starting_stack`]) and an entropy-drawn button. A
-//!   run that carries stacks and a rotating button between hands uses
-//!   [`Holdem::deal_with_button`] instead; the flow does not call it yet.
-//!   Seat counts are 2–10 in a hand; the host configures tables at 6, 9
-//!   or 10 seats (`docs/rules/holdem.md` §1).
+//! * **Run-layer wiring.** The run layer (`dekki-table`, #64) deals
+//!   through [`GameModule::deal_with_dealer`]: the hand's pinned
+//!   starting stacks (the table's real chips, #288) and the flow's
+//!   rotating dealer as the button, via [`Holdem::deal_with_button`].
+//!   [`GameModule::deal`] and [`GameModule::deal_with_stacks`] remain
+//!   the no-dealer conveniences (equal or given stacks, entropy-drawn
+//!   button). What is still open is the proper dead-button advance
+//!   (`docs/rules/holdem.md` §2.3) when seats bust or join: the flow
+//!   rotates the dealer by seat number and carries no big-blind
+//!   tracking, so a button seat holding no chips refuses
+//!   ([`Error::DeadButtonUnsupported`]) for the leader to move the
+//!   deal, instead of the module guessing the advance. Seat counts are
+//!   2–10 in a hand; the host configures tables at 6, 9 or 10 seats
+//!   (`docs/rules/holdem.md` §1).
 
 pub mod pots;
 pub mod showdown;
@@ -1299,10 +1306,10 @@ impl GameModule for Holdem {
     /// Deal with the table's real starting stacks (#288): the hand's
     /// escrow is the members' chips, so the ledger can commit the blinds
     /// and wagers the deal posts. Seats with zero chips sit out, as in
-    /// [`Self::deal_with_button`]; the button is drawn among the seats
-    /// that hold chips, so a broke seat can never be dealt the button
-    /// (a dead button is #161). The flow's rotating dealer is still not
-    /// passed in (see the module docs); the button stays entropy-drawn.
+    /// [`Self::deal_with_button`]; with no dealer supplied the button is
+    /// drawn among the seats that hold chips, so a broke seat can never
+    /// be dealt the button. The run layer supplies its rotating dealer
+    /// through [`GameModule::deal_with_dealer`] instead.
     fn deal_with_stacks(
         &self,
         config: &Self::Config,
@@ -1331,6 +1338,24 @@ impl GameModule for Holdem {
         )
         .unwrap_or(0)];
         self.deal_with_button(config, seats, button, stacks, entropy)
+    }
+
+    /// Deal with the table's real starting stacks and the run's
+    /// rotating dealer as the button (#79): the blinds hang off the
+    /// seat the flow's dealer rotation (or a leader's move-deal) names,
+    /// not an entropy draw. A dealer seat holding no chips is a dead
+    /// button and refuses ([`Error::DeadButtonUnsupported`]); the
+    /// proper §2.3 advance needs big-blind tracking the flow does not
+    /// carry yet (see the module docs).
+    fn deal_with_dealer(
+        &self,
+        config: &Self::Config,
+        seats: u8,
+        stacks: &[u64],
+        dealer: Seat,
+        entropy: &mut dyn Entropy,
+    ) -> Result<Dealt<Self::State, Self::Event>, Self::Error> {
+        self.deal_with_button(config, seats, dealer, stacks, entropy)
     }
 
     /// The actions `seat` may take now. `WagerTo` carries the minimum
@@ -1850,6 +1875,57 @@ mod tests {
         assert_eq!(
             Holdem.deal(&zero_stack, 3, &mut entropy).unwrap_err(),
             Error::InvalidStartingStack
+        );
+    }
+
+    #[test]
+    fn deal_with_dealer_pins_the_button_and_blinds_to_the_run_dealer() {
+        // #79 service-flow wiring: the trait path the table flow's Deal
+        // step calls deals the run's rotating dealer as the button with
+        // the table's real stacks, instead of drawing a button.
+        let mut entropy = DeterministicEntropy::new(9);
+        let dealt = GameModule::deal_with_dealer(
+            &Holdem,
+            &config(),
+            6,
+            &[100, 100, 100, 100, 100, 100],
+            Seat(4),
+            &mut entropy,
+        )
+        .expect("deal with dealer");
+        let state = dealt.transition.state;
+        assert_eq!(state.button, Seat(4));
+        // Small blind seat 5, big blind seat 6, first to act wraps to 1.
+        assert_eq!(state.street_bet[..6], [0, 0, 0, 0, 1, 2]);
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_conservation(&state);
+
+        // A dealer seat holding no chips is a dead button: it refuses
+        // rather than guessing the §2.3 advance (#161).
+        assert_eq!(
+            GameModule::deal_with_dealer(
+                &Holdem,
+                &config(),
+                3,
+                &[100, 0, 100],
+                Seat(2),
+                &mut entropy,
+            )
+            .unwrap_err(),
+            Error::DeadButtonUnsupported
+        );
+        // A dealer outside the hand's seats refuses the same way.
+        assert_eq!(
+            GameModule::deal_with_dealer(
+                &Holdem,
+                &config(),
+                3,
+                &[100, 100, 100],
+                Seat(4),
+                &mut entropy,
+            )
+            .unwrap_err(),
+            Error::DeadButtonUnsupported
         );
     }
 

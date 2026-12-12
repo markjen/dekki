@@ -96,6 +96,37 @@ pub trait GameModule {
         self.deal(config, seats, entropy)
     }
 
+    /// Shuffle and deal a new hand for `seats` seats with these starting
+    /// stacks and the run's rotating `dealer` (the flow's dealer seat,
+    /// which rotates one seat clockwise each hand and which the leader
+    /// may move between hands; `spec/GameFlow.tla` `DealerRotates` /
+    /// `DealerSeated`). A module with a dealer or button seat deals
+    /// that seat as its dealer/button instead of drawing one from
+    /// entropy, so the button the blinds hang off is the seat the run
+    /// says it is; it must refuse a dealer outside the hand's seats
+    /// (and, for a chip game, a dealer seat that cannot play the hand,
+    /// such as a Hold'em button holding no chips). A module with no
+    /// dealer seat has nothing to pin and the default deals as
+    /// [`Self::deal_with_stacks`] does, ignoring the dealer. The table
+    /// flow's `Deal` step is the caller; it passes the hand's pinned
+    /// dealer.
+    ///
+    /// # Errors
+    ///
+    /// The seat count, the config, the stack list, or the dealer is
+    /// invalid for this game.
+    fn deal_with_dealer(
+        &self,
+        config: &Self::Config,
+        seats: u8,
+        stacks: &[u64],
+        dealer: Seat,
+        entropy: &mut dyn Entropy,
+    ) -> Result<Dealt<Self::State, Self::Event>, Self::Error> {
+        let _ = dealer;
+        self.deal_with_stacks(config, seats, stacks, entropy)
+    }
+
     /// The actions `seat` may take now. Empty when it is not their turn.
     fn legal_actions(
         &self,

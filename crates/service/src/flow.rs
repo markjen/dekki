@@ -16,7 +16,7 @@
 //!
 //! **Settlement write-through (#288).** A Hold'em hand plays with the
 //! table's real stacks: the deal draws them from the hand's pinned
-//! starting stacks (see [`GameModule::deal_with_stacks`](dekki_rules_core::GameModule::deal_with_stacks)),
+//! starting stacks (see [`GameModule::deal_with_dealer`](dekki_rules_core::GameModule::deal_with_dealer)),
 //! and each flow step reports its chip movements ([`ChipMovement`]) —
 //! the blinds the deal posted, each call or wager, and any uncalled
 //! excess a street close returned — so the machine can commit them to
@@ -46,16 +46,20 @@
 //! `public_cards`. Wagers still commit only `SessionChanged` and their
 //! chip entries.
 //!
+//! The flow's rotating dealer is passed into the deal (#79): Hold'em
+//! deals that seat as the button and Euchre as the dealer, so a
+//! leader's move-deal and the per-hand rotation are the button the
+//! blinds hang off. A Hold'em dealer seat holding no chips refuses as
+//! a dead button; the proper dead-button big-blind advance for
+//! bust/join cases (`docs/rules/holdem.md` §2.3) still needs
+//! big-blind tracking the flow does not carry.
+//!
 //! What this slice does not do: `wager` and `rule_progress` events;
 //! public card events at the deal (Euchre's upcard is in the snapshot,
 //! not an event); shuffle-audit storage (the deal's `DeckShuffled`
 //! record is dropped — no audit store exists yet, so the `HandStarted`
-//! shuffle commitment stays empty as before); the timer fallback
-//! (`automatic_action` wiring awaits the stored deadline in #75); and
-//! the Hold'em dead-button advance / run-dealer plumbing (#161, #79 —
-//! the modules draw their own button/dealer from entropy, as the flow's
-//! generic `Deal` prescribes; the flow's rotating dealer is not passed
-//! into `deal_with_button` / `deal_with_dealer` yet).
+//! shuffle commitment stays empty as before); and the timer fallback
+//! (`automatic_action` wiring awaits the stored deadline in #75).
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -2272,6 +2276,96 @@ mod tests {
 
     fn id(member: MemberId) -> String {
         member.0.to_string()
+    }
+
+    #[test]
+    fn the_run_dealer_is_dealt_as_the_holdem_button() {
+        // #79: the flow's rotating dealer (here moved by the leader
+        // between hands) is the button the blinds hang off, not an
+        // entropy draw.
+        let run = GameRun::new(Game::Holdem, &rules()).expect("Hold'em rules");
+        let run = run
+            .move_dealer(Seat(3), &mut RequestEntropy::from_seed([0; 32]))
+            .expect("move dealer");
+        let starting = (1..=3u8).map(|seat| (Seat(seat), 100)).collect();
+        let (run, _) = run
+            .start_hand(3, starting, &mut RequestEntropy::from_seed([5; 32]))
+            .expect("the hand deals");
+        let GameRun::Holdem(flow) = &run else {
+            panic!("a Hold'em run");
+        };
+        let state = flow
+            .hand()
+            .and_then(|hand| hand.game_state())
+            .expect("a hand is dealt");
+        assert_eq!(state.button, Seat(3));
+        // Three-handed: seat 1 posts the small blind, seat 2 the big
+        // blind, and the button acts first.
+        assert_eq!(state.street_bet[..3], [1, 2, 0]);
+        assert_eq!(run.acting_seat(), Some(Seat(3)));
+    }
+
+    #[test]
+    fn a_dead_button_dealer_refuses_until_the_leader_moves_the_deal() {
+        // #79: a dealer seat holding no chips refuses as a dead button
+        // instead of guessing the §2.3 advance (#161). The refusal
+        // commits nothing, so the leader moves the deal and retries.
+        let run = GameRun::new(Game::Holdem, &rules()).expect("Hold'em rules");
+        assert_eq!(run.dealer(), Seat(1));
+        let starting: BTreeMap<Seat, u64> = [(Seat(1), 0), (Seat(2), 100), (Seat(3), 100)].into();
+        let refusal = run
+            .clone()
+            .start_hand(3, starting.clone(), &mut RequestEntropy::from_seed([5; 32]))
+            .unwrap_err();
+        assert!(
+            refusal.message.contains("dead-button"),
+            "dead-button refusal: {refusal:?}"
+        );
+        let run = run
+            .move_dealer(Seat(2), &mut RequestEntropy::from_seed([0; 32]))
+            .expect("move dealer");
+        let (run, _) = run
+            .start_hand(3, starting, &mut RequestEntropy::from_seed([5; 32]))
+            .expect("the hand deals once the button holds chips");
+        let GameRun::Holdem(flow) = &run else {
+            panic!("a Hold'em run");
+        };
+        let state = flow
+            .hand()
+            .and_then(|hand| hand.game_state())
+            .expect("a hand is dealt");
+        assert_eq!(state.button, Seat(2));
+    }
+
+    #[test]
+    fn the_run_dealer_is_dealt_as_the_euchre_dealer() {
+        // #79: Euchre likewise deals the run's rotating dealer.
+        let rules = GameRules {
+            game: ProtoGame::Euchre as i32,
+            rules_version: "1".to_owned(),
+            settings: None,
+        };
+        let run = GameRun::new(Game::Euchre, &rules).expect("Euchre rules");
+        let run = run
+            .move_dealer(Seat(4), &mut RequestEntropy::from_seed([0; 32]))
+            .expect("move dealer");
+        let starting = (1..=4u8).map(|seat| (Seat(seat), 200)).collect();
+        let (run, _) = run
+            .start_hand(4, starting, &mut RequestEntropy::from_seed([5; 32]))
+            .expect("the hand deals");
+        let GameRun::Euchre(flow) = &run else {
+            panic!("a Euchre run");
+        };
+        let state = flow
+            .hand()
+            .and_then(|hand| hand.game_state())
+            .expect("a hand is dealt");
+        assert_eq!(state.dealer, Seat(4));
+        assert_eq!(
+            run.acting_seat(),
+            Some(Seat(1)),
+            "bidding starts left of the dealer"
+        );
     }
 
     #[test]
