@@ -71,7 +71,10 @@ pub fn group_patterns(hand: &[Card]) -> Vec<PatternGroup> {
     sort_cards(&mut sorted);
     let mut groups = Vec::new();
 
-    // Same-rank groups: ranks held exactly 2, 3 or 4 times.
+    // Same-rank groups: ranks held exactly 2, 3 or 4 times. Collected in
+    // rank order, then stable-sorted by kind so the result is pairs, then
+    // triples, then fours, each by rank ascending.
+    let mut same_rank = Vec::new();
     let mut index = 0;
     while index < sorted.len() {
         let mut end = index + 1;
@@ -86,13 +89,15 @@ pub fn group_patterns(hand: &[Card]) -> Vec<PatternGroup> {
             _ => None,
         };
         if let Some(kind) = kind {
-            groups.push(PatternGroup {
+            same_rank.push(PatternGroup {
                 kind,
                 options: vec![sorted[index..end].to_vec()],
             });
         }
         index = end;
     }
+    same_rank.sort_by_key(|group| group.kind);
+    groups.extend(same_rank);
 
     // Straight patterns: each 5-rank window from 3-4-5-6-7 to 10-J-Q-K-A
     // whose every rank is held at least once. Options are the cartesian
@@ -249,6 +254,40 @@ mod tests {
                 card(Rank::King, Suit::Spades),
                 card(Rank::Ace, Suit::Hearts),
             ]]
+        );
+    }
+
+    #[test]
+    fn groups_are_ordered_by_kind_then_rank() {
+        // Pair of 3s, triple of 4s, pair of 9s, four kings: the documented
+        // order is pairs, then triples, then fours (each by rank
+        // ascending), then straights — not same-rank groups interleaved
+        // by rank, which would put the triple of 4s before the pair of 9s.
+        let hand = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Four, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::King, Suit::Diamonds),
+            card(Rank::King, Suit::Clubs),
+            card(Rank::King, Suit::Hearts),
+            card(Rank::King, Suit::Spades),
+        ];
+        let groups = group_patterns(&hand);
+        assert_eq!(
+            groups
+                .iter()
+                .map(|group| (group.kind, group.options[0][0].rank()))
+                .collect::<Vec<_>>(),
+            vec![
+                (PatternKind::Pair, Rank::Three),
+                (PatternKind::Pair, Rank::Nine),
+                (PatternKind::Triple, Rank::Four),
+                (PatternKind::FourOfAKind, Rank::King),
+            ]
         );
     }
 
