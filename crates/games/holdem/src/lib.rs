@@ -359,7 +359,20 @@ impl State {
     /// seated player posted — and showdown decomposes only seated
     /// contributions before zeroing the rest, burning unseated
     /// escrow and stranding an unseated stack, so chips on an
-    /// unseated seat admit no action either.
+    /// unseated seat admit no action either. The same states may
+    /// carry preflop escrow above the street bet: the deal zeroes
+    /// both arrays and every preflop chip moves through
+    /// `move_to_pot`, which increments `contribution` and
+    /// `street_bet` together (blinds included), so the two are
+    /// equal for every seated seat while preflop betting runs —
+    /// there is no earlier street whose escrow could explain a
+    /// difference. Phantom preflop escrow with a matching inflated
+    /// `issued` passes conservation and the existing
+    /// `contribution >= street_bet` check, while settlement
+    /// sums contribution, so the winner would collect chips no one
+    /// wagered on any street; that admits no action either. Only
+    /// preflop is checked: once a street closes, contribution
+    /// legitimately sits above the reset street bet.
     fn is_live_turn(&self, seat: Seat) -> bool {
         let i = Self::idx(seat);
         if self.outcome.is_some()
@@ -385,6 +398,7 @@ impl State {
         if (1..=self.seats()).any(|n| {
             let j = Self::idx(Seat(n));
             self.contribution[j] < self.street_bet[j]
+                || (self.street == Street::Preflop && self.contribution[j] != self.street_bet[j])
         }) {
             return false;
         }
@@ -3074,6 +3088,77 @@ mod tests {
         // The consistent state still acts normally.
         assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
         assert_eq!(Holdem.legal_options(&state, Seat(1)).wager, Some((4, 100)));
+    }
+
+    #[test]
+    fn restored_preflop_contribution_must_equal_the_street_bet() {
+        // Regression: `State` is public and deserializable, so a restored
+        // or hand-built preflop state can carry escrow above the street
+        // bet, which no engine state has: the deal zeroes both arrays
+        // and every preflop chip moves through `move_to_pot`, which
+        // increments `contribution` and `street_bet` together (blinds
+        // included), so the two are equal for every seated seat while
+        // preflop betting runs — there is no earlier street whose
+        // escrow could explain a difference. The existing gate only
+        // checks `contribution >= street_bet`, so phantom preflop
+        // escrow with a matching inflated `issued` passed conservation
+        // and every other gate, while settlement sums contribution:
+        // the winner would collect chips no one wagered on any street.
+        let (state, cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        assert_eq!(state.street, Street::Preflop);
+        assert_eq!(state.turn, Some(Seat(1)));
+        assert_eq!(state.current_bet, 2);
+        assert_eq!(state.contribution[..3], state.street_bet[..3]);
+
+        // Phantom escrow on the turn seat, on a contender, and on a
+        // folded seat, each with `issued` inflated to keep
+        // conservation exact.
+        let mut turn_phantom = state.clone();
+        turn_phantom.contribution[0] += 50;
+        turn_phantom.issued += 50;
+        let mut contender_phantom = state.clone();
+        contender_phantom.contribution[1] += 50;
+        contender_phantom.issued += 50;
+        let mut folded_phantom = state.clone();
+        folded_phantom.folded[1] = true;
+        folded_phantom.contribution[1] += 50;
+        folded_phantom.issued += 50;
+
+        for bad in [&turn_phantom, &contender_phantom, &folded_phantom] {
+            assert_eq!(Holdem.legal_options(bad, Seat(1)), LegalOptions::default());
+            assert!(Holdem.legal_actions(bad, &cards, Seat(1)).is_empty());
+            assert_eq!(Holdem.automatic_action(bad, &cards, Seat(1)), None);
+            for action in [
+                Action::Check,
+                Action::Call,
+                Action::Fold,
+                Action::AllIn,
+                Action::WagerTo(4),
+            ] {
+                assert!(
+                    matches!(
+                        Holdem.apply(bad, &cards, Seat(1), &action),
+                        Err(Error::IllegalAction)
+                    ),
+                    "{action:?} must be refused when preflop escrow exceeds the street bet"
+                );
+            }
+        }
+
+        // The consistent preflop state still acts normally.
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).call_amount, Some(2));
+        assert_eq!(Holdem.legal_options(&state, Seat(1)).wager, Some((4, 100)));
+
+        // The same escrow above the street bet is legitimate once an
+        // earlier street has closed: on the flop the blinds sit in
+        // contribution with the street bet reset, and the hand acts.
+        let mut flop = state;
+        flop.street = Street::Flop;
+        flop.street_bet = [0; MAX_SEATS];
+        flop.current_bet = 0;
+        assert!(flop.contribution[1] > flop.street_bet[1]);
+        assert!(Holdem.legal_options(&flop, Seat(1)).check);
+        assert_eq!(Holdem.legal_options(&flop, Seat(1)).wager, Some((2, 100)));
     }
 
     #[test]
