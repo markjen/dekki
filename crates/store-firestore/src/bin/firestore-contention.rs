@@ -77,6 +77,11 @@
 //! operator's ADC. Until then, no staging numbers are reported —
 //! nothing here is faked.
 //!
+//! The prose report ends with one machine-readable
+//! `DEKKI_CONTENTION_JSON {…}` line carrying the same numbers (plus an
+//! `emulator` flag), so a staging job can record p95 commit latency
+//! and reads/writes per hand without scraping prose.
+//!
 //! Exit code is 0 only when every hand committed with no unavailable
 //! error; 1 when any hand failed or setup failed; 2 on a usage error
 //! or when the staging-project guard refuses the project.
@@ -401,6 +406,61 @@ fn ms(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1000.0
 }
 
+/// Latency summary in milliseconds, the shape both report lines use.
+/// `sorted` must already be sorted ascending (the caller sorts once).
+fn latency_summary_ms(sorted: &[Duration]) -> serde_json::Value {
+    serde_json::json!({
+        "p50": ms(percentile(sorted, 50.0)),
+        "p95": ms(percentile(sorted, 95.0)),
+        "p99": ms(percentile(sorted, 99.0)),
+        "mean": ms(mean(sorted)),
+        "max": ms(sorted.last().copied().unwrap_or_default()),
+    })
+}
+
+/// One machine-readable summary line: `DEKKI_CONTENTION_JSON {…}` with
+/// the same numbers as the prose report, so the credentialed staging
+/// job records p95 commit latency and reads/writes per hand without
+/// scraping prose. `emulator` distinguishes a smoke run from a
+/// credentialed staging measurement. The latency vectors in `stats`
+/// must already be sorted ascending.
+fn contention_json_line(
+    args: &Args,
+    emulator: bool,
+    stats: &ClientStats,
+    elapsed: Duration,
+) -> String {
+    let per_hand = |total: u64| {
+        if stats.hands_completed == 0 {
+            0.0
+        } else {
+            total as f64 / stats.hands_completed as f64
+        }
+    };
+    let summary = serde_json::json!({
+        "project": args.project,
+        "table": args.table,
+        "emulator": emulator,
+        "clients": args.clients,
+        "hands_per_client": args.hands,
+        "events_per_commit": args.events_per_commit,
+        "hands_completed": stats.hands_completed,
+        "hands_failed": stats.hands_failed,
+        "commit_attempts": stats.commit_calls,
+        "conflicts": stats.conflicts,
+        "unavailable": stats.unavailable,
+        "elapsed_s": elapsed.as_secs_f64(),
+        "commit_latency_ms": latency_summary_ms(&stats.commit_latencies),
+        "hand_latency_ms": latency_summary_ms(&stats.hand_latencies),
+        "reads_per_hand": per_hand(stats.reads),
+        "writes_per_hand": per_hand(stats.writes),
+        "reads_total": stats.reads,
+        "failed_reads": stats.failed_reads,
+        "writes_total": stats.writes,
+    });
+    format!("DEKKI_CONTENTION_JSON {summary}")
+}
+
 fn main() -> ExitCode {
     let args = parse_args();
     let emulator = env::var_os("FIRESTORE_EMULATOR_HOST").is_some_and(|host| !host.is_empty());
@@ -526,6 +586,10 @@ fn main() -> ExitCode {
         "  writes/hand: {:.2} (total {})",
         writes_per_hand, merged.writes
     );
+    println!(
+        "{}",
+        contention_json_line(&args, emulator, &merged, elapsed)
+    );
     if merged.hands_failed == 0 && merged.unavailable == 0 {
         ExitCode::SUCCESS
     } else {
@@ -535,7 +599,98 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{looks_like_staging_or_test, project_allowed};
+    use std::time::Duration;
+
+    use super::{
+        Args, ClientStats, contention_json_line, looks_like_staging_or_test, mean, percentile,
+        project_allowed,
+    };
+
+    fn ms_vec(values: &[u64]) -> Vec<Duration> {
+        values.iter().map(|v| Duration::from_millis(*v)).collect()
+    }
+
+    #[test]
+    fn percentile_uses_nearest_rank() {
+        let sorted = ms_vec(&[10, 20, 30, 40]);
+        assert_eq!(percentile(&sorted, 50.0), Duration::from_millis(20));
+        assert_eq!(percentile(&sorted, 95.0), Duration::from_millis(40));
+        assert_eq!(percentile(&sorted, 99.0), Duration::from_millis(40));
+        assert_eq!(percentile(&sorted, 100.0), Duration::from_millis(40));
+        assert_eq!(percentile(&ms_vec(&[7]), 95.0), Duration::from_millis(7));
+        assert_eq!(percentile(&[], 95.0), Duration::ZERO);
+    }
+
+    #[test]
+    fn mean_averages_and_handles_empty() {
+        assert_eq!(mean(&ms_vec(&[10, 20, 30, 40])), Duration::from_millis(25));
+        assert_eq!(mean(&[]), Duration::ZERO);
+    }
+
+    #[test]
+    fn contention_json_line_carries_the_report_numbers() {
+        let args = Args {
+            project: "dekki-staging".to_owned(),
+            clients: 2,
+            hands: 2,
+            events_per_commit: 1,
+            table: "contention-test".to_owned(),
+            max_attempts: 32,
+            allow_non_staging_project: false,
+        };
+        let stats = ClientStats {
+            hands_completed: 4,
+            hands_failed: 0,
+            commit_calls: 5,
+            conflicts: 1,
+            unavailable: 0,
+            reads: 10,
+            writes: 12,
+            failed_reads: 0,
+            commit_latencies: ms_vec(&[10, 20, 30, 40]),
+            hand_latencies: ms_vec(&[20, 40, 60, 80]),
+        };
+        let line = contention_json_line(&args, false, &stats, Duration::from_millis(1500));
+        let json: serde_json::Value =
+            serde_json::from_str(line.strip_prefix("DEKKI_CONTENTION_JSON ").unwrap()).unwrap();
+        assert_eq!(json["project"], "dekki-staging");
+        assert_eq!(json["table"], "contention-test");
+        assert_eq!(json["emulator"], false);
+        assert_eq!(json["clients"], 2);
+        assert_eq!(json["hands_completed"], 4);
+        assert_eq!(json["commit_attempts"], 5);
+        assert_eq!(json["conflicts"], 1);
+        assert_eq!(json["elapsed_s"], 1.5);
+        assert_eq!(json["commit_latency_ms"]["p50"], 20.0);
+        assert_eq!(json["commit_latency_ms"]["p95"], 40.0);
+        assert_eq!(json["commit_latency_ms"]["mean"], 25.0);
+        assert_eq!(json["commit_latency_ms"]["max"], 40.0);
+        assert_eq!(json["hand_latency_ms"]["p95"], 80.0);
+        assert_eq!(json["reads_per_hand"], 2.5);
+        assert_eq!(json["writes_per_hand"], 3.0);
+        assert_eq!(json["reads_total"], 10);
+        assert_eq!(json["writes_total"], 12);
+    }
+
+    #[test]
+    fn contention_json_line_with_no_completed_hands_is_zeroed() {
+        let args = Args {
+            project: "dekki-test".to_owned(),
+            clients: 1,
+            hands: 1,
+            events_per_commit: 1,
+            table: "contention-test".to_owned(),
+            max_attempts: 32,
+            allow_non_staging_project: false,
+        };
+        let line = contention_json_line(&args, true, &ClientStats::default(), Duration::ZERO);
+        let json: serde_json::Value =
+            serde_json::from_str(line.strip_prefix("DEKKI_CONTENTION_JSON ").unwrap()).unwrap();
+        assert_eq!(json["emulator"], true);
+        assert_eq!(json["commit_latency_ms"]["p95"], 0.0);
+        assert_eq!(json["reads_per_hand"], 0.0);
+        assert_eq!(json["writes_per_hand"], 0.0);
+    }
 
     #[test]
     fn staging_and_test_projects_pass() {
