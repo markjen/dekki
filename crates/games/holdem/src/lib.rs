@@ -843,7 +843,10 @@ impl Holdem {
         let max_target = state.street_bet[i]
             .checked_add(state.stacks[i])
             .ok_or(Error::Overflow)?;
-        if target <= state.current_bet || target > max_target {
+        // A restored street bet may sit above `current_bet`; a target
+        // between them would underflow `target - street_bet` below.
+        // Engine states have `street_bet <= current_bet < target`.
+        if target <= state.current_bet || target <= state.street_bet[i] || target > max_target {
             return Err(Error::IllegalAction);
         }
         let min_full = state.current_bet.saturating_add(state.last_full_raise);
@@ -2230,6 +2233,16 @@ mod tests {
         assert!(matches!(
             Holdem.apply(&state, &cards, Seat(1), &Action::WagerTo(u64::MAX)),
             Err(Error::Overflow)
+        ));
+
+        // Street bet above `current_bet`, wager target between them:
+        // `target - street_bet` must not underflow.
+        state.street_bet = [50, 1, 2, 0, 0, 0, 0, 0, 0, 0];
+        state.stacks[0] = 100;
+        state.current_bet = 2;
+        assert!(matches!(
+            Holdem.apply(&state, &cards, Seat(1), &Action::WagerTo(10)),
+            Err(Error::IllegalAction)
         ));
     }
 
