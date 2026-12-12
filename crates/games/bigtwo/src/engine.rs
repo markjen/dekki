@@ -280,8 +280,8 @@ pub enum BigTwoError {
     /// The play is not a legal combination (or is empty, a duplicate, or a
     /// 4-card play), or the combination on the table is not one a legal
     /// play could have left there (a restored state whose current play is
-    /// illegal or ownerless, or whose owner/passed/turn break the lead
-    /// invariants).
+    /// illegal or ownerless, or whose owner/passed/turn/finish order break
+    /// the lead or finishing-order invariants).
     #[error("the cards are not a legal Big Two combination")]
     IllegalCombination,
     /// A card in the play is not in the seat's hand.
@@ -487,6 +487,49 @@ fn current_combination(state: &BigTwoState) -> Option<Option<Combination>> {
     classify(&state.current_play).map(Some)
 }
 
+/// Whether an in-progress state could have been produced by legal play
+/// against `cards`, per `FinishingOrderValid` and `LeadResetExact` in
+/// `spec/BigTwo.tla`: the finish order is exactly the empty-handed seats
+/// (nobody, under stop-on-first-out, whose hand ends at the first empty
+/// hand; at least two active seats otherwise), the turn belongs to an
+/// active seat that has not passed, only active seats are marked passed,
+/// and the combination on the table is itself consistent (see
+/// [`current_combination`]). A restored state breaking these invariants
+/// is refused rather than played on into a duplicated or bogus finish
+/// order. The current owner may be finished — going out on the current
+/// combination is legal — so the owner is not required to be active.
+fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
+    let left = cards_left(cards);
+    let active: [bool; SEATS as usize] = std::array::from_fn(|index| left[index] > 0);
+    let active_count = active.iter().filter(|active| **active).count();
+    let finish_order_is_exact = state.finish_order.len() == SEATS as usize - active_count
+        && state
+            .finish_order
+            .iter()
+            .enumerate()
+            .all(|(index, seat)| !state.finish_order[..index].contains(seat))
+        && all_seats()
+            .iter()
+            .all(|seat| active[seat.0 as usize] || state.finish_order.contains(seat));
+    let active_count_is_legal = if state.stop_on_first_out {
+        active_count == SEATS as usize
+    } else {
+        active_count >= 2
+    };
+    let turn_is_active = all_seats()
+        .iter()
+        .any(|seat| *seat == state.turn && active[seat.0 as usize]);
+    let passed_are_active = all_seats()
+        .iter()
+        .all(|seat| !state.has_passed(*seat) || active[seat.0 as usize]);
+    finish_order_is_exact
+        && active_count_is_legal
+        && turn_is_active
+        && !state.has_passed(state.turn)
+        && passed_are_active
+        && current_combination(state).is_some()
+}
+
 const fn all_seats() -> [Seat; SEATS as usize] {
     [Seat(0), Seat(1), Seat(2), Seat(3)]
 }
@@ -603,7 +646,7 @@ impl GameModule for BigTwo {
         cards: &HandCards,
         seat: Seat,
     ) -> Vec<Self::Action> {
-        if state.is_complete() || state.turn != seat || state.has_passed(seat) {
+        if state.is_complete() || state.turn != seat || !playing_state_is_consistent(state, cards) {
             return Vec::new();
         }
         let hand = cards_in(cards, seat);
@@ -667,6 +710,9 @@ impl GameModule for BigTwo {
         }
         if state.turn != seat {
             return Err(BigTwoError::NotYourTurn(seat.0));
+        }
+        if !playing_state_is_consistent(state, cards) {
+            return Err(BigTwoError::IllegalCombination);
         }
         if state.has_passed(seat) {
             return Err(BigTwoError::AlreadyPassed(seat.0));
@@ -1940,6 +1986,115 @@ mod tests {
             assert_eq!(
                 module
                     .apply(&state, &cards, turn, &Action::Play(vec![hand[0]]))
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "play refused against {state:?}"
+            );
+            assert_eq!(
+                module
+                    .apply(&state, &cards, turn, &Action::Pass)
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "pass refused against {state:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn restored_state_breaking_finish_order_invariants_refuses() {
+        // `FinishingOrderValid` and `LeadResetExact` in `spec/BigTwo.tla`:
+        // while a hand is playing, the finish order is exactly the seats
+        // with empty hands (nobody, under stop-on-first-out), at least two
+        // seats are still active in the default game, the turn belongs to
+        // an active seat that has not passed, and only active seats can be
+        // marked passed. A restored state breaking those invariants could
+        // otherwise be played on and produce a duplicated or bogus finish
+        // order. Every entry point must refuse it instead.
+        let module = engine();
+        let cards = hands_as_dealt([
+            vec![card(Rank::Four, Suit::Diamonds)],
+            vec![card(Rank::Five, Suit::Diamonds)],
+            Vec::new(),
+            vec![card(Rank::Six, Suit::Diamonds)],
+        ]);
+        let base = BigTwoState {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(0)),
+            stop_on_first_out: false,
+            turn: Seat(0),
+            current_play: Vec::new(),
+            current_owner: None,
+            passed: [false; SEATS as usize],
+            finish_order: vec![Seat(2)],
+            phase: Phase::Playing,
+            opening_done: true,
+        };
+        let play = vec![card(Rank::Four, Suit::Diamonds)];
+
+        // A finished owner is legal: seat 2 went out on the current play,
+        // seat 3 passed, and seat 0 is to act.
+        let mut valid = base.clone();
+        valid.current_play = vec![card(Rank::Three, Suit::Clubs)];
+        valid.current_owner = Some(Seat(2));
+        valid.passed[3] = true;
+        assert!(
+            module
+                .legal_actions(&valid, &cards, Seat(0))
+                .contains(&Action::Pass)
+        );
+
+        let mut cases: Vec<(BigTwoState, HandCards, Seat)> = Vec::new();
+        // The finish order names a seat that still holds cards.
+        let mut state = base.clone();
+        state.finish_order = vec![Seat(2), Seat(1)];
+        cases.push((state, cards.clone(), Seat(0)));
+        // An empty-handed seat is missing from the finish order.
+        let mut state = base.clone();
+        state.finish_order = Vec::new();
+        cases.push((state, cards.clone(), Seat(0)));
+        // The same seat finished twice.
+        let mut state = base.clone();
+        state.finish_order = vec![Seat(2), Seat(2)];
+        cases.push((state, cards.clone(), Seat(0)));
+        // The turn belongs to a finished seat.
+        let mut state = base.clone();
+        state.turn = Seat(2);
+        cases.push((state, cards.clone(), Seat(2)));
+        // A finished seat is marked passed on the current combination.
+        let mut state = base.clone();
+        state.current_play = vec![card(Rank::Three, Suit::Clubs)];
+        state.current_owner = Some(Seat(1));
+        state.passed[2] = true;
+        cases.push((state, cards.clone(), Seat(0)));
+        // The seat to act has already passed on the current combination.
+        let mut state = base.clone();
+        state.current_play = vec![card(Rank::Three, Suit::Clubs)];
+        state.current_owner = Some(Seat(1));
+        state.passed[0] = true;
+        cases.push((state, cards.clone(), Seat(0)));
+        // Stop-on-first-out should already have ended when seat 2 went out.
+        let mut state = base.clone();
+        state.stop_on_first_out = true;
+        cases.push((state, cards.clone(), Seat(0)));
+        // Only one active seat remains, so the default hand should be done.
+        let one_active = hands_as_dealt([
+            vec![card(Rank::Four, Suit::Diamonds)],
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        ]);
+        let mut state = base;
+        state.finish_order = vec![Seat(1), Seat(2), Seat(3)];
+        cases.push((state, one_active, Seat(0)));
+
+        for (state, cards, turn) in cases {
+            assert!(
+                module.legal_actions(&state, &cards, turn).is_empty(),
+                "no legal actions against {state:?}"
+            );
+            assert_eq!(module.automatic_action(&state, &cards, turn), None);
+            assert_eq!(
+                module
+                    .apply(&state, &cards, turn, &Action::Play(play.clone()))
                     .map(|_| ()),
                 Err(BigTwoError::IllegalCombination),
                 "play refused against {state:?}"
