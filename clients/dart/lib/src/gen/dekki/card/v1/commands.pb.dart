@@ -43,6 +43,7 @@ enum ApplyCommandRequest_Command {
   moveDeal,
   setEuchreConfig,
   setBigTwoConfig,
+  setTurnTimer,
   notSet
 }
 
@@ -76,6 +77,7 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     MoveDeal? moveDeal,
     SetEuchreConfig? setEuchreConfig,
     SetBigTwoConfig? setBigTwoConfig,
+    SetTurnTimer? setTurnTimer,
   }) {
     final $result = create();
     if (sessionId != null) {
@@ -147,6 +149,9 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     if (setBigTwoConfig != null) {
       $result.setBigTwoConfig = setBigTwoConfig;
     }
+    if (setTurnTimer != null) {
+      $result.setTurnTimer = setTurnTimer;
+    }
     return $result;
   }
   ApplyCommandRequest._() : super();
@@ -177,13 +182,15 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     21: ApplyCommandRequest_Command.moveDeal,
     22: ApplyCommandRequest_Command.setEuchreConfig,
     23: ApplyCommandRequest_Command.setBigTwoConfig,
+    24: ApplyCommandRequest_Command.setTurnTimer,
     0: ApplyCommandRequest_Command.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'ApplyCommandRequest',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
-    ..oo(0, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23])
+    ..oo(0,
+        [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24])
     ..aOS(1, _omitFieldNames ? '' : 'sessionId')
     ..aOS(2, _omitFieldNames ? '' : 'requestId')
     ..a<$fixnum.Int64>(
@@ -232,6 +239,8 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
         subBuilder: SetEuchreConfig.create)
     ..aOM<SetBigTwoConfig>(23, _omitFieldNames ? '' : 'setBigTwoConfig',
         subBuilder: SetBigTwoConfig.create)
+    ..aOM<SetTurnTimer>(24, _omitFieldNames ? '' : 'setTurnTimer',
+        subBuilder: SetTurnTimer.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -623,6 +632,88 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   void clearSetBigTwoConfig() => clearField(23);
   @$pb.TagNumber(23)
   SetBigTwoConfig ensureSetBigTwoConfig() => $_ensure(22);
+
+  /// Set the host turn-timer table setting (#581). Owner or leader,
+  /// between hands only: the hand in progress keeps the timer it was
+  /// dealt under, and a change takes effect at the next deal.
+  @$pb.TagNumber(24)
+  SetTurnTimer get setTurnTimer => $_getN(23);
+  @$pb.TagNumber(24)
+  set setTurnTimer(SetTurnTimer v) {
+    setField(24, v);
+  }
+
+  @$pb.TagNumber(24)
+  $core.bool hasSetTurnTimer() => $_has(23);
+  @$pb.TagNumber(24)
+  void clearSetTurnTimer() => clearField(24);
+  @$pb.TagNumber(24)
+  SetTurnTimer ensureSetTurnTimer() => $_ensure(23);
+}
+
+/// Set the host turn-timer table setting (#581). Owner or leader,
+/// between hands only. Off by default.
+class SetTurnTimer extends $pb.GeneratedMessage {
+  factory SetTurnTimer({
+    $core.int? seconds,
+  }) {
+    final $result = create();
+    if (seconds != null) {
+      $result.seconds = seconds;
+    }
+    return $result;
+  }
+  SetTurnTimer._() : super();
+  factory SetTurnTimer.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory SetTurnTimer.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SetTurnTimer',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..a<$core.int>(1, _omitFieldNames ? '' : 'seconds', $pb.PbFieldType.OU3)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  SetTurnTimer clone() => SetTurnTimer()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  SetTurnTimer copyWith(void Function(SetTurnTimer) updates) =>
+      super.copyWith((message) => updates(message as SetTurnTimer))
+          as SetTurnTimer;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static SetTurnTimer create() => SetTurnTimer._();
+  SetTurnTimer createEmptyInstance() => create();
+  static $pb.PbList<SetTurnTimer> createRepeated() =>
+      $pb.PbList<SetTurnTimer>();
+  @$core.pragma('dart2js:noInline')
+  static SetTurnTimer getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SetTurnTimer>(create);
+  static SetTurnTimer? _defaultInstance;
+
+  /// Seconds per turn: 15, 30, 60 or 120. Absent turns the timer off.
+  /// Any other value is refused and changes nothing.
+  @$pb.TagNumber(1)
+  $core.int get seconds => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set seconds($core.int v) {
+    $_setUnsignedInt32(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasSeconds() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSeconds() => clearField(1);
 }
 
 /// Set the Euchre variant options for the next hand (#42). Owner or

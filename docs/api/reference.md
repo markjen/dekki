@@ -69,7 +69,12 @@ unauthenticated.
   `event_cursor`, `authority_epoch`, `authority`, `phase`,
   `owner_member_id`, `viewer_member_id`, `members`, `selected_rules`,
   `active_hand`, `join_code` (owner only),
-  `default_stack`, `game_run_id`, `game_scores`.
+  `default_stack`, `game_run_id`, `game_scores`, `leader_member_id`,
+  `saved_run_scores`, and `turn_timer_seconds` — the host turn-timer
+  table setting (#581): 15, 30, 60 or 120 seconds per turn, absent
+  when the timer is off (the default). It is the setting the next
+  deal pins, not a deadline; a running turn's deadline is
+  `HandView.turn_deadline_unix_ms`.
 - **`MemberView`** — `member_id`, `display_name`, `seat_number`
   (absent on the rail), `stack`, `ready`, `blocked_by_viewer`
   (whether the viewer blocked this member, #71; the reverse is never
@@ -105,7 +110,8 @@ unauthenticated.
   `rotate_invite`, `archive`, `set_default_stack`, `restore`,
   `leave_session`, `bulk_adjust_stack`, `remove_member`, `end_hand`,
   `reset_chips`, `move_deal`, `set_euchre_config`,
-  `set_big_two_config`. See [permissions](permissions.md) for who may
+  `set_big_two_config`, `set_turn_timer`. See
+  [permissions](permissions.md) for who may
   send each.
 - **`ApplyCommandResponse`** — `committed_state_version`,
   `committed_event_cursor`, and a fresh `session` view. The receipt is
@@ -129,6 +135,12 @@ unauthenticated.
   negative delta).
 - **`BulkAdjustStack`** — `adjustments` (non-empty, at most 100);
   applied atomically or refused as a whole. Leader only, between hands.
+- **`SetTurnTimer`** — optional `seconds`: 15, 30, 60 or 120 seconds
+  per turn; absent turns the timer off (the default). Any other value
+  is refused and changes nothing. Owner or acting leader, between
+  hands only (#581): the hand in progress keeps the timer it was
+  dealt under and a change takes effect at the next deal. The
+  current setting rides on `SessionView.turn_timer_seconds`.
 - **`TurnCommand`** — `hand_id` and exactly one per-game action:
   `hearts`, `hold_em`, `big_two`, `euchre`. The generic turn actions
   (tags 2–11) are reserved and never reused (#168).

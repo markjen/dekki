@@ -212,6 +212,15 @@ const ApplyCommandRequest$json = {
       '9': 0,
       '10': 'setBigTwoConfig'
     },
+    {
+      '1': 'set_turn_timer',
+      '3': 24,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.SetTurnTimer',
+      '9': 0,
+      '10': 'setTurnTimer'
+    },
   ],
   '8': [
     {'1': 'command'},
@@ -243,7 +252,32 @@ final $typed_data.Uint8List applyCommandRequestDescriptor = $convert.base64Decod
     'LmRla2tpLmNhcmQudjEuTW92ZURlYWxIAFIIbW92ZURlYWwSTAoRc2V0X2V1Y2hyZV9jb25maW'
     'cYFiABKAsyHi5kZWtraS5jYXJkLnYxLlNldEV1Y2hyZUNvbmZpZ0gAUg9zZXRFdWNocmVDb25m'
     'aWcSTQoSc2V0X2JpZ190d29fY29uZmlnGBcgASgLMh4uZGVra2kuY2FyZC52MS5TZXRCaWdUd2'
-    '9Db25maWdIAFIPc2V0QmlnVHdvQ29uZmlnQgkKB2NvbW1hbmQ=');
+    '9Db25maWdIAFIPc2V0QmlnVHdvQ29uZmlnEkMKDnNldF90dXJuX3RpbWVyGBggASgLMhsuZGVr'
+    'a2kuY2FyZC52MS5TZXRUdXJuVGltZXJIAFIMc2V0VHVyblRpbWVyQgkKB2NvbW1hbmQ=');
+
+@$core.Deprecated('Use setTurnTimerDescriptor instead')
+const SetTurnTimer$json = {
+  '1': 'SetTurnTimer',
+  '2': [
+    {
+      '1': 'seconds',
+      '3': 1,
+      '4': 1,
+      '5': 13,
+      '9': 0,
+      '10': 'seconds',
+      '17': true
+    },
+  ],
+  '8': [
+    {'1': '_seconds'},
+  ],
+};
+
+/// Descriptor for `SetTurnTimer`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List setTurnTimerDescriptor = $convert.base64Decode(
+    'CgxTZXRUdXJuVGltZXISHQoHc2Vjb25kcxgBIAEoDUgAUgdzZWNvbmRziAEBQgoKCF9zZWNvbm'
+    'Rz');
 
 @$core.Deprecated('Use setEuchreConfigDescriptor instead')
 const SetEuchreConfig$json = {
