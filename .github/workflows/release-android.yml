@@ -267,6 +267,21 @@ jobs:
             exit "$status"
           }
           trap cleanup_edit EXIT
+          # Fail before uploading when the tag's version code is not
+          # higher than every code already on a Play track. Uploading
+          # first would surface only an opaque Play API error, and an
+          # uploaded bundle can burn its version code even when the
+          # edit is deleted afterwards. Codes on no track (for example
+          # an orphaned upload) are not visible here; Play still
+          # rejects those at upload. An app with no releases yet
+          # reports no tracks, which reads as highest code 0.
+          highest=$(play "$api/edits/$edit/tracks" | jq -er \
+            '[.tracks[]?.releases[]?.versionCodes[]? | tonumber] | max // 0')
+          if (( VERSION_CODE <= highest )); then
+            printf 'Version code %s is not higher than %s, the highest code already on a Play track. Tag a higher version.\n' \
+              "$VERSION_CODE" "$highest" >&2
+            exit 1
+          fi
           uploaded=$(play -X POST -H 'Content-Type: application/octet-stream' \
             --data-binary @build/app/outputs/bundle/prodRelease/app-prod-release.aab \
             "$upload/edits/$edit/bundles?uploadType=media" | jq -er '.versionCode')
