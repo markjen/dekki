@@ -53,6 +53,8 @@ import {
 import {
   GetHandRequestSchema,
   GetHandResponseSchema,
+  ListChipEntriesRequestSchema,
+  ListChipEntriesResponseSchema,
   ListHandsRequestSchema,
   ListHandsResponseSchema,
   ListMySessionsRequestSchema,
@@ -61,6 +63,7 @@ import {
   ReadEventsResponseSchema,
   type EventView,
   type GetHandResponse,
+  type ListChipEntriesResponse,
   type ListHandsResponse,
   type ListMySessionsResponse,
   type ReadEventsResponse,
@@ -723,6 +726,28 @@ export class DekkiClient {
         pageSize: options.pageSize ?? 50,
       },
       GetHandResponseSchema,
+    );
+  }
+
+  /**
+   * Page a session's chip ledger entries. Pass the previous page's
+   * `nextPageToken` as `pageToken` to continue; an empty
+   * `nextPageToken` means there are no more pages. `pageSize`
+   * defaults to 50; the server clamps larger values to 100.
+   */
+  listChipEntries(
+    sessionId: string,
+    options: { pageToken?: string; pageSize?: number } = {},
+  ): Promise<ListChipEntriesResponse> {
+    return this.call(
+      'ListChipEntries',
+      ListChipEntriesRequestSchema,
+      {
+        sessionId,
+        pageToken: options.pageToken ?? '',
+        pageSize: options.pageSize ?? 50,
+      },
+      ListChipEntriesResponseSchema,
     );
   }
 

@@ -777,6 +777,77 @@ void main() {
     },
   );
 
+  test(
+    'listChipEntries pages a session ledger like the TS helper',
+    () async {
+      final sent = <({Uri url, ListChipEntriesRequest request})>[];
+      final client = DekkiClient(
+        baseUrl: Uri.parse('http://localhost'),
+        token: 'test-token',
+        httpClient: MockClient((request) async {
+          sent.add((
+            url: request.url,
+            request: ListChipEntriesRequest.fromBuffer(request.bodyBytes),
+          ));
+          return http.Response.bytes(
+            ListChipEntriesResponse(
+              entries: [
+                ChipEntry(
+                  entryId: 'entry-7',
+                  sessionId: 'table-1',
+                  handId: 'hand-9',
+                  memberId: 'member-2',
+                  delta: Int64(-25),
+                  balanceAfter: Int64(975),
+                  reason: 'settlement',
+                  kind: ChipEntryKind.CHIP_ENTRY_KIND_AWARD,
+                  eventCursor: Int64(41),
+                ),
+              ],
+              nextPageToken: 'next-page',
+            ).writeToBuffer(),
+            200,
+          );
+        }),
+      );
+      addTearDown(client.close);
+
+      final page = await client.listChipEntries(
+        'table-1',
+        pageToken: 'page-2',
+        pageSize: 2,
+      );
+      expect(page.entries, hasLength(1));
+      final entry = page.entries.single;
+      expect(entry.entryId, 'entry-7');
+      expect(entry.sessionId, 'table-1');
+      expect(entry.handId, 'hand-9');
+      expect(entry.memberId, 'member-2');
+      expect(entry.delta, Int64(-25));
+      expect(entry.balanceAfter, Int64(975));
+      expect(entry.reason, 'settlement');
+      expect(entry.kind, ChipEntryKind.CHIP_ENTRY_KIND_AWARD);
+      expect(entry.eventCursor, Int64(41));
+      expect(page.nextPageToken, 'next-page');
+
+      // Default options read the first page at the default size.
+      await client.listChipEntries('table-1');
+
+      expect(sent, hasLength(2));
+      for (final sentEntry in sent) {
+        expect(
+          sentEntry.url.toString(),
+          'http://localhost/dekki.card.v1.CardTableService/ListChipEntries',
+        );
+        expect(sentEntry.request.sessionId, 'table-1');
+      }
+      expect(sent[0].request.pageToken, 'page-2');
+      expect(sent[0].request.pageSize, 2);
+      expect(sent[1].request.pageToken, isEmpty);
+      expect(sent[1].request.pageSize, 50);
+    },
+  );
+
   test('entry point exports the command and error surface types', () {
     // A direct applyCommand caller (like the Hearts example) builds these
     // without importing generated paths; DekkiException.details is ErrorInfo.

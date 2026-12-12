@@ -19,12 +19,16 @@ export 'src/gen/dekki/card/v1/common.pb.dart'
 export 'src/gen/dekki/card/v1/hearts.pb.dart' show HeartsCommand;
 export 'src/gen/dekki/card/v1/history.pb.dart'
     show
+        ChipEntry,
+        ChipEntryKind,
         EventView,
         GetHandRequest,
         GetHandResponse,
         EventView_Event,
         HandOutcome,
         HandSummary,
+        ListChipEntriesRequest,
+        ListChipEntriesResponse,
         ListHandsRequest,
         ListHandsResponse,
         ListMySessionsRequest,
