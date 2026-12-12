@@ -41,6 +41,11 @@ module "app" {
   # its built-in default, http://localhost:8081).
   allowed_origin = "https://play.dekki.games"
 
+  # Daily Firestore backups kept 35 days in production (#102); the
+  # module default (7 days) is the staging retention. PITR (7-day
+  # window) is declared in the module for every environment.
+  firestore_backup_retention = "3024000s"
+
   # Provision first, then attach both versions per docs/runbooks/deploy.md.
   # Seeded Dec 5 2026 (operator): version 1 of both invite secrets.
   invite_keys = {

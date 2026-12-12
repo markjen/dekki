@@ -550,8 +550,11 @@ Open items below.
 ### Apply record (production app root)
 
 The [Firestore disaster-recovery runbook](../docs/runbooks/dr.md) covers
-staging restore verification, PITR, and key availability. Backup and
-recovery readiness are tracked in [#102](https://github.com/markjen/dekki/issues/102).
+staging restore verification, PITR, and key availability. PITR and a
+daily backup schedule (7-day retention in staging, 35 days in
+production) are declared in `infra/modules/app/`; the protected apply
+and the staging restore drill are tracked in
+[#102](https://github.com/markjen/dekki/issues/102).
 
 First apply, 2026-12-05 22:23 UTC (14:23 PST), production apply
 run 47576630680 (success, `terraform-apply.yml` as
