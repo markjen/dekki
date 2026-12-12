@@ -564,6 +564,26 @@ class DekkiClient {
     ListMySessionsResponse.fromBuffer,
   );
 
+  /// Page a session's hand summaries, newest first. The hand in
+  /// progress is included, with outcome
+  /// `HandOutcome.HAND_OUTCOME_UNSPECIFIED`. Pass the previous page's
+  /// `nextPageToken` as [pageToken] to continue; an empty
+  /// `nextPageToken` means there are no more pages. [pageSize]
+  /// defaults to 50; the server clamps larger values to 100.
+  Future<ListHandsResponse> listHands(
+    String sessionId, {
+    String? pageToken,
+    int pageSize = 50,
+  }) => _call(
+    'ListHands',
+    ListHandsRequest(
+      sessionId: sessionId,
+      pageToken: pageToken ?? '',
+      pageSize: pageSize,
+    ),
+    ListHandsResponse.fromBuffer,
+  );
+
   /// Page events after a cursor. `nextCursor` is the cursor to pass next;
   /// `hasMore` says another page follows. When the cursor has fallen out of
   /// the retained log the server answers with a `resetSnapshot` instead of

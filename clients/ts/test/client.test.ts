@@ -9,6 +9,7 @@ import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { DekkiClient, DekkiError } from '../src/client';
 import {
   AdjustKind,
+  HandOutcome,
   ApplyCommandRequestSchema as EntryApplyCommandRequestSchema,
   Phase,
   Rank,
@@ -28,6 +29,8 @@ import {
 } from '../src/gen/dekki/card/v1/commands_pb';
 import { ErrorInfoSchema } from '../src/gen/dekki/card/v1/common_pb';
 import {
+  ListHandsRequestSchema,
+  ListHandsResponseSchema,
   ListMySessionsRequestSchema,
   ListMySessionsResponseSchema,
   ReadEventsResponseSchema,
@@ -868,6 +871,65 @@ test('listMySessions pages the caller sessions like the Dart helper', async () =
       entry.url,
       'http://localhost/dekki.card.v1.CardTableService/ListMySessions',
     );
+  }
+  assert.equal(sent[0]?.request.pageToken, 'page-2');
+  assert.equal(sent[0]?.request.pageSize, 2);
+  assert.equal(sent[1]?.request.pageToken, '');
+  assert.equal(sent[1]?.request.pageSize, 50);
+});
+
+
+test('listHands pages a session hands like the Dart helper', async () => {
+  type SentRequest = ReturnType<typeof fromBinary<typeof ListHandsRequestSchema>>;
+  const sent: { url: string; request: SentRequest }[] = [];
+  const client = new DekkiClient('http://localhost', {
+    fetch: async (url, init) => {
+      sent.push({
+        url: String(url),
+        request: fromBinary(
+          ListHandsRequestSchema,
+          new Uint8Array(init?.body as Uint8Array),
+        ),
+      });
+      const body = toBinary(
+        ListHandsResponseSchema,
+        create(ListHandsResponseSchema, {
+          hands: [
+            {
+              handId: 'hand-9',
+              handNumber: 9n,
+              outcome: HandOutcome.PLAYED,
+              gameRunId: 'run-1',
+              completedAtUnixMs: 5678n,
+            },
+          ],
+          nextPageToken: 'next-page',
+        }),
+      );
+      return new Response(Buffer.from(body), { status: 200 });
+    },
+  });
+
+  const page = await client.listHands('table-1', { pageToken: 'page-2', pageSize: 2 });
+  assert.equal(page.hands.length, 1);
+  const [summary] = page.hands;
+  assert.equal(summary?.handId, 'hand-9');
+  assert.equal(summary?.handNumber, 9n);
+  assert.equal(summary?.outcome, HandOutcome.PLAYED);
+  assert.equal(summary?.gameRunId, 'run-1');
+  assert.equal(summary?.completedAtUnixMs, 5678n);
+  assert.equal(page.nextPageToken, 'next-page');
+
+  // Default options read the first page at the default size.
+  await client.listHands('table-1');
+
+  assert.equal(sent.length, 2);
+  for (const entry of sent) {
+    assert.equal(
+      entry.url,
+      'http://localhost/dekki.card.v1.CardTableService/ListHands',
+    );
+    assert.equal(entry.request.sessionId, 'table-1');
   }
   assert.equal(sent[0]?.request.pageToken, 'page-2');
   assert.equal(sent[0]?.request.pageSize, 2);

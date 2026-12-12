@@ -21,6 +21,10 @@ export 'src/gen/dekki/card/v1/history.pb.dart'
     show
         EventView,
         EventView_Event,
+        HandOutcome,
+        HandSummary,
+        ListHandsRequest,
+        ListHandsResponse,
         ListMySessionsRequest,
         ListMySessionsResponse,
         ReadEventsResponse,
