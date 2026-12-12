@@ -559,15 +559,22 @@ resource "google_project_iam_member" "plan_production_cross_project_service_usag
 # and refreshes the same two bindings there. A minimal custom role
 # covers exactly the two read-only permissions Terraform needs to
 # refresh these bindings — no setIamPolicy, so the identities stay
-# unable to change them. One role per application environment
-# (staging, production); sandbox has no application root, so no audit
-# bucket or timer queue exists there. Lives in bootstrap (not the
+# unable to change them. One role per environment, sandbox included
+# (#106): the sandbox application root now exists in code
+# (infra/envs/sandbox), and the role itself is project-level, so it
+# can be created before the first sandbox apply. The bucket/queue
+# members below still exclude the sandbox — dekki-audit-sandbox and
+# dekki-timers-sandbox do not exist until that first apply creates
+# them, and an IAM member on a nonexistent bucket or queue would
+# fail a bootstrap apply; add the sandbox members (and the
+# production cross-project pair) in the bootstrap change that
+# follows the first sandbox apply. Lives in bootstrap (not the
 # application roots) because the application roots have no grant to
 # the plan identities, and the apply identities cannot create custom
 # roles; the grant lands via the operator bootstrap apply after
 # merge, like #199.
 resource "google_project_iam_custom_role" "app_iam_reader" {
-  for_each = { for k, v in local.envs : k => v if k != "sandbox" }
+  for_each = local.envs
 
   project     = each.value.project_id
   role_id     = "dekki_app_iam_reader"
@@ -589,7 +596,8 @@ resource "google_project_iam_custom_role" "app_iam_reader" {
 # get the cross-project grant on staging (mirrors
 # plan_production_cross_project_viewer): the bootstrap root plan runs
 # as the production plan identity and refreshes these bindings in
-# every project.
+# every project. Sandbox members are excluded until the first
+# sandbox apply creates the bucket and queue (see the role above).
 resource "google_storage_bucket_iam_member" "audit_iam_reader" {
   for_each = merge(
     { for k, sa in google_service_account.plan : "plan-${k}" => { env = k, sa = sa } if k != "sandbox" },
@@ -655,6 +663,34 @@ resource "google_artifact_registry_repository_iam_member" "prod_apply_staging_re
   repository = "dekki"
   role       = "roles/artifactregistry.reader"
   member     = "serviceAccount:${google_service_account.apply["production"].email}"
+}
+
+# #106: the same pair for the sandbox. A sandbox apply deploys the
+# staging-built digest (terraform-apply.yml takes an exact digest,
+# and the deploy pipeline builds into the staging repository), so
+# the sandbox Cloud Run service agent and dekki-apply-sandbox need
+# the same repo-level reader on the staging `dekki` repository or
+# the first sandbox apply fails creating the service with the same
+# 403 production hit. Both principals already exist (the apply
+# account from this root; the service agent from the enabled Cloud
+# Run API), so these grants can land in a bootstrap apply before
+# the first sandbox apply. Separate resources rather than a
+# for_each over production+sandbox: generalizing would change the
+# production resources' state addresses for no functional gain.
+resource "google_artifact_registry_repository_iam_member" "sandbox_service_agent_staging_repo_reader" {
+  project    = local.envs["staging"].project_id
+  location   = var.region
+  repository = "dekki"
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:service-${local.envs["sandbox"].project_number}@serverless-robot-prod.iam.gserviceaccount.com"
+}
+
+resource "google_artifact_registry_repository_iam_member" "sandbox_apply_staging_repo_reader" {
+  project    = local.envs["staging"].project_id
+  location   = var.region
+  repository = "dekki"
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:${google_service_account.apply["sandbox"].email}"
 }
 
 resource "google_project_iam_member" "apply_roles" {
