@@ -104,7 +104,7 @@ void main() {
   );
 
   test(
-    'setReady, setSeat, act, endHand, leaveSession, rotateInvite and archive send the same commands as the TS helpers',
+    'setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive and restore send the same commands as the TS helpers',
     () async {
       final sent = <({Uri url, ApplyCommandRequest request})>[];
       final client = DekkiClient(
@@ -201,8 +201,17 @@ void main() {
         ),
       );
       await client.archive('table');
+      await client.restore(
+        'table',
+        options: ApplyOptions(
+          requestId: 'restore-request',
+          expectedStateVersion: Int64(12),
+          authorityEpoch: Int64(3),
+        ),
+      );
+      await client.restore('table');
 
-      expect(sent, hasLength(13));
+      expect(sent, hasLength(15));
       for (final entry in sent) {
         expect(
           entry.url.toString(),
@@ -323,6 +332,24 @@ void main() {
       );
       expect(archivedDefault.requestId, isNotEmpty);
       expect(archivedDefault.expectedStateVersion, Int64.ZERO);
+
+      final restored = sent[13].request;
+      expect(restored.sessionId, 'table');
+      expect(restored.requestId, 'restore-request');
+      expect(restored.expectedStateVersion, Int64(12));
+      expect(restored.authorityEpoch, Int64(3));
+      expect(restored.whichCommand(), ApplyCommandRequest_Command.restore);
+      expect(restored.hasRestore(), isTrue);
+
+      // Default options still send the restore command, with a generated
+      // request ID rather than an empty one.
+      final restoredDefault = sent[14].request;
+      expect(
+        restoredDefault.whichCommand(),
+        ApplyCommandRequest_Command.restore,
+      );
+      expect(restoredDefault.requestId, isNotEmpty);
+      expect(restoredDefault.expectedStateVersion, Int64.ZERO);
     },
   );
 
