@@ -36,6 +36,10 @@ app_ids=$(terraform -chdir="$root" output -json firebase_app_ids) || {
   echo "No firebase_app_ids output for $env — has the apply that registers the apps run?" >&2
   exit 1
 }
+if [[ "$app_ids" == "null" ]]; then
+  echo "firebase_app_ids is null for $env — enable_firebase_apps is still gated off (see infra/modules/firebase_apps/README.md operator sequence)." >&2
+  exit 1
+fi
 android_app_id=$(printf '%s' "$app_ids" | python3 -c 'import json,sys; print(json.load(sys.stdin)["android"])')
 apple_app_id=$(printf '%s' "$app_ids" | python3 -c 'import json,sys; print(json.load(sys.stdin)["apple"])')
 
@@ -49,13 +53,17 @@ fetch_config() {
   # generated config to zero bytes.
   local tmp
   tmp=$(mktemp "$(dirname "$3")/.fetch-firebase-config.XXXXXX")
-  trap 'rm -f "$tmp"' RETURN
+  # EXIT, not RETURN: set -e exits the script from inside this
+  # function on a failed fetch, and a RETURN trap never fires —
+  # the partial temp file (not gitignored on the Android side)
+  # would leak into the destination directory.
+  trap 'rm -f "$tmp"' EXIT
   curl -fsS -H "Authorization: Bearer $token" \
     -H "x-goog-user-project: $project" "$url" |
     python3 -c 'import base64,json,sys; sys.stdout.buffer.write(base64.b64decode(json.load(sys.stdin)["configFileContents"]))' \
     >"$tmp"
   mv "$tmp" "$3"
-  trap - RETURN
+  trap - EXIT
   echo "wrote $3"
 }
 
