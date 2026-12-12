@@ -313,9 +313,12 @@ bool _hasConfusable(String name) {
 
 /// The matching skeleton: NFKD-folded (through the generated table in
 /// `report_name_fold_table.dart`, combining marks dropped), lowercase,
-/// confusables and leet folded to ASCII, every other character a
-/// separator. Used for blocklist and reserved-word matching only,
-/// never stored.
+/// confusables and leet folded to ASCII letters, every other character
+/// a separator — including the digits with no leet letter (`2`, `6`,
+/// `9`), so digit insertion (`f2uck`, `adm2in`) and digit suffixes
+/// (`admin2`) are separator evasion, which the list matching already
+/// catches. Used for blocklist and reserved-word matching only, never
+/// stored. Mirrors `skeleton` in `crates/service/src/safety/names.rs`.
 String _skeleton(String name) {
   final out = StringBuffer();
   for (final rune in name.runes) {
@@ -336,7 +339,7 @@ String _skeleton(String name) {
       out.write(leet);
       continue;
     }
-    if (folded >= 0x30 && folded <= 0x39 || folded >= 0x61 && folded <= 0x7a) {
+    if (folded >= 0x61 && folded <= 0x7a) {
       out.writeCharCode(folded);
       continue;
     }

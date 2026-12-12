@@ -17,7 +17,9 @@
 //!    confusables and leetspeak (`0` → `o`, `@` → `a`, ...) and NFKD-folds
 //!    accented and compatibility characters to their base letters, so
 //!    separator, leet, accent and stylized-letter evasion does not slip
-//!    past.
+//!    past. Digits with no leet letter (`2`, `6`, `9`) are separators in
+//!    the skeleton, so digit insertion (`f2uck`, `adm2in`) and digit
+//!    suffixes (`admin2`) do not slip past either.
 //!
 //! The rejection carries a stable machine-readable code
 //! ([`NameRejection::code`]) so clients can show a specific message and
@@ -256,7 +258,11 @@ fn has_confusable(name: &str) -> bool {
 }
 
 /// The matching skeleton: NFKD-folded, lowercase, confusables and leet
-/// folded to ASCII, every other character a separator. The NFKD fold
+/// folded to ASCII letters, every other character a separator —
+/// including the digits with no leet letter (`2`, `6`, `9`), so a digit
+/// inserted into or appended to a listed word (`f2uck`, `admin2`) is
+/// separator evasion, which the list matching already catches, rather
+/// than a token-breaking character. The NFKD fold
 /// (with combining marks dropped) maps accented letters and
 /// compatibility characters — mathematical bold, circled letters,
 /// ligatures — to their base letters, so an accented or stylized
@@ -281,7 +287,7 @@ fn skeleton(name: &str) -> String {
             if let Some((_, to)) = LEET.iter().find(|(from, _)| *from == lower) {
                 return *to;
             }
-            if lower.is_ascii_alphanumeric() {
+            if lower.is_ascii_alphabetic() {
                 return lower;
             }
             ' '
@@ -809,6 +815,42 @@ mod tests {
                 name
             );
         }
+    }
+
+    #[test]
+    fn digit_insertion_evasion_is_rejected() {
+        // Digits with no leet letter (`2`, `6`, `9`) are separators in
+        // the skeleton, so inserting one into a listed word, or
+        // appending one to a reserved word, does not break the match.
+        // Compatibility digits fold the same way (superscript two).
+        for name in ["f2uck", "f6uck", "f9uck", "sh2it", "f\u{b2}uck"] {
+            assert_eq!(
+                validate_name(NameKind::DisplayName, name),
+                Err(NameRejection::BlockedWord),
+                "{name}"
+            );
+        }
+        for name in [
+            "adm2in", "st6aff", "sup9port", "admin2", "dekki6", "support9", "system2",
+        ] {
+            assert_eq!(
+                validate_name(NameKind::DisplayName, name),
+                Err(NameRejection::ReservedWord),
+                "{name}"
+            );
+        }
+        // Ordinary names with digits pass, stored as written; the
+        // innocent-word exceptions still apply across a digit.
+        for name in ["Player2", "Route66", "Catch22", "B2B", "Scun2thorpe"] {
+            assert_eq!(
+                validate_name(NameKind::DisplayName, name).expect(name),
+                name
+            );
+        }
+        assert_eq!(
+            validate_name(NameKind::TableTitle, "Holdem 2/5 night").expect("stakes"),
+            "Holdem 2/5 night"
+        );
     }
 
     #[test]
