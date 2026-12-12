@@ -100,6 +100,53 @@ void main() {
     expect(state.dealtCounts, {'rowan': 2, 'priya': 2});
   });
 
+  test('fold accumulates played cards per member in play order', () {
+    // Live GetHand returns CardsPlayed faces for trick-taking games;
+    // the felt fold must keep them or the replay shows an empty board
+    // while the step text names the played faces.
+    final events = [
+      EventView(
+        cursor: Int64(1),
+        cardsPlayed: PlayedCards(
+          memberId: 'priya',
+          cards: [Card(rank: Rank.RANK_TWO, suit: Suit.SUIT_CLUBS)],
+        ),
+      ),
+      EventView(
+        cursor: Int64(2),
+        cardsPlayed: PlayedCards(
+          memberId: 'rowan',
+          cards: [
+            Card(rank: Rank.RANK_THREE, suit: Suit.SUIT_CLUBS),
+            Card(rank: Rank.RANK_FOUR, suit: Suit.SUIT_CLUBS),
+          ],
+        ),
+      ),
+      EventView(
+        cursor: Int64(3),
+        cardsPlayed: PlayedCards(
+          memberId: 'priya',
+          cards: [Card(rank: Rank.RANK_ACE, suit: Suit.SUIT_HEARTS)],
+        ),
+      ),
+    ];
+
+    expect(ReplayState.fold(events, 0).playedCards, isEmpty);
+
+    final state = ReplayState.fold(events, 3);
+    expect(state.playedCards['priya']!.map((card) => card.shortLabel), [
+      '2♣',
+      'A♥',
+    ]);
+    expect(state.playedCards['rowan']!.map((card) => card.shortLabel), [
+      '3♣',
+      '4♣',
+    ]);
+    // Played faces are public, never adopted as the viewer's own.
+    expect(state.ownCards, isEmpty);
+    expect(state.viewerMemberId, isNull);
+  });
+
   test('fold records completion from HandCompleted', () {
     final summary = HandSummary(
       handId: 'hand-12',

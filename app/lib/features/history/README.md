@@ -20,8 +20,8 @@ Hand history, replay viewer, and ledger history UI (owned by #99).
   reuses the shared table framework (`DekkiFeltSurface`,
   `DekkiPlayingCard`) with no actions and no live sync, and shows only
   what the API returns — the viewer's own cards from `visibleCards`,
-  counts with face-down backs for everyone else, revealed cards at
-  showdown.
+  played cards in trick-taking games, counts with face-down backs for
+  everyone else, revealed cards at showdown.
 - `history_views.dart` — shared empty/error/load-more views.
 
 ## Seams and limits

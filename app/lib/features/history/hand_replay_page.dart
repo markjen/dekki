@@ -18,9 +18,10 @@ import 'replay_state.dart';
 ///
 /// The replay shows only what the API returns — the same visibility as
 /// live play. Card faces come from `visibleCards` (the viewer's own
-/// cards) and `cardsRevealed` (showdown); every other member is shown
-/// by dealt count with face-down backs. Nothing here reveals a card the
-/// server did not return.
+/// cards), `cardsPlayed` (a trick-taking play) and `cardsRevealed`
+/// (showdown); every other member is shown by dealt count with
+/// face-down backs. Nothing here reveals a card the server did not
+/// return.
 class HandReplayPage extends StatefulWidget {
   const HandReplayPage({
     required this.source,
@@ -230,6 +231,15 @@ class _ReplayFelt extends StatelessWidget {
     final dealt = state.dealtCounts.entries
         .where((entry) => entry.key != state.viewerMemberId)
         .toList();
+    final played = state.playedCards.entries
+        .where((entry) => entry.value.isNotEmpty)
+        .toList();
+    // A trick-taking hand has no board: once a play has landed, an
+    // empty "Board / No board cards yet" block above the played faces
+    // is noise. Before the hand, and while a board game is still
+    // pre-flop, the empty board stays.
+    final showBoard =
+        step == 0 || state.boardCards.isNotEmpty || played.isEmpty;
     return DekkiFeltSurface(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -237,27 +247,29 @@ class _ReplayFelt extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _FeltHeading(
-              step == 0 ? 'Before the hand' : 'Board',
-              style: headingStyle,
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 58,
-              child: Center(
-                child: state.boardCards.isEmpty
-                    ? const Text('No board cards yet')
-                    : Wrap(
-                        spacing: 6,
-                        children: [
-                          for (final card in state.boardCards)
-                            DekkiPlayingCard(card: card),
-                        ],
-                      ),
+            if (showBoard) ...[
+              _FeltHeading(
+                step == 0 ? 'Before the hand' : 'Board',
+                style: headingStyle,
               ),
-            ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 58,
+                child: Center(
+                  child: state.boardCards.isEmpty
+                      ? const Text('No board cards yet')
+                      : Wrap(
+                          spacing: 6,
+                          children: [
+                            for (final card in state.boardCards)
+                              DekkiPlayingCard(card: card),
+                          ],
+                        ),
+                ),
+              ),
+            ],
             if (state.ownCards.isNotEmpty) ...[
-              const SizedBox(height: 12),
+              if (showBoard) const SizedBox(height: 12),
               _FeltHeading('Your cards', style: headingStyle),
               const SizedBox(height: 8),
               Center(
@@ -271,7 +283,8 @@ class _ReplayFelt extends StatelessWidget {
               ),
             ],
             if (dealt.isNotEmpty) ...[
-              const SizedBox(height: 12),
+              if (showBoard || state.ownCards.isNotEmpty)
+                const SizedBox(height: 12),
               _FeltHeading('Dealt', style: headingStyle),
               const SizedBox(height: 8),
               Wrap(
@@ -281,6 +294,39 @@ class _ReplayFelt extends StatelessWidget {
                 children: [
                   for (final entry in dealt)
                     _DealtCount(memberId: entry.key, count: entry.value),
+                ],
+              ),
+            ],
+            if (played.isNotEmpty) ...[
+              if (showBoard || state.ownCards.isNotEmpty || dealt.isNotEmpty)
+                const SizedBox(height: 12),
+              _FeltHeading('Played', style: headingStyle),
+              const SizedBox(height: 8),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 16,
+                runSpacing: 8,
+                children: [
+                  for (final entry in played)
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 4,
+                          runSpacing: 4,
+                          children: [
+                            for (final card in entry.value)
+                              DekkiPlayingCard(
+                                card: card,
+                                size: PlayingCardSize.small,
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(entry.key),
+                      ],
+                    ),
                 ],
               ),
             ],
