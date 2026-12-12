@@ -14,8 +14,10 @@
 //!    script (Cyrillic `а` for `a`, Greek `ο` for `o`, ...). A name written
 //!    wholly in one non-Latin script is fine;
 //! 5. no blocked or reserved word, matched against a skeleton that folds
-//!    confusables and leetspeak (`0` → `o`, `@` → `a`, ...) so separator
-//!    and leet evasion does not slip past.
+//!    confusables and leetspeak (`0` → `o`, `@` → `a`, ...) and NFKD-folds
+//!    accented and compatibility characters to their base letters, so
+//!    separator, leet, accent and stylized-letter evasion does not slip
+//!    past.
 //!
 //! The rejection carries a stable machine-readable code
 //! ([`NameRejection::code`]) so clients can show a specific message and
@@ -238,11 +240,22 @@ fn has_confusable(name: &str) -> bool {
     has_ascii_letter && has_lookalike
 }
 
-/// The matching skeleton: lowercase, confusables and leet folded to
-/// ASCII, every other character a separator. Used for blocklist and
-/// reserved-word matching only, never stored.
+/// The matching skeleton: NFKD-folded, lowercase, confusables and leet
+/// folded to ASCII, every other character a separator. The NFKD fold
+/// (with combining marks dropped) maps accented letters and
+/// compatibility characters — mathematical bold, circled letters,
+/// ligatures — to their base letters, so an accented or stylized
+/// spelling of a blocked or reserved word matches the same lists as
+/// the plain spelling. Innocent accented or stylized names are
+/// unaffected: the fold is for matching only, never stored. Used for
+/// blocklist and reserved-word matching only.
+///
+/// The Dart mirror has no normalization API, so until its table-based
+/// sync lands, accented and compatibility spellings are caught here
+/// only; the server is authoritative.
 fn skeleton(name: &str) -> String {
-    name.chars()
+    name.nfkd()
+        .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
         .map(|c| {
             let lower = c.to_lowercase().next().unwrap_or(c);
             // Folds run before the ASCII passthrough: leet entries such as
@@ -514,6 +527,61 @@ mod tests {
         assert_eq!(
             validate_name(NameKind::DisplayName, "motherfucker"),
             Err(NameRejection::BlockedWord)
+        );
+    }
+
+    #[test]
+    fn accented_and_compatibility_spellings_match_the_lists() {
+        // An accented vowel must not break up a blocked or reserved
+        // word: the skeleton folds it to its base letter.
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "f\u{fc}ck"),
+            Err(NameRejection::BlockedWord)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "sh\u{ef}t"),
+            Err(NameRejection::BlockedWord)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "\u{e0}dmin"),
+            Err(NameRejection::ReservedWord)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "adm\u{ef}n"),
+            Err(NameRejection::ReservedWord)
+        );
+        // Compatibility characters fold the same way: mathematical
+        // bold, circled letters and the fi ligature.
+        assert_eq!(
+            validate_name(
+                NameKind::DisplayName,
+                "\u{1d41a}\u{1d41d}\u{1d426}\u{1d422}\u{1d427}"
+            ),
+            Err(NameRejection::ReservedWord)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "\u{24d5}\u{24e4}\u{24d2}\u{24da}"),
+            Err(NameRejection::BlockedWord)
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "of\u{fb01}cial"),
+            Err(NameRejection::ReservedWord)
+        );
+        // Innocent accented and stylized names still pass, stored as
+        // written; the fold only affects list matching.
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "Jos\u{e9}").expect("accented name"),
+            "Jos\u{e9}"
+        );
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "\u{1d412}\u{1d41a}\u{1d426}")
+                .expect("stylized name"),
+            "\u{1d412}\u{1d41a}\u{1d426}"
+        );
+        // The innocent-word exceptions still apply after folding.
+        assert_eq!(
+            validate_name(NameKind::DisplayName, "Sc\u{fc}nthorpe").expect("folded exception"),
+            "Sc\u{fc}nthorpe"
         );
     }
 
