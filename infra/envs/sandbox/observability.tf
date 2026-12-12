@@ -15,9 +15,14 @@ variable "observability_alert_email" {
 }
 
 variable "observability_enable_uptime_checks" {
-  description = "Create uptime checks for the sandbox hosts. Leave false (#106): the observability module always creates play, api and info checks together, and the sandbox serves no play/info web app, so enabling this — even once api.sandbox.dekki.games answers — pages permanently on the sandbox apex. Enable only after the module supports an api-only check or sandbox play/info hosts exist."
+  description = "Create uptime checks for the sandbox hosts. Must stay false (#106), enforced by validation below: the observability module always creates play, api and info checks together, and the sandbox serves no play/info web app, so enabling this — even once api.sandbox.dekki.games answers — pages permanently on the sandbox apex. Lift the validation in a reviewed PR only after the module supports an api-only check or sandbox play/info hosts exist."
   type        = bool
   default     = false
+
+  validation {
+    condition     = var.observability_enable_uptime_checks == false
+    error_message = "observability_enable_uptime_checks must stay false in the sandbox root: the observability module's play/info checks would page permanently on the sandbox apex, which serves no web app (#106)."
+  }
 }
 
 module "observability" {
