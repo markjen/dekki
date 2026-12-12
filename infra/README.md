@@ -949,13 +949,18 @@ Firestore runtime binding (`google_project_iam_member.runtime_firestore`,
 `roles/datastore.user` for `dekki-runtime-<env>`, project-level with
 an IAM condition on the `(default)` database) and the billing
 budgets (`google_billing_budget.dekki_staging` /
-`dekki_production`, one per project, 50/90/100% of current spend).
-State at `gs://dekki-tfstate/operator/default.tfstate`. Applied by an
+`dekki_production` / `dekki_sandbox`, one per project, 50/90/100%
+of current spend). State at
+`gs://dekki-tfstate/operator/default.tfstate`. Applied by an
 authorized operator with a user token only — never by CI, and never
 by the `terraform-plan.yml` workflow (it has no plan job for this
-root). The staging binding follows the root's variables; the
-production binding (#304) is a second static resource with
-production values pinned, because this root holds one state file.
+root; credential-free plan tests for it run in `terraform.yml`).
+The staging binding follows the root's variables; the production
+binding (#304) is a second static resource with production values
+pinned, because this root holds one state file. The sandbox
+binding (#106) is pinned the same way but gated off
+(`enable_sandbox_firestore_binding`, default false) until the
+first sandbox apply creates `dekki-runtime-sandbox`.
 
 Why operator-only (#196, owner decision Nov 29, 2026): there is no
 database-level IAM policy, so the binding is project-level, and the
@@ -977,7 +982,12 @@ so the production binding can only be created after the
 production app root creates `dekki-runtime-production` (#304).
 Apply the operator root again after the production app root
 lands; until then the operator plan shows the one pending create,
-which is expected, not drift.
+which is expected, not drift. The sandbox binding avoids that
+pending create by staying gated off: the sandbox budget in this
+root can be applied before the first sandbox apply, and the
+operator flips `enable_sandbox_firestore_binding` in their
+tfvars and re-applies this root after that apply creates
+`dekki-runtime-sandbox` (#106).
 
 Budgets moved here from `infra/modules/observability` (Dec 4 2026):
 budgets live on the billing account, and the apply identities hold
@@ -986,9 +996,15 @@ time refreshing the budget resource with 403 (deploy run
 47397082615) — the same reason the Firestore binding lives here
 (#196). The budget resources were moved with `terraform state mv`
 from the staging and production env-root states (no
-destroy/recreate); the amounts are the $100 placeholders from the
-module. The budget's `budget_filter.projects` uses the project
-NUMBER, not the ID: the API stores the number, so the ID form
+destroy/recreate); the staging/production amounts are the $100
+placeholders from the module. The sandbox budget (#106) was
+defined directly in this root with a separate, tighter $25
+placeholder (`sandbox_monthly_budget_usd`, validated to at most
+the $100 staging/production placeholder): the sandbox is a public
+endpoint that scales to zero under a 2-instance cap, so its
+alert threshold should fire well before the other environments'.
+The budget's `budget_filter.projects` uses the project NUMBER,
+not the ID: the API stores the number, so the ID form
 showed a perpetual diff on every plan (seen on the #53 prod
 apply, Dec 1 2026). There is no `all_updates_rule` block: the API
 drops an all-defaults block (live describe shows `allUpdatesRule`

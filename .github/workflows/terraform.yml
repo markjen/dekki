@@ -1,6 +1,6 @@
 # Terraform checks: format and validate every root, plus credential-free
-# plan tests of the app module and the sandbox root (terraform test
-# with a mock provider).
+# plan tests of the app module, the sandbox root and the operator
+# root (terraform test with a mock provider).
 #
 # Runs WITHOUT cloud credentials on purpose: untrusted PRs must never get
 # Google access. `terraform validate` needs no credentials
@@ -93,8 +93,10 @@ jobs:
   # plan against a mock provider. The sandbox root (#106) is in the
   # matrix so its isolation guardrails (project/domain pins,
   # instance cap, uptime checks off) are exercised on every infra
-  # PR, not only when someone runs them by hand. Runs without cloud
-  # credentials, like the jobs above.
+  # PR, not only when someone runs them by hand; the operator root
+  # is in the matrix so the sandbox budget scope and the gated
+  # sandbox Firestore binding (#106) are exercised the same way.
+  # Runs without cloud credentials, like the jobs above.
   terraform-test:
     strategy:
       fail-fast: false
@@ -102,6 +104,7 @@ jobs:
         root:
           - infra/modules/app
           - infra/envs/sandbox
+          - infra/operator
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
