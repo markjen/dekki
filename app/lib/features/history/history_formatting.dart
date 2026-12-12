@@ -169,24 +169,45 @@ String chipEntryTitle(ChipEntry entry, {int? handNumber}) {
 }
 
 /// One group of hands sharing a game and a completion date, in the order
-/// the API returned them (newest first).
-typedef HandGroup = ({String game, DateTime? date, List<HandSummary> hands});
+/// the API returned them (newest first). [inProgress] hands have no
+/// outcome yet; a finished group can still have a null [date] when the
+/// API carries no completion time for it.
+typedef HandGroup = ({
+  String game,
+  DateTime? date,
+  bool inProgress,
+  List<HandSummary> hands,
+});
 
 /// Groups hands by game and completion date, preserving API order.
-/// In-progress hands (no completion time) group under a null date.
+///
+/// In-progress is the outcome, not the absence of a completion time:
+/// the server does not record completion times yet
+/// (`completedAtUnixMs` stays unset), so played and void hands also
+/// arrive dateless and must not merge into — or be labelled as — the
+/// in-progress group.
 List<HandGroup> groupHandsByGameAndDate(List<HandSummary> hands) {
   final groups = <HandGroup>[];
   for (final hand in hands) {
-    final completed = handCompletedAt(hand);
+    final inProgress = hand.outcome == HandOutcome.HAND_OUTCOME_UNSPECIFIED;
+    final completed = inProgress ? null : handCompletedAt(hand);
     final date = completed == null
         ? null
         : DateTime(completed.year, completed.month, completed.day);
     final game = gameName(hand.rules);
     final index = groups.indexWhere(
-      (group) => group.game == game && group.date == date,
+      (group) =>
+          group.game == game &&
+          group.date == date &&
+          group.inProgress == inProgress,
     );
     if (index < 0) {
-      groups.add((game: game, date: date, hands: [hand]));
+      groups.add((
+        game: game,
+        date: date,
+        inProgress: inProgress,
+        hands: [hand],
+      ));
     } else {
       groups[index].hands.add(hand);
     }
@@ -194,11 +215,16 @@ List<HandGroup> groupHandsByGameAndDate(List<HandSummary> hands) {
   return groups;
 }
 
-/// Header label for a [HandGroup]: `Texas Hold'em · Nov 27, 2026`, or
-/// `Texas Hold'em · In progress` for hands with no completion time.
+/// Header label for a [HandGroup]: `Texas Hold'em · Nov 27, 2026`,
+/// `Texas Hold'em · In progress` while the hands have no outcome, or
+/// `Texas Hold'em · Date unknown` for finished hands the API gives no
+/// completion time.
 String handGroupLabel(HandGroup group) {
-  if (group.date == null) {
+  if (group.inProgress) {
     return '${group.game} · In progress';
+  }
+  if (group.date == null) {
+    return '${group.game} · Date unknown';
   }
   return '${group.game} · ${formatHistoryDate(group.date!)}';
 }
