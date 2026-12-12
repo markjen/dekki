@@ -10,8 +10,9 @@
 /// pumps only a non-tappable row. Here the sheet is checked as a
 /// screen reader meets it: the tappable row is one enabled button
 /// node carrying label and value together, with a tap action, while
-/// the non-tappable rows stay plain text with no button role and no
-/// tap action.
+/// each non-tappable row is one plain node carrying its label and
+/// value together (the row's [InkWell] semantics node merges the
+/// two texts), with no button role and no tap action.
 library;
 
 import 'dart:ui' as ui;
@@ -126,10 +127,21 @@ void main() {
         // Neither half of the row is left behind as its own node.
         expect(_labelled(nodes, 'Stack'), isEmpty);
         expect(_labelled(nodes, '760'), isEmpty);
-        // The plain rows stay plain text: no button role, no tap.
-        for (final label in ['Seat', 'Seat 2', 'Ready', 'Not ready']) {
+        // The plain rows stay plain: each is one node carrying
+        // label and value together (merged by the row's InkWell
+        // semantics node), with no button role and no tap action,
+        // and neither half left behind as its own node.
+        for (final half in ['Seat', 'Seat 2', 'Ready', 'Not ready']) {
+          expect(_labelled(nodes, half), isEmpty, reason: half);
+        }
+        for (final label in ['Seat\nSeat 2', 'Ready\nNot ready']) {
           final row = _labelled(nodes, label);
-          expect(row, hasLength(1), reason: label);
+          expect(
+            row,
+            hasLength(1),
+            reason:
+                '$label in ${nodes.map((n) => n.label).where((l) => l.isNotEmpty).toList()}',
+          );
           expect(row.single.flagsCollection.isButton, isFalse, reason: label);
           expect(
             row.single.hasAction(ui.SemanticsAction.tap),
