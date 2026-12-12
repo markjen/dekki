@@ -111,10 +111,19 @@ NameValidation validateName(NameKind kind, String raw) {
     return const NameValidation.invalid(NameRejection.confusable);
   }
   final skeleton = _skeleton(trimmed);
-  if (_containsBlockedWord(skeleton)) {
+  // Repeated-letter evasion (`fuuuck`, `admiiin`) breaks the plain
+  // skeleton match, so the lists are also matched against a variant
+  // with runs of 3+ identical characters collapsed to one. The plain
+  // skeleton is checked too, so entries that are themselves a run
+  // (`xxx`, `kkk`) keep matching. Mirrors `validate_name` in
+  // `crates/service/src/safety/names.rs`.
+  final collapsed = _collapseRepeated(skeleton);
+  if (_containsBlockedWord(skeleton) ||
+      (collapsed != skeleton && _containsBlockedWord(collapsed))) {
     return const NameValidation.invalid(NameRejection.blockedWord);
   }
-  if (_containsReservedWord(skeleton)) {
+  if (_containsReservedWord(skeleton) ||
+      (collapsed != skeleton && _containsReservedWord(collapsed))) {
     return const NameValidation.invalid(NameRejection.reservedWord);
   }
   return NameValidation.valid(trimmed);
@@ -334,6 +343,29 @@ String _skeleton(String name) {
       continue;
     }
     out.write(' ');
+  }
+  return out.toString();
+}
+
+/// The skeleton with every run of 3+ identical characters collapsed to
+/// one (`fuuuck` → `fuck`, `staaaff` → `staff`). Runs of two are left
+/// alone: double letters are ordinary spelling (`bookkeeper`), and
+/// collapsing them would create false matches (squeezed `nigger` is
+/// `niger`). Matching only, never stored. Mirrors `collapse_repeated`
+/// in `crates/service/src/safety/names.rs`.
+String _collapseRepeated(String skeleton) {
+  final out = StringBuffer();
+  var i = 0;
+  while (i < skeleton.length) {
+    var j = i + 1;
+    while (j < skeleton.length && skeleton[j] == skeleton[i]) {
+      j++;
+    }
+    final keep = j - i >= 3 ? 1 : j - i;
+    for (var k = 0; k < keep; k++) {
+      out.write(skeleton[i]);
+    }
+    i = j;
   }
   return out.toString();
 }
