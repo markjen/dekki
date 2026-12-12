@@ -1719,7 +1719,7 @@ mod tests {
         assert_eq!(hand.outcome, dekki_proto::v1::HandOutcome::Played as i32);
         assert_eq!(hand.completed_at_unix_ms, 1_000);
         assert_eq!(
-            hand.scores.iter().map(|score| score.points).sum::<i32>(),
+            hand.scores.iter().map(|score| score.points).sum::<i64>(),
             1,
             "the winner's point is recorded"
         );
