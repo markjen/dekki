@@ -62,6 +62,12 @@ variable "state_bucket_name" {
   default     = "dekki-tfstate"
 }
 
+variable "enable_sandbox_iam_reader_members" {
+  description = "Plan the sandbox audit-bucket/timer-queue IAM-reader members (#106). Default false: dekki-audit-sandbox and dekki-timers-sandbox do not exist until the first sandbox apply creates them, and an IAM member on a nonexistent bucket or queue would fail a bootstrap apply. Flip to true and re-apply this root after that first sandbox apply."
+  type        = bool
+  default     = false
+}
+
 variable "operator_email" {
   description = "Human operator who runs the first apply and holds state admin while bootstrap applies are operator-driven. No default: supply via terraform.tfvars (operator) or TF_VAR_OPERATOR_EMAIL (plan workflow)."
   type        = string

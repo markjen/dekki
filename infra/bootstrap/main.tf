@@ -563,14 +563,16 @@ resource "google_project_iam_member" "plan_production_cross_project_service_usag
 # (#106): the sandbox application root now exists in code
 # (infra/envs/sandbox), and the role itself is project-level, so it
 # can be created before the first sandbox apply. The bucket/queue
-# members below still exclude the sandbox — dekki-audit-sandbox and
-# dekki-timers-sandbox do not exist until that first apply creates
-# them, and an IAM member on a nonexistent bucket or queue would
-# fail a bootstrap apply; add the sandbox members (and the
-# production cross-project pair) in the bootstrap change that
-# follows the first sandbox apply. Lives in bootstrap (not the
-# application roots) because the application roots have no grant to
-# the plan identities, and the apply identities cannot create custom
+# members below include the sandbox only behind
+# var.enable_sandbox_iam_reader_members (default false, #106):
+# dekki-audit-sandbox and dekki-timers-sandbox do not exist until
+# that first apply creates them, and an IAM member on a nonexistent
+# bucket or queue would fail a bootstrap apply; the operator flips
+# the gate and re-applies this root after the first sandbox apply,
+# mirroring the operator root's sandbox Firestore gate. Lives in
+# bootstrap (not the application roots) because the application
+# roots have no grant to the plan identities, and the apply
+# identities cannot create custom
 # roles; the grant lands via the operator bootstrap apply after
 # merge, like #199.
 resource "google_project_iam_custom_role" "app_iam_reader" {
@@ -596,31 +598,31 @@ resource "google_project_iam_custom_role" "app_iam_reader" {
 # get the cross-project grant on staging (mirrors
 # plan_production_cross_project_viewer): the bootstrap root plan runs
 # as the production plan identity and refreshes these bindings in
-# every project. Sandbox members are excluded until the first
-# sandbox apply creates the bucket and queue (see the role above).
-resource "google_storage_bucket_iam_member" "audit_iam_reader" {
-  for_each = merge(
-    { for k, sa in google_service_account.plan : "plan-${k}" => { env = k, sa = sa } if k != "sandbox" },
-    { for k, sa in google_service_account.apply : "apply-${k}" => { env = k, sa = sa } if k != "sandbox" },
-    { for k, v in local.envs : "plan-production-${k}" => { env = k, sa = google_service_account.plan["production"] } if k != "sandbox" && k != "production" },
-    { for k, v in local.envs : "apply-production-${k}" => { env = k, sa = google_service_account.apply["production"] } if k != "sandbox" && k != "production" },
+# every project. Sandbox members (own plan/apply plus the production
+# cross-project pair) are gated off until the first sandbox apply
+# creates the bucket and queue (see the role above).
+locals {
+  iam_reader_members = merge(
+    { for k, sa in google_service_account.plan : "plan-${k}" => { env = k, sa = sa } if k != "sandbox" || var.enable_sandbox_iam_reader_members },
+    { for k, sa in google_service_account.apply : "apply-${k}" => { env = k, sa = sa } if k != "sandbox" || var.enable_sandbox_iam_reader_members },
+    { for k, v in local.envs : "plan-production-${k}" => { env = k, sa = google_service_account.plan["production"] } if k != "production" && (k != "sandbox" || var.enable_sandbox_iam_reader_members) },
+    { for k, v in local.envs : "apply-production-${k}" => { env = k, sa = google_service_account.apply["production"] } if k != "production" && (k != "sandbox" || var.enable_sandbox_iam_reader_members) },
   )
+}
+
+resource "google_storage_bucket_iam_member" "audit_iam_reader" {
+  for_each = local.iam_reader_members
 
   bucket = "dekki-audit-${each.value.env}"
   role   = google_project_iam_custom_role.app_iam_reader[each.value.env].id
   member = "serviceAccount:${each.value.sa.email}"
 }
 
-# Queue location is us-central1 in both application roots
-# (infra/envs/staging and infra/envs/production default var.region
-# to us-central1); update this if an environment moves regions.
+# Queue location is us-central1 in every application root
+# (infra/envs/* default var.region to us-central1); update this if
+# an environment moves regions.
 resource "google_cloud_tasks_queue_iam_member" "timers_iam_reader" {
-  for_each = merge(
-    { for k, sa in google_service_account.plan : "plan-${k}" => { env = k, sa = sa } if k != "sandbox" },
-    { for k, sa in google_service_account.apply : "apply-${k}" => { env = k, sa = sa } if k != "sandbox" },
-    { for k, v in local.envs : "plan-production-${k}" => { env = k, sa = google_service_account.plan["production"] } if k != "sandbox" && k != "production" },
-    { for k, v in local.envs : "apply-production-${k}" => { env = k, sa = google_service_account.apply["production"] } if k != "sandbox" && k != "production" },
-  )
+  for_each = local.iam_reader_members
 
   project  = local.envs[each.value.env].project_id
   location = "us-central1"
