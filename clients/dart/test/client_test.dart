@@ -104,7 +104,7 @@ void main() {
   );
 
   test(
-    'setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips and moveDeal send the same commands as the TS helpers',
+    'setReady, setSeat, act, endHand, leaveSession, rotateInvite, archive, restore, resetChips, moveDeal and setDefaultStack send the same commands as the TS helpers',
     () async {
       final sent = <({Uri url, ApplyCommandRequest request})>[];
       final client = DekkiClient(
@@ -229,8 +229,18 @@ void main() {
         ),
       );
       await client.moveDeal('table', 1);
+      await client.setDefaultStack(
+        'table',
+        Int64(1000),
+        options: ApplyOptions(
+          requestId: 'set-default-stack-request',
+          expectedStateVersion: Int64(14),
+          authorityEpoch: Int64(3),
+        ),
+      );
+      await client.setDefaultStack('table', Int64(500));
 
-      expect(sent, hasLength(19));
+      expect(sent, hasLength(21));
       for (final entry in sent) {
         expect(
           entry.url.toString(),
@@ -407,6 +417,28 @@ void main() {
       expect(movedDefault.moveDeal.seatNumber, 1);
       expect(movedDefault.requestId, isNotEmpty);
       expect(movedDefault.expectedStateVersion, Int64.ZERO);
+
+      final defaulted = sent[19].request;
+      expect(defaulted.sessionId, 'table');
+      expect(defaulted.requestId, 'set-default-stack-request');
+      expect(defaulted.expectedStateVersion, Int64(14));
+      expect(defaulted.authorityEpoch, Int64(3));
+      expect(
+        defaulted.whichCommand(),
+        ApplyCommandRequest_Command.setDefaultStack,
+      );
+      expect(defaulted.setDefaultStack, Int64(1000));
+
+      // Default options still send the setDefaultStack command, with a
+      // generated request ID rather than an empty one.
+      final defaultedDefault = sent[20].request;
+      expect(
+        defaultedDefault.whichCommand(),
+        ApplyCommandRequest_Command.setDefaultStack,
+      );
+      expect(defaultedDefault.setDefaultStack, Int64(500));
+      expect(defaultedDefault.requestId, isNotEmpty);
+      expect(defaultedDefault.expectedStateVersion, Int64.ZERO);
     },
   );
 

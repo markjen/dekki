@@ -465,6 +465,24 @@ class DekkiClient {
     ),
   );
 
+  /// Set the default stack for newly funded players to [stack]. Leader
+  /// only, between hands; moves no chips. This is the stack [resetChips]
+  /// restores funded members to.
+  Future<ApplyCommandResponse> setDefaultStack(
+    String sessionId,
+    Int64 stack, {
+    ApplyOptions options = const ApplyOptions(),
+  }) => applyCommand(
+    ApplyCommandRequest(
+      sessionId: sessionId,
+      requestId: options.requestId ?? newRequestId(),
+      expectedStateVersion: options.expectedStateVersion ?? Int64.ZERO,
+      authorityEpoch: options.authorityEpoch ?? Int64.ZERO,
+      expectedTurnToken: options.expectedTurnToken ?? Int64.ZERO,
+      setDefaultStack: stack,
+    ),
+  );
+
   /// Page events after a cursor. `nextCursor` is the cursor to pass next;
   /// `hasMore` says another page follows. When the cursor has fallen out of
   /// the retained log the server answers with a `resetSnapshot` instead of
