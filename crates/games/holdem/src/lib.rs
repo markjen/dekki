@@ -446,9 +446,16 @@ impl State {
     /// that admits no action either.
     fn is_live_turn(&self, seat: Seat) -> bool {
         let i = Self::idx(seat);
-        // The pinned blinds and raise size are checked by the
-        // Verus-proved `blind_raise_consistent` (#79): the
-        // model's `SmallBlind`/`BigBlind`/`lastFullRaise`
+        // Live betting is checked by the Verus-proved
+        // `betting_is_live` (#79): the model's active outcome
+        // with at least two contenders (`spec/HoldemBetting.tla`)
+        // — a recorded outcome or a sole contender means the
+        // hand is already decided. The turn seat itself is
+        // checked by the Verus-proved `seat_can_act` (#79): the
+        // model's `CanAct` membership, not folded and holding
+        // chips. The pinned blinds and raise size are checked
+        // by the Verus-proved `blind_raise_consistent` (#79):
+        // the model's `SmallBlind`/`BigBlind`/`lastFullRaise`
         // invariant (`spec/HoldemBetting.tla`) — positive
         // ordered blinds, and the last full raise between the
         // big blind and `max(big_blind, current_bet)`. The
@@ -456,10 +463,9 @@ impl State {
         // `is_seated` (#79): the model's `button \in Seats`
         // (`spec/HoldemPots.tla`), which pot decomposition
         // already refuses to settle without.
-        if self.outcome.is_some()
-            || self.folded[i]
-            || self.stacks[i] == 0
-            || self.contenders().len() < 2
+        let contender_count = u64::try_from(self.contenders().len()).unwrap_or(u64::MAX);
+        if !dekki_ledger::betting_is_live(self.outcome.is_some(), contender_count)
+            || !dekki_ledger::seat_can_act(self.folded[i], self.stacks[i])
             || !dekki_ledger::is_seated(u64::from(self.button.0), u64::from(self.seats()))
             || !dekki_ledger::blind_raise_consistent(
                 self.config.small_blind,

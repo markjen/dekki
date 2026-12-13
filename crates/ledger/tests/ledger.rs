@@ -16,8 +16,8 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
-    aggressor_consistent, best_rank, blind_payment, blind_raise_consistent, call_payment,
-    check_is_free, chips_conserved, contributes_to_layer, contribution_consistent,
+    aggressor_consistent, best_rank, betting_is_live, blind_payment, blind_raise_consistent,
+    call_payment, check_is_free, chips_conserved, contributes_to_layer, contribution_consistent,
     count_contributor, count_winner, current_bet_consistent, eligible_for_layer,
     extend_layer_amount, is_new_level, is_refund_layer, is_seated, is_tied_best,
     last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
@@ -2308,6 +2308,39 @@ fn chips_conserved_is_the_models_conservation_invariant() {
                 chips_conserved(checked_total, issued),
                 checked_total == Some(issued),
                 "{checked_total:?} {issued}"
+            );
+        }
+    }
+}
+
+#[test]
+fn betting_is_live_is_the_models_active_outcome() {
+    // The Verus contract (#79) pins live betting to the model's
+    // active outcome with at least two contenders
+    // (`spec/HoldemBetting.tla`): a fold win is exactly one
+    // contender and a showdown needs at least two. These cases
+    // pin the same decision at the API the Hold'em live-turn
+    // guard calls.
+    // No outcome recorded and two or more contenders: live.
+    assert!(betting_is_live(false, 2));
+    assert!(betting_is_live(false, 6));
+    assert!(betting_is_live(false, u64::MAX));
+    // A sole contender has already won by folds, and zero
+    // contenders is no hand at all: not live either way.
+    assert!(!betting_is_live(false, 1));
+    assert!(!betting_is_live(false, 0));
+    // A recorded outcome is never live, however many contenders
+    // a restored state still lists.
+    assert!(!betting_is_live(true, 2));
+    assert!(!betting_is_live(true, 6));
+    assert!(!betting_is_live(true, 0));
+    // Every decision is exactly the model condition restated.
+    for outcome_present in [false, true] {
+        for contender_count in [0, 1, 2, 6] {
+            assert_eq!(
+                betting_is_live(outcome_present, contender_count),
+                !outcome_present && contender_count >= 2,
+                "{outcome_present} {contender_count}"
             );
         }
     }

@@ -86,17 +86,18 @@
 //! emptiness predicate [`unseated_seat_is_empty`], and the
 //! last-aggressor consistency predicate
 //! [`aggressor_consistent`], the current-bet consistency
-//! predicate [`current_bet_consistent`], and the
-//! chip-conservation predicate [`chips_conserved`] (#79).
+//! predicate [`current_bet_consistent`], the chip-conservation
+//! predicate [`chips_conserved`], and the live-betting
+//! predicate [`betting_is_live`] (#79).
 
 mod verified;
 
 pub use verified::pots::{
-    add_credit_amount, aggressor_consistent, best_rank, blind_payment, blind_raise_consistent,
-    call_payment, check_is_free, chips_conserved, contributes_to_layer, contribution_consistent,
-    count_contributor, count_winner, current_bet_consistent, eligible_for_layer,
-    extend_layer_amount, is_new_level, is_refund_layer, is_seated, is_tied_best,
-    last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
+    add_credit_amount, aggressor_consistent, best_rank, betting_is_live, blind_payment,
+    blind_raise_consistent, call_payment, check_is_free, chips_conserved, contributes_to_layer,
+    contribution_consistent, count_contributor, count_winner, current_bet_consistent,
+    eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
+    is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_is_contender, seat_needs_action,
