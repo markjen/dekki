@@ -38,10 +38,13 @@
 //! the model's `Winners` and its `Distance`), as is the run-merging
 //! step ([`extend_layer_amount`]: extending a merged run by one
 //! same-contributor segment adds that segment's width times the
-//! contributor count, the model's `Width`/`Pot` merging), and the
-//! Hold'em module calls them for every layer instead of comparing
-//! or multiplying inline. Distinct-level compression and global
-//! conservation stay in the Hold'em module under proptest.
+//! contributor count, the model's `Width`/`Pot` merging), and
+//! distinct-level compression ([`is_new_level`]: scanning amounts in
+//! ascending order keeps exactly the positive levels strictly above
+//! the last kept one, the model's `Levels`), and the Hold'em module
+//! calls them for every layer instead of comparing or multiplying
+//! inline. Global conservation stays in the Hold'em module under
+//! proptest.
 
 // The standalone verifier enables this cfg without a Cargo dependency on
 // vstd; the cfg is declared in the workspace Cargo.toml so a typo still warns.
@@ -186,6 +189,45 @@ verus! {
             },
     {
         amount_so_far.checked_add(layer_amount(segment_start, segment_end, contributors)?)
+    }
+}
+
+/// Whether `level` is kept when compressing contribution amounts
+/// scanned in ascending order into the distinct positive levels:
+/// kept exactly when it is a positive level (the model's
+/// `Levels == 1..MaxContribution`, `spec/HoldemPots.tla` — zero is
+/// not a layer) and strictly above `previous_kept`, the last level
+/// kept so far. Duplicate amounts and zero contributions drop out,
+/// so the kept levels are the distinct positive contribution
+/// levels in strictly ascending order, and every segment between
+/// consecutive kept levels has one contributor set.
+#[cfg(not(dekki_verus))]
+pub fn is_new_level(level: u64, previous_kept: Option<u64>) -> bool {
+    level > 0
+        && match previous_kept {
+            None => true,
+            Some(previous) => previous < level,
+        }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the keep decision to exactly a positive level
+// strictly above the last kept one.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn is_new_level(level: u64, previous_kept: Option<u64>) -> (result: bool)
+        ensures
+            result == (level > 0
+                && match previous_kept {
+                    None => true,
+                    Some(previous) => previous < level,
+                }),
+    {
+        level > 0
+            && match previous_kept {
+                None => true,
+                Some(previous) => previous < level,
+            }
     }
 }
 

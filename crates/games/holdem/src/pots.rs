@@ -29,8 +29,9 @@
 //! `dekki_ledger::eligible_for_layer`,
 //! `dekki_ledger::is_refund_layer`, `dekki_ledger::is_tied_best`,
 //! `dekki_ledger::odd_chip_distance`,
-//! `dekki_ledger::same_contributor_membership`, and
-//! `dekki_ledger::winner_share`
+//! `dekki_ledger::same_contributor_membership`,
+//! `dekki_ledger::winner_share`, and
+//! `dekki_ledger::is_new_level`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
 //! (refusing overflow), extending a merged run by one
@@ -46,11 +47,13 @@
 //! contributor-set equality between consecutive levels to every
 //! seat's membership being unchanged (the per-seat half of the
 //! model's `Contributors(h) = Contributors(l)`), which decides
-//! whether segments merge into one run.
-//! Distinct-level compression and global
-//! conservation are still checked here with proptest, the fallback
-//! recorded in #46; a Verus proof of that remainder remains open on
-//! #79.
+//! whether segments merge into one run, and distinct-level
+//! compression to keeping exactly the positive levels strictly
+//! above the last kept one when scanning sorted amounts (the
+//! model's `Levels`), so duplicates and zero contributions drop
+//! out. Global conservation is still checked here with proptest,
+//! the fallback recorded in #46; a Verus proof of that remainder
+//! remains open on #79.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -173,14 +176,21 @@ pub fn decompose(
         }
     }
 
-    // Distinct positive contribution levels, ascending.
-    let mut levels: Vec<u64> = contrib
-        .values()
-        .copied()
-        .filter(|&amount| amount > 0)
-        .collect();
+    // Distinct positive contribution levels, ascending: sort the
+    // contribution amounts, then keep each level the Verus-proved
+    // `is_new_level` (#79) accepts — positive and strictly above
+    // the last kept level — so zero contributions and duplicate
+    // amounts drop out (the model's `Levels`).
+    let mut levels: Vec<u64> = contrib.values().copied().collect();
     levels.sort_unstable();
-    levels.dedup();
+    let mut last_kept: Option<u64> = None;
+    levels.retain(|&level| {
+        let keep = dekki_ledger::is_new_level(level, last_kept);
+        if keep {
+            last_kept = Some(level);
+        }
+        keep
+    });
     if levels.is_empty() {
         return Ok(Vec::new());
     }
@@ -559,6 +569,37 @@ mod tests {
             credits(&pots).expect("credits"),
             vec![(Seat(1), 10), (Seat(2), 10), (Seat(3), 10)]
         );
+    }
+
+    #[test]
+    fn duplicate_and_zero_contributions_compress_to_distinct_levels() {
+        // Distinct-level compression is the Verus-proved
+        // `is_new_level` (#79): scanning sorted amounts keeps
+        // exactly the positive levels strictly above the last kept
+        // one. A and B put in 10, C 4, D nothing: the distinct
+        // levels are 4 and 10 — no zero level, no duplicate 10 —
+        // so heights 1-4 (three contributors, 12 chips) and 5-10
+        // (two contributors, 12 chips) are the only layers.
+        let contributions = seats(&[10, 10, 4, 0]);
+        let best = rank("As Ad Ac Ah Ks Qd 2c");
+        let worse = rank("As Kd Qc Jh Td 2c 3s");
+        let ranks = vec![(Seat(1), best), (Seat(2), worse), (Seat(3), worse)];
+        let pots = decompose(&contributions, &[], &ranks, Seat(1), 4).expect("decompose");
+        assert_eq!(pots.len(), 2);
+        assert_eq!(pots[0].amount, 12);
+        assert_eq!(pots[0].eligible, vec![Seat(1), Seat(2), Seat(3)]);
+        assert_eq!(pots[1].amount, 12);
+        assert_eq!(pots[1].eligible, vec![Seat(1), Seat(2)]);
+        assert_eq!(
+            settle(&contributions, &[], &ranks, Seat(1), 4).expect("settle"),
+            vec![(Seat(1), 24)]
+        );
+        // Every seat at one level compresses to a single layer,
+        // however many seats share it.
+        let contributions = seats(&[7, 7, 7]);
+        let pots = decompose(&contributions, &[], &[], Seat(1), 3).expect("decompose");
+        assert_eq!(pots.len(), 1);
+        assert_eq!(pots[0].amount, 21);
     }
 
     #[test]

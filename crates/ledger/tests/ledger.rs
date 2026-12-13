@@ -16,8 +16,8 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, contributes_to_layer,
-    eligible_for_layer, extend_layer_amount, is_refund_layer, is_tied_best, layer_amount,
-    odd_chip_distance, same_contributor_membership, split_pot, winner_share,
+    eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_tied_best,
+    layer_amount, odd_chip_distance, same_contributor_membership, split_pot, winner_share,
 };
 use proptest::prelude::*;
 
@@ -577,6 +577,46 @@ fn winner_tie_selection_and_odd_chip_order_match_the_model() {
     );
     assert_eq!(odd_chip_distance(1, u64::MAX, u64::MAX), Some(0));
     assert_eq!(odd_chip_distance(u64::MAX, 1, u64::MAX), Some(u64::MAX - 2));
+}
+
+#[test]
+fn is_new_level_compresses_to_distinct_positive_levels() {
+    // The Verus contract (#79) pins the keep decision to exactly a
+    // positive level strictly above the last kept one (the model's
+    // `Levels`, `spec/HoldemPots.tla`); these cases pin the same
+    // predicate at the API the Hold'em module calls, including the
+    // boundaries.
+    // The first positive level is always kept, however small or
+    // large; zero is not a layer and never is.
+    assert!(is_new_level(1, None));
+    assert!(is_new_level(u64::MAX, None));
+    assert!(!is_new_level(0, None));
+    // A level strictly above the last kept one is new; a duplicate
+    // of it, or anything at or below it, drops out.
+    assert!(is_new_level(10, Some(4)));
+    assert!(is_new_level(5, Some(4)));
+    assert!(!is_new_level(4, Some(4)));
+    assert!(!is_new_level(3, Some(4)));
+    assert!(!is_new_level(0, Some(4)));
+    // The extremes: nothing is above the maximum level, and the
+    // maximum is new above anything below it.
+    assert!(is_new_level(u64::MAX, Some(u64::MAX - 1)));
+    assert!(!is_new_level(u64::MAX, Some(u64::MAX)));
+    assert!(!is_new_level(1, Some(u64::MAX)));
+    // Scanning sorted amounts with the predicate keeps exactly the
+    // distinct positive levels, strictly ascending.
+    let mut last_kept = None;
+    let kept: Vec<u64> = [0, 0, 4, 4, 10, 10, 10]
+        .into_iter()
+        .filter(|&level| {
+            let keep = is_new_level(level, last_kept);
+            if keep {
+                last_kept = Some(level);
+            }
+            keep
+        })
+        .collect();
+    assert_eq!(kept, vec![4, 10]);
 }
 
 #[test]
