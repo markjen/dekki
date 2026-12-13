@@ -564,13 +564,18 @@ impl State {
         if !river_aggressor_ok || !aggressor_ok {
             return false;
         }
-        let conserved = self
+        // Chip conservation is checked by the Verus-proved
+        // `chips_conserved` (#79): the model's `LC!Conserved`
+        // invariant (`spec/LedgerCore.tla`, via
+        // `spec/HoldemBetting.tla`) — the checked sum of stacks
+        // and contributions equals the issued total, and an
+        // overflowing sum is never conserved.
+        let checked_total = self
             .stacks
             .iter()
             .chain(self.contribution.iter())
-            .try_fold(0u64, |sum, &chips| sum.checked_add(chips))
-            .is_some_and(|total| total == self.issued);
-        if !conserved {
+            .try_fold(0u64, |sum, &chips| sum.checked_add(chips));
+        if !dekki_ledger::chips_conserved(checked_total, self.issued) {
             return false;
         }
         // The same Verus-proved `seat_needs_action` (#79) that
