@@ -20,7 +20,7 @@ use dekki_ledger::{
     eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
     is_tied_best, layer_amount, may_raise_after, min_full_wager_target, next_clockwise_seat,
     odd_chip_distance, opening_current_bet, same_contributor_membership, seat_needs_action,
-    split_pot, uncalled_excess_amount, wager_range, winner_share,
+    split_pot, street_ready_to_close, uncalled_excess_amount, wager_range, winner_share,
 };
 use proptest::prelude::*;
 
@@ -1359,4 +1359,30 @@ fn seat_needs_action_is_the_models_needs_action() {
             }
         }
     }
+}
+
+#[test]
+fn street_ready_to_close_is_the_models_street_ready_to_close() {
+    // The Verus contract (#79) pins the decision to the model's
+    // `StreetReadyToClose` (`spec/HoldemBetting.tla`): at most one
+    // contender, or nobody needs to act. These cases pin the same
+    // decision at the API the Hold'em module calls, including
+    // boundaries.
+    // A fold win closes the street even if the count of seats
+    // needing action is somehow nonzero.
+    assert!(street_ready_to_close(0, 0));
+    assert!(street_ready_to_close(1, 0));
+    assert!(street_ready_to_close(1, 3));
+    assert!(street_ready_to_close(0, 2));
+    // Nobody needs to act: the street closes with any number of
+    // contenders (everyone matched, or all-in).
+    assert!(street_ready_to_close(2, 0));
+    assert!(street_ready_to_close(9, 0));
+    assert!(street_ready_to_close(u64::MAX, 0));
+    // Two or more contenders and anyone still to act: betting
+    // continues.
+    assert!(!street_ready_to_close(2, 1));
+    assert!(!street_ready_to_close(2, 2));
+    assert!(!street_ready_to_close(10, 1));
+    assert!(!street_ready_to_close(u64::MAX, u64::MAX));
 }
