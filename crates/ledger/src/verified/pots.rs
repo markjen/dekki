@@ -360,3 +360,47 @@ verus! {
         })
     }
 }
+
+/// One tied winner's share of a split pot: the winner at position
+/// `index` in odd-chip order receives `base + 1` chips when it is
+/// among the first `odd` winners (the odd chips from
+/// [`split_pot`]) and `base` otherwise — the per-winner half of
+/// the model's `TiedShare`, so every share is `base` or
+/// `base + 1` and tied shares differ by at most one chip
+/// (`spec/HoldemPots.tla`).
+///
+/// `None` only when the extra chip would overflow `u64` — the
+/// caller refuses the payout rather than wrapping the share.
+/// A split from [`split_pot`] never reaches it (`odd > 0` means at
+/// least two winners, so `base` is at most half the pot).
+#[cfg(not(dekki_verus))]
+pub fn winner_share(base: u64, odd: u64, index: u64) -> Option<u64> {
+    if index < odd {
+        base.checked_add(1)
+    } else {
+        Some(base)
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the share to `base + 1` exactly for the first
+// `odd` positions and `base` for the rest, with refusal exactly
+// the overflowing extra chip.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn winner_share(base: u64, odd: u64, index: u64) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => index < odd && base == u64::MAX,
+                Some(share) => (index < odd
+                        && (share as int) == (base as int) + 1)
+                    || (index >= odd && share == base),
+            },
+    {
+        if index < odd {
+            base.checked_add(1)
+        } else {
+            Some(base)
+        }
+    }
+}

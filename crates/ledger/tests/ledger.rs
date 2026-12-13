@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, contributes_to_layer,
     eligible_for_layer, extend_layer_amount, is_refund_layer, is_tied_best, layer_amount,
-    odd_chip_distance, split_pot,
+    odd_chip_distance, split_pot, winner_share,
 };
 use proptest::prelude::*;
 
@@ -544,6 +544,35 @@ fn winner_tie_selection_and_odd_chip_order_match_the_model() {
     );
     assert_eq!(odd_chip_distance(1, u64::MAX, u64::MAX), Some(0));
     assert_eq!(odd_chip_distance(u64::MAX, 1, u64::MAX), Some(u64::MAX - 2));
+}
+
+#[test]
+fn winner_share_pays_the_odd_chips_first_or_refuses() {
+    // The Verus contract (#79) pins each tied winner's share to
+    // `base + 1` for the first `odd` positions in odd-chip order
+    // and `base` for the rest (the model's `TiedShare`,
+    // `spec/HoldemPots.tla`), refusing exactly an overflowing
+    // extra chip; these cases pin the same share at the API the
+    // Hold'em module calls, including the boundaries.
+    // 10 chips among 3 winners: base 3, one odd chip.
+    assert_eq!(winner_share(3, 1, 0), Some(4));
+    assert_eq!(winner_share(3, 1, 1), Some(3));
+    assert_eq!(winner_share(3, 1, 2), Some(3));
+    // No odd chips: every winner gets exactly the base, however
+    // far down the order.
+    assert_eq!(winner_share(5, 0, 0), Some(5));
+    assert_eq!(winner_share(5, 0, u64::MAX), Some(5));
+    // The boundary is strict: index == odd is the first winner
+    // without an extra chip.
+    assert_eq!(winner_share(0, 2, 1), Some(1));
+    assert_eq!(winner_share(0, 2, 2), Some(0));
+    // The extra chip may reach exactly u64::MAX but not pass it;
+    // past the odd positions the maximum base pays out as-is.
+    assert_eq!(winner_share(u64::MAX - 1, 1, 0), Some(u64::MAX));
+    assert_eq!(winner_share(u64::MAX, 1, 0), None);
+    assert_eq!(winner_share(u64::MAX, 1, 1), Some(u64::MAX));
+    assert_eq!(winner_share(u64::MAX, u64::MAX, u64::MAX - 1), None);
+    assert_eq!(winner_share(u64::MAX, u64::MAX, u64::MAX), Some(u64::MAX));
 }
 
 #[derive(Clone, Debug)]
