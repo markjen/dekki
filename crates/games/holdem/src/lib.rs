@@ -1014,7 +1014,12 @@ impl Holdem {
         // (#79): the model's `Min(stack[p], owed)` in `Call(p)`
         // (`spec/HoldemBetting.tla`), `None` when nothing is owed.
         let call_amount = dekki_ledger::call_payment(stack, state.current_bet, street_bet);
-        let fold = call_amount.is_some();
+        // The offered fold is the Verus-proved `seat_owes_chips`
+        // (#79): the model's `streetBet[p] < currentBet` guard in
+        // `Fold(p)` (`spec/HoldemBetting.tla`) — fold is offered
+        // exactly while the seat still owes chips, which is also
+        // exactly when `call_payment` above returns an amount.
+        let fold = dekki_ledger::seat_owes_chips(street_bet, state.current_bet);
         // A restored state may carry a street bet and stack whose total
         // overflows `u64`; no wager or all-in total is representable
         // then, so offer neither instead of panicking. Engine states
@@ -1035,9 +1040,7 @@ impl Holdem {
         // and as a bet/raise exactly when a wager is legal.
         let all_in_total = match max_target {
             Some(max_target)
-                if stack > 0
-                    && ((call_amount.is_some() && max_target <= state.current_bet)
-                        || wager.is_some()) =>
+                if stack > 0 && ((fold && max_target <= state.current_bet) || wager.is_some()) =>
             {
                 Some(max_target)
             }
@@ -1515,7 +1518,10 @@ impl GameModule for Holdem {
                 });
             }
             Action::Fold => {
-                if next.street_bet[i] >= next.current_bet {
+                // The same Verus-proved `seat_owes_chips` (#79) the
+                // legal options offer: the model's
+                // `streetBet[p] < currentBet` guard in `Fold(p)`.
+                if !dekki_ledger::seat_owes_chips(next.street_bet[i], next.current_bet) {
                     return Err(Error::IllegalAction);
                 }
                 next.folded[i] = true;
@@ -1542,8 +1548,10 @@ impl GameModule for Holdem {
                     .ok_or(Error::Overflow)?;
                 if target <= next.current_bet {
                     // All-in call (possibly short): the stack does not
-                    // cover what is owed.
-                    if next.street_bet[i] >= next.current_bet {
+                    // cover what is owed. The Verus-proved
+                    // `seat_owes_chips` (#79) is the model's
+                    // `streetBet[p] < currentBet` guard in `Call(p)`.
+                    if !dekki_ledger::seat_owes_chips(next.street_bet[i], next.current_bet) {
                         return Err(Error::IllegalAction);
                     }
                     let paid = next.stacks[i];
