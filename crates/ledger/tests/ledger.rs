@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, contributes_to_layer,
     eligible_for_layer, extend_layer_amount, is_refund_layer, is_tied_best, layer_amount,
-    odd_chip_distance, split_pot, winner_share,
+    odd_chip_distance, same_contributor_membership, split_pot, winner_share,
 };
 use proptest::prelude::*;
 
@@ -499,6 +499,39 @@ fn layer_selection_matches_contributors_contenders_and_refund() {
     assert!(!is_refund_layer(0));
     assert!(!is_refund_layer(2));
     assert!(!is_refund_layer(u64::MAX));
+}
+
+#[test]
+fn same_contributor_membership_matches_contributor_set_equality() {
+    // The Verus contract (#79) pins membership equality to
+    // contributing to both levels or neither — the per-seat half of
+    // the model's `Contributors(h) = Contributors(l)`
+    // (`spec/HoldemPots.tla`, `Width`); these cases pin the same
+    // predicate at the API the Hold'em module calls, including the
+    // boundaries.
+    // Contributes to both levels, including exactly at the higher.
+    assert!(same_contributor_membership(10, 4, 10));
+    assert!(same_contributor_membership(10, 10, 4));
+    assert!(same_contributor_membership(u64::MAX, 1, u64::MAX));
+    // Contributes to neither: below both levels, or no contribution.
+    assert!(same_contributor_membership(3, 4, 10));
+    assert!(same_contributor_membership(0, 1, 2));
+    // Membership changes exactly when the contribution reaches one
+    // level but not the other — the seat drops out of the higher
+    // layer, so the contributor sets differ and segments do not
+    // merge.
+    assert!(!same_contributor_membership(4, 4, 10));
+    assert!(!same_contributor_membership(9, 4, 10));
+    assert!(!same_contributor_membership(10, 10, 11));
+    // Level zero is not a layer: nobody contributes to it, so it
+    // matches only a level the seat also misses.
+    assert!(same_contributor_membership(0, 0, 1));
+    assert!(same_contributor_membership(10, 0, 11));
+    assert!(!same_contributor_membership(10, 0, 10));
+    assert!(same_contributor_membership(u64::MAX, 0, 0));
+    // The same level always has the same membership.
+    assert!(same_contributor_membership(7, 7, 7));
+    assert!(same_contributor_membership(0, 0, 0));
 }
 
 #[test]

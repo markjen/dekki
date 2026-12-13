@@ -49,14 +49,15 @@
 //! [`contributes_to_layer`], [`eligible_for_layer`], and
 //! [`is_refund_layer`], winner tie-selection [`is_tied_best`],
 //! odd-chip order [`odd_chip_distance`], the run-merging step
-//! [`extend_layer_amount`], and the per-winner share
+//! [`extend_layer_amount`], contributor-set equality
+//! [`same_contributor_membership`], and the per-winner share
 //! [`winner_share`] (#79).
 
 mod verified;
 
 pub use verified::pots::{
     contributes_to_layer, eligible_for_layer, extend_layer_amount, is_refund_layer, is_tied_best,
-    layer_amount, odd_chip_distance, split_pot, winner_share,
+    layer_amount, odd_chip_distance, same_contributor_membership, split_pot, winner_share,
 };
 
 use std::collections::BTreeMap;
