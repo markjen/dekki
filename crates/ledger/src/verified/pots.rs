@@ -140,7 +140,11 @@
 //! shared by every betting action), and the pot-holds-chips
 //! predicate ([`pot_holds_chips`]: a positive amount must be
 //! paid out and a zero amount credits nobody, the payout half
-//! of the model's `LayerConservation`).
+//! of the model's `LayerConservation`), and the
+//! all-in-is-call predicate ([`all_in_is_call`]: an all-in
+//! target not exceeding the current bet is a call, the model's
+//! `Call(p)` case at `target = maxTarget`, while a target above
+//! it is a wager).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -2591,5 +2595,36 @@ verus! {
             result == (amount > 0),
     {
         amount > 0
+    }
+}
+
+/// Whether an all-in is a call rather than a wager: exactly
+/// when the all-in target (the street bet plus the whole stack
+/// behind, the model's `maxTarget` in `WagerTo(p, target)`,
+/// `spec/HoldemBetting.tla`) does not exceed the current bet
+/// (`all_in_target <= current_bet`). At or below the current
+/// bet the seat is matching what is owed — possibly short, when
+/// the stack does not cover it — which is the model's `Call(p)`
+/// case (including the all-in call for less); above it the seat
+/// is raising, the `WagerTo(p, maxTarget)` case, and the wager
+/// legality rules decide whether it stands. The Hold'em module
+/// calls this in its `Action::AllIn` path to classify the
+/// all-in, so the call/wager split keys on the proved
+/// predicate rather than an inline comparison.
+#[cfg(not(dekki_verus))]
+pub fn all_in_is_call(all_in_target: u64, current_bet: u64) -> bool {
+    all_in_target <= current_bet
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning all-in-is-call to exactly a target not exceeding
+// the current bet.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn all_in_is_call(all_in_target: u64, current_bet: u64) -> (result: bool)
+        ensures
+            result == (all_in_target <= current_bet),
+    {
+        all_in_target <= current_bet
     }
 }
