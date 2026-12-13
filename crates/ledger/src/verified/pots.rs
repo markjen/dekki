@@ -123,7 +123,9 @@
 //! covers the street bet and equals it preflop, the model's
 //! `contribution`/`streetBet` invariant), and the seat-count
 //! validity predicate ([`seat_count_is_valid`]: a table seats
-//! 2..=10, the engine's `MAX_SEATS` bound).
+//! 2..=10, the engine's `MAX_SEATS` bound), and the
+//! enough-players predicate ([`has_enough_players`]: at least
+//! two seats hold chips, so a hand can be dealt).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -2373,5 +2375,33 @@ verus! {
             result == (2 <= seat_count && seat_count <= 10),
     {
         2 <= seat_count && seat_count <= 10
+    }
+}
+
+/// Whether enough seats hold chips to deal a hand: exactly
+/// when at least two seats are eligible
+/// (`eligible_count >= 2`). Fewer than two seats holding
+/// chips leaves no opponent to contest the pot and no pair
+/// to post the blinds, so the deal entry points refuse it
+/// as `Error::TooFewPlayers`, and the blind-seat selection
+/// requires it as a precondition. The Hold'em module calls
+/// this at every deal entry point and in the blind-seat
+/// precondition, so the enough-players decision is the same
+/// proved predicate rather than an inline count comparison.
+#[cfg(not(dekki_verus))]
+pub fn has_enough_players(eligible_count: u64) -> bool {
+    eligible_count >= 2
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning enough players to exactly at least two
+// eligible seats.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn has_enough_players(eligible_count: u64) -> (result: bool)
+        ensures
+            result == (eligible_count >= 2),
+    {
+        eligible_count >= 2
     }
 }

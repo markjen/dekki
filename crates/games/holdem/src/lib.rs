@@ -893,8 +893,11 @@ impl Holdem {
         // The per-seat state arrays hold only MAX_SEATS seats, so a
         // larger seat count cannot make Seat(11+) a blind seat.
         let seat_count = seat_count.min(MAX_SEATS as u8);
+        // Enough players is the Verus-proved
+        // `has_enough_players` (#79): at least two eligible
+        // seats, so the blinds have a pair to post them.
         assert!(
-            eligible.len() >= 2
+            dekki_ledger::has_enough_players(u64::try_from(eligible.len()).unwrap_or(u64::MAX))
                 && eligible.contains(&button)
                 && eligible.iter().all(|seat| {
                     dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count))
@@ -956,7 +959,11 @@ impl Holdem {
             .filter(|&(_, &stack)| stack > 0)
             .map(|(index, _)| Seat((index + 1) as u8))
             .collect();
-        if eligible.len() < 2 {
+        // Enough players is the Verus-proved
+        // `has_enough_players` (#79): at least two seats
+        // hold chips, so the hand has an opponent and a
+        // blind pair.
+        if !dekki_ledger::has_enough_players(u64::try_from(eligible.len()).unwrap_or(u64::MAX)) {
             return Err(Error::TooFewPlayers);
         }
         // Button membership is the Verus-proved `is_seated`
@@ -1546,7 +1553,11 @@ impl GameModule for Holdem {
             .filter(|&(_, &stack)| stack > 0)
             .map(|(index, _)| Seat(u8::try_from(index + 1).unwrap_or(u8::MAX)))
             .collect();
-        if eligible.len() < 2 {
+        // Enough players is the Verus-proved
+        // `has_enough_players` (#79): at least two seats
+        // hold chips, so the hand has an opponent and a
+        // blind pair.
+        if !dekki_ledger::has_enough_players(u64::try_from(eligible.len()).unwrap_or(u64::MAX)) {
             return Err(Error::TooFewPlayers);
         }
         let button = eligible[usize::try_from(

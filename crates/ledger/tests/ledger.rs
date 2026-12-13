@@ -19,9 +19,9 @@ use dekki_ledger::{
     aggressor_consistent, best_rank, betting_is_live, betting_resumes, blind_payment,
     blind_raise_consistent, call_payment, check_is_free, chips_conserved, contributes_to_layer,
     contribution_consistent, count_contributor, count_winner, current_bet_consistent,
-    eligible_for_layer, extend_layer_amount, hand_must_reveal, is_fold_win, is_new_level,
-    is_refund_layer, is_seated, is_tied_best, last_acted_marker_consistent, layer_amount,
-    max_wager_target, may_raise_after, min_full_wager_target, next_clockwise_seat,
+    eligible_for_layer, extend_layer_amount, hand_must_reveal, has_enough_players, is_fold_win,
+    is_new_level, is_refund_layer, is_seated, is_tied_best, last_acted_marker_consistent,
+    layer_amount, max_wager_target, may_raise_after, min_full_wager_target, next_clockwise_seat,
     next_last_full_raise, odd_chip_distance, offered_all_in_total, opening_current_bet,
     river_aggressor_consistent, same_contributor_membership, seat_can_act, seat_count_is_valid,
     seat_is_contender, seat_needs_action, seat_owes_chips, showdown_is_all_in, split_pot,
@@ -2488,6 +2488,29 @@ fn seat_count_is_valid_is_two_to_ten() {
             seat_count_is_valid(seat_count),
             (2..=10).contains(&seat_count),
             "{seat_count}"
+        );
+    }
+}
+
+#[test]
+fn has_enough_players_is_at_least_two() {
+    // The Verus contract (#79) pins enough players to
+    // exactly at least two eligible seats: fewer leaves no
+    // opponent and no blind pair, refused as
+    // Error::TooFewPlayers by the deal entry points. These
+    // cases pin the same decision at the API they call.
+    assert!(!has_enough_players(0));
+    assert!(!has_enough_players(1));
+    assert!(has_enough_players(2));
+    assert!(has_enough_players(3));
+    assert!(has_enough_players(10));
+    assert!(has_enough_players(u64::MAX));
+    // Every decision is exactly the rule restated.
+    for eligible_count in [0, 1, 2, 3, 10, u64::MAX] {
+        assert_eq!(
+            has_enough_players(eligible_count),
+            eligible_count >= 2,
+            "{eligible_count}"
         );
     }
 }
