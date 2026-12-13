@@ -84,7 +84,9 @@
 //! ([`seat_can_act`]: a contender that still holds chips, the
 //! model's `CanAct`), and the per-seat contender predicate
 //! ([`seat_is_contender`]: a seat that has not folded, the model's
-//! `Contenders`).
+//! `Contenders`), and the free-check predicate
+//! ([`check_is_free`]: the seat has already matched the current
+//! bet, the model's `streetBet[p] = currentBet` in `Check(p)`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -1271,5 +1273,35 @@ verus! {
             result == !folded,
     {
         !folded
+    }
+}
+
+/// Whether one seat may check for free: the bet-matching half of
+/// the model's `Check(p)` (`spec/HoldemBetting.tla`), whose guard
+/// is `streetBet[p] = currentBet`. A seat that has already matched
+/// the current bet — including the opening seat on a street where
+/// nobody has bet, both at zero — owes nothing and may check;
+/// below the current bet it owes chips and must call, fold, or
+/// raise instead, and above it (a restored state no engine street
+/// produces, since a wager raises `current_bet` with the bet) the
+/// guard likewise refuses a check. The remaining `Check(p)`
+/// conditions — the seat is the turn and the street is not ready
+/// to close — stay with the Hold'em module, which calls this for
+/// both the offered option and the applied action so they agree.
+#[cfg(not(dekki_verus))]
+pub fn check_is_free(street_bet: u64, current_bet: u64) -> bool {
+    street_bet == current_bet
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the decision to exactly the model's
+// `Check(p)` bet-matching guard — street bet equals current bet.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn check_is_free(street_bet: u64, current_bet: u64) -> (result: bool)
+        ensures
+            result == (street_bet == current_bet),
+    {
+        street_bet == current_bet
     }
 }

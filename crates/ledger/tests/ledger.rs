@@ -16,12 +16,12 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
-    best_rank, blind_payment, call_payment, contributes_to_layer, count_contributor, count_winner,
-    eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
-    is_tied_best, layer_amount, may_raise_after, min_full_wager_target, next_clockwise_seat,
-    odd_chip_distance, opening_current_bet, same_contributor_membership, seat_can_act,
-    seat_is_contender, seat_needs_action, split_pot, street_ready_to_close, uncalled_excess_amount,
-    wager_range, winner_share,
+    best_rank, blind_payment, call_payment, check_is_free, contributes_to_layer, count_contributor,
+    count_winner, eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer,
+    is_seated, is_tied_best, layer_amount, may_raise_after, min_full_wager_target,
+    next_clockwise_seat, odd_chip_distance, opening_current_bet, same_contributor_membership,
+    seat_can_act, seat_is_contender, seat_needs_action, split_pot, street_ready_to_close,
+    uncalled_excess_amount, wager_range, winner_share,
 };
 use proptest::prelude::*;
 
@@ -1431,5 +1431,36 @@ fn seat_is_contender_is_the_models_contenders() {
     // Every decision is exactly the model's membership restated.
     for folded in [false, true] {
         assert_eq!(seat_is_contender(folded), !folded, "{folded}");
+    }
+}
+
+#[test]
+fn check_is_free_is_the_models_check_guard() {
+    // The Verus contract (#79) pins the decision to the model's
+    // `Check(p)` guard `streetBet[p] = currentBet`
+    // (`spec/HoldemBetting.tla`): a seat may check exactly when it
+    // has already matched the current bet. These cases pin the
+    // same decision at the API the Hold'em module calls, including
+    // boundaries.
+    // Matched bets check for free, including a fresh street at zero.
+    assert!(check_is_free(0, 0));
+    assert!(check_is_free(2, 2));
+    assert!(check_is_free(u64::MAX, u64::MAX));
+    // Below the current bet the seat owes chips and cannot check.
+    assert!(!check_is_free(0, 2));
+    assert!(!check_is_free(1, 2));
+    assert!(!check_is_free(0, u64::MAX));
+    // Above the current bet (restored states only) also refuses.
+    assert!(!check_is_free(2, 0));
+    assert!(!check_is_free(u64::MAX, 0));
+    // Every decision is exactly the model's guard restated.
+    for street_bet in [0u64, 1, 2, 10, u64::MAX] {
+        for current_bet in [0u64, 1, 2, 10, u64::MAX] {
+            assert_eq!(
+                check_is_free(street_bet, current_bet),
+                street_bet == current_bet,
+                "{street_bet} {current_bet}"
+            );
+        }
     }
 }

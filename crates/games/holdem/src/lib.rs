@@ -1006,7 +1006,10 @@ impl Holdem {
         let i = State::idx(seat);
         let street_bet = state.street_bet[i];
         let stack = state.stacks[i];
-        let check = street_bet == state.current_bet;
+        // The offered check is the Verus-proved `check_is_free`
+        // (#79): the model's `streetBet[p] = currentBet` guard in
+        // `Check(p)` (`spec/HoldemBetting.tla`).
+        let check = dekki_ledger::check_is_free(street_bet, state.current_bet);
         // The exact call amount is the Verus-proved `call_payment`
         // (#79): the model's `Min(stack[p], owed)` in `Call(p)`
         // (`spec/HoldemBetting.tla`), `None` when nothing is owed.
@@ -1481,7 +1484,10 @@ impl GameModule for Holdem {
         let i = State::idx(seat);
         match action {
             Action::Check => {
-                if next.street_bet[i] != next.current_bet {
+                // The same Verus-proved `check_is_free` (#79) the
+                // legal options offer: the model's
+                // `streetBet[p] = currentBet` guard in `Check(p)`.
+                if !dekki_ledger::check_is_free(next.street_bet[i], next.current_bet) {
                     return Err(Error::IllegalAction);
                 }
                 next.last_acted_bet[i] = Some(next.street_bet[i]);
