@@ -53,7 +53,9 @@
 //! winner count adds exactly one, the divisor in the model's
 //! `TiedShare`), and seat membership
 //! ([`is_seated`]: a seat is in the hand exactly when it lies in
-//! `1..=seat_count`, the model's `Seats`), and the
+//! `1..=seat_count`, the model's `Seats`), and the clockwise seat
+//! successor ([`next_clockwise_seat`]: a seated seat advances by one
+//! and the last seat wraps to seat 1, the model's `NextCW`), and the
 //! Hold'em module calls them for every layer instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -681,5 +683,38 @@ verus! {
             result == (1 <= seat && seat <= seat_count),
     {
         seat >= 1 && seat <= seat_count
+    }
+}
+
+/// The next seat clockwise from `seat` in a hand of `seat_count`
+/// seats: a seated seat advances by one and the last seat wraps to
+/// seat 1 — the model's `NextCW(p, n) == (p % n) + 1`
+/// (`spec/HoldemBetting.tla`), which anchors the blind seats, the
+/// preflop and postflop first actors, turn advance, and show order.
+/// A seat at or past the count also wraps to seat 1, preserving the
+/// Hold'em helpers' existing degenerate-input wrap, and seat 0
+/// advances to seat 1.
+#[cfg(not(dekki_verus))]
+pub fn next_clockwise_seat(seat: u64, seat_count: u64) -> u64 {
+    if seat >= seat_count { 1 } else { seat + 1 }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning a seated seat's successor to the model's
+// `NextCW` — one clockwise, wrapping from the last seat to seat 1
+// and staying seated — with the degenerate wrap preserved.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn next_clockwise_seat(seat: u64, seat_count: u64) -> (result: u64)
+        ensures
+            seat < seat_count ==> result == seat + 1,
+            seat >= seat_count ==> result == 1,
+            (1 <= seat && seat <= seat_count) ==> (1 <= result && result <= seat_count),
+    {
+        if seat >= seat_count {
+            1
+        } else {
+            seat + 1
+        }
     }
 }

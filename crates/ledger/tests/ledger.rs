@@ -18,7 +18,7 @@ use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     best_rank, contributes_to_layer, count_contributor, count_winner, eligible_for_layer,
     extend_layer_amount, is_new_level, is_refund_layer, is_seated, is_tied_best, layer_amount,
-    odd_chip_distance, same_contributor_membership, split_pot, winner_share,
+    next_clockwise_seat, odd_chip_distance, same_contributor_membership, split_pot, winner_share,
 };
 use proptest::prelude::*;
 
@@ -930,4 +930,37 @@ fn is_seated_is_exactly_the_seat_range() {
     assert!(!is_seated(11, 10));
     assert!(is_seated(u64::MAX, u64::MAX));
     assert!(!is_seated(u64::MAX, 10));
+}
+
+#[test]
+fn next_clockwise_seat_advances_and_wraps() {
+    // The Verus contract (#79) pins the successor to the model's
+    // `NextCW(p, n) == (p % n) + 1` (`spec/HoldemBetting.tla`); these
+    // cases pin the same decision at the API the Hold'em module
+    // calls, including the boundaries.
+    assert_eq!(next_clockwise_seat(1, 9), 2);
+    assert_eq!(next_clockwise_seat(8, 9), 9);
+    // The last seat wraps to seat 1, heads-up included.
+    assert_eq!(next_clockwise_seat(9, 9), 1);
+    assert_eq!(next_clockwise_seat(1, 2), 2);
+    assert_eq!(next_clockwise_seat(2, 2), 1);
+    assert_eq!(next_clockwise_seat(10, 10), 1);
+    // Degenerate input keeps the helpers' existing wrap: a seat at
+    // or past the count (or any seat with no table) wraps to seat 1,
+    // and seat 0 advances to seat 1.
+    assert_eq!(next_clockwise_seat(11, 10), 1);
+    assert_eq!(next_clockwise_seat(0, 9), 1);
+    assert_eq!(next_clockwise_seat(1, 0), 1);
+    assert_eq!(next_clockwise_seat(0, 0), 1);
+    assert_eq!(next_clockwise_seat(u64::MAX, u64::MAX), 1);
+    assert_eq!(next_clockwise_seat(u64::MAX - 1, u64::MAX), u64::MAX);
+    // Every seated seat's successor stays seated, at every table
+    // size the module deals.
+    for seat_count in 2..=10u64 {
+        for seat in 1..=seat_count {
+            let next = next_clockwise_seat(seat, seat_count);
+            assert!(is_seated(next, seat_count), "{seat} of {seat_count}");
+            assert_eq!(next, seat % seat_count + 1);
+        }
+    }
 }

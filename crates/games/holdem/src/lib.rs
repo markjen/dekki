@@ -550,11 +550,10 @@ impl State {
 
     /// The next seat clockwise from `seat` (wrapping within the hand).
     fn next_clockwise(&self, seat: Seat) -> Seat {
-        Seat(if seat.0 >= self.seats() {
-            1
-        } else {
-            seat.0 + 1
-        })
+        // The successor is the Verus-proved `next_clockwise_seat`
+        // (#79): the model's `NextCW`, wrapping from the last seat
+        // to seat 1 and staying seated.
+        Seat(dekki_ledger::next_clockwise_seat(u64::from(seat.0), u64::from(self.seats())) as u8)
     }
 
     /// The first seat clockwise from `start` (inclusive) among
@@ -753,14 +752,19 @@ pub enum Error {
 /// `seats` (all seats are in `seats` at least once: `seat` itself when
 /// eligible).
 fn next_in(seat: Seat, seats: &[Seat], seat_count: u8) -> Seat {
-    let mut next = Seat(if seat.0 >= seat_count { 1 } else { seat.0 + 1 });
+    // Each step is the Verus-proved `next_clockwise_seat` (#79):
+    // the model's `NextCW`, wrapping from the last seat to seat 1.
+    let step = |seat: Seat| {
+        Seat(dekki_ledger::next_clockwise_seat(u64::from(seat.0), u64::from(seat_count)) as u8)
+    };
+    let mut next = step(seat);
     // Bounded: an eligible set with no seat in `1..=seat_count` is a
     // caller bug, and must fail loudly instead of cycling forever.
     for _ in 0..seat_count {
         if seats.contains(&next) {
             return next;
         }
-        next = Seat(if next.0 >= seat_count { 1 } else { next.0 + 1 });
+        next = step(next);
     }
     panic!("blind_seats needs at least two eligible seats in 1..={seat_count}");
 }
