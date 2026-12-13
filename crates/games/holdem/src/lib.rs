@@ -980,23 +980,16 @@ impl Holdem {
         // then, so offer neither instead of panicking. Engine states
         // cannot overflow: the deal-time stack sum is checked.
         let max_target = street_bet.checked_add(stack);
-        let wager = match max_target {
-            Some(max_target)
-                if state.may_raise(seat)
-                    && state.can_act().iter().any(|&other| other != seat)
-                    && max_target > state.current_bet =>
-            {
-                // Minimum full bet/raise is the Verus-proved
-                // `min_full_wager_target` (#79): the model's
-                // `minFullTarget` in `WagerTo(p, target)`
-                // (`spec/HoldemBetting.tla`). When only a short
-                // all-in raise is possible the all-in total is the
-                // minimum.
-                let min_full =
-                    dekki_ledger::min_full_wager_target(state.current_bet, state.last_full_raise);
-                Some((min_full.min(max_target), max_target))
-            }
-            _ => None,
+        // The offered range is the Verus-proved `wager_range` (#79):
+        // `(min(minFullTarget, maxTarget), maxTarget)` in
+        // `WagerTo(p, target)` (`spec/HoldemBetting.tla`), present
+        // exactly when the all-in total fits and exceeds the
+        // current bet. The reopening and other-contender guards are
+        // the model's remaining `WagerTo` conditions.
+        let wager = if state.may_raise(seat) && state.can_act().iter().any(|&other| other != seat) {
+            dekki_ledger::wager_range(street_bet, stack, state.current_bet, state.last_full_raise)
+        } else {
+            None
         };
         // All-in is legal as a call when it does not exceed `current_bet`,
         // and as a bet/raise exactly when a wager is legal.

@@ -60,8 +60,9 @@
 //! [`next_clockwise_seat`], the exact call amount
 //! [`call_payment`], the minimum full wager target
 //! [`min_full_wager_target`], the action-reopening predicate
-//! [`may_raise_after`], and the uncalled-excess amount
-//! [`uncalled_excess_amount`] (#79).
+//! [`may_raise_after`], the uncalled-excess amount
+//! [`uncalled_excess_amount`], and the legal wager range
+//! [`wager_range`] (#79).
 
 mod verified;
 
@@ -70,7 +71,7 @@ pub use verified::pots::{
     count_winner, eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer,
     is_seated, is_tied_best, layer_amount, may_raise_after, min_full_wager_target,
     next_clockwise_seat, odd_chip_distance, same_contributor_membership, split_pot,
-    uncalled_excess_amount, winner_share,
+    uncalled_excess_amount, wager_range, winner_share,
 };
 
 use std::collections::BTreeMap;

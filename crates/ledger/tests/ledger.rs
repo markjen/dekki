@@ -19,7 +19,7 @@ use dekki_ledger::{
     best_rank, call_payment, contributes_to_layer, count_contributor, count_winner,
     eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
     is_tied_best, layer_amount, may_raise_after, min_full_wager_target, next_clockwise_seat,
-    odd_chip_distance, same_contributor_membership, split_pot, uncalled_excess_amount,
+    odd_chip_distance, same_contributor_membership, split_pot, uncalled_excess_amount, wager_range,
     winner_share,
 };
 use proptest::prelude::*;
@@ -1153,6 +1153,82 @@ fn uncalled_excess_amount_is_the_models_uncalled_info() {
                 if let Some(excess) = expected {
                     assert!(excess > 0, "{top} {second} {tied_top}");
                     assert_eq!(second + excess, top, "{top} {second} {tied_top}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn wager_range_is_the_models_wager_to_range() {
+    // The Verus contract (#79) pins the offered range to the
+    // model's `WagerTo(p, target)` (`spec/HoldemBetting.tla`):
+    // `maxTarget == streetBet[p] + stack[p]`,
+    // `minFullTarget == currentBet + lastFullRaise`, a legal target
+    // exceeds `currentBet` and is full or all-in; these cases pin
+    // the same decision at the API the Hold'em module calls,
+    // including the boundaries.
+    // A covering stack offers the full-raise minimum to all-in.
+    assert_eq!(wager_range(0, 100, 0, 2), Some((2, 100)));
+    assert_eq!(wager_range(8, 100, 8, 6), Some((14, 108)));
+    assert_eq!(wager_range(2, 100, 8, 6), Some((14, 102)));
+    // Exactly enough for a full raise: the range is that target.
+    assert_eq!(wager_range(8, 6, 8, 6), Some((14, 14)));
+    // Only a short all-in raise is possible: the all-in total is
+    // both ends of the range.
+    assert_eq!(wager_range(8, 3, 8, 6), Some((11, 11)));
+    assert_eq!(wager_range(2, 7, 8, 6), Some((9, 9)));
+    // The all-in total does not exceed the current bet: at most a
+    // call, so no wager range.
+    assert_eq!(wager_range(8, 0, 8, 6), None);
+    assert_eq!(wager_range(2, 6, 8, 6), None);
+    assert_eq!(wager_range(2, 3, 8, 6), None);
+    assert_eq!(wager_range(0, 0, 0, 2), None);
+    // An all-in total overflowing `u64` (a restored state) offers
+    // no range instead of wrapping.
+    assert_eq!(wager_range(u64::MAX, 1, 8, 6), None);
+    assert_eq!(wager_range(8, u64::MAX, 8, 6), None);
+    // A minimum full target saturating at the ceiling is capped at
+    // a representable all-in total below it.
+    assert_eq!(
+        wager_range(0, 100, u64::MAX - 1, u64::MAX),
+        None,
+        "all-in total below the current bet"
+    );
+    assert_eq!(
+        wager_range(u64::MAX - 10, 10, u64::MAX - 10, 100),
+        Some((u64::MAX, u64::MAX))
+    );
+    // Every decision is exactly the model's range: present exactly
+    // when the all-in total fits and exceeds the current bet, never
+    // inverted, topping out at that total, with the minimum the
+    // full-raise target capped at the total.
+    for street_bet in [0u64, 2, 8, 100, u64::MAX - 10, u64::MAX] {
+        for stack in [0u64, 1, 3, 6, 100, u64::MAX] {
+            for current_bet in [0u64, 2, 8, 100, u64::MAX - 10, u64::MAX] {
+                for last_full_raise in [0u64, 1, 2, 6, 100, u64::MAX] {
+                    let expected = match street_bet.checked_add(stack) {
+                        Some(max_target) if max_target > current_bet => Some((
+                            min_full_wager_target(current_bet, last_full_raise).min(max_target),
+                            max_target,
+                        )),
+                        _ => None,
+                    };
+                    assert_eq!(
+                        wager_range(street_bet, stack, current_bet, last_full_raise),
+                        expected,
+                        "{street_bet} {stack} {current_bet} {last_full_raise}"
+                    );
+                    if let Some((min_target, max_target)) = expected {
+                        assert!(
+                            min_target <= max_target,
+                            "{street_bet} {stack} {current_bet} {last_full_raise}"
+                        );
+                        assert!(
+                            max_target > current_bet,
+                            "{street_bet} {stack} {current_bet} {last_full_raise}"
+                        );
+                    }
                 }
             }
         }
