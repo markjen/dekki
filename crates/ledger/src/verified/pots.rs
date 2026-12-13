@@ -2356,6 +2356,10 @@ verus! {
 /// point, so the seat-count decision is the same proved
 /// predicate rather than an inline range check.
 #[cfg(not(dekki_verus))]
+// The comparison spelling is kept identical to the verified
+// body below (the pattern for every predicate in this file),
+// so clippy's range-contains suggestion is declined here.
+#[allow(clippy::manual_range_contains)]
 pub fn seat_count_is_valid(seat_count: u64) -> bool {
     2 <= seat_count && seat_count <= 10
 }
