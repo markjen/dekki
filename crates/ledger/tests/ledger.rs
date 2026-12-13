@@ -16,9 +16,9 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
-    contributes_to_layer, eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer,
-    is_tied_best, layer_amount, odd_chip_distance, same_contributor_membership, split_pot,
-    winner_share,
+    best_rank, contributes_to_layer, eligible_for_layer, extend_layer_amount, is_new_level,
+    is_refund_layer, is_tied_best, layer_amount, odd_chip_distance, same_contributor_membership,
+    split_pot, winner_share,
 };
 use proptest::prelude::*;
 
@@ -832,4 +832,29 @@ fn add_credit_amount_accumulates_exactly_or_refuses() {
     assert_eq!(add_credit_amount(u64::MAX, 1), None);
     assert_eq!(add_credit_amount(u64::MAX - 1, 2), None);
     assert_eq!(add_credit_amount(u64::MAX, u64::MAX), None);
+}
+
+#[test]
+fn best_rank_folds_to_the_maximum_or_stays_missing() {
+    // The Verus contract (#79) pins each fold step to one of the two
+    // ranks, at least each present rank, missing exactly when both
+    // are missing (the maximum half of the model's `Winners`,
+    // `spec/HoldemPots.tla`); these cases pin the same step at the
+    // API the Hold'em module calls, including the boundaries.
+    assert_eq!(best_rank(None, None), None);
+    assert_eq!(best_rank(None, Some(0)), Some(0));
+    assert_eq!(best_rank(Some(0), None), Some(0));
+    assert_eq!(best_rank(Some(3), Some(7)), Some(7));
+    assert_eq!(best_rank(Some(7), Some(3)), Some(7));
+    assert_eq!(best_rank(Some(7), Some(7)), Some(7));
+    assert_eq!(best_rank(Some(u64::MAX), Some(0)), Some(u64::MAX));
+    assert_eq!(best_rank(None, Some(u64::MAX)), Some(u64::MAX));
+    // Folding every contender ends at the true maximum, wherever it
+    // sits, and unranked contenders never lower it.
+    let folded = [Some(3), None, Some(9), Some(4), None]
+        .into_iter()
+        .fold(None, best_rank);
+    assert_eq!(folded, Some(9));
+    let unranked = [None, None].into_iter().fold(None, best_rank);
+    assert_eq!(unranked, None);
 }

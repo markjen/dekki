@@ -34,8 +34,9 @@
 //! ([`same_contributor_membership`]: the per-seat half of the
 //! model's `Contributors(h) = Contributors(l)` in `Width`), as are
 //! winner tie-selection and odd-chip order
-//! ([`is_tied_best`], [`odd_chip_distance`]: the tied-best half of
-//! the model's `Winners` and its `Distance`), as is the run-merging
+//! ([`is_tied_best`], [`best_rank`], [`odd_chip_distance`]: the
+//! tied-best and maximum halves of the model's `Winners` and its
+//! `Distance`), as is the run-merging
 //! step ([`extend_layer_amount`]: extending a merged run by one
 //! same-contributor segment adds that segment's width times the
 //! contributor count, the model's `Width`/`Pot` merging), and
@@ -371,6 +372,53 @@ verus! {
             (Some(rank), Some(best)) => rank == best,
             (None, None) => true,
             _ => false,
+        }
+    }
+}
+
+/// The best packed hand rank so far after folding in one more
+/// contender's rank: the greater of the two, with a missing rank
+/// below every present rank — the maximum half of the model's
+/// `Winners(l) == {i \in Contenders(l) : \A j \in Contenders(l) :
+/// rank[i] >= rank[j]}` (`spec/HoldemPots.tla`). Folding every
+/// eligible contender's rank through this step ends at the true
+/// maximum, which is the `best` [`is_tied_best`] is proved against;
+/// the result is missing only when no contender folded in so far
+/// has a rank.
+#[cfg(not(dekki_verus))]
+pub fn best_rank(best_so_far: Option<u64>, rank: Option<u64>) -> Option<u64> {
+    match (best_so_far, rank) {
+        (Some(best), Some(rank)) => Some(best.max(rank)),
+        (Some(best), None) => Some(best),
+        (None, rank) => rank,
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the result to one of the two ranks, at least
+// each present rank, and missing exactly when both are missing.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn best_rank(best_so_far: Option<u64>, rank: Option<u64>) -> (result: Option<u64>)
+        ensures
+            (result is None) == (best_so_far is None && rank is None),
+            match result {
+                None => true,
+                Some(best) => (best_so_far == Some(best) || rank == Some(best))
+                    && (match best_so_far {
+                        None => true,
+                        Some(previous) => best >= previous,
+                    })
+                    && (match rank {
+                        None => true,
+                        Some(candidate) => best >= candidate,
+                    }),
+            },
+    {
+        match (best_so_far, rank) {
+            (Some(best), Some(rank)) => Some(best.max(rank)),
+            (Some(best), None) => Some(best),
+            (None, rank) => rank,
         }
     }
 }

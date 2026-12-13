@@ -28,6 +28,7 @@
 //! `dekki_ledger::split_pot`, `dekki_ledger::contributes_to_layer`,
 //! `dekki_ledger::eligible_for_layer`,
 //! `dekki_ledger::is_refund_layer`, `dekki_ledger::is_tied_best`,
+//! `dekki_ledger::best_rank`,
 //! `dekki_ledger::odd_chip_distance`,
 //! `dekki_ledger::same_contributor_membership`,
 //! `dekki_ledger::winner_share`,
@@ -41,7 +42,9 @@
 //! tied shares differing by at most one chip, selection to the
 //! model's `Contributors` / `Contenders` / `Refund` cases, winner
 //! tie-selection to equal packed ranks with a missing rank below
-//! every present one, odd-chip order to the model's `Distance`,
+//! every present one and the best rank folded over eligible
+//! contenders to their true maximum, odd-chip order to the model's
+//! `Distance`,
 //! each winner's share to `base + 1` for the first `odd`
 //! winners in that order and `base` for the rest (refusing an
 //! overflowing extra chip instead of wrapping it), and
@@ -317,15 +320,19 @@ fn finish_layer(
     // the Verus-proved `is_tied_best` (#79) over packed rank values
     // (`HandRank::raw` is the total order, so equal packed values are
     // tied hands); a missing rank is below every present rank, so it
-    // ties only when no contender has a rank. Odd-chip order is
-    // clockwise from the seat left of the button (model `Distance`,
-    // the Verus-proved `odd_chip_distance`).
-    let best = eligible
-        .iter()
-        .map(|seat| ranks.get(seat).copied())
-        .max()
-        .flatten()
-        .map(|rank| u64::from(rank.raw()));
+    // ties only when no contender has a rank. The best rank itself is
+    // the fold of the Verus-proved `best_rank` (#79) over the eligible
+    // contenders — each step keeps the greater rank, so the fold ends
+    // at the true maximum (model `Winners`), and a folded seat's rank
+    // never enters it. Odd-chip order is clockwise from the seat left
+    // of the button (model `Distance`, the Verus-proved
+    // `odd_chip_distance`).
+    let best = eligible.iter().fold(None, |best_so_far, seat| {
+        dekki_ledger::best_rank(
+            best_so_far,
+            ranks.get(seat).map(|rank| u64::from(rank.raw())),
+        )
+    });
     let mut winners: Vec<Seat> = eligible
         .iter()
         .copied()
@@ -554,6 +561,24 @@ mod tests {
         let pots = decompose(&contributions, &[Seat(1)], &ranks, Seat(1), 2).expect("decompose");
         assert_eq!(pots[0].winners, vec![Seat(2)]);
         assert_eq!(credits(&pots).expect("credits"), vec![(Seat(2), 20)]);
+    }
+
+    #[test]
+    fn folded_best_hand_does_not_set_the_best_rank() {
+        // The best rank is the fold of the Verus-proved `best_rank`
+        // (#79) over eligible contenders only (model `Winners`): a
+        // folded seat holding the strongest hand neither wins nor
+        // raises the bar the eligible contenders must tie, so the
+        // best eligible hand still takes the pot.
+        let contributions = seats(&[10, 10, 10]);
+        let strongest = rank("As Ks Qs Js Ts 2c 3d");
+        let middle = rank("As Ad Kh Qc Jd 3s 2c");
+        let weakest = rank("7s 5d 4c 3h 2s 9d 8c");
+        let ranks = vec![(Seat(1), strongest), (Seat(2), middle), (Seat(3), weakest)];
+        let pots = decompose(&contributions, &[Seat(1)], &ranks, Seat(1), 3).expect("decompose");
+        assert_eq!(pots[0].eligible, vec![Seat(2), Seat(3)]);
+        assert_eq!(pots[0].winners, vec![Seat(2)]);
+        assert_eq!(credits(&pots).expect("credits"), vec![(Seat(2), 30)]);
     }
 
     #[test]
