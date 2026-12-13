@@ -149,7 +149,17 @@ pub fn evaluate_showdown(
         let Some(rank) = rank else {
             continue;
         };
-        if all_in || best_shown.is_none_or(|best| rank >= best) {
+        // The reveal decision is the Verus-proved
+        // `hand_must_reveal` (#79): the mucking rule in
+        // `docs/rules/holdem.md` §5 — all-in reveals every
+        // contender, otherwise a contender reveals exactly
+        // when first to show or beating/tying the best hand
+        // shown so far, and a strictly worse hand mucks hidden.
+        if dekki_ledger::hand_must_reveal(
+            all_in,
+            u64::from(rank.raw()),
+            best_shown.map(|best| u64::from(best.raw())),
+        ) {
             shown.push(seat);
             best_shown = Some(best_shown.map_or(rank, |best| best.max(rank)));
         } else {
