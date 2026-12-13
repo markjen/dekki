@@ -47,12 +47,14 @@
 //! payout split proved the same way, as are the contributor,
 //! eligibility, and refund selection predicates
 //! [`contributes_to_layer`], [`eligible_for_layer`], and
-//! [`is_refund_layer`] (#79).
+//! [`is_refund_layer`], winner tie-selection [`is_tied_best`], and
+//! odd-chip order [`odd_chip_distance`] (#79).
 
 mod verified;
 
 pub use verified::pots::{
-    contributes_to_layer, eligible_for_layer, is_refund_layer, layer_amount, split_pot,
+    contributes_to_layer, eligible_for_layer, is_refund_layer, is_tied_best, layer_amount,
+    odd_chip_distance, split_pot,
 };
 
 use std::collections::BTreeMap;
