@@ -532,19 +532,30 @@ impl State {
             self.river_aggressor.map(|seat| u64::from(seat.0)),
             self.last_aggressor.map(|seat| u64::from(seat.0)),
         );
-        let aggressor_ok = match self.last_aggressor {
-            Some(aggressor) => {
-                aggressor.0 >= 1
-                    && aggressor.0 <= self.seats()
-                    && !self.folded[Self::idx(aggressor)]
-                    && self.current_bet > 0
-                    && self.street_bet[Self::idx(aggressor)] == self.current_bet
-                    && self.last_acted_bet[Self::idx(aggressor)] == Some(self.current_bet)
-                    && (self.current_bet >= self.config.big_blind
-                        || self.stacks[Self::idx(aggressor)] == 0)
-            }
-            None => self.street == Street::Preflop || self.current_bet == 0,
-        };
+        // The last aggressor is checked by the Verus-proved
+        // `aggressor_consistent` (#79): `apply_wager` is the
+        // only writer, setting it to the wagering seat matched
+        // at the new `current_bet` (all-in when below the big
+        // blind), while the deal and every street close reset
+        // it — so a named aggressor is seated, non-folded, and
+        // matched at a positive bet, and an absent one only
+        // preflop or at a zero bet. The per-seat values are
+        // read only for a seated aggressor; the predicate
+        // refuses an off-table seat on the range alone.
+        let seated_aggressor = self
+            .last_aggressor
+            .filter(|aggressor| aggressor.0 >= 1 && aggressor.0 <= self.seats());
+        let aggressor_ok = dekki_ledger::aggressor_consistent(
+            self.street == Street::Preflop,
+            self.last_aggressor.map(|seat| u64::from(seat.0)),
+            u64::from(self.seats()),
+            seated_aggressor.is_some_and(|aggressor| self.folded[Self::idx(aggressor)]),
+            self.current_bet,
+            seated_aggressor.map_or(0, |aggressor| self.street_bet[Self::idx(aggressor)]),
+            seated_aggressor.and_then(|aggressor| self.last_acted_bet[Self::idx(aggressor)]),
+            self.config.big_blind,
+            seated_aggressor.map_or(0, |aggressor| self.stacks[Self::idx(aggressor)]),
+        );
         if !river_aggressor_ok || !aggressor_ok {
             return false;
         }
