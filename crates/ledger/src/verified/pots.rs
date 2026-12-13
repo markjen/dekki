@@ -108,7 +108,7 @@
 //! `WagerTo(p, target)`), and the offered all-in total
 //! ([`offered_all_in_total`]: that total offered exactly when
 //! chips remain behind and it is legal as a call not exceeding
-//! the the current bet or as a wager, the model's `Call(p)` and
+//! the current bet or as a wager, the model's `Call(p)` and
 //! `WagerTo(p, maxTarget)` cases), and the wager-offer guard
 //! ([`wager_may_be_offered`]: a bet or raise may be offered
 //! exactly when action has reopened for the seat and another
