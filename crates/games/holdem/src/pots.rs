@@ -36,8 +36,9 @@
 //! `dekki_ledger::add_credit_amount`,
 //! `dekki_ledger::count_contributor`,
 //! `dekki_ledger::count_winner`,
-//! `dekki_ledger::is_seated`, and
-//! `dekki_ledger::pot_holds_chips`
+//! `dekki_ledger::is_seated`,
+//! `dekki_ledger::pot_holds_chips`, and
+//! `dekki_ledger::seat_number_is_valid`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
 //! (refusing overflow), extending a merged run by one
@@ -70,7 +71,9 @@
 //! `Cardinality(Winners(l))`, the divisor `TiedShare` splits by),
 //! and seat membership to exactly `1..=seat_count` (the model's
 //! `Seats`, which the button, the folded seats, and every
-//! contribution and rank seat must lie in).
+//! contribution and rank seat must lie in), and payee-seat
+//! validity to exactly a positive seat number (seats are
+//! 1-based, so Seat(0) can never be paid a refund or a share).
 //! Whole-decomposition conservation is still checked here with proptest,
 //! the fallback recorded in #46; a Verus proof of that remainder
 //! remains open on #79.
@@ -403,7 +406,11 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
     let mut totals: BTreeMap<Seat, u64> = BTreeMap::new();
     for pot in pots {
         if let Some(seat) = pot.refund_to {
-            if seat.0 == 0 {
+            // Payee-seat validity is the Verus-proved
+            // `seat_number_is_valid` (#79): seats are 1-based
+            // (the model's `ActiveSeats == 1..nSeats`), so a
+            // refund to Seat(0) would pay nobody.
+            if !dekki_ledger::seat_number_is_valid(u64::from(seat.0)) {
                 return Err(PotsError::BadSeat(seat));
             }
             if !pot.winners.is_empty() {
@@ -430,7 +437,10 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
         // means the divisor counts exactly the winners paid below.
         let mut n = 0u64;
         for (index, seat) in pot.winners.iter().enumerate() {
-            if seat.0 == 0 {
+            // The same Verus-proved `seat_number_is_valid`
+            // (#79): a winner of Seat(0) is not a seat in any
+            // hand, so paying it would drop its share.
+            if !dekki_ledger::seat_number_is_valid(u64::from(seat.0)) {
                 return Err(PotsError::BadSeat(*seat));
             }
             if pot.winners[..index].contains(seat) {
