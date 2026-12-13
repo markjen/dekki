@@ -23,7 +23,7 @@ use dekki_ledger::{
     is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
     last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
-    offered_all_in_total, opening_current_bet, river_aggressor_consistent,
+    offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
     seat_is_all_in, seat_is_contender, seat_is_eligible, seat_needs_action, seat_owes_chips,
     showdown_is_all_in, split_pot, stacks_match_seats, street_ready_to_close,
@@ -2638,5 +2638,24 @@ fn seat_holds_turn_is_exactly_the_recorded_turn() {
                 "{turn:?} {seat}"
             );
         }
+    }
+}
+
+#[test]
+fn pot_holds_chips_is_exactly_a_positive_amount() {
+    // The Verus contract (#79) pins holds-chips to exactly a
+    // positive amount: a pot holding chips must be paid out
+    // (the model's `LayerConservation`), a zero pot drops
+    // nothing, and a zero credit is omitted from the totals.
+    // These cases pin the same decision at the API the
+    // Hold'em credits payout calls.
+    assert!(!pot_holds_chips(0));
+    assert!(pot_holds_chips(1));
+    assert!(pot_holds_chips(2));
+    assert!(pot_holds_chips(100));
+    assert!(pot_holds_chips(u64::MAX));
+    // Every decision is exactly the rule restated.
+    for amount in [0, 1, 2, 100, u64::MAX] {
+        assert_eq!(pot_holds_chips(amount), amount > 0, "{amount}");
     }
 }
