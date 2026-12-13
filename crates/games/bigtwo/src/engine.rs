@@ -671,10 +671,12 @@ fn current_combination(state: &BigTwoState) -> Option<Option<Combination>> {
 /// least one card has been played, and the opening rule names a real
 /// leader for the whole hand (see [`opening_rule_is_legal`]); a
 /// current play containing 3♦ under the 3♦ rule is the opening play
-/// itself, so the discard is still empty, and while the discard is
-/// empty the combination on the table is the first play of the hand,
-/// so only seats clockwise between its owner and the seat to act can
-/// have passed; the
+/// itself, so the discard is still empty, and while the discard
+/// holds fewer cards than the combination on the table that
+/// combination is the lead play of its round (a beaten combination
+/// of the same size would be in the discard), so only seats
+/// clockwise between its owner and the seat to act can have passed;
+/// the
 /// finish order is exactly the empty-handed seats (nobody, under
 /// stop-on-first-out, whose hand
 /// ends at the first empty hand; at least two active seats otherwise),
@@ -786,19 +788,24 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     let opening_play_is_first = !matches!(state.opening, OpeningRule::ThreeOfDiamonds)
         || !state.current_play.contains(&opening_card())
         || cards.cards_in(Zone::Discard).is_empty();
-    // While the discard is still empty the combination on the table
-    // is the first play of the hand, whichever opening rule dealt it:
-    // any earlier combination would have moved to the discard when
-    // beaten or passed around. Nobody had acted before that play
-    // (`Init` starts with nobody passed, and `Play` records no
-    // pass), so the only seats that can have passed are those
-    // clockwise between its owner and the seat to act, whom
-    // `turn_order_is_legal` below already requires to have passed or
-    // finished. A passed seat beyond the turn never acted, yet
-    // would stay locked out of the first round. Once cards are
-    // discarded a passed seat beyond the turn is ordinary: passes
-    // persist for the round while the owner changes.
-    let first_play_passes_are_legal = !cards.cards_in(Zone::Discard).is_empty()
+    // While the discard holds fewer cards than the combination on
+    // the table, that combination is the lead play of its round,
+    // whichever opening rule dealt the hand: a beating play would
+    // have moved the combination it beat — the same size, since a
+    // round keeps one card count — into the discard, and no card
+    // ever leaves the discard. (An empty discard is the first play
+    // of the hand, the smallest case.) Nobody had acted in the
+    // round before that play (the lead reset clears every pass, and
+    // `Play` records no pass), so the only seats that can have
+    // passed are those clockwise between its owner and the seat to
+    // act, whom `turn_order_is_legal` below already requires to
+    // have passed or finished. A passed seat beyond the turn never
+    // acted in this round, yet would stay locked out of it. Once
+    // the discard holds at least a combination's worth of cards a
+    // passed seat beyond the turn is ordinary: passes persist for
+    // the round while the owner changes.
+    let lead_play_passes_are_legal = cards.cards_in(Zone::Discard).len()
+        >= state.current_play.len()
         || state.current_play.is_empty()
         || match state.current_owner {
             Some(owner) if is_seat(owner) && is_seat(state.turn) => {
@@ -877,7 +884,7 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
         && passed_are_active
         && opening_is_consistent
         && opening_play_is_first
-        && first_play_passes_are_legal
+        && lead_play_passes_are_legal
         && current_combination(state).is_some()
 }
 
@@ -3668,6 +3675,101 @@ mod tests {
                 .legal_actions(&transition.state, &transition.cards, Seat(4))
                 .is_empty(),
             "a passed seat beyond the turn is legal once cards are discarded"
+        );
+    }
+
+    #[test]
+    fn restored_state_with_a_pass_beyond_the_turn_on_a_lead_play_refuses() {
+        // While the discard holds fewer cards than the combination on
+        // the table, that combination is the lead play of its round:
+        // a beating play would have moved the combination it beat —
+        // the same size, since a round keeps one card count — into
+        // the discard (`Play` in `spec/BigTwo.tla`), and no card ever
+        // leaves the discard. Nobody had acted in the round before
+        // the lead play (the lead reset clears every pass), so only
+        // seats clockwise between its owner and the seat to act can
+        // have passed. A restored state marking a seat beyond the
+        // turn as already passed locks that seat out of the round
+        // without it ever acting and must refuse instead of being
+        // played on. This generalizes the empty-discard first-play
+        // guard above to later rounds.
+        let module = engine();
+        let cards = mockup_deal();
+        // Seat 1 (the previous winner) opens with the single 3♣,
+        // everyone passes, and seat 1 leads the pair of 8s over the
+        // one discarded card: discard (1) < current play (2), so the
+        // pair is the lead play of its round.
+        let base = initial_state(&cards, OpeningRule::PreviousWinnerLeads(Seat(1)));
+        let mut transition = module
+            .apply(
+                &base,
+                &cards,
+                Seat(1),
+                &Action::Play(vec![card(Rank::Three, Suit::Clubs)]),
+            )
+            .expect("the previous winner opens");
+        for seat in [Seat(2), Seat(3), Seat(4)] {
+            transition = module
+                .apply(&transition.state, &transition.cards, seat, &Action::Pass)
+                .expect("pass on 3♣");
+        }
+        assert_eq!(transition.state.turn(), Seat(1));
+        let lead = module
+            .apply(
+                &transition.state,
+                &transition.cards,
+                Seat(1),
+                &Action::Play(vec![
+                    card(Rank::Eight, Suit::Hearts),
+                    card(Rank::Eight, Suit::Spades),
+                ]),
+            )
+            .expect("seat 1 leads the pair of 8s");
+        assert_eq!(lead.state.turn(), Seat(2));
+        assert!(
+            !module
+                .legal_actions(&lead.state, &lead.cards, Seat(2))
+                .is_empty(),
+            "the genuine lead play is playable"
+        );
+
+        // Seats 3 and 4 have not acted in this round yet, so neither
+        // can already have passed on the lead play.
+        for beyond in [Seat(3), Seat(4)] {
+            let mut tampered = lead.state.clone();
+            tampered.passed[seat_index(beyond)] = true;
+            assert!(
+                module
+                    .legal_actions(&tampered, &lead.cards, Seat(2))
+                    .is_empty(),
+                "no legal actions with seat {} passed beyond the turn",
+                beyond.0
+            );
+            assert_eq!(
+                module.automatic_action(&tampered, &lead.cards, Seat(2)),
+                None
+            );
+            assert_eq!(
+                module
+                    .apply(&tampered, &lead.cards, Seat(2), &Action::Pass)
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination)
+            );
+        }
+
+        // Control: a genuine pass on the lead play is fine — seat 2
+        // passes, leaving seat 2 clockwise between the owner (seat 1)
+        // and the seat to act (seat 3), with the discard still
+        // smaller than the combination on the table.
+        let passed = module
+            .apply(&lead.state, &lead.cards, Seat(2), &Action::Pass)
+            .expect("seat 2 passes on the pair");
+        assert_eq!(passed.state.turn(), Seat(3));
+        assert!(
+            !module
+                .legal_actions(&passed.state, &passed.cards, Seat(3))
+                .is_empty(),
+            "a genuine pass on the lead play is playable"
         );
     }
 }
