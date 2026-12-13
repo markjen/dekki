@@ -161,7 +161,10 @@
 //! contribution after the uncalled-excess return
 //! ([`contribution_after_excess_return`]: virtually returning
 //! the excess from a seat's contribution for the mid-hand pot
-//! view never takes it below zero).
+//! view never takes it below zero), and the stack after moving
+//! chips into the pot ([`stack_after_moving_to_pot`]: debiting
+//! a seat's stack by the amount escrowed is exact, and an
+//! amount above the stack is refused instead of wrapping).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -2848,5 +2851,42 @@ verus! {
             excess > contribution ==> result == 0,
     {
         contribution.saturating_sub(excess)
+    }
+}
+
+/// A seat's stack after moving `amount` chips from it into the
+/// hand escrow: every blind, call, and wager debits the stack
+/// by exactly the chips it adds to the street bet and the
+/// contribution, so the debit half of that move must neither
+/// create nor destroy chips. Engine states always move at
+/// most the stack behind — blinds and calls pay the lesser of
+/// stack and amount owed, and a wager target is capped at the
+/// street bet plus the stack — so the debit is an exact
+/// subtraction; a restored state that asks to move more than
+/// the stack holds is refused (`None`) instead of wrapping
+/// or panicking. The Hold'em module calls this for the stack
+/// debit in its escrow move, so it keys on the proved debit
+/// rather than inline checked arithmetic.
+#[cfg(not(dekki_verus))]
+pub fn stack_after_moving_to_pot(stack: u64, amount: u64) -> Option<u64> {
+    stack.checked_sub(amount)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the remaining stack to exactly the stack minus
+// the amount moved when the amount fits — so the chips left behind
+// plus the chips escrowed are the whole stack — and to refusal
+// exactly when the amount exceeds the stack, so the debit can
+// neither wrap nor invent chips for the pot.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn stack_after_moving_to_pot(stack: u64, amount: u64) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => amount > stack,
+                Some(remaining) => remaining + amount == stack,
+            },
+    {
+        stack.checked_sub(amount)
     }
 }
