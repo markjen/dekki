@@ -982,9 +982,14 @@ impl Holdem {
                     && state.can_act().iter().any(|&other| other != seat)
                     && max_target > state.current_bet =>
             {
-                // Minimum full bet/raise; when only a short all-in raise
-                // is possible the all-in total is the minimum.
-                let min_full = state.current_bet.saturating_add(state.last_full_raise);
+                // Minimum full bet/raise is the Verus-proved
+                // `min_full_wager_target` (#79): the model's
+                // `minFullTarget` in `WagerTo(p, target)`
+                // (`spec/HoldemBetting.tla`). When only a short
+                // all-in raise is possible the all-in total is the
+                // minimum.
+                let min_full =
+                    dekki_ledger::min_full_wager_target(state.current_bet, state.last_full_raise);
                 Some((min_full.min(max_target), max_target))
             }
             _ => None,
@@ -1080,7 +1085,11 @@ impl Holdem {
         if target <= state.current_bet || target <= state.street_bet[i] || target > max_target {
             return Err(Error::IllegalAction);
         }
-        let min_full = state.current_bet.saturating_add(state.last_full_raise);
+        // Full-raise classification uses the same Verus-proved
+        // `min_full_wager_target` (#79) the legal range offers:
+        // the model's `isFull == target >= minFullTarget`.
+        let min_full =
+            dekki_ledger::min_full_wager_target(state.current_bet, state.last_full_raise);
         let is_full = target >= min_full;
         let is_all_in = target == max_target;
         if !is_full && !is_all_in {

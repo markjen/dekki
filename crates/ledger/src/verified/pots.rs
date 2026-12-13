@@ -58,7 +58,11 @@
 //! and the last seat wraps to seat 1, the model's `NextCW`), and the
 //! exact call amount ([`call_payment`]: a call pays the lesser of
 //! the stack behind and what is owed, the model's
-//! `Min(stack[p], owed)` in `Call(p)`, `spec/HoldemBetting.tla`).
+//! `Min(stack[p], owed)` in `Call(p)`, `spec/HoldemBetting.tla`),
+//! and the minimum full wager target ([`min_full_wager_target`]:
+//! the current bet plus the last full raise size, saturating
+//! instead of wrapping, the model's `minFullTarget` in
+//! `WagerTo(p, target)`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -773,5 +777,42 @@ verus! {
         } else {
             Some(current_bet - street_bet)
         }
+    }
+}
+
+/// The minimum cumulative street total for a full bet or raise:
+/// `current_bet + last_full_raise`, the model's
+/// `minFullTarget == currentBet + lastFullRaise` in
+/// `WagerTo(p, target)` (`spec/HoldemBetting.tla`) — the lower end
+/// of the legal raise range the view carries (`WagerOption`, capped
+/// there at the all-in total when only a short all-in raise is
+/// possible) and the threshold that classifies a wager as a full
+/// raise. The sum saturates at `u64::MAX` instead of wrapping, so
+/// the minimum full target never falls below the current bet: a
+/// restored state with extreme values cannot make a short wager
+/// count as a full raise by overflow. Engine states cannot reach
+/// the saturation: the deal-time stack sum is checked.
+#[cfg(not(dekki_verus))]
+pub fn min_full_wager_target(current_bet: u64, last_full_raise: u64) -> u64 {
+    current_bet.saturating_add(last_full_raise)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the target to the model's `minFullTarget` —
+// exactly `currentBet + lastFullRaise` when that sum fits, the
+// `u64` ceiling when it would overflow, and never below the
+// current bet either way.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn min_full_wager_target(current_bet: u64, last_full_raise: u64) -> (result: u64)
+        ensures
+            result >= current_bet,
+            (current_bet as int) + (last_full_raise as int) <= (u64::MAX as int)
+                ==> (result as int)
+                    == (current_bet as int) + (last_full_raise as int),
+            (current_bet as int) + (last_full_raise as int) > (u64::MAX as int)
+                ==> result == u64::MAX,
+    {
+        current_bet.saturating_add(last_full_raise)
     }
 }
