@@ -41,10 +41,13 @@
 //! contributor count, the model's `Width`/`Pot` merging), and
 //! distinct-level compression ([`is_new_level`]: scanning amounts in
 //! ascending order keeps exactly the positive levels strictly above
-//! the last kept one, the model's `Levels`), and the Hold'em module
-//! calls them for every layer instead of comparing or multiplying
-//! inline. Global conservation stays in the Hold'em module under
-//! proptest.
+//! the last kept one, the model's `Levels`), and credit accumulation
+//! ([`add_credit_amount`]: adding one share or refund to a seat's
+//! credit total yields exactly the sum, refusing overflow, the
+//! accumulation half of the model's `Conservation`), and the
+//! Hold'em module calls them for every layer instead of comparing or
+//! multiplying inline. Whole-decomposition conservation stays in the
+//! Hold'em module under proptest.
 
 // The standalone verifier enables this cfg without a Cargo dependency on
 // vstd; the cfg is declared in the workspace Cargo.toml so a typo still warns.
@@ -476,5 +479,38 @@ verus! {
         } else {
             Some(base)
         }
+    }
+}
+
+/// A seat's credit total after adding one more share or refund:
+/// `total_so_far + amount` exactly, so accumulating every pot's
+/// payout through this step preserves the sum of the payouts — the
+/// accumulation half of the model's `Conservation` and
+/// `LayerConservation` (`spec/HoldemPots.tla`), where total awards
+/// equal total contributions and each layer pays out its amount.
+///
+/// `None` only when the total would overflow `u64` — the caller
+/// refuses the payout rather than wrapping the total and silently
+/// dropping chips.
+#[cfg(not(dekki_verus))]
+pub fn add_credit_amount(total_so_far: u64, amount: u64) -> Option<u64> {
+    total_so_far.checked_add(amount)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the new total to exactly the sum of the total so
+// far and the added amount, with refusal exactly the overflowing
+// sum.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn add_credit_amount(total_so_far: u64, amount: u64) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => (total_so_far as int) + (amount as int) > u64::MAX as int,
+                Some(total) => (total as int)
+                    == (total_so_far as int) + (amount as int),
+            },
+    {
+        total_so_far.checked_add(amount)
     }
 }

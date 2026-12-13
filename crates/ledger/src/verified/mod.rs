@@ -1,7 +1,7 @@
 //! The checked stack update and the pot layer amount, payout split,
 //! selection predicates, odd-chip order, run-merging step,
-//! per-winner share, and distinct-level compression built
-//! by Cargo and proved by Verus.
+//! per-winner share, distinct-level compression, and credit
+//! accumulation built by Cargo and proved by Verus.
 
 pub(crate) mod pots;
 

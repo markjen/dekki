@@ -30,8 +30,9 @@
 //! `dekki_ledger::is_refund_layer`, `dekki_ledger::is_tied_best`,
 //! `dekki_ledger::odd_chip_distance`,
 //! `dekki_ledger::same_contributor_membership`,
-//! `dekki_ledger::winner_share`, and
-//! `dekki_ledger::is_new_level`
+//! `dekki_ledger::winner_share`,
+//! `dekki_ledger::is_new_level`, and
+//! `dekki_ledger::add_credit_amount`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
 //! (refusing overflow), extending a merged run by one
@@ -51,7 +52,10 @@
 //! compression to keeping exactly the positive levels strictly
 //! above the last kept one when scanning sorted amounts (the
 //! model's `Levels`), so duplicates and zero contributions drop
-//! out. Global conservation is still checked here with proptest,
+//! out, and accumulating each share or refund into a seat's credit
+//! total to exactly the sum, refusing overflow (the accumulation
+//! half of the model's `Conservation`). Whole-decomposition
+//! conservation is still checked here with proptest,
 //! the fallback recorded in #46; a Verus proof of that remainder
 //! remains open on #79.
 
@@ -411,7 +415,10 @@ fn add_credit(totals: &mut BTreeMap<Seat, u64>, seat: Seat, amount: u64) -> Resu
         return Ok(());
     }
     let entry = totals.entry(seat).or_insert(0);
-    *entry = entry.checked_add(amount).ok_or(PotsError::Overflow)?;
+    // Accumulation is the Verus-proved `add_credit_amount` (#79):
+    // the seat's new total is exactly the sum, refusing overflow
+    // instead of wrapping and dropping chips.
+    *entry = dekki_ledger::add_credit_amount(*entry, amount).ok_or(PotsError::Overflow)?;
     Ok(())
 }
 
@@ -756,6 +763,44 @@ mod tests {
             credits(&eligible).expect("credits"),
             vec![(Seat(2), 21), (Seat(3), 20)]
         );
+    }
+
+    #[test]
+    fn credits_accumulation_overflow_is_refused_not_wrapped() {
+        // Accumulation is the Verus-proved `add_credit_amount`
+        // (#79): a seat winning two pots keeps exactly the sum of
+        // its shares, and a sum past `u64::MAX` refuses instead of
+        // wrapping and dropping chips (model `Conservation`).
+        let pots = vec![
+            Pot {
+                amount: 30,
+                eligible: vec![Seat(1)],
+                winners: vec![Seat(1)],
+                refund_to: None,
+            },
+            Pot {
+                amount: 12,
+                eligible: vec![Seat(1), Seat(2)],
+                winners: vec![Seat(1)],
+                refund_to: None,
+            },
+        ];
+        assert_eq!(credits(&pots).expect("credits"), vec![(Seat(1), 42)]);
+        let overflowing = vec![
+            Pot {
+                amount: u64::MAX,
+                eligible: vec![Seat(1)],
+                winners: vec![Seat(1)],
+                refund_to: None,
+            },
+            Pot {
+                amount: 1,
+                eligible: vec![Seat(1)],
+                winners: Vec::new(),
+                refund_to: Some(Seat(1)),
+            },
+        ];
+        assert_eq!(credits(&overflowing).unwrap_err(), PotsError::Overflow);
     }
 
     #[test]
