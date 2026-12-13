@@ -18,7 +18,7 @@ use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     best_rank, call_payment, contributes_to_layer, count_contributor, count_winner,
     eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
-    is_tied_best, layer_amount, next_clockwise_seat, odd_chip_distance,
+    is_tied_best, layer_amount, min_full_wager_target, next_clockwise_seat, odd_chip_distance,
     same_contributor_membership, split_pot, winner_share,
 };
 use proptest::prelude::*;
@@ -1005,6 +1005,48 @@ fn call_payment_pays_the_lesser_of_stack_and_owed() {
                         assert_eq!(paid, stack.min(owed), "{stack} {current_bet} {street_bet}");
                     }
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn min_full_wager_target_is_current_bet_plus_last_full_raise() {
+    // The Verus contract (#79) pins the target to the model's
+    // `minFullTarget == currentBet + lastFullRaise` in
+    // `WagerTo(p, target)` (`spec/HoldemBetting.tla`), saturating
+    // instead of wrapping; these cases pin the same decision at
+    // the API the Hold'em module calls, including the boundaries.
+    // Opening bet: no current bet, the big blind is the minimum.
+    assert_eq!(min_full_wager_target(0, 2), 2);
+    // A raise must add at least the last full raise size.
+    assert_eq!(min_full_wager_target(2, 2), 4);
+    assert_eq!(min_full_wager_target(8, 6), 14);
+    assert_eq!(min_full_wager_target(100, 1), 101);
+    // A zero last full raise (never in engine states, where it is
+    // at least the big blind) leaves the target at the current bet.
+    assert_eq!(min_full_wager_target(8, 0), 8);
+    assert_eq!(min_full_wager_target(0, 0), 0);
+    // The extremes saturate instead of wrapping below the current
+    // bet, so overflow cannot make a short wager a full raise.
+    assert_eq!(min_full_wager_target(u64::MAX, 1), u64::MAX);
+    assert_eq!(min_full_wager_target(u64::MAX, u64::MAX), u64::MAX);
+    assert_eq!(min_full_wager_target(u64::MAX - 1, 1), u64::MAX);
+    assert_eq!(min_full_wager_target(u64::MAX - 1, 2), u64::MAX);
+    // Every target is the exact sum when it fits and never below
+    // the current bet.
+    for current_bet in [0u64, 1, 2, 8, 100, u64::MAX - 1, u64::MAX] {
+        for last_full_raise in [0u64, 1, 2, 6, 100, u64::MAX] {
+            let target = min_full_wager_target(current_bet, last_full_raise);
+            assert!(target >= current_bet, "{current_bet} {last_full_raise}");
+            assert_eq!(
+                target,
+                current_bet.saturating_add(last_full_raise),
+                "{current_bet} {last_full_raise}"
+            );
+            if let Some(exact) = current_bet.checked_add(last_full_raise) {
+                assert_eq!(target - current_bet, last_full_raise);
+                assert_eq!(target, exact);
             }
         }
     }
