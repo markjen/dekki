@@ -19,8 +19,8 @@ use dekki_ledger::{
     best_rank, blind_payment, call_payment, contributes_to_layer, count_contributor, count_winner,
     eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
     is_tied_best, layer_amount, may_raise_after, min_full_wager_target, next_clockwise_seat,
-    odd_chip_distance, opening_current_bet, same_contributor_membership, split_pot,
-    uncalled_excess_amount, wager_range, winner_share,
+    odd_chip_distance, opening_current_bet, same_contributor_membership, seat_needs_action,
+    split_pot, uncalled_excess_amount, wager_range, winner_share,
 };
 use proptest::prelude::*;
 
@@ -1295,6 +1295,68 @@ fn opening_current_bet_is_the_models_opening_bet() {
             assert_eq!(opening, small.max(big), "{small} {big}");
             assert!(opening >= small, "{small} {big}");
             assert!(opening >= big, "{small} {big}");
+        }
+    }
+}
+
+#[test]
+fn seat_needs_action_is_the_models_needs_action() {
+    // The Verus contract (#79) pins membership to the model's
+    // `NeedsAction` (`spec/HoldemBetting.tla`); these cases pin
+    // the same decision at the API the Hold'em module calls,
+    // including boundaries.
+    // Several contenders with chips: not yet acted needs action
+    // even when matched (a blind poster still gets its turn), an
+    // acted matched seat does not, and owing chips always does.
+    assert!(seat_needs_action(false, 10, 2, 2, None, 3));
+    assert!(!seat_needs_action(false, 10, 2, 2, Some(2), 3));
+    assert!(seat_needs_action(false, 10, 0, 2, Some(0), 3));
+    assert!(seat_needs_action(false, 10, 0, 2, None, 2));
+    // A fresh street: nobody acted, current bet zero, every
+    // contender with chips still needs action.
+    assert!(seat_needs_action(false, 10, 0, 0, None, 3));
+    assert!(!seat_needs_action(false, 10, 0, 0, Some(0), 3));
+    // At most one contender with chips: only owing chips needs
+    // action — a matched seat does not act again unacted.
+    assert!(!seat_needs_action(false, 10, 2, 2, None, 1));
+    assert!(seat_needs_action(false, 10, 0, 2, None, 1));
+    assert!(!seat_needs_action(false, 10, 0, 0, None, 1));
+    assert!(seat_needs_action(false, 10, 0, 2, Some(0), 0));
+    // Folded and all-in seats never need action, whatever they owe
+    // or whether they acted.
+    assert!(!seat_needs_action(true, 10, 0, 2, None, 3));
+    assert!(!seat_needs_action(false, 0, 0, 2, None, 3));
+    assert!(!seat_needs_action(true, 0, 0, 2, None, 1));
+    // Every decision is exactly the model's membership restated.
+    for folded in [false, true] {
+        for stack in [0u64, 1, 10] {
+            for street_bet in [0u64, 2, 5] {
+                for current_bet in [0u64, 2, 5] {
+                    for last_acted in [None, Some(0), Some(2)] {
+                        for can_act_count in [0u64, 1, 2, 10] {
+                            let expected = !folded
+                                && stack > 0
+                                && if can_act_count <= 1 {
+                                    street_bet < current_bet
+                                } else {
+                                    last_acted.is_none() || street_bet < current_bet
+                                };
+                            assert_eq!(
+                                seat_needs_action(
+                                    folded,
+                                    stack,
+                                    street_bet,
+                                    current_bet,
+                                    last_acted,
+                                    can_act_count,
+                                ),
+                                expected,
+                                "{folded} {stack} {street_bet} {current_bet} {last_acted:?} {can_act_count}"
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
 }

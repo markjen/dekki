@@ -75,7 +75,9 @@
 //! stack and blind, the model's `Min(initStack, blind)` at the
 //! deal), and the opening current bet
 //! ([`opening_current_bet`]: the larger posted blind, the model's
-//! `MaxOf` over street bets in `Init`).
+//! `MaxOf` over street bets in `Init`), and the per-seat
+//! needs-action predicate ([`seat_needs_action`]: a contender with
+//! chips still to act, the model's `NeedsAction`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -1101,5 +1103,81 @@ verus! {
         } else {
             small_posted
         }
+    }
+}
+
+/// Whether one seat still needs to act on the current street: the
+/// per-seat half of the model's `NeedsAction`
+/// (`spec/HoldemBetting.tla`). Only a contender with chips behind
+/// can act (`CanAct == {p \in Contenders : stack[p] > 0}`, so a
+/// folded or all-in seat never needs action). When at most one
+/// contender holds chips (`can_act_count <= 1`), that seat needs
+/// action only while it still owes chips to match `current_bet` —
+/// nobody is left to bet against, so a matched seat does not act
+/// again just because it has not voluntarily acted. Otherwise a
+/// contender with chips needs action exactly when it has not yet
+/// voluntarily acted this street (`last_acted_bet` is `None`, the
+/// model's `lab[p] = -1`; posting a blind does not count) or it
+/// still owes chips. Filtering every seat through this predicate
+/// gives the model's `NeedsAction` set, which drives turn advance
+/// and `StreetReadyToClose`.
+#[cfg(not(dekki_verus))]
+pub fn seat_needs_action(
+    folded: bool,
+    stack: u64,
+    street_bet: u64,
+    current_bet: u64,
+    last_acted_bet: Option<u64>,
+    can_act_count: u64,
+) -> bool {
+    !folded
+        && stack > 0
+        && if can_act_count <= 1 {
+            street_bet < current_bet
+        } else {
+            match last_acted_bet {
+                None => true,
+                Some(_) => street_bet < current_bet,
+            }
+        }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the decision to exactly the model's
+// `NeedsAction` membership — a contender with chips, owing chips
+// when at most one contender can act, and not yet acted or owing
+// chips otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_needs_action(
+        folded: bool,
+        stack: u64,
+        street_bet: u64,
+        current_bet: u64,
+        last_acted_bet: Option<u64>,
+        can_act_count: u64,
+    ) -> (result: bool)
+        ensures
+            result == (!folded
+                && stack > 0
+                && if can_act_count <= 1 {
+                    street_bet < current_bet
+                } else {
+                    match last_acted_bet {
+                        None => true,
+                        Some(_) => street_bet < current_bet,
+                    }
+                }),
+    {
+        !folded
+            && stack > 0
+            && if can_act_count <= 1 {
+                street_bet < current_bet
+            } else {
+                match last_acted_bet {
+                    None => true,
+                    Some(_) => street_bet < current_bet,
+                }
+            }
     }
 }

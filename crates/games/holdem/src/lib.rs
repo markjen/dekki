@@ -267,21 +267,25 @@ impl State {
     /// contender with chips that has not yet acted or still owes chips.
     #[must_use]
     pub fn needs_action(&self) -> Vec<Seat> {
-        let active = self.can_act();
-        if active.len() <= 1 {
-            active
-                .into_iter()
-                .filter(|seat| self.street_bet[Self::idx(*seat)] < self.current_bet)
-                .collect()
-        } else {
-            active
-                .into_iter()
-                .filter(|seat| {
-                    let i = Self::idx(*seat);
-                    self.last_acted_bet[i].is_none() || self.street_bet[i] < self.current_bet
-                })
-                .collect()
-        }
+        // Each seat's membership is the Verus-proved
+        // `seat_needs_action` (#79): the per-seat half of the
+        // model's `NeedsAction` (`spec/HoldemBetting.tla`),
+        // including the at-most-one-contender-with-chips case.
+        let can_act_count = u64::try_from(self.can_act().len()).unwrap_or(u64::MAX);
+        (1..=self.seats())
+            .map(Seat)
+            .filter(|seat| {
+                let i = Self::idx(*seat);
+                dekki_ledger::seat_needs_action(
+                    self.folded[i],
+                    self.stacks[i],
+                    self.street_bet[i],
+                    self.current_bet,
+                    self.last_acted_bet[i],
+                    can_act_count,
+                )
+            })
+            .collect()
     }
 
     /// Whether the current street is ready to close (model
@@ -497,11 +501,19 @@ impl State {
         if !conserved {
             return false;
         }
-        if self.can_act().len() <= 1 {
-            self.street_bet[i] < self.current_bet
-        } else {
-            self.last_acted_bet[i].is_none() || self.street_bet[i] < self.current_bet
-        }
+        // The same Verus-proved `seat_needs_action` (#79) that
+        // `needs_action` filters by: the guards above already
+        // refused a folded or all-in turn seat, so this is exactly
+        // the model's `NeedsAction` membership for it.
+        let can_act_count = u64::try_from(self.can_act().len()).unwrap_or(u64::MAX);
+        dekki_ledger::seat_needs_action(
+            self.folded[i],
+            self.stacks[i],
+            self.street_bet[i],
+            self.current_bet,
+            self.last_acted_bet[i],
+            can_act_count,
+        )
     }
 
     /// Whether `seat` may bet or raise (model `MayRaise`, standard TDA
