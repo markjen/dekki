@@ -125,7 +125,10 @@
 //! validity predicate ([`seat_count_is_valid`]: a table seats
 //! 2..=10, the engine's `MAX_SEATS` bound), and the
 //! enough-players predicate ([`has_enough_players`]: at least
-//! two seats hold chips, so a hand can be dealt).
+//! two seats hold chips, so a hand can be dealt), and the
+//! heads-up predicate ([`is_heads_up`]: exactly two seats hold
+//! chips, so the button is the small blind and acts first
+//! preflop).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -2403,5 +2406,32 @@ verus! {
             result == (eligible_count >= 2),
     {
         eligible_count >= 2
+    }
+}
+
+/// Whether the hand is heads-up: exactly when two seats are
+/// eligible (`eligible_count == 2`). Heads-up is the one
+/// player count where the usual clockwise order inverts at
+/// the deal: the button posts the small blind (the other
+/// seat the big blind) and acts first preflop, instead of
+/// the seats after the button posting and the seat after
+/// the big blind opening. The Hold'em module calls this in
+/// the blind-seat selection and for the preflop first
+/// actor, so both decisions key on the same proved
+/// predicate rather than an inline count comparison.
+#[cfg(not(dekki_verus))]
+pub fn is_heads_up(eligible_count: u64) -> bool {
+    eligible_count == 2
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning heads-up to exactly two eligible seats.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn is_heads_up(eligible_count: u64) -> (result: bool)
+        ensures
+            result == (eligible_count == 2),
+    {
+        eligible_count == 2
     }
 }

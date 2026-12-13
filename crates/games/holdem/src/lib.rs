@@ -908,7 +908,10 @@ impl Holdem {
                     .all(|(index, seat)| !eligible[..index].contains(seat)),
             "blind_seats needs at least two eligible seats including the button"
         );
-        if eligible.len() == 2 {
+        // Heads-up is the Verus-proved `is_heads_up` (#79):
+        // exactly two eligible seats, so the button posts
+        // the small blind instead of the next seat.
+        if dekki_ledger::is_heads_up(u64::try_from(eligible.len()).unwrap_or(u64::MAX)) {
             let big = eligible
                 .iter()
                 .copied()
@@ -1053,8 +1056,10 @@ impl Holdem {
 
         // Preflop action starts with the button heads-up, otherwise the
         // first active seat clockwise from the big blind (model
-        // `PreflopFirstStart`).
-        let first = if eligible.len() == 2 {
+        // `PreflopFirstStart`). Heads-up is the Verus-proved
+        // `is_heads_up` (#79): exactly two eligible seats.
+        let first = if dekki_ledger::is_heads_up(u64::try_from(eligible.len()).unwrap_or(u64::MAX))
+        {
             button
         } else {
             state.next_clockwise(big_seat)
