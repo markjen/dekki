@@ -86,7 +86,10 @@
 //! ([`seat_is_contender`]: a seat that has not folded, the model's
 //! `Contenders`), and the free-check predicate
 //! ([`check_is_free`]: the seat has already matched the current
-//! bet, the model's `streetBet[p] = currentBet` in `Check(p)`).
+//! bet, the model's `streetBet[p] = currentBet` in `Check(p)`), and
+//! the owes-chips predicate ([`seat_owes_chips`]: the seat is below
+//! the current bet, the model's `streetBet[p] < currentBet` guard
+//! shared by `Call(p)` and `Fold(p)`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -1303,5 +1306,39 @@ verus! {
             result == (street_bet == current_bet),
     {
         street_bet == current_bet
+    }
+}
+
+/// Whether one seat still owes chips to match the current bet: the
+/// guard the model's `Call(p)` and `Fold(p)` share
+/// (`spec/HoldemBetting.tla`), `streetBet[p] < currentBet`. A seat
+/// below the current bet must call, fold, or raise — it cannot
+/// check — while a seat that has matched the bet (including a
+/// fresh street at zero) owes nothing, and a seat above it (a
+/// restored state no engine street produces, since a wager raises
+/// `current_bet` with the bet) likewise owes nothing, so neither
+/// call nor fold is offered or applied. This is the exact
+/// complement of the matched case in [`check_is_free`] together
+/// with the above-the-bet refusal there, and [`call_payment`]
+/// returns `Some` exactly when this holds. The remaining
+/// `Call(p)`/`Fold(p)` conditions — the seat is the turn and the
+/// street is not ready to close — stay with the Hold'em module,
+/// which calls this for the offered fold option and the applied
+/// fold and short all-in call guards so they agree.
+#[cfg(not(dekki_verus))]
+pub fn seat_owes_chips(street_bet: u64, current_bet: u64) -> bool {
+    street_bet < current_bet
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the decision to exactly the model's
+// `Call(p)`/`Fold(p)` guard — street bet below current bet.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_owes_chips(street_bet: u64, current_bet: u64) -> (result: bool)
+        ensures
+            result == (street_bet < current_bet),
+    {
+        street_bet < current_bet
     }
 }

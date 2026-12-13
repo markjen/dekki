@@ -20,8 +20,8 @@ use dekki_ledger::{
     count_winner, eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer,
     is_seated, is_tied_best, layer_amount, may_raise_after, min_full_wager_target,
     next_clockwise_seat, odd_chip_distance, opening_current_bet, same_contributor_membership,
-    seat_can_act, seat_is_contender, seat_needs_action, split_pot, street_ready_to_close,
-    uncalled_excess_amount, wager_range, winner_share,
+    seat_can_act, seat_is_contender, seat_needs_action, seat_owes_chips, split_pot,
+    street_ready_to_close, uncalled_excess_amount, wager_range, winner_share,
 };
 use proptest::prelude::*;
 
@@ -1459,6 +1459,43 @@ fn check_is_free_is_the_models_check_guard() {
             assert_eq!(
                 check_is_free(street_bet, current_bet),
                 street_bet == current_bet,
+                "{street_bet} {current_bet}"
+            );
+        }
+    }
+}
+
+#[test]
+fn seat_owes_chips_is_the_models_call_fold_guard() {
+    // The Verus contract (#79) pins the decision to the guard the
+    // model's `Call(p)` and `Fold(p)` share,
+    // `streetBet[p] < currentBet` (`spec/HoldemBetting.tla`): a
+    // seat owes chips exactly while it is below the current bet.
+    // These cases pin the same decision at the API the Hold'em
+    // module calls, including boundaries.
+    // Below the current bet the seat owes chips.
+    assert!(seat_owes_chips(0, 2));
+    assert!(seat_owes_chips(1, 2));
+    assert!(seat_owes_chips(0, u64::MAX));
+    // Matched bets owe nothing, including a fresh street at zero.
+    assert!(!seat_owes_chips(0, 0));
+    assert!(!seat_owes_chips(2, 2));
+    assert!(!seat_owes_chips(u64::MAX, u64::MAX));
+    // Above the current bet (restored states only) also owes nothing.
+    assert!(!seat_owes_chips(2, 0));
+    assert!(!seat_owes_chips(u64::MAX, 0));
+    // Every decision is exactly the model's guard restated, and a
+    // call amount exists exactly when the seat owes chips.
+    for street_bet in [0u64, 1, 2, 10, u64::MAX] {
+        for current_bet in [0u64, 1, 2, 10, u64::MAX] {
+            assert_eq!(
+                seat_owes_chips(street_bet, current_bet),
+                street_bet < current_bet,
+                "{street_bet} {current_bet}"
+            );
+            assert_eq!(
+                seat_owes_chips(street_bet, current_bet),
+                call_payment(10, current_bet, street_bet).is_some(),
                 "{street_bet} {current_bet}"
             );
         }
