@@ -27,10 +27,11 @@
 //! Hands are genuinely dealt under every opening rule and both
 //! endings and played to completion with three action policies
 //! (random legal, first legal, pass-preferring). At every step
-//! the chosen action and a sample of the other legal actions —
-//! including a play submitted in reverse card order — are applied to
-//! clones and checked against the oracle, so branches the main line
-//! does not take are still predicted exactly. Counters assert every
+//! the chosen action and a play submitted in reverse card order
+//! are applied to clones and checked against the oracle, and
+//! every third step a sample of the other legal actions is
+//! branch-checked the same way, so branches the main line does
+//! not take are still predicted exactly. Counters assert every
 //! successor branch was exercised.
 
 use dekki_game_bigtwo::{
