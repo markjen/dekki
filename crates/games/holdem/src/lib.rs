@@ -1705,7 +1705,10 @@ impl GameModule for Holdem {
                     seat,
                     amount: paid,
                     street_total: next.street_bet[i],
-                    all_in: next.stacks[i] == 0,
+                    // All-in is the Verus-proved
+                    // `seat_is_all_in` (#79): no chips remain
+                    // behind after the call.
+                    all_in: dekki_ledger::seat_is_all_in(next.stacks[i]),
                 });
             }
             Action::Fold => {
@@ -1728,7 +1731,11 @@ impl GameModule for Holdem {
                     amount: delta,
                     street_total: *target,
                     full_raise,
-                    all_in: next.stacks[i] == 0,
+                    // All-in is the Verus-proved
+                    // `seat_is_all_in` (#79): the model's
+                    // `isAllIn` at `target = maxTarget` leaves
+                    // no chips behind.
+                    all_in: dekki_ledger::seat_is_all_in(next.stacks[i]),
                 });
             }
             Action::AllIn => {

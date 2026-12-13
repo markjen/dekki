@@ -128,9 +128,11 @@
 //! two seats hold chips, so a hand can be dealt), and the
 //! heads-up predicate ([`is_heads_up`]: exactly two seats hold
 //! chips, so the button is the small blind and acts first
-//! preflop), and the stacks/seats match predicate
+//! preflop), the stacks/seats match predicate
 //! ([`stacks_match_seats`]: one stack entry per seat, so every
-//! seat's chips are accounted for at the deal).
+//! seat's chips are accounted for at the deal), and the
+//! all-in predicate ([`seat_is_all_in`]: no chips remain
+//! behind, so the seat can take no further betting action).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -2463,5 +2465,35 @@ verus! {
             result == (stack_count == seat_count),
     {
         stack_count == seat_count
+    }
+}
+
+/// Whether a seat is all-in: exactly when no chips remain
+/// behind (`stack == 0`). After a call or wager moves chips
+/// to the pot, an empty stack means the seat committed
+/// everything it had — for a wager, the model's
+/// `isAllIn == target = maxTarget` in `WagerTo(p, target)`
+/// (`spec/HoldemBetting.tla`), since the delta moved is
+/// `target - streetBet[p]` and `maxTarget` is
+/// `streetBet[p] + stack[p]`; for a call, the whole stack
+/// went in short of (or exactly covering) what was owed.
+/// The Hold'em module calls this for the `all_in` flag on
+/// its `Called` and `Wagered` events, so both decisions key
+/// on the same proved predicate rather than an inline
+/// zero comparison.
+#[cfg(not(dekki_verus))]
+pub fn seat_is_all_in(stack: u64) -> bool {
+    stack == 0
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning all-in to exactly an empty stack behind.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_is_all_in(stack: u64) -> (result: bool)
+        ensures
+            result == (stack == 0),
+    {
+        stack == 0
     }
 }
