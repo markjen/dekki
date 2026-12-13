@@ -15,9 +15,10 @@
 use std::collections::BTreeMap;
 
 use dekki_ledger::{
-    AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, contributes_to_layer,
-    eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_tied_best,
-    layer_amount, odd_chip_distance, same_contributor_membership, split_pot, winner_share,
+    AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
+    contributes_to_layer, eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer,
+    is_tied_best, layer_amount, odd_chip_distance, same_contributor_membership, split_pot,
+    winner_share,
 };
 use proptest::prelude::*;
 
@@ -806,4 +807,29 @@ proptest! {
             }
         }
     }
+}
+
+#[test]
+fn add_credit_amount_accumulates_exactly_or_refuses() {
+    // The Verus contract (#79) pins the new credit total to exactly
+    // the sum of the total so far and the added share or refund,
+    // refusing only an overflowing sum (the accumulation half of
+    // the model's `Conservation`, `spec/HoldemPots.tla`); these
+    // cases pin the same step at the API the Hold'em module calls,
+    // including the boundaries.
+    assert_eq!(add_credit_amount(0, 0), Some(0));
+    assert_eq!(add_credit_amount(0, 42), Some(42));
+    assert_eq!(add_credit_amount(30, 12), Some(42));
+    assert_eq!(add_credit_amount(42, 0), Some(42));
+    // Accumulating shares one pot at a time preserves their sum.
+    let total = [30, 12, 7, 0, 1].into_iter().try_fold(0, add_credit_amount);
+    assert_eq!(total, Some(50));
+    // The maximum total is reachable exactly, and one chip past it
+    // refuses instead of wrapping.
+    assert_eq!(add_credit_amount(u64::MAX - 1, 1), Some(u64::MAX));
+    assert_eq!(add_credit_amount(0, u64::MAX), Some(u64::MAX));
+    assert_eq!(add_credit_amount(u64::MAX, 0), Some(u64::MAX));
+    assert_eq!(add_credit_amount(u64::MAX, 1), None);
+    assert_eq!(add_credit_amount(u64::MAX - 1, 2), None);
+    assert_eq!(add_credit_amount(u64::MAX, u64::MAX), None);
 }
