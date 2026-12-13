@@ -2278,3 +2278,37 @@ verus! {
         contender_count == 1
     }
 }
+
+/// Whether betting resumes on the next street after a street
+/// closes: exactly when at least two contenders still hold
+/// chips (`can_act_count >= 2`). This is the model's
+/// `CloseStreet` next-street decision (`spec/HoldemBetting.tla`):
+/// the fresh street's `NeedsAction` set — zero street bets, a
+/// zero current bet, and no seat yet acted — is exactly the
+/// `CanAct` seats when at least two contenders hold chips, and
+/// empty otherwise, which is the model's `isRunout` case where
+/// the remaining streets deal out with no betting. Resuming
+/// with fewer than two seats holding chips would wait for
+/// action nobody can take, and running out with two or more
+/// would skip a betting street the contenders are entitled
+/// to. The Hold'em module calls this when a street closes, so
+/// the resume-versus-runout decision is the same proved
+/// predicate rather than an inline count comparison.
+#[cfg(not(dekki_verus))]
+pub fn betting_resumes(can_act_count: u64) -> bool {
+    can_act_count >= 2
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning resumed betting to exactly at least two
+// contenders holding chips (`spec/HoldemBetting.tla`,
+// `CloseStreet`/`NeedsAction`).
+#[cfg(dekki_verus)]
+verus! {
+    pub fn betting_resumes(can_act_count: u64) -> (result: bool)
+        ensures
+            result == (can_act_count >= 2),
+    {
+        can_act_count >= 2
+    }
+}

@@ -1356,7 +1356,16 @@ impl Holdem {
             events.push(Event::BoardDealt {
                 street: state.street,
             });
-            if state.can_act().len() >= 2 {
+            // The resume-versus-runout decision is the
+            // Verus-proved `betting_resumes` (#79): the model's
+            // `CloseStreet` next-street `NeedsAction` set
+            // (`spec/HoldemBetting.tla`) is exactly the
+            // `CanAct` seats when at least two contenders hold
+            // chips, and empty — the all-in runout below —
+            // otherwise.
+            if dekki_ledger::betting_resumes(
+                u64::try_from(state.can_act().len()).unwrap_or(u64::MAX),
+            ) {
                 let first = state.next_clockwise(state.button);
                 state.turn = state.first_clockwise_from(first, &state.needs_action());
                 return Ok(());
