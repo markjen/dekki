@@ -22,8 +22,8 @@ use dekki_ledger::{
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, same_contributor_membership, seat_can_act,
     seat_is_contender, seat_needs_action, seat_owes_chips, split_pot, street_ready_to_close,
-    uncalled_excess_amount, wager_additional_chips, wager_is_full, wager_range,
-    wager_target_is_legal, winner_share,
+    uncalled_excess_amount, wager_additional_chips, wager_is_full, wager_may_be_offered,
+    wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -1826,6 +1826,36 @@ fn offered_all_in_total_is_the_models_call_or_wager_all_in() {
                     }
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn wager_may_be_offered_is_the_models_may_raise_and_other_can_act() {
+    // The Verus contract (#79) pins the wager-offer decision
+    // to the model's `WagerTo(p, target)` guards
+    // (`spec/HoldemBetting.tla`): `MayRaise(p, ...)` and
+    // another contender with chips
+    // (`\E q \in CanAct(folded, stack) : q # p`). These
+    // cases pin the same decision at the API the Hold'em
+    // module calls for both the offered range and the
+    // applied-wager refusal.
+    assert!(wager_may_be_offered(true, true));
+    // Action not reopened: no wager however many others hold
+    // chips.
+    assert!(!wager_may_be_offered(false, true));
+    // No other contender with chips to call it: no wager
+    // however reopened the action is.
+    assert!(!wager_may_be_offered(true, false));
+    assert!(!wager_may_be_offered(false, false));
+    // Every decision is exactly the two guards restated.
+    for may_raise in [false, true] {
+        for other_can_act in [false, true] {
+            assert_eq!(
+                wager_may_be_offered(may_raise, other_can_act),
+                may_raise && other_can_act,
+                "{may_raise} {other_can_act}"
+            );
         }
     }
 }

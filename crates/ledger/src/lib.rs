@@ -74,8 +74,9 @@
 //! predicate [`wager_is_full`], the last-full-raise update
 //! [`next_last_full_raise`], the wager additional-chips
 //! amount [`wager_additional_chips`], the all-in total
-//! [`max_wager_target`], and the offered all-in total
-//! [`offered_all_in_total`] (#79).
+//! [`max_wager_target`], the offered all-in total
+//! [`offered_all_in_total`], and the wager-offer guard
+//! [`wager_may_be_offered`] (#79).
 
 mod verified;
 
@@ -86,8 +87,8 @@ pub use verified::pots::{
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, same_contributor_membership, seat_can_act,
     seat_is_contender, seat_needs_action, seat_owes_chips, split_pot, street_ready_to_close,
-    uncalled_excess_amount, wager_additional_chips, wager_is_full, wager_range,
-    wager_target_is_legal, winner_share,
+    uncalled_excess_amount, wager_additional_chips, wager_is_full, wager_may_be_offered,
+    wager_range, wager_target_is_legal, winner_share,
 };
 
 use std::collections::BTreeMap;

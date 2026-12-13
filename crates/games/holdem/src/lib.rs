@@ -1035,7 +1035,15 @@ impl Holdem {
         // exactly when the all-in total fits and exceeds the
         // current bet. The reopening and other-contender guards are
         // the model's remaining `WagerTo` conditions.
-        let wager = if state.may_raise(seat) && state.can_act().iter().any(|&other| other != seat) {
+        // Whether any wager may be offered is the Verus-proved
+        // `wager_may_be_offered` (#79): the model's `MayRaise`
+        // and other-`CanAct` guards in `WagerTo(p, target)`
+        // (`spec/HoldemBetting.tla`) — action reopened for the
+        // seat and another contender still holding chips.
+        let wager = if dekki_ledger::wager_may_be_offered(
+            state.may_raise(seat),
+            state.can_act().iter().any(|&other| other != seat),
+        ) {
             dekki_ledger::wager_range(street_bet, stack, state.current_bet, state.last_full_raise)
         } else {
             None
@@ -1117,10 +1125,14 @@ impl Holdem {
     /// is_full_raise)`.
     fn check_wager(&self, state: &State, seat: Seat, target: u64) -> Result<(u64, bool), Error> {
         let i = State::idx(seat);
-        if !state.may_raise(seat) {
-            return Err(Error::IllegalAction);
-        }
-        if !state.can_act().iter().any(|&other| other != seat) {
+        // The same Verus-proved `wager_may_be_offered` (#79)
+        // the legal options offer by: the model's `MayRaise`
+        // and other-`CanAct` guards in `WagerTo(p, target)`
+        // (`spec/HoldemBetting.tla`).
+        if !dekki_ledger::wager_may_be_offered(
+            state.may_raise(seat),
+            state.can_act().iter().any(|&other| other != seat),
+        ) {
             return Err(Error::IllegalAction);
         }
         // The ceiling is the same Verus-proved `max_wager_target`
