@@ -16,10 +16,10 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
-    best_rank, blind_payment, call_payment, check_is_free, contributes_to_layer,
-    contribution_consistent, count_contributor, count_winner, eligible_for_layer,
-    extend_layer_amount, is_new_level, is_refund_layer, is_seated, is_tied_best,
-    last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
+    best_rank, blind_payment, blind_raise_consistent, call_payment, check_is_free,
+    contributes_to_layer, contribution_consistent, count_contributor, count_winner,
+    eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
+    is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, same_contributor_membership, seat_can_act,
     seat_is_contender, seat_needs_action, seat_owes_chips, split_pot, street_ready_to_close,
@@ -1934,6 +1934,60 @@ fn contribution_consistent_is_the_models_contribution_street_bet_invariant() {
                     expected,
                     "{contribution} {street_bet} {preflop}"
                 );
+            }
+        }
+    }
+}
+
+#[test]
+fn blind_raise_consistent_is_the_models_blind_raise_invariant() {
+    // The Verus contract (#79) pins blind/raise consistency to
+    // the model's `SmallBlind`/`BigBlind`/`lastFullRaise`
+    // invariant (`spec/HoldemBetting.tla`): the deal accepts
+    // only `0 < small_blind <= big_blind`, TypeOK has
+    // `lastFullRaise >= BigBlind`, and Init/CloseStreet set it
+    // to the big blind while a full WagerTo sets it to
+    // `target - currentBet` as currentBet becomes target, so
+    // it never exceeds `max(big_blind, current_bet)`. These
+    // cases pin the same decision at the API the Hold'em
+    // live-turn guard calls.
+    assert!(blind_raise_consistent(1, 2, 2, 2));
+    // A fresh street: the raise size sits at the big blind,
+    // above a zero current bet.
+    assert!(blind_raise_consistent(1, 2, 2, 0));
+    // A full raise: the size equals the raise over the prior
+    // bet and stays at or below the new current bet.
+    assert!(blind_raise_consistent(1, 2, 40, 42));
+    assert!(blind_raise_consistent(5, 5, 5, 5));
+    // Zero or inverted blinds are ones no deal pinned.
+    assert!(!blind_raise_consistent(0, 2, 2, 2));
+    assert!(!blind_raise_consistent(0, 0, 0, 0));
+    assert!(!blind_raise_consistent(5, 2, 2, 2));
+    // A raise size below the big blind, or inflated above
+    // every size the engine can leave behind, is inconsistent.
+    assert!(!blind_raise_consistent(1, 2, 1, 2));
+    assert!(!blind_raise_consistent(1, 2, 41, 40));
+    assert!(!blind_raise_consistent(1, 2, 3, 0));
+    // Every decision is exactly the invariant restated.
+    for small_blind in [0u64, 1, 5] {
+        for big_blind in [0u64, 2, 5] {
+            for last_full_raise in [0u64, 1, 2, 40, 41] {
+                for current_bet in [0u64, 2, 40] {
+                    let expected = small_blind > 0
+                        && small_blind <= big_blind
+                        && last_full_raise >= big_blind
+                        && last_full_raise <= big_blind.max(current_bet);
+                    assert_eq!(
+                        blind_raise_consistent(
+                            small_blind,
+                            big_blind,
+                            last_full_raise,
+                            current_bet
+                        ),
+                        expected,
+                        "{small_blind} {big_blind} {last_full_raise} {current_bet}"
+                    );
+                }
             }
         }
     }

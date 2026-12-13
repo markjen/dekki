@@ -1837,3 +1837,66 @@ verus! {
         contribution >= street_bet && (!preflop || contribution == street_bet)
     }
 }
+
+/// Whether the pinned blinds and the last-full-raise size are
+/// consistent with a hand the engine can deal: exactly when the
+/// blinds satisfy `0 < small_blind <= big_blind` and
+/// `last_full_raise` sits between the big blind and
+/// `max(big_blind, current_bet)`. These are the model's
+/// `SmallBlind`, `BigBlind`, `lastFullRaise`, and `currentBet`
+/// in `spec/HoldemBetting.tla`: `TypeOK` has
+/// `lastFullRaise >= BigBlind`, `Init` and `CloseStreet` set it
+/// to the big blind, and a full `WagerTo(p, target)` sets it to
+/// `target - currentBet` while `currentBet` becomes `target`,
+/// so it never exceeds the larger of the big blind (covering a
+/// short all-in big blind and a fresh street, where it sits
+/// above `current_bet`) and `current_bet`; a short all-in
+/// leaves it unchanged. The deal accepts only
+/// `0 < small_blind <= big_blind`, so zero or inverted blinds
+/// are ones no deal pinned — and a zero big blind would let
+/// the next street close collapse the minimum bet/raise to
+/// zero. An inflated `last_full_raise` would raise the minimum
+/// wager above the legal full raise and make reopening compute
+/// against a raise nobody made. The Hold'em module calls this
+/// in its live-turn guard, so a restored state carrying such
+/// blinds or raise size admits no action by the same proved
+/// predicate rather than an inline conjunction.
+#[cfg(not(dekki_verus))]
+pub fn blind_raise_consistent(
+    small_blind: u64,
+    big_blind: u64,
+    last_full_raise: u64,
+    current_bet: u64,
+) -> bool {
+    small_blind > 0
+        && small_blind <= big_blind
+        && last_full_raise >= big_blind
+        && last_full_raise <= big_blind.max(current_bet)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning consistency to exactly the model's blind and
+// `lastFullRaise` invariant — positive ordered blinds, and the
+// last full raise between the big blind and the larger of the
+// big blind and the current bet.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn blind_raise_consistent(
+        small_blind: u64,
+        big_blind: u64,
+        last_full_raise: u64,
+        current_bet: u64,
+    ) -> (result: bool)
+        ensures
+            result == (small_blind > 0
+                && small_blind <= big_blind
+                && last_full_raise >= big_blind
+                && (last_full_raise <= big_blind
+                    || last_full_raise <= current_bet)),
+    {
+        small_blind > 0
+            && small_blind <= big_blind
+            && last_full_raise >= big_blind
+            && last_full_raise <= big_blind.max(current_bet)
+    }
+}
