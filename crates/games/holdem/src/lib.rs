@@ -962,10 +962,13 @@ impl Holdem {
         ) {
             return Err(Error::BadStacks);
         }
+        // Eligibility is the Verus-proved `seat_is_eligible`
+        // (#79): a seat is dealt in exactly when it holds
+        // chips; a chipless seat sits out.
         let eligible: Vec<Seat> = stacks
             .iter()
             .enumerate()
-            .filter(|&(_, &stack)| stack > 0)
+            .filter(|&(_, &stack)| dekki_ledger::seat_is_eligible(stack))
             .map(|(index, _)| Seat((index + 1) as u8))
             .collect();
         // Enough players is the Verus-proved
@@ -979,7 +982,7 @@ impl Holdem {
         // (#79); the stack read stays behind it, so an
         // off-table button never indexes the stacks.
         if !dekki_ledger::is_seated(u64::from(button.0), u64::from(seats))
-            || stacks[State::idx(button)] == 0
+            || !dekki_ledger::seat_is_eligible(stacks[State::idx(button)])
         {
             return Err(Error::DeadButtonUnsupported);
         }
@@ -1026,7 +1029,8 @@ impl Holdem {
             state.stacks[index] = stack;
             // A seat with no chips sits out: mark it folded so it is not
             // a contender for the pot or showdown (it holds no cards).
-            state.folded[index] = stack == 0;
+            // Eligibility is the Verus-proved `seat_is_eligible` (#79).
+            state.folded[index] = !dekki_ledger::seat_is_eligible(stack);
         }
 
         let (small_seat, big_seat) = Self::blind_seats(button, &eligible, seats);
@@ -1564,10 +1568,13 @@ impl GameModule for Holdem {
         ) {
             return Err(Error::BadStacks);
         }
+        // Eligibility is the Verus-proved `seat_is_eligible`
+        // (#79): a seat is dealt in exactly when it holds
+        // chips; a chipless seat sits out.
         let eligible: Vec<Seat> = stacks
             .iter()
             .enumerate()
-            .filter(|&(_, &stack)| stack > 0)
+            .filter(|&(_, &stack)| dekki_ledger::seat_is_eligible(stack))
             .map(|(index, _)| Seat(u8::try_from(index + 1).unwrap_or(u8::MAX)))
             .collect();
         // Enough players is the Verus-proved
