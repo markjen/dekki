@@ -1119,20 +1119,27 @@ impl Holdem {
         let max_target = state.street_bet[i]
             .checked_add(state.stacks[i])
             .ok_or(Error::Overflow)?;
-        // A restored street bet may sit above `current_bet`; a target
-        // between them would underflow `target - street_bet` below.
-        // Engine states have `street_bet <= current_bet < target`.
-        if target <= state.current_bet || target <= state.street_bet[i] || target > max_target {
-            return Err(Error::IllegalAction);
-        }
         // Full-raise classification uses the same Verus-proved
         // `min_full_wager_target` (#79) the legal range offers:
         // the model's `isFull == target >= minFullTarget`.
         let min_full =
             dekki_ledger::min_full_wager_target(state.current_bet, state.last_full_raise);
         let is_full = target >= min_full;
-        let is_all_in = target == max_target;
-        if !is_full && !is_all_in {
+        // The applied target guard is the Verus-proved
+        // `wager_target_is_legal` (#79): the model's
+        // `WagerTo(p, target)` guards — above `currentBet`, at most
+        // `maxTarget`, and full or all-in. A restored street bet
+        // may sit above `current_bet`; a target between them would
+        // underflow `target - street_bet` below, so the predicate
+        // also floors the target above the street bet. Engine
+        // states have `street_bet <= current_bet < target`.
+        if !dekki_ledger::wager_target_is_legal(
+            target,
+            state.current_bet,
+            state.street_bet[i],
+            max_target,
+            min_full,
+        ) {
             return Err(Error::IllegalAction);
         }
         Ok((target - state.street_bet[i], is_full))

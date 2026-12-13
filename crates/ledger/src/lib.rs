@@ -68,8 +68,9 @@
 //! street-close predicate [`street_ready_to_close`], the
 //! per-seat can-act predicate [`seat_can_act`], and the per-seat
 //! contender predicate [`seat_is_contender`], the free-check
-//! predicate [`check_is_free`], and the owes-chips predicate
-//! [`seat_owes_chips`] (#79).
+//! predicate [`check_is_free`], the owes-chips predicate
+//! [`seat_owes_chips`], and the wager-target legality predicate
+//! [`wager_target_is_legal`] (#79).
 
 mod verified;
 
@@ -79,7 +80,8 @@ pub use verified::pots::{
     is_refund_layer, is_seated, is_tied_best, layer_amount, may_raise_after, min_full_wager_target,
     next_clockwise_seat, odd_chip_distance, opening_current_bet, same_contributor_membership,
     seat_can_act, seat_is_contender, seat_needs_action, seat_owes_chips, split_pot,
-    street_ready_to_close, uncalled_excess_amount, wager_range, winner_share,
+    street_ready_to_close, uncalled_excess_amount, wager_range, wager_target_is_legal,
+    winner_share,
 };
 
 use std::collections::BTreeMap;

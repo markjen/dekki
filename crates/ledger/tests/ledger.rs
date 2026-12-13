@@ -21,7 +21,8 @@ use dekki_ledger::{
     is_seated, is_tied_best, layer_amount, may_raise_after, min_full_wager_target,
     next_clockwise_seat, odd_chip_distance, opening_current_bet, same_contributor_membership,
     seat_can_act, seat_is_contender, seat_needs_action, seat_owes_chips, split_pot,
-    street_ready_to_close, uncalled_excess_amount, wager_range, winner_share,
+    street_ready_to_close, uncalled_excess_amount, wager_range, wager_target_is_legal,
+    winner_share,
 };
 use proptest::prelude::*;
 
@@ -1498,6 +1499,74 @@ fn seat_owes_chips_is_the_models_call_fold_guard() {
                 call_payment(10, current_bet, street_bet).is_some(),
                 "{street_bet} {current_bet}"
             );
+        }
+    }
+}
+
+#[test]
+fn wager_target_is_legal_is_the_models_wager_to_guard() {
+    // The Verus contract (#79) pins the decision to the target
+    // guards of the model's `WagerTo(p, target)`
+    // (`spec/HoldemBetting.tla`): above `currentBet`, at most
+    // `maxTarget`, and full (`target >= minFullTarget`) or all-in
+    // (`target = maxTarget`), plus the applied street-bet floor
+    // for restored states. These cases pin the same decision at
+    // the API the Hold'em module calls, including boundaries.
+    // Current bet 10, street bet 4, all-in total 30, minimum full
+    // target 20.
+    assert!(wager_target_is_legal(20, 10, 4, 30, 20));
+    assert!(wager_target_is_legal(30, 10, 4, 30, 20));
+    // A short raise below the minimum full target is legal only
+    // all-in: here the all-in total itself is short.
+    assert!(wager_target_is_legal(15, 10, 4, 15, 20));
+    assert!(!wager_target_is_legal(15, 10, 4, 30, 20));
+    assert!(!wager_target_is_legal(19, 10, 4, 30, 20));
+    // At or below the current bet is a call or check, not a wager.
+    assert!(!wager_target_is_legal(10, 10, 4, 30, 20));
+    assert!(!wager_target_is_legal(4, 10, 4, 30, 20));
+    // Above the all-in total wagers chips the seat does not hold.
+    assert!(!wager_target_is_legal(31, 10, 4, 30, 20));
+    // Restored state: street bet above the current bet floors the
+    // target above the street bet too.
+    assert!(!wager_target_is_legal(12, 10, 12, 30, 20));
+    assert!(wager_target_is_legal(20, 10, 12, 30, 20));
+    // A fresh street: any full target up to the all-in total.
+    assert!(wager_target_is_legal(2, 0, 0, 100, 2));
+    assert!(!wager_target_is_legal(1, 0, 0, 100, 2));
+    assert!(wager_target_is_legal(1, 0, 0, 1, 2));
+    // Saturated minimum full target: only the all-in total at the
+    // ceiling is legal.
+    assert!(wager_target_is_legal(u64::MAX, 10, 4, u64::MAX, u64::MAX));
+    assert!(!wager_target_is_legal(
+        u64::MAX - 1,
+        10,
+        4,
+        u64::MAX,
+        u64::MAX
+    ));
+    // Every decision is exactly the model's guards restated.
+    for target in [0u64, 1, 4, 10, 15, 20, 30, u64::MAX] {
+        for current_bet in [0u64, 10] {
+            for street_bet in [0u64, 4, 12] {
+                for max_target in [1u64, 15, 30, u64::MAX] {
+                    for min_full_target in [2u64, 20, u64::MAX] {
+                        assert_eq!(
+                            wager_target_is_legal(
+                                target,
+                                current_bet,
+                                street_bet,
+                                max_target,
+                                min_full_target
+                            ),
+                            target > current_bet
+                                && target > street_bet
+                                && target <= max_target
+                                && (target >= min_full_target || target == max_target),
+                            "{target} {current_bet} {street_bet} {max_target} {min_full_target}"
+                        );
+                    }
+                }
+            }
         }
     }
 }
