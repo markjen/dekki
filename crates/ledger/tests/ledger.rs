@@ -20,8 +20,8 @@ use dekki_ledger::{
     eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
     is_tied_best, layer_amount, may_raise_after, min_full_wager_target, next_clockwise_seat,
     odd_chip_distance, opening_current_bet, same_contributor_membership, seat_can_act,
-    seat_needs_action, split_pot, street_ready_to_close, uncalled_excess_amount, wager_range,
-    winner_share,
+    seat_is_contender, seat_needs_action, split_pot, street_ready_to_close, uncalled_excess_amount,
+    wager_range, winner_share,
 };
 use proptest::prelude::*;
 
@@ -1416,5 +1416,20 @@ fn seat_can_act_is_the_models_can_act() {
                 "{folded} {stack}"
             );
         }
+    }
+}
+
+#[test]
+fn seat_is_contender_is_the_models_contenders() {
+    // The Verus contract (#79) pins the decision to the model's
+    // `Contenders(f) == ActiveSeats \ f` (`spec/HoldemBetting.tla`):
+    // a seated seat is a contender exactly when it has not folded,
+    // whatever chips it holds behind. These cases pin the same
+    // decision at the API the Hold'em module calls.
+    assert!(seat_is_contender(false));
+    assert!(!seat_is_contender(true));
+    // Every decision is exactly the model's membership restated.
+    for folded in [false, true] {
+        assert_eq!(seat_is_contender(folded), !folded, "{folded}");
     }
 }

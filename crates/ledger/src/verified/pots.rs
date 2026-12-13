@@ -80,9 +80,11 @@
 //! chips still to act, the model's `NeedsAction`), the
 //! street-close predicate ([`street_ready_to_close`]: at most one
 //! contender remains or nobody needs to act, the model's
-//! `StreetReadyToClose`), and the per-seat can-act predicate
+//! `StreetReadyToClose`), the per-seat can-act predicate
 //! ([`seat_can_act`]: a contender that still holds chips, the
-//! model's `CanAct`).
+//! model's `CanAct`), and the per-seat contender predicate
+//! ([`seat_is_contender`]: a seat that has not folded, the model's
+//! `Contenders`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -1241,5 +1243,33 @@ verus! {
             result == (!folded && stack > 0),
     {
         !folded && stack > 0
+    }
+}
+
+/// Whether one seat is still a contender: the per-seat half of the
+/// model's `Contenders(f) == ActiveSeats \ f`
+/// (`spec/HoldemBetting.tla`). A seat that has not folded remains a
+/// contender whatever chips it still holds behind — an all-in seat
+/// is still in the hand and eligible for the pots it contributed
+/// to — while a folded seat is out of the hand entirely. Filtering
+/// every seated seat through this predicate gives the model's
+/// `Contenders` set, whose cardinality drives
+/// [`street_ready_to_close`]'s fold-win case and which
+/// [`seat_can_act`] and [`seat_needs_action`] narrow further.
+#[cfg(not(dekki_verus))]
+pub fn seat_is_contender(folded: bool) -> bool {
+    !folded
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the decision to exactly the model's
+// `Contenders` membership — not folded.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_is_contender(folded: bool) -> (result: bool)
+        ensures
+            result == !folded,
+    {
+        !folded
     }
 }
