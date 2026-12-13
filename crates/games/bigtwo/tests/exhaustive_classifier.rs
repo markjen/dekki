@@ -10,9 +10,15 @@
 //! * flush (not a straight): 4 × (C(13,5) − 8) = 5,116
 //! * straight (not a flush): 8 × (4⁵ − 4) = 8,160
 //! * not a legal five-card combination: 2,581,284
+//!
+//! A second test exhausts the smaller selections the five-card counts do
+//! not reach: every 1-, 2-, 3- and 4-card subset of the deck, checked
+//! against an oracle built from the pinned rank and suit orders, plus the
+//! comparator over every ordered pair of legal singles, pairs and triples.
 
-use dekki_game_bigtwo::{CombinationKind, classify_kind};
-use dekki_rules_core::Card;
+use dekki_game_bigtwo::classify_selection;
+use dekki_game_bigtwo::{Combination, CombinationKind, beats, classify, classify_kind};
+use dekki_rules_core::{Card, Rank, Suit};
 use proptest::prelude::*;
 use proptest::sample::subsequence;
 
@@ -58,6 +64,221 @@ fn exhaustive_five_card_classifier_counts() {
         "category counts over all five-card hands"
     );
     assert_eq!(counts.iter().sum::<u64>(), 2_598_960);
+}
+
+/// Pinned Big Two rank order, low to high (`docs/rules/big-two.md`).
+const RANK_ORDER: [Rank; 13] = [
+    Rank::Three,
+    Rank::Four,
+    Rank::Five,
+    Rank::Six,
+    Rank::Seven,
+    Rank::Eight,
+    Rank::Nine,
+    Rank::Ten,
+    Rank::Jack,
+    Rank::Queen,
+    Rank::King,
+    Rank::Ace,
+    Rank::Two,
+];
+
+/// Pinned Big Two suit order, low to high.
+const SUIT_ORDER: [Suit; 4] = [Suit::Diamonds, Suit::Clubs, Suit::Hearts, Suit::Spades];
+
+/// Oracle single-card key: rank first, then suit, derived from the pinned
+/// orders above rather than from the crate's own `card_key`.
+fn oracle_key(card: Card) -> u32 {
+    let rank = RANK_ORDER
+        .iter()
+        .position(|candidate| *candidate == card.rank())
+        .expect("every rank is in the pinned order");
+    let suit = SUIT_ORDER
+        .iter()
+        .position(|candidate| *candidate == card.suit())
+        .expect("every suit is in the pinned order");
+    u32::try_from(rank * 4 + suit).expect("key fits in u32")
+}
+
+/// Oracle kind for a 1- to 4-card selection: a single always, a pair or
+/// triple only on equal ranks, and never a four-card combination.
+fn oracle_kind(cards: &[Card]) -> Option<CombinationKind> {
+    match cards.len() {
+        1 => Some(CombinationKind::Single),
+        2 if cards[0].rank() == cards[1].rank() => Some(CombinationKind::Pair),
+        3 if cards.iter().all(|card| card.rank() == cards[0].rank()) => {
+            Some(CombinationKind::Triple)
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn exhaustive_small_combination_classifier_and_comparator() {
+    let deck = Card::standard_deck();
+    assert_eq!(deck.len(), 52);
+    // The oracle keys are a permutation of 0..52: 3♦ lowest, 2♠ highest.
+    let mut keys: Vec<u32> = deck.iter().map(|card| oracle_key(*card)).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, (0..52).collect::<Vec<u32>>());
+
+    // C(52, n) totals and legal counts for n = 1..=4: every single, the
+    // 13 * C(4, 2) = 78 pairs, the 13 * C(4, 3) = 52 triples, no fours.
+    let expected_totals = [52u64, 1_326, 22_100, 270_725];
+    let expected_legal = [52u64, 78, 52, 0];
+    let mut legal: [Vec<Combination>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+
+    for size in 1..=4usize {
+        let mut totals = 0u64;
+        let mut legal_count = 0u64;
+        let mut idx: Vec<usize> = (0..size).collect();
+        loop {
+            let cards: Vec<Card> = idx.iter().map(|position| deck[*position]).collect();
+            totals += 1;
+            let expected = oracle_kind(&cards);
+            assert_eq!(
+                classify_selection(&cards),
+                expected,
+                "selection type for {cards:?}"
+            );
+            // Reversed input classifies identically: order of the
+            // selection never changes the combination.
+            let reversed: Vec<Card> = cards.iter().rev().copied().collect();
+            assert_eq!(
+                classify(&reversed),
+                classify(&cards),
+                "permutation invariance for {cards:?}"
+            );
+            match (expected, classify(&cards)) {
+                (Some(kind), Some(combination)) => {
+                    legal_count += 1;
+                    assert_eq!(combination.kind, kind, "kind for {cards:?}");
+                    // Cards come back sorted by the pinned order and are
+                    // exactly the selected cards.
+                    let mut sorted = cards.clone();
+                    sorted.sort_by_key(|card| oracle_key(*card));
+                    assert_eq!(combination.cards, sorted, "sorted cards for {cards:?}");
+                    // The tie-break key is the highest card's oracle key.
+                    let highest = cards.iter().map(|card| oracle_key(*card)).max();
+                    assert_eq!(Some(combination.key()), highest, "key for {cards:?}");
+                    if size <= 3 {
+                        legal[size - 1].push(combination);
+                    }
+                }
+                (None, None) => {
+                    // An illegal selection beats nothing of its own size
+                    // and is beaten by nothing of its own size. The
+                    // representative legal combination of the same size
+                    // is built from the deck's first rank, so it exists
+                    // from the first subset on (four-card selections
+                    // have no legal representative).
+                    assert!(!beats(&cards, &cards), "illegal {cards:?} beats itself");
+                    let representative: Vec<Card> = SUIT_ORDER[..size.min(3)]
+                        .iter()
+                        .map(|suit| Card::new(RANK_ORDER[0], *suit))
+                        .collect();
+                    if representative.len() == size {
+                        assert_eq!(
+                            oracle_kind(&representative),
+                            classify_selection(&representative)
+                        );
+                        assert!(
+                            !beats(&cards, &representative),
+                            "illegal {cards:?} beats a legal combination"
+                        );
+                        assert!(
+                            !beats(&representative, &cards),
+                            "legal combination beats illegal {cards:?}"
+                        );
+                    }
+                }
+                (expected, actual) => {
+                    panic!("classify({cards:?}) = {actual:?}, oracle kind {expected:?}")
+                }
+            }
+            // Advance to the next combination in lexicographic order.
+            let mut position = size;
+            let mut advanced = false;
+            while position > 0 {
+                position -= 1;
+                if idx[position] < 52 - size + position {
+                    idx[position] += 1;
+                    for next in position + 1..size {
+                        idx[next] = idx[next - 1] + 1;
+                    }
+                    advanced = true;
+                    break;
+                }
+            }
+            if !advanced {
+                break;
+            }
+        }
+        assert_eq!(totals, expected_totals[size - 1], "C(52, {size}) subsets");
+        assert_eq!(
+            legal_count,
+            expected_legal[size - 1],
+            "legal {size}-card combinations"
+        );
+    }
+
+    // Comparator: every ordered pair of legal singles, pairs and triples
+    // is decided by the highest card alone, through both the method and
+    // the free function; different sizes never beat each other.
+    for (size, combinations) in legal.iter().enumerate() {
+        assert_eq!(
+            u64::try_from(combinations.len()).expect("count fits"),
+            expected_legal[size]
+        );
+        for first in combinations {
+            for second in combinations {
+                let expected = oracle_key(
+                    *first
+                        .cards
+                        .iter()
+                        .max_by_key(|card| oracle_key(**card))
+                        .expect("legal combination is non-empty"),
+                ) > oracle_key(
+                    *second
+                        .cards
+                        .iter()
+                        .max_by_key(|card| oracle_key(**card))
+                        .expect("legal combination is non-empty"),
+                );
+                assert_eq!(
+                    first.beats(second),
+                    expected,
+                    "{:?} vs {:?}",
+                    first.cards,
+                    second.cards
+                );
+                assert_eq!(
+                    beats(&first.cards, &second.cards),
+                    expected,
+                    "free beats {:?} vs {:?}",
+                    first.cards,
+                    second.cards
+                );
+            }
+        }
+    }
+    for (first_size, first_set) in legal.iter().enumerate() {
+        for (second_size, second_set) in legal.iter().enumerate() {
+            if first_size == second_size {
+                continue;
+            }
+            for first in first_set {
+                for second in second_set {
+                    assert!(
+                        !first.beats(second),
+                        "cross-size {:?} beats {:?}",
+                        first.cards,
+                        second.cards
+                    );
+                }
+            }
+        }
+    }
 }
 
 proptest! {
