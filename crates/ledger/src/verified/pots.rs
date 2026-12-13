@@ -1900,3 +1900,57 @@ verus! {
             && last_full_raise <= big_blind.max(current_bet)
     }
 }
+
+/// Whether the river aggressor is consistent with the street
+/// being bet: exactly when, on the river (`river`), it equals
+/// the last aggressor, and before the river it is absent. The
+/// Hold'em engine's `apply_wager` is the only writer of either
+/// aggressor, setting both to the wagering seat on a river
+/// wager and only the last aggressor on earlier streets, while
+/// the deal resets both, every street close resets the last
+/// aggressor, and the river aggressor is cleared before any
+/// later street starts (it survives the river close only into
+/// showdown, where an outcome already bars action) — so during
+/// betting a river aggressor exists only as the seat that made
+/// the last river bet or raise, and no earlier street carries
+/// one. A bogus river aggressor would start showdown order —
+/// hence which hole cards are shown or mucked — at a seat that
+/// never bet on the river. The Hold'em module calls this in
+/// its live-turn guard, so a restored state naming such an
+/// aggressor admits no action by the same proved predicate
+/// rather than an inline conditional.
+#[cfg(not(dekki_verus))]
+pub fn river_aggressor_consistent(
+    river: bool,
+    river_aggressor: Option<u64>,
+    last_aggressor: Option<u64>,
+) -> bool {
+    if river {
+        river_aggressor == last_aggressor
+    } else {
+        river_aggressor.is_none()
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning consistency to exactly the engine's aggressor
+// invariant — the river aggressor equals the last aggressor on
+// the river and is absent before it.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn river_aggressor_consistent(
+        river: bool,
+        river_aggressor: Option<u64>,
+        last_aggressor: Option<u64>,
+    ) -> (result: bool)
+        ensures
+            result == ((river && river_aggressor == last_aggressor)
+                || (!river && river_aggressor is None)),
+    {
+        if river {
+            river_aggressor == last_aggressor
+        } else {
+            river_aggressor.is_none()
+        }
+    }
+}

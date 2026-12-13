@@ -79,8 +79,10 @@
 //! [`wager_may_be_offered`], the last-acted marker
 //! consistency predicate [`last_acted_marker_consistent`], the
 //! contribution consistency predicate
-//! [`contribution_consistent`], and the blind/last-full-raise
-//! consistency predicate [`blind_raise_consistent`] (#79).
+//! [`contribution_consistent`], the blind/last-full-raise
+//! consistency predicate [`blind_raise_consistent`], and the
+//! river-aggressor consistency predicate
+//! [`river_aggressor_consistent`] (#79).
 
 mod verified;
 
@@ -90,10 +92,11 @@ pub use verified::pots::{
     eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
     is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
-    offered_all_in_total, opening_current_bet, same_contributor_membership, seat_can_act,
-    seat_is_contender, seat_needs_action, seat_owes_chips, split_pot, street_ready_to_close,
-    uncalled_excess_amount, wager_additional_chips, wager_is_full, wager_may_be_offered,
-    wager_range, wager_target_is_legal, winner_share,
+    offered_all_in_total, opening_current_bet, river_aggressor_consistent,
+    same_contributor_membership, seat_can_act, seat_is_contender, seat_needs_action,
+    seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount,
+    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
+    wager_target_is_legal, winner_share,
 };
 
 use std::collections::BTreeMap;
