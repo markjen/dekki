@@ -807,7 +807,20 @@ fn discard_holds_weaker_combination(
 /// earlier owner is the current owner beating back after
 /// that owner passed on the beaten combination, and is
 /// unscreened by an active, unpassed seat clockwise
-/// between them and the earlier owner, and while the
+/// between them and the earlier owner, and a still-earlier
+/// owner who likewise played only that combination -- the
+/// current owner, only it plus the combination on the
+/// table -- over a discard of at least four times the
+/// combination beat a yet-earlier combination of the same
+/// size, whose owner played at least that many cards --
+/// more than that many while the discard sits strictly
+/// between four and five times the combination, and, for a
+/// previous winner who played only it, exactly four times
+/// it in the discard -- did not pass before the current
+/// play, unless the earlier or still-earlier owner is the
+/// current owner beating back, and is unscreened by an
+/// active, unpassed seat clockwise between them and the
+/// still-earlier owner, and while the
 /// discard holds fewer than twice the combination a passed
 /// seat beyond the turn sits clockwise between that beaten
 /// owner and the current owner — no earlier combination of
@@ -1167,6 +1180,28 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     // still-earlier owner who is the previous winner and
     // played only it played the opening combination, so
     // the discard holds exactly the three combinations.
+    // One level up, a still-earlier owner who played only
+    // that combination over a discard of at least four
+    // combinations likewise beat a yet-earlier combination
+    // of the same size: exactly three combinations is the
+    // opening combination beaten in a direct chain, a lead
+    // handed on by a finisher sits over at least that
+    // finisher's 13 discarded cards beside all three
+    // combinations -- more than a beaten owner who played
+    // only the beaten combination ever sits over -- and
+    // anything else is a beating play with the yet-earlier
+    // combination in the discard beside the still-earlier,
+    // earlier, and beaten ones. Its owner played at least
+    // it -- more than it strictly between four and five
+    // combinations, where an owner who played only it is
+    // pinned to exactly four or at least five -- did not
+    // pass before the current play unless the earlier or
+    // still-earlier owner is the current owner beating
+    // back, and is unscreened clockwise between them and
+    // the still-earlier owner; a yet-earlier owner who is
+    // the previous winner and played only it played the
+    // opening combination, so the discard holds exactly
+    // the four combinations.
     // The subset search only runs when a passed seat beyond
     // the turn needs it.
     let discard = cards.cards_in(Zone::Discard);
@@ -1188,6 +1223,103 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
         let offset = distance(from, seat);
         offset != 0 && offset < distance(from, to)
     };
+    // Whether some seat other than `beaten_owner`,
+    // `earlier_owner`, and `still_earlier_owner` could have
+    // played the yet-earlier combination a still-earlier
+    // owner whose only play beat it must have beaten over a
+    // discard of at least four combinations (see above).
+    // That owner played at least the yet-earlier combination
+    // -- the current owner, at least it plus the combination
+    // on the table, and more than that strictly between
+    // four and five combinations -- did not pass before the
+    // current play, unless the earlier or still-earlier
+    // owner is the current owner beating back after that
+    // owner passed on a later combination, and is
+    // unscreened by an active, unpassed seat clockwise
+    // between them and the still-earlier owner, mirroring
+    // the still-earlier owner below. Such an owner who is
+    // the previous winner and played only that combination
+    // -- the current owner, only it plus the combination on
+    // the table -- played it as the opening combination,
+    // leaving the discard holding exactly the four
+    // combinations, so a larger discard excludes such a
+    // winner. A winner who played exactly one card more
+    // than a multi-card yet-earlier combination holds --
+    // the current owner, that plus the combination on the
+    // table -- played an opening single before it, so the
+    // discard holds exactly that single beside the
+    // yet-earlier, still-earlier, earlier, and beaten
+    // combinations, or at least two singles, a same-sized
+    // lead the yet-earlier combination beat, and all four
+    // combinations; a discard between those sizes excludes
+    // such a winner too.
+    let yet_earlier_combination_owner_has_played =
+        |beaten_owner: Seat, earlier_owner: Seat, still_earlier_owner: Seat, owner: Seat| {
+            // Strictly between four and five combinations the
+            // yet-earlier owner played more than that
+            // combination (see above); at exactly four, or at
+            // least five, playing only it fits.
+            let played_more = usize::from(
+                discard_len > 4 * state.current_play.len()
+                    && discard_len < 5 * state.current_play.len(),
+            );
+            all_seats().iter().any(|seat| {
+                *seat != still_earlier_owner
+                    && *seat != earlier_owner
+                    && *seat != beaten_owner
+                    && !(matches!(
+                        state.opening,
+                        OpeningRule::PreviousWinnerLeads(winner) if winner == *seat
+                    ) && discard_len > 4 * state.current_play.len()
+                        && if *seat == owner {
+                            usize::from(left[seat_index(*seat)]) + 2 * state.current_play.len()
+                                == HAND_SIZE
+                        } else {
+                            usize::from(left[seat_index(*seat)]) + state.current_play.len()
+                                == HAND_SIZE
+                        })
+                    && !(matches!(
+                        state.opening,
+                        OpeningRule::PreviousWinnerLeads(winner) if winner == *seat
+                    ) && state.current_play.len() >= 2
+                        && discard_len != 4 * state.current_play.len() + 1
+                        && discard_len < 5 * state.current_play.len() + 2
+                        && if *seat == owner {
+                            usize::from(left[seat_index(*seat)]) + 2 * state.current_play.len()
+                                == HAND_SIZE - 1
+                        } else {
+                            usize::from(left[seat_index(*seat)]) + state.current_play.len()
+                                == HAND_SIZE - 1
+                        })
+                    && if *seat == owner {
+                        usize::from(left[seat_index(*seat)])
+                            + 2 * state.current_play.len()
+                            + played_more
+                            <= HAND_SIZE
+                    } else {
+                        (!state.has_passed(*seat)
+                            || clockwise_between(owner, state.turn, *seat)
+                            || earlier_owner == owner
+                            || still_earlier_owner == owner)
+                            && usize::from(left[seat_index(*seat)])
+                                + state.current_play.len()
+                                + played_more
+                                <= HAND_SIZE
+                            && (active[seat_index(*seat)]
+                                || state
+                                    .finish_order
+                                    .iter()
+                                    .rev()
+                                    .find(|finisher| **finisher != owner)
+                                    == Some(seat))
+                    }
+                    && all_seats().iter().all(|between| {
+                        !clockwise_between(*seat, still_earlier_owner, *between)
+                            || (*between != owner
+                                && !(active[seat_index(*between)] && !state.has_passed(*between)))
+                    })
+            })
+        };
     // Whether some seat other than `beaten_owner` and
     // `earlier_owner` could have played the still-earlier
     // combination an earlier owner whose only play beat it
@@ -1216,7 +1348,11 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     // combinations, or at least two singles, a same-sized
     // lead the still-earlier combination beat, and all
     // three combinations; a discard between those sizes
-    // excludes such a winner too.
+    // excludes such a winner too. A still-earlier owner who
+    // played only that combination over a discard of at
+    // least four combinations beat a yet-earlier combination
+    // whose owner is pinned the same way (see
+    // `yet_earlier_combination_owner_has_played` above).
     let still_earlier_combination_owner_has_played =
         |beaten_owner: Seat, earlier_owner: Seat, owner: Seat| {
             // Strictly between three and four combinations
@@ -1254,6 +1390,20 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
                             usize::from(left[seat_index(*seat)]) + state.current_play.len()
                                 == HAND_SIZE - 1
                         })
+                    && !(discard_len >= 4 * state.current_play.len()
+                        && if *seat == owner {
+                            usize::from(left[seat_index(*seat)]) + 2 * state.current_play.len()
+                                == HAND_SIZE
+                        } else {
+                            usize::from(left[seat_index(*seat)]) + state.current_play.len()
+                                == HAND_SIZE
+                        }
+                        && !yet_earlier_combination_owner_has_played(
+                            beaten_owner,
+                            earlier_owner,
+                            *seat,
+                            owner,
+                        ))
                     && if *seat == owner {
                         usize::from(left[seat_index(*seat)])
                             + 2 * state.current_play.len()
@@ -9556,6 +9706,260 @@ mod tests {
                 OpeningRule::PreviousWinnerLeads(Seat(2)),
                 [10, 9, 11, 11],
                 [true, false, false, false],
+                Seat(3),
+            ),
+        ] {
+            let play = vec![cards_in(&cards, state.turn)[0]];
+            assert!(
+                module.legal_actions(&state, &cards, state.turn).is_empty(),
+                "no legal actions against {state:?}"
+            );
+            assert_eq!(module.automatic_action(&state, &cards, state.turn), None);
+            assert_eq!(
+                module
+                    .apply(&state, &cards, state.turn, &Action::Play(play))
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "play refused against {state:?}"
+            );
+            assert_eq!(
+                module
+                    .apply(&state, &cards, state.turn, &Action::Pass)
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "pass refused against {state:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn restored_state_whose_still_earlier_owner_only_play_needs_a_yet_earlier_owner_refuses() {
+        // A still-earlier-combination owner who played only
+        // that combination -- the current owner, only it plus
+        // the combination on the table -- beat a yet-earlier
+        // combination of the same size whenever the discard
+        // holds at least four combinations: exactly three
+        // combinations is the opening combination beaten in a
+        // direct chain, a lead handed on by a finisher sits
+        // over at least that finisher's 13 discarded cards
+        // beside all three combinations (more than a beaten
+        // owner who played only the beaten combination ever
+        // sits over), and anything else is a beating play with
+        // the yet-earlier combination in the discard beside
+        // the still-earlier, earlier, and beaten ones. That
+        // yet-earlier owner played at least that combination
+        // -- more than it while the discard sits strictly
+        // between four and five combinations, where an owner
+        // who played only it is pinned to exactly four or at
+        // least five -- did not pass before the current play,
+        // unless the earlier or still-earlier owner is the
+        // current owner beating back after that owner passed
+        // on a later combination, and is unscreened by an
+        // active, unpassed seat clockwise between them and
+        // the still-earlier owner. A yet-earlier owner who is
+        // the previous winner and played only that combination
+        // played it as the opening combination, so the discard
+        // holds exactly the four combinations. Counting a
+        // still-earlier owner with no such yet-earlier owner
+        // accepts a beating play that beat nobody. Every entry
+        // point must refuse it instead.
+        let module = engine();
+        // Seat 2 owns the combination on the table. Every card
+        // outside the kept hands and the table is the discard
+        // named by the caller.
+        let restored = |current: &[Card],
+                        discard: &[Card],
+                        opening: OpeningRule,
+                        hand_sizes: [usize; SEATS as usize],
+                        passed: [bool; SEATS as usize],
+                        turn: Seat| {
+            let pool: Vec<Card> = Card::standard_deck()
+                .into_iter()
+                .filter(|card| !discard.contains(card) && !current.contains(card))
+                .collect();
+            assert_eq!(pool.len(), hand_sizes.iter().sum::<usize>());
+            let mut hands: [Vec<Card>; SEATS as usize] = Default::default();
+            let mut rest = pool.iter();
+            for (hand, size) in hands.iter_mut().zip(hand_sizes) {
+                *hand = rest.by_ref().take(size).copied().collect();
+            }
+            let mut cards = hands_as_dealt(hands);
+            for table_card in current {
+                cards
+                    .move_card(*table_card, Zone::Discard, Zone::Trick)
+                    .expect("move the combination to the table");
+            }
+            let state = BigTwoState {
+                opening,
+                stop_on_first_out: false,
+                turn,
+                current_play: current.to_vec(),
+                current_owner: Some(Seat(2)),
+                passed,
+                finish_order: Vec::new(),
+                phase: Phase::Playing,
+                opening_done: true,
+            };
+            (cards, state)
+        };
+        let pair_of_queens = [
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::Queen, Suit::Spades),
+        ];
+        let triple_queens = [
+            card(Rank::Queen, Suit::Clubs),
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::Queen, Suit::Spades),
+        ];
+        let three_pairs = [
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Four, Suit::Diamonds),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Five, Suit::Diamonds),
+        ];
+        let four_pairs = [
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Four, Suit::Diamonds),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Six, Suit::Clubs),
+            card(Rank::Six, Suit::Diamonds),
+        ];
+        let four_pairs_and_a_single = [
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Four, Suit::Diamonds),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Six, Suit::Clubs),
+            card(Rank::Six, Suit::Diamonds),
+            card(Rank::Seven, Suit::Clubs),
+        ];
+        let four_triples = [
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Hearts),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Four, Suit::Diamonds),
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Six, Suit::Clubs),
+            card(Rank::Six, Suit::Diamonds),
+            card(Rank::Six, Suit::Hearts),
+        ];
+
+        // Controls: seat 4 opened the pair of 3s, seat 1 beat
+        // it with the pair of 4s, seat 2 beat that with the
+        // pair of 5s, seat 3 beat that with the pair of 6s,
+        // seats 4 and 1 passed, and seat 2 beat that back
+        // with the queens, an eight-card discard whose
+        // yet-earlier owner is seat 4; the same chain with
+        // seat 4 the previous winner who opened the pair of
+        // 3s, and over a nine-card discard where that winner
+        // opened with a single everyone passed on before
+        // leading the pair of 3s; seat 1 opened the pair of
+        // 3s, seat 2 beat it with the pair of 4s, seat 3 beat
+        // that with the pair of 5s, seat 4 beat that with the
+        // pair of 6s, seat 1 passed, and seat 2 beat that
+        // back with the queens, so the still-earlier owner
+        // is the current owner; and seat 3 opened the pair of
+        // 3s, seat 4 beat it with the pair of 4s, seat 1 beat
+        // that with the pair of 5s, and seat 2 beat that with
+        // the queens, a six-card discard where the
+        // still-earlier combination is the opening one and no
+        // yet-earlier owner is needed.
+        for (cards, state) in [
+            restored(
+                &pair_of_queens,
+                &four_pairs,
+                OpeningRule::ThreeOfDiamonds,
+                [11, 9, 11, 11],
+                [true, false, false, true],
+                Seat(3),
+            ),
+            restored(
+                &pair_of_queens,
+                &four_pairs,
+                OpeningRule::PreviousWinnerLeads(Seat(4)),
+                [11, 9, 11, 11],
+                [true, false, false, true],
+                Seat(3),
+            ),
+            restored(
+                &pair_of_queens,
+                &four_pairs_and_a_single,
+                OpeningRule::PreviousWinnerLeads(Seat(4)),
+                [11, 9, 11, 10],
+                [true, false, false, true],
+                Seat(3),
+            ),
+            restored(
+                &pair_of_queens,
+                &four_pairs,
+                OpeningRule::ThreeOfDiamonds,
+                [11, 9, 11, 11],
+                [true, false, false, false],
+                Seat(3),
+            ),
+            restored(
+                &pair_of_queens,
+                &three_pairs,
+                OpeningRule::ThreeOfDiamonds,
+                [11, 11, 11, 11],
+                [false; SEATS as usize],
+                Seat(3),
+            ),
+        ] {
+            assert!(
+                !module.legal_actions(&state, &cards, state.turn).is_empty(),
+                "valid yet-earlier combination against {state:?}"
+            );
+        }
+
+        // Seat 1 is the only possible beaten-combination
+        // owner and played exactly that combination, seat 3
+        // the only possible earlier-combination owner and
+        // played exactly that combination, and seat 2 the
+        // only possible still-earlier owner and played
+        // exactly that combination beside the queens. Seat
+        // 4, the only seat that could have played the
+        // yet-earlier combination seat 2 beat, is screened by
+        // seat 1: an active, unpassed seat clockwise between
+        // seat 4 and seat 2, which acted on the yet-earlier
+        // combination before seat 2 beat it and neither
+        // passed nor finished. The same holds for a pair
+        // over a nine-card discard and for a triple over a
+        // twelve-card discard.
+        for (cards, state) in [
+            restored(
+                &pair_of_queens,
+                &four_pairs,
+                OpeningRule::ThreeOfDiamonds,
+                [11, 9, 11, 11],
+                [false, false, false, true],
+                Seat(3),
+            ),
+            restored(
+                &pair_of_queens,
+                &four_pairs_and_a_single,
+                OpeningRule::ThreeOfDiamonds,
+                [11, 9, 11, 10],
+                [false, false, false, true],
+                Seat(3),
+            ),
+            restored(
+                &triple_queens,
+                &four_triples,
+                OpeningRule::ThreeOfDiamonds,
+                [10, 7, 10, 10],
+                [false, false, false, true],
                 Seat(3),
             ),
         ] {
