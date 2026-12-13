@@ -77,10 +77,12 @@
 //! ([`opening_current_bet`]: the larger posted blind, the model's
 //! `MaxOf` over street bets in `Init`), and the per-seat
 //! needs-action predicate ([`seat_needs_action`]: a contender with
-//! chips still to act, the model's `NeedsAction`), and the
+//! chips still to act, the model's `NeedsAction`), the
 //! street-close predicate ([`street_ready_to_close`]: at most one
 //! contender remains or nobody needs to act, the model's
-//! `StreetReadyToClose`).
+//! `StreetReadyToClose`), and the per-seat can-act predicate
+//! ([`seat_can_act`]: a contender that still holds chips, the
+//! model's `CanAct`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -1212,5 +1214,32 @@ verus! {
             result == (contender_count <= 1 || needs_action_count == 0),
     {
         contender_count <= 1 || needs_action_count == 0
+    }
+}
+
+/// Whether one seat can still act: the per-seat half of the
+/// model's `CanAct(f, st) == {p \in Contenders(f) : st[p] > 0}`
+/// (`spec/HoldemBetting.tla`), where `Contenders(f)` is the seats
+/// that have not folded. A folded seat never acts again this hand,
+/// and a contender with no chips behind is all-in, so neither can
+/// act; a contender holding any chips can. Filtering every seat
+/// through this predicate gives the model's `CanAct` set, whose
+/// cardinality drives [`seat_needs_action`]'s at-most-one case and
+/// the other-contender guard on wagers.
+#[cfg(not(dekki_verus))]
+pub fn seat_can_act(folded: bool, stack: u64) -> bool {
+    !folded && stack > 0
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the decision to exactly the model's `CanAct`
+// membership — not folded and holding chips.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_can_act(folded: bool, stack: u64) -> (result: bool)
+        ensures
+            result == (!folded && stack > 0),
+    {
+        !folded && stack > 0
     }
 }

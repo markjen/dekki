@@ -252,12 +252,18 @@ impl State {
             .collect()
     }
 
-    /// Contenders that still hold chips.
+    /// Contenders that still hold chips (model `CanAct`).
     #[must_use]
     pub fn can_act(&self) -> Vec<Seat> {
-        self.contenders()
-            .into_iter()
-            .filter(|seat| self.stacks[Self::idx(*seat)] > 0)
+        // Each seat's membership is the Verus-proved `seat_can_act`
+        // (#79): the per-seat half of the model's `CanAct`
+        // (`spec/HoldemBetting.tla`) — not folded and holding chips.
+        (1..=self.seats())
+            .map(Seat)
+            .filter(|seat| {
+                let i = Self::idx(*seat);
+                dekki_ledger::seat_can_act(self.folded[i], self.stacks[i])
+            })
             .collect()
     }
 
