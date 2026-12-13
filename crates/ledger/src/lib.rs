@@ -80,9 +80,10 @@
 //! consistency predicate [`last_acted_marker_consistent`], the
 //! contribution consistency predicate
 //! [`contribution_consistent`], the blind/last-full-raise
-//! consistency predicate [`blind_raise_consistent`], and the
+//! consistency predicate [`blind_raise_consistent`], the
 //! river-aggressor consistency predicate
-//! [`river_aggressor_consistent`] (#79).
+//! [`river_aggressor_consistent`], and the unseated-seat
+//! emptiness predicate [`unseated_seat_is_empty`] (#79).
 
 mod verified;
 
@@ -95,8 +96,8 @@ pub use verified::pots::{
     offered_all_in_total, opening_current_bet, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_is_contender, seat_needs_action,
     seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount,
-    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
-    wager_target_is_legal, winner_share,
+    unseated_seat_is_empty, wager_additional_chips, wager_is_full, wager_may_be_offered,
+    wager_range, wager_target_is_legal, winner_share,
 };
 
 use std::collections::BTreeMap;

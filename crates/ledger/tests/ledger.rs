@@ -24,8 +24,8 @@ use dekki_ledger::{
     offered_all_in_total, opening_current_bet, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_is_contender, seat_needs_action,
     seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount,
-    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
-    wager_target_is_legal, winner_share,
+    unseated_seat_is_empty, wager_additional_chips, wager_is_full, wager_may_be_offered,
+    wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -2034,6 +2034,39 @@ fn river_aggressor_consistent_is_the_engines_aggressor_invariant() {
                     river_aggressor_consistent(river, river_aggressor, last_aggressor),
                     expected,
                     "{river} {river_aggressor:?} {last_aggressor:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn unseated_seat_is_empty_is_the_engines_unseated_invariant() {
+    // The Verus contract (#79) pins unseated-seat emptiness
+    // to the engine's unseated-seat invariant: the deal
+    // zeroes every per-seat array past the seat count and
+    // actions only touch seated seats, so a seat past the
+    // count holds no stack, street bet, or contribution.
+    // These cases pin the same decision at the API the
+    // Hold'em live-turn guard calls.
+    assert!(unseated_seat_is_empty(0, 0, 0));
+    // Chips parked on an unseated seat in any of the three
+    // arrays are ones no action sequence produces: a stack
+    // would be stranded at showdown, and street-bet or
+    // contribution escrow would be collected by fold-win
+    // settlement or burned at showdown.
+    assert!(!unseated_seat_is_empty(1, 0, 0));
+    assert!(!unseated_seat_is_empty(0, 1, 0));
+    assert!(!unseated_seat_is_empty(0, 0, 1));
+    assert!(!unseated_seat_is_empty(100, 2, 2));
+    // Every decision is exactly the invariant restated.
+    for stack in [0, 1, 100] {
+        for street_bet in [0, 1, 2] {
+            for contribution in [0, 1, 2] {
+                assert_eq!(
+                    unseated_seat_is_empty(stack, street_bet, contribution),
+                    stack == 0 && street_bet == 0 && contribution == 0,
+                    "{stack} {street_bet} {contribution}"
                 );
             }
         }
