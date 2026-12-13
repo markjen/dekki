@@ -779,7 +779,10 @@ fn discard_holds_weaker_combination(
 /// combination everyone else passed on — a seat that has played, so
 /// holds fewer than 13 cards — or, when that seat went out on it, to
 /// the next active seat clockwise from the most recent finisher; a
-/// leader still holding all 13 cards is only the second of those.
+/// leader still holding all 13 cards is only the second of those,
+/// and under the previous-winner rule a leader who is that winner
+/// and still holds 12 played only the opening single, so over a
+/// discard of more than that card they too are only the second.
 fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     let left = cards_left(cards);
     let active: [bool; SEATS as usize] = std::array::from_fn(|index| left[index] > 0);
@@ -1157,8 +1160,40 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
                 || state.finish_order.last().is_some_and(|finisher| {
                     is_seat(*finisher) && state.turn == next_clockwise(*finisher, &active)
                 })));
+    // Under the previous-winner rule the winner plays the
+    // opening combination, so a fresh-lead leader who is
+    // that winner and still holds 12 cards has played
+    // exactly one card: the opening single. They lead the
+    // fresh round as its owner only when everyone passed
+    // on that single, leaving the discard holding exactly
+    // it; otherwise the lead reaches them only handed on
+    // from the most recent finisher. Over a larger discard
+    // with no such hand-on, another card was played after
+    // the opening — beating it, or in a later round whose
+    // final combination was somebody else's — so the lead
+    // cannot have reset to the winner. (A winner holding
+    // all 13 is the never-played leader above; one holding
+    // fewer than 12 played again after opening and may own
+    // the final combination. Under the 3♦ rule the
+    // leader's single may instead have beaten the opening
+    // play, so no such pin applies.)
+    let fresh_lead_opening_leader_is_legal = !state.opening_done
+        || !state.current_play.is_empty()
+        || discard_len <= 1
+        || match state.opening {
+            OpeningRule::PreviousWinnerLeads(winner) => {
+                state.turn != winner
+                    || !is_seat(winner)
+                    || usize::from(left[seat_index(winner)]) != HAND_SIZE - 1
+                    || state.finish_order.last().is_some_and(|finisher| {
+                        is_seat(*finisher) && state.turn == next_clockwise(*finisher, &active)
+                    })
+            }
+            OpeningRule::ThreeOfDiamonds => true,
+        };
     trick_is_current
         && fresh_lead_leader_is_legal
+        && fresh_lead_opening_leader_is_legal
         && turn_order_is_legal
         && opening_rule_is_legal(state)
         && card_locations_are_legal(state, cards)
@@ -6062,5 +6097,140 @@ mod tests {
             !module.legal_actions(&state, &cards, Seat(3)).is_empty(),
             "a weaker discard combination without 3♦ is playable"
         );
+    }
+
+    #[test]
+    fn restored_state_whose_fresh_lead_opening_leader_played_only_the_opening_refuses() {
+        // Under the previous-winner rule the winner plays the
+        // opening combination (`Init` names them to act and
+        // `Play` sets `opening_done`), so a fresh-lead leader
+        // who is that winner and still holds 12 cards has
+        // played exactly one card: the opening single. The
+        // lead-reset branches of `Play` and `Pass` name such a
+        // leader only as the owner everyone else passed on —
+        // the opening single itself, leaving the discard
+        // holding exactly that card — or as the next active
+        // seat clockwise from a finisher who went out on the
+        // combination everyone passed on. Over a discard of
+        // more than one card with no such hand-on, another
+        // card was played after the opening, beating it or in
+        // a later round, so the final combination was not the
+        // winner's and the lead cannot have reset to them.
+        let module = engine();
+        // Kept hands are slices of the deck without 3♦, so 3♦
+        // is in the discard as a done 3♦ opening requires;
+        // the discard is every card outside the kept hands.
+        let deck: Vec<Card> = Card::standard_deck()
+            .into_iter()
+            .filter(|card| *card != opening_card())
+            .collect();
+        let restored = |sizes: [usize; SEATS as usize],
+                        opening: OpeningRule,
+                        turn: Seat,
+                        finish_order: Vec<Seat>| {
+            let mut hands: [Vec<Card>; SEATS as usize] = Default::default();
+            let mut rest = deck.iter();
+            for (hand, size) in hands.iter_mut().zip(sizes) {
+                *hand = rest.by_ref().take(size).copied().collect();
+            }
+            let cards = hands_as_dealt(hands);
+            let state = BigTwoState {
+                opening,
+                stop_on_first_out: false,
+                turn,
+                current_play: Vec::new(),
+                current_owner: None,
+                passed: [false; SEATS as usize],
+                finish_order,
+                phase: Phase::Playing,
+                opening_done: true,
+            };
+            (cards, state)
+        };
+
+        // Controls: the opening single is the whole discard
+        // and everyone passed on it; a finisher in seat 4
+        // handed the lead on to the winner in seat 1, who
+        // played only the opening single before that; the
+        // fresh leader is not the opening leader, so their
+        // single may have beaten the opening single; and
+        // under the 3♦ rule the leader's single may likewise
+        // have beaten the 3♦ opening.
+        for (cards, state) in [
+            restored(
+                [12, 13, 13, 13],
+                OpeningRule::PreviousWinnerLeads(Seat(1)),
+                Seat(1),
+                Vec::new(),
+            ),
+            restored(
+                [12, 13, 12, 0],
+                OpeningRule::PreviousWinnerLeads(Seat(1)),
+                Seat(1),
+                vec![Seat(4)],
+            ),
+            restored(
+                [12, 12, 13, 13],
+                OpeningRule::PreviousWinnerLeads(Seat(1)),
+                Seat(2),
+                Vec::new(),
+            ),
+            restored(
+                [12, 12, 13, 13],
+                OpeningRule::ThreeOfDiamonds,
+                Seat(1),
+                Vec::new(),
+            ),
+        ] {
+            assert!(
+                !module
+                    .legal_actions(&state, &cards, state.turn())
+                    .is_empty(),
+                "valid fresh lead against {state:?}"
+            );
+        }
+
+        // The winner in seat 1 holds 12 cards over a two-card
+        // discard: their opening single was beaten by seat
+        // 2's single, so the lead reset to seat 2, not back
+        // to seat 1. With seat 2 finished instead, the lead
+        // handed on from them belongs to seat 3, not to the
+        // winner who played only the opening single.
+        for (cards, state) in [
+            restored(
+                [12, 12, 13, 13],
+                OpeningRule::PreviousWinnerLeads(Seat(1)),
+                Seat(1),
+                Vec::new(),
+            ),
+            restored(
+                [12, 0, 13, 12],
+                OpeningRule::PreviousWinnerLeads(Seat(1)),
+                Seat(1),
+                vec![Seat(2)],
+            ),
+        ] {
+            let turn = state.turn();
+            let play = vec![cards_in(&cards, turn)[0]];
+            assert!(
+                module.legal_actions(&state, &cards, turn).is_empty(),
+                "no legal actions against {state:?}"
+            );
+            assert_eq!(module.automatic_action(&state, &cards, turn), None);
+            assert_eq!(
+                module
+                    .apply(&state, &cards, turn, &Action::Play(play))
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "play refused against {state:?}"
+            );
+            assert_eq!(
+                module
+                    .apply(&state, &cards, turn, &Action::Pass)
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "pass refused against {state:?}"
+            );
+        }
     }
 }
