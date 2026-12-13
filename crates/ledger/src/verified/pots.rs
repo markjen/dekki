@@ -134,7 +134,10 @@
 //! all-in predicate ([`seat_is_all_in`]: no chips remain
 //! behind, so the seat can take no further betting action), and
 //! the eligible-seat predicate ([`seat_is_eligible`]: the seat
-//! holds chips, so it is dealt in and can hold the button).
+//! holds chips, so it is dealt in and can hold the button), and
+//! the turn-ownership predicate ([`seat_holds_turn`]: the
+//! recorded turn names this seat, the model's `p = turn` guard
+//! shared by every betting action).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -2527,5 +2530,34 @@ verus! {
             result == (stack > 0),
     {
         stack > 0
+    }
+}
+
+/// Whether `seat` holds the turn: exactly when the recorded
+/// turn names it (`turn == Some(seat)`). Every betting action
+/// in the model is guarded by `p = turn`
+/// (`spec/HoldemBetting.tla`: `Check(p)`, `Call(p)`,
+/// `Fold(p)`, and `WagerTo(p, target)`), and a missing turn
+/// (`None`: the street is closing, running out, or the hand
+/// is complete, the model's `turn = 0`) belongs to no seat,
+/// so no seat may act or be offered legal options. The
+/// Hold'em module calls this in `legal_options` and at the
+/// action entry, so both turn decisions key on the same
+/// proved predicate rather than inline comparisons.
+#[cfg(not(dekki_verus))]
+pub fn seat_holds_turn(turn: Option<u64>, seat: u64) -> bool {
+    turn == Some(seat)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning turn ownership to exactly the recorded turn
+// naming the seat (the model's `p = turn` guard).
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_holds_turn(turn: Option<u64>, seat: u64) -> (result: bool)
+        ensures
+            result == (turn == Some(seat)),
+    {
+        turn == Some(seat)
     }
 }
