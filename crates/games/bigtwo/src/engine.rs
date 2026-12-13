@@ -1202,8 +1202,7 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     // combination, and is unscreened by an active,
     // unpassed seat clockwise between them and the earlier
     // owner, mirroring the earlier owner below. Such an
-    // owner who is the previous winner and played only
-    // that
+    // owner who is the previous winner and played only that
     // combination -- the current owner, only it plus the
     // combination on the table -- played it as the opening
     // combination, leaving the discard holding exactly the
