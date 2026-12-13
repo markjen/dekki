@@ -92,11 +92,16 @@ impl BigTwoRun {
     /// winner must not lead a next hand dealt from
     /// [`Self::next_config`] directly. Neither does a run whose
     /// numbering disagrees with its results (see
-    /// [`Self::numbering_is_consistent`]): its numbering disowns the
-    /// recorded hands.
+    /// [`Self::numbering_is_consistent`]), or whose recorded results
+    /// disagree with the hands it folded (see
+    /// [`Self::folded_history_is_consistent`]): its numbering or its
+    /// own folded record disowns the recorded hands.
     #[must_use]
     pub fn previous_winner(&self) -> Option<Seat> {
-        if !self.numbering_is_consistent() || !self.recorded_results_are_genuine() {
+        if !self.numbering_is_consistent()
+            || !self.recorded_results_are_genuine()
+            || !self.folded_history_is_consistent()
+        {
             return None;
         }
         self.results.last().and_then(HandResult::winner)
@@ -108,8 +113,9 @@ impl BigTwoRun {
     /// when `three_diamonds_every_hand` is true, 3♦ opens every hand. A
     /// run still numbered hand 1 opens with 3♦ even if it carries results
     /// a hand-built or restored run should not have yet, as does a run
-    /// whose numbering disagrees with its results, or that carries a
-    /// recorded result not genuine for its ending (see
+    /// whose numbering disagrees with its results, that carries a
+    /// recorded result not genuine for its ending, or whose recorded
+    /// results disagree with the hands it folded (see
     /// [`Self::previous_winner`]): no recorded winner leads a hand
     /// whose predecessors the numbering skips or disowns, or that the
     /// run never dealt.
@@ -134,11 +140,14 @@ impl BigTwoRun {
     /// recorded results genuine for this run's ending count (see
     /// [`Self::recorded_results_are_genuine`]); a bogus or
     /// foreign-ending result is not a hand this run dealt. A run
-    /// whose numbering disagrees with its results counts no wins at
-    /// all: its numbering disowns the recorded hands.
+    /// whose numbering disagrees with its results, or whose recorded
+    /// results disagree with the hands it folded (see
+    /// [`Self::folded_history_is_consistent`]), counts no wins at
+    /// all: its numbering or its own folded record disowns the
+    /// recorded hands.
     #[must_use]
     pub fn standings(&self) -> [u32; SEATS as usize] {
-        if !self.numbering_is_consistent() {
+        if !self.numbering_is_consistent() || !self.folded_history_is_consistent() {
             return [0; SEATS as usize];
         }
         let genuine: Vec<HandResult> = self
@@ -161,6 +170,26 @@ impl BigTwoRun {
             .checked_add(1)
             .and_then(|next| u32::try_from(next).ok())
             == Some(self.hand_number)
+    }
+
+    /// Whether the recorded results are exactly the results of the
+    /// hands this run folded, in order. `results` and `hand_number`
+    /// are public, so a run that folded hands can have its recorded
+    /// results replaced, truncated, or extended afterwards; the
+    /// folded hands are the run's own record of what it dealt, and
+    /// results that disagree with them name hands this run never
+    /// folded. A hand-built or restored run carries no folded hands
+    /// and is taken at its recorded results.
+    fn folded_history_is_consistent(&self) -> bool {
+        self.folded_hands.is_empty()
+            || (self.folded_hands.len() == self.results.len()
+                && self
+                    .folded_hands
+                    .iter()
+                    .zip(&self.results)
+                    .all(|((state, cards), result)| {
+                        hand_result(state, cards).as_ref() == Some(result)
+                    }))
     }
 
     /// Whether every recorded result is one a hand of this run could
@@ -200,9 +229,10 @@ impl BigTwoRun {
     ///
     /// # Errors
     ///
-    /// This run's numbering disagrees with its results, or a recorded
-    /// result is not one a hand of this run could have produced (see
-    /// [`Self::finish_hand`]): dealing would produce a hand
+    /// This run's numbering disagrees with its results, a recorded
+    /// result is not one a hand of this run could have produced, or
+    /// the recorded results disagree with the hands this run folded
+    /// (see [`Self::finish_hand`]): dealing would produce a hand
     /// `finish_hand` then refuses to fold, so its result could never
     /// enter the standings, and a skipped numbering would let an
     /// earlier winner lead a hand whose predecessors were never
@@ -211,7 +241,10 @@ impl BigTwoRun {
         &self,
         entropy: &mut dyn Entropy,
     ) -> Result<Dealt<BigTwoState, Event>, BigTwoError> {
-        if !self.numbering_is_consistent() || !self.recorded_results_are_genuine() {
+        if !self.numbering_is_consistent()
+            || !self.recorded_results_are_genuine()
+            || !self.folded_history_is_consistent()
+        {
             return Err(BigTwoError::HandIncomplete);
         }
         BigTwo.deal(&self.next_config(), SEATS, entropy)
@@ -231,8 +264,10 @@ impl BigTwoRun {
     /// the previous winner otherwise; [`Self::start_hand`] deals every
     /// hand under the run's own options, so such a hand was not dealt
     /// by this run), a recorded result is not one a hand of this run
-    /// could have produced, or this run's numbering disagrees with its
-    /// results: `hand_number`
+    /// could have produced, the recorded results disagree with the
+    /// hands this run folded (see
+    /// [`Self::folded_history_is_consistent`]), or this run's
+    /// numbering disagrees with its results: `hand_number`
     /// is the next hand to play (1-based), so a run built by
     /// [`Self::new`] and advanced here always has
     /// `hand_number == results.len() + 1`; or this exact hand (state
@@ -253,6 +288,7 @@ impl BigTwoRun {
         };
         if !self.numbering_is_consistent()
             || !self.recorded_results_are_genuine()
+            || !self.folded_history_is_consistent()
             || state.stop_on_first_out() != self.stop_on_first_out
             || state.opening() != self.next_config().opening
             || self
@@ -1077,5 +1113,100 @@ mod tests {
             run.start_hand(&mut entropy)
                 .expect("genuine recorded result deals");
         }
+    }
+
+    #[test]
+    fn run_whose_results_disagree_with_its_folded_hands_is_disowned() {
+        // `results` and `hand_number` are public, so a run that folded
+        // a hand can have its recorded results replaced, truncated, or
+        // extended afterwards. The folded hands are the run's own
+        // record of what it dealt: recorded results that no longer
+        // match them name hands this run never folded, so they count
+        // no win, name no previous winner or leader, and neither deal
+        // nor fold the next hand — as with numbering that disagrees
+        // with the results. A restored run carries no folded hands
+        // and is taken at its recorded results, as before.
+        let mut entropy = DeterministicEntropy::new(31);
+        let mut folded = BigTwoRun::new();
+        let dealt = folded.start_hand(&mut entropy).expect("first hand");
+        let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+        let result = folded.finish_hand(&state, &cards).expect("fold hand 1");
+        let winner = result.winner().expect("a winner");
+        // A genuine standard-ending result won by a different seat.
+        let other = all_seats_for_test()
+            .into_iter()
+            .find(|seat| *seat != winner)
+            .expect("another seat");
+        let mut order = vec![other];
+        order.extend(all_seats_for_test().into_iter().filter(|s| *s != other));
+        let mut cards_left = [0; SEATS as usize];
+        cards_left[(order[3].0 - 1) as usize] = 4;
+        let foreign_result = HandResult {
+            finish_order: order,
+            cards_left,
+        };
+
+        for (results, hand_number) in [
+            // Replaced: the recorded winner never won a folded hand.
+            (vec![foreign_result.clone()], 2),
+            // Truncated: the run is rewound past a hand it folded.
+            (Vec::new(), 1),
+            // Extended: a hand the run never folded is recorded.
+            (vec![result.clone(), foreign_result.clone()], 3),
+        ] {
+            let mut run = folded.clone();
+            run.results = results;
+            run.hand_number = hand_number;
+            assert_eq!(run.previous_winner(), None, "run {run:?}");
+            assert_eq!(run.standings(), [0; 4], "run {run:?}");
+            assert_eq!(
+                run.next_config().opening,
+                OpeningRule::ThreeOfDiamonds,
+                "run {run:?}"
+            );
+            let mut entropy = DeterministicEntropy::new(31);
+            assert_eq!(
+                run.start_hand(&mut entropy).map(|_| ()),
+                Err(BigTwoError::HandIncomplete),
+                "run {run:?}"
+            );
+            // A completed hand matching the next opening still must not
+            // fold on top of results the folded hands disown. Deal it
+            // from a fresh run: every disowned run above opens with 3♦.
+            let dealt = {
+                let mut entropy = DeterministicEntropy::new(31);
+                BigTwoRun::new()
+                    .start_hand(&mut entropy)
+                    .expect("deal a hand")
+            };
+            let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+            let before = run.clone();
+            assert_eq!(
+                run.finish_hand(&state, &cards),
+                Err(BigTwoError::HandIncomplete),
+                "run {before:?}"
+            );
+            assert_eq!(run, before);
+        }
+        // The unmutated run still counts, leads, and deals.
+        assert_eq!(folded.previous_winner(), Some(winner));
+        assert_eq!(folded.standings()[(winner.0 - 1) as usize], 1);
+        assert_eq!(
+            folded.next_config().opening,
+            OpeningRule::PreviousWinnerLeads(winner)
+        );
+        let mut entropy = DeterministicEntropy::new(31);
+        folded.start_hand(&mut entropy).expect("folded run deals");
+        // A restored run with the same recorded result but no folded
+        // hands is still taken at its word.
+        let restored = BigTwoRun {
+            results: vec![foreign_result],
+            hand_number: 2,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+        };
+        assert_eq!(restored.previous_winner(), Some(other));
+        assert_eq!(restored.standings()[(other.0 - 1) as usize], 1);
     }
 }
