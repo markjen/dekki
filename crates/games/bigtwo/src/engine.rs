@@ -706,25 +706,23 @@ fn discard_holds_weaker_combination(discard: &[Card], current: &Combination) -> 
 /// least one card has been played, and the opening rule names a real
 /// leader for the whole hand (see [`opening_rule_is_legal`]); a
 /// current play containing 3♦ under the 3♦ rule is the opening play
-/// itself, so the discard is still empty, and while the discard
-/// holds fewer cards than the combination on the table that
-/// combination is the lead play of its round (a beaten combination
-/// of the same size would be in the discard), so only seats
+/// itself, so the discard is still empty, and a combination whose
+/// discard holds no weaker combination-sized subset is the lead
+/// play of its round (a beaten combination of the same size would
+/// be in the discard; while the discard holds fewer cards than
+/// the combination no such subset can exist), so only seats
 /// clockwise between its owner and the seat to act can have passed,
-/// and over a non-empty discard its owner owned the previous
-/// round's final combination, so they have already played a
-/// discarded card and hold fewer than 13 minus the lead; when
-/// the discard is non-empty and the combination's owner holds
-/// exactly 13 minus it, that first play beat a combination in
-/// the discard — unless it is the lead a finisher handed on,
-/// which sits over at least the finisher's 13 discarded cards
-/// and belongs only to the next active seat clockwise from
+/// and over a non-empty discard smaller than that lead its owner
+/// owned the previous round's final combination, so they have
+/// already played a discarded card and hold fewer than 13 minus
+/// the lead; when the discard is non-empty and the combination's
+/// owner holds exactly 13 minus it, that first play beat a
+/// combination in the discard — unless it is the lead a finisher
+/// handed on, which sits over at least the finisher's 13 discarded
+/// cards and belongs only to the next active seat clockwise from
 /// the most recent finisher — so some combination-sized subset
 /// of the discard is a legal combination weaker than the one
-/// on the table — and when no such subset exists under a
-/// handed-on first play, that play is provably the lead itself,
-/// so only seats clockwise between its owner and the seat to
-/// act can have passed on it;
+/// on the table;
 /// the finish order is
 /// exactly the empty-handed seats (nobody, under
 /// stop-on-first-out, whose hand
@@ -837,46 +835,29 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     let opening_play_is_first = !matches!(state.opening, OpeningRule::ThreeOfDiamonds)
         || !state.current_play.contains(&opening_card())
         || cards.cards_in(Zone::Discard).is_empty();
-    // While the discard holds fewer cards than the combination on
-    // the table, that combination is the lead play of its round,
-    // whichever opening rule dealt the hand: a beating play would
-    // have moved the combination it beat — the same size, since a
-    // round keeps one card count — into the discard, and no card
-    // ever leaves the discard. (An empty discard is the first play
-    // of the hand, the smallest case.) A first play handed on by
-    // the most recent finisher (see `first_play_beat_the_discard`
-    // below) is likewise provably the lead itself when the
-    // discard holds no weaker combination-sized subset: a beating
-    // play would have left the combination it beat there. Nobody
-    // had acted in the round before a lead play (the lead reset
-    // clears every pass, and `Play` records no pass), so the only
-    // seats that can have passed are those clockwise between its
-    // owner and the seat to act, whom `turn_order_is_legal` below
-    // already requires to have passed or finished. A passed seat
-    // beyond the turn never acted in this round, yet would stay
-    // locked out of it. Otherwise, once the discard holds at
-    // least a combination's worth of cards a passed seat beyond
-    // the turn is ordinary: passes persist for the round while
-    // the owner changes.
+    // A combination on the table whose discard holds no weaker
+    // combination-sized subset is the lead play of its round,
+    // whichever opening rule dealt the hand and whoever owns it:
+    // a beating play would have moved the combination it beat —
+    // the same size, since a round keeps one card count — into
+    // the discard, and no card ever leaves the discard. (While
+    // the discard holds fewer cards than the combination, no
+    // such subset can exist; an empty discard is the first play
+    // of the hand, the smallest case.) Nobody had acted in the
+    // round before a lead play (the lead reset clears every
+    // pass, and `Play` records no pass), so the only seats that
+    // can have passed are those clockwise between its owner and
+    // the seat to act, whom `turn_order_is_legal` below already
+    // requires to have passed or finished. A passed seat beyond
+    // the turn never acted in this round, yet would stay locked
+    // out of it. Otherwise, when the discard does hold a weaker
+    // combination the play may be a beating one, and a passed
+    // seat beyond the turn is ordinary: passes persist for the
+    // round while the owner changes. The subset search only
+    // runs when a passed seat beyond the turn needs it.
     let discard = cards.cards_in(Zone::Discard);
     let discard_len = discard.len();
-    let handed_on_first_play_is_lead = match state.current_owner {
-        Some(owner)
-            if is_seat(owner)
-                && usize::from(left[seat_index(owner)]) + state.current_play.len() == HAND_SIZE
-                && discard_len >= HAND_SIZE
-                && state.finish_order.last().is_some_and(|finisher| {
-                    is_seat(*finisher) && owner == next_clockwise(*finisher, &active)
-                }) =>
-        {
-            classify(&state.current_play)
-                .is_some_and(|current| !discard_holds_weaker_combination(&discard, &current))
-        }
-        _ => false,
-    };
-    let lead_play_passes_are_legal = (discard_len >= state.current_play.len()
-        && !handed_on_first_play_is_lead)
-        || state.current_play.is_empty()
+    let lead_play_passes_are_legal = state.current_play.is_empty()
         || match state.current_owner {
             Some(owner) if is_seat(owner) && is_seat(state.turn) => {
                 let mut between = [false; SEATS as usize];
@@ -888,9 +869,12 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
                     between[seat_index(Seat(seat))] = true;
                     seat = seat % SEATS + 1;
                 }
-                all_seats()
+                let passed_beyond_the_turn = all_seats()
                     .iter()
-                    .all(|seat| !state.has_passed(*seat) || between[seat_index(*seat)])
+                    .any(|seat| state.has_passed(*seat) && !between[seat_index(*seat)]);
+                !passed_beyond_the_turn
+                    || classify(&state.current_play)
+                        .is_some_and(|current| discard_holds_weaker_combination(&discard, &current))
             }
             _ => true,
         };
@@ -4877,6 +4861,135 @@ mod tests {
         assert!(
             !module.legal_actions(&state, &cards, Seat(1)).is_empty(),
             "the handed-on lead with only a between-seats pass is playable"
+        );
+
+        // Over the unbeaten discard the queens are provably the
+        // lead, so seat 1 cannot have passed on them while
+        // seat 4 is still to act.
+        let (cards, state) = restored(&unbeaten_discard, Seat(4), [true, false, false, false]);
+        assert!(
+            module.legal_actions(&state, &cards, Seat(4)).is_empty(),
+            "no legal actions against {state:?}"
+        );
+        assert_eq!(module.automatic_action(&state, &cards, Seat(4)), None);
+        assert_eq!(
+            module
+                .apply(&state, &cards, Seat(4), &Action::Pass)
+                .map(|_| ()),
+            Err(BigTwoError::IllegalCombination),
+            "pass refused against {state:?}"
+        );
+    }
+
+    #[test]
+    fn restored_state_with_a_pass_beyond_the_turn_on_a_provably_lead_play_refuses() {
+        // PR #884 refused a pass beyond the turn only on a
+        // handed-on first play that was provably the lead. The
+        // argument is general: whenever the discard holds no
+        // weaker combination-sized subset, the combination on
+        // the table cannot be a beating play — `Play` would
+        // have moved the beaten combination into the discard,
+        // and no card ever leaves it — so it is the lead play
+        // of its round whoever owns it. The lead reset clears
+        // every pass (`LeadResetExact` in `spec/BigTwo.tla`), so
+        // only seats clockwise between its owner and the seat
+        // to act can have passed on it. A passed seat beyond
+        // the turn never acted in this round, yet would stay
+        // locked out of it, so such a restored state must
+        // refuse even when the owner has played before and
+        // nobody has finished.
+        let module = engine();
+        // Fifteen discarded cards holding no pair weaker than
+        // queens: one card of each rank below a queen (3♦ among
+        // them, as a done opening requires), the four kings, and
+        // two aces. The only pairs in it are stronger than the
+        // pair of queens on the table.
+        let unbeaten_discard = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Six, Suit::Clubs),
+            card(Rank::Seven, Suit::Clubs),
+            card(Rank::Eight, Suit::Spades),
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Ten, Suit::Clubs),
+            card(Rank::Jack, Suit::Clubs),
+            card(Rank::King, Suit::Clubs),
+            card(Rank::King, Suit::Diamonds),
+            card(Rank::King, Suit::Hearts),
+            card(Rank::King, Suit::Spades),
+            card(Rank::Ace, Suit::Clubs),
+            card(Rank::Ace, Suit::Diamonds),
+        ];
+        // The same discard with two kings swapped for two more
+        // 8s, so a pair of 8s in it was beaten by the queens.
+        let beaten_discard: Vec<Card> = unbeaten_discard
+            .iter()
+            .map(|discarded| match *discarded {
+                discarded if discarded == card(Rank::King, Suit::Hearts) => {
+                    card(Rank::Eight, Suit::Hearts)
+                }
+                discarded if discarded == card(Rank::King, Suit::Spades) => {
+                    card(Rank::Eight, Suit::Diamonds)
+                }
+                other => other,
+            })
+            .collect();
+        // Seat 3 owns the pair of queens and holds eight cards,
+        // so they have played before this round; nobody has
+        // finished. Every card outside the kept hands and the
+        // table is the discard named above.
+        let restored = |discard: &[Card], turn: Seat, passed: [bool; SEATS as usize]| {
+            let current = vec![
+                card(Rank::Queen, Suit::Hearts),
+                card(Rank::Queen, Suit::Spades),
+            ];
+            let pool: Vec<Card> = Card::standard_deck()
+                .into_iter()
+                .filter(|card| !discard.contains(card) && !current.contains(card))
+                .collect();
+            let mut hands: [Vec<Card>; SEATS as usize] = Default::default();
+            let mut rest = pool.iter();
+            for (hand, size) in hands.iter_mut().zip([9, 9, 8, 9]) {
+                *hand = rest.by_ref().take(size).copied().collect();
+            }
+            let mut cards = hands_as_dealt(hands);
+            for table_card in &current {
+                cards
+                    .move_card(*table_card, Zone::Discard, Zone::Trick)
+                    .expect("move the queens to the table");
+            }
+            let state = BigTwoState {
+                opening: OpeningRule::ThreeOfDiamonds,
+                stop_on_first_out: false,
+                turn,
+                current_play: current,
+                current_owner: Some(Seat(3)),
+                passed,
+                finish_order: Vec::new(),
+                phase: Phase::Playing,
+                opening_done: true,
+            };
+            (cards, state)
+        };
+
+        // Control: the discard holds the pair of 8s the queens
+        // beat, so the queens may be a beating play and a pass
+        // beyond the turn (seat 1, with seat 4 to act) is
+        // ordinary round history.
+        let (cards, state) = restored(&beaten_discard, Seat(4), [true, false, false, false]);
+        assert!(
+            !module.legal_actions(&state, &cards, Seat(4)).is_empty(),
+            "a beating play with a pass beyond the turn is playable"
+        );
+
+        // Control: over the unbeaten discard the queens are the
+        // lead, and seat 4 — clockwise between the owner and
+        // seat 1 to act — has passed on them.
+        let (cards, state) = restored(&unbeaten_discard, Seat(1), [false, false, false, true]);
+        assert!(
+            !module.legal_actions(&state, &cards, Seat(1)).is_empty(),
+            "the lead with only a between-seats pass is playable"
         );
 
         // Over the unbeaten discard the queens are provably the
