@@ -77,7 +77,10 @@
 //! ([`opening_current_bet`]: the larger posted blind, the model's
 //! `MaxOf` over street bets in `Init`), and the per-seat
 //! needs-action predicate ([`seat_needs_action`]: a contender with
-//! chips still to act, the model's `NeedsAction`).
+//! chips still to act, the model's `NeedsAction`), and the
+//! street-close predicate ([`street_ready_to_close`]: at most one
+//! contender remains or nobody needs to act, the model's
+//! `StreetReadyToClose`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -1179,5 +1182,35 @@ verus! {
                     Some(_) => street_bet < current_bet,
                 }
             }
+    }
+}
+
+/// Whether the current street is ready to close: the model's
+/// `StreetReadyToClose` (`spec/HoldemBetting.tla`) reduced to the
+/// two cardinalities it compares — `Cardinality(Contenders(f)) <= 1`
+/// (a fold win: at most one seat has not folded, so no further
+/// action can change the outcome) or `NeedsAction(...) = {}` (no
+/// seat still needs to act, per [`seat_needs_action`]). Either
+/// condition alone closes the street; with two or more contenders
+/// and anyone still to act, betting continues.
+#[cfg(not(dekki_verus))]
+pub fn street_ready_to_close(contender_count: u64, needs_action_count: u64) -> bool {
+    contender_count <= 1 || needs_action_count == 0
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the decision to exactly the model's
+// `StreetReadyToClose` disjunction over the contender and
+// needs-action cardinalities.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn street_ready_to_close(
+        contender_count: u64,
+        needs_action_count: u64,
+    ) -> (result: bool)
+        ensures
+            result == (contender_count <= 1 || needs_action_count == 0),
+    {
+        contender_count <= 1 || needs_action_count == 0
     }
 }

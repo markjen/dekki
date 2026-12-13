@@ -292,7 +292,13 @@ impl State {
     /// `StreetReadyToClose`): one contender left, or nobody needs to act.
     #[must_use]
     pub fn street_ready(&self) -> bool {
-        self.contenders().len() <= 1 || self.needs_action().is_empty()
+        // The close decision is the Verus-proved
+        // `street_ready_to_close` (#79): the model's
+        // `StreetReadyToClose` (`spec/HoldemBetting.tla`) over the
+        // contender and needs-action cardinalities.
+        let contender_count = u64::try_from(self.contenders().len()).unwrap_or(u64::MAX);
+        let needs_action_count = u64::try_from(self.needs_action().len()).unwrap_or(u64::MAX);
+        dekki_ledger::street_ready_to_close(contender_count, needs_action_count)
     }
 
     /// Whether `seat` (assumed in `1..=seats()`) can be the live turn:
