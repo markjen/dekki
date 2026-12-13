@@ -997,10 +997,14 @@ mod proptests {
     type ArbHand = (Vec<(Seat, u64)>, Vec<Seat>, Vec<(Seat, HandRank)>, Seat, u8);
 
     fn arb_hand() -> impl Strategy<Value = ArbHand> {
-        (2u8..=6u8).prop_flat_map(|seat_count| {
+        // Up to the 10-seat host table size (#79): full-ring hands
+        // decompose under the same invariants, and a seat may have no
+        // rank at all (the missing-rank path `decompose` documents).
+        (2u8..=10u8).prop_flat_map(|seat_count| {
             let amounts = prop::collection::vec(0u64..=200u64, seat_count as usize);
             let folded_flags = prop::collection::vec(any::<bool>(), seat_count as usize);
-            let rank_picks = prop::collection::vec(0usize..5usize, seat_count as usize);
+            let rank_picks =
+                prop::collection::vec(prop::option::of(0usize..5usize), seat_count as usize);
             let button = 1u8..=seat_count;
             (amounts, folded_flags, rank_picks, button).prop_map(
                 move |(amounts, folded_flags, rank_picks, button)| {
@@ -1018,7 +1022,9 @@ mod proptests {
                     let ranks: Vec<(Seat, HandRank)> = rank_picks
                         .iter()
                         .enumerate()
-                        .map(|(i, &pick)| (Seat((i + 1) as u8), canned_ranks()[pick]))
+                        .filter_map(|(i, &pick)| {
+                            pick.map(|pick| (Seat((i + 1) as u8), canned_ranks()[pick]))
+                        })
                         .collect();
                     (contributions, folded, ranks, Seat(button), seat_count)
                 },
@@ -1039,6 +1045,16 @@ mod proptests {
             let awarded = credits(&pots).expect("credits");
             let total_awards: u64 = awarded.iter().map(|(_, amount)| amount).sum();
             prop_assert_eq!(total_awards, total_contrib);
+            // LayerConservation per layer, not just in aggregate: each
+            // single pot pays out exactly its own amount (a refund pot
+            // to its sole contributor, a split pot across its winners),
+            // so no layer can borrow chips from another.
+            for pot in &pots {
+                prop_assert!(pot.amount > 0, "decompose produced an empty layer");
+                let layer = credits(std::slice::from_ref(pot)).expect("layer credits");
+                let layer_total: u64 = layer.iter().map(|(_, amount)| amount).sum();
+                prop_assert_eq!(layer_total, pot.amount);
+            }
         }
 
         /// Model `Eligibility`: only winners — or the sole contributor of
@@ -1055,11 +1071,24 @@ mod proptests {
                 });
                 prop_assert!(credited, "seat {seat:?} credited without winning");
             }
-            // Folded seats are never winners.
+            // Folded seats are never winners, winners are always
+            // eligible, and eligible seats are non-folded contributors.
             for pot in &pots {
                 for winner in &pot.winners {
                     prop_assert!(!folded.contains(winner), "folded seat won a pot");
+                    prop_assert!(pot.eligible.contains(winner), "winner not eligible");
                 }
+                for seat in &pot.eligible {
+                    prop_assert!(!folded.contains(seat), "folded seat eligible");
+                    prop_assert!(
+                        contributions
+                            .iter()
+                            .any(|(holder, amount)| holder == seat && *amount > 0),
+                        "eligible seat contributed nothing"
+                    );
+                }
+                // A layer is a refund or a split, never both.
+                prop_assert!(pot.refund_to.is_none() || pot.winners.is_empty());
             }
         }
 
