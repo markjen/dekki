@@ -1150,9 +1150,20 @@ impl Holdem {
     /// full raise, and the aggressor tracking.
     fn apply_wager(&self, state: &mut State, seat: Seat, target: u64, full_raise: bool) {
         let i = State::idx(seat);
-        if full_raise {
-            state.last_full_raise = target - state.current_bet;
-        }
+        // The recorded raise size is the Verus-proved
+        // `next_last_full_raise` (#79): the model's
+        // `newFullRaise == IF isFull THEN target - currentBet
+        // ELSE lastFullRaise` in `WagerTo(p, target)`
+        // (`spec/HoldemBetting.tla`) — a full wager resizes
+        // `lastFullRaise` to its size over the current bet, a
+        // short all-in leaves it unchanged. Read before
+        // `current_bet` moves to `target` below.
+        state.last_full_raise = dekki_ledger::next_last_full_raise(
+            full_raise,
+            target,
+            state.current_bet,
+            state.last_full_raise,
+        );
         state.current_bet = target;
         state.street_bet[i] = target;
         state.last_acted_bet[i] = Some(target);
