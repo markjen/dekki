@@ -24,11 +24,11 @@ use dekki_ledger::{
     last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, river_aggressor_consistent,
-    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_is_all_in,
-    seat_is_contender, seat_is_eligible, seat_needs_action, seat_owes_chips, showdown_is_all_in,
-    split_pot, stacks_match_seats, street_ready_to_close, uncalled_excess_amount,
-    unseated_seat_is_empty, wager_additional_chips, wager_is_full, wager_may_be_offered,
-    wager_range, wager_target_is_legal, winner_share,
+    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
+    seat_is_all_in, seat_is_contender, seat_is_eligible, seat_needs_action, seat_owes_chips,
+    showdown_is_all_in, split_pot, stacks_match_seats, street_ready_to_close,
+    uncalled_excess_amount, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
+    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -2612,5 +2612,31 @@ fn seat_is_eligible_is_exactly_holding_chips() {
     for stack in [0, 1, 2, 100, u64::MAX] {
         assert_eq!(seat_is_eligible(stack), stack > 0, "{stack}");
         assert_eq!(seat_is_eligible(stack), !seat_is_all_in(stack), "{stack}");
+    }
+}
+
+#[test]
+fn seat_holds_turn_is_exactly_the_recorded_turn() {
+    // The Verus contract (#79) pins turn ownership to exactly
+    // the recorded turn naming the seat: the model's
+    // `p = turn` guard shared by Check/Call/Fold/WagerTo
+    // (`spec/HoldemBetting.tla`). A missing turn belongs to
+    // no seat. These cases pin the same decision at the API
+    // the Hold'em legal-options and action entries call.
+    assert!(seat_holds_turn(Some(1), 1));
+    assert!(seat_holds_turn(Some(10), 10));
+    assert!(!seat_holds_turn(Some(1), 2));
+    assert!(!seat_holds_turn(Some(2), 1));
+    assert!(!seat_holds_turn(None, 1));
+    assert!(!seat_holds_turn(None, 0));
+    // Every decision is exactly the rule restated.
+    for turn in [None, Some(0), Some(1), Some(2), Some(10), Some(u64::MAX)] {
+        for seat in [0, 1, 2, 10, u64::MAX] {
+            assert_eq!(
+                seat_holds_turn(turn, seat),
+                turn == Some(seat),
+                "{turn:?} {seat}"
+            );
+        }
     }
 }

@@ -1096,7 +1096,16 @@ impl Holdem {
         if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats())) {
             return LegalOptions::default();
         }
-        if state.phase != Phase::Betting || state.turn != Some(seat) {
+        // Turn ownership is the Verus-proved `seat_holds_turn`
+        // (#79): the model's `p = turn` guard shared by every
+        // betting action (`spec/HoldemBetting.tla`); a missing
+        // turn offers no seat legal options.
+        if state.phase != Phase::Betting
+            || !dekki_ledger::seat_holds_turn(
+                state.turn.map(|turn| u64::from(turn.0)),
+                u64::from(seat.0),
+            )
+        {
             return LegalOptions::default();
         }
         // A restored turn naming a seat that needs no action (folded,
@@ -1670,7 +1679,13 @@ impl GameModule for Holdem {
         if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats())) {
             return Err(Error::NotSeated(seat));
         }
-        if state.turn != Some(seat) {
+        // Turn ownership is the Verus-proved `seat_holds_turn`
+        // (#79): the model's `p = turn` guard shared by every
+        // betting action (`spec/HoldemBetting.tla`).
+        if !dekki_ledger::seat_holds_turn(
+            state.turn.map(|turn| u64::from(turn.0)),
+            u64::from(seat.0),
+        ) {
             return Err(Error::NotYourTurn(seat));
         }
         // Refuse a restored turn that needs no action (see
