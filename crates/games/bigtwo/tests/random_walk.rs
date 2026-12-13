@@ -5,10 +5,14 @@
 //! checking the `spec/BigTwo.tla` invariants after every step:
 //! `CardConservation`, `LeadResetExact`, `FinishingOrderValid`, the opening
 //! play containing 3♦, every play beating the current combination (or being
-//! a fresh lead), and `automatic_action` being a legal action or `None`.
+//! a fresh lead), `automatic_action` being a legal action or `None`, and the
+//! typed event stream of every transition (deal, play, pass, finish, lead
+//! reset, hand completion) matching the action and the resulting state.
 //! The seed is printed on failure, so a failing walk replays exactly.
 
-use dekki_game_bigtwo::{Action, BigTwo, BigTwoConfig, BigTwoRun, OpeningRule, opening_card};
+use dekki_game_bigtwo::{
+    Action, BigTwo, BigTwoConfig, BigTwoRun, Event, OpeningRule, opening_card,
+};
 use dekki_rules_core::{Card, DeterministicEntropy, GameModule, HandCards, Seat, Zone};
 
 /// SplitMix64: a small deterministic generator for choosing actions in the
@@ -195,6 +199,111 @@ fn check_invariants(state: &dekki_game_bigtwo::BigTwoState, cards: &HandCards, s
     }
 }
 
+/// The exact event stream one transition must emit, derived from the
+/// action and the resulting state and cards — not from the engine's
+/// event construction. A play reports the combination as played
+/// (sorted, with its kind), then a finish when the seat emptied its
+/// hand (at its place in the finishing order), then either the hand
+/// completion or, when the table cleared, the lead reset to the seat
+/// now to act. A pass reports the pass and any lead reset it caused.
+/// Until now only the `Dealt` event was asserted anywhere; the rest
+/// of the stream was unchecked over full hands.
+fn expected_events(
+    seat: Seat,
+    action: &Action,
+    state: &dekki_game_bigtwo::BigTwoState,
+    cards: &HandCards,
+    seed: u64,
+) -> Vec<Event> {
+    let mut events = match action {
+        Action::Play(play) => {
+            let combination = dekki_game_bigtwo::classify(play)
+                .unwrap_or_else(|| panic!("seed {seed}: legal play does not classify"));
+            let mut events = vec![Event::Played {
+                seat,
+                cards: combination.cards,
+                kind: combination.kind,
+            }];
+            if cards.cards_in(Zone::Hand(seat)).is_empty() {
+                let position = state
+                    .finish_order()
+                    .iter()
+                    .position(|finisher| *finisher == seat)
+                    .unwrap_or_else(|| {
+                        panic!("seed {seed}: seat {seat:?} went out but is not in the finish order")
+                    });
+                events.push(Event::Finished {
+                    seat,
+                    position: (position + 1) as u8,
+                });
+            }
+            events
+        }
+        Action::Pass => vec![Event::Passed { seat }],
+    };
+    if state.is_complete() {
+        events.push(Event::HandComplete {
+            finish_order: state.finish_order().to_vec(),
+            cards_left: std::array::from_fn(|index| {
+                cards.cards_in(Zone::Hand(Seat(index as u8 + 1))).len() as u8
+            }),
+        });
+    } else if state.current_play().is_empty() {
+        events.push(Event::LeadReset {
+            leader: state.turn(),
+        });
+    }
+    events
+}
+
+/// The event stream of a whole hand, accumulated across transitions,
+/// checked at completion: the played cards are exactly the discard
+/// (each card played at most once), the finish events name the seats
+/// that emptied their hands in order — the first three finishers
+/// under the standard ending, only the winner under
+/// stop-on-first-out, since the remaining places are ranked, not
+/// played out — and exactly one hand completion closes the stream.
+#[derive(Default)]
+struct EventLog {
+    played: Vec<Card>,
+    finished: Vec<Seat>,
+    hand_completes: usize,
+    last_was_hand_complete: bool,
+}
+
+impl EventLog {
+    fn observe(&mut self, events: &[Event]) {
+        for event in events {
+            self.last_was_hand_complete = matches!(event, Event::HandComplete { .. });
+            match event {
+                Event::Played { cards, .. } => self.played.extend(cards.iter().copied()),
+                Event::Finished { seat, .. } => self.finished.push(*seat),
+                Event::HandComplete { .. } => self.hand_completes += 1,
+                Event::Dealt { .. } | Event::Passed { .. } | Event::LeadReset { .. } => {}
+            }
+        }
+    }
+
+    fn check_complete(&self, state: &dekki_game_bigtwo::BigTwoState, cards: &HandCards, seed: u64) {
+        assert_eq!(self.hand_completes, 1, "seed {seed}: hand completions");
+        assert!(
+            self.last_was_hand_complete,
+            "seed {seed}: the hand completion does not close the event stream"
+        );
+        let played_out = if state.stop_on_first_out() { 1 } else { 3 };
+        assert_eq!(
+            self.finished,
+            state.finish_order()[..played_out],
+            "seed {seed}: finish events"
+        );
+        let mut played = self.played.clone();
+        played.sort();
+        let mut discard = cards.cards_in(Zone::Discard);
+        discard.sort();
+        assert_eq!(played, discard, "seed {seed}: played cards are the discard");
+    }
+}
+
 fn run_walk(config: BigTwoConfig, require_opening_card: bool) {
     let module = BigTwo;
     for seed in 0..100u64 {
@@ -203,8 +312,16 @@ fn run_walk(config: BigTwoConfig, require_opening_card: bool) {
         let dealt = module
             .deal(&config, 4, &mut entropy)
             .unwrap_or_else(|error| panic!("seed {seed}: deal failed: {error}"));
+        assert_eq!(
+            dealt.transition.events,
+            vec![Event::Dealt {
+                leader: dealt.transition.state.turn()
+            }],
+            "seed {seed}: deal events"
+        );
         let mut state = dealt.transition.state;
         let mut cards = dealt.transition.cards;
+        let mut event_log = EventLog::default();
         let mut rng = Rng(seed.wrapping_add(0xD1B5_5A5A_5A5A_5A5A));
         let mut first_play: Option<Vec<Card>> = None;
         let mut steps = 0;
@@ -249,10 +366,17 @@ fn run_walk(config: BigTwoConfig, require_opening_card: bool) {
             let next = module
                 .apply(&state, &cards, seat, &action)
                 .unwrap_or_else(|error| panic!("seed {seed}: legal action refused: {error}"));
+            assert_eq!(
+                next.events,
+                expected_events(seat, &action, &next.state, &next.cards, seed),
+                "seed {seed}: transition events"
+            );
+            event_log.observe(&next.events);
             state = next.state;
             cards = next.cards;
             check_invariants(&state, &cards, seed);
         }
+        event_log.check_complete(&state, &cards, seed);
         let first = first_play.expect("seed {seed}: no play happened");
         if require_opening_card {
             assert!(
@@ -346,6 +470,7 @@ fn play_random_hand(
 ) -> (dekki_game_bigtwo::BigTwoState, HandCards, Seat, Vec<Card>) {
     let module = BigTwo;
     let mut first_play: Option<(Seat, Vec<Card>)> = None;
+    let mut event_log = EventLog::default();
     let mut steps = 0;
     while !module.is_complete(&state) {
         steps += 1;
@@ -366,10 +491,17 @@ fn play_random_hand(
         let next = module
             .apply(&state, &cards, seat, &action)
             .unwrap_or_else(|error| panic!("seed {seed}: legal action refused: {error}"));
+        assert_eq!(
+            next.events,
+            expected_events(seat, &action, &next.state, &next.cards, seed),
+            "seed {seed}: transition events"
+        );
+        event_log.observe(&next.events);
         state = next.state;
         cards = next.cards;
         check_invariants(&state, &cards, seed);
     }
+    event_log.check_complete(&state, &cards, seed);
     let (first_seat, first_cards) =
         first_play.unwrap_or_else(|| panic!("seed {seed}: no play happened"));
     (state, cards, first_seat, first_cards)
@@ -416,6 +548,13 @@ fn run_walk_run(three_diamonds_every_hand: bool, stop_on_first_out: bool) {
             let dealt = run
                 .start_hand(&mut entropy)
                 .unwrap_or_else(|error| panic!("seed {seed}: start_hand failed: {error}"));
+            assert_eq!(
+                dealt.transition.events,
+                vec![Event::Dealt {
+                    leader: dealt.transition.state.turn()
+                }],
+                "seed {seed}: deal events for hand {hand}"
+            );
             let state = dealt.transition.state;
             let cards = dealt.transition.cards;
             assert_eq!(
