@@ -121,7 +121,9 @@
 //! the contribution consistency predicate
 //! ([`contribution_consistent`]: the cumulative contribution
 //! covers the street bet and equals it preflop, the model's
-//! `contribution`/`streetBet` invariant).
+//! `contribution`/`streetBet` invariant), and the seat-count
+//! validity predicate ([`seat_count_is_valid`]: a table seats
+//! 2..=10, the engine's `MAX_SEATS` bound).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -2341,5 +2343,35 @@ verus! {
             result == (can_act_count == 0),
     {
         can_act_count == 0
+    }
+}
+
+/// Whether a table seat count is valid: exactly `2..=10`.
+/// Fewer than two seats cannot deal a hand (no opponent to
+/// contest the pot), and more than ten exceeds the engine's
+/// per-seat state arrays (`MAX_SEATS` in the Hold'em module),
+/// so the deal entry points refuse it as
+/// `Error::WrongSeatCount` before indexing any per-seat
+/// state. The Hold'em module calls this at every deal entry
+/// point, so the seat-count decision is the same proved
+/// predicate rather than an inline range check.
+#[cfg(not(dekki_verus))]
+// The comparison spelling is kept identical to the verified
+// body below (the pattern for every predicate in this file),
+// so clippy's range-contains suggestion is declined here.
+#[allow(clippy::manual_range_contains)]
+pub fn seat_count_is_valid(seat_count: u64) -> bool {
+    2 <= seat_count && seat_count <= 10
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning a valid seat count to exactly 2..=10.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_count_is_valid(seat_count: u64) -> (result: bool)
+        ensures
+            result == (2 <= seat_count && seat_count <= 10),
+    {
+        2 <= seat_count && seat_count <= 10
     }
 }
