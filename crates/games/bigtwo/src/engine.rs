@@ -780,7 +780,13 @@ fn discard_holds_weaker_combination(
 /// finisher (at least that finisher's 13 discarded cards beside
 /// it), or a beating play (the same-sized combination it beat
 /// beside it) — never sits over a discard larger than the
-/// combination but smaller than twice it, and under the 3♦
+/// combination but smaller than twice it, and while the
+/// discard holds fewer than twice the combination a passed
+/// seat beyond the turn sits clockwise between that beaten
+/// owner and the current owner — no earlier combination of
+/// that size fits beside the beaten one, so it was the
+/// round's lead and the passed seat acted on it before it
+/// was beaten — and under the 3♦
 /// rule that beaten combination contains 3♦ only when it is
 /// the whole discard, since a
 /// combination holding 3♦ is the opening combination itself
@@ -1027,6 +1033,22 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     // beaten into by such an owner. (Singles carry no
     // such pin: no discard sits strictly between one card
     // and two.)
+    // A passed seat beyond the turn is likewise pinned
+    // against the beaten owner while the discard holds
+    // fewer than twice the combination: no earlier
+    // combination of that size fits in the discard beside
+    // the beaten one, so the beaten combination was the
+    // round's lead and nobody acted in the round before
+    // its owner led it. The passed seat acted in the
+    // round before the current owner beat that lead, so
+    // it sits clockwise between the beaten owner and the
+    // current owner. Counting an owner sitting elsewhere
+    // relative to it would accept a pass from a seat
+    // that never had a turn in the round. Over a discard
+    // of at least twice the combination an earlier
+    // combination may sit beside the beaten one, and the
+    // passed seat may have passed on that earlier
+    // combination before the beaten owner played at all.
     // The subset search only runs when a passed seat beyond
     // the turn needs it.
     let discard = cards.cards_in(Zone::Discard);
@@ -1038,6 +1060,15 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
             matches!(state.opening, OpeningRule::ThreeOfDiamonds)
                 && discard_len > current.cards.len(),
         )
+    };
+    // Whether `seat` sits strictly clockwise between
+    // `from` and `to`.
+    let clockwise_between = |from: Seat, to: Seat, seat: Seat| {
+        let distance = |start: Seat, end: Seat| {
+            (i16::from(end.0) - i16::from(start.0)).rem_euclid(i16::from(SEATS))
+        };
+        let offset = distance(from, seat);
+        offset != 0 && offset < distance(from, to)
     };
     let beaten_combination_owner_has_played = |owner: Seat| {
         all_seats().iter().any(|seat| {
@@ -1092,6 +1123,23 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
                     }
                     unscreened
                 }
+                && (discard_len >= 2 * state.current_play.len()
+                    || all_seats().iter().all(|passed_seat| {
+                        // A passed seat between the current
+                        // owner and the turn passed on the
+                        // combination on the table. Any other
+                        // passed seat acted in the round
+                        // before that combination beat the
+                        // beaten one, which — while no earlier
+                        // combination of this size fits in the
+                        // discard beside the beaten one — was
+                        // the round's lead, so the passed seat
+                        // sits clockwise between its owner
+                        // and the current owner.
+                        !state.has_passed(*passed_seat)
+                            || clockwise_between(owner, state.turn, *passed_seat)
+                            || clockwise_between(*seat, owner, *passed_seat)
+                    }))
         })
     };
     let lead_play_passes_are_legal = state.current_play.is_empty()
@@ -7173,6 +7221,229 @@ mod tests {
                 ],
                 OpeningRule::ThreeOfDiamonds,
                 [11, 10, 13, 13],
+                [false, false, false, true],
+            ),
+        ] {
+            let play = vec![cards_in(&cards, Seat(3))[0]];
+            assert!(
+                module.legal_actions(&state, &cards, Seat(3)).is_empty(),
+                "no legal actions against {state:?}"
+            );
+            assert_eq!(module.automatic_action(&state, &cards, Seat(3)), None);
+            assert_eq!(
+                module
+                    .apply(&state, &cards, Seat(3), &Action::Play(play))
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "play refused against {state:?}"
+            );
+            assert_eq!(
+                module
+                    .apply(&state, &cards, Seat(3), &Action::Pass)
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "pass refused against {state:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn restored_state_whose_passed_seat_never_acted_on_the_beaten_combination_refuses() {
+        // A passed seat beyond the turn acted in the current
+        // round before the current play beat the beaten
+        // combination (`Pass` in `spec/BigTwo.tla` records the
+        // pass and the lead reset clears it, so the pass
+        // belongs to this round). When the discard holds
+        // fewer than twice as many cards as the combination
+        // on the table, no earlier combination of that size
+        // fits in the discard beside the beaten one, so the
+        // beaten combination was the round's lead: nobody
+        // acted in the round before its owner led it, and
+        // every such passed seat acted clockwise between
+        // that owner and the current owner, who beat it.
+        // Counting a beaten-combination owner sitting
+        // elsewhere relative to the passed seat would accept
+        // a pass from a seat that never had a turn in the
+        // round. Every entry point must refuse it instead.
+        // (Over a discard of at least twice the combination
+        // an earlier combination may sit beside the beaten
+        // one, and the passed seat may have passed on that
+        // earlier combination before the beaten owner played
+        // at all, so no such pin applies there.)
+        let module = engine();
+        // Seat 2 owns the combination on the table and seat
+        // 3 is to act, so seats 4 and 1 are beyond the turn.
+        // Every card outside the kept hands and the table is
+        // the discard named by the caller.
+        let restored = |current: &[Card],
+                        discard: &[Card],
+                        opening: OpeningRule,
+                        hand_sizes: [usize; SEATS as usize],
+                        passed: [bool; SEATS as usize]| {
+            let pool: Vec<Card> = Card::standard_deck()
+                .into_iter()
+                .filter(|card| !discard.contains(card) && !current.contains(card))
+                .collect();
+            let mut hands: [Vec<Card>; SEATS as usize] = Default::default();
+            let mut rest = pool.iter();
+            for (hand, size) in hands.iter_mut().zip(hand_sizes) {
+                *hand = rest.by_ref().take(size).copied().collect();
+            }
+            let mut cards = hands_as_dealt(hands);
+            for table_card in current {
+                cards
+                    .move_card(*table_card, Zone::Discard, Zone::Trick)
+                    .expect("move the combination to the table");
+            }
+            let state = BigTwoState {
+                opening,
+                stop_on_first_out: false,
+                turn: Seat(3),
+                current_play: current.to_vec(),
+                current_owner: Some(Seat(2)),
+                passed,
+                finish_order: Vec::new(),
+                phase: Phase::Playing,
+                opening_done: true,
+            };
+            (cards, state)
+        };
+        let pair_of_queens = [
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::Queen, Suit::Spades),
+        ];
+        let triple_queens = [
+            card(Rank::Queen, Suit::Clubs),
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::Queen, Suit::Spades),
+        ];
+        let pair_of_fours = [
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Four, Suit::Diamonds),
+        ];
+        let no_passes = [false; SEATS as usize];
+
+        // Controls: seat 1 opened with the single 3♦
+        // everyone passed on, led the pair of 4s, and seat
+        // 2 beat it with the queens, nobody having passed
+        // in the pair round; seat 3 opened the same way
+        // and led the pair of 4s seats 4 and 1 passed on
+        // before seat 2 beat it, so both passed seats sit
+        // clockwise between the beaten owner and seat 2;
+        // seat 3 opened with the pair of 3s seat 4 passed
+        // on before seat 1 beat it with the pair of 4s
+        // seat 2 then beat, over a discard of exactly
+        // twice the pair; and the triple form of the
+        // passed-between control, seat 3 leading the
+        // triple 4s after the opening single.
+        for (cards, state) in [
+            restored(
+                &pair_of_queens,
+                &[
+                    card(Rank::Three, Suit::Diamonds),
+                    pair_of_fours[0],
+                    pair_of_fours[1],
+                ],
+                OpeningRule::ThreeOfDiamonds,
+                [10, 11, 13, 13],
+                no_passes,
+            ),
+            restored(
+                &pair_of_queens,
+                &[
+                    card(Rank::Three, Suit::Diamonds),
+                    pair_of_fours[0],
+                    pair_of_fours[1],
+                ],
+                OpeningRule::ThreeOfDiamonds,
+                [13, 11, 10, 13],
+                [true, false, false, true],
+            ),
+            restored(
+                &pair_of_queens,
+                &[
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Three, Suit::Clubs),
+                    pair_of_fours[0],
+                    pair_of_fours[1],
+                ],
+                OpeningRule::ThreeOfDiamonds,
+                [11, 11, 11, 13],
+                [false, false, false, true],
+            ),
+            restored(
+                &triple_queens,
+                &[
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Four, Suit::Clubs),
+                    card(Rank::Four, Suit::Diamonds),
+                    card(Rank::Four, Suit::Hearts),
+                ],
+                OpeningRule::ThreeOfDiamonds,
+                [13, 10, 9, 13],
+                [true, false, false, true],
+            ),
+        ] {
+            assert!(
+                !module.legal_actions(&state, &cards, Seat(3)).is_empty(),
+                "valid beaten combination against {state:?}"
+            );
+        }
+
+        // Seat 4 is marked passed beyond the turn over a
+        // discard smaller than twice the combination, and
+        // seat 1 — immediately clockwise before the queens'
+        // owner — is the only seat that could have played
+        // the beaten combination: seat 4 never acted
+        // between seat 1 leading it and seat 2 beating it,
+        // and no earlier combination fits beside the
+        // beaten one for seat 4 to have passed on. The
+        // same holds under either opening rule, when the
+        // beaten combination is the whole discard, and for
+        // a triple whose owner has played before, so a pass
+        // beyond the turn rather than a first play proves
+        // the beating play.
+        for (cards, state) in [
+            restored(
+                &pair_of_queens,
+                &[
+                    card(Rank::Three, Suit::Diamonds),
+                    pair_of_fours[0],
+                    pair_of_fours[1],
+                ],
+                OpeningRule::ThreeOfDiamonds,
+                [10, 11, 13, 13],
+                [false, false, false, true],
+            ),
+            restored(
+                &pair_of_queens,
+                &[
+                    card(Rank::Five, Suit::Clubs),
+                    pair_of_fours[0],
+                    pair_of_fours[1],
+                ],
+                OpeningRule::PreviousWinnerLeads(Seat(1)),
+                [10, 11, 13, 13],
+                [false, false, false, true],
+            ),
+            restored(
+                &pair_of_queens,
+                &pair_of_fours,
+                OpeningRule::PreviousWinnerLeads(Seat(1)),
+                [11, 11, 13, 13],
+                [false, false, false, true],
+            ),
+            restored(
+                &triple_queens,
+                &[
+                    card(Rank::Five, Suit::Clubs),
+                    card(Rank::Six, Suit::Clubs),
+                    card(Rank::Four, Suit::Clubs),
+                    card(Rank::Four, Suit::Diamonds),
+                    card(Rank::Four, Suit::Hearts),
+                ],
+                OpeningRule::PreviousWinnerLeads(Seat(2)),
+                [9, 9, 13, 13],
                 [false, false, false, true],
             ),
         ] {
