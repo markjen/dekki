@@ -148,10 +148,13 @@
 //! ([`seat_is_other`]: a seat distinct from the acting seat,
 //! the `q # p` half of the model's other-`CanAct` guard
 //! `\E q \in CanAct(folded, stack) : q # p` in
-//! `WagerTo(p, target)`), and the payee-seat validity
+//! `WagerTo(p, target)`), the payee-seat validity
 //! predicate ([`seat_number_is_valid`]: seats are 1-based, the
 //! model's `ActiveSeats == 1..nSeats`, so seat 0 is not a seat
-//! in any hand and can never be paid).
+//! in any hand and can never be paid), and the uncalled-excess
+//! scan step ([`uncalled_scan_step`]: folding one seat's street
+//! bet into the running top/second/tied triple, the scan half
+//! of the model's `UncalledInfo`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -2692,5 +2695,73 @@ verus! {
             result == (seat > 0),
     {
         seat > 0
+    }
+}
+
+/// One step of the uncalled-excess scan: fold one seat's street
+/// bet `bet` into the running `(top, second, tied_top)` triple
+/// over the seats scanned so far, returning the updated triple
+/// plus whether this seat is the new sole owner of the top.
+/// This is the scan half of the model's
+/// `UncalledInfo(ActiveSeats, streetBet)`
+/// (`spec/HoldemBetting.tla`), whose `top` is the maximum street
+/// bet, whose excess exists exactly when one seat holds that top
+/// (`Cardinality(topSeats) = 1`), and whose `second` is the
+/// maximum over the other seats: a bet above the running top
+/// takes the top outright (the old top becomes the
+/// second-highest and any tie clears), a bet matching the top
+/// ties it (so no excess can be returned), and a bet below the
+/// top only raises the second-highest. Folding every seat
+/// through this step therefore leaves exactly the triple
+/// [`uncalled_excess_amount`] decides the return from. The
+/// Hold'em module calls this for its scan, so the triple keys
+/// on the proved step rather than inline comparisons.
+#[cfg(not(dekki_verus))]
+pub fn uncalled_scan_step(
+    top: u64,
+    second: u64,
+    tied_top: bool,
+    bet: u64,
+) -> (u64, u64, bool, bool) {
+    if bet > top {
+        (bet, top, false, true)
+    } else if bet == top {
+        (top, second, true, false)
+    } else if bet > second {
+        (top, bet, tied_top, false)
+    } else {
+        (top, second, tied_top, false)
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning each case of the scan step to exactly the
+// model's `UncalledInfo` update — a new top demotes the old top
+// to second and clears the tie, a matching bet ties the top, and
+// a bet below the top only raises the second-highest — with the
+// new-owner flag set exactly when the bet exceeds the running
+// top.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn uncalled_scan_step(top: u64, second: u64, tied_top: bool, bet: u64)
+        -> (result: (u64, u64, bool, bool))
+        ensures
+            result.3 == (bet > top),
+            bet > top ==> result.0 == bet && result.1 == top && !result.2,
+            bet == top ==> result.0 == top && result.1 == second && result.2,
+            bet < top && bet > second
+                ==> result.0 == top && result.1 == bet && result.2 == tied_top,
+            bet < top && bet <= second
+                ==> result.0 == top && result.1 == second && result.2 == tied_top,
+    {
+        if bet > top {
+            (bet, top, false, true)
+        } else if bet == top {
+            (top, second, true, false)
+        } else if bet > second {
+            (top, bet, tied_top, false)
+        } else {
+            (top, second, tied_top, false)
+        }
     }
 }

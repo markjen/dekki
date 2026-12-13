@@ -102,8 +102,9 @@
 //! predicate [`seat_holds_turn`], the pot-holds-chips
 //! predicate [`pot_holds_chips`], the all-in-is-call
 //! predicate [`all_in_is_call`], the other-seat
-//! predicate [`seat_is_other`], and the payee-seat validity
-//! predicate [`seat_number_is_valid`] (#79).
+//! predicate [`seat_is_other`], the payee-seat validity
+//! predicate [`seat_number_is_valid`], and the uncalled-excess
+//! scan step [`uncalled_scan_step`] (#79).
 
 mod verified;
 
@@ -119,9 +120,9 @@ pub use verified::pots::{
     river_aggressor_consistent, same_contributor_membership, seat_can_act, seat_count_is_valid,
     seat_holds_turn, seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other,
     seat_needs_action, seat_number_is_valid, seat_owes_chips, showdown_is_all_in, split_pot,
-    stacks_match_seats, street_ready_to_close, uncalled_excess_amount, unseated_seat_is_empty,
-    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
-    wager_target_is_legal, winner_share,
+    stacks_match_seats, street_ready_to_close, uncalled_excess_amount, uncalled_scan_step,
+    unseated_seat_is_empty, wager_additional_chips, wager_is_full, wager_may_be_offered,
+    wager_range, wager_target_is_legal, winner_share,
 };
 
 use std::collections::BTreeMap;

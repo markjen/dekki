@@ -27,8 +27,9 @@ use dekki_ledger::{
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
     seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other, seat_needs_action,
     seat_number_is_valid, seat_owes_chips, showdown_is_all_in, split_pot, stacks_match_seats,
-    street_ready_to_close, uncalled_excess_amount, unseated_seat_is_empty, wager_additional_chips,
-    wager_is_full, wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
+    street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
+    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
+    wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -2745,4 +2746,74 @@ fn seat_number_is_valid_is_exactly_a_positive_seat() {
     for seat in [0, 1, 2, 10, u64::MAX] {
         assert_eq!(seat_number_is_valid(seat), seat > 0, "{seat}");
     }
+}
+
+#[test]
+fn uncalled_scan_step_folds_each_bet_into_the_running_triple() {
+    // The Verus contract (#79) pins the scan step to exactly
+    // the model's `UncalledInfo` update: a bet above the
+    // running top takes it outright (old top demoted to
+    // second, tie cleared, new owner flagged), a matching bet
+    // ties the top, and a bet below the top only raises the
+    // second-highest. These cases pin the same step at the API
+    // the Hold'em module calls.
+    // First positive bet takes the top from the empty scan.
+    assert_eq!(uncalled_scan_step(0, 0, false, 100), (100, 0, false, true));
+    // A higher bet demotes the old top to second.
+    assert_eq!(
+        uncalled_scan_step(100, 40, false, 250),
+        (250, 100, false, true)
+    );
+    // A higher bet also clears an earlier tie.
+    assert_eq!(
+        uncalled_scan_step(100, 40, true, 250),
+        (250, 100, false, true)
+    );
+    // A matching bet ties the top; second is untouched.
+    assert_eq!(
+        uncalled_scan_step(100, 40, false, 100),
+        (100, 40, true, false)
+    );
+    // A zero bet against the empty scan ties the zero top, so
+    // no owner is ever flagged for it.
+    assert_eq!(uncalled_scan_step(0, 0, false, 0), (0, 0, true, false));
+    // A bet below the top raises the second-highest only.
+    assert_eq!(
+        uncalled_scan_step(100, 40, false, 60),
+        (100, 60, false, false)
+    );
+    assert_eq!(
+        uncalled_scan_step(100, 40, true, 60),
+        (100, 60, true, false)
+    );
+    // A bet at or below the second-highest changes nothing.
+    assert_eq!(
+        uncalled_scan_step(100, 40, false, 40),
+        (100, 40, false, false)
+    );
+    assert_eq!(
+        uncalled_scan_step(100, 40, false, 0),
+        (100, 40, false, false)
+    );
+    // Extremes stay exact.
+    assert_eq!(
+        uncalled_scan_step(u64::MAX - 1, 0, false, u64::MAX),
+        (u64::MAX, u64::MAX - 1, false, true)
+    );
+    assert_eq!(
+        uncalled_scan_step(u64::MAX, 0, false, u64::MAX),
+        (u64::MAX, 0, true, false)
+    );
+    // Folding a whole street leaves the triple the return
+    // decision reads: sole top 250 over second 100 returns 150,
+    // while a tied top returns nothing.
+    let (mut top, mut second, mut tied) = (0, 0, false);
+    for bet in [100, 250, 60] {
+        let step = uncalled_scan_step(top, second, tied, bet);
+        (top, second, tied) = (step.0, step.1, step.2);
+    }
+    assert_eq!((top, second, tied), (250, 100, false));
+    assert_eq!(uncalled_excess_amount(top, second, tied), Some(150));
+    let step = uncalled_scan_step(top, second, tied, 250);
+    assert_eq!(uncalled_excess_amount(step.0, step.1, step.2), None);
 }
