@@ -16,9 +16,9 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
-    best_rank, contributes_to_layer, count_contributor, eligible_for_layer, extend_layer_amount,
-    is_new_level, is_refund_layer, is_tied_best, layer_amount, odd_chip_distance,
-    same_contributor_membership, split_pot, winner_share,
+    best_rank, contributes_to_layer, count_contributor, count_winner, eligible_for_layer,
+    extend_layer_amount, is_new_level, is_refund_layer, is_tied_best, layer_amount,
+    odd_chip_distance, same_contributor_membership, split_pot, winner_share,
 };
 use proptest::prelude::*;
 
@@ -884,4 +884,28 @@ fn count_contributor_counts_units_or_refuses() {
         .into_iter()
         .try_fold(0u64, |count, amount| count_contributor(count, amount, 4));
     assert_eq!(units, Some(4));
+}
+
+#[test]
+fn count_winner_counts_tied_winners_or_refuses() {
+    // The Verus contract (#79) pins each fold step to exactly the
+    // count so far plus one (the divisor in the model's
+    // `TiedShare`, `spec/HoldemPots.tla`), refusing only the
+    // overflowing increment; these cases pin the same step at the
+    // API the Hold'em module calls, including the boundaries.
+    assert_eq!(count_winner(0), Some(1));
+    assert_eq!(count_winner(1), Some(2));
+    assert_eq!(count_winner(9), Some(10));
+    assert_eq!(count_winner(u64::MAX - 1), Some(u64::MAX));
+    assert_eq!(count_winner(u64::MAX), None);
+    // Folding every tied winner ends at Cardinality(Winners(l)):
+    // one per winner, and no winners fold to the zero divisor
+    // `split_pot` refuses.
+    let winners = [(), (), ()]
+        .into_iter()
+        .try_fold(0u64, |count, ()| count_winner(count));
+    assert_eq!(winners, Some(3));
+    let none = std::iter::empty::<()>().try_fold(0u64, |count, ()| count_winner(count));
+    assert_eq!(none, Some(0));
+    assert_eq!(split_pot(10, none.expect("empty fold")), None);
 }
