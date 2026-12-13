@@ -24,10 +24,11 @@ use dekki_ledger::{
     last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, river_aggressor_consistent,
-    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_is_contender,
-    seat_needs_action, seat_owes_chips, showdown_is_all_in, split_pot, stacks_match_seats,
-    street_ready_to_close, uncalled_excess_amount, unseated_seat_is_empty, wager_additional_chips,
-    wager_is_full, wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
+    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_is_all_in,
+    seat_is_contender, seat_needs_action, seat_owes_chips, showdown_is_all_in, split_pot,
+    stacks_match_seats, street_ready_to_close, uncalled_excess_amount, unseated_seat_is_empty,
+    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
+    wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -2571,5 +2572,24 @@ fn stacks_match_seats_is_one_entry_per_seat() {
             stack_count == seat_count,
             "{stack_count} vs {seat_count}"
         );
+    }
+}
+
+#[test]
+fn seat_is_all_in_is_exactly_an_empty_stack() {
+    // The Verus contract (#79) pins all-in to exactly no
+    // chips remaining behind: after a call or wager, an
+    // empty stack is the model's `isAllIn` (a wager to
+    // `maxTarget`, or a call that put the whole stack in).
+    // These cases pin the same decision at the API the
+    // Hold'em Called/Wagered event flags call.
+    assert!(seat_is_all_in(0));
+    assert!(!seat_is_all_in(1));
+    assert!(!seat_is_all_in(2));
+    assert!(!seat_is_all_in(100));
+    assert!(!seat_is_all_in(u64::MAX));
+    // Every decision is exactly the rule restated.
+    for stack in [0, 1, 2, 100, u64::MAX] {
+        assert_eq!(seat_is_all_in(stack), stack == 0, "{stack}");
     }
 }
