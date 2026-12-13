@@ -510,11 +510,19 @@ impl State {
         {
             return false;
         }
-        let river_aggressor_ok = if self.street == Street::River {
-            self.river_aggressor == self.last_aggressor
-        } else {
-            self.river_aggressor.is_none()
-        };
+        // The river aggressor is checked by the Verus-proved
+        // `river_aggressor_consistent` (#79): `apply_wager` is
+        // the only writer of either aggressor, setting both on
+        // a river wager and only the last aggressor earlier,
+        // while the deal resets both and the river aggressor
+        // is cleared before any later street starts — so on
+        // the river the two agree and before it the river
+        // aggressor is absent.
+        let river_aggressor_ok = dekki_ledger::river_aggressor_consistent(
+            self.street == Street::River,
+            self.river_aggressor.map(|seat| u64::from(seat.0)),
+            self.last_aggressor.map(|seat| u64::from(seat.0)),
+        );
         let aggressor_ok = match self.last_aggressor {
             Some(aggressor) => {
                 aggressor.0 >= 1

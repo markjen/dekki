@@ -21,10 +21,11 @@ use dekki_ledger::{
     eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
     is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
-    offered_all_in_total, opening_current_bet, same_contributor_membership, seat_can_act,
-    seat_is_contender, seat_needs_action, seat_owes_chips, split_pot, street_ready_to_close,
-    uncalled_excess_amount, wager_additional_chips, wager_is_full, wager_may_be_offered,
-    wager_range, wager_target_is_legal, winner_share,
+    offered_all_in_total, opening_current_bet, river_aggressor_consistent,
+    same_contributor_membership, seat_can_act, seat_is_contender, seat_needs_action,
+    seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount,
+    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
+    wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -1988,6 +1989,52 @@ fn blind_raise_consistent_is_the_models_blind_raise_invariant() {
                         "{small_blind} {big_blind} {last_full_raise} {current_bet}"
                     );
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn river_aggressor_consistent_is_the_engines_aggressor_invariant() {
+    // The Verus contract (#79) pins river-aggressor
+    // consistency to the engine's aggressor invariant:
+    // `apply_wager` is the only writer of either aggressor,
+    // setting both to the wagering seat on a river wager and
+    // only the last aggressor on earlier streets, while the
+    // deal resets both and the river aggressor is cleared
+    // before any later street starts — so on the river the
+    // two agree and before it the river aggressor is absent.
+    // These cases pin the same decision at the API the
+    // Hold'em live-turn guard calls.
+    assert!(river_aggressor_consistent(true, Some(2), Some(2)));
+    // A checked-through river: neither aggressor is named.
+    assert!(river_aggressor_consistent(true, None, None));
+    // Before the river only the last aggressor may be named.
+    assert!(river_aggressor_consistent(false, None, Some(2)));
+    assert!(river_aggressor_consistent(false, None, None));
+    // A river aggressor no river wager produced — naming a
+    // different seat than the last aggressor, or any seat
+    // before the river — is inconsistent, as is a river bet
+    // whose river aggressor went missing.
+    assert!(!river_aggressor_consistent(true, Some(2), Some(3)));
+    assert!(!river_aggressor_consistent(true, Some(2), None));
+    assert!(!river_aggressor_consistent(true, None, Some(2)));
+    assert!(!river_aggressor_consistent(false, Some(2), Some(2)));
+    assert!(!river_aggressor_consistent(false, Some(2), None));
+    // Every decision is exactly the invariant restated.
+    for river in [false, true] {
+        for river_aggressor in [None, Some(2), Some(3)] {
+            for last_aggressor in [None, Some(2), Some(3)] {
+                let expected = if river {
+                    river_aggressor == last_aggressor
+                } else {
+                    river_aggressor.is_none()
+                };
+                assert_eq!(
+                    river_aggressor_consistent(river, river_aggressor, last_aggressor),
+                    expected,
+                    "{river} {river_aggressor:?} {last_aggressor:?}"
+                );
             }
         }
     }
