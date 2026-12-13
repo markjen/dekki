@@ -466,10 +466,18 @@ impl State {
         if self.current_bet != highest {
             return false;
         }
+        // Each seat's contribution is checked by the
+        // Verus-proved `contribution_consistent` (#79): the
+        // model's `contribution`/`streetBet` invariant
+        // (`spec/HoldemBetting.tla`) — the contribution covers
+        // the street bet, and preflop the two are equal.
         if (1..=self.seats()).any(|n| {
             let j = Self::idx(Seat(n));
-            self.contribution[j] < self.street_bet[j]
-                || (self.street == Street::Preflop && self.contribution[j] != self.street_bet[j])
+            !dekki_ledger::contribution_consistent(
+                self.contribution[j],
+                self.street_bet[j],
+                self.street == Street::Preflop,
+            )
         }) {
             return false;
         }

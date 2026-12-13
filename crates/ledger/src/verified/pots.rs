@@ -113,7 +113,15 @@
 //! ([`wager_may_be_offered`]: a bet or raise may be offered
 //! exactly when action has reopened for the seat and another
 //! contender still holds chips, the `MayRaise` and other-`CanAct`
-//! guards of the model's `WagerTo(p, target)`).
+//! guards of the model's `WagerTo(p, target)`), the last-acted
+//! marker consistency predicate
+//! ([`last_acted_marker_consistent`]: a present marker equals
+//! the street bet and a missing marker only preflop or with
+//! nothing wagered, the model's `lastActedBet` invariant), and
+//! the contribution consistency predicate
+//! ([`contribution_consistent`]: the cumulative contribution
+//! covers the street bet and equals it preflop, the model's
+//! `contribution`/`streetBet` invariant).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -1784,5 +1792,48 @@ verus! {
             Some(marker) => marker == street_bet,
             None => preflop || street_bet == 0,
         }
+    }
+}
+
+/// Whether a seat's cumulative contribution is consistent with
+/// its street bet: exactly when `contribution` covers
+/// `street_bet` and, preflop (`preflop`), equals it. These are
+/// the model's `contribution[p]` and `streetBet[p]` in
+/// `spec/HoldemBetting.tla`: `Init` sets both to the posted
+/// blinds, `Call(p)` and `WagerTo(p, target)` add the same
+/// `paid`/`delta` to both, and `CloseStreet` resets
+/// `streetBet[p]` to zero while `contribution[p]` carries the
+/// earlier streets (less any uncalled excess returned), so on
+/// any street the contribution is at least the street bet and
+/// preflop — with no earlier street whose escrow could explain
+/// a difference — the two are equal. A contribution below the
+/// street bet, or phantom preflop escrow above it, is one no
+/// action sequence produces; settlement sums contribution, so
+/// the phantom would pay the winner chips nobody wagered. The
+/// Hold'em module calls this for every seated seat in its
+/// live-turn guard, so a restored state carrying such a
+/// contribution admits no action by the same proved predicate
+/// rather than an inline conjunction.
+#[cfg(not(dekki_verus))]
+pub fn contribution_consistent(contribution: u64, street_bet: u64, preflop: bool) -> bool {
+    contribution >= street_bet && (!preflop || contribution == street_bet)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning consistency to exactly the model's
+// `contribution`/`streetBet` invariant — the contribution covers
+// the street bet, and preflop the two are equal.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn contribution_consistent(
+        contribution: u64,
+        street_bet: u64,
+        preflop: bool,
+    ) -> (result: bool)
+        ensures
+            result == (contribution >= street_bet
+                && (!preflop || contribution == street_bet)),
+    {
+        contribution >= street_bet && (!preflop || contribution == street_bet)
     }
 }
