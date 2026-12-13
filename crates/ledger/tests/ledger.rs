@@ -19,7 +19,8 @@ use dekki_ledger::{
     best_rank, call_payment, contributes_to_layer, count_contributor, count_winner,
     eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
     is_tied_best, layer_amount, may_raise_after, min_full_wager_target, next_clockwise_seat,
-    odd_chip_distance, same_contributor_membership, split_pot, winner_share,
+    odd_chip_distance, same_contributor_membership, split_pot, uncalled_excess_amount,
+    winner_share,
 };
 use proptest::prelude::*;
 
@@ -1103,6 +1104,56 @@ fn may_raise_after_is_the_models_may_raise() {
                     expected,
                     "{last:?} {current_bet} {last_full_raise}"
                 );
+            }
+        }
+    }
+}
+
+#[test]
+fn uncalled_excess_amount_is_the_models_uncalled_info() {
+    // The Verus contract (#79) pins the return to the model's
+    // `UncalledInfo` (`spec/HoldemBetting.tla`): `hasExcess`
+    // exactly when the top seat is unique and `top > 0`, with
+    // `excess == top - second`; these cases pin the same decision
+    // at the API the Hold'em module calls, including boundaries.
+    // A unique top bet returns its excess over the second-highest.
+    assert_eq!(uncalled_excess_amount(10, 6, false), Some(4));
+    assert_eq!(uncalled_excess_amount(2, 0, false), Some(2));
+    assert_eq!(uncalled_excess_amount(1, 0, false), Some(1));
+    assert_eq!(uncalled_excess_amount(u64::MAX, 0, false), Some(u64::MAX));
+    assert_eq!(
+        uncalled_excess_amount(u64::MAX, u64::MAX - 1, false),
+        Some(1)
+    );
+    // A tied top was called: nothing returns, however high.
+    assert_eq!(uncalled_excess_amount(10, 6, true), None);
+    assert_eq!(uncalled_excess_amount(10, 10, true), None);
+    assert_eq!(uncalled_excess_amount(u64::MAX, 0, true), None);
+    // No chips wagered, or a top not above the second-highest
+    // (never in engine states): nothing returns.
+    assert_eq!(uncalled_excess_amount(0, 0, false), None);
+    assert_eq!(uncalled_excess_amount(6, 6, false), None);
+    assert_eq!(uncalled_excess_amount(6, 10, false), None);
+    // Every decision is exactly an untied top above the
+    // second-highest bet, and returning the excess leaves the
+    // owner matched at that second-highest bet.
+    for top in [0u64, 1, 2, 6, 10, 100, u64::MAX] {
+        for second in [0u64, 1, 6, 10, 100, u64::MAX] {
+            for tied_top in [false, true] {
+                let expected = if tied_top || top <= second {
+                    None
+                } else {
+                    Some(top - second)
+                };
+                assert_eq!(
+                    uncalled_excess_amount(top, second, tied_top),
+                    expected,
+                    "{top} {second} {tied_top}"
+                );
+                if let Some(excess) = expected {
+                    assert!(excess > 0, "{top} {second} {tied_top}");
+                    assert_eq!(second + excess, top, "{top} {second} {tied_top}");
+                }
             }
         }
     }
