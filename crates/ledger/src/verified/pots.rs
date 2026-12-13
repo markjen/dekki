@@ -30,10 +30,12 @@
 //! refund selection are proved the same way below
 //! ([`contributes_to_layer`], [`eligible_for_layer`],
 //! [`is_refund_layer`]: the model's `Contributors`, `Contenders`, and
-//! `Refund` cases), and the Hold'em module calls them for every
-//! layer instead of comparing inline. Winner selection among the
-//! eligible, run merging, and conservation stay in the Hold'em
-//! module under proptest.
+//! `Refund` cases), as are winner tie-selection and odd-chip order
+//! ([`is_tied_best`], [`odd_chip_distance`]: the tied-best half of
+//! the model's `Winners` and its `Distance`), and the Hold'em module
+//! calls them for every layer instead of comparing inline. Run
+//! merging and conservation stay in the Hold'em module under
+//! proptest.
 
 // The standalone verifier enables this cfg without a Cargo dependency on
 // vstd; the cfg is declared in the workspace Cargo.toml so a typo still warns.
@@ -196,5 +198,107 @@ verus! {
             result == (contributors == 1),
     {
         contributors == 1
+    }
+}
+
+/// Whether a contender whose packed hand rank is `rank` is tied for
+/// the best rank `best` among the layer's eligible contenders: the
+/// tied-best half of the model's
+/// `Winners(l) == {i \in Contenders(l) : \A j \in Contenders(l) :
+/// rank[i] >= rank[j]}` (`spec/HoldemPots.tla`), once the caller has
+/// taken `best` as the maximum. A missing rank (`None`) ranks below
+/// every present rank, so an unranked contender ties only when no
+/// contender has a rank, and a ranked contender never ties with a
+/// missing best.
+#[cfg(not(dekki_verus))]
+pub fn is_tied_best(rank: Option<u64>, best: Option<u64>) -> bool {
+    match (rank, best) {
+        (Some(rank), Some(best)) => rank == best,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning tie-selection to exactly equal packed ranks, with
+// a missing rank tied only against a missing best.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn is_tied_best(rank: Option<u64>, best: Option<u64>) -> (result: bool)
+        ensures
+            match (rank, best) {
+                (Some(rank), Some(best)) => result == (rank == best),
+                (None, None) => result,
+                _ => !result,
+            },
+    {
+        match (rank, best) {
+            (Some(rank), Some(best)) => rank == best,
+            (None, None) => true,
+            _ => false,
+        }
+    }
+}
+
+/// Odd-chip order distance: how far clockwise `seat` sits from the
+/// seat left of the button, so the seat left of the button is 0 and
+/// the button itself is last — the model's
+/// `Distance(i) == (i - button - 1) % Cardinality(Seats)`
+/// (`spec/HoldemPots.tla`). Seats are `1..=seat_count`.
+///
+/// `None` when the seat or the button is outside the hand, rather
+/// than wrapping the modular arithmetic onto a seat that is not
+/// there.
+#[cfg(not(dekki_verus))]
+pub fn odd_chip_distance(seat: u64, button: u64, seat_count: u64) -> Option<u64> {
+    if seat_count == 0 || seat == 0 || seat > seat_count || button == 0 || button > seat_count {
+        return None;
+    }
+    // `(seat - button - 1) mod seat_count`, split at the button so no
+    // intermediate sum can overflow: clockwise of the button the
+    // distance is the plain gap, at or behind it the gap wraps past
+    // the last seat.
+    Some(if seat > button {
+        seat - button - 1
+    } else {
+        seat_count - (button - seat) - 1
+    })
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the distance to the model's `Distance`: below
+// `seat_count`, and stepping `distance + 1` seats clockwise from the
+// button lands on the seat, wrapping past the last seat at most
+// once. The refusal is exactly the out-of-hand cases.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn odd_chip_distance(seat: u64, button: u64, seat_count: u64)
+        -> (result: Option<u64>)
+        ensures
+            match result {
+                None => seat_count == 0
+                    || seat == 0
+                    || seat > seat_count
+                    || button == 0
+                    || button > seat_count,
+                Some(distance) => 1 <= seat
+                    && seat <= seat_count
+                    && 1 <= button
+                    && button <= seat_count
+                    && distance < seat_count
+                    && ((distance as int) + (button as int) + 1 == seat as int
+                        || (distance as int) + (button as int) + 1
+                            == (seat as int) + (seat_count as int)),
+            },
+    {
+        if seat_count == 0 || seat == 0 || seat > seat_count || button == 0 || button > seat_count
+        {
+            return None;
+        }
+        Some(if seat > button {
+            seat - button - 1
+        } else {
+            seat_count - (button - seat) - 1
+        })
     }
 }

@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, contributes_to_layer,
-    eligible_for_layer, is_refund_layer, layer_amount, split_pot,
+    eligible_for_layer, is_refund_layer, is_tied_best, layer_amount, odd_chip_distance, split_pot,
 };
 use proptest::prelude::*;
 
@@ -470,6 +470,51 @@ fn layer_selection_matches_contributors_contenders_and_refund() {
     assert!(!is_refund_layer(0));
     assert!(!is_refund_layer(2));
     assert!(!is_refund_layer(u64::MAX));
+}
+
+#[test]
+fn winner_tie_selection_and_odd_chip_order_match_the_model() {
+    // The Verus contracts (#79) pin winner tie-selection to equal
+    // packed ranks with a missing rank below every present one, and
+    // odd-chip order to the model's `Distance`
+    // (`spec/HoldemPots.tla`); these cases pin the same selection and
+    // order at the API the Hold'em module calls, including the
+    // boundaries and refusals.
+    // Tied best: equal packed ranks tie, anything else does not.
+    assert!(is_tied_best(Some(5), Some(5)));
+    assert!(!is_tied_best(Some(4), Some(5)));
+    assert!(!is_tied_best(Some(6), Some(5)));
+    assert!(is_tied_best(Some(u64::MAX), Some(u64::MAX)));
+    // A missing rank ranks below every present rank, even rank zero,
+    // and ties only when no contender has a rank.
+    assert!(!is_tied_best(None, Some(0)));
+    assert!(!is_tied_best(Some(0), None));
+    assert!(is_tied_best(None, None));
+    // Odd-chip order: seat left of the button first, button last,
+    // wrapping past the last seat.
+    assert_eq!(odd_chip_distance(2, 1, 3), Some(0));
+    assert_eq!(odd_chip_distance(3, 1, 3), Some(1));
+    assert_eq!(odd_chip_distance(1, 1, 3), Some(2));
+    assert_eq!(odd_chip_distance(1, 3, 3), Some(0));
+    assert_eq!(odd_chip_distance(2, 3, 3), Some(1));
+    assert_eq!(odd_chip_distance(3, 3, 3), Some(2));
+    assert_eq!(odd_chip_distance(1, 1, 1), Some(0));
+    assert_eq!(odd_chip_distance(10, 9, 10), Some(0));
+    assert_eq!(odd_chip_distance(9, 9, 10), Some(9));
+    // Seats outside the hand are refused, not wrapped.
+    assert_eq!(odd_chip_distance(0, 1, 3), None);
+    assert_eq!(odd_chip_distance(4, 1, 3), None);
+    assert_eq!(odd_chip_distance(1, 0, 3), None);
+    assert_eq!(odd_chip_distance(1, 4, 3), None);
+    assert_eq!(odd_chip_distance(1, 1, 0), None);
+    // The extremes do not overflow: the button is last however large
+    // the hand, and the seat left of it is first.
+    assert_eq!(
+        odd_chip_distance(u64::MAX, u64::MAX, u64::MAX),
+        Some(u64::MAX - 1)
+    );
+    assert_eq!(odd_chip_distance(1, u64::MAX, u64::MAX), Some(0));
+    assert_eq!(odd_chip_distance(u64::MAX, 1, u64::MAX), Some(u64::MAX - 2));
 }
 
 #[derive(Clone, Debug)]

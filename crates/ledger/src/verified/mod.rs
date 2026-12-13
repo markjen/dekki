@@ -1,5 +1,6 @@
-//! The checked stack update and the pot layer amount and payout split
-//! built by Cargo and proved by Verus.
+//! The checked stack update and the pot layer amount, payout split,
+//! selection predicates, and odd-chip order built by Cargo and
+//! proved by Verus.
 
 pub(crate) mod pots;
 

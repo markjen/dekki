@@ -22,19 +22,23 @@
 //!
 //! The layer amount arithmetic in [`decompose`], the payout split
 //! arithmetic inside [`credits`], and the contributor, eligibility,
-//! and refund selection in [`decompose`] are the Verus-proved
+//! refund, and winner tie-selection and odd-chip order in
+//! [`decompose`] are the Verus-proved
 //! `dekki_ledger::layer_amount`, `dekki_ledger::split_pot`,
 //! `dekki_ledger::contributes_to_layer`,
-//! `dekki_ledger::eligible_for_layer`, and
-//! `dekki_ledger::is_refund_layer`
+//! `dekki_ledger::eligible_for_layer`,
+//! `dekki_ledger::is_refund_layer`, `dekki_ledger::is_tied_best`,
+//! and `dekki_ledger::odd_chip_distance`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
 //! (refusing overflow), total shares equal to the pot amount with
-//! tied shares differing by at most one chip, and selection to the
-//! model's `Contributors` / `Contenders` / `Refund` cases. Winner
-//! selection among the eligible, run merging, and conservation are
-//! still checked here with proptest, the fallback recorded in #46; a
-//! Verus proof of that remainder remains open on #79.
+//! tied shares differing by at most one chip, selection to the
+//! model's `Contributors` / `Contenders` / `Refund` cases, winner
+//! tie-selection to equal packed ranks with a missing rank below
+//! every present one, and odd-chip order to the model's `Distance`.
+//! Run merging and conservation are still checked here with
+//! proptest, the fallback recorded in #46; a Verus proof of that
+//! remainder remains open on #79.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -88,11 +92,16 @@ pub enum PotsError {
 /// Distance clockwise from the seat left of the button: the seat left of
 /// the button is 0, the button itself is last. Seats are `1..=seat_count`.
 fn distance_from_left_of_button(seat: Seat, button: Seat, seat_count: u8) -> u8 {
-    let n = u16::from(seat_count);
-    let s = u16::from(seat.0);
-    let b = u16::from(button.0);
-    // (seat - button - 1) mod n, in unsigned arithmetic.
-    ((s + n - b - 1) % n) as u8
+    // Odd-chip order is the Verus-proved `odd_chip_distance` (#79):
+    // the model's `Distance`, refusing seats outside the hand.
+    // `decompose` refuses such seats before any layer is finished, so
+    // the distance always exists here and fits the seat count.
+    dekki_ledger::odd_chip_distance(
+        u64::from(seat.0),
+        u64::from(button.0),
+        u64::from(seat_count),
+    )
+    .expect("seat and button validated by decompose") as u8
 }
 
 /// Decompose final contributions into main and side pots.
@@ -261,18 +270,25 @@ fn finish_layer(
             refund_to: Some(contributors[0].0),
         });
     }
-    // Winners: eligible contenders with the best rank; a missing rank is
-    // below every present rank. Odd-chip order is clockwise from the seat
-    // left of the button (model `Distance`).
+    // Winners: eligible contenders tied for the best rank, selected by
+    // the Verus-proved `is_tied_best` (#79) over packed rank values
+    // (`HandRank::raw` is the total order, so equal packed values are
+    // tied hands); a missing rank is below every present rank, so it
+    // ties only when no contender has a rank. Odd-chip order is
+    // clockwise from the seat left of the button (model `Distance`,
+    // the Verus-proved `odd_chip_distance`).
     let best = eligible
         .iter()
         .map(|seat| ranks.get(seat).copied())
         .max()
-        .flatten();
+        .flatten()
+        .map(|rank| u64::from(rank.raw()));
     let mut winners: Vec<Seat> = eligible
         .iter()
         .copied()
-        .filter(|seat| ranks.get(seat).copied() == best)
+        .filter(|seat| {
+            dekki_ledger::is_tied_best(ranks.get(seat).map(|rank| u64::from(rank.raw())), best)
+        })
         .collect();
     winners.sort_by_key(|seat| distance_from_left_of_button(*seat, button, seat_count));
     Ok(Pot {
@@ -462,6 +478,28 @@ mod tests {
         let pots = decompose(&contributions, &[Seat(1)], &ranks, Seat(1), 2).expect("decompose");
         assert_eq!(pots[0].winners, vec![Seat(2)]);
         assert_eq!(credits(&pots).expect("credits"), vec![(Seat(2), 20)]);
+    }
+
+    #[test]
+    fn missing_rank_ranks_below_every_present_rank() {
+        // Winner tie-selection is the Verus-proved `is_tied_best`
+        // (#79): an unranked contender never ties a ranked one, however
+        // weak the ranked hand, and unranked contenders tie each other
+        // when nobody has a rank.
+        let contributions = seats(&[10, 10, 10]);
+        let weakest = rank("7s 5d 4c 3h 2s 9d 8c");
+        let ranks = vec![(Seat(2), weakest)];
+        let pots = decompose(&contributions, &[], &ranks, Seat(1), 3).expect("decompose");
+        assert_eq!(pots[0].winners, vec![Seat(2)]);
+        assert_eq!(credits(&pots).expect("credits"), vec![(Seat(2), 30)]);
+        // Nobody ranked: every eligible contender ties, in odd-chip
+        // order clockwise from the seat left of the button.
+        let pots = decompose(&contributions, &[], &[], Seat(1), 3).expect("decompose");
+        assert_eq!(pots[0].winners, vec![Seat(2), Seat(3), Seat(1)]);
+        assert_eq!(
+            credits(&pots).expect("credits"),
+            vec![(Seat(1), 10), (Seat(2), 10), (Seat(3), 10)]
+        );
     }
 
     #[test]
