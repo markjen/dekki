@@ -25,8 +25,8 @@ use dekki_ledger::{
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
-    seat_is_all_in, seat_is_contender, seat_is_eligible, seat_needs_action, seat_owes_chips,
-    showdown_is_all_in, split_pot, stacks_match_seats, street_ready_to_close,
+    seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other, seat_needs_action,
+    seat_owes_chips, showdown_is_all_in, split_pot, stacks_match_seats, street_ready_to_close,
     uncalled_excess_amount, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
     wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
@@ -2692,5 +2692,38 @@ fn all_in_is_call_is_exactly_a_target_not_exceeding_the_current_bet() {
             target <= current_bet,
             "{target} {current_bet}"
         );
+    }
+}
+
+#[test]
+fn seat_is_other_is_exactly_a_distinct_seat() {
+    // The Verus contract (#79) pins other-seat to exactly
+    // distinct seat numbers: the acting seat never counts as
+    // the other contender who could call a wager (the model's
+    // `q # p` guard), and the heads-up big blind is the
+    // eligible seat that is not the button. These cases pin
+    // the same decision at the API the Hold'em module calls.
+    assert!(!seat_is_other(1, 1));
+    assert!(seat_is_other(2, 1));
+    assert!(seat_is_other(1, 2));
+    assert!(!seat_is_other(10, 10));
+    assert!(seat_is_other(10, 1));
+    assert!(!seat_is_other(0, 0));
+    assert!(seat_is_other(0, 1));
+    assert!(!seat_is_other(u64::MAX, u64::MAX));
+    assert!(seat_is_other(u64::MAX, u64::MAX - 1));
+    // Every decision is exactly the rule restated.
+    for (other, seat) in [
+        (1, 1),
+        (2, 1),
+        (1, 2),
+        (10, 10),
+        (10, 1),
+        (0, 0),
+        (0, 1),
+        (u64::MAX, u64::MAX),
+        (u64::MAX, u64::MAX - 1),
+    ] {
+        assert_eq!(seat_is_other(other, seat), other != seat, "{other} {seat}");
     }
 }

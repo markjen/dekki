@@ -912,10 +912,13 @@ impl Holdem {
         // exactly two eligible seats, so the button posts
         // the small blind instead of the next seat.
         if dekki_ledger::is_heads_up(u64::try_from(eligible.len()).unwrap_or(u64::MAX)) {
+            // The big blind is the other eligible seat: distinct
+            // from the button by the Verus-proved `seat_is_other`
+            // (#79).
             let big = eligible
                 .iter()
                 .copied()
-                .find(|seat| *seat != button)
+                .find(|seat| dekki_ledger::seat_is_other(u64::from(seat.0), u64::from(button.0)))
                 .expect("button is eligible");
             (button, big)
         } else {
@@ -1150,10 +1153,16 @@ impl Holdem {
         // `wager_may_be_offered` (#79): the model's `MayRaise`
         // and other-`CanAct` guards in `WagerTo(p, target)`
         // (`spec/HoldemBetting.tla`) — action reopened for the
-        // seat and another contender still holding chips.
+        // seat and another contender still holding chips, with
+        // distinctness from the seat itself decided by the
+        // Verus-proved `seat_is_other` (#79), the model's
+        // `q # p`.
         let wager = if dekki_ledger::wager_may_be_offered(
             state.may_raise(seat),
-            state.can_act().iter().any(|&other| other != seat),
+            state
+                .can_act()
+                .iter()
+                .any(|&other| dekki_ledger::seat_is_other(u64::from(other.0), u64::from(seat.0))),
         ) {
             dekki_ledger::wager_range(street_bet, stack, state.current_bet, state.last_full_raise)
         } else {
@@ -1239,10 +1248,15 @@ impl Holdem {
         // The same Verus-proved `wager_may_be_offered` (#79)
         // the legal options offer by: the model's `MayRaise`
         // and other-`CanAct` guards in `WagerTo(p, target)`
-        // (`spec/HoldemBetting.tla`).
+        // (`spec/HoldemBetting.tla`), with distinctness from
+        // the seat itself decided by the same Verus-proved
+        // `seat_is_other` (#79).
         if !dekki_ledger::wager_may_be_offered(
             state.may_raise(seat),
-            state.can_act().iter().any(|&other| other != seat),
+            state
+                .can_act()
+                .iter()
+                .any(|&other| dekki_ledger::seat_is_other(u64::from(other.0), u64::from(seat.0))),
         ) {
             return Err(Error::IllegalAction);
         }
