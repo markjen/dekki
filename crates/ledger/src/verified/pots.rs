@@ -2166,3 +2166,39 @@ verus! {
         checked_total == Some(issued)
     }
 }
+
+/// Whether betting is still live: exactly when no outcome has
+/// been recorded (`outcome_present` is false) and at least two
+/// contenders remain. These are the model's `outcome` and
+/// `Contenders` in `spec/HoldemBetting.tla`, where betting
+/// actions run only while `outcome = "active"`: a fold win is
+/// exactly one contender and a showdown needs at least two, so
+/// a recorded outcome or a contender count below two means the
+/// hand is already decided. A restored state carrying an
+/// outcome while still betting would continue — and eventually
+/// re-settle — a hand already recorded as settled, and one
+/// naming a sole contender as the turn would let that seat act
+/// again on a street already ready to close. The Hold'em
+/// module calls this in its live-turn guard, so such a state
+/// admits no action by the same proved predicate rather than
+/// an inline disjunction.
+#[cfg(not(dekki_verus))]
+pub fn betting_is_live(outcome_present: bool, contender_count: u64) -> bool {
+    !outcome_present && contender_count >= 2
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning live betting to exactly the model's active
+// outcome with at least two contenders (`spec/HoldemBetting.tla`).
+#[cfg(dekki_verus)]
+verus! {
+    pub fn betting_is_live(
+        outcome_present: bool,
+        contender_count: u64,
+    ) -> (result: bool)
+        ensures
+            result == (!outcome_present && contender_count >= 2),
+    {
+        !outcome_present && contender_count >= 2
+    }
+}
