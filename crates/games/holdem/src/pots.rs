@@ -32,8 +32,9 @@
 //! `dekki_ledger::odd_chip_distance`,
 //! `dekki_ledger::same_contributor_membership`,
 //! `dekki_ledger::winner_share`,
-//! `dekki_ledger::is_new_level`, and
-//! `dekki_ledger::add_credit_amount`
+//! `dekki_ledger::is_new_level`,
+//! `dekki_ledger::add_credit_amount`, and
+//! `dekki_ledger::count_contributor`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
 //! (refusing overflow), extending a merged run by one
@@ -57,8 +58,11 @@
 //! model's `Levels`), so duplicates and zero contributions drop
 //! out, and accumulating each share or refund into a seat's credit
 //! total to exactly the sum, refusing overflow (the accumulation
-//! half of the model's `Conservation`). Whole-decomposition
-//! conservation is still checked here with proptest,
+//! half of the model's `Conservation`), and each layer's
+//! contributor count to folding in one seat at a time, adding one
+//! exactly for a contributor to the level (the model's `Units`,
+//! which sizes the layer and decides the refund case).
+//! Whole-decomposition conservation is still checked here with proptest,
 //! the fallback recorded in #46; a Verus proof of that remainder
 //! remains open on #79.
 
@@ -246,13 +250,20 @@ pub fn decompose(
             run_amount = 0;
             run_contributors = contributors;
         }
-        run_amount = dekki_ledger::extend_layer_amount(
-            run_amount,
-            prev_level,
-            level,
-            run_contributors.len() as u64,
-        )
-        .ok_or(PotsError::Overflow)?;
+        // The contributor count is the fold of the Verus-proved
+        // `count_contributor` (#79) over every seat at this level:
+        // one per contributor, the model's `Units(level)`. A merged
+        // segment shares the run's contributor set, so the count at
+        // this level is the run's count either way.
+        let contributor_count = contrib
+            .values()
+            .try_fold(0u64, |count, &amount| {
+                dekki_ledger::count_contributor(count, amount, level)
+            })
+            .ok_or(PotsError::Overflow)?;
+        run_amount =
+            dekki_ledger::extend_layer_amount(run_amount, prev_level, level, contributor_count)
+                .ok_or(PotsError::Overflow)?;
         prev_level = level;
     }
     if !run_contributors.is_empty() {
@@ -296,8 +307,17 @@ fn finish_layer(
         .map(|(seat, _)| seat)
         .collect();
     // The refund decision is the Verus-proved `is_refund_layer`
-    // (#79): exactly the single-contributor case.
-    if dekki_ledger::is_refund_layer(contributors.len() as u64) {
+    // (#79): exactly the single-contributor case, counted by
+    // folding the Verus-proved `count_contributor` (#79) over the
+    // run's contributors at its top level — the model's
+    // `Units(run_end)`, folded contributors included.
+    let contributor_count = contributors
+        .iter()
+        .try_fold(0u64, |count, &(_, amount)| {
+            dekki_ledger::count_contributor(count, amount, run_end)
+        })
+        .ok_or(PotsError::Overflow)?;
+    if dekki_ledger::is_refund_layer(contributor_count) {
         // Model `Refund`: a lone contributor's chips were never called.
         return Ok(Pot {
             amount,
@@ -632,6 +652,35 @@ mod tests {
         let pots = decompose(&contributions, &[], &[], Seat(1), 3).expect("decompose");
         assert_eq!(pots.len(), 1);
         assert_eq!(pots[0].amount, 21);
+    }
+
+    #[test]
+    fn contributor_count_is_units_folded_and_zero_seats() {
+        // The contributor count is the fold of the Verus-proved
+        // `count_contributor` (#79): the model's `Units(level)`.
+        // A folded contributor still counts (its chips are in the
+        // layer), a seat that put nothing in does not, and the
+        // count both sizes the layer (`Width * Units`) and decides
+        // the refund case (`Units = 1`).
+        let contributions = seats(&[10, 10, 10, 0]);
+        let best = rank("As Ad Ac Ah Ks Qd 2c");
+        let worse = rank("As Kd Qc Jh Td 2c 3s");
+        let ranks = vec![(Seat(1), best), (Seat(2), worse), (Seat(3), worse)];
+        let pots = decompose(&contributions, &[Seat(3)], &ranks, Seat(1), 4).expect("decompose");
+        assert_eq!(pots.len(), 1);
+        // Width 10 times Units 3: the folded seat's chips stay in,
+        // the zero seat adds no unit.
+        assert_eq!(pots[0].amount, 30);
+        assert_eq!(pots[0].refund_to, None);
+        assert_eq!(pots[0].winners, vec![Seat(1)]);
+        // One contributor above the others: Units 1 at the top
+        // level refunds, however many seats sit at zero below it.
+        let contributions = seats(&[10, 4, 0, 0]);
+        let pots = decompose(&contributions, &[], &ranks, Seat(1), 4).expect("decompose");
+        assert_eq!(pots.len(), 2);
+        assert_eq!(pots[0].amount, 8); // width 4, Units 2
+        assert_eq!(pots[1].amount, 6); // width 6, Units 1
+        assert_eq!(pots[1].refund_to, Some(Seat(1)));
     }
 
     #[test]

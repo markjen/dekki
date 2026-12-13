@@ -16,9 +16,9 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
-    best_rank, contributes_to_layer, eligible_for_layer, extend_layer_amount, is_new_level,
-    is_refund_layer, is_tied_best, layer_amount, odd_chip_distance, same_contributor_membership,
-    split_pot, winner_share,
+    best_rank, contributes_to_layer, count_contributor, eligible_for_layer, extend_layer_amount,
+    is_new_level, is_refund_layer, is_tied_best, layer_amount, odd_chip_distance,
+    same_contributor_membership, split_pot, winner_share,
 };
 use proptest::prelude::*;
 
@@ -857,4 +857,31 @@ fn best_rank_folds_to_the_maximum_or_stays_missing() {
     assert_eq!(folded, Some(9));
     let unranked = [None, None].into_iter().fold(None, best_rank);
     assert_eq!(unranked, None);
+}
+
+#[test]
+fn count_contributor_counts_units_or_refuses() {
+    // The Verus contract (#79) pins each fold step to the count so
+    // far plus one exactly for a contributor to the level (the
+    // model's `Units`, `spec/HoldemPots.tla`), refusing only the
+    // overflowing increment; these cases pin the same step at the
+    // API the Hold'em module calls, including the boundaries.
+    assert_eq!(count_contributor(0, 0, 1), Some(0));
+    assert_eq!(count_contributor(0, 1, 1), Some(1));
+    assert_eq!(count_contributor(2, 10, 10), Some(3));
+    assert_eq!(count_contributor(2, 9, 10), Some(2));
+    // Level zero is not a layer: nobody counts toward it.
+    assert_eq!(count_contributor(2, u64::MAX, 0), Some(2));
+    assert_eq!(count_contributor(u64::MAX, 0, 1), Some(u64::MAX));
+    assert_eq!(count_contributor(u64::MAX, 1, 1), None);
+    // Folding every seat ends at Units(level): contributors at or
+    // above the level, wherever they sit.
+    let units = [10u64, 4, 10, 0, 7]
+        .into_iter()
+        .try_fold(0u64, |count, amount| count_contributor(count, amount, 10));
+    assert_eq!(units, Some(2));
+    let units = [10u64, 4, 10, 0, 7]
+        .into_iter()
+        .try_fold(0u64, |count, amount| count_contributor(count, amount, 4));
+    assert_eq!(units, Some(4));
 }

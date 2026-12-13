@@ -45,7 +45,10 @@
 //! the last kept one, the model's `Levels`), and credit accumulation
 //! ([`add_credit_amount`]: adding one share or refund to a seat's
 //! credit total yields exactly the sum, refusing overflow, the
-//! accumulation half of the model's `Conservation`), and the
+//! accumulation half of the model's `Conservation`), and
+//! contributor counting ([`count_contributor`]: folding one seat
+//! into a layer's contributor count adds one exactly when the seat
+//! contributes to the level, the model's `Units`), and the
 //! Hold'em module calls them for every layer instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -560,5 +563,59 @@ verus! {
             },
     {
         total_so_far.checked_add(amount)
+    }
+}
+
+/// A pot layer's contributor count after folding in one more seat:
+/// one more exactly when the seat contributed at least `level`
+/// chips — the counting step of the model's
+/// `Units(l) == Cardinality(Contributors(l))`
+/// (`spec/HoldemPots.tla`), which both `Pot(l) == Width(l) *
+/// Units(l)` and the `Refund` case `Units(l) = 1` are stated
+/// against. Folding every seat through this step ends at
+/// `Units(level)`; a folded contributor still counts, because its
+/// chips are in the layer even though it cannot win it.
+///
+/// `None` only when the count would overflow `u64` — the caller
+/// refuses the decomposition rather than wrapping the count and
+/// sizing the layer (or deciding the refund) from a wrapped value.
+#[cfg(not(dekki_verus))]
+pub fn count_contributor(count_so_far: u64, contribution: u64, level: u64) -> Option<u64> {
+    if contributes_to_layer(contribution, level) {
+        count_so_far.checked_add(1)
+    } else {
+        Some(count_so_far)
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the new count to the count so far plus one
+// exactly for a contributor to the level, with refusal exactly the
+// overflowing increment. The body calls the verified
+// `contributes_to_layer`, so its contract discharges the selection
+// half.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn count_contributor(count_so_far: u64, contribution: u64, level: u64)
+        -> (result: Option<u64>)
+        ensures
+            match result {
+                None => level > 0
+                    && contribution >= level
+                    && count_so_far == u64::MAX,
+                Some(count) => (count as int)
+                    == (count_so_far as int)
+                        + (if level > 0 && contribution >= level {
+                            1int
+                        } else {
+                            0int
+                        }),
+            },
+    {
+        if contributes_to_layer(contribution, level) {
+            count_so_far.checked_add(1)
+        } else {
+            Some(count_so_far)
+        }
     }
 }
