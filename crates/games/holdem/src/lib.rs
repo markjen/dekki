@@ -1040,16 +1040,21 @@ impl Holdem {
         } else {
             None
         };
-        // All-in is legal as a call when it does not exceed `current_bet`,
-        // and as a bet/raise exactly when a wager is legal.
-        let all_in_total = match max_target {
-            Some(max_target)
-                if stack > 0 && ((fold && max_target <= state.current_bet) || wager.is_some()) =>
-            {
-                Some(max_target)
-            }
-            _ => None,
-        };
+        // The offered all-in total is the Verus-proved
+        // `offered_all_in_total` (#79): present exactly when
+        // chips remain behind, the all-in total is
+        // representable, and it is legal as a call that does
+        // not exceed `current_bet` while chips are owed (the
+        // model's `Call(p)` guard, the same `fold` predicate
+        // above) or as a bet/raise exactly when a wager range
+        // is offered (the model's `WagerTo(p, maxTarget)`).
+        let all_in_total = dekki_ledger::offered_all_in_total(
+            stack,
+            max_target,
+            state.current_bet,
+            fold,
+            wager.is_some(),
+        );
         LegalOptions {
             check,
             call_amount,

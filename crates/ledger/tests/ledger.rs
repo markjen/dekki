@@ -20,9 +20,10 @@ use dekki_ledger::{
     count_winner, eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer,
     is_seated, is_tied_best, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
-    opening_current_bet, same_contributor_membership, seat_can_act, seat_is_contender,
-    seat_needs_action, seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount,
-    wager_additional_chips, wager_is_full, wager_range, wager_target_is_legal, winner_share,
+    offered_all_in_total, opening_current_bet, same_contributor_membership, seat_can_act,
+    seat_is_contender, seat_needs_action, seat_owes_chips, split_pot, street_ready_to_close,
+    uncalled_excess_amount, wager_additional_chips, wager_is_full, wager_range,
+    wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -1753,6 +1754,77 @@ fn max_wager_target_is_the_models_max_target() {
                 assert!(max_target >= street_bet, "{street_bet} {stack}");
                 assert!(max_target >= stack, "{street_bet} {stack}");
                 assert_eq!(max_target - street_bet, stack, "{street_bet} {stack}");
+            }
+        }
+    }
+}
+
+#[test]
+fn offered_all_in_total_is_the_models_call_or_wager_all_in() {
+    // The Verus contract (#79) pins the offered total to the
+    // representable all-in total exactly when chips remain
+    // behind and it is legal as a call not exceeding the
+    // current bet (the model's `Call(p)` guard) or as an
+    // offered wager (`WagerTo(p, maxTarget)`,
+    // `spec/HoldemBetting.tla`). These cases pin the same
+    // decision at the API the Hold'em module calls.
+    // All-in call: the total does not cover what is owed, or
+    // exactly covers it, while chips are owed.
+    assert_eq!(
+        offered_all_in_total(30, Some(40), 100, true, false),
+        Some(40)
+    );
+    assert_eq!(
+        offered_all_in_total(90, Some(100), 100, true, false),
+        Some(100)
+    );
+    // All-in wager: the total exceeds the current bet and a
+    // wager range is offered, whether or not chips are owed.
+    assert_eq!(
+        offered_all_in_total(200, Some(200), 100, true, true),
+        Some(200)
+    );
+    assert_eq!(
+        offered_all_in_total(200, Some(200), 0, false, true),
+        Some(200)
+    );
+    // Not offered: nothing behind (already all-in), an
+    // unrepresentable total, a total above the current bet
+    // with no wager offered, or a call-sized total when
+    // nothing is owed and no wager is offered.
+    assert_eq!(offered_all_in_total(0, Some(100), 100, true, true), None);
+    assert_eq!(offered_all_in_total(30, None, 100, true, true), None);
+    assert_eq!(offered_all_in_total(200, Some(200), 100, true, false), None);
+    assert_eq!(offered_all_in_total(30, Some(40), 100, false, false), None);
+    // Every decision is exactly the call-or-wager rule
+    // restated, and an offered total is the all-in total.
+    for stack in [0u64, 1, 30, 200] {
+        for max_target in [None, Some(0), Some(40), Some(100), Some(200)] {
+            for current_bet in [0u64, 40, 100] {
+                for owes_chips in [false, true] {
+                    for wager_offered in [false, true] {
+                        let expected = match max_target {
+                            Some(total)
+                                if stack > 0
+                                    && ((owes_chips && total <= current_bet) || wager_offered) =>
+                            {
+                                Some(total)
+                            }
+                            _ => None,
+                        };
+                        assert_eq!(
+                            offered_all_in_total(
+                                stack,
+                                max_target,
+                                current_bet,
+                                owes_chips,
+                                wager_offered
+                            ),
+                            expected,
+                            "{stack} {max_target:?} {current_bet} {owes_chips} {wager_offered}"
+                        );
+                    }
+                }
             }
         }
     }
