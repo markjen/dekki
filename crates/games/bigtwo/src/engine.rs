@@ -725,7 +725,12 @@ fn discard_holds_weaker_combination(discard: &[Card], current: &Combination) -> 
 /// on the table; under the previous-winner rule that first
 /// play cannot be the winner's at all over a non-empty
 /// discard, since the winner's first play is the opening lead
-/// itself;
+/// itself; and a passed seat beyond the turn proves the
+/// combination is a beating play, so the discard holds both
+/// the combination it beat and every card its owner played
+/// before it — disjoint, since an owner cannot beat their
+/// own combination — at least as many cards as the owner has
+/// played in total;
 /// the finish order is
 /// exactly the empty-handed seats (nobody, under
 /// stop-on-first-out, whose hand
@@ -856,8 +861,19 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     // out of it. Otherwise, when the discard does hold a weaker
     // combination the play may be a beating one, and a passed
     // seat beyond the turn is ordinary: passes persist for the
-    // round while the owner changes. The subset search only
-    // runs when a passed seat beyond the turn needs it.
+    // round while the owner changes. That passed seat also
+    // proves the play is a beating one, so the discard holds
+    // more than the beaten combination: every card the owner
+    // played before this combination is in the discard too —
+    // each earlier combination was beaten or cleared by a lead
+    // reset — and the two are disjoint, since an owner cannot
+    // beat their own combination (the turn never returns to
+    // the current owner). The discard therefore holds at
+    // least as many cards as the owner has played in total,
+    // 13 minus their cards left; a smaller discard is entirely
+    // the owner's earlier plays, with nothing there to beat.
+    // The subset search only runs when a passed seat beyond
+    // the turn needs it.
     let discard = cards.cards_in(Zone::Discard);
     let discard_len = discard.len();
     let lead_play_passes_are_legal = state.current_play.is_empty()
@@ -876,8 +892,10 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
                     .iter()
                     .any(|seat| state.has_passed(*seat) && !between[seat_index(*seat)]);
                 !passed_beyond_the_turn
-                    || classify(&state.current_play)
-                        .is_some_and(|current| discard_holds_weaker_combination(&discard, &current))
+                    || (discard_len + usize::from(left[seat_index(owner)]) >= HAND_SIZE
+                        && classify(&state.current_play).is_some_and(|current| {
+                            discard_holds_weaker_combination(&discard, &current)
+                        }))
             }
             _ => true,
         };
@@ -5200,6 +5218,136 @@ mod tests {
         assert_eq!(
             module
                 .apply(&state, &cards, Seat(2), &Action::Pass)
+                .map(|_| ()),
+            Err(BigTwoError::IllegalCombination),
+            "pass refused against {state:?}"
+        );
+    }
+
+    #[test]
+    fn restored_state_whose_beating_play_outgrew_the_discard_refuses() {
+        // A passed seat beyond the turn proves the combination
+        // on the table is a beating play: a lead admits no such
+        // pass (the lead reset clears every pass, and only seats
+        // clockwise between the owner and the seat to act can
+        // have passed on a lead). `Play` moves the beaten
+        // combination into the discard, and every card the
+        // owner played before this combination is in the
+        // discard too — each earlier combination was beaten or
+        // cleared by a lead reset. The two are disjoint, since
+        // an owner cannot beat their own combination (the turn
+        // never returns to the current owner), so the discard
+        // holds at least as many cards as the owner has played
+        // in total: 13 minus their cards left. A smaller
+        // discard under a pass beyond the turn was never beaten
+        // by the combination on the table.
+        let module = engine();
+        // Four discarded cards holding a pair of 4s the pair of
+        // queens on the table beats, with 3♦ among them as a
+        // done opening requires.
+        let small_discard = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Four, Suit::Diamonds),
+            card(Rank::Five, Suit::Clubs),
+        ];
+        // The same discard grown to six cards, as many as the
+        // owner below has played in total.
+        let mut grown_discard = small_discard.clone();
+        grown_discard.push(card(Rank::Six, Suit::Clubs));
+        grown_discard.push(card(Rank::Seven, Suit::Clubs));
+        // Seat 3 owns the pair of queens and holds seven cards,
+        // so they have played six cards in total, four of them
+        // before the queens. Every card outside the kept hands
+        // and the table is the discard named above.
+        let restored = |discard: &[Card],
+                        turn: Seat,
+                        passed: [bool; SEATS as usize],
+                        hand_sizes: [usize; SEATS as usize]| {
+            let current = vec![
+                card(Rank::Queen, Suit::Hearts),
+                card(Rank::Queen, Suit::Spades),
+            ];
+            let pool: Vec<Card> = Card::standard_deck()
+                .into_iter()
+                .filter(|card| !discard.contains(card) && !current.contains(card))
+                .collect();
+            let mut hands: [Vec<Card>; SEATS as usize] = Default::default();
+            let mut rest = pool.iter();
+            for (hand, size) in hands.iter_mut().zip(hand_sizes) {
+                *hand = rest.by_ref().take(size).copied().collect();
+            }
+            let mut cards = hands_as_dealt(hands);
+            for table_card in &current {
+                cards
+                    .move_card(*table_card, Zone::Discard, Zone::Trick)
+                    .expect("move the queens to the table");
+            }
+            let state = BigTwoState {
+                opening: OpeningRule::ThreeOfDiamonds,
+                stop_on_first_out: false,
+                turn,
+                current_play: current,
+                current_owner: Some(Seat(3)),
+                passed,
+                finish_order: Vec::new(),
+                phase: Phase::Playing,
+                opening_done: true,
+            };
+            (cards, state)
+        };
+
+        // Control: over the grown discard the queens may be a
+        // beating play — the owner's four earlier cards and the
+        // beaten pair all fit in it — so a pass beyond the
+        // turn (seat 1, with seat 4 to act) is ordinary round
+        // history.
+        let (cards, state) = restored(
+            &grown_discard,
+            Seat(4),
+            [true, false, false, false],
+            [13, 12, 7, 12],
+        );
+        assert!(
+            !module.legal_actions(&state, &cards, Seat(4)).is_empty(),
+            "a beating play the discard can hold is playable"
+        );
+
+        // Control: over the small discard the queens may be
+        // the lead the owner won by leading alone while
+        // everyone else passed, and seat 4 — clockwise between
+        // the owner and seat 1 to act — has passed on them.
+        let (cards, state) = restored(
+            &small_discard,
+            Seat(1),
+            [false, false, false, true],
+            [13, 13, 7, 13],
+        );
+        assert!(
+            !module.legal_actions(&state, &cards, Seat(1)).is_empty(),
+            "the lead over the owner's own discard is playable"
+        );
+
+        // Over the small discard, seat 1 passed beyond the
+        // turn (seat 4 to act) makes the queens a beating
+        // play, but everyone else still holds all 13 cards:
+        // the four discarded cards are exactly the owner's
+        // earlier plays, so nothing was on the table for the
+        // queens to beat.
+        let (cards, state) = restored(
+            &small_discard,
+            Seat(4),
+            [true, false, false, false],
+            [13, 13, 7, 13],
+        );
+        assert!(
+            module.legal_actions(&state, &cards, Seat(4)).is_empty(),
+            "no legal actions against {state:?}"
+        );
+        assert_eq!(module.automatic_action(&state, &cards, Seat(4)), None);
+        assert_eq!(
+            module
+                .apply(&state, &cards, Seat(4), &Action::Pass)
                 .map(|_| ()),
             Err(BigTwoError::IllegalCombination),
             "pass refused against {state:?}"
