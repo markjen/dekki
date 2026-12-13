@@ -16,15 +16,15 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
-    aggressor_consistent, best_rank, betting_is_live, blind_payment, blind_raise_consistent,
-    call_payment, check_is_free, chips_conserved, contributes_to_layer, contribution_consistent,
-    count_contributor, count_winner, current_bet_consistent, eligible_for_layer,
-    extend_layer_amount, hand_must_reveal, is_fold_win, is_new_level, is_refund_layer, is_seated,
-    is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
-    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
-    offered_all_in_total, opening_current_bet, river_aggressor_consistent,
-    same_contributor_membership, seat_can_act, seat_is_contender, seat_needs_action,
-    seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount,
+    aggressor_consistent, best_rank, betting_is_live, betting_resumes, blind_payment,
+    blind_raise_consistent, call_payment, check_is_free, chips_conserved, contributes_to_layer,
+    contribution_consistent, count_contributor, count_winner, current_bet_consistent,
+    eligible_for_layer, extend_layer_amount, hand_must_reveal, is_fold_win, is_new_level,
+    is_refund_layer, is_seated, is_tied_best, last_acted_marker_consistent, layer_amount,
+    max_wager_target, may_raise_after, min_full_wager_target, next_clockwise_seat,
+    next_last_full_raise, odd_chip_distance, offered_all_in_total, opening_current_bet,
+    river_aggressor_consistent, same_contributor_membership, seat_can_act, seat_is_contender,
+    seat_needs_action, seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount,
     unseated_seat_is_empty, wager_additional_chips, wager_is_full, wager_may_be_offered,
     wager_range, wager_target_is_legal, winner_share,
 };
@@ -2406,6 +2406,31 @@ fn is_fold_win_is_exactly_one_contender() {
         assert!(
             !(is_fold_win(contender_count) && betting_is_live(false, contender_count)),
             "{contender_count}"
+        );
+    }
+}
+
+#[test]
+fn betting_resumes_is_at_least_two_can_act() {
+    // The Verus contract (#79) pins resumed betting to the
+    // model's `CloseStreet`/`NeedsAction` decision
+    // (`spec/HoldemBetting.tla`): a fresh street needs action
+    // exactly when at least two contenders hold chips, and is
+    // an all-in runout otherwise. These cases pin the same
+    // decision at the API the Hold'em street close calls.
+    assert!(betting_resumes(2));
+    assert!(betting_resumes(10));
+    assert!(betting_resumes(u64::MAX));
+    // Fewer than two seats holding chips cannot bet against
+    // each other, so the remaining streets run out.
+    assert!(!betting_resumes(0));
+    assert!(!betting_resumes(1));
+    // Every decision is exactly the rule restated.
+    for can_act_count in [0, 1, 2, 3, 10, u64::MAX] {
+        assert_eq!(
+            betting_resumes(can_act_count),
+            can_act_count >= 2,
+            "{can_act_count}"
         );
     }
 }
