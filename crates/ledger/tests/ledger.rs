@@ -16,8 +16,8 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
-    best_rank, blind_payment, blind_raise_consistent, call_payment, check_is_free,
-    contributes_to_layer, contribution_consistent, count_contributor, count_winner,
+    aggressor_consistent, best_rank, blind_payment, blind_raise_consistent, call_payment,
+    check_is_free, contributes_to_layer, contribution_consistent, count_contributor, count_winner,
     eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
     is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
@@ -2068,6 +2068,177 @@ fn unseated_seat_is_empty_is_the_engines_unseated_invariant() {
                     stack == 0 && street_bet == 0 && contribution == 0,
                     "{stack} {street_bet} {contribution}"
                 );
+            }
+        }
+    }
+}
+
+#[test]
+fn aggressor_consistent_is_the_engines_aggressor_invariant() {
+    // The Verus contract (#79) pins last-aggressor consistency
+    // to the engine's aggressor invariant: `apply_wager` is the
+    // only writer, setting the aggressor to the wagering seat
+    // matched at the new current bet (all-in when below the big
+    // blind), while the deal and every street close reset it.
+    // These cases pin the same decision at the API the Hold'em
+    // live-turn guard calls. Arguments: preflop, aggressor,
+    // seats, folded, current_bet, street_bet, marker,
+    // big_blind, stack.
+    // A seated, non-folded aggressor matched at the bet, marker
+    // included, is the state a wager leaves behind.
+    assert!(aggressor_consistent(
+        false,
+        Some(3),
+        6,
+        false,
+        100,
+        100,
+        Some(100),
+        20,
+        500
+    ));
+    // Below the big blind the aggressor wagered its whole
+    // stack: consistent only with nothing behind.
+    assert!(aggressor_consistent(
+        false,
+        Some(3),
+        6,
+        false,
+        10,
+        10,
+        Some(10),
+        20,
+        0
+    ));
+    assert!(!aggressor_consistent(
+        false,
+        Some(3),
+        6,
+        false,
+        10,
+        10,
+        Some(10),
+        20,
+        1
+    ));
+    // Off-table, folded, unmatched, unmarked, and zero-bet
+    // aggressors are ones no wager sequence produces.
+    assert!(!aggressor_consistent(
+        false,
+        Some(0),
+        6,
+        false,
+        100,
+        100,
+        Some(100),
+        20,
+        0
+    ));
+    assert!(!aggressor_consistent(
+        false,
+        Some(7),
+        6,
+        false,
+        100,
+        100,
+        Some(100),
+        20,
+        0
+    ));
+    assert!(!aggressor_consistent(
+        false,
+        Some(3),
+        6,
+        true,
+        100,
+        100,
+        Some(100),
+        20,
+        0
+    ));
+    assert!(!aggressor_consistent(
+        false,
+        Some(3),
+        6,
+        false,
+        100,
+        90,
+        Some(90),
+        20,
+        0
+    ));
+    assert!(!aggressor_consistent(
+        false,
+        Some(3),
+        6,
+        false,
+        100,
+        100,
+        None,
+        20,
+        0
+    ));
+    assert!(!aggressor_consistent(
+        false,
+        Some(3),
+        6,
+        false,
+        0,
+        0,
+        Some(0),
+        20,
+        0
+    ));
+    // No aggressor: preflop blinds or a zero postflop bet are
+    // consistent; a postflop bet nobody made is not.
+    assert!(aggressor_consistent(
+        true, None, 6, false, 20, 0, None, 20, 0
+    ));
+    assert!(aggressor_consistent(
+        false, None, 6, false, 0, 0, None, 20, 0
+    ));
+    assert!(!aggressor_consistent(
+        false, None, 6, false, 20, 0, None, 20, 0
+    ));
+    // Every decision is exactly the invariant restated.
+    for preflop in [false, true] {
+        for aggressor in [None, Some(0), Some(3), Some(7)] {
+            for folded in [false, true] {
+                for current_bet in [0, 10, 100] {
+                    for street_bet in [0, 10, 100] {
+                        for marker in [None, Some(10), Some(100)] {
+                            for stack in [0, 1] {
+                                let expected = match aggressor {
+                                    Some(seat) => {
+                                        (1..=6).contains(&seat)
+                                            && !folded
+                                            && current_bet > 0
+                                            && street_bet == current_bet
+                                            && marker == Some(current_bet)
+                                            && (current_bet >= 20 || stack == 0)
+                                    }
+                                    None => preflop || current_bet == 0,
+                                };
+                                assert_eq!(
+                                    aggressor_consistent(
+                                        preflop,
+                                        aggressor,
+                                        6,
+                                        folded,
+                                        current_bet,
+                                        street_bet,
+                                        marker,
+                                        20,
+                                        stack
+                                    ),
+                                    expected,
+                                    "{preflop} {aggressor:?} {folded} {current_bet} \
+                                     {street_bet} {marker:?} {stack}"
+                                );
+                            }
+                        }
+                    }
+                }
             }
         }
     }

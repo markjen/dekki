@@ -1993,3 +1993,98 @@ verus! {
         stack == 0 && street_bet == 0 && contribution == 0
     }
 }
+
+/// Whether the last aggressor is consistent with the betting:
+/// a named aggressor is a seated, non-folded seat matched at a
+/// positive `current_bet` — its `aggressor_street_bet` and
+/// `aggressor_marker` both at `current_bet` — and, when that
+/// bet is below the big blind, it holds no `aggressor_stack`
+/// behind; an absent aggressor is consistent only preflop
+/// (blinds posted, nobody has wagered) or at a zero
+/// `current_bet`. The Hold'em engine's `apply_wager` is the
+/// only writer of the last aggressor, setting it to the
+/// wagering seat with its street bet and marker at the new
+/// `current_bet`, while the deal and every street close reset
+/// it — so a named aggressor cannot have folded since (folding
+/// needs a higher bet, and the raise that made it would have
+/// replaced the aggressor), and a sub-big-blind aggressor
+/// wagered its whole stack, since `check_wager` admits a
+/// wager below the minimum full size only as an all-in.
+/// Acting against a bet no wager produced would settle a bet
+/// size and a showdown order the engine cannot produce. The
+/// Hold'em module calls this in its live-turn guard, so a
+/// restored state naming such an aggressor admits no action
+/// by the same proved predicate rather than an inline match.
+/// The per-seat arguments describe the named aggressor's
+/// seat; they are ignored when no aggressor is named or the
+/// named seat is off the table.
+#[cfg(not(dekki_verus))]
+#[allow(clippy::too_many_arguments)]
+pub fn aggressor_consistent(
+    preflop: bool,
+    aggressor: Option<u64>,
+    seats: u64,
+    aggressor_folded: bool,
+    current_bet: u64,
+    aggressor_street_bet: u64,
+    aggressor_marker: Option<u64>,
+    big_blind: u64,
+    aggressor_stack: u64,
+) -> bool {
+    match aggressor {
+        Some(seat) => {
+            seat >= 1
+                && seat <= seats
+                && !aggressor_folded
+                && current_bet > 0
+                && aggressor_street_bet == current_bet
+                && aggressor_marker == Some(current_bet)
+                && (current_bet >= big_blind || aggressor_stack == 0)
+        }
+        None => preflop || current_bet == 0,
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning consistency to exactly the engine's aggressor
+// invariant — a named aggressor is seated, non-folded, and matched
+// at a positive current bet (all-in when below the big blind), and
+// an absent aggressor only preflop or at a zero current bet.
+#[cfg(dekki_verus)]
+verus! {
+    #[allow(clippy::too_many_arguments)]
+    pub fn aggressor_consistent(
+        preflop: bool,
+        aggressor: Option<u64>,
+        seats: u64,
+        aggressor_folded: bool,
+        current_bet: u64,
+        aggressor_street_bet: u64,
+        aggressor_marker: Option<u64>,
+        big_blind: u64,
+        aggressor_stack: u64,
+    ) -> (result: bool)
+        ensures
+            result == ((aggressor is Some ==> (aggressor->0 >= 1
+                && aggressor->0 <= seats
+                && !aggressor_folded
+                && current_bet > 0
+                && aggressor_street_bet == current_bet
+                && aggressor_marker == Some(current_bet)
+                && (current_bet >= big_blind || aggressor_stack == 0)))
+                && (aggressor is None ==> (preflop || current_bet == 0))),
+    {
+        match aggressor {
+            Some(seat) => {
+                seat >= 1
+                    && seat <= seats
+                    && !aggressor_folded
+                    && current_bet > 0
+                    && aggressor_street_bet == current_bet
+                    && aggressor_marker == Some(current_bet)
+                    && (current_bet >= big_blind || aggressor_stack == 0)
+            }
+            None => preflop || current_bet == 0,
+        }
+    }
+}
