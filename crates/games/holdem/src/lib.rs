@@ -1321,7 +1321,13 @@ impl Holdem {
                 street: state.street,
                 uncalled_return: excess,
             });
-            if state.contenders().len() == 1 {
+            // The fold-win decision is the Verus-proved
+            // `is_fold_win` (#79): the model's `isFoldWin ==
+            // Cardinality(Contenders(folded)) = 1` in
+            // `CloseStreet` (`spec/HoldemBetting.tla`).
+            if dekki_ledger::is_fold_win(
+                u64::try_from(state.contenders().len()).unwrap_or(u64::MAX),
+            ) {
                 self.fold_win(state, events)?;
                 return Ok(());
             }

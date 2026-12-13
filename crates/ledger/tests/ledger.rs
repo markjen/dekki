@@ -19,8 +19,8 @@ use dekki_ledger::{
     aggressor_consistent, best_rank, betting_is_live, blind_payment, blind_raise_consistent,
     call_payment, check_is_free, chips_conserved, contributes_to_layer, contribution_consistent,
     count_contributor, count_winner, current_bet_consistent, eligible_for_layer,
-    extend_layer_amount, hand_must_reveal, is_new_level, is_refund_layer, is_seated, is_tied_best,
-    last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
+    extend_layer_amount, hand_must_reveal, is_fold_win, is_new_level, is_refund_layer, is_seated,
+    is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_is_contender, seat_needs_action,
@@ -2378,5 +2378,34 @@ fn hand_must_reveal_is_the_mucking_rule() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn is_fold_win_is_exactly_one_contender() {
+    // The Verus contract (#79) pins a fold win to the model's
+    // `isFoldWin == Cardinality(Contenders(folded)) = 1` in
+    // `CloseStreet` (`spec/HoldemBetting.tla`). These cases pin
+    // the same decision at the API the Hold'em street close
+    // calls.
+    assert!(is_fold_win(1));
+    // No contender cannot be a fold win, and two or more
+    // continue to the next street or showdown.
+    assert!(!is_fold_win(0));
+    assert!(!is_fold_win(2));
+    assert!(!is_fold_win(10));
+    assert!(!is_fold_win(u64::MAX));
+    // Every decision is exactly the rule restated, and it never
+    // overlaps live betting's at-least-two contenders.
+    for contender_count in [0, 1, 2, 3, 10, u64::MAX] {
+        assert_eq!(
+            is_fold_win(contender_count),
+            contender_count == 1,
+            "{contender_count}"
+        );
+        assert!(
+            !(is_fold_win(contender_count) && betting_is_live(false, contender_count)),
+            "{contender_count}"
+        );
     }
 }

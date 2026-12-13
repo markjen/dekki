@@ -2249,3 +2249,32 @@ verus! {
             }
     }
 }
+
+/// Whether a closing street ends the hand as a fold win:
+/// exactly when one contender remains. This is the model's
+/// `isFoldWin == Cardinality(Contenders(folded)) = 1` in
+/// `CloseStreet` (`spec/HoldemBetting.tla`): the sole
+/// remaining contender takes the whole pot with no reveal,
+/// while zero contenders cannot close a street and two or
+/// more continue to the next street or showdown. It
+/// complements [`betting_is_live`], which needs at least two
+/// contenders. The Hold'em module calls this when a street
+/// closes, so the fold-win decision is the same proved
+/// predicate rather than an inline count comparison.
+#[cfg(not(dekki_verus))]
+pub fn is_fold_win(contender_count: u64) -> bool {
+    contender_count == 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning a fold win to exactly one contender
+// (`spec/HoldemBetting.tla`, `CloseStreet`).
+#[cfg(dekki_verus)]
+verus! {
+    pub fn is_fold_win(contender_count: u64) -> (result: bool)
+        ensures
+            result == (contender_count == 1),
+    {
+        contender_count == 1
+    }
+}
