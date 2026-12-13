@@ -27,10 +27,10 @@ use dekki_ledger::{
     offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
     seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other, seat_needs_action,
-    seat_number_is_valid, seat_owes_chips, showdown_is_all_in, split_pot, stacks_match_seats,
-    street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
-    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
-    wager_target_is_legal, winner_share,
+    seat_number_is_valid, seat_owes_chips, showdown_is_all_in, split_pot,
+    stack_after_moving_to_pot, stacks_match_seats, street_ready_to_close, uncalled_excess_amount,
+    uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
+    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -2881,6 +2881,36 @@ fn contribution_after_excess_return_floors_at_zero() {
             contribution_after_excess_return(contribution, excess),
             contribution.saturating_sub(excess),
             "{contribution} after returning {excess}"
+        );
+    }
+}
+
+#[test]
+fn stack_after_moving_to_pot_debits_exactly_and_refuses_overdraw() {
+    // The Verus contract (#79) pins the remaining stack to
+    // exactly the stack minus the amount moved when the
+    // amount fits — chips left behind plus chips escrowed
+    // are the whole stack — and to refusal exactly when the
+    // amount exceeds the stack. These cases pin the same
+    // debit at the API the Hold'em escrow move calls.
+    assert_eq!(stack_after_moving_to_pot(250, 150), Some(100));
+    assert_eq!(stack_after_moving_to_pot(250, 250), Some(0));
+    assert_eq!(stack_after_moving_to_pot(250, 0), Some(250));
+    assert_eq!(stack_after_moving_to_pot(0, 0), Some(0));
+    // An amount above the stack is refused instead of
+    // wrapping.
+    assert_eq!(stack_after_moving_to_pot(100, 101), None);
+    assert_eq!(stack_after_moving_to_pot(0, 1), None);
+    assert_eq!(stack_after_moving_to_pot(0, u64::MAX), None);
+    // Extremes stay exact when the amount fits.
+    assert_eq!(stack_after_moving_to_pot(u64::MAX, 0), Some(u64::MAX));
+    assert_eq!(stack_after_moving_to_pot(u64::MAX, u64::MAX), Some(0));
+    assert_eq!(stack_after_moving_to_pot(u64::MAX, u64::MAX - 1), Some(1));
+    for (stack, amount) in [(1, 1), (2, 1), (6, 9), (10, 9), (100, 40)] {
+        assert_eq!(
+            stack_after_moving_to_pot(stack, amount),
+            stack.checked_sub(amount),
+            "{stack} after moving {amount} to the pot"
         );
     }
 }

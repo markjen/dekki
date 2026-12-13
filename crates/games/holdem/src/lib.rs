@@ -1243,7 +1243,14 @@ impl Holdem {
     /// Move `amount` chips from `seat`'s stack into the hand escrow.
     fn move_to_pot(&self, state: &mut State, seat: Seat, amount: u64) -> Result<(), Error> {
         let i = State::idx(seat);
-        state.stacks[i] = state.stacks[i].checked_sub(amount).ok_or(Error::Overflow)?;
+        // The stack debit is the Verus-proved
+        // `stack_after_moving_to_pot` (#79): exact when the
+        // amount fits the stack behind (blinds, calls, and
+        // wagers never move more), refused for a restored
+        // state asking to escrow more than the seat holds,
+        // so the debit neither wraps nor invents chips.
+        state.stacks[i] = dekki_ledger::stack_after_moving_to_pot(state.stacks[i], amount)
+            .ok_or(Error::Overflow)?;
         state.street_bet[i] = state.street_bet[i]
             .checked_add(amount)
             .ok_or(Error::Overflow)?;
