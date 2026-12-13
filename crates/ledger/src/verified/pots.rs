@@ -2088,3 +2088,42 @@ verus! {
         }
     }
 }
+
+/// Whether the current bet is consistent with the street bets:
+/// exactly when `current_bet` equals `highest_street_bet`, the
+/// largest seated seat's street bet. These are the model's
+/// `currentBet` and `streetBet` in `spec/HoldemBetting.tla`,
+/// where `currentBet` is the highest `streetBet` on the current
+/// street: `Init` sets it from the posted blinds, a full or
+/// short `WagerTo(p, target)` sets it to the target that
+/// becomes the wagering seat's street bet (calls, checks, and
+/// folds never raise a street bet past it), and `CloseStreet`
+/// resets it to zero together with every street bet. A
+/// `current_bet` below the highest street bet would let the
+/// turn seat check against chips already wagered above it, and
+/// one above every street bet would have seats call chips
+/// nobody wagered. The Hold'em module calls this in its
+/// live-turn guard, so a restored state carrying such a bet
+/// admits no action by the same proved predicate rather than
+/// an inline inequality.
+#[cfg(not(dekki_verus))]
+pub fn current_bet_consistent(current_bet: u64, highest_street_bet: u64) -> bool {
+    current_bet == highest_street_bet
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning consistency to exactly the model's
+// `currentBet` invariant — the current bet is the highest street
+// bet on the street.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn current_bet_consistent(
+        current_bet: u64,
+        highest_street_bet: u64,
+    ) -> (result: bool)
+        ensures
+            result == (current_bet == highest_street_bet),
+    {
+        current_bet == highest_street_bet
+    }
+}
