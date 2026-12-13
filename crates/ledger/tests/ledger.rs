@@ -18,10 +18,10 @@ use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     aggressor_consistent, best_rank, blind_payment, blind_raise_consistent, call_payment,
     check_is_free, contributes_to_layer, contribution_consistent, count_contributor, count_winner,
-    eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
-    is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
-    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
-    offered_all_in_total, opening_current_bet, river_aggressor_consistent,
+    current_bet_consistent, eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer,
+    is_seated, is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target,
+    may_raise_after, min_full_wager_target, next_clockwise_seat, next_last_full_raise,
+    odd_chip_distance, offered_all_in_total, opening_current_bet, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_is_contender, seat_needs_action,
     seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount,
     unseated_seat_is_empty, wager_additional_chips, wager_is_full, wager_may_be_offered,
@@ -2240,6 +2240,40 @@ fn aggressor_consistent_is_the_engines_aggressor_invariant() {
                     }
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn current_bet_consistent_is_the_models_current_bet_invariant() {
+    // The Verus contract (#79) pins current-bet consistency to
+    // the model's `currentBet` invariant
+    // (`spec/HoldemBetting.tla`): `currentBet` is the highest
+    // `streetBet` on the current street — set from the blinds
+    // at deal, set to each wager target, and reset to zero with
+    // the street bets at street close. These cases pin the same
+    // decision at the API the Hold'em live-turn guard calls.
+    // A fresh street and a checked-through street sit at zero.
+    assert!(current_bet_consistent(0, 0));
+    // Blinds posted, a bet, and a raise each leave the current
+    // bet at the highest street bet.
+    assert!(current_bet_consistent(20, 20));
+    assert!(current_bet_consistent(100, 100));
+    // Below the highest street bet the turn seat could check
+    // against chips already wagered above it; above every
+    // street bet seats would call chips nobody wagered.
+    assert!(!current_bet_consistent(0, 20));
+    assert!(!current_bet_consistent(50, 100));
+    assert!(!current_bet_consistent(20, 0));
+    assert!(!current_bet_consistent(100, 50));
+    // Every decision is exactly the invariant restated.
+    for current_bet in [0, 20, 50, 100] {
+        for highest_street_bet in [0, 20, 50, 100] {
+            assert_eq!(
+                current_bet_consistent(current_bet, highest_street_bet),
+                current_bet == highest_street_bet,
+                "{current_bet} {highest_street_bet}"
+            );
         }
     }
 }

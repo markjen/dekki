@@ -467,11 +467,16 @@ impl State {
         {
             return false;
         }
+        // The current bet is checked by the Verus-proved
+        // `current_bet_consistent` (#79): the model's
+        // `currentBet` invariant (`spec/HoldemBetting.tla`) —
+        // the current bet is the highest street bet on the
+        // street.
         let highest = (1..=self.seats())
             .map(|n| self.street_bet[Self::idx(Seat(n))])
             .max()
             .unwrap_or(0);
-        if self.current_bet != highest {
+        if !dekki_ledger::current_bet_consistent(self.current_bet, highest) {
             return false;
         }
         // Each seat's contribution is checked by the
