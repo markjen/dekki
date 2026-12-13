@@ -19,7 +19,7 @@ use dekki_ledger::{
     aggressor_consistent, best_rank, betting_is_live, blind_payment, blind_raise_consistent,
     call_payment, check_is_free, chips_conserved, contributes_to_layer, contribution_consistent,
     count_contributor, count_winner, current_bet_consistent, eligible_for_layer,
-    extend_layer_amount, is_new_level, is_refund_layer, is_seated, is_tied_best,
+    extend_layer_amount, hand_must_reveal, is_new_level, is_refund_layer, is_seated, is_tied_best,
     last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, river_aggressor_consistent,
@@ -2342,6 +2342,41 @@ fn betting_is_live_is_the_models_active_outcome() {
                 !outcome_present && contender_count >= 2,
                 "{outcome_present} {contender_count}"
             );
+        }
+    }
+}
+
+#[test]
+fn hand_must_reveal_is_the_mucking_rule() {
+    // The Verus contract (#79) pins reveal to the mucking rule
+    // (`docs/rules/holdem.md` §5): all-in reveals every
+    // contender, otherwise the first shower reveals and each
+    // later contender reveals exactly on beating or tying the
+    // best hand shown so far. These cases pin the same
+    // decision at the API the Hold'em showdown calls.
+    // All-in: every contender reveals, however weak the hand.
+    assert!(hand_must_reveal(true, 0, None));
+    assert!(hand_must_reveal(true, 0, Some(u64::MAX)));
+    assert!(hand_must_reveal(true, 7, Some(9)));
+    // First shower (nothing shown yet) always reveals.
+    assert!(hand_must_reveal(false, 0, None));
+    assert!(hand_must_reveal(false, u64::MAX, None));
+    // Beating or tying the best shown reveals; strictly worse
+    // mucks and stays hidden.
+    assert!(hand_must_reveal(false, 10, Some(9)));
+    assert!(hand_must_reveal(false, 9, Some(9)));
+    assert!(!hand_must_reveal(false, 8, Some(9)));
+    assert!(!hand_must_reveal(false, 0, Some(1)));
+    // Every decision is exactly the rule restated.
+    for all_in in [false, true] {
+        for rank in [0, 8, 9, 10] {
+            for best_shown in [None, Some(9)] {
+                assert_eq!(
+                    hand_must_reveal(all_in, rank, best_shown),
+                    all_in || best_shown.is_none_or(|best| rank >= best),
+                    "{all_in} {rank} {best_shown:?}"
+                );
+            }
         }
     }
 }

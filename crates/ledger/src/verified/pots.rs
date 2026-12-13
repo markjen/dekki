@@ -2202,3 +2202,50 @@ verus! {
         !outcome_present && contender_count >= 2
     }
 }
+
+/// Whether a contender's hole cards must be revealed at
+/// showdown: exactly when the showdown is all-in, when no hand
+/// has been shown yet (the first shower), or when `rank` beats
+/// or ties `best_shown`, the best packed hand rank shown so
+/// far. This is the mucking rule in `docs/rules/holdem.md` §5:
+/// an all-in showdown reveals every contender (no mucking,
+/// preventing collusion), while in a non-all-in showdown each
+/// later contender reveals only on beating or tying the best
+/// hand shown so far and a strictly worse hand is mucked, kept
+/// hidden in live views and replays. Revealing a strictly
+/// worse hand would leak hidden cards the rules keep secret,
+/// and mucking a tying hand would hide a contender the pot
+/// decomposition may pay. The Hold'em module calls this for
+/// each contender in show order, so the reveal decision is
+/// the same proved predicate rather than an inline
+/// disjunction.
+#[cfg(not(dekki_verus))]
+pub fn hand_must_reveal(all_in: bool, rank: u64, best_shown: Option<u64>) -> bool {
+    all_in
+        || match best_shown {
+            None => true,
+            Some(best) => rank >= best,
+        }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning reveal to exactly the mucking rule
+// (`docs/rules/holdem.md` §5).
+#[cfg(dekki_verus)]
+verus! {
+    pub fn hand_must_reveal(
+        all_in: bool,
+        rank: u64,
+        best_shown: Option<u64>,
+    ) -> (result: bool)
+        ensures
+            result == (all_in || best_shown is None
+                || rank >= best_shown.unwrap()),
+    {
+        all_in
+            || match best_shown {
+                None => true,
+                Some(best) => rank >= best,
+            }
+    }
+}
