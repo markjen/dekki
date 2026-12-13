@@ -1771,7 +1771,13 @@ impl GameModule for Holdem {
                 // overflow error.
                 let target = dekki_ledger::max_wager_target(next.street_bet[i], next.stacks[i])
                     .ok_or(Error::Overflow)?;
-                if target <= next.current_bet {
+                // The call/wager split is the Verus-proved
+                // `all_in_is_call` (#79): an all-in target not
+                // exceeding the current bet is the model's
+                // `Call(p)` case at `target = maxTarget`
+                // (`spec/HoldemBetting.tla`); above it, the
+                // `WagerTo(p, maxTarget)` case below.
+                if dekki_ledger::all_in_is_call(target, next.current_bet) {
                     // All-in call (possibly short): the stack does not
                     // cover what is owed. The Verus-proved
                     // `seat_owes_chips` (#79) is the model's

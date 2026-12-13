@@ -99,23 +99,24 @@
 //! match predicate [`stacks_match_seats`], the all-in
 //! predicate [`seat_is_all_in`], the eligible-seat
 //! predicate [`seat_is_eligible`], the turn-ownership
-//! predicate [`seat_holds_turn`], and the pot-holds-chips
-//! predicate [`pot_holds_chips`] (#79).
+//! predicate [`seat_holds_turn`], the pot-holds-chips
+//! predicate [`pot_holds_chips`], and the all-in-is-call
+//! predicate [`all_in_is_call`] (#79).
 
 mod verified;
 
 pub use verified::pots::{
-    add_credit_amount, aggressor_consistent, best_rank, betting_is_live, betting_resumes,
-    blind_payment, blind_raise_consistent, call_payment, check_is_free, chips_conserved,
-    contributes_to_layer, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, eligible_for_layer, extend_layer_amount, hand_must_reveal,
-    has_enough_players, is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated,
-    is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
-    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
-    offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
-    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
-    seat_is_all_in, seat_is_contender, seat_is_eligible, seat_needs_action, seat_owes_chips,
-    showdown_is_all_in, split_pot, stacks_match_seats, street_ready_to_close,
+    add_credit_amount, aggressor_consistent, all_in_is_call, best_rank, betting_is_live,
+    betting_resumes, blind_payment, blind_raise_consistent, call_payment, check_is_free,
+    chips_conserved, contributes_to_layer, contribution_consistent, count_contributor,
+    count_winner, current_bet_consistent, eligible_for_layer, extend_layer_amount,
+    hand_must_reveal, has_enough_players, is_fold_win, is_heads_up, is_new_level, is_refund_layer,
+    is_seated, is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target,
+    may_raise_after, min_full_wager_target, next_clockwise_seat, next_last_full_raise,
+    odd_chip_distance, offered_all_in_total, opening_current_bet, pot_holds_chips,
+    river_aggressor_consistent, same_contributor_membership, seat_can_act, seat_count_is_valid,
+    seat_holds_turn, seat_is_all_in, seat_is_contender, seat_is_eligible, seat_needs_action,
+    seat_owes_chips, showdown_is_all_in, split_pot, stacks_match_seats, street_ready_to_close,
     uncalled_excess_amount, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
     wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };

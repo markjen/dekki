@@ -16,12 +16,12 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
-    aggressor_consistent, best_rank, betting_is_live, betting_resumes, blind_payment,
-    blind_raise_consistent, call_payment, check_is_free, chips_conserved, contributes_to_layer,
-    contribution_consistent, count_contributor, count_winner, current_bet_consistent,
-    eligible_for_layer, extend_layer_amount, hand_must_reveal, has_enough_players, is_fold_win,
-    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
-    last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
+    aggressor_consistent, all_in_is_call, best_rank, betting_is_live, betting_resumes,
+    blind_payment, blind_raise_consistent, call_payment, check_is_free, chips_conserved,
+    contributes_to_layer, contribution_consistent, count_contributor, count_winner,
+    current_bet_consistent, eligible_for_layer, extend_layer_amount, hand_must_reveal,
+    has_enough_players, is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated,
+    is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
@@ -2657,5 +2657,40 @@ fn pot_holds_chips_is_exactly_a_positive_amount() {
     // Every decision is exactly the rule restated.
     for amount in [0, 1, 2, 100, u64::MAX] {
         assert_eq!(pot_holds_chips(amount), amount > 0, "{amount}");
+    }
+}
+
+#[test]
+fn all_in_is_call_is_exactly_a_target_not_exceeding_the_current_bet() {
+    // The Verus contract (#79) pins all-in-is-call to exactly
+    // an all-in target not exceeding the current bet: at or
+    // below it the all-in matches what is owed (possibly
+    // short), above it the all-in is a wager. These cases pin
+    // the same decision at the API the Hold'em all-in path
+    // calls.
+    assert!(all_in_is_call(0, 0));
+    assert!(all_in_is_call(0, 100));
+    assert!(all_in_is_call(50, 100));
+    assert!(all_in_is_call(100, 100));
+    assert!(!all_in_is_call(101, 100));
+    assert!(!all_in_is_call(100, 0));
+    assert!(all_in_is_call(u64::MAX, u64::MAX));
+    assert!(!all_in_is_call(u64::MAX, u64::MAX - 1));
+    // Every decision is exactly the rule restated.
+    for (target, current_bet) in [
+        (0, 0),
+        (0, 100),
+        (50, 100),
+        (100, 100),
+        (101, 100),
+        (100, 0),
+        (u64::MAX, u64::MAX),
+        (u64::MAX, u64::MAX - 1),
+    ] {
+        assert_eq!(
+            all_in_is_call(target, current_bet),
+            target <= current_bet,
+            "{target} {current_bet}"
+        );
     }
 }
