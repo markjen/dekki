@@ -92,8 +92,9 @@
 //! predicate [`hand_must_reveal`], the fold-win
 //! predicate [`is_fold_win`], the betting-resumes
 //! predicate [`betting_resumes`], and the all-in-showdown
-//! predicate [`showdown_is_all_in`], and the seat-count
-//! validity predicate [`seat_count_is_valid`] (#79).
+//! predicate [`showdown_is_all_in`], the seat-count
+//! validity predicate [`seat_count_is_valid`], and the
+//! enough-players predicate [`has_enough_players`] (#79).
 
 mod verified;
 
@@ -101,14 +102,15 @@ pub use verified::pots::{
     add_credit_amount, aggressor_consistent, best_rank, betting_is_live, betting_resumes,
     blind_payment, blind_raise_consistent, call_payment, check_is_free, chips_conserved,
     contributes_to_layer, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, eligible_for_layer, extend_layer_amount, hand_must_reveal, is_fold_win,
-    is_new_level, is_refund_layer, is_seated, is_tied_best, last_acted_marker_consistent,
-    layer_amount, max_wager_target, may_raise_after, min_full_wager_target, next_clockwise_seat,
-    next_last_full_raise, odd_chip_distance, offered_all_in_total, opening_current_bet,
-    river_aggressor_consistent, same_contributor_membership, seat_can_act, seat_count_is_valid,
-    seat_is_contender, seat_needs_action, seat_owes_chips, showdown_is_all_in, split_pot,
-    street_ready_to_close, uncalled_excess_amount, unseated_seat_is_empty, wager_additional_chips,
-    wager_is_full, wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
+    current_bet_consistent, eligible_for_layer, extend_layer_amount, hand_must_reveal,
+    has_enough_players, is_fold_win, is_new_level, is_refund_layer, is_seated, is_tied_best,
+    last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
+    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
+    offered_all_in_total, opening_current_bet, river_aggressor_consistent,
+    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_is_contender,
+    seat_needs_action, seat_owes_chips, showdown_is_all_in, split_pot, street_ready_to_close,
+    uncalled_excess_amount, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
+    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
 
 use std::collections::BTreeMap;
