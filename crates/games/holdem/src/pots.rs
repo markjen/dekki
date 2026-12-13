@@ -20,25 +20,28 @@
 //!   layer — are credited.
 //! * `TiedShare`: tied winners differ by at most one chip.
 //!
-//! The layer amount arithmetic in [`decompose`], the payout split
-//! arithmetic inside [`credits`], and the contributor, eligibility,
-//! refund, and winner tie-selection and odd-chip order in
-//! [`decompose`] are the Verus-proved
-//! `dekki_ledger::layer_amount`, `dekki_ledger::split_pot`,
-//! `dekki_ledger::contributes_to_layer`,
+//! The layer amount and run-merging arithmetic in [`decompose`],
+//! the payout split arithmetic inside [`credits`], and the
+//! contributor, eligibility, refund, and winner tie-selection and
+//! odd-chip order in [`decompose`] are the Verus-proved
+//! `dekki_ledger::layer_amount`, `dekki_ledger::extend_layer_amount`,
+//! `dekki_ledger::split_pot`, `dekki_ledger::contributes_to_layer`,
 //! `dekki_ledger::eligible_for_layer`,
 //! `dekki_ledger::is_refund_layer`, `dekki_ledger::is_tied_best`,
 //! and `dekki_ledger::odd_chip_distance`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
-//! (refusing overflow), total shares equal to the pot amount with
+//! (refusing overflow), extending a merged run by one
+//! same-contributor segment to adding that segment's width times
+//! the contributor count, total shares equal to the pot amount with
 //! tied shares differing by at most one chip, selection to the
 //! model's `Contributors` / `Contenders` / `Refund` cases, winner
 //! tie-selection to equal packed ranks with a missing rank below
 //! every present one, and odd-chip order to the model's `Distance`.
-//! Run merging and conservation are still checked here with
-//! proptest, the fallback recorded in #46; a Verus proof of that
-//! remainder remains open on #79.
+//! Contributor-set equality, distinct-level compression, and global
+//! conservation are still checked here with proptest, the fallback
+//! recorded in #46; a Verus proof of that remainder remains open on
+//! #79.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -175,9 +178,13 @@ pub fn decompose(
 
     // One segment per level: (previous level, this level], with the seats
     // that contributed at least this level. Consecutive segments with the
-    // same contributor set merge into one pot (model `Ends` / `Width`).
+    // same contributor set merge into one pot (model `Ends` / `Width`):
+    // each segment extends the run's amount through the Verus-proved
+    // `extend_layer_amount` (#79), adding the segment's width times
+    // its contributor count and refusing a merged total that
+    // overflows `u64`.
     let mut pots = Vec::new();
-    let mut run_start = 0u64;
+    let mut run_amount = 0u64;
     let mut run_contributors: Vec<(Seat, u64)> = Vec::new();
     let mut prev_level = 0u64;
     for &level in &levels {
@@ -192,7 +199,7 @@ pub fn decompose(
         if contributors != run_contributors {
             if !run_contributors.is_empty() {
                 pots.push(finish_layer(
-                    run_start,
+                    run_amount,
                     prev_level,
                     &run_contributors,
                     &folded_set,
@@ -201,14 +208,21 @@ pub fn decompose(
                     seat_count,
                 )?);
             }
-            run_start = prev_level;
+            run_amount = 0;
             run_contributors = contributors;
         }
+        run_amount = dekki_ledger::extend_layer_amount(
+            run_amount,
+            prev_level,
+            level,
+            run_contributors.len() as u64,
+        )
+        .ok_or(PotsError::Overflow)?;
         prev_level = level;
     }
     if !run_contributors.is_empty() {
         pots.push(finish_layer(
-            run_start,
+            run_amount,
             prev_level,
             &run_contributors,
             &folded_set,
@@ -220,10 +234,12 @@ pub fn decompose(
     Ok(pots)
 }
 
-/// Build one merged pot layer from the run `[run_start, run_end]` of
-/// contribution levels with the given contributor set.
+/// Build one merged pot layer from a run of contribution levels
+/// ending at `run_end` with the given contributor set. `amount` is
+/// the run's merged total, accumulated segment by segment through
+/// the Verus-proved `extend_layer_amount` in [`decompose`].
 fn finish_layer(
-    run_start: u64,
+    amount: u64,
     run_end: u64,
     contributors: &[(Seat, u64)],
     folded: &BTreeSet<Seat>,
@@ -231,11 +247,6 @@ fn finish_layer(
     button: Seat,
     seat_count: u8,
 ) -> Result<Pot, PotsError> {
-    // The layer amount is the Verus-proved `layer_amount` (#79):
-    // exactly `(run_end - run_start) * contributors`, refusing an
-    // inverted range or a product that overflows `u64`.
-    let amount = dekki_ledger::layer_amount(run_start, run_end, contributors.len() as u64)
-        .ok_or(PotsError::Overflow)?;
     // Eligibility is the Verus-proved `eligible_for_layer` (#79):
     // contributors at this layer's top level that have not folded,
     // the model's `Contenders` set. Every contributor put in at
@@ -466,6 +477,30 @@ mod tests {
         assert_eq!(
             settle(&contributions, &[Seat(1)], &ranks, Seat(1), 3).expect("settle"),
             vec![(Seat(1), 1), (Seat(2), 34)]
+        );
+    }
+
+    #[test]
+    fn merged_segments_hold_width_times_contributors() {
+        // Run merging is the Verus-proved `extend_layer_amount`
+        // (#79): consecutive chip heights sharing one contributor
+        // set merge into one layer holding width times contributor
+        // count (model `Width` / `Pot`). A and B put in 10, C 4:
+        // heights 1-4 have three contributors (4 * 3 = 12), heights
+        // 5-10 have two (6 * 2 = 12), and no other layers appear.
+        let contributions = seats(&[10, 10, 4]);
+        let best = rank("As Ad Ac Ah Ks Qd 2c");
+        let worse = rank("As Kd Qc Jh Td 2c 3s");
+        let ranks = vec![(Seat(1), best), (Seat(2), worse), (Seat(3), worse)];
+        let pots = decompose(&contributions, &[], &ranks, Seat(1), 3).expect("decompose");
+        assert_eq!(pots.len(), 2);
+        assert_eq!(pots[0].amount, 12);
+        assert_eq!(pots[0].eligible, vec![Seat(1), Seat(2), Seat(3)]);
+        assert_eq!(pots[1].amount, 12);
+        assert_eq!(pots[1].eligible, vec![Seat(1), Seat(2)]);
+        assert_eq!(
+            settle(&contributions, &[], &ranks, Seat(1), 3).expect("settle"),
+            vec![(Seat(1), 24)]
         );
     }
 

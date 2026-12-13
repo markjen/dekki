@@ -16,7 +16,8 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, contributes_to_layer,
-    eligible_for_layer, is_refund_layer, is_tied_best, layer_amount, odd_chip_distance, split_pot,
+    eligible_for_layer, extend_layer_amount, is_refund_layer, is_tied_best, layer_amount,
+    odd_chip_distance, split_pot,
 };
 use proptest::prelude::*;
 
@@ -445,6 +446,34 @@ fn layer_amount_is_height_times_contributors_or_refused() {
         Some(u64::MAX)
     );
     assert_eq!(layer_amount(u64::MAX - 2, u64::MAX, u64::MAX), None);
+}
+
+#[test]
+fn extend_layer_amount_merges_a_segment_or_refuses() {
+    // The Verus contract (#79) pins the merged total to the amount
+    // so far plus `(segment_end - segment_start) * contributors`,
+    // refusing exactly the inverted-segment and overflow cases;
+    // these cases pin the same run merging at the API the Hold'em
+    // module calls, including the boundaries.
+    // A run built segment by segment: 0-2 with three contributors,
+    // then the same three over 2-5, merges to the closed-form total.
+    assert_eq!(extend_layer_amount(0, 0, 2, 3), Some(6));
+    assert_eq!(extend_layer_amount(6, 2, 5, 3), Some(15));
+    assert_eq!(extend_layer_amount(15, 5, 5, 3), Some(15));
+    assert_eq!(extend_layer_amount(15, 5, 9, 0), Some(15));
+    // An inverted segment refuses however much the run already holds.
+    assert_eq!(extend_layer_amount(0, 17, 16, 2), None);
+    assert_eq!(extend_layer_amount(u64::MAX, 17, 16, 2), None);
+    // The merged total may reach exactly u64::MAX but not pass it,
+    // whether the segment alone or the addition overflows.
+    assert_eq!(extend_layer_amount(0, 0, u64::MAX, 1), Some(u64::MAX));
+    assert_eq!(extend_layer_amount(1, 0, u64::MAX, 1), None);
+    assert_eq!(extend_layer_amount(u64::MAX, 0, 1, 1), None);
+    assert_eq!(extend_layer_amount(0, 0, u64::MAX, 2), None);
+    assert_eq!(
+        extend_layer_amount(u64::MAX - 1, u64::MAX - 1, u64::MAX, 1),
+        Some(u64::MAX)
+    );
 }
 
 #[test]

@@ -32,10 +32,14 @@
 //! [`is_refund_layer`]: the model's `Contributors`, `Contenders`, and
 //! `Refund` cases), as are winner tie-selection and odd-chip order
 //! ([`is_tied_best`], [`odd_chip_distance`]: the tied-best half of
-//! the model's `Winners` and its `Distance`), and the Hold'em module
-//! calls them for every layer instead of comparing inline. Run
-//! merging and conservation stay in the Hold'em module under
-//! proptest.
+//! the model's `Winners` and its `Distance`), as is the run-merging
+//! step ([`extend_layer_amount`]: extending a merged run by one
+//! same-contributor segment adds that segment's width times the
+//! contributor count, the model's `Width`/`Pot` merging), and the
+//! Hold'em module calls them for every layer instead of comparing
+//! or multiplying inline. Contributor-set equality, distinct-level
+//! compression, and global conservation stay in the Hold'em module
+//! under proptest.
 
 // The standalone verifier enables this cfg without a Cargo dependency on
 // vstd; the cfg is declared in the workspace Cargo.toml so a typo still warns.
@@ -126,6 +130,60 @@ verus! {
             },
     {
         run_end.checked_sub(run_start)?.checked_mul(contributors)
+    }
+}
+
+/// Chips in a merged pot layer after extending the run by one more
+/// segment: the run already holds `amount_so_far` chips from its
+/// earlier segments, and the new segment spans contribution levels
+/// `(segment_start, segment_end]` with the same `contributors` seats,
+/// so merging it in adds `(segment_end - segment_start) *
+/// contributors` chips — the model's run merging, where `Width`
+/// counts the consecutive chip heights sharing one contributor set
+/// and `Pot == Width * Units` (`spec/HoldemPots.tla`).
+///
+/// `None` when the segment is inverted (`segment_end <
+/// segment_start`) or the merged total overflows `u64` — the caller
+/// refuses the decomposition rather than wrapping the amount.
+#[cfg(not(dekki_verus))]
+pub fn extend_layer_amount(
+    amount_so_far: u64,
+    segment_start: u64,
+    segment_end: u64,
+    contributors: u64,
+) -> Option<u64> {
+    amount_so_far.checked_add(layer_amount(segment_start, segment_end, contributors)?)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the merged total to the amount so far plus the
+// segment's width times its contributor count, and the refusal to
+// exactly the inverted-segment and overflow cases. The body calls
+// the verified `layer_amount`, so its contract discharges the
+// segment half.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn extend_layer_amount(
+        amount_so_far: u64,
+        segment_start: u64,
+        segment_end: u64,
+        contributors: u64,
+    ) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => segment_end < segment_start
+                    || (amount_so_far as int)
+                        + ((segment_end as int) - (segment_start as int))
+                            * (contributors as int)
+                        > u64::MAX as int,
+                Some(total) => segment_start <= segment_end
+                    && (total as int)
+                        == (amount_so_far as int)
+                            + ((segment_end as int) - (segment_start as int))
+                                * (contributors as int),
+            },
+    {
+        amount_so_far.checked_add(layer_amount(segment_start, segment_end, contributors)?)
     }
 }
 
