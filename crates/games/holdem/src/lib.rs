@@ -632,15 +632,19 @@ impl State {
         let mut second: u64 = 0;
         for seat in (1..=self.seats()).map(Seat) {
             let bet = self.street_bet[Self::idx(seat)];
-            if bet > top {
-                second = top;
-                top = bet;
+            // Each seat folds in through the Verus-proved
+            // `uncalled_scan_step` (#79): the scan half of the
+            // model's `UncalledInfo` — a bet above the running
+            // top takes it outright and demotes the old top to
+            // second, a matching bet ties the top, and a bet
+            // below it only raises the second-highest.
+            let (new_top, new_second, new_tied, is_new_top) =
+                dekki_ledger::uncalled_scan_step(top, second, tied, bet);
+            top = new_top;
+            second = new_second;
+            tied = new_tied;
+            if is_new_top {
                 top_seat = Some(seat);
-                tied = false;
-            } else if bet == top {
-                tied = true;
-            } else if bet > second {
-                second = bet;
             }
         }
         // The return decision is the Verus-proved
