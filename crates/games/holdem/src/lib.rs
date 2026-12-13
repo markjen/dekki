@@ -1020,11 +1020,15 @@ impl Holdem {
         // exactly while the seat still owes chips, which is also
         // exactly when `call_payment` above returns an amount.
         let fold = dekki_ledger::seat_owes_chips(street_bet, state.current_bet);
-        // A restored state may carry a street bet and stack whose total
-        // overflows `u64`; no wager or all-in total is representable
-        // then, so offer neither instead of panicking. Engine states
-        // cannot overflow: the deal-time stack sum is checked.
-        let max_target = street_bet.checked_add(stack);
+        // The all-in total is the Verus-proved `max_wager_target`
+        // (#79): the model's `maxTarget == streetBet[p] + stack[p]`
+        // in `WagerTo(p, target)` (`spec/HoldemBetting.tla`). A
+        // restored state may carry a street bet and stack whose
+        // total overflows `u64`; no wager or all-in total is
+        // representable then, so offer neither instead of
+        // panicking. Engine states cannot overflow: the deal-time
+        // stack sum is checked.
+        let max_target = dekki_ledger::max_wager_target(street_bet, stack);
         // The offered range is the Verus-proved `wager_range` (#79):
         // `(min(minFullTarget, maxTarget), maxTarget)` in
         // `WagerTo(p, target)` (`spec/HoldemBetting.tla`), present
@@ -1114,10 +1118,13 @@ impl Holdem {
         if !state.can_act().iter().any(|&other| other != seat) {
             return Err(Error::IllegalAction);
         }
-        // Checked: a restored street bet plus stack may overflow `u64`
-        // (see `legal_options`); refuse with the typed overflow error.
-        let max_target = state.street_bet[i]
-            .checked_add(state.stacks[i])
+        // The ceiling is the same Verus-proved `max_wager_target`
+        // (#79) the legal options offer: the model's
+        // `maxTarget == streetBet[p] + stack[p]` in
+        // `WagerTo(p, target)`. A restored street bet plus stack
+        // may overflow `u64` (see `legal_options`); refuse with
+        // the typed overflow error.
+        let max_target = dekki_ledger::max_wager_target(state.street_bet[i], state.stacks[i])
             .ok_or(Error::Overflow)?;
         // Full-raise classification uses the same Verus-proved
         // `min_full_wager_target` (#79) the legal range offers,
@@ -1569,10 +1576,15 @@ impl GameModule for Holdem {
                 });
             }
             Action::AllIn => {
-                // Checked: a restored street bet plus stack may overflow
-                // `u64` (see `legal_options`).
-                let target = next.street_bet[i]
-                    .checked_add(next.stacks[i])
+                // The all-in wagers to the Verus-proved
+                // `max_wager_target` (#79): the model's
+                // `maxTarget == streetBet[p] + stack[p]` in
+                // `WagerTo(p, target)`, where `isAllIn` holds
+                // exactly at that target. A restored street bet
+                // plus stack may overflow `u64` (see
+                // `legal_options`); refuse with the typed
+                // overflow error.
+                let target = dekki_ledger::max_wager_target(next.street_bet[i], next.stacks[i])
                     .ok_or(Error::Overflow)?;
                 if target <= next.current_bet {
                     // All-in call (possibly short): the stack does not
