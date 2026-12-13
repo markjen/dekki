@@ -92,7 +92,10 @@
 //! shared by `Call(p)` and `Fold(p)`), and the wager-target
 //! legality predicate ([`wager_target_is_legal`]: the target guards
 //! of the model's `WagerTo(p, target)` — above the current bet, at
-//! most the all-in total, and full or all-in).
+//! most the all-in total, and full or all-in), and the full-raise
+//! classification predicate ([`wager_is_full`]: the target reaches
+//! the minimum full target, the model's `isFull` in
+//! `WagerTo(p, target)`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -1403,5 +1406,36 @@ verus! {
             && target > street_bet
             && target <= max_target
             && (target >= min_full_target || target == max_target)
+    }
+}
+
+/// Whether a wager to cumulative street total `target` is a full
+/// bet or raise: the model's `isFull == target >= minFullTarget`
+/// in `WagerTo(p, target)` (`spec/HoldemBetting.tla`), where
+/// `minFullTarget` is [`min_full_wager_target`] — the current bet
+/// plus the last full raise size. Reaching the minimum exactly
+/// is full, and so is any larger target; below it, a legal wager
+/// is only a short all-in ([`wager_target_is_legal`]), which does
+/// not reopen the action for seats that have acted and does not
+/// resize `lastFullRaise`. The Hold'em module calls this for the
+/// classification `check_wager` returns, so the applied wager's
+/// full/short decision is the same proved predicate the model's
+/// `isFull` names rather than an inline comparison.
+#[cfg(not(dekki_verus))]
+pub fn wager_is_full(target: u64, min_full_target: u64) -> bool {
+    target >= min_full_target
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the decision to exactly the model's `isFull`
+// in `WagerTo(p, target)` — target at or above the minimum full
+// target.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn wager_is_full(target: u64, min_full_target: u64) -> (result: bool)
+        ensures
+            result == (target >= min_full_target),
+    {
+        target >= min_full_target
     }
 }
