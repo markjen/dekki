@@ -658,11 +658,20 @@ fn current_combination(state: &BigTwoState) -> Option<Option<Combination>> {
 
 /// Whether some subset of `discard` with as many cards as
 /// `current` is a legal combination weaker than `current`.
+/// With `exclude_opening_card`, subsets holding 3♦ do not
+/// count: under the 3♦ rule such a subset would be the
+/// opening combination itself, which a beating play leaves
+/// as the whole discard, so it cannot be the beaten
+/// combination when the discard holds anything beside it.
 /// Combinations are at most five cards, so enumerating the
 /// discard's combination-sized subsets by index stays bounded
 /// however large the discard grows — unlike a bitmask over
 /// every discard card.
-fn discard_holds_weaker_combination(discard: &[Card], current: &Combination) -> bool {
+fn discard_holds_weaker_combination(
+    discard: &[Card],
+    current: &Combination,
+    exclude_opening_card: bool,
+) -> bool {
     let size = current.cards.len();
     if size == 0 || discard.len() < size {
         return false;
@@ -670,7 +679,9 @@ fn discard_holds_weaker_combination(discard: &[Card], current: &Combination) -> 
     let mut indices: Vec<usize> = (0..size).collect();
     loop {
         let beaten: Vec<Card> = indices.iter().map(|index| discard[*index]).collect();
-        if classify(&beaten).is_some_and(|beaten| current.beats(&beaten)) {
+        if !(exclude_opening_card && beaten.contains(&opening_card()))
+            && classify(&beaten).is_some_and(|beaten| current.beats(&beaten))
+        {
             return true;
         }
         // Advance to the next combination of indices, or finish.
@@ -742,7 +753,10 @@ fn discard_holds_weaker_combination(discard: &[Card], current: &Combination) -> 
 /// after it and that later combination, not the earlier
 /// finisher's, is the one the owner beat (the same bounds
 /// apply to a first play that beat a combination in the
-/// discard);
+/// discard), and under the 3♦ rule that beaten combination
+/// contains 3♦ only when it is the whole discard, since a
+/// combination holding 3♦ is the opening combination itself
+/// and beating it leaves nothing else discarded;
 /// the finish order is
 /// exactly the empty-handed seats (nobody, under
 /// stop-on-first-out, whose hand
@@ -917,10 +931,27 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     // finisher after the current play would itself be the
     // current owner. Counting an earlier finisher would
     // accept a beaten pair nobody still had on the table.
+    // The beaten combination itself is likewise pinned under
+    // the 3♦ rule when the discard holds more than it: a
+    // beaten combination containing 3♦ would be the opening
+    // combination — 3♦ is played once, in the opening play —
+    // and beating it leaves the discard holding exactly that
+    // combination, so beside any other discarded card the
+    // weaker subset proving the beat cannot contain 3♦.
+    // Counting it would accept a beaten pair that was the
+    // opening play with an extra card played by nobody.
     // The subset search only runs when a passed seat beyond
     // the turn needs it.
     let discard = cards.cards_in(Zone::Discard);
     let discard_len = discard.len();
+    let discard_holds_beaten_combination = |current: &Combination| {
+        discard_holds_weaker_combination(
+            &discard,
+            current,
+            matches!(state.opening, OpeningRule::ThreeOfDiamonds)
+                && discard_len > current.cards.len(),
+        )
+    };
     let beaten_combination_owner_has_played = |owner: Seat| {
         all_seats().iter().any(|seat| {
             *seat != owner
@@ -977,9 +1008,8 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
                 !passed_beyond_the_turn
                     || (discard_len + usize::from(left[seat_index(owner)]) >= HAND_SIZE
                         && beaten_combination_owner_has_played(owner)
-                        && classify(&state.current_play).is_some_and(|current| {
-                            discard_holds_weaker_combination(&discard, &current)
-                        }))
+                        && classify(&state.current_play)
+                            .is_some_and(|current| discard_holds_beaten_combination(&current)))
             }
             _ => true,
         };
@@ -1051,7 +1081,7 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
                         return false;
                     };
                     beaten_combination_owner_has_played(owner)
-                        && discard_holds_weaker_combination(&discard, &current)
+                        && discard_holds_beaten_combination(&current)
                 }
             }
             _ => true,
@@ -5917,6 +5947,120 @@ mod tests {
         assert!(
             !module.legal_actions(&state, &cards, Seat(4)).is_empty(),
             "a beating play an active seat could have been beaten by is playable"
+        );
+    }
+
+    #[test]
+    fn restored_state_whose_only_weaker_discard_combination_holds_opening_card_refuses() {
+        // Where the guards above prove the combination on the
+        // table is a beating play, some combination-sized subset
+        // of the discard is the weaker combination it beat.
+        // Under the 3♦ rule a beaten combination containing 3♦
+        // would be the opening combination itself — 3♦ is
+        // played once, in the opening play — so nothing was
+        // played before it and the discard holds exactly that
+        // combination. When the discard holds more cards than
+        // the combination on the table, the beaten combination
+        // therefore cannot contain 3♦, and a weaker subset
+        // holding it proves no beat.
+        let module = engine();
+        // Seat 2 owns the pair of queens as its first play
+        // (eleven cards left) over a non-empty discard, so the
+        // queens beat a pair in the discard; seat 3 is to act,
+        // seat 1 has played two cards and is unscreened, and
+        // seat 4 has played one. The discard is exactly the
+        // named cards: the hands take every other card.
+        let restored = |discard: &[Card], hand_sizes: [usize; SEATS as usize]| {
+            let current = vec![
+                card(Rank::Queen, Suit::Hearts),
+                card(Rank::Queen, Suit::Spades),
+            ];
+            let pool: Vec<Card> = Card::standard_deck()
+                .into_iter()
+                .filter(|card| !discard.contains(card) && !current.contains(card))
+                .collect();
+            let mut hands: [Vec<Card>; SEATS as usize] = Default::default();
+            let mut rest = pool.iter();
+            for (hand, size) in hands.iter_mut().zip(hand_sizes) {
+                *hand = rest.by_ref().take(size).copied().collect();
+            }
+            assert!(rest.next().is_none(), "hands take every non-discard card");
+            let mut cards = hands_as_dealt(hands);
+            for table_card in &current {
+                cards
+                    .move_card(*table_card, Zone::Discard, Zone::Trick)
+                    .expect("move the queens to the table");
+            }
+            let state = BigTwoState {
+                opening: OpeningRule::ThreeOfDiamonds,
+                stop_on_first_out: false,
+                turn: Seat(3),
+                current_play: current,
+                current_owner: Some(Seat(2)),
+                passed: [false; SEATS as usize],
+                finish_order: Vec::new(),
+                phase: Phase::Playing,
+                opening_done: true,
+            };
+            (cards, state)
+        };
+
+        // The discard's only weaker pair is the pair of 3s
+        // holding 3♦, with a fourth card beside it: that pair
+        // was the opening combination, so a play beating it
+        // would leave the discard holding exactly the pair.
+        // The extra discarded card was played by nobody the
+        // queens could have beaten, and the state must refuse.
+        let (cards, state) = restored(
+            &[
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Clubs),
+                card(Rank::Four, Suit::Diamonds),
+            ],
+            [11, 11, 13, 12],
+        );
+        assert!(
+            module.legal_actions(&state, &cards, Seat(3)).is_empty(),
+            "no legal actions against {state:?}"
+        );
+        assert_eq!(module.automatic_action(&state, &cards, Seat(3)), None);
+        assert_eq!(
+            module
+                .apply(&state, &cards, Seat(3), &Action::Pass)
+                .map(|_| ()),
+            Err(BigTwoError::IllegalCombination),
+            "pass refused against {state:?}"
+        );
+
+        // Control: the discard is exactly the opening pair of
+        // 3s, so the queens may have beaten the opening play
+        // itself.
+        let (cards, state) = restored(
+            &[
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Clubs),
+            ],
+            [11, 11, 13, 13],
+        );
+        assert!(
+            !module.legal_actions(&state, &cards, Seat(3)).is_empty(),
+            "beating the opening combination itself is playable"
+        );
+
+        // Control: the discard holds 3♦ beside a weaker pair
+        // of 4s that does not contain it, so that pair may be
+        // the one the queens beat.
+        let (cards, state) = restored(
+            &[
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Four, Suit::Clubs),
+                card(Rank::Four, Suit::Diamonds),
+            ],
+            [11, 11, 13, 12],
+        );
+        assert!(
+            !module.legal_actions(&state, &cards, Seat(3)).is_empty(),
+            "a weaker discard combination without 3♦ is playable"
         );
     }
 }
