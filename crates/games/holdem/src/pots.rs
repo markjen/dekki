@@ -33,8 +33,9 @@
 //! `dekki_ledger::same_contributor_membership`,
 //! `dekki_ledger::winner_share`,
 //! `dekki_ledger::is_new_level`,
-//! `dekki_ledger::add_credit_amount`, and
-//! `dekki_ledger::count_contributor`
+//! `dekki_ledger::add_credit_amount`,
+//! `dekki_ledger::count_contributor`, and
+//! `dekki_ledger::count_winner`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
 //! (refusing overflow), extending a merged run by one
@@ -61,7 +62,10 @@
 //! half of the model's `Conservation`), and each layer's
 //! contributor count to folding in one seat at a time, adding one
 //! exactly for a contributor to the level (the model's `Units`,
-//! which sizes the layer and decides the refund case).
+//! which sizes the layer and decides the refund case), and each
+//! split pot's winner count to folding in one tied winner at a
+//! time, adding exactly one (the model's
+//! `Cardinality(Winners(l))`, the divisor `TiedShare` splits by).
 //! Whole-decomposition conservation is still checked here with proptest,
 //! the fallback recorded in #46; a Verus proof of that remainder
 //! remains open on #79.
@@ -405,6 +409,13 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             }
             continue;
         }
+        // The winner count is the fold of the Verus-proved
+        // `count_winner` (#79) over the validated winners: exactly
+        // one per tied winner, the model's
+        // `Cardinality(Winners(l))` and the divisor `split_pot`
+        // below is proved against. Counting in the validation loop
+        // means the divisor counts exactly the winners paid below.
+        let mut n = 0u64;
         for (index, seat) in pot.winners.iter().enumerate() {
             if seat.0 == 0 {
                 return Err(PotsError::BadSeat(*seat));
@@ -415,8 +426,8 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             if !pot.eligible.contains(seat) {
                 return Err(PotsError::IneligibleWinner(*seat));
             }
+            n = dekki_ledger::count_winner(n).ok_or(PotsError::Overflow)?;
         }
-        let n = u64::from(pot.winners.len() as u32);
         // The split arithmetic is the Verus-proved `split_pot` (#79):
         // `n * base + remainder == pot.amount` and `remainder < n`, so
         // the shares below sum to the pot amount exactly.
@@ -681,6 +692,36 @@ mod tests {
         assert_eq!(pots[0].amount, 8); // width 4, Units 2
         assert_eq!(pots[1].amount, 6); // width 6, Units 1
         assert_eq!(pots[1].refund_to, Some(Seat(1)));
+    }
+
+    #[test]
+    fn winner_count_is_the_tied_winner_fold() {
+        // The split divisor is the fold of the Verus-proved
+        // `count_winner` (#79): one per tied winner, the model's
+        // `Cardinality(Winners(l))`. A 10-chip pot among three tied
+        // winners splits 4/3/3 in odd-chip order; among two it
+        // splits 5/5 — the divisor tracks the winners paid, so the
+        // shares always sum to the pot amount.
+        let three = Pot {
+            amount: 10,
+            eligible: vec![Seat(1), Seat(2), Seat(3)],
+            winners: vec![Seat(2), Seat(3), Seat(1)],
+            refund_to: None,
+        };
+        assert_eq!(
+            credits(&[three]).expect("credits"),
+            vec![(Seat(1), 3), (Seat(2), 4), (Seat(3), 3)]
+        );
+        let two = Pot {
+            amount: 10,
+            eligible: vec![Seat(1), Seat(2)],
+            winners: vec![Seat(1), Seat(2)],
+            refund_to: None,
+        };
+        assert_eq!(
+            credits(&[two]).expect("credits"),
+            vec![(Seat(1), 5), (Seat(2), 5)]
+        );
     }
 
     #[test]

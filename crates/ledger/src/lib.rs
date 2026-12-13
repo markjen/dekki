@@ -54,15 +54,16 @@
 //! [`same_contributor_membership`], the per-winner share
 //! [`winner_share`], distinct-level compression
 //! [`is_new_level`], credit accumulation
-//! [`add_credit_amount`], and contributor counting
-//! [`count_contributor`] (#79).
+//! [`add_credit_amount`], contributor counting
+//! [`count_contributor`], and winner counting [`count_winner`]
+//! (#79).
 
 mod verified;
 
 pub use verified::pots::{
-    add_credit_amount, best_rank, contributes_to_layer, count_contributor, eligible_for_layer,
-    extend_layer_amount, is_new_level, is_refund_layer, is_tied_best, layer_amount,
-    odd_chip_distance, same_contributor_membership, split_pot, winner_share,
+    add_credit_amount, best_rank, contributes_to_layer, count_contributor, count_winner,
+    eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_tied_best,
+    layer_amount, odd_chip_distance, same_contributor_membership, split_pot, winner_share,
 };
 
 use std::collections::BTreeMap;

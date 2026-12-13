@@ -48,7 +48,10 @@
 //! accumulation half of the model's `Conservation`), and
 //! contributor counting ([`count_contributor`]: folding one seat
 //! into a layer's contributor count adds one exactly when the seat
-//! contributes to the level, the model's `Units`), and the
+//! contributes to the level, the model's `Units`), and winner
+//! counting ([`count_winner`]: folding one tied winner into the
+//! winner count adds exactly one, the divisor in the model's
+//! `TiedShare`), and the
 //! Hold'em module calls them for every layer instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -617,5 +620,38 @@ verus! {
         } else {
             Some(count_so_far)
         }
+    }
+}
+
+/// A split pot's winner count after folding in one more tied
+/// winner: exactly one more — the counting step of the model's
+/// `Cardinality(Winners(l))` (`spec/HoldemPots.tla`), the divisor
+/// `TiedShare` splits the layer amount by and the count
+/// [`split_pot`] is proved against. Folding every tied winner
+/// through this step ends at that cardinality, so the divisor the
+/// caller hands `split_pot` is the number of winners it then pays
+/// a [`winner_share`] to, one per fold step.
+///
+/// `None` only when the count would overflow `u64` — the caller
+/// refuses the payout rather than wrapping the count and splitting
+/// by a wrapped divisor.
+#[cfg(not(dekki_verus))]
+pub fn count_winner(count_so_far: u64) -> Option<u64> {
+    count_so_far.checked_add(1)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the new count to exactly the count so far plus
+// one, with refusal exactly the overflowing increment.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn count_winner(count_so_far: u64) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => count_so_far == u64::MAX,
+                Some(count) => (count as int) == (count_so_far as int) + 1,
+            },
+    {
+        count_so_far.checked_add(1)
     }
 }
