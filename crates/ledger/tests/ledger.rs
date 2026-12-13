@@ -17,19 +17,19 @@ use std::collections::BTreeMap;
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     aggressor_consistent, all_in_is_call, best_rank, betting_is_live, betting_resumes,
-    blind_payment, blind_raise_consistent, call_payment, check_is_free, chips_conserved,
-    contributes_to_layer, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, eligible_for_layer, extend_layer_amount, hand_must_reveal,
-    has_enough_players, is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated,
-    is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
-    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
-    offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
-    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
-    seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other, seat_needs_action,
-    seat_number_is_valid, seat_owes_chips, showdown_is_all_in, split_pot, stacks_match_seats,
-    street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
-    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
-    wager_target_is_legal, winner_share,
+    blind_payment, blind_raise_consistent, call_payment, capped_seat_count, check_is_free,
+    chips_conserved, contributes_to_layer, contribution_consistent, count_contributor,
+    count_winner, current_bet_consistent, eligible_for_layer, extend_layer_amount,
+    hand_must_reveal, has_enough_players, is_fold_win, is_heads_up, is_new_level, is_refund_layer,
+    is_seated, is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target,
+    may_raise_after, min_full_wager_target, next_clockwise_seat, next_last_full_raise,
+    odd_chip_distance, offered_all_in_total, opening_current_bet, pot_holds_chips,
+    river_aggressor_consistent, same_contributor_membership, seat_can_act, seat_count_is_valid,
+    seat_holds_turn, seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other,
+    seat_needs_action, seat_number_is_valid, seat_owes_chips, showdown_is_all_in, split_pot,
+    stacks_match_seats, street_ready_to_close, uncalled_excess_amount, uncalled_scan_step,
+    unseated_seat_is_empty, wager_additional_chips, wager_is_full, wager_may_be_offered,
+    wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -2816,4 +2816,39 @@ fn uncalled_scan_step_folds_each_bet_into_the_running_triple() {
     assert_eq!(uncalled_excess_amount(top, second, tied), Some(150));
     let step = uncalled_scan_step(top, second, tied, 250);
     assert_eq!(uncalled_excess_amount(step.0, step.1, step.2), None);
+}
+
+#[test]
+fn capped_seat_count_never_exceeds_the_array_capacity() {
+    // The Verus contract (#79) pins the cap to exactly the
+    // lesser of the recorded count and the capacity: a count
+    // within capacity passes through unchanged, and a larger
+    // restored or hand-built count caps at the capacity so
+    // indexing stays inside the per-seat arrays. These cases
+    // pin the same bound at the API the Hold'em module calls
+    // (capacity MAX_SEATS = 10 there).
+    for seat_count in 0..=10 {
+        assert_eq!(
+            capped_seat_count(seat_count, 10),
+            seat_count,
+            "{seat_count}"
+        );
+    }
+    for seat_count in [11, 12, 100, u64::MAX] {
+        assert_eq!(capped_seat_count(seat_count, 10), 10, "{seat_count}");
+    }
+    // The bound is the lesser of the two for any capacity,
+    // including a zero capacity and extremes.
+    assert_eq!(capped_seat_count(0, 0), 0);
+    assert_eq!(capped_seat_count(5, 0), 0);
+    assert_eq!(capped_seat_count(0, u64::MAX), 0);
+    assert_eq!(capped_seat_count(u64::MAX, u64::MAX), u64::MAX);
+    assert_eq!(capped_seat_count(u64::MAX - 1, u64::MAX), u64::MAX - 1);
+    for (seat_count, max_seats) in [(2, 6), (6, 6), (9, 6), (10, 9)] {
+        assert_eq!(
+            capped_seat_count(seat_count, max_seats),
+            seat_count.min(max_seats),
+            "{seat_count} capped at {max_seats}"
+        );
+    }
 }

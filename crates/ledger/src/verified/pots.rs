@@ -151,10 +151,13 @@
 //! `WagerTo(p, target)`), the payee-seat validity
 //! predicate ([`seat_number_is_valid`]: seats are 1-based, the
 //! model's `ActiveSeats == 1..nSeats`, so seat 0 is not a seat
-//! in any hand and can never be paid), and the uncalled-excess
+//! in any hand and can never be paid), the uncalled-excess
 //! scan step ([`uncalled_scan_step`]: folding one seat's street
 //! bet into the running top/second/tied triple, the scan half
-//! of the model's `UncalledInfo`).
+//! of the model's `UncalledInfo`), and the capped seat count
+//! ([`capped_seat_count`]: the effective seat count never
+//! exceeds the per-seat array capacity, so a restored or
+//! hand-built state cannot index past the arrays).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -2762,6 +2765,47 @@ verus! {
             (top, bet, tied_top, false)
         } else {
             (top, second, tied_top, false)
+        }
+    }
+}
+
+/// The effective seat count for indexing the per-seat arrays:
+/// the lesser of the recorded `seat_count` and the array
+/// capacity `max_seats`. The engine only deals seat counts
+/// within capacity, but the Hold'em state is public and
+/// deserializable, so a restored or hand-built state may carry
+/// a larger count; capping keeps every helper inside the
+/// fixed-size arrays (and keeps a seat past capacity from
+/// becoming a blind seat) instead of panicking past them,
+/// while a count within capacity passes through unchanged.
+/// The Hold'em module calls this for both caps, so they key
+/// on the proved bound rather than inline comparisons.
+#[cfg(not(dekki_verus))]
+pub fn capped_seat_count(seat_count: u64, max_seats: u64) -> u64 {
+    if seat_count <= max_seats {
+        seat_count
+    } else {
+        max_seats
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the cap to exactly the lesser of the recorded
+// count and the capacity — never above either, and equal to the
+// recorded count exactly when that count fits.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn capped_seat_count(seat_count: u64, max_seats: u64) -> (result: u64)
+        ensures
+            result <= seat_count,
+            result <= max_seats,
+            seat_count <= max_seats ==> result == seat_count,
+            seat_count > max_seats ==> result == max_seats,
+    {
+        if seat_count <= max_seats {
+            seat_count
+        } else {
+            max_seats
         }
     }
 }
