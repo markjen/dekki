@@ -18,8 +18,8 @@ use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     best_rank, call_payment, contributes_to_layer, count_contributor, count_winner,
     eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
-    is_tied_best, layer_amount, min_full_wager_target, next_clockwise_seat, odd_chip_distance,
-    same_contributor_membership, split_pot, winner_share,
+    is_tied_best, layer_amount, may_raise_after, min_full_wager_target, next_clockwise_seat,
+    odd_chip_distance, same_contributor_membership, split_pot, winner_share,
 };
 use proptest::prelude::*;
 
@@ -1047,6 +1047,62 @@ fn min_full_wager_target_is_current_bet_plus_last_full_raise() {
             if let Some(exact) = current_bet.checked_add(last_full_raise) {
                 assert_eq!(target - current_bet, last_full_raise);
                 assert_eq!(target, exact);
+            }
+        }
+    }
+}
+
+#[test]
+fn may_raise_after_is_the_models_may_raise() {
+    // The Verus contract (#79) pins reopening to the model's
+    // `MayRaise(p, lab, cur, lfr) == lab[p] = -1 \/ (cur - lab[p])
+    // >= lfr` (`spec/HoldemBetting.tla`); these cases pin the same
+    // decision at the API the Hold'em module calls, including the
+    // boundaries.
+    // Not yet acted this street: may always bet or raise.
+    assert!(may_raise_after(None, 0, 2));
+    assert!(may_raise_after(None, 8, 6));
+    assert!(may_raise_after(None, u64::MAX, u64::MAX));
+    // Acted, and the bet has not moved: no reopening.
+    assert!(!may_raise_after(Some(8), 8, 6));
+    assert!(!may_raise_after(Some(0), 0, 2));
+    // A short all-in raise (rise below the last full raise) does
+    // not reopen raising for a seat that already acted.
+    assert!(!may_raise_after(Some(8), 11, 6));
+    assert!(!may_raise_after(Some(8), 13, 6));
+    // A rise of exactly the last full raise reopens, as does more.
+    assert!(may_raise_after(Some(8), 14, 6));
+    assert!(may_raise_after(Some(8), 100, 6));
+    assert!(may_raise_after(Some(0), 2, 2));
+    // A marker above the current bet counts as no rise instead of
+    // underflowing into a reopening.
+    assert!(!may_raise_after(Some(100), 8, 6));
+    assert!(!may_raise_after(Some(u64::MAX), 0, 1));
+    // A zero last full raise (never in engine states, where it is
+    // at least the big blind) reopens on any rise, including none.
+    assert!(may_raise_after(Some(8), 8, 0));
+    assert!(may_raise_after(Some(8), 9, 0));
+    // Every decision is exactly not-acted or a rise of at least
+    // the last full raise, saturating at zero.
+    for last in [
+        None,
+        Some(0u64),
+        Some(2),
+        Some(8),
+        Some(100),
+        Some(u64::MAX),
+    ] {
+        for current_bet in [0u64, 1, 2, 8, 14, 100, u64::MAX] {
+            for last_full_raise in [0u64, 1, 2, 6, 100, u64::MAX] {
+                let expected = match last {
+                    None => true,
+                    Some(last) => current_bet.saturating_sub(last) >= last_full_raise,
+                };
+                assert_eq!(
+                    may_raise_after(last, current_bet, last_full_raise),
+                    expected,
+                    "{last:?} {current_bet} {last_full_raise}"
+                );
             }
         }
     }

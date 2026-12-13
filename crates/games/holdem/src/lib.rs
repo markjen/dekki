@@ -513,10 +513,13 @@ impl State {
         if seat.0 < 1 || seat.0 > self.seats() {
             return false;
         }
-        match self.last_acted_bet[Self::idx(seat)] {
-            None => true,
-            Some(last) => self.current_bet.saturating_sub(last) >= self.last_full_raise,
-        }
+        // The reopening decision is the Verus-proved
+        // `may_raise_after` (#79): the model's `MayRaise`.
+        dekki_ledger::may_raise_after(
+            self.last_acted_bet[Self::idx(seat)],
+            self.current_bet,
+            self.last_full_raise,
+        )
     }
 
     /// Any uncalled excess on the current street (model `UncalledInfo`):
