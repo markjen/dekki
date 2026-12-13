@@ -736,7 +736,12 @@ fn discard_holds_weaker_combination(
 /// on the table; under the previous-winner rule that first
 /// play cannot be the winner's at all over a non-empty
 /// discard, since the winner's first play is the opening lead
-/// itself; and a passed seat beyond the turn proves the
+/// itself, and the winner's second play — one card, the
+/// opening single, played before it — over a discard of more
+/// than that card is a beating play, with the beaten
+/// combination and its eligible owner in the discard beside
+/// the opening round's cards, unless a finisher handed the
+/// winner the lead; and a passed seat beyond the turn proves the
 /// combination is a beating play, so the discard holds both
 /// the combination it beat and every card its owner played
 /// before it — disjoint, since an owner cannot beat their
@@ -1113,6 +1118,59 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
             }
             OpeningRule::ThreeOfDiamonds => true,
         };
+    // The winner's second play is pinned the same way: an
+    // owner who is that winner and had played exactly one
+    // card before the combination on the table — holding
+    // 12 minus that combination — played only the opening
+    // single. Over a discard of more than that card the
+    // combination cannot be a lead they own, since everyone
+    // passing on the opening single leaves a one-card
+    // discard and any later round's final combination was
+    // somebody else's, so unless a finisher handed them the
+    // lead it is a beating play. A handed-on lead belongs
+    // only to the next active seat clockwise from the most
+    // recent finisher and sits over at least that finisher's
+    // 13 discarded cards, as in the first-play guard above.
+    // A beating play moves the combination it beat into the
+    // discard beside the opening single — disjoint, since
+    // the winner cannot beat their own combination — and
+    // for a multi-card combination beside at least one more
+    // card from the opening round: that round ended with
+    // somebody else's combination, because the opening
+    // single was beaten (everyone passing on it is the
+    // one-card discard above) and the winner played nothing
+    // else in it. The beaten combination and its eligible
+    // owner are pinned as in the beating-play guards above.
+    // (An owner who played more before the combination may
+    // own the previous round's final combination and lead
+    // over any discard; under the 3♦ rule the owner's single
+    // may instead have beaten the opening play.)
+    let opening_leader_second_play_is_legal = discard_len <= 1
+        || match state.opening {
+            OpeningRule::PreviousWinnerLeads(winner)
+                if state.current_owner == Some(winner)
+                    && is_seat(winner)
+                    && usize::from(left[seat_index(winner)]) + state.current_play.len()
+                        == HAND_SIZE - 1 =>
+            {
+                let lead_handed_on_by_finisher = discard_len >= HAND_SIZE
+                    && state.finish_order.last().is_some_and(|finisher| {
+                        is_seat(*finisher) && winner == next_clockwise(*finisher, &active)
+                    });
+                if lead_handed_on_by_finisher {
+                    true
+                } else {
+                    let Some(current) = classify(&state.current_play) else {
+                        return false;
+                    };
+                    let beside_the_beaten = if state.current_play.len() >= 2 { 2 } else { 1 };
+                    discard_len >= state.current_play.len() + beside_the_beaten
+                        && beaten_combination_owner_has_played(winner)
+                        && discard_holds_beaten_combination(&current)
+                }
+            }
+            _ => true,
+        };
     // `Play` and `Pass` advance the turn clockwise to the next
     // eligible seat (`NextClockwise` over the active, unpassed seats
     // other than the owner), so the seats strictly clockwise between
@@ -1209,6 +1267,7 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
         && lead_owner_has_played_before
         && first_play_beat_the_discard
         && opening_leader_first_play_is_opening
+        && opening_leader_second_play_is_legal
         && current_combination(state).is_some()
 }
 
@@ -6227,6 +6286,215 @@ mod tests {
             assert_eq!(
                 module
                     .apply(&state, &cards, turn, &Action::Pass)
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "pass refused against {state:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn restored_state_whose_opening_leader_second_play_beat_nothing_refuses() {
+        // Under the previous-winner rule the winner plays the
+        // opening combination (`Init` names them to act and
+        // `Play` sets `opening_done`), so a combination owner
+        // who is that winner and had played exactly one card
+        // before the combination on the table played only the
+        // opening single. Over a discard of more than that
+        // card the combination cannot be a lead they own:
+        // everyone passing on the opening single leaves a
+        // one-card discard, and any later round's final
+        // combination was somebody else's. Unless a finisher
+        // handed them the lead — the next active seat
+        // clockwise from the most recent finisher, over at
+        // least that finisher's 13 discarded cards — it is a
+        // beating play, so the discard holds the weaker
+        // combination it beat, played by an eligible beaten
+        // owner, beside the opening single and, for a
+        // multi-card combination, at least one more card from
+        // the opening round (the opening was beaten, or the
+        // winner would be leading over its single card).
+        let module = engine();
+        // The pair of queens is on the table, owned by seat 1,
+        // who holds ten cards: one card played before the
+        // queens unless `hand_sizes` says otherwise. Every
+        // card outside the kept hands and the table is the
+        // discard named by the caller.
+        let restored = |discard: &[Card],
+                        opening: OpeningRule,
+                        hand_sizes: [usize; SEATS as usize],
+                        finish_order: Vec<Seat>| {
+            let current = vec![
+                card(Rank::Queen, Suit::Hearts),
+                card(Rank::Queen, Suit::Spades),
+            ];
+            let pool: Vec<Card> = Card::standard_deck()
+                .into_iter()
+                .filter(|card| !discard.contains(card) && !current.contains(card))
+                .collect();
+            let mut hands: [Vec<Card>; SEATS as usize] = Default::default();
+            let mut rest = pool.iter();
+            for (hand, size) in hands.iter_mut().zip(hand_sizes) {
+                *hand = rest.by_ref().take(size).copied().collect();
+            }
+            let mut cards = hands_as_dealt(hands);
+            for table_card in &current {
+                cards
+                    .move_card(*table_card, Zone::Discard, Zone::Trick)
+                    .expect("move the queens to the table");
+            }
+            let state = BigTwoState {
+                opening,
+                stop_on_first_out: false,
+                turn: Seat(2),
+                current_play: current,
+                current_owner: Some(Seat(1)),
+                passed: [false; SEATS as usize],
+                finish_order,
+                phase: Phase::Playing,
+                opening_done: true,
+            };
+            (cards, state)
+        };
+        let winner = OpeningRule::PreviousWinnerLeads(Seat(1));
+
+        // Controls: everyone passed on the opening single, so
+        // the winner leads the queens over its one card; the
+        // queens beat the pair of 4s seat 4 led after the
+        // opening single was beaten, leaving four discarded
+        // cards; seat 4 finished and handed the lead on to
+        // the winner over a discard holding no weaker pair;
+        // the winner had already played twice before the
+        // queens, so they may own the previous final
+        // combination; and under the 3♦ rule the owner's
+        // single may have beaten the opening play.
+        for (cards, state) in [
+            restored(
+                &[card(Rank::Five, Suit::Clubs)],
+                winner,
+                [10, 13, 13, 13],
+                Vec::new(),
+            ),
+            restored(
+                &[
+                    card(Rank::Five, Suit::Clubs),
+                    card(Rank::Six, Suit::Clubs),
+                    card(Rank::Four, Suit::Clubs),
+                    card(Rank::Four, Suit::Diamonds),
+                ],
+                winner,
+                [10, 13, 12, 11],
+                Vec::new(),
+            ),
+            restored(
+                &[
+                    card(Rank::King, Suit::Clubs),
+                    card(Rank::King, Suit::Diamonds),
+                    card(Rank::King, Suit::Hearts),
+                    card(Rank::King, Suit::Spades),
+                    card(Rank::Ace, Suit::Clubs),
+                    card(Rank::Ace, Suit::Diamonds),
+                    card(Rank::Ace, Suit::Hearts),
+                    card(Rank::Ace, Suit::Spades),
+                    card(Rank::Two, Suit::Clubs),
+                    card(Rank::Two, Suit::Diamonds),
+                    card(Rank::Two, Suit::Hearts),
+                    card(Rank::Two, Suit::Spades),
+                    card(Rank::Three, Suit::Clubs),
+                    card(Rank::Four, Suit::Clubs),
+                    card(Rank::Five, Suit::Clubs),
+                    card(Rank::Six, Suit::Clubs),
+                ],
+                winner,
+                [10, 12, 12, 0],
+                vec![Seat(4)],
+            ),
+            restored(
+                &[
+                    card(Rank::Four, Suit::Clubs),
+                    card(Rank::Four, Suit::Diamonds),
+                    card(Rank::Five, Suit::Clubs),
+                ],
+                winner,
+                [9, 13, 13, 12],
+                Vec::new(),
+            ),
+            restored(
+                &[
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Four, Suit::Clubs),
+                    card(Rank::Four, Suit::Diamonds),
+                ],
+                OpeningRule::ThreeOfDiamonds,
+                [10, 13, 13, 11],
+                Vec::new(),
+            ),
+        ] {
+            assert!(
+                !module.legal_actions(&state, &cards, Seat(2)).is_empty(),
+                "valid second play against {state:?}"
+            );
+        }
+
+        // The winner's second play over a three-card discard
+        // holding a weaker pair seat 4 could have played:
+        // beside that pair only one card is discarded, but a
+        // beating pair sits over the opening single, the card
+        // that beat it, and the beaten pair. Over four
+        // discarded cards with no weaker pair, or with a
+        // weaker pair nobody played enough cards to own, the
+        // queens beat nothing either, and no finisher handed
+        // the winner the lead.
+        for (cards, state) in [
+            restored(
+                &[
+                    card(Rank::Four, Suit::Clubs),
+                    card(Rank::Four, Suit::Diamonds),
+                    card(Rank::Five, Suit::Clubs),
+                ],
+                winner,
+                [10, 13, 13, 11],
+                Vec::new(),
+            ),
+            restored(
+                &[
+                    card(Rank::King, Suit::Clubs),
+                    card(Rank::King, Suit::Diamonds),
+                    card(Rank::Ace, Suit::Clubs),
+                    card(Rank::Two, Suit::Clubs),
+                ],
+                winner,
+                [10, 13, 12, 11],
+                Vec::new(),
+            ),
+            restored(
+                &[
+                    card(Rank::Five, Suit::Clubs),
+                    card(Rank::Six, Suit::Clubs),
+                    card(Rank::Four, Suit::Clubs),
+                    card(Rank::Four, Suit::Diamonds),
+                ],
+                winner,
+                [10, 12, 12, 12],
+                Vec::new(),
+            ),
+        ] {
+            let play = vec![cards_in(&cards, Seat(2))[0]];
+            assert!(
+                module.legal_actions(&state, &cards, Seat(2)).is_empty(),
+                "no legal actions against {state:?}"
+            );
+            assert_eq!(module.automatic_action(&state, &cards, Seat(2)), None);
+            assert_eq!(
+                module
+                    .apply(&state, &cards, Seat(2), &Action::Play(play))
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination),
+                "play refused against {state:?}"
+            );
+            assert_eq!(
+                module
+                    .apply(&state, &cards, Seat(2), &Action::Pass)
                     .map(|_| ()),
                 Err(BigTwoError::IllegalCombination),
                 "pass refused against {state:?}"
