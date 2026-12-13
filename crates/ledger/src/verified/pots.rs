@@ -71,7 +71,11 @@
 //! second-highest bet, the model's `UncalledInfo`), and the legal
 //! wager range ([`wager_range`]: the offered minimum-to-all-in
 //! target range, the model's `minFullTarget`/`maxTarget` in
-//! `WagerTo`).
+//! `WagerTo`), the posted blind ([`blind_payment`]: the lesser of
+//! stack and blind, the model's `Min(initStack, blind)` at the
+//! deal), and the opening current bet
+//! ([`opening_current_bet`]: the larger posted blind, the model's
+//! `MaxOf` over street bets in `Init`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -1056,6 +1060,46 @@ verus! {
             stack
         } else {
             blind
+        }
+    }
+}
+
+/// The opening `current_bet` at the deal: the larger of the two
+/// posted blinds. That is the model's `cur == MaxOf(1..nSeats, sb)`
+/// with `currentBet = cur` in `Init` (`spec/HoldemBetting.tla`),
+/// where the only nonzero street bets are the posted blinds
+/// `sbAmt` and `bbAmt` (see [`blind_payment`]) on two distinct
+/// seats, so the maximum over every seat is the maximum of the
+/// two postings. When the big-blind seat is short and posts less
+/// than the small blind, the small blind is the bet to match; when
+/// both post nothing, the opening bet is zero.
+#[cfg(not(dekki_verus))]
+pub fn opening_current_bet(small_posted: u64, big_posted: u64) -> u64 {
+    if small_posted < big_posted {
+        big_posted
+    } else {
+        small_posted
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the opening bet to exactly the model's `MaxOf`
+// over the two posted blinds — never below either posting, the
+// big posting exactly when it is the larger, and the small
+// posting otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn opening_current_bet(small_posted: u64, big_posted: u64) -> (result: u64)
+        ensures
+            result >= small_posted,
+            result >= big_posted,
+            small_posted < big_posted ==> result == big_posted,
+            small_posted >= big_posted ==> result == small_posted,
+    {
+        if small_posted < big_posted {
+            big_posted
+        } else {
+            small_posted
         }
     }
 }

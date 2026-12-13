@@ -912,25 +912,30 @@ impl Holdem {
             small_blind: small_seat,
             big_blind: big_seat,
         }];
-        for (seat, blind) in [
+        let mut posted = [0u64; 2];
+        for (index, (seat, blind)) in [
             (small_seat, config.small_blind),
             (big_seat, config.big_blind),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             // The posted blind is the Verus-proved `blind_payment`
             // (#79): the model's `Min(initStack, blind)` at the deal
             // (`spec/HoldemBetting.tla`), so a short stack posts
             // all-in for less instead of overposting.
             let amount = dekki_ledger::blind_payment(state.stacks[State::idx(seat)], blind);
+            posted[index] = amount;
             self.move_to_pot(&mut state, seat, amount)?;
             events.push(Event::BlindPosted { seat, amount });
         }
-        state.current_bet = state
-            .street_bet
-            .iter()
-            .take(usize::from(seats))
-            .copied()
-            .max()
-            .unwrap_or(0);
+        // The opening current bet is the Verus-proved
+        // `opening_current_bet` (#79): the model's
+        // `cur == MaxOf(1..nSeats, sb)` in `Init`
+        // (`spec/HoldemBetting.tla`), where the two posted blinds
+        // on distinct seats are the only nonzero street bets, so
+        // the maximum over every seat is the larger posting.
+        state.current_bet = dekki_ledger::opening_current_bet(posted[0], posted[1]);
 
         // Preflop action starts with the button heads-up, otherwise the
         // first active seat clockwise from the big blind (model
