@@ -246,9 +246,13 @@ impl State {
     /// Seats that have not folded.
     #[must_use]
     pub fn contenders(&self) -> Vec<Seat> {
+        // Each seat's membership is the Verus-proved
+        // `seat_is_contender` (#79): the per-seat half of the
+        // model's `Contenders` (`spec/HoldemBetting.tla`) — a seat
+        // that has not folded, all-in seats included.
         (1..=self.seats())
             .map(Seat)
-            .filter(|seat| !self.folded[Self::idx(*seat)])
+            .filter(|seat| dekki_ledger::seat_is_contender(self.folded[Self::idx(*seat)]))
             .collect()
     }
 
