@@ -50,16 +50,19 @@ pub struct BigTwoRun {
     /// way. Empty until a hand folds; a hand-built or restored run
     /// starts without it.
     folded_hands: Vec<(BigTwoState, HandCards)>,
-    /// How many recorded results predated the first hand folded into
+    /// The recorded results that predated the first hand folded into
     /// this run — the restored prefix a hand-built or restored run
     /// was taken at its word for. `None` until a hand folds; set by
-    /// the first [`Self::finish_hand`] to the recorded count at that
-    /// moment, so the folded hands are checked against the recorded
-    /// suffix after it (see [`Self::folded_history_is_consistent`]).
+    /// the first [`Self::finish_hand`] to the recorded results at
+    /// that moment, so the folded hands are checked against the
+    /// recorded suffix after the prefix and the prefix itself is
+    /// checked exactly (see [`Self::folded_history_is_consistent`]).
     /// Without it, folding the next hand of a restored run would
     /// disown the whole run, since the folded count trails the
-    /// recorded count by exactly that prefix.
-    folded_results_start: Option<usize>,
+    /// recorded count by exactly that prefix; with only its length
+    /// remembered, replacing a prefix result afterwards would
+    /// silently rewrite standings the run already counted.
+    restored_prefix: Option<Vec<HandResult>>,
 }
 
 impl Default for BigTwoRun {
@@ -78,7 +81,7 @@ impl BigTwoRun {
             three_diamonds_every_hand: false,
             stop_on_first_out: false,
             folded_hands: Vec::new(),
-            folded_results_start: None,
+            restored_prefix: None,
         }
     }
 
@@ -91,7 +94,7 @@ impl BigTwoRun {
             three_diamonds_every_hand,
             stop_on_first_out,
             folded_hands: Vec::new(),
-            folded_results_start: None,
+            restored_prefix: None,
         }
     }
 
@@ -186,30 +189,34 @@ impl BigTwoRun {
             == Some(self.hand_number)
     }
 
-    /// Whether the recorded results after the restored prefix are
-    /// exactly the results of the hands this run folded, in order.
-    /// `results` and `hand_number` are public, so a run that folded
-    /// hands can have its recorded results replaced, truncated, or
-    /// extended afterwards; the folded hands are the run's own
-    /// record of what it dealt, and results that disagree with them
-    /// name hands this run never folded. A hand-built or restored
-    /// run carries no folded hands and is taken at its recorded
-    /// results; once it folds a hand, the results that predated
-    /// that fold are its restored prefix
-    /// ([`Self::folded_results_start`]) and stay taken at their
-    /// word, while every result from the first fold on must match
-    /// the folded hands exactly — dropping the prefix, replacing a
-    /// folded hand's result, or appending a hand never folded all
-    /// disagree.
+    /// Whether the recorded results are exactly the restored prefix
+    /// followed by the results of the hands this run folded, in
+    /// order. `results` and `hand_number` are public, so a run that
+    /// folded hands can have its recorded results replaced,
+    /// truncated, or extended afterwards; the folded hands are the
+    /// run's own record of what it dealt, and results that disagree
+    /// with them name hands this run never folded. A hand-built or
+    /// restored run carries no folded hands and is taken at its
+    /// recorded results; once it folds a hand, the results that
+    /// predated that fold are its restored prefix
+    /// ([`Self::restored_prefix`]), remembered exactly as they were
+    /// counted, while every result from the first fold on must
+    /// match the folded hands exactly — dropping or replacing a
+    /// prefix result, replacing a folded hand's result, or
+    /// appending a hand never folded all disagree.
     fn folded_history_is_consistent(&self) -> bool {
-        let Some(start) = self.folded_results_start else {
+        let Some(prefix) = &self.restored_prefix else {
             return self.folded_hands.is_empty();
         };
-        start.checked_add(self.folded_hands.len()) == Some(self.results.len())
+        prefix
+            .len()
+            .checked_add(self.folded_hands.len())
+            .is_some_and(|total| total == self.results.len())
+            && self.results[..prefix.len()] == *prefix
             && self
                 .folded_hands
                 .iter()
-                .zip(&self.results[start..])
+                .zip(&self.results[prefix.len()..])
                 .all(|((state, cards), result)| hand_result(state, cards).as_ref() == Some(result))
     }
 
@@ -313,8 +320,8 @@ impl BigTwoRun {
             return Err(BigTwoError::HandIncomplete);
         }
         let result = hand_result(state, cards).ok_or(BigTwoError::HandIncomplete)?;
-        if self.folded_results_start.is_none() {
-            self.folded_results_start = Some(self.results.len());
+        if self.restored_prefix.is_none() {
+            self.restored_prefix = Some(self.results.clone());
         }
         self.results.push(result.clone());
         self.hand_number = next_hand_number;
@@ -460,7 +467,7 @@ mod tests {
                 three_diamonds_every_hand: false,
                 stop_on_first_out: false,
                 folded_hands: Vec::new(),
-                folded_results_start: None,
+                restored_prefix: None,
             };
             assert_eq!(run.previous_winner(), None);
             assert_eq!(run.standings(), [0; 4]);
@@ -493,7 +500,7 @@ mod tests {
                 three_diamonds_every_hand: false,
                 stop_on_first_out: false,
                 folded_hands: Vec::new(),
-                folded_results_start: None,
+                restored_prefix: None,
             };
             assert_eq!(run.previous_winner(), None);
             assert_eq!(run.standings(), [0; 4]);
@@ -510,7 +517,7 @@ mod tests {
             three_diamonds_every_hand: false,
             stop_on_first_out: true,
             folded_hands: Vec::new(),
-            folded_results_start: None,
+            restored_prefix: None,
         };
         assert_eq!(run.previous_winner(), Some(Seat(2)));
         assert_eq!(run.standings(), [0, 1, 0, 0]);
@@ -525,7 +532,7 @@ mod tests {
             three_diamonds_every_hand: false,
             stop_on_first_out: false,
             folded_hands: Vec::new(),
-            folded_results_start: None,
+            restored_prefix: None,
         };
         assert_eq!(run.previous_winner(), Some(Seat(3)));
         assert_eq!(run.standings(), [0, 0, 1, 0]);
@@ -613,7 +620,7 @@ mod tests {
                 three_diamonds_every_hand: false,
                 stop_on_first_out: run_stop_on_first_out,
                 folded_hands: Vec::new(),
-                folded_results_start: None,
+                restored_prefix: None,
             };
             assert_eq!(run.previous_winner(), Some(winner), "run {run:?}");
             assert_eq!(run.standings()[(winner.0 - 1) as usize], 1, "run {run:?}");
@@ -650,7 +657,7 @@ mod tests {
                 three_diamonds_every_hand: false,
                 stop_on_first_out: run_stop_on_first_out,
                 folded_hands: Vec::new(),
-                folded_results_start: None,
+                restored_prefix: None,
             };
             assert_eq!(run.standings(), [0, 1, 1, 0], "run {run:?}");
             assert_eq!(run.previous_winner(), Some(last_winner), "run {run:?}");
@@ -683,7 +690,7 @@ mod tests {
                 three_diamonds_every_hand: false,
                 stop_on_first_out: false,
                 folded_hands: Vec::new(),
-                folded_results_start: None,
+                restored_prefix: None,
             };
             assert_eq!(run.previous_winner(), None, "run {run:?}");
             assert_eq!(run.standings(), [0; 4], "run {run:?}");
@@ -701,7 +708,7 @@ mod tests {
             three_diamonds_every_hand: false,
             stop_on_first_out: false,
             folded_hands: Vec::new(),
-            folded_results_start: None,
+            restored_prefix: None,
         };
         assert_eq!(run.previous_winner(), None);
         assert_eq!(run.standings(), [0; 4]);
@@ -713,7 +720,7 @@ mod tests {
             three_diamonds_every_hand: false,
             stop_on_first_out: false,
             folded_hands: Vec::new(),
-            folded_results_start: None,
+            restored_prefix: None,
         };
         assert_eq!(run.previous_winner(), Some(Seat(3)));
         assert_eq!(run.standings(), [0, 0, 1, 0]);
@@ -818,7 +825,7 @@ mod tests {
             three_diamonds_every_hand,
             stop_on_first_out: false,
             folded_hands: Vec::new(),
-            folded_results_start: None,
+            restored_prefix: None,
         };
         let completed = |run: &BigTwoRun, seed: u64| {
             let mut entropy = DeterministicEntropy::new(seed);
@@ -900,7 +907,7 @@ mod tests {
                 three_diamonds_every_hand: false,
                 stop_on_first_out: false,
                 folded_hands: Vec::new(),
-                folded_results_start: None,
+                restored_prefix: None,
             };
             let mut entropy = DeterministicEntropy::new(24);
             assert_eq!(
@@ -917,7 +924,7 @@ mod tests {
             three_diamonds_every_hand: false,
             stop_on_first_out: false,
             folded_hands: Vec::new(),
-            folded_results_start: None,
+            restored_prefix: None,
         };
         let mut entropy = DeterministicEntropy::new(24);
         let dealt = run.start_hand(&mut entropy).expect("consistent run deals");
@@ -938,7 +945,7 @@ mod tests {
             three_diamonds_every_hand: false,
             stop_on_first_out: false,
             folded_hands: Vec::new(),
-            folded_results_start: None,
+            restored_prefix: None,
         };
         assert_eq!(run.next_config().opening, OpeningRule::ThreeOfDiamonds);
     }
@@ -1072,7 +1079,7 @@ mod tests {
                 three_diamonds_every_hand: false,
                 stop_on_first_out: run_stop_on_first_out,
                 folded_hands: Vec::new(),
-                folded_results_start: None,
+                restored_prefix: None,
             };
             let mut entropy = DeterministicEntropy::new(30);
             assert_eq!(
@@ -1114,7 +1121,7 @@ mod tests {
                 three_diamonds_every_hand: false,
                 stop_on_first_out: run_stop_on_first_out,
                 folded_hands: Vec::new(),
-                folded_results_start: None,
+                restored_prefix: None,
             };
             let mut entropy = DeterministicEntropy::new(30);
             let dealt = run.start_hand(&mut entropy).expect("genuine result deals");
@@ -1222,7 +1229,7 @@ mod tests {
             three_diamonds_every_hand: false,
             stop_on_first_out: false,
             folded_hands: Vec::new(),
-            folded_results_start: None,
+            restored_prefix: None,
         };
         assert_eq!(restored.previous_winner(), Some(other));
         assert_eq!(restored.standings()[(other.0 - 1) as usize], 1);
@@ -1251,7 +1258,7 @@ mod tests {
             three_diamonds_every_hand: false,
             stop_on_first_out: false,
             folded_hands: Vec::new(),
-            folded_results_start: None,
+            restored_prefix: None,
         };
         assert_eq!(run.previous_winner(), Some(Seat(3)));
         assert_eq!(run.standings(), [0, 0, 1, 0]);
@@ -1321,5 +1328,91 @@ mod tests {
                 "run {tampered:?}"
             );
         }
+    }
+
+    #[test]
+    fn restored_prefix_replaced_after_the_first_fold_disowns_the_run() {
+        // A restored run is taken at its recorded results until it
+        // folds a hand; from that fold on, the restored prefix is
+        // part of the history the run itself counted in the
+        // standings. Replacing a prefix result afterwards — even
+        // with another genuine result, keeping the numbering
+        // consistent — rewrites that counted history, exactly as
+        // replacing a folded hand's result does, so it must disown
+        // the run the same way: no win counted, no previous winner
+        // or leader named, and neither deal nor fold.
+        let restored_result = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        let mut run = BigTwoRun {
+            results: vec![restored_result],
+            hand_number: 2,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        let mut entropy = DeterministicEntropy::new(36);
+        let dealt = run.start_hand(&mut entropy).expect("restored run deals");
+        let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+        let folded_result = run.finish_hand(&state, &cards).expect("fold hand 2");
+        let winner = folded_result.winner().expect("a winner");
+        assert_eq!(run.standings().iter().sum::<u32>(), 2);
+
+        // A genuine standard-ending result won by a seat other than
+        // the restored winner, swapped into the prefix.
+        let other = all_seats_for_test()
+            .into_iter()
+            .find(|seat| *seat != Seat(3))
+            .expect("another seat");
+        let mut order = vec![other];
+        order.extend(all_seats_for_test().into_iter().filter(|s| *s != other));
+        let mut cards_left = [0; SEATS as usize];
+        cards_left[(order[3].0 - 1) as usize] = 4;
+        let mut tampered = run.clone();
+        tampered.results[0] = HandResult {
+            finish_order: order,
+            cards_left,
+        };
+        assert_eq!(tampered.previous_winner(), None, "run {tampered:?}");
+        assert_eq!(tampered.standings(), [0; 4], "run {tampered:?}");
+        assert_eq!(
+            tampered.next_config().opening,
+            OpeningRule::ThreeOfDiamonds,
+            "run {tampered:?}"
+        );
+        let mut entropy = DeterministicEntropy::new(36);
+        assert_eq!(
+            tampered.start_hand(&mut entropy).map(|_| ()),
+            Err(BigTwoError::HandIncomplete),
+            "run {tampered:?}"
+        );
+        // A completed hand matching the next opening still must not
+        // fold on top of the rewritten prefix. Deal it from a fresh
+        // run: the disowned run opens with 3♦.
+        let dealt = {
+            let mut entropy = DeterministicEntropy::new(36);
+            BigTwoRun::new()
+                .start_hand(&mut entropy)
+                .expect("deal a hand")
+        };
+        let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+        let before = tampered.clone();
+        assert_eq!(
+            tampered.finish_hand(&state, &cards),
+            Err(BigTwoError::HandIncomplete),
+            "run {before:?}"
+        );
+        assert_eq!(tampered, before);
+        // The unmutated run still counts both hands and leads with
+        // the folded hand's winner.
+        assert_eq!(run.previous_winner(), Some(winner));
+        assert_eq!(run.standings().iter().sum::<u32>(), 2);
+        assert_eq!(run.standings()[2], 1 + u32::from(winner == Seat(3)));
+        assert_eq!(
+            run.next_config().opening,
+            OpeningRule::PreviousWinnerLeads(winner)
+        );
     }
 }
