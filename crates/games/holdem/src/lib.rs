@@ -953,7 +953,13 @@ impl Holdem {
         if !dekki_ledger::seat_count_is_valid(u64::from(seats)) {
             return Err(Error::WrongSeatCount);
         }
-        if stacks.len() != usize::from(seats) {
+        // One stack entry per seat is the Verus-proved
+        // `stacks_match_seats` (#79): a short or long list
+        // refuses before any per-seat state is indexed.
+        if !dekki_ledger::stacks_match_seats(
+            u64::try_from(stacks.len()).unwrap_or(u64::MAX),
+            u64::from(seats),
+        ) {
             return Err(Error::BadStacks);
         }
         let eligible: Vec<Seat> = stacks
@@ -1549,7 +1555,13 @@ impl GameModule for Holdem {
         if !dekki_ledger::seat_count_is_valid(u64::from(seats)) {
             return Err(Error::WrongSeatCount);
         }
-        if stacks.len() != usize::from(seats) {
+        // One stack entry per seat is the Verus-proved
+        // `stacks_match_seats` (#79): a short or long list
+        // refuses before any per-seat state is indexed.
+        if !dekki_ledger::stacks_match_seats(
+            u64::try_from(stacks.len()).unwrap_or(u64::MAX),
+            u64::from(seats),
+        ) {
             return Err(Error::BadStacks);
         }
         let eligible: Vec<Seat> = stacks

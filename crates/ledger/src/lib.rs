@@ -94,8 +94,9 @@
 //! predicate [`betting_resumes`], and the all-in-showdown
 //! predicate [`showdown_is_all_in`], the seat-count
 //! validity predicate [`seat_count_is_valid`], the
-//! enough-players predicate [`has_enough_players`], and the
-//! heads-up predicate [`is_heads_up`] (#79).
+//! enough-players predicate [`has_enough_players`], the
+//! heads-up predicate [`is_heads_up`], and the stacks/seats
+//! match predicate [`stacks_match_seats`] (#79).
 
 mod verified;
 
@@ -109,9 +110,9 @@ pub use verified::pots::{
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_is_contender,
-    seat_needs_action, seat_owes_chips, showdown_is_all_in, split_pot, street_ready_to_close,
-    uncalled_excess_amount, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
-    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
+    seat_needs_action, seat_owes_chips, showdown_is_all_in, split_pot, stacks_match_seats,
+    street_ready_to_close, uncalled_excess_amount, unseated_seat_is_empty, wager_additional_chips,
+    wager_is_full, wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
 
 use std::collections::BTreeMap;
