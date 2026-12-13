@@ -1,13 +1,14 @@
-//! Seeded random walk over full Big Two hands.
+//! Seeded random walks over full Big Two hands and whole runs.
 //!
-//! Deals a hand, then plays random legal actions until it completes,
+//! Deals a hand, then plays random legal actions until it completes;
+//! the run walks chain several such hands through `BigTwoRun`,
 //! checking the `spec/BigTwo.tla` invariants after every step:
 //! `CardConservation`, `LeadResetExact`, `FinishingOrderValid`, the opening
 //! play containing 3♦, every play beating the current combination (or being
 //! a fresh lead), and `automatic_action` being a legal action or `None`.
 //! The seed is printed on failure, so a failing walk replays exactly.
 
-use dekki_game_bigtwo::{Action, BigTwo, BigTwoConfig, opening_card};
+use dekki_game_bigtwo::{Action, BigTwo, BigTwoConfig, BigTwoRun, OpeningRule, opening_card};
 use dekki_rules_core::{Card, DeterministicEntropy, GameModule, HandCards, Seat, Zone};
 
 /// SplitMix64: a small deterministic generator for choosing actions in the
@@ -332,4 +333,170 @@ fn random_walk_three_diamonds_every_hand_and_stop_on_first_out() {
         },
         true,
     );
+}
+
+/// Play one dealt hand to completion with random legal actions,
+/// checking the invariants after every step. Returns the completed
+/// state and cards plus the seat and cards of the opening play.
+fn play_random_hand(
+    mut state: dekki_game_bigtwo::BigTwoState,
+    mut cards: HandCards,
+    rng: &mut Rng,
+    seed: u64,
+) -> (dekki_game_bigtwo::BigTwoState, HandCards, Seat, Vec<Card>) {
+    let module = BigTwo;
+    let mut first_play: Option<(Seat, Vec<Card>)> = None;
+    let mut steps = 0;
+    while !module.is_complete(&state) {
+        steps += 1;
+        assert!(steps <= 500, "seed {seed}: hand did not finish");
+        let seat = state.turn();
+        let legal = module.legal_actions(&state, &cards, seat);
+        assert!(
+            !legal.is_empty(),
+            "seed {seed}: seat {seat:?} has no legal action"
+        );
+        let action = legal[rng.below(legal.len())].clone();
+        if first_play.is_none() {
+            match &action {
+                Action::Play(play) => first_play = Some((seat, play.clone())),
+                Action::Pass => panic!("seed {seed}: the opening action is a pass"),
+            }
+        }
+        let next = module
+            .apply(&state, &cards, seat, &action)
+            .unwrap_or_else(|error| panic!("seed {seed}: legal action refused: {error}"));
+        state = next.state;
+        cards = next.cards;
+        check_invariants(&state, &cards, seed);
+    }
+    let (first_seat, first_cards) =
+        first_play.unwrap_or_else(|| panic!("seed {seed}: no play happened"));
+    (state, cards, first_seat, first_cards)
+}
+
+/// Walk a whole run: chain several randomly played hands through
+/// [`BigTwoRun`], checking after every hand that the numbering, the
+/// recorded results, the standings, and the next hand's leader all
+/// agree with the hands actually played. The single-hand walks above
+/// never fold a hand back into a run, so the chaining itself — hand 1
+/// opening with 3♦, later hands led by the previous winner (or by 3♦
+/// again under `three_diamonds_every_hand`) — was only exercised by
+/// scripted unit tests, never over randomly played hands.
+fn run_walk_run(three_diamonds_every_hand: bool, stop_on_first_out: bool) {
+    const HANDS: u32 = 6;
+    for seed in 0..20u64 {
+        let mut run = BigTwoRun::with_options(three_diamonds_every_hand, stop_on_first_out);
+        let mut rng = Rng(seed.wrapping_add(0xA076_1D64_78BD_642F));
+        let mut wins = [0u32; 4];
+        for hand in 1..=HANDS {
+            assert_eq!(run.hand_number, hand, "seed {seed}: hand numbering");
+            assert_eq!(
+                run.results.len(),
+                (hand - 1) as usize,
+                "seed {seed}: recorded results before hand {hand}"
+            );
+            let previous_winner = run.previous_winner();
+            let expected_opening = if three_diamonds_every_hand || hand == 1 {
+                OpeningRule::ThreeOfDiamonds
+            } else {
+                OpeningRule::PreviousWinnerLeads(
+                    previous_winner.expect("a later hand has a previous winner"),
+                )
+            };
+            assert_eq!(
+                run.next_config().opening,
+                expected_opening,
+                "seed {seed}: opening rule for hand {hand}"
+            );
+            let mut entropy = DeterministicEntropy::new(
+                seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    .wrapping_add(u64::from(hand)),
+            );
+            let dealt = run
+                .start_hand(&mut entropy)
+                .unwrap_or_else(|error| panic!("seed {seed}: start_hand failed: {error}"));
+            let state = dealt.transition.state;
+            let cards = dealt.transition.cards;
+            assert_eq!(
+                state.opening(),
+                expected_opening,
+                "seed {seed}: dealt opening rule for hand {hand}"
+            );
+            let leader = state.turn();
+            match expected_opening {
+                OpeningRule::ThreeOfDiamonds => assert!(
+                    cards.cards_in(Zone::Hand(leader)).contains(&opening_card()),
+                    "seed {seed}: hand {hand} leader does not hold 3♦"
+                ),
+                OpeningRule::PreviousWinnerLeads(winner) => assert_eq!(
+                    leader, winner,
+                    "seed {seed}: hand {hand} is not led by the previous winner"
+                ),
+            }
+            let (state, cards, first_seat, first_cards) =
+                play_random_hand(state, cards, &mut rng, seed);
+            assert_eq!(
+                first_seat, leader,
+                "seed {seed}: hand {hand} opening play is not by the leader"
+            );
+            if expected_opening == OpeningRule::ThreeOfDiamonds {
+                assert!(
+                    first_cards.contains(&opening_card()),
+                    "seed {seed}: hand {hand} opening play misses 3♦"
+                );
+            }
+            let result = run
+                .finish_hand(&state, &cards)
+                .unwrap_or_else(|error| panic!("seed {seed}: finish_hand failed: {error}"));
+            let winner = result.winner().expect("a completed hand has a winner");
+            assert_eq!(
+                Some(winner),
+                state.finish_order().first().copied(),
+                "seed {seed}: recorded winner for hand {hand}"
+            );
+            assert_eq!(
+                run.previous_winner(),
+                Some(winner),
+                "seed {seed}: previous winner after hand {hand}"
+            );
+            wins[(winner.0 - 1) as usize] += 1;
+            assert_eq!(
+                run.standings(),
+                wins,
+                "seed {seed}: standings after hand {hand}"
+            );
+            assert_eq!(
+                run.standings().iter().sum::<u32>(),
+                hand,
+                "seed {seed}: standings total after hand {hand}"
+            );
+        }
+        assert_eq!(run.hand_number, HANDS + 1, "seed {seed}: final numbering");
+        assert_eq!(
+            run.results.len(),
+            HANDS as usize,
+            "seed {seed}: final results"
+        );
+    }
+}
+
+#[test]
+fn random_walk_run_chains_hands_by_previous_winner() {
+    run_walk_run(false, false);
+}
+
+#[test]
+fn random_walk_run_three_diamonds_every_hand() {
+    run_walk_run(true, false);
+}
+
+#[test]
+fn random_walk_run_stop_on_first_out() {
+    run_walk_run(false, true);
+}
+
+#[test]
+fn random_walk_run_three_diamonds_every_hand_and_stop_on_first_out() {
+    run_walk_run(true, true);
 }
