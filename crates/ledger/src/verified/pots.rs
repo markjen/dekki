@@ -1954,3 +1954,42 @@ verus! {
         }
     }
 }
+
+/// Whether a seat past the hand's seat count is empty:
+/// exactly when its `stack`, `street_bet`, and `contribution`
+/// are all zero. The Hold'em deal zeroes every per-seat array
+/// past the seat count and every action writer touches only
+/// seated seats, so no action sequence parks chips there.
+/// Chips on an unseated seat are not harmless padding:
+/// conservation sums the whole arrays, so they pass it with a
+/// matching inflated `issued` total, while fold-win
+/// settlement sums all contribution — the winner would
+/// collect escrow no seated player posted — and showdown
+/// decomposes only seated contributions before zeroing the
+/// rest, burning unseated escrow and stranding an unseated
+/// stack. The Hold'em module calls this for every seat past
+/// the count in its live-turn guard, so a restored state
+/// carrying such chips admits no action by the same proved
+/// predicate rather than an inline disjunction.
+#[cfg(not(dekki_verus))]
+pub fn unseated_seat_is_empty(stack: u64, street_bet: u64, contribution: u64) -> bool {
+    stack == 0 && street_bet == 0 && contribution == 0
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning emptiness to exactly the engine's unseated-seat
+// invariant — no stack, street bet, or contribution past the seat
+// count.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn unseated_seat_is_empty(
+        stack: u64,
+        street_bet: u64,
+        contribution: u64,
+    ) -> (result: bool)
+        ensures
+            result == (stack == 0 && street_bet == 0 && contribution == 0),
+    {
+        stack == 0 && street_bet == 0 && contribution == 0
+    }
+}

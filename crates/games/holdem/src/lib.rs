@@ -505,9 +505,18 @@ impl State {
         }) {
             return false;
         }
-        if (usize::from(self.seats())..MAX_SEATS)
-            .any(|j| self.stacks[j] > 0 || self.street_bet[j] > 0 || self.contribution[j] > 0)
-        {
+        // Each seat past the count is checked by the
+        // Verus-proved `unseated_seat_is_empty` (#79): the deal
+        // zeroes every per-seat array past the seat count and
+        // actions only touch seated seats, so an unseated seat
+        // holds no stack, street bet, or contribution.
+        if (usize::from(self.seats())..MAX_SEATS).any(|j| {
+            !dekki_ledger::unseated_seat_is_empty(
+                self.stacks[j],
+                self.street_bet[j],
+                self.contribution[j],
+            )
+        }) {
             return false;
         }
         // The river aggressor is checked by the Verus-proved
