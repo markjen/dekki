@@ -164,7 +164,11 @@
 //! view never takes it below zero), and the stack after moving
 //! chips into the pot ([`stack_after_moving_to_pot`]: debiting
 //! a seat's stack by the amount escrowed is exact, and an
-//! amount above the stack is refused instead of wrapping).
+//! amount above the stack is refused instead of wrapping), and
+//! the street bet after moving chips into the pot
+//! ([`street_bet_after_moving_to_pot`]: crediting a seat's
+//! street bet by the amount escrowed is exact, and a sum above
+//! `u64::MAX` is refused instead of wrapping).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -2888,5 +2892,44 @@ verus! {
             },
     {
         stack.checked_sub(amount)
+    }
+}
+
+/// A seat's street bet after moving `amount` chips from its
+/// stack into the hand escrow: every blind, call, and wager
+/// credits the street bet by exactly the chips it debits from
+/// the stack, so the credit half of that move must neither
+/// create nor destroy chips. Engine states keep the street
+/// bet plus the amount moved within the chips issued at the
+/// deal, so the credit is an exact addition; a restored state
+/// whose street bet plus the amount moved overflows `u64` is
+/// refused (`None`) instead of wrapping or panicking. The
+/// Hold'em module calls this for the street-bet credit in its
+/// escrow move, so it keys on the proved credit rather than
+/// inline checked arithmetic.
+#[cfg(not(dekki_verus))]
+pub fn street_bet_after_moving_to_pot(street_bet: u64, amount: u64) -> Option<u64> {
+    street_bet.checked_add(amount)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the new street bet to exactly the old street
+// bet plus the amount moved when that sum fits — so the credit
+// adds precisely the chips the stack debit escrowed — and to
+// refusal exactly when the sum overflows `u64`, so the credit can
+// neither wrap nor invent chips for the pot.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn street_bet_after_moving_to_pot(street_bet: u64, amount: u64) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => (street_bet as int) + (amount as int) > u64::MAX as int,
+                Some(total) =>
+                    (total as int) == (street_bet as int) + (amount as int)
+                    && total >= street_bet
+                    && total >= amount,
+            },
+    {
+        street_bet.checked_add(amount)
     }
 }
