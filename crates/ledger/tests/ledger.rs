@@ -18,10 +18,10 @@ use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     best_rank, blind_payment, call_payment, check_is_free, contributes_to_layer, count_contributor,
     count_winner, eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer,
-    is_seated, is_tied_best, layer_amount, may_raise_after, min_full_wager_target,
-    next_clockwise_seat, next_last_full_raise, odd_chip_distance, opening_current_bet,
-    same_contributor_membership, seat_can_act, seat_is_contender, seat_needs_action,
-    seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount,
+    is_seated, is_tied_best, layer_amount, max_wager_target, may_raise_after,
+    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
+    opening_current_bet, same_contributor_membership, seat_can_act, seat_is_contender,
+    seat_needs_action, seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount,
     wager_additional_chips, wager_is_full, wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
@@ -1706,6 +1706,53 @@ fn wager_additional_chips_is_the_models_delta() {
             );
             if let Some(delta) = expected {
                 assert_eq!(street_bet + delta, target, "{target} {street_bet}");
+            }
+        }
+    }
+}
+
+#[test]
+fn max_wager_target_is_the_models_max_target() {
+    // The Verus contract (#79) pins the total to the model's
+    // `maxTarget == streetBet[p] + stack[p]` in
+    // `WagerTo(p, target)` (`spec/HoldemBetting.tla`). These cases
+    // pin the same total at the API the Hold'em module calls,
+    // including boundaries.
+    // A fresh street: the all-in total is the whole stack, and an
+    // empty stack behind nothing committed totals zero.
+    assert_eq!(max_wager_target(0, 100), Some(100));
+    assert_eq!(max_wager_target(0, 2), Some(2));
+    assert_eq!(max_wager_target(0, 0), Some(0));
+    // Over chips already committed, the total is their sum: a
+    // street bet of 10 with 90 behind reaches 100 all-in, and a
+    // seat with nothing behind is already at its total.
+    assert_eq!(max_wager_target(10, 90), Some(100));
+    assert_eq!(max_wager_target(10, 1), Some(11));
+    assert_eq!(max_wager_target(10, 0), Some(10));
+    // Ceiling values: a total landing exactly on the ceiling is
+    // representable from either side.
+    assert_eq!(max_wager_target(u64::MAX, 0), Some(u64::MAX));
+    assert_eq!(max_wager_target(0, u64::MAX), Some(u64::MAX));
+    assert_eq!(max_wager_target(u64::MAX - 1, 1), Some(u64::MAX));
+    // A total past the ceiling is refused: only a restored state
+    // can carry a street bet and stack that large together.
+    assert_eq!(max_wager_target(u64::MAX, 1), None);
+    assert_eq!(max_wager_target(1, u64::MAX), None);
+    assert_eq!(max_wager_target(u64::MAX, u64::MAX), None);
+    // Every total is exactly the model's `maxTarget` restated,
+    // and the gap above the street bet is the stack behind.
+    for street_bet in [0u64, 1, 2, 10, 90, u64::MAX - 1, u64::MAX] {
+        for stack in [0u64, 1, 2, 10, 90, u64::MAX] {
+            let expected = street_bet.checked_add(stack);
+            assert_eq!(
+                max_wager_target(street_bet, stack),
+                expected,
+                "{street_bet} {stack}"
+            );
+            if let Some(max_target) = expected {
+                assert!(max_target >= street_bet, "{street_bet} {stack}");
+                assert!(max_target >= stack, "{street_bet} {stack}");
+                assert_eq!(max_target - street_bet, stack, "{street_bet} {stack}");
             }
         }
     }

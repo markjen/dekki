@@ -99,6 +99,12 @@
 //! ([`next_last_full_raise`]: a full wager resizes `lastFullRaise`
 //! to its raise size over the current bet and a short all-in
 //! leaves it unchanged, the model's `newFullRaise` in
+//! `WagerTo(p, target)`), and the wager additional-chips amount
+//! ([`wager_additional_chips`]: the gap between a cumulative
+//! target and the street bet, the model's `delta` in
+//! `WagerTo(p, target)`), and the all-in total
+//! ([`max_wager_target`]: the street bet plus the whole stack
+//! behind, refusing overflow, the model's `maxTarget` in
 //! `WagerTo(p, target)`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
@@ -1555,5 +1561,55 @@ verus! {
         } else {
             None
         }
+    }
+}
+
+/// The all-in total a seat reaches by committing its whole
+/// remaining `stack` on top of what it has already committed this
+/// street: the model's `maxTarget == streetBet[p] + stack[p]` in
+/// `WagerTo(p, target)` (`spec/HoldemBetting.tla`). No legal wager
+/// target exceeds it (`target <= maxTarget`), a target equal to it
+/// is the all-in (`isAllIn == target = maxTarget`), and the gap
+/// between it and the street bet is exactly the stack behind, so
+/// wagering to it moves every remaining chip and leaves the seat
+/// with nothing behind. On a fresh street (`street_bet` zero) the
+/// all-in total is the whole stack; over chips already committed
+/// it is their sum.
+///
+/// `None` exactly when that total overflows `u64`: only a restored
+/// state can carry a street bet and stack that large together,
+/// since engine states cannot overflow (the deal-time stack sum
+/// is checked), and no all-in total is representable then. The
+/// Hold'em module calls this wherever it needs the all-in total —
+/// the total `legal_options` offers, the ceiling `check_wager`
+/// checks a target against, and the target an applied `AllIn`
+/// wagers to — so all three are the same proved amount the
+/// model's `maxTarget` names rather than an inline checked
+/// addition. ([`wager_range`] computes the same total internally
+/// under its own contract.)
+#[cfg(not(dekki_verus))]
+pub fn max_wager_target(street_bet: u64, stack: u64) -> Option<u64> {
+    street_bet.checked_add(stack)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the total to exactly the model's `maxTarget`
+// in `WagerTo(p, target)` — refusal exactly on overflow, and
+// otherwise the street bet plus the whole stack behind, at least
+// each of them.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn max_wager_target(street_bet: u64, stack: u64) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => (street_bet as int) + (stack as int) > u64::MAX as int,
+                Some(max_target) =>
+                    (max_target as int)
+                        == (street_bet as int) + (stack as int)
+                    && max_target >= street_bet
+                    && max_target >= stack,
+            },
+    {
+        street_bet.checked_add(stack)
     }
 }
