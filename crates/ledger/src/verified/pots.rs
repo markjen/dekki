@@ -68,7 +68,10 @@
 //! last full raise since it acted, the model's `MayRaise`), and
 //! the uncalled-excess amount ([`uncalled_excess_amount`]: a unique
 //! positive top street bet returns exactly its excess over the
-//! second-highest bet, the model's `UncalledInfo`).
+//! second-highest bet, the model's `UncalledInfo`), and the legal
+//! wager range ([`wager_range`]: the offered minimum-to-all-in
+//! target range, the model's `minFullTarget`/`maxTarget` in
+//! `WagerTo`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -917,6 +920,106 @@ verus! {
             None
         } else {
             Some(top - second)
+        }
+    }
+}
+
+/// The legal wager range a seat may wager to on this street: the
+/// cumulative street totals from the minimum offered target to the
+/// all-in total. The all-in total is the model's
+/// `maxTarget == streetBet[p] + stack[p]` and the minimum full
+/// bet/raise target is `minFullTarget == currentBet +
+/// lastFullRaise` in `WagerTo(p, target)`
+/// (`spec/HoldemBetting.tla`), where a legal target exceeds
+/// `currentBet`, does not exceed `maxTarget`, and is either full
+/// or all-in. The offered range is therefore
+/// `(min(minFullTarget, maxTarget), maxTarget)`: capped at the
+/// all-in total when only a short all-in raise is possible, so
+/// the range is never inverted and its top is exactly the all-in
+/// total. The minimum full target saturates (see
+/// [`min_full_wager_target`]), so an extreme restored state cannot
+/// wrap it below the current bet.
+///
+/// `None` when the all-in total overflows `u64` (a restored state;
+/// engine states cannot overflow, as the deal-time stack sum is
+/// checked) or does not exceed `current_bet`: the seat can at most
+/// call, so there is no bet or raise to offer. The caller still
+/// applies the model's other `WagerTo` guards (reopening and
+/// another contender with chips).
+#[cfg(not(dekki_verus))]
+pub fn wager_range(
+    street_bet: u64,
+    stack: u64,
+    current_bet: u64,
+    last_full_raise: u64,
+) -> Option<(u64, u64)> {
+    let max_target = street_bet.checked_add(stack)?;
+    if max_target <= current_bet {
+        None
+    } else {
+        let min_full = min_full_wager_target(current_bet, last_full_raise);
+        Some((
+            if min_full < max_target {
+                min_full
+            } else {
+                max_target
+            },
+            max_target,
+        ))
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the range to exactly the model's
+// `minFullTarget`/`maxTarget` — refusal exactly on overflow or an
+// all-in total that does not exceed the current bet, and otherwise
+// a non-inverted range topping out at the all-in total whose
+// minimum is the full-raise target, capped at that total when only
+// a short all-in raise is possible. The body calls the verified
+// `min_full_wager_target`, so its contract discharges the
+// saturation half.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn wager_range(
+        street_bet: u64,
+        stack: u64,
+        current_bet: u64,
+        last_full_raise: u64,
+    ) -> (result: Option<(u64, u64)>)
+        ensures
+            match result {
+                None => (street_bet as int) + (stack as int) > u64::MAX as int
+                    || (street_bet as int) + (stack as int)
+                        <= (current_bet as int),
+                Some((min_target, max_target)) =>
+                    (max_target as int)
+                        == (street_bet as int) + (stack as int)
+                    && max_target > current_bet
+                    && min_target >= current_bet
+                    && min_target <= max_target
+                    && ((current_bet as int) + (last_full_raise as int)
+                            <= (max_target as int)
+                        ==> (min_target as int)
+                            == (current_bet as int)
+                                + (last_full_raise as int))
+                    && ((current_bet as int) + (last_full_raise as int)
+                            > (max_target as int)
+                        ==> min_target == max_target),
+            },
+    {
+        let max_target = street_bet.checked_add(stack)?;
+        if max_target <= current_bet {
+            None
+        } else {
+            let min_full = min_full_wager_target(current_bet, last_full_raise);
+            Some((
+                if min_full < max_target {
+                    min_full
+                } else {
+                    max_target
+                },
+                max_target,
+            ))
         }
     }
 }
