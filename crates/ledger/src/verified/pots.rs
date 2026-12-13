@@ -1504,3 +1504,56 @@ verus! {
         }
     }
 }
+
+/// The additional chips a wager to cumulative street total
+/// `target` moves from the seat's stack into the pot: the model's
+/// `delta == target - streetBet[p]` in `WagerTo(p, target)`
+/// (`spec/HoldemBetting.tla`), where `street_bet` is what the seat
+/// has already committed on this street. The seat's street bet
+/// rises by exactly this amount to reach `target`, and its stack
+/// falls by the same amount, so no chips are created or lost in
+/// the move. An opening bet on a fresh street (`street_bet` zero)
+/// moves the whole target; a raise over chips already committed
+/// moves only the gap.
+///
+/// `None` when the target does not exceed the street bet: no
+/// legal wager reaches that case, since
+/// [`wager_target_is_legal`] floors the target above the street
+/// bet, and a target at or below it would move zero or negative
+/// chips. The Hold'em module calls this for the amount
+/// `check_wager` returns, so the chips an applied wager moves are
+/// the same proved amount the model's `delta` names rather than
+/// an inline subtraction.
+#[cfg(not(dekki_verus))]
+pub fn wager_additional_chips(target: u64, street_bet: u64) -> Option<u64> {
+    if target > street_bet {
+        Some(target - street_bet)
+    } else {
+        None
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the amount to exactly the model's `delta` in
+// `WagerTo(p, target)` — refusal exactly when the target does not
+// exceed the street bet, and otherwise the gap that raises the
+// street bet to the target.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn wager_additional_chips(target: u64, street_bet: u64) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => target <= street_bet,
+                Some(delta) =>
+                    target > street_bet
+                    && delta == target - street_bet
+                    && street_bet + delta == target,
+            },
+    {
+        if target > street_bet {
+            Some(target - street_bet)
+        } else {
+            None
+        }
+    }
+}

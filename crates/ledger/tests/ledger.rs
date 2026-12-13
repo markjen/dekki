@@ -21,8 +21,8 @@ use dekki_ledger::{
     is_seated, is_tied_best, layer_amount, may_raise_after, min_full_wager_target,
     next_clockwise_seat, next_last_full_raise, odd_chip_distance, opening_current_bet,
     same_contributor_membership, seat_can_act, seat_is_contender, seat_needs_action,
-    seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount, wager_is_full,
-    wager_range, wager_target_is_legal, winner_share,
+    seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount,
+    wager_additional_chips, wager_is_full, wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -1657,6 +1657,55 @@ fn next_last_full_raise_is_the_models_new_full_raise() {
                         "{is_full} {target} {current_bet} {last_full_raise}"
                     );
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn wager_additional_chips_is_the_models_delta() {
+    // The Verus contract (#79) pins the amount to the model's
+    // `delta == target - streetBet[p]` in `WagerTo(p, target)`
+    // (`spec/HoldemBetting.tla`). These cases pin the same amount
+    // at the API the Hold'em module calls, including boundaries.
+    // An opening bet on a fresh street moves the whole target.
+    assert_eq!(wager_additional_chips(2, 0), Some(2));
+    assert_eq!(wager_additional_chips(7, 0), Some(7));
+    // A raise over chips already committed moves only the gap:
+    // street bet 10 raised to the minimum full target 20, and
+    // larger; a short all-in to 19 moves 9.
+    assert_eq!(wager_additional_chips(20, 10), Some(10));
+    assert_eq!(wager_additional_chips(35, 10), Some(25));
+    assert_eq!(wager_additional_chips(19, 10), Some(9));
+    assert_eq!(wager_additional_chips(11, 10), Some(1));
+    // A target at or below the street bet moves no chips and is
+    // refused: no legal wager reaches it, since the target
+    // legality predicate floors the target above the street bet.
+    assert_eq!(wager_additional_chips(10, 10), None);
+    assert_eq!(wager_additional_chips(3, 10), None);
+    assert_eq!(wager_additional_chips(0, 0), None);
+    // Ceiling values: a wager to the ceiling over a street bet
+    // one below it moves one chip; over nothing it moves the
+    // whole ceiling.
+    assert_eq!(wager_additional_chips(u64::MAX, u64::MAX - 1), Some(1));
+    assert_eq!(wager_additional_chips(u64::MAX, 0), Some(u64::MAX));
+    assert_eq!(wager_additional_chips(u64::MAX, u64::MAX), None);
+    // Every amount is exactly the model's `delta` restated, and
+    // adding it to the street bet reaches the target.
+    for target in [0u64, 1, 2, 10, 11, 19, 20, 35, u64::MAX - 1, u64::MAX] {
+        for street_bet in [0u64, 2, 10, 20, u64::MAX] {
+            let expected = if target > street_bet {
+                Some(target - street_bet)
+            } else {
+                None
+            };
+            assert_eq!(
+                wager_additional_chips(target, street_bet),
+                expected,
+                "{target} {street_bet}"
+            );
+            if let Some(delta) = expected {
+                assert_eq!(street_bet + delta, target, "{target} {street_bet}");
             }
         }
     }
