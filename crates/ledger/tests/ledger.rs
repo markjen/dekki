@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
-    best_rank, call_payment, contributes_to_layer, count_contributor, count_winner,
+    best_rank, blind_payment, call_payment, contributes_to_layer, count_contributor, count_winner,
     eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
     is_tied_best, layer_amount, may_raise_after, min_full_wager_target, next_clockwise_seat,
     odd_chip_distance, same_contributor_membership, split_pot, uncalled_excess_amount, wager_range,
@@ -1231,6 +1231,38 @@ fn wager_range_is_the_models_wager_to_range() {
                     }
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn blind_payment_is_the_models_posted_blind() {
+    // The Verus contract (#79) pins the payment to the model's
+    // `sbAmt == Min(initStack[sbS], SmallBlind)` and
+    // `bbAmt == Min(initStack[bbS], BigBlind)` at the deal
+    // (`spec/HoldemBetting.tla`); these cases pin the same decision
+    // at the API the Hold'em module calls, including boundaries.
+    // A covering stack posts the full blind.
+    assert_eq!(blind_payment(100, 1), 1);
+    assert_eq!(blind_payment(100, 2), 2);
+    assert_eq!(blind_payment(2, 2), 2);
+    assert_eq!(blind_payment(u64::MAX, u64::MAX), u64::MAX);
+    // A short stack posts all-in for its whole stack.
+    assert_eq!(blind_payment(1, 2), 1);
+    assert_eq!(blind_payment(0, 2), 0);
+    assert_eq!(blind_payment(u64::MAX - 1, u64::MAX), u64::MAX - 1);
+    // A zero blind posts nothing, whatever the stack.
+    assert_eq!(blind_payment(100, 0), 0);
+    assert_eq!(blind_payment(0, 0), 0);
+    // Every payment is exactly the model's `Min(stack, blind)`:
+    // never above either, the whole stack when short, the full
+    // blind when covered.
+    for stack in [0u64, 1, 2, 6, 100, u64::MAX] {
+        for blind in [0u64, 1, 2, 6, 100, u64::MAX] {
+            let paid = blind_payment(stack, blind);
+            assert_eq!(paid, stack.min(blind), "{stack} {blind}");
+            assert!(paid <= stack, "{stack} {blind}");
+            assert!(paid <= blind, "{stack} {blind}");
         }
     }
 }
