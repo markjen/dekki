@@ -11,13 +11,16 @@
 //! A further walk probes illegal actions at every step and checks each
 //! is refused with the right error, leaving state and cards untouched.
 //! A dedicated walk also checks `legal_actions` and `automatic_action`
-//! against an independent subset oracle at every step, and another
-//! checks the per-viewer `view` data for every seat at every step.
+//! against an independent subset oracle at every step, another
+//! checks the per-viewer `view` data for every seat at every step,
+//! and another checks `hand_result` is `None` at every in-play step
+//! and exact at completion, with `tally_wins` over the accumulated
+//! results matching an independent win count.
 //! The seed is printed on failure, so a failing walk replays exactly.
 
 use dekki_game_bigtwo::{
-    Action, BigTwo, BigTwoConfig, BigTwoError, BigTwoRun, BigTwoViewData, Event, OpeningRule,
-    beats, card_key, classify, group_patterns, opening_card,
+    Action, BigTwo, BigTwoConfig, BigTwoError, BigTwoRun, BigTwoViewData, Event, HandResult,
+    OpeningRule, beats, card_key, classify, group_patterns, hand_result, opening_card, tally_wins,
 };
 use dekki_rules_core::{Card, DeterministicEntropy, GameModule, HandCards, Seat, Zone};
 
@@ -1292,4 +1295,159 @@ fn random_walk_illegal_actions_are_refused_with_the_right_error() {
     for (kind, count) in kinds.iter().zip(seen) {
         assert!(count > 0, "error kind {kind} was never probed");
     }
+}
+
+/// At every step of randomly played hands across the opening and
+/// ending variants, `hand_result` is `None` while the hand is in
+/// play — including after seats have finished but before the hand
+/// completes — and at completion it is exactly the state's finish
+/// order with the cards each seat still holds, its winner is the
+/// first finisher, and the cards left fit the ending that produced
+/// them (standard: first three empty-handed, last still holding;
+/// stop-on-first-out: winner empty-handed, the rest still holding,
+/// ranked by fewest left, ties by lower seat). `tally_wins` over
+/// the results accumulated across all the walks matches an
+/// independent win count after every hand. Until now `hand_result`
+/// was only asserted on scripted and hand-built restored states; a
+/// result that appeared early, named the wrong winner, or counted
+/// cards left in the wrong seat order over real play would never
+/// be noticed. Both endings must actually occur, so the walk
+/// cannot pass vacuously on one variant.
+#[test]
+fn random_walk_hand_result_lifecycle_and_tally() {
+    let module = BigTwo;
+    let configs = [
+        BigTwoConfig::default(),
+        BigTwoConfig {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(2)),
+            stop_on_first_out: true,
+            ..BigTwoConfig::default()
+        },
+        BigTwoConfig {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(3)),
+            three_diamonds_every_hand: true,
+            ..BigTwoConfig::default()
+        },
+        BigTwoConfig {
+            three_diamonds_every_hand: true,
+            stop_on_first_out: true,
+            ..BigTwoConfig::default()
+        },
+    ];
+    assert_eq!(tally_wins(&[]), [0; 4], "no results, no wins");
+    let mut results: Vec<HandResult> = Vec::new();
+    let mut wins = [0u32; 4];
+    let mut endings_seen = [false; 2];
+    for (variant, config) in configs.iter().enumerate() {
+        for seed in 0..8u64 {
+            let mut entropy = DeterministicEntropy::new(
+                seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    .wrapping_add(variant as u64 + 1),
+            );
+            let dealt = module
+                .deal(config, 4, &mut entropy)
+                .unwrap_or_else(|error| panic!("variant {variant} seed {seed}: deal: {error}"));
+            let mut state = dealt.transition.state;
+            let mut cards = dealt.transition.cards;
+            let mut rng = Rng(seed.wrapping_add(0x8CB9_2C1D_5F4A_7E03));
+            let mut steps = 0;
+            while !module.is_complete(&state) {
+                assert_eq!(
+                    hand_result(&state, &cards),
+                    None,
+                    "variant {variant} seed {seed} step {steps}: \
+                     a result exists before the hand completes"
+                );
+                steps += 1;
+                assert!(
+                    steps <= 500,
+                    "variant {variant} seed {seed}: hand did not finish"
+                );
+                let seat = state.turn();
+                let legal = module.legal_actions(&state, &cards, seat);
+                let action = legal[rng.below(legal.len())].clone();
+                let next = module
+                    .apply(&state, &cards, seat, &action)
+                    .unwrap_or_else(|error| {
+                        panic!("variant {variant} seed {seed}: legal action refused: {error}")
+                    });
+                state = next.state;
+                cards = next.cards;
+            }
+            assert!(steps > 0, "variant {variant} seed {seed}: no steps");
+            let cards_left: [u8; 4] = std::array::from_fn(|index| {
+                cards.cards_in(Zone::Hand(Seat(index as u8 + 1))).len() as u8
+            });
+            let result = hand_result(&state, &cards).unwrap_or_else(|| {
+                panic!("variant {variant} seed {seed}: completed hand has no result")
+            });
+            assert_eq!(
+                result,
+                HandResult {
+                    finish_order: state.finish_order().to_vec(),
+                    cards_left,
+                },
+                "variant {variant} seed {seed}: hand result"
+            );
+            let winner = result
+                .winner()
+                .unwrap_or_else(|| panic!("variant {variant} seed {seed}: result has no winner"));
+            assert_eq!(
+                winner, result.finish_order[0],
+                "variant {variant} seed {seed}: winner is the first finisher"
+            );
+            let left = |seat: Seat| result.cards_left[(seat.0 - 1) as usize];
+            if state.stop_on_first_out() {
+                endings_seen[1] = true;
+                assert_eq!(
+                    left(result.finish_order[0]),
+                    0,
+                    "variant {variant} seed {seed}: stop-on-first-out winner holds cards"
+                );
+                for pair in result.finish_order[1..].windows(2) {
+                    assert!(
+                        left(pair[0]) > 0 && left(pair[1]) > 0,
+                        "variant {variant} seed {seed}: \
+                         non-winner empty-handed under stop-on-first-out"
+                    );
+                    assert!(
+                        (left(pair[0]), pair[0].0) < (left(pair[1]), pair[1].0),
+                        "variant {variant} seed {seed}: \
+                         remaining seats not ranked by (cards left, seat)"
+                    );
+                }
+            } else {
+                endings_seen[0] = true;
+                for seat in &result.finish_order[..3] {
+                    assert_eq!(
+                        left(*seat),
+                        0,
+                        "variant {variant} seed {seed}: finisher {seat:?} holds cards"
+                    );
+                }
+                assert!(
+                    left(result.finish_order[3]) > 0,
+                    "variant {variant} seed {seed}: last seat holds no cards"
+                );
+            }
+            wins[(winner.0 - 1) as usize] += 1;
+            results.push(result);
+            assert_eq!(
+                tally_wins(&results),
+                wins,
+                "variant {variant} seed {seed}: tally after {} hands",
+                results.len()
+            );
+            assert_eq!(
+                tally_wins(&results).iter().sum::<u32>(),
+                results.len() as u32,
+                "variant {variant} seed {seed}: every hand counts exactly one win"
+            );
+        }
+    }
+    assert_eq!(
+        endings_seen,
+        [true, true],
+        "both endings must occur across the walks"
+    );
 }
