@@ -451,13 +451,16 @@ impl State {
         // model's `SmallBlind`/`BigBlind`/`lastFullRaise`
         // invariant (`spec/HoldemBetting.tla`) — positive
         // ordered blinds, and the last full raise between the
-        // big blind and `max(big_blind, current_bet)`.
+        // big blind and `max(big_blind, current_bet)`. The
+        // button's seat membership is the Verus-proved
+        // `is_seated` (#79): the model's `button \in Seats`
+        // (`spec/HoldemPots.tla`), which pot decomposition
+        // already refuses to settle without.
         if self.outcome.is_some()
             || self.folded[i]
             || self.stacks[i] == 0
             || self.contenders().len() < 2
-            || self.button.0 < 1
-            || self.button.0 > self.seats()
+            || !dekki_ledger::is_seated(u64::from(self.button.0), u64::from(self.seats()))
             || !dekki_ledger::blind_raise_consistent(
                 self.config.small_blind,
                 self.config.big_blind,
@@ -547,9 +550,9 @@ impl State {
         // preflop or at a zero bet. The per-seat values are
         // read only for a seated aggressor; the predicate
         // refuses an off-table seat on the range alone.
-        let seated_aggressor = self
-            .last_aggressor
-            .filter(|aggressor| aggressor.0 >= 1 && aggressor.0 <= self.seats());
+        let seated_aggressor = self.last_aggressor.filter(|aggressor| {
+            dekki_ledger::is_seated(u64::from(aggressor.0), u64::from(self.seats()))
+        });
         let aggressor_ok = dekki_ledger::aggressor_consistent(
             self.street == Street::Preflop,
             self.last_aggressor.map(|seat| u64::from(seat.0)),
@@ -599,7 +602,8 @@ impl State {
     /// by at least `last_full_raise` since it last acted.
     #[must_use]
     pub fn may_raise(&self, seat: Seat) -> bool {
-        if seat.0 < 1 || seat.0 > self.seats() {
+        // Seat membership is the Verus-proved `is_seated` (#79).
+        if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(self.seats())) {
             return false;
         }
         // The reopening decision is the Verus-proved
@@ -886,9 +890,9 @@ impl Holdem {
         assert!(
             eligible.len() >= 2
                 && eligible.contains(&button)
-                && eligible
-                    .iter()
-                    .all(|seat| seat.0 >= 1 && seat.0 <= seat_count)
+                && eligible.iter().all(|seat| {
+                    dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count))
+                })
                 && eligible
                     .iter()
                     .enumerate()
@@ -946,7 +950,12 @@ impl Holdem {
         if eligible.len() < 2 {
             return Err(Error::TooFewPlayers);
         }
-        if button.0 < 1 || button.0 > seats || stacks[State::idx(button)] == 0 {
+        // Button membership is the Verus-proved `is_seated`
+        // (#79); the stack read stays behind it, so an
+        // off-table button never indexes the stacks.
+        if !dekki_ledger::is_seated(u64::from(button.0), u64::from(seats))
+            || stacks[State::idx(button)] == 0
+        {
             return Err(Error::DeadButtonUnsupported);
         }
         let issued = stacks
@@ -1052,7 +1061,8 @@ impl Holdem {
     /// The exact legal options for `seat` (see [`LegalOptions`]).
     #[must_use]
     pub fn legal_options(&self, state: &State, seat: Seat) -> LegalOptions {
-        if seat.0 < 1 || seat.0 > state.seats() {
+        // Seat membership is the Verus-proved `is_seated` (#79).
+        if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats())) {
             return LegalOptions::default();
         }
         if state.phase != Phase::Betting || state.turn != Some(seat) {
@@ -1582,7 +1592,8 @@ impl GameModule for Holdem {
         if state.phase == Phase::Complete {
             return Err(Error::HandComplete);
         }
-        if seat.0 < 1 || seat.0 > state.seats() {
+        // Seat membership is the Verus-proved `is_seated` (#79).
+        if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats())) {
             return Err(Error::NotSeated(seat));
         }
         if state.turn != Some(seat) {
