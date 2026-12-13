@@ -19,10 +19,10 @@ use dekki_ledger::{
     best_rank, blind_payment, call_payment, check_is_free, contributes_to_layer, count_contributor,
     count_winner, eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer,
     is_seated, is_tied_best, layer_amount, may_raise_after, min_full_wager_target,
-    next_clockwise_seat, odd_chip_distance, opening_current_bet, same_contributor_membership,
-    seat_can_act, seat_is_contender, seat_needs_action, seat_owes_chips, split_pot,
-    street_ready_to_close, uncalled_excess_amount, wager_is_full, wager_range,
-    wager_target_is_legal, winner_share,
+    next_clockwise_seat, next_last_full_raise, odd_chip_distance, opening_current_bet,
+    same_contributor_membership, seat_can_act, seat_is_contender, seat_needs_action,
+    seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount, wager_is_full,
+    wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -1603,6 +1603,61 @@ fn wager_is_full_is_the_models_is_full() {
                 target >= min_full_target,
                 "{target} {min_full_target}"
             );
+        }
+    }
+}
+
+#[test]
+fn next_last_full_raise_is_the_models_new_full_raise() {
+    // The Verus contract (#79) pins the update to the model's
+    // `newFullRaise == IF isFull THEN target - currentBet ELSE
+    // lastFullRaise` in `WagerTo(p, target)`
+    // (`spec/HoldemBetting.tla`). These cases pin the same
+    // update at the API the Hold'em module calls, including
+    // boundaries. Current bet 10, last full raise 10, so the
+    // minimum full target is 20.
+    // A full wager resizes the last full raise to its size over
+    // the current bet: exactly the minimum, and larger.
+    assert_eq!(next_last_full_raise(true, 20, 10, 10), 10);
+    assert_eq!(next_last_full_raise(true, 35, 10, 10), 25);
+    // An opening bet on a fresh street: current bet 0, last full
+    // raise the big blind 2.
+    assert_eq!(next_last_full_raise(true, 2, 0, 2), 2);
+    assert_eq!(next_last_full_raise(true, 7, 0, 2), 7);
+    // A short all-in below the minimum full target leaves the
+    // last full raise unchanged, however close it comes.
+    assert_eq!(next_last_full_raise(false, 19, 10, 10), 10);
+    assert_eq!(next_last_full_raise(false, 11, 10, 10), 10);
+    assert_eq!(next_last_full_raise(false, 1, 0, 2), 2);
+    // A target at or below the current bet is never a legal
+    // wager; classified full, it saturates to a zero-size raise
+    // instead of underflowing, and classified short it still
+    // leaves the last full raise unchanged.
+    assert_eq!(next_last_full_raise(true, 10, 10, 10), 0);
+    assert_eq!(next_last_full_raise(true, 3, 10, 10), 0);
+    assert_eq!(next_last_full_raise(false, 3, 10, 10), 10);
+    // Ceiling values: a full wager to the ceiling over a current
+    // bet one below it is a one-chip raise size.
+    assert_eq!(next_last_full_raise(true, u64::MAX, u64::MAX - 1, 10), 1);
+    assert_eq!(next_last_full_raise(false, u64::MAX, 0, u64::MAX), u64::MAX);
+    // Every update is exactly the model's `newFullRaise`
+    // restated, with the saturating subtraction.
+    for is_full in [false, true] {
+        for target in [0u64, 1, 2, 10, 11, 19, 20, 35, u64::MAX - 1, u64::MAX] {
+            for current_bet in [0u64, 2, 10, u64::MAX] {
+                for last_full_raise in [0u64, 2, 10, u64::MAX] {
+                    let expected = if is_full {
+                        target.saturating_sub(current_bet)
+                    } else {
+                        last_full_raise
+                    };
+                    assert_eq!(
+                        next_last_full_raise(is_full, target, current_bet, last_full_raise),
+                        expected,
+                        "{is_full} {target} {current_bet} {last_full_raise}"
+                    );
+                }
+            }
         }
     }
 }

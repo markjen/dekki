@@ -95,6 +95,10 @@
 //! most the all-in total, and full or all-in), and the full-raise
 //! classification predicate ([`wager_is_full`]: the target reaches
 //! the minimum full target, the model's `isFull` in
+//! `WagerTo(p, target)`), and the last-full-raise update
+//! ([`next_last_full_raise`]: a full wager resizes `lastFullRaise`
+//! to its raise size over the current bet and a short all-in
+//! leaves it unchanged, the model's `newFullRaise` in
 //! `WagerTo(p, target)`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
@@ -1437,5 +1441,66 @@ verus! {
             result == (target >= min_full_target),
     {
         target >= min_full_target
+    }
+}
+
+/// The `lastFullRaise` a wager to cumulative street total
+/// `target` leaves behind: the model's
+/// `newFullRaise == IF isFull THEN target - currentBet ELSE
+/// lastFullRaise` in `WagerTo(p, target)`
+/// (`spec/HoldemBetting.tla`), where `isFull` is
+/// [`wager_is_full`]. A full bet or raise resizes the last full
+/// raise to its own size over the current bet — the amount the
+/// next full raise must at least match, measured from the new
+/// current bet — while a short all-in below the minimum full
+/// target leaves it unchanged, so it neither reopens the action
+/// nor shrinks the next minimum raise. The subtraction saturates,
+/// so a target at or below the current bet (never a legal wager:
+/// [`wager_target_is_legal`] requires `target > currentBet`)
+/// counts as a zero-size raise instead of underflowing. The
+/// Hold'em module calls this when applying a wager, so the
+/// recorded raise size is the same proved update the model's
+/// `newFullRaise` names rather than an inline conditional
+/// subtraction.
+#[cfg(not(dekki_verus))]
+pub fn next_last_full_raise(
+    is_full: bool,
+    target: u64,
+    current_bet: u64,
+    last_full_raise: u64,
+) -> u64 {
+    if is_full {
+        target.saturating_sub(current_bet)
+    } else {
+        last_full_raise
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the update to exactly the model's
+// `newFullRaise` in `WagerTo(p, target)` — a full wager leaves
+// `target - currentBet` (saturating at zero for a target at or
+// below the current bet, which no legal wager reaches), and a
+// short all-in leaves `lastFullRaise` unchanged.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn next_last_full_raise(
+        is_full: bool,
+        target: u64,
+        current_bet: u64,
+        last_full_raise: u64,
+    ) -> (result: u64)
+        ensures
+            !is_full ==> result == last_full_raise,
+            is_full && target >= current_bet
+                ==> result == target - current_bet
+                    && current_bet + result == target,
+            is_full && target < current_bet ==> result == 0,
+    {
+        if is_full {
+            target.saturating_sub(current_bet)
+        } else {
+            last_full_raise
+        }
     }
 }
