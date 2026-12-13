@@ -966,11 +966,10 @@ impl Holdem {
         let street_bet = state.street_bet[i];
         let stack = state.stacks[i];
         let check = street_bet == state.current_bet;
-        let call_amount = if street_bet < state.current_bet {
-            Some(stack.min(state.current_bet - street_bet))
-        } else {
-            None
-        };
+        // The exact call amount is the Verus-proved `call_payment`
+        // (#79): the model's `Min(stack[p], owed)` in `Call(p)`
+        // (`spec/HoldemBetting.tla`), `None` when nothing is owed.
+        let call_amount = dekki_ledger::call_payment(stack, state.current_bet, street_bet);
         let fold = call_amount.is_some();
         // A restored state may carry a street bet and stack whose total
         // overflows `u64`; no wager or all-in total is representable
@@ -1446,11 +1445,17 @@ impl GameModule for Holdem {
                 events.push(Event::Checked { seat });
             }
             Action::Call => {
-                if next.street_bet[i] >= next.current_bet {
+                // The Verus-proved `call_payment` (#79) decides what
+                // the call pays — the model's `Min(stack[p], owed)`
+                // in `Call(p)` (`spec/HoldemBetting.tla`) — and
+                // refuses (`None`) when nothing is owed.
+                let Some(paid) = dekki_ledger::call_payment(
+                    next.stacks[i],
+                    next.current_bet,
+                    next.street_bet[i],
+                ) else {
                     return Err(Error::IllegalAction);
-                }
-                let owed = next.current_bet - next.street_bet[i];
-                let paid = next.stacks[i].min(owed);
+                };
                 self.move_to_pot(&mut next, seat, paid)?;
                 next.last_acted_bet[i] = Some(next.street_bet[i]);
                 events.push(Event::Called {

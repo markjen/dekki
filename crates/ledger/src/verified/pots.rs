@@ -56,7 +56,10 @@
 //! `1..=seat_count`, the model's `Seats`), and the clockwise seat
 //! successor ([`next_clockwise_seat`]: a seated seat advances by one
 //! and the last seat wraps to seat 1, the model's `NextCW`), and the
-//! Hold'em module calls them for every layer instead of comparing or
+//! exact call amount ([`call_payment`]: a call pays the lesser of
+//! the stack behind and what is owed, the model's
+//! `Min(stack[p], owed)` in `Call(p)`, `spec/HoldemBetting.tla`).
+//! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
 
@@ -715,6 +718,60 @@ verus! {
             1
         } else {
             seat + 1
+        }
+    }
+}
+
+/// The exact chips a call pays: a seat that has committed
+/// `street_bet` on this street against a `current_bet` owes the
+/// difference, and pays it in full when its `stack` covers it, or
+/// its whole stack when short — an all-in call for less. That is
+/// the model's `paid == Min(stack[p], owed)` with
+/// `owed == currentBet - streetBet[p]` in `Call(p)`
+/// (`spec/HoldemBetting.tla`), the server-computed exact call
+/// amount the view carries (`CallOption`). The payment never
+/// exceeds the stack behind or the amount owed, so a call cannot
+/// overpay into the pot or commit chips the seat does not hold.
+///
+/// `None` when nothing is owed (`street_bet >= current_bet`): the
+/// seat has matched (or, in a restored state, over-matched) the
+/// bet, so there is no call to make and the caller offers check or
+/// refuses the action instead.
+#[cfg(not(dekki_verus))]
+pub fn call_payment(stack: u64, current_bet: u64, street_bet: u64) -> Option<u64> {
+    if street_bet >= current_bet {
+        None
+    } else if stack < current_bet - street_bet {
+        Some(stack)
+    } else {
+        Some(current_bet - street_bet)
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the payment to the model's `Min(stack, owed)` —
+// refusal exactly when nothing is owed, the whole stack exactly
+// when short, and exactly what is owed when the stack covers it.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn call_payment(stack: u64, current_bet: u64, street_bet: u64) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => street_bet >= current_bet,
+                Some(paid) =>
+                    street_bet < current_bet
+                    && paid <= stack
+                    && paid <= current_bet - street_bet
+                    && (stack < current_bet - street_bet ==> paid == stack)
+                    && (stack >= current_bet - street_bet ==> paid == current_bet - street_bet),
+            },
+    {
+        if street_bet >= current_bet {
+            None
+        } else if stack < current_bet - street_bet {
+            Some(stack)
+        } else {
+            Some(current_bet - street_bet)
         }
     }
 }

@@ -16,9 +16,10 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
-    best_rank, contributes_to_layer, count_contributor, count_winner, eligible_for_layer,
-    extend_layer_amount, is_new_level, is_refund_layer, is_seated, is_tied_best, layer_amount,
-    next_clockwise_seat, odd_chip_distance, same_contributor_membership, split_pot, winner_share,
+    best_rank, call_payment, contributes_to_layer, count_contributor, count_winner,
+    eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
+    is_tied_best, layer_amount, next_clockwise_seat, odd_chip_distance,
+    same_contributor_membership, split_pot, winner_share,
 };
 use proptest::prelude::*;
 
@@ -961,6 +962,50 @@ fn next_clockwise_seat_advances_and_wraps() {
             let next = next_clockwise_seat(seat, seat_count);
             assert!(is_seated(next, seat_count), "{seat} of {seat_count}");
             assert_eq!(next, seat % seat_count + 1);
+        }
+    }
+}
+
+#[test]
+fn call_payment_pays_the_lesser_of_stack_and_owed() {
+    // The Verus contract (#79) pins the payment to the model's
+    // `paid == Min(stack[p], owed)` in `Call(p)`
+    // (`spec/HoldemBetting.tla`); these cases pin the same decision
+    // at the API the Hold'em module calls, including the boundaries.
+    // A covering stack pays exactly what is owed.
+    assert_eq!(call_payment(100, 2, 0), Some(2));
+    assert_eq!(call_payment(100, 8, 6), Some(2));
+    // A stack exactly covering what is owed pays it all.
+    assert_eq!(call_payment(2, 2, 0), Some(2));
+    assert_eq!(call_payment(2, 8, 6), Some(2));
+    // A short stack pays its whole stack: an all-in call for less.
+    assert_eq!(call_payment(1, 2, 0), Some(1));
+    assert_eq!(call_payment(1, 8, 6), Some(1));
+    assert_eq!(call_payment(0, 2, 0), Some(0));
+    // Nothing owed — matched, over-matched, or no bet — is no call.
+    assert_eq!(call_payment(100, 2, 2), None);
+    assert_eq!(call_payment(100, 2, 8), None);
+    assert_eq!(call_payment(100, 0, 0), None);
+    assert_eq!(call_payment(0, 0, 0), None);
+    // The extremes do not wrap: owing the whole `u64` range pays
+    // the stack, and a maximal stack pays exactly what is owed.
+    assert_eq!(call_payment(7, u64::MAX, 0), Some(7));
+    assert_eq!(call_payment(u64::MAX, u64::MAX, 0), Some(u64::MAX));
+    assert_eq!(call_payment(u64::MAX, u64::MAX, 1), Some(u64::MAX - 1));
+    assert_eq!(call_payment(u64::MAX, 1, u64::MAX), None);
+    // Every payment is bounded by both the stack and what is owed,
+    // and equals one of them.
+    for stack in [0u64, 1, 2, 5, 100] {
+        for current_bet in [0u64, 1, 2, 8, 100] {
+            for street_bet in [0u64, 1, 2, 8, 100] {
+                match call_payment(stack, current_bet, street_bet) {
+                    None => assert!(street_bet >= current_bet),
+                    Some(paid) => {
+                        let owed = current_bet - street_bet;
+                        assert_eq!(paid, stack.min(owed), "{stack} {current_bet} {street_bet}");
+                    }
+                }
+            }
         }
     }
 }
