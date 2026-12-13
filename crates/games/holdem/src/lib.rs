@@ -473,12 +473,19 @@ impl State {
         }) {
             return false;
         }
+        // Each seat's marker is checked by the Verus-proved
+        // `last_acted_marker_consistent` (#79): the model's
+        // `lastActedBet` invariant (`spec/HoldemBetting.tla`) — a
+        // present marker equals the seat's street bet, and a
+        // missing marker only preflop (blinds) or with nothing
+        // wagered this street.
         if (1..=self.seats()).any(|n| {
             let j = Self::idx(Seat(n));
-            self.last_acted_bet[j].is_some_and(|marker| marker != self.street_bet[j])
-                || (self.street != Street::Preflop
-                    && self.street_bet[j] > 0
-                    && self.last_acted_bet[j].is_none())
+            !dekki_ledger::last_acted_marker_consistent(
+                self.last_acted_bet[j],
+                self.street_bet[j],
+                self.street == Street::Preflop,
+            )
         }) {
             return false;
         }
