@@ -108,8 +108,12 @@
 //! `WagerTo(p, target)`), and the offered all-in total
 //! ([`offered_all_in_total`]: that total offered exactly when
 //! chips remain behind and it is legal as a call not exceeding
-//! the current bet or as a wager, the model's `Call(p)` and
-//! `WagerTo(p, maxTarget)` cases).
+//! the the current bet or as a wager, the model's `Call(p)` and
+//! `WagerTo(p, maxTarget)` cases), and the wager-offer guard
+//! ([`wager_may_be_offered`]: a bet or raise may be offered
+//! exactly when action has reopened for the seat and another
+//! contender still holds chips, the `MayRaise` and other-`CanAct`
+//! guards of the model's `WagerTo(p, target)`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -1694,5 +1698,40 @@ verus! {
             }
             _ => None,
         }
+    }
+}
+
+/// Whether a bet or raise may be offered to a seat at all:
+/// exactly when action has reopened for it (`may_raise`,
+/// [`may_raise_after`]: the model's
+/// `MayRaise(p, lastActedBet, currentBet, lastFullRaise)` in
+/// `WagerTo(p, target)`, `spec/HoldemBetting.tla`) and another
+/// contender still holds chips (`other_can_act`: the model's
+/// `\E q \in CanAct(folded, stack) : q # p`, per-seat
+/// [`seat_can_act`]). With action not reopened — the seat
+/// already acted and the bet has not risen by a full raise
+/// since — or with no other contender holding chips to call
+/// it, no wager target is legal however large the stack
+/// behind; the remaining `WagerTo` guards on the target
+/// itself are [`wager_target_is_legal`]. The Hold'em module
+/// calls this both for the wager range `legal_options`
+/// offers and for the refusal guard in `check_wager`, so the
+/// offered and applied decisions are the same proved
+/// predicate rather than inline conjunctions.
+#[cfg(not(dekki_verus))]
+pub fn wager_may_be_offered(may_raise: bool, other_can_act: bool) -> bool {
+    may_raise && other_can_act
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the offer decision to exactly the model's
+// `MayRaise` and other-`CanAct` guards in `WagerTo(p, target)`.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn wager_may_be_offered(may_raise: bool, other_can_act: bool) -> (result: bool)
+        ensures
+            result == (may_raise && other_can_act),
+    {
+        may_raise && other_can_act
     }
 }
