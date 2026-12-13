@@ -669,7 +669,9 @@ fn current_combination(state: &BigTwoState) -> Option<Option<Combination>> {
 /// or finished, and the turn belongs to the opening leader (the 3♦
 /// holder, or the previous winner), while once the opening is done at
 /// least one card has been played, and the opening rule names a real
-/// leader for the whole hand (see [`opening_rule_is_legal`]); the
+/// leader for the whole hand (see [`opening_rule_is_legal`]); a
+/// current play containing 3♦ under the 3♦ rule is the opening play
+/// itself, so the discard is still empty; the
 /// finish order is exactly the empty-handed seats (nobody, under
 /// stop-on-first-out, whose hand
 /// ends at the first empty hand; at least two active seats otherwise),
@@ -768,6 +770,19 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
                 OpeningRule::PreviousWinnerLeads(winner) => state.turn == winner,
             }
     };
+    // Under the 3♦ rule the opening combination contains 3♦, and 3♦
+    // can be played only once, so a current play containing it is the
+    // opening play itself: no combination has been beaten or passed
+    // around yet, and the discard — where `Play` and the lead-reset
+    // branch of `Pass` put a combination leaving the table — is
+    // still empty. (With the discard empty, card conservation and
+    // the hand-size checks above already pin every other hand at 13
+    // and the owner's at 13 minus the opening combination.) Under
+    // the previous-winner rule 3♦ is an ordinary card and can reach
+    // the table at any point.
+    let opening_play_is_first = !matches!(state.opening, OpeningRule::ThreeOfDiamonds)
+        || !state.current_play.contains(&opening_card())
+        || cards.cards_in(Zone::Discard).is_empty();
     // `Play` and `Pass` advance the turn clockwise to the next
     // eligible seat (`NextClockwise` over the active, unpassed seats
     // other than the owner), so the seats strictly clockwise between
@@ -827,6 +842,7 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
         && !state.has_passed(state.turn)
         && passed_are_active
         && opening_is_consistent
+        && opening_play_is_first
         && current_combination(state).is_some()
 }
 
@@ -3419,5 +3435,99 @@ mod tests {
                 "pass refused against {state:?}"
             );
         }
+    }
+
+    #[test]
+    fn restored_state_with_opening_card_on_table_and_cards_discarded_refuses() {
+        // Under the 3♦ opening rule the opening combination contains
+        // 3♦, and 3♦ can be played only once, so a current play
+        // containing it is the opening play itself: nothing has been
+        // beaten or passed around yet, so the discard is still empty
+        // (`Play`/`Pass` in `spec/BigTwo.tla` move a beaten or
+        // passed-around combination off the table, and no card ever
+        // returns). A restored state with 3♦ on the table and a card
+        // already in the discard names a hand no legal play produced
+        // and must refuse instead of being played on.
+        let module = engine();
+        let cards = mockup_deal();
+        // Seat 1 holds 3♦ in the mockup deal and opens with it.
+        let base = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
+        let opened = module
+            .apply(
+                &base,
+                &cards,
+                Seat(1),
+                &Action::Play(vec![card(Rank::Three, Suit::Diamonds)]),
+            )
+            .expect("seat 1 opens with 3♦");
+        assert_eq!(opened.state.turn(), Seat(2));
+        assert!(
+            !module
+                .legal_actions(&opened.state, &opened.cards, Seat(2))
+                .is_empty(),
+            "the genuine opening play is playable"
+        );
+
+        // The same state with one more card already discarded — from
+        // a following seat's hand, or from the opener's own — is not.
+        for from in [Seat(1), Seat(3)] {
+            let mut tampered = opened.cards.clone();
+            let extra = cards_in(&tampered, from)[0];
+            tampered
+                .move_card(extra, Zone::Hand(from), Zone::Discard)
+                .expect("move a card to the discard");
+            assert!(
+                module
+                    .legal_actions(&opened.state, &tampered, Seat(2))
+                    .is_empty(),
+                "no legal actions with {extra} discarded under the opening play"
+            );
+            assert_eq!(
+                module.automatic_action(&opened.state, &tampered, Seat(2)),
+                None
+            );
+            assert_eq!(
+                module
+                    .apply(&opened.state, &tampered, Seat(2), &Action::Pass)
+                    .map(|_| ()),
+                Err(BigTwoError::IllegalCombination)
+            );
+        }
+
+        // Control: under the previous-winner rule 3♦ is an ordinary
+        // card, so it can reach the table after other cards were
+        // discarded. Seat 1 (the previous winner) opens with 3♣,
+        // everyone passes, and seat 1 then leads 3♦ over the
+        // discarded 3♣.
+        let winner_base = initial_state(&cards, OpeningRule::PreviousWinnerLeads(Seat(1)));
+        let mut transition = module
+            .apply(
+                &winner_base,
+                &cards,
+                Seat(1),
+                &Action::Play(vec![card(Rank::Three, Suit::Clubs)]),
+            )
+            .expect("the previous winner opens");
+        for seat in [Seat(2), Seat(3), Seat(4)] {
+            transition = module
+                .apply(&transition.state, &transition.cards, seat, &Action::Pass)
+                .expect("pass on 3♣");
+        }
+        assert_eq!(transition.state.turn(), Seat(1));
+        let transition = module
+            .apply(
+                &transition.state,
+                &transition.cards,
+                Seat(1),
+                &Action::Play(vec![card(Rank::Three, Suit::Diamonds)]),
+            )
+            .expect("seat 1 leads 3♦ on the fresh lead");
+        assert_eq!(transition.state.turn(), Seat(2));
+        assert!(
+            !module
+                .legal_actions(&transition.state, &transition.cards, Seat(2))
+                .is_empty(),
+            "3♦ on the table over a discard is legal under the previous-winner rule"
+        );
     }
 }
