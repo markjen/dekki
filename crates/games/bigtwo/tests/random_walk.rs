@@ -302,3 +302,34 @@ fn random_walk_previous_winner_leads_and_stop_on_first_out() {
         false,
     );
 }
+
+#[test]
+fn random_walk_three_diamonds_every_hand_overrides_previous_winner() {
+    // The leader-selectable alternative (`docs/rules/big-two.md`):
+    // with `three_diamonds_every_hand` set, 3♦ opens the hand even
+    // when the config still carries the previous hand's winner, so
+    // the walk requires the opening play to contain 3♦ exactly as
+    // in hand 1. No earlier walk sets the toggle, so the override
+    // in `deal` was only exercised by unit tests, never over full
+    // hands.
+    run_walk(
+        BigTwoConfig {
+            opening: dekki_game_bigtwo::OpeningRule::PreviousWinnerLeads(Seat(2)),
+            three_diamonds_every_hand: true,
+            ..BigTwoConfig::default()
+        },
+        true,
+    );
+}
+
+#[test]
+fn random_walk_three_diamonds_every_hand_and_stop_on_first_out() {
+    run_walk(
+        BigTwoConfig {
+            opening: dekki_game_bigtwo::OpeningRule::PreviousWinnerLeads(Seat(2)),
+            three_diamonds_every_hand: true,
+            stop_on_first_out: true,
+        },
+        true,
+    );
+}
