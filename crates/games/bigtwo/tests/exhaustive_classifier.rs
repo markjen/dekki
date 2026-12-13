@@ -15,6 +15,12 @@
 //! not reach: every 1-, 2-, 3- and 4-card subset of the deck, checked
 //! against an oracle built from the pinned rank and suit orders, plus the
 //! comparator over every ordered pair of legal singles, pairs and triples.
+//!
+//! A third test checks every five-card hand against that same oracle
+//! per hand — kind, category and tie-break key — where the counts test
+//! above checks only the aggregate totals, so a classifier that swapped
+//! two categories (or mis-keyed a flush, house or four) while preserving
+//! the totals would still fail.
 
 use dekki_game_bigtwo::classify_selection;
 use dekki_game_bigtwo::{Combination, CombinationKind, beats, classify, classify_kind};
@@ -279,6 +285,169 @@ fn exhaustive_small_combination_classifier_and_comparator() {
             }
         }
     }
+}
+
+/// Oracle rank value (3 low, 2 high) from the pinned rank order.
+fn oracle_rank_value(card: Card) -> usize {
+    RANK_ORDER
+        .iter()
+        .position(|candidate| *candidate == card.rank())
+        .expect("every rank is in the pinned order")
+}
+
+/// Oracle suit value (♦ low, ♠ high) from the pinned suit order.
+fn oracle_suit_value(card: Card) -> usize {
+    SUIT_ORDER
+        .iter()
+        .position(|candidate| *candidate == card.suit())
+        .expect("every suit is in the pinned order")
+}
+
+/// Oracle kind and tie-break key for a five-card hand, derived from the
+/// pinned orders and the precedence in `docs/rules/big-two.md` (straight
+/// < flush < full house < four of a kind + 1 < straight flush), not from
+/// the crate's own classifier: a straight or straight flush keys by its
+/// highest card, a flush by its rank bitmask (ranks compared high-to-low,
+/// 2 high) times 4 plus its suit, a full house by its triple's rank, and
+/// four of a kind by the four's rank — the pair and the kicker never
+/// break a tie.
+fn oracle_five_card(cards: &[Card]) -> Option<(CombinationKind, u32)> {
+    let mut counts = [0u8; 13];
+    for card in cards {
+        counts[oracle_rank_value(*card)] += 1;
+    }
+    let flush = cards.iter().all(|card| card.suit() == cards[0].suit());
+    let mut distinct = 0usize;
+    let mut lowest = usize::MAX;
+    let mut highest_rank = 0usize;
+    for (rank, count) in counts.iter().enumerate() {
+        if *count > 0 {
+            distinct += 1;
+            lowest = lowest.min(rank);
+            highest_rank = highest_rank.max(rank);
+        }
+    }
+    // Five distinct consecutive ranks, none of them a 2 (value 12, so the
+    // highest rank value in a straight is the ace at 11).
+    let straight = distinct == 5 && highest_rank - lowest == 4 && highest_rank <= 11;
+    let rank_with = |wanted: u8| counts.iter().position(|count| *count == wanted);
+    let highest = cards
+        .iter()
+        .map(|card| oracle_key(*card))
+        .max()
+        .expect("a five-card hand is non-empty");
+    let rank_key = |rank: usize| u32::try_from(rank).expect("rank value fits in u32");
+    if straight && flush {
+        Some((CombinationKind::StraightFlush, highest))
+    } else if let Some(quad) = rank_with(4) {
+        Some((CombinationKind::FourOfAKind, rank_key(quad)))
+    } else if let (Some(triple), Some(_pair)) = (rank_with(3), rank_with(2)) {
+        Some((CombinationKind::FullHouse, rank_key(triple)))
+    } else if flush {
+        let bitmask = cards
+            .iter()
+            .fold(0u32, |mask, card| mask | (1u32 << oracle_rank_value(*card)));
+        let suit = u32::try_from(oracle_suit_value(cards[0])).expect("suit value fits in u32");
+        Some((CombinationKind::Flush, bitmask * 4 + suit))
+    } else if straight {
+        Some((CombinationKind::Straight, highest))
+    } else {
+        None
+    }
+}
+
+#[test]
+fn exhaustive_five_card_classifier_and_key_oracle() {
+    let deck = Card::standard_deck();
+    assert_eq!(deck.len(), 52);
+    let mut totals = 0u64;
+    // Legal hands per category, straight through straight flush.
+    let mut legal_by_category = [0u64; 5];
+    let mut sampled_illegal = 0u64;
+    let mut hand = [deck[0]; 5];
+    let mut idx = [0usize, 1, 2, 3, 4];
+    loop {
+        for (slot, position) in idx.iter().enumerate() {
+            hand[slot] = deck[*position];
+        }
+        totals += 1;
+        let expected = oracle_five_card(&hand);
+        assert_eq!(
+            classify_kind(&hand),
+            expected.map(|(kind, _key)| kind),
+            "kind for {hand:?}"
+        );
+        match expected {
+            Some((kind, key)) => {
+                let category = match kind {
+                    CombinationKind::Straight => 1u8,
+                    CombinationKind::Flush => 2,
+                    CombinationKind::FullHouse => 3,
+                    CombinationKind::FourOfAKind => 4,
+                    CombinationKind::StraightFlush => 5,
+                    other => panic!("five-card oracle returned {other:?}"),
+                };
+                legal_by_category[usize::from(category) - 1] += 1;
+                assert_eq!(kind.category(), category, "category for {hand:?}");
+                assert_eq!(
+                    classify_selection(&hand),
+                    Some(kind),
+                    "selection type for {hand:?}"
+                );
+                let combination = classify(&hand)
+                    .unwrap_or_else(|| panic!("legal five-card hand refused: {hand:?}"));
+                assert_eq!(combination.kind, kind, "classify kind for {hand:?}");
+                assert_eq!(combination.key(), key, "key for {hand:?}");
+                // Cards come back sorted by the pinned order and are
+                // exactly the selected cards; reversing the selection
+                // classifies identically.
+                let mut sorted = hand.to_vec();
+                sorted.sort_by_key(|card| oracle_key(*card));
+                assert_eq!(combination.cards, sorted, "sorted cards for {hand:?}");
+                let reversed: Vec<Card> = hand.iter().rev().copied().collect();
+                assert_eq!(
+                    classify(&reversed),
+                    Some(combination),
+                    "permutation invariance for {hand:?}"
+                );
+            }
+            None => {
+                // `classify_kind` above is the allocation-free path; the
+                // allocating `classify`/`classify_selection` agreement on
+                // illegal hands is sampled deterministically so the test
+                // stays fast over 2.58M illegal hands.
+                if totals.is_multiple_of(997) {
+                    sampled_illegal += 1;
+                    assert_eq!(classify(&hand), None, "illegal {hand:?} classified");
+                    assert_eq!(classify_selection(&hand), None, "illegal {hand:?} selected");
+                }
+            }
+        }
+        // Advance to the next combination in lexicographic order.
+        let mut position = 5;
+        let mut advanced = false;
+        while position > 0 {
+            position -= 1;
+            if idx[position] < 52 - 5 + position {
+                idx[position] += 1;
+                for next in position + 1..5 {
+                    idx[next] = idx[next - 1] + 1;
+                }
+                advanced = true;
+                break;
+            }
+        }
+        if !advanced {
+            break;
+        }
+    }
+    assert_eq!(totals, 2_598_960, "C(52, 5) hands");
+    assert_eq!(
+        legal_by_category,
+        [8_160, 5_116, 3_744, 624, 32],
+        "legal hands per category, straight through straight flush"
+    );
+    assert!(sampled_illegal > 0, "no illegal hand was sampled");
 }
 
 proptest! {
