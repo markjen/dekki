@@ -19,8 +19,9 @@ use dekki_ledger::{
     best_rank, blind_payment, call_payment, contributes_to_layer, count_contributor, count_winner,
     eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
     is_tied_best, layer_amount, may_raise_after, min_full_wager_target, next_clockwise_seat,
-    odd_chip_distance, opening_current_bet, same_contributor_membership, seat_needs_action,
-    split_pot, street_ready_to_close, uncalled_excess_amount, wager_range, winner_share,
+    odd_chip_distance, opening_current_bet, same_contributor_membership, seat_can_act,
+    seat_needs_action, split_pot, street_ready_to_close, uncalled_excess_amount, wager_range,
+    winner_share,
 };
 use proptest::prelude::*;
 
@@ -1385,4 +1386,35 @@ fn street_ready_to_close_is_the_models_street_ready_to_close() {
     assert!(!street_ready_to_close(2, 2));
     assert!(!street_ready_to_close(10, 1));
     assert!(!street_ready_to_close(u64::MAX, u64::MAX));
+}
+
+#[test]
+fn seat_can_act_is_the_models_can_act() {
+    // The Verus contract (#79) pins the decision to the model's
+    // `CanAct(f, st) == {p in Contenders(f) : st[p] > 0}`
+    // (`spec/HoldemBetting.tla`): a seat can act exactly when it
+    // has not folded and still holds chips. These cases pin the
+    // same decision at the API the Hold'em module calls, including
+    // boundaries.
+    // A contender holding any chips can act, from one chip up.
+    assert!(seat_can_act(false, 1));
+    assert!(seat_can_act(false, 10));
+    assert!(seat_can_act(false, u64::MAX));
+    // An all-in contender holds no chips behind and cannot act.
+    assert!(!seat_can_act(false, 0));
+    // A folded seat never acts again, whatever it still holds.
+    assert!(!seat_can_act(true, 1));
+    assert!(!seat_can_act(true, 10));
+    assert!(!seat_can_act(true, u64::MAX));
+    assert!(!seat_can_act(true, 0));
+    // Every decision is exactly the model's membership restated.
+    for folded in [false, true] {
+        for stack in [0u64, 1, 10, u64::MAX] {
+            assert_eq!(
+                seat_can_act(folded, stack),
+                !folded && stack > 0,
+                "{folded} {stack}"
+            );
+        }
+    }
 }
