@@ -544,11 +544,12 @@ impl State {
                 second = bet;
             }
         }
-        if top > 0 && !tied {
-            top_seat.map(|seat| (seat, top - second))
-        } else {
-            None
-        }
+        // The return decision is the Verus-proved
+        // `uncalled_excess_amount` (#79): the model's
+        // `UncalledInfo` hasExcess/excess.
+        top_seat.and_then(|seat| {
+            dekki_ledger::uncalled_excess_amount(top, second, tied).map(|excess| (seat, excess))
+        })
     }
 
     /// The next seat clockwise from `seat` (wrapping within the hand).

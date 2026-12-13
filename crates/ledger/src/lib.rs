@@ -59,8 +59,9 @@
 //! seat membership [`is_seated`], the clockwise seat successor
 //! [`next_clockwise_seat`], the exact call amount
 //! [`call_payment`], the minimum full wager target
-//! [`min_full_wager_target`], and the action-reopening predicate
-//! [`may_raise_after`] (#79).
+//! [`min_full_wager_target`], the action-reopening predicate
+//! [`may_raise_after`], and the uncalled-excess amount
+//! [`uncalled_excess_amount`] (#79).
 
 mod verified;
 
@@ -68,7 +69,8 @@ pub use verified::pots::{
     add_credit_amount, best_rank, call_payment, contributes_to_layer, count_contributor,
     count_winner, eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer,
     is_seated, is_tied_best, layer_amount, may_raise_after, min_full_wager_target,
-    next_clockwise_seat, odd_chip_distance, same_contributor_membership, split_pot, winner_share,
+    next_clockwise_seat, odd_chip_distance, same_contributor_membership, split_pot,
+    uncalled_excess_amount, winner_share,
 };
 
 use std::collections::BTreeMap;

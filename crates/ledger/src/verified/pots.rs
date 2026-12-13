@@ -65,7 +65,10 @@
 //! `WagerTo(p, target)`), and the action-reopening predicate
 //! ([`may_raise_after`]: a seat may raise again exactly when it
 //! has not acted this street or the bet has risen by at least the
-//! last full raise since it acted, the model's `MayRaise`).
+//! last full raise since it acted, the model's `MayRaise`), and
+//! the uncalled-excess amount ([`uncalled_excess_amount`]: a unique
+//! positive top street bet returns exactly its excess over the
+//! second-highest bet, the model's `UncalledInfo`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -866,6 +869,54 @@ verus! {
         match last_acted_bet {
             None => true,
             Some(last) => current_bet.saturating_sub(last) >= last_full_raise,
+        }
+    }
+}
+
+/// The uncalled excess a street close returns to its owner: when
+/// one seat's street bet `top` is positive, untied (`tied_top` is
+/// false), and above the second-highest street bet `second`, the
+/// excess is exactly `top - second` — the model's
+/// `UncalledInfo(ActiveSeats, streetBet)` in `CloseStreet`
+/// (`spec/HoldemBetting.tla`): `hasExcess` exactly when the top
+/// seat is unique and `top > 0`, with `excess == top - second`.
+/// Returning it leaves the owner matched at the second-highest
+/// bet, so no chip nobody called stays in the pot. `None` when
+/// the top is tied, zero, or not above the second-highest bet
+/// (the last never in engine states, where `second` is the
+/// maximum over the other seats): there is nothing to return.
+#[cfg(not(dekki_verus))]
+pub fn uncalled_excess_amount(top: u64, second: u64, tied_top: bool) -> Option<u64> {
+    if tied_top || top <= second {
+        None
+    } else {
+        Some(top - second)
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the return to exactly the model's
+// `UncalledInfo` — some positive excess exactly when the top is
+// untied and above the second-highest bet, and returning it
+// leaves the owner matched at that second-highest bet.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn uncalled_excess_amount(top: u64, second: u64, tied_top: bool) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => tied_top || top <= second,
+                Some(excess) =>
+                    !tied_top
+                    && top > second
+                    && excess > 0
+                    && excess == top - second
+                    && second + excess == top,
+            },
+    {
+        if tied_top || top <= second {
+            None
+        } else {
+            Some(top - second)
         }
     }
 }
