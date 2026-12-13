@@ -736,8 +736,13 @@ fn discard_holds_weaker_combination(discard: &[Card], current: &Combination) -> 
 /// passed, and no active, unpassed seat sits clockwise
 /// between that seat and the owner — such a seat acted on
 /// the beaten combination before it was beaten and would
-/// have passed or already finished (the same bound applies
-/// to a first play that beat a combination in the discard);
+/// have passed or already finished — and if that seat has
+/// finished it is the most recent finisher other than the
+/// owner, since any later finisher played a combination
+/// after it and that later combination, not the earlier
+/// finisher's, is the one the owner beat (the same bounds
+/// apply to a first play that beat a combination in the
+/// discard);
 /// the finish order is
 /// exactly the empty-handed seats (nobody, under
 /// stop-on-first-out, whose hand
@@ -903,7 +908,15 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     // seat acted on the beaten combination before the current
     // owner beat it, and any play of theirs would be the
     // combination that was beaten, so it passed or had
-    // already finished.
+    // already finished. And a finished owner of the beaten
+    // combination is the most recent finisher other than the
+    // current owner: any later finisher played a combination
+    // after it — beating it, or leading after a reset cleared
+    // it — and that later combination, not the earlier
+    // finisher's, is the one the current owner beat, while a
+    // finisher after the current play would itself be the
+    // current owner. Counting an earlier finisher would
+    // accept a beaten pair nobody still had on the table.
     // The subset search only runs when a passed seat beyond
     // the turn needs it.
     let discard = cards.cards_in(Zone::Discard);
@@ -913,6 +926,13 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
             *seat != owner
                 && !state.has_passed(*seat)
                 && usize::from(left[seat_index(*seat)]) + state.current_play.len() <= HAND_SIZE
+                && (active[seat_index(*seat)]
+                    || state
+                        .finish_order
+                        .iter()
+                        .rev()
+                        .find(|finisher| **finisher != owner)
+                        == Some(seat))
                 && {
                     // Every active seat clockwise between the
                     // beaten combination's owner and the current
@@ -5789,6 +5809,114 @@ mod tests {
         assert!(
             !module.legal_actions(&state, &cards, Seat(4)).is_empty(),
             "a beating play an unscreened seat could have been beaten by is playable"
+        );
+    }
+
+    #[test]
+    fn restored_state_whose_beaten_combination_owner_finished_earlier_refuses() {
+        // Where the guards above prove the combination on the
+        // table is a beating play, PR #894 requires the beaten
+        // combination's owner to be some other, unpassed,
+        // unscreened seat that played at least as many cards as
+        // the combination holds. A finished seat can only have
+        // owned it if it is the most recent finisher other than
+        // the current owner: any later finisher played a
+        // combination after it — beating it, or leading after a
+        // reset cleared it — and that later combination, not
+        // the earlier finisher's, is the one the current owner
+        // beat. A finisher after the current play would itself
+        // be the current owner, since its play would have taken
+        // the table.
+        let module = engine();
+        // Discarded cards holding a pair of 4s the pair of
+        // queens on the table beats, with 3♦ among them as a
+        // done opening requires. Every card outside the kept
+        // hands and the table is discarded too.
+        let discard = [
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Four, Suit::Diamonds),
+        ];
+        // Seat 2 owns the pair of queens as its first play
+        // (eleven cards left), seat 4 is to act holding twelve,
+        // and seats 1 and 3 have finished. Seat 1 is unscreened
+        // (nobody sits clockwise between it and seat 2) while
+        // seat 3 is screened by active, unpassed seat 4, and
+        // seat 4 has played only one card — so seat 1 is the
+        // only seat that could have owned a beaten pair.
+        let restored = |finish_order: Vec<Seat>, hand_sizes: [usize; SEATS as usize]| {
+            let current = vec![
+                card(Rank::Queen, Suit::Hearts),
+                card(Rank::Queen, Suit::Spades),
+            ];
+            let pool: Vec<Card> = Card::standard_deck()
+                .into_iter()
+                .filter(|card| !discard.contains(card) && !current.contains(card))
+                .collect();
+            let mut hands: [Vec<Card>; SEATS as usize] = Default::default();
+            let mut rest = pool.iter();
+            for (hand, size) in hands.iter_mut().zip(hand_sizes) {
+                *hand = rest.by_ref().take(size).copied().collect();
+            }
+            let mut cards = hands_as_dealt(hands);
+            for table_card in &current {
+                cards
+                    .move_card(*table_card, Zone::Discard, Zone::Trick)
+                    .expect("move the queens to the table");
+            }
+            let state = BigTwoState {
+                opening: OpeningRule::ThreeOfDiamonds,
+                stop_on_first_out: false,
+                turn: Seat(4),
+                current_play: current,
+                current_owner: Some(Seat(2)),
+                passed: [false; SEATS as usize],
+                finish_order,
+                phase: Phase::Playing,
+                opening_done: true,
+            };
+            (cards, state)
+        };
+
+        // Seat 1 finished before seat 3, so seat 3 played a
+        // combination after seat 1's last one and seat 1's pair
+        // was no longer on the table for the queens to beat:
+        // nobody played the beaten pair, and the first play
+        // over the discard must refuse. (It is not a lead handed
+        // on by the most recent finisher either — that lead
+        // belongs to seat 4, the next active seat clockwise
+        // from seat 3.)
+        let (cards, state) = restored(vec![Seat(1), Seat(3)], [0, 11, 0, 12]);
+        assert!(
+            module.legal_actions(&state, &cards, Seat(4)).is_empty(),
+            "no legal actions against {state:?}"
+        );
+        assert_eq!(module.automatic_action(&state, &cards, Seat(4)), None);
+        assert_eq!(
+            module
+                .apply(&state, &cards, Seat(4), &Action::Pass)
+                .map(|_| ()),
+            Err(BigTwoError::IllegalCombination),
+            "pass refused against {state:?}"
+        );
+
+        // Control: the same cards with seat 1 the most recent
+        // finisher, so its pair may be the one the queens beat
+        // (or the queens are the lead it handed to seat 2).
+        let (cards, state) = restored(vec![Seat(3), Seat(1)], [0, 11, 0, 12]);
+        assert!(
+            !module.legal_actions(&state, &cards, Seat(4)).is_empty(),
+            "a first play after the most recent finisher is playable"
+        );
+
+        // Control: seat 4 has played two cards and is
+        // unscreened (finished seat 1 sits clockwise between it
+        // and seat 2), so seat 4 may have owned the beaten pair
+        // even though seat 1 finished earlier.
+        let (cards, state) = restored(vec![Seat(1), Seat(3)], [0, 11, 0, 11]);
+        assert!(
+            !module.legal_actions(&state, &cards, Seat(4)).is_empty(),
+            "a beating play an active seat could have been beaten by is playable"
         );
     }
 }
