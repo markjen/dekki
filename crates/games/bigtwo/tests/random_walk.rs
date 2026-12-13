@@ -8,14 +8,16 @@
 //! a fresh lead), `automatic_action` being a legal action or `None`, and the
 //! typed event stream of every transition (deal, play, pass, finish, lead
 //! reset, hand completion) matching the action and the resulting state.
+//! A further walk probes illegal actions at every step and checks each
+//! is refused with the right error, leaving state and cards untouched.
 //! A dedicated walk also checks `legal_actions` and `automatic_action`
 //! against an independent subset oracle at every step, and another
 //! checks the per-viewer `view` data for every seat at every step.
 //! The seed is printed on failure, so a failing walk replays exactly.
 
 use dekki_game_bigtwo::{
-    Action, BigTwo, BigTwoConfig, BigTwoRun, BigTwoViewData, Event, OpeningRule, beats, card_key,
-    classify, group_patterns, opening_card,
+    Action, BigTwo, BigTwoConfig, BigTwoError, BigTwoRun, BigTwoViewData, Event, OpeningRule,
+    beats, card_key, classify, group_patterns, opening_card,
 };
 use dekki_rules_core::{Card, DeterministicEntropy, GameModule, HandCards, Seat, Zone};
 
@@ -971,5 +973,323 @@ fn random_walk_views_match_derived_view_for_every_seat() {
             }
             assert!(steps > 0, "variant {variant} seed {seed}: no steps");
         }
+    }
+}
+
+/// The first `size`-card subset of `hand` satisfying `pred`, in index
+/// order, or `None` when no subset does.
+fn first_subset(hand: &[Card], size: usize, pred: impl Fn(&[Card]) -> bool) -> Option<Vec<Card>> {
+    if size == 0 || size > hand.len() {
+        return None;
+    }
+    let mut indices: Vec<usize> = (0..size).collect();
+    loop {
+        let subset: Vec<Card> = indices.iter().map(|index| hand[*index]).collect();
+        if pred(&subset) {
+            return Some(subset);
+        }
+        let mut position = size;
+        let mut advanced = false;
+        while position > 0 {
+            position -= 1;
+            if indices[position] < hand.len() - size + position {
+                indices[position] += 1;
+                for next in position + 1..size {
+                    indices[next] = indices[next - 1] + 1;
+                }
+                advanced = true;
+                break;
+            }
+        }
+        if !advanced {
+            return None;
+        }
+    }
+}
+
+/// At every step of randomly played hands across the opening and
+/// ending variants, illegal actions are refused with the specific
+/// error the rules pin for them, and a refusal leaves the state and
+/// the cards exactly as they were: acting out of turn or after the
+/// hand completes, an empty, duplicated, four-card or non-combination
+/// play, a card the seat does not hold, an opening play without 3♦,
+/// passing on a fresh lead, and — when following — a play of the
+/// wrong card count or one that does not beat the table. The walks
+/// above only ever apply legal actions, so a refusal path that
+/// accepted an illegal action, named the wrong error, or mutated
+/// state on the way out would never be noticed. Every error kind
+/// probed here must actually occur at least once across the walks,
+/// so a probe that silently stops finding its case fails the test
+/// instead of passing vacuously.
+#[test]
+fn random_walk_illegal_actions_are_refused_with_the_right_error() {
+    let module = BigTwo;
+    let configs = [
+        BigTwoConfig::default(),
+        BigTwoConfig {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(2)),
+            stop_on_first_out: true,
+            ..BigTwoConfig::default()
+        },
+        BigTwoConfig {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(3)),
+            three_diamonds_every_hand: true,
+            ..BigTwoConfig::default()
+        },
+        BigTwoConfig {
+            three_diamonds_every_hand: true,
+            stop_on_first_out: true,
+            ..BigTwoConfig::default()
+        },
+    ];
+    // One counter per probed error kind, in declaration order below.
+    let mut seen = [0u32; 8];
+    let probe = |state: &dekki_game_bigtwo::BigTwoState,
+                 cards: &HandCards,
+                 seat: Seat,
+                 action: &Action,
+                 expected: BigTwoError,
+                 seen: &mut [u32; 8],
+                 context: &str| {
+        let result = module.apply(state, cards, seat, action);
+        assert_eq!(
+            result.map(|_| ()),
+            Err(expected),
+            "{context}: seat {seat:?} action {action:?}"
+        );
+        let slot = match expected {
+            BigTwoError::HandComplete => 0,
+            BigTwoError::NotYourTurn(_) => 1,
+            BigTwoError::IllegalCombination => 2,
+            BigTwoError::CardNotInHand(_) => 3,
+            BigTwoError::MissingOpeningCard => 4,
+            BigTwoError::WrongCardCount => 5,
+            BigTwoError::DoesNotBeatCurrent => 6,
+            BigTwoError::CannotPassOnLead => 7,
+            other => panic!("unprobed error kind {other:?}"),
+        };
+        seen[slot] += 1;
+    };
+    for (variant, config) in configs.iter().enumerate() {
+        for seed in 0..6u64 {
+            let mut entropy = DeterministicEntropy::new(
+                seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    .wrapping_add(variant as u64 + 1),
+            );
+            let dealt = module
+                .deal(config, 4, &mut entropy)
+                .unwrap_or_else(|error| panic!("variant {variant} seed {seed}: deal: {error}"));
+            let mut state = dealt.transition.state;
+            let mut cards = dealt.transition.cards;
+            let mut rng = Rng(seed.wrapping_add(0x27D4_EB2F_1656_67C5));
+            let mut steps = 0;
+            loop {
+                let context = format!("variant {variant} seed {seed} step {steps}");
+                let state_before = state.clone();
+                let cards_before = cards.clone();
+                if module.is_complete(&state) {
+                    for seat in [Seat(1), Seat(2), Seat(3), Seat(4)] {
+                        probe(
+                            &state,
+                            &cards,
+                            seat,
+                            &Action::Pass,
+                            BigTwoError::HandComplete,
+                            &mut seen,
+                            &context,
+                        );
+                        probe(
+                            &state,
+                            &cards,
+                            seat,
+                            &Action::Play(Vec::new()),
+                            BigTwoError::HandComplete,
+                            &mut seen,
+                            &context,
+                        );
+                    }
+                } else {
+                    let turn = state.turn();
+                    for seat in [Seat(1), Seat(2), Seat(3), Seat(4)] {
+                        if seat == turn {
+                            continue;
+                        }
+                        probe(
+                            &state,
+                            &cards,
+                            seat,
+                            &Action::Pass,
+                            BigTwoError::NotYourTurn(seat.0),
+                            &mut seen,
+                            &context,
+                        );
+                        probe(
+                            &state,
+                            &cards,
+                            seat,
+                            &Action::Play(Vec::new()),
+                            BigTwoError::NotYourTurn(seat.0),
+                            &mut seen,
+                            &context,
+                        );
+                    }
+                    let hand = cards.cards_in(Zone::Hand(turn));
+                    assert!(!hand.is_empty(), "{context}: seat to act holds no cards");
+                    probe(
+                        &state,
+                        &cards,
+                        turn,
+                        &Action::Play(Vec::new()),
+                        BigTwoError::IllegalCombination,
+                        &mut seen,
+                        &context,
+                    );
+                    probe(
+                        &state,
+                        &cards,
+                        turn,
+                        &Action::Play(vec![hand[0], hand[0]]),
+                        BigTwoError::IllegalCombination,
+                        &mut seen,
+                        &context,
+                    );
+                    if hand.len() >= 4 {
+                        probe(
+                            &state,
+                            &cards,
+                            turn,
+                            &Action::Play(hand[..4].to_vec()),
+                            BigTwoError::IllegalCombination,
+                            &mut seen,
+                            &context,
+                        );
+                    }
+                    if let Some(pair) = first_subset(&hand, 2, |subset| classify(subset).is_none())
+                    {
+                        probe(
+                            &state,
+                            &cards,
+                            turn,
+                            &Action::Play(pair),
+                            BigTwoError::IllegalCombination,
+                            &mut seen,
+                            &context,
+                        );
+                    }
+                    let foreign = Card::standard_deck()
+                        .into_iter()
+                        .find(|card| !hand.contains(card))
+                        .expect("a 13-card hand cannot hold the whole deck");
+                    probe(
+                        &state,
+                        &cards,
+                        turn,
+                        &Action::Play(vec![foreign]),
+                        BigTwoError::CardNotInHand(foreign),
+                        &mut seen,
+                        &context,
+                    );
+                    let current = state.current_play().to_vec();
+                    if state.opening_card_required() {
+                        let without_opening = hand
+                            .iter()
+                            .copied()
+                            .find(|card| *card != opening_card())
+                            .expect("the opening hand holds cards besides 3♦");
+                        probe(
+                            &state,
+                            &cards,
+                            turn,
+                            &Action::Play(vec![without_opening]),
+                            BigTwoError::MissingOpeningCard,
+                            &mut seen,
+                            &context,
+                        );
+                    }
+                    if current.is_empty() {
+                        probe(
+                            &state,
+                            &cards,
+                            turn,
+                            &Action::Pass,
+                            BigTwoError::CannotPassOnLead,
+                            &mut seen,
+                            &context,
+                        );
+                    } else {
+                        if let Some(play) = [1usize, 2, 3, 5]
+                            .into_iter()
+                            .filter(|size| *size != current.len())
+                            .find_map(|size| {
+                                first_subset(&hand, size, |subset| classify(subset).is_some())
+                            })
+                        {
+                            probe(
+                                &state,
+                                &cards,
+                                turn,
+                                &Action::Play(play),
+                                BigTwoError::WrongCardCount,
+                                &mut seen,
+                                &context,
+                            );
+                        }
+                        if let Some(play) = first_subset(&hand, current.len(), |subset| {
+                            classify(subset).is_some() && !beats(subset, &current)
+                        }) {
+                            probe(
+                                &state,
+                                &cards,
+                                turn,
+                                &Action::Play(play),
+                                BigTwoError::DoesNotBeatCurrent,
+                                &mut seen,
+                                &context,
+                            );
+                        }
+                    }
+                }
+                assert_eq!(
+                    state, state_before,
+                    "{context}: a refusal changed the state"
+                );
+                assert_eq!(
+                    cards, cards_before,
+                    "{context}: a refusal changed the cards"
+                );
+                if module.is_complete(&state) {
+                    break;
+                }
+                steps += 1;
+                assert!(
+                    steps <= 500,
+                    "variant {variant} seed {seed}: hand did not finish"
+                );
+                let seat = state.turn();
+                let legal = module.legal_actions(&state, &cards, seat);
+                let action = legal[rng.below(legal.len())].clone();
+                let next = module
+                    .apply(&state, &cards, seat, &action)
+                    .unwrap_or_else(|error| {
+                        panic!("variant {variant} seed {seed}: legal action refused: {error}")
+                    });
+                state = next.state;
+                cards = next.cards;
+            }
+            assert!(steps > 0, "variant {variant} seed {seed}: no steps");
+        }
+    }
+    let kinds = [
+        "HandComplete",
+        "NotYourTurn",
+        "IllegalCombination",
+        "CardNotInHand",
+        "MissingOpeningCard",
+        "WrongCardCount",
+        "DoesNotBeatCurrent",
+        "CannotPassOnLead",
+    ];
+    for (kind, count) in kinds.iter().zip(seen) {
+        assert!(count > 0, "error kind {kind} was never probed");
     }
 }
