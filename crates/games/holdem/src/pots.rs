@@ -34,8 +34,9 @@
 //! `dekki_ledger::winner_share`,
 //! `dekki_ledger::is_new_level`,
 //! `dekki_ledger::add_credit_amount`,
-//! `dekki_ledger::count_contributor`, and
-//! `dekki_ledger::count_winner`
+//! `dekki_ledger::count_contributor`,
+//! `dekki_ledger::count_winner`, and
+//! `dekki_ledger::is_seated`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
 //! (refusing overflow), extending a merged run by one
@@ -65,7 +66,10 @@
 //! which sizes the layer and decides the refund case), and each
 //! split pot's winner count to folding in one tied winner at a
 //! time, adding exactly one (the model's
-//! `Cardinality(Winners(l))`, the divisor `TiedShare` splits by).
+//! `Cardinality(Winners(l))`, the divisor `TiedShare` splits by),
+//! and seat membership to exactly `1..=seat_count` (the model's
+//! `Seats`, which the button, the folded seats, and every
+//! contribution and rank seat must lie in).
 //! Whole-decomposition conservation is still checked here with proptest,
 //! the fallback recorded in #46; a Verus proof of that remainder
 //! remains open on #79.
@@ -160,21 +164,25 @@ pub fn decompose(
     button: Seat,
     seat_count: u8,
 ) -> Result<Vec<Pot>, PotsError> {
+    // Seat membership is the Verus-proved `is_seated` (#79): every
+    // contribution seat, the button, every folded seat, and every
+    // rank seat must lie in `1..=seat_count`, the model's `Seats`
+    // (`button \in Seats`, `folded \subseteq Seats` in `Init`).
     let mut contrib: BTreeMap<Seat, u64> = BTreeMap::new();
     for &(seat, amount) in contributions {
-        if seat.0 < 1 || seat.0 > seat_count {
+        if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count)) {
             return Err(PotsError::BadSeat(seat));
         }
         if contrib.insert(seat, amount).is_some() {
             return Err(PotsError::DuplicateSeat(seat));
         }
     }
-    if button.0 < 1 || button.0 > seat_count {
+    if !dekki_ledger::is_seated(u64::from(button.0), u64::from(seat_count)) {
         return Err(PotsError::BadSeat(button));
     }
     let mut folded_set: BTreeSet<Seat> = BTreeSet::new();
     for &seat in folded {
-        if seat.0 < 1 || seat.0 > seat_count {
+        if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count)) {
             return Err(PotsError::BadSeat(seat));
         }
         if !folded_set.insert(seat) {
@@ -183,7 +191,7 @@ pub fn decompose(
     }
     let mut rank_map: BTreeMap<Seat, HandRank> = BTreeMap::new();
     for &(seat, rank) in ranks {
-        if seat.0 < 1 || seat.0 > seat_count {
+        if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count)) {
             return Err(PotsError::BadSeat(seat));
         }
         if rank_map.insert(seat, rank).is_some() {
@@ -742,6 +750,33 @@ mod tests {
         assert_eq!(
             decompose(&[(Seat(1), 10), (Seat(1), 5)], &[], &[], Seat(1), 2).unwrap_err(),
             PotsError::DuplicateSeat(Seat(1))
+        );
+        // Seat membership is the Verus-proved `is_seated` (#79):
+        // exactly `1..=seat_count`, the model's `Seats`. Seat 0, a
+        // folded or ranked seat past the table, and any seat at a
+        // zero-seat table are all outside the hand.
+        assert_eq!(
+            decompose(&[(Seat(0), 10)], &[], &[], Seat(1), 2).unwrap_err(),
+            PotsError::BadSeat(Seat(0))
+        );
+        assert_eq!(
+            decompose(&contributions, &[Seat(3)], &[], Seat(1), 2).unwrap_err(),
+            PotsError::BadSeat(Seat(3))
+        );
+        assert_eq!(
+            decompose(
+                &contributions,
+                &[],
+                &[(Seat(0), rank("As Ks Qs Js Ts 2c 3d"))],
+                Seat(1),
+                2
+            )
+            .unwrap_err(),
+            PotsError::BadSeat(Seat(0))
+        );
+        assert_eq!(
+            decompose(&seats(&[10]), &[], &[], Seat(1), 0).unwrap_err(),
+            PotsError::BadSeat(Seat(1))
         );
     }
 

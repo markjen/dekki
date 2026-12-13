@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     best_rank, contributes_to_layer, count_contributor, count_winner, eligible_for_layer,
-    extend_layer_amount, is_new_level, is_refund_layer, is_tied_best, layer_amount,
+    extend_layer_amount, is_new_level, is_refund_layer, is_seated, is_tied_best, layer_amount,
     odd_chip_distance, same_contributor_membership, split_pot, winner_share,
 };
 use proptest::prelude::*;
@@ -908,4 +908,26 @@ fn count_winner_counts_tied_winners_or_refuses() {
     let none = std::iter::empty::<()>().try_fold(0u64, |count, ()| count_winner(count));
     assert_eq!(none, Some(0));
     assert_eq!(split_pot(10, none.expect("empty fold")), None);
+}
+
+#[test]
+fn is_seated_is_exactly_the_seat_range() {
+    // The Verus contract (#79) pins membership to exactly
+    // `1..=seat_count` (the model's `Seats`, `spec/HoldemPots.tla`:
+    // `button \in Seats`, `folded \subseteq Seats`); these cases
+    // pin the same decision at the API the Hold'em module calls,
+    // including the boundaries.
+    assert!(!is_seated(0, 9));
+    assert!(is_seated(1, 9));
+    assert!(is_seated(9, 9));
+    assert!(!is_seated(10, 9));
+    // A zero seat count seats nobody, not even seat 1 or seat 0.
+    assert!(!is_seated(1, 0));
+    assert!(!is_seated(0, 0));
+    // Heads-up and the widest table the module deals.
+    assert!(is_seated(1, 1));
+    assert!(is_seated(10, 10));
+    assert!(!is_seated(11, 10));
+    assert!(is_seated(u64::MAX, u64::MAX));
+    assert!(!is_seated(u64::MAX, 10));
 }

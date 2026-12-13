@@ -51,7 +51,9 @@
 //! contributes to the level, the model's `Units`), and winner
 //! counting ([`count_winner`]: folding one tied winner into the
 //! winner count adds exactly one, the divisor in the model's
-//! `TiedShare`), and the
+//! `TiedShare`), and seat membership
+//! ([`is_seated`]: a seat is in the hand exactly when it lies in
+//! `1..=seat_count`, the model's `Seats`), and the
 //! Hold'em module calls them for every layer instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -653,5 +655,31 @@ verus! {
             },
     {
         count_so_far.checked_add(1)
+    }
+}
+
+/// Whether `seat` is a seat in a hand of `seat_count` seats: seats
+/// are `1..=seat_count`, so membership is exactly that range — the
+/// model's `Seats` (`spec/HoldemPots.tla`), which `Init` states as
+/// `button \in Seats`, `folded \subseteq Seats`, and the domains
+/// of `contribution` and `rank`. Seat 0 is never in the hand, a
+/// seat past the table is not either, and a zero seat count seats
+/// nobody, so the caller refuses such seats instead of decomposing
+/// pots for a seat that is not there.
+#[cfg(not(dekki_verus))]
+pub fn is_seated(seat: u64, seat_count: u64) -> bool {
+    seat >= 1 && seat <= seat_count
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning membership to exactly the `1..=seat_count`
+// range, with seat 0 and seats past the table outside it.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn is_seated(seat: u64, seat_count: u64) -> (result: bool)
+        ensures
+            result == (1 <= seat && seat <= seat_count),
+    {
+        seat >= 1 && seat <= seat_count
     }
 }
