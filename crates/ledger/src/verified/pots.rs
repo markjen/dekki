@@ -30,16 +30,18 @@
 //! refund selection are proved the same way below
 //! ([`contributes_to_layer`], [`eligible_for_layer`],
 //! [`is_refund_layer`]: the model's `Contributors`, `Contenders`, and
-//! `Refund` cases), as are winner tie-selection and odd-chip order
+//! `Refund` cases), as is contributor-set equality between levels
+//! ([`same_contributor_membership`]: the per-seat half of the
+//! model's `Contributors(h) = Contributors(l)` in `Width`), as are
+//! winner tie-selection and odd-chip order
 //! ([`is_tied_best`], [`odd_chip_distance`]: the tied-best half of
 //! the model's `Winners` and its `Distance`), as is the run-merging
 //! step ([`extend_layer_amount`]: extending a merged run by one
 //! same-contributor segment adds that segment's width times the
 //! contributor count, the model's `Width`/`Pot` merging), and the
 //! Hold'em module calls them for every layer instead of comparing
-//! or multiplying inline. Contributor-set equality, distinct-level
-//! compression, and global conservation stay in the Hold'em module
-//! under proptest.
+//! or multiplying inline. Distinct-level compression and global
+//! conservation stay in the Hold'em module under proptest.
 
 // The standalone verifier enables this cfg without a Cargo dependency on
 // vstd; the cfg is declared in the workspace Cargo.toml so a typo still warns.
@@ -207,6 +209,36 @@ verus! {
             result == (level > 0 && contribution >= level),
     {
         level > 0 && contribution >= level
+    }
+}
+
+/// Whether a seat that contributed `contribution` chips in total has
+/// the same contributor membership at levels `level_a` and
+/// `level_b`: it contributes to both layers or to neither — the
+/// per-seat half of the model's contributor-set equality
+/// `Contributors(h) = Contributors(l)` (`spec/HoldemPots.tla`,
+/// `Width`), so two levels share one contributor set, and their
+/// segments merge into one run, exactly when every seat's
+/// membership is unchanged between them.
+#[cfg(not(dekki_verus))]
+pub fn same_contributor_membership(contribution: u64, level_a: u64, level_b: u64) -> bool {
+    contributes_to_layer(contribution, level_a) == contributes_to_layer(contribution, level_b)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning membership equality to contributing to both
+// levels or neither. The body calls the verified
+// `contributes_to_layer`, so its contract discharges each half.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn same_contributor_membership(contribution: u64, level_a: u64, level_b: u64)
+        -> (result: bool)
+        ensures
+            result == ((level_a > 0 && contribution >= level_a)
+                == (level_b > 0 && contribution >= level_b)),
+    {
+        contributes_to_layer(contribution, level_a)
+            == contributes_to_layer(contribution, level_b)
     }
 }
 

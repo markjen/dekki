@@ -28,7 +28,8 @@
 //! `dekki_ledger::split_pot`, `dekki_ledger::contributes_to_layer`,
 //! `dekki_ledger::eligible_for_layer`,
 //! `dekki_ledger::is_refund_layer`, `dekki_ledger::is_tied_best`,
-//! `dekki_ledger::odd_chip_distance`, and
+//! `dekki_ledger::odd_chip_distance`,
+//! `dekki_ledger::same_contributor_membership`, and
 //! `dekki_ledger::winner_share`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
@@ -39,10 +40,14 @@
 //! model's `Contributors` / `Contenders` / `Refund` cases, winner
 //! tie-selection to equal packed ranks with a missing rank below
 //! every present one, odd-chip order to the model's `Distance`,
-//! and each winner's share to `base + 1` for the first `odd`
+//! each winner's share to `base + 1` for the first `odd`
 //! winners in that order and `base` for the rest (refusing an
-//! overflowing extra chip instead of wrapping it).
-//! Contributor-set equality, distinct-level compression, and global
+//! overflowing extra chip instead of wrapping it), and
+//! contributor-set equality between consecutive levels to every
+//! seat's membership being unchanged (the per-seat half of the
+//! model's `Contributors(h) = Contributors(l)`), which decides
+//! whether segments merge into one run.
+//! Distinct-level compression and global
 //! conservation are still checked here with proptest, the fallback
 //! recorded in #46; a Verus proof of that remainder remains open on
 //! #79.
@@ -200,7 +205,16 @@ pub fn decompose(
             .filter(|&(_, &amount)| dekki_ledger::contributes_to_layer(amount, level))
             .map(|(&seat, &amount)| (seat, amount))
             .collect();
-        if contributors != run_contributors {
+        // Contributor-set equality is the Verus-proved
+        // `same_contributor_membership` (#79): this segment merges
+        // into the current run exactly when every seat's membership
+        // in the model's `Contributors` set is unchanged from the
+        // previous level, so the run keeps one contributor set.
+        let same_contributor_set = !run_contributors.is_empty()
+            && contrib.values().all(|&amount| {
+                dekki_ledger::same_contributor_membership(amount, prev_level, level)
+            });
+        if !same_contributor_set {
             if !run_contributors.is_empty() {
                 pots.push(finish_layer(
                     run_amount,
