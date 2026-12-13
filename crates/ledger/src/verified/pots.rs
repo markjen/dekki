@@ -148,7 +148,10 @@
 //! ([`seat_is_other`]: a seat distinct from the acting seat,
 //! the `q # p` half of the model's other-`CanAct` guard
 //! `\E q \in CanAct(folded, stack) : q # p` in
-//! `WagerTo(p, target)`).
+//! `WagerTo(p, target)`), and the payee-seat validity
+//! predicate ([`seat_number_is_valid`]: seats are 1-based, the
+//! model's `ActiveSeats == 1..nSeats`, so seat 0 is not a seat
+//! in any hand and can never be paid).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -2659,5 +2662,35 @@ verus! {
             result == (other != seat),
     {
         other != seat
+    }
+}
+
+/// Whether `seat` is a seat number that can exist: exactly
+/// when it is positive (`seat > 0`). Seats are 1-based — the
+/// model's `ActiveSeats == 1..nSeats`
+/// (`spec/HoldemBetting.tla`) — so seat 0 is not a seat in any
+/// hand and can never be paid a refund or a winner's share;
+/// crediting it would send chips to nobody and break
+/// conservation. `credits` in the Hold'em module has no seat
+/// count, so this lower bound is the half of seat membership
+/// it can check (the upper bound is the proved `is_seated`
+/// where a count is known). The Hold'em module calls this for
+/// both payee refusals, so they key on the proved predicate
+/// rather than inline seat comparisons.
+#[cfg(not(dekki_verus))]
+pub fn seat_number_is_valid(seat: u64) -> bool {
+    seat > 0
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning payee-seat validity to exactly a positive seat
+// number.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_number_is_valid(seat: u64) -> (result: bool)
+        ensures
+            result == (seat > 0),
+    {
+        seat > 0
     }
 }
