@@ -1414,9 +1414,18 @@ impl Holdem {
             let pair: [Card; 2] = hand.try_into().map_err(|_| Error::IllegalAction)?;
             hole.push((seat, pair));
         }
-        let all_in = contenders
-            .iter()
-            .all(|seat| state.stacks[State::idx(*seat)] == 0);
+        // The all-in showdown decision is the Verus-proved
+        // `showdown_is_all_in` (#79): no contender holds
+        // chips (the model's `CanAct` set,
+        // `spec/HoldemBetting.tla`, is empty), so every
+        // contender reveals and none may muck
+        // (`docs/rules/holdem.md` section 5). `can_act`
+        // counts exactly the contenders holding chips, so
+        // this matches the previous all-stacks-zero scan,
+        // folded seats' chips excluded either way.
+        let all_in = dekki_ledger::showdown_is_all_in(
+            u64::try_from(state.can_act().len()).unwrap_or(u64::MAX),
+        );
         let result = evaluate_showdown(
             &contenders,
             &hole,
