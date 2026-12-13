@@ -93,8 +93,9 @@
 //! predicate [`is_fold_win`], the betting-resumes
 //! predicate [`betting_resumes`], and the all-in-showdown
 //! predicate [`showdown_is_all_in`], the seat-count
-//! validity predicate [`seat_count_is_valid`], and the
-//! enough-players predicate [`has_enough_players`] (#79).
+//! validity predicate [`seat_count_is_valid`], the
+//! enough-players predicate [`has_enough_players`], and the
+//! heads-up predicate [`is_heads_up`] (#79).
 
 mod verified;
 
@@ -103,8 +104,8 @@ pub use verified::pots::{
     blind_payment, blind_raise_consistent, call_payment, check_is_free, chips_conserved,
     contributes_to_layer, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, eligible_for_layer, extend_layer_amount, hand_must_reveal,
-    has_enough_players, is_fold_win, is_new_level, is_refund_layer, is_seated, is_tied_best,
-    last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
+    has_enough_players, is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated,
+    is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_is_contender,

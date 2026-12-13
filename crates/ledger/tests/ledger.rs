@@ -20,13 +20,14 @@ use dekki_ledger::{
     blind_raise_consistent, call_payment, check_is_free, chips_conserved, contributes_to_layer,
     contribution_consistent, count_contributor, count_winner, current_bet_consistent,
     eligible_for_layer, extend_layer_amount, hand_must_reveal, has_enough_players, is_fold_win,
-    is_new_level, is_refund_layer, is_seated, is_tied_best, last_acted_marker_consistent,
-    layer_amount, max_wager_target, may_raise_after, min_full_wager_target, next_clockwise_seat,
-    next_last_full_raise, odd_chip_distance, offered_all_in_total, opening_current_bet,
-    river_aggressor_consistent, same_contributor_membership, seat_can_act, seat_count_is_valid,
-    seat_is_contender, seat_needs_action, seat_owes_chips, showdown_is_all_in, split_pot,
-    street_ready_to_close, uncalled_excess_amount, unseated_seat_is_empty, wager_additional_chips,
-    wager_is_full, wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
+    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
+    last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
+    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
+    offered_all_in_total, opening_current_bet, river_aggressor_consistent,
+    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_is_contender,
+    seat_needs_action, seat_owes_chips, showdown_is_all_in, split_pot, street_ready_to_close,
+    uncalled_excess_amount, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
+    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -2510,6 +2511,29 @@ fn has_enough_players_is_at_least_two() {
         assert_eq!(
             has_enough_players(eligible_count),
             eligible_count >= 2,
+            "{eligible_count}"
+        );
+    }
+}
+
+#[test]
+fn is_heads_up_is_exactly_two() {
+    // The Verus contract (#79) pins heads-up to exactly two
+    // eligible seats: the one count where the button posts
+    // the small blind and acts first preflop. These cases
+    // pin the same decision at the API the Hold'em module
+    // calls for blind-seat selection and the first actor.
+    assert!(!is_heads_up(0));
+    assert!(!is_heads_up(1));
+    assert!(is_heads_up(2));
+    assert!(!is_heads_up(3));
+    assert!(!is_heads_up(10));
+    assert!(!is_heads_up(u64::MAX));
+    // Every decision is exactly the rule restated.
+    for eligible_count in [0, 1, 2, 3, 10, u64::MAX] {
+        assert_eq!(
+            is_heads_up(eligible_count),
+            eligible_count == 2,
             "{eligible_count}"
         );
     }
