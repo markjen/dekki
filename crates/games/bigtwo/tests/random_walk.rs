@@ -1,6 +1,7 @@
-//! Seeded random walk over full Big Two hands.
+//! Seeded random walks over full Big Two hands and whole runs.
 //!
-//! Deals a hand, then plays random legal actions until it completes,
+//! Deals a hand, then plays random legal actions until it completes;
+//! the run walks chain several such hands through `BigTwoRun`,
 //! checking the `spec/BigTwo.tla` invariants after every step:
 //! `CardConservation`, `LeadResetExact`, `FinishingOrderValid`, the opening
 //! play containing 3♦, every play beating the current combination (or being
@@ -369,7 +370,8 @@ fn play_random_hand(
         cards = next.cards;
         check_invariants(&state, &cards, seed);
     }
-    let (first_seat, first_cards) = first_play.expect("seed {seed}: no play happened");
+    let (first_seat, first_cards) =
+        first_play.unwrap_or_else(|| panic!("seed {seed}: no play happened"));
     (state, cards, first_seat, first_cards)
 }
 
