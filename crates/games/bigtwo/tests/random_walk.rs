@@ -8,10 +8,13 @@
 //! a fresh lead), `automatic_action` being a legal action or `None`, and the
 //! typed event stream of every transition (deal, play, pass, finish, lead
 //! reset, hand completion) matching the action and the resulting state.
-//! The seed is printed on failure, so a failing walk replays exactly.
+//! A dedicated walk also checks `legal_actions` and `automatic_action`
+//! against an independent subset oracle at every step. The seed is
+//! printed on failure, so a failing walk replays exactly.
 
 use dekki_game_bigtwo::{
-    Action, BigTwo, BigTwoConfig, BigTwoRun, Event, OpeningRule, opening_card,
+    Action, BigTwo, BigTwoConfig, BigTwoRun, Event, OpeningRule, beats, card_key, classify,
+    opening_card,
 };
 use dekki_rules_core::{Card, DeterministicEntropy, GameModule, HandCards, Seat, Zone};
 
@@ -638,4 +641,211 @@ fn random_walk_run_stop_on_first_out() {
 #[test]
 fn random_walk_run_three_diamonds_every_hand_and_stop_on_first_out() {
     run_walk_run(true, true);
+}
+
+/// Canonical form of an action for set comparison: a play is its cards'
+/// keys in ascending order, a pass sorts after every play.
+fn canonical(action: &Action) -> (u8, Vec<u8>) {
+    match action {
+        Action::Play(cards) => {
+            let mut keys: Vec<u8> = cards.iter().map(|card| card_key(*card)).collect();
+            keys.sort_unstable();
+            (0, keys)
+        }
+        Action::Pass => (1, Vec::new()),
+    }
+}
+
+/// Every legal action for `seat`, derived independently of the engine's
+/// combination enumeration: every 1-, 2-, 3- and 5-card subset of the
+/// seat's hand that classifies, filtered by the opening-card rule on a
+/// fresh lead or by same-count-and-beats when following, plus a pass
+/// exactly when following. Nobody but the seat to act in an unfinished
+/// hand has any legal action. The walks above only ever pick from
+/// `legal_actions`, so a legal play the engine failed to offer — a
+/// missing pair, triple or five-card combination, a duplicate, a pass
+/// on a fresh lead — would never be noticed without this oracle.
+fn expected_legal_actions(
+    state: &dekki_game_bigtwo::BigTwoState,
+    cards: &HandCards,
+    seat: Seat,
+) -> Vec<Action> {
+    if state.is_complete() || state.turn() != seat {
+        return Vec::new();
+    }
+    let hand = cards.cards_in(Zone::Hand(seat));
+    let current = state.current_play();
+    // Following, only subsets of the current combination's size can be
+    // legal; on a fresh lead every legal size is in play.
+    let sizes: &[usize] = if current.is_empty() {
+        &[1, 2, 3, 5]
+    } else {
+        &[current.len()]
+    };
+    let mut actions = Vec::new();
+    for &size in sizes {
+        if size > hand.len() {
+            continue;
+        }
+        let mut indices: Vec<usize> = (0..size).collect();
+        loop {
+            let subset: Vec<Card> = indices.iter().map(|index| hand[*index]).collect();
+            if classify(&subset).is_some() {
+                let legal = if current.is_empty() {
+                    !state.opening_card_required() || subset.contains(&opening_card())
+                } else {
+                    beats(&subset, current)
+                };
+                if legal {
+                    actions.push(Action::Play(subset));
+                }
+            }
+            // Advance to the next combination in lexicographic order.
+            let mut position = size;
+            let mut advanced = false;
+            while position > 0 {
+                position -= 1;
+                if indices[position] < hand.len() - size + position {
+                    indices[position] += 1;
+                    for next in position + 1..size {
+                        indices[next] = indices[next - 1] + 1;
+                    }
+                    advanced = true;
+                    break;
+                }
+            }
+            if !advanced {
+                break;
+            }
+        }
+    }
+    if !current.is_empty() {
+        actions.push(Action::Pass);
+    }
+    actions
+}
+
+/// The timeout fallback over the oracle's legal set: the lowest legal
+/// play by (five-card category, combination key, card keys), or a pass
+/// when no play is legal but passing is, or `None` when the seat has
+/// no legal action at all.
+fn expected_automatic_action(legal: &[Action]) -> Option<Action> {
+    let lowest_play = legal
+        .iter()
+        .filter_map(|action| match action {
+            Action::Play(play) => classify(play).map(|combination| {
+                (
+                    combination.kind.category(),
+                    combination.key(),
+                    combination
+                        .cards
+                        .iter()
+                        .map(|card| card_key(*card))
+                        .collect::<Vec<u8>>(),
+                    action.clone(),
+                )
+            }),
+            Action::Pass => None,
+        })
+        .min_by(|first, second| (first.0, first.1, &first.2).cmp(&(second.0, second.1, &second.2)))
+        .map(|(_, _, _, action)| action);
+    lowest_play.or_else(|| {
+        legal
+            .iter()
+            .find(|action| matches!(action, Action::Pass))
+            .cloned()
+    })
+}
+
+/// At every step of randomly played hands across the opening and
+/// ending variants, `legal_actions` for every seat and
+/// `automatic_action` for every seat match the subset oracle exactly
+/// — no omitted or duplicated plays, no pass on a fresh lead, nothing
+/// offered out of turn or after the hand completes, and the timeout
+/// fallback is the lowest play in the true legal set.
+#[test]
+fn random_walk_legal_and_automatic_actions_match_subset_oracle() {
+    let module = BigTwo;
+    let configs = [
+        BigTwoConfig::default(),
+        BigTwoConfig {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(2)),
+            stop_on_first_out: true,
+            ..BigTwoConfig::default()
+        },
+        BigTwoConfig {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(3)),
+            three_diamonds_every_hand: true,
+            ..BigTwoConfig::default()
+        },
+        BigTwoConfig {
+            three_diamonds_every_hand: true,
+            stop_on_first_out: true,
+            ..BigTwoConfig::default()
+        },
+    ];
+    for (variant, config) in configs.iter().enumerate() {
+        for seed in 0..6u64 {
+            let mut entropy = DeterministicEntropy::new(
+                seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    .wrapping_add(variant as u64 + 1),
+            );
+            let dealt = module
+                .deal(config, 4, &mut entropy)
+                .unwrap_or_else(|error| panic!("variant {variant} seed {seed}: deal: {error}"));
+            let mut state = dealt.transition.state;
+            let mut cards = dealt.transition.cards;
+            let mut rng = Rng(seed.wrapping_add(0x1656_6679_19E3_779D));
+            let mut steps = 0;
+            loop {
+                for seat in [Seat(1), Seat(2), Seat(3), Seat(4)] {
+                    let mut offered: Vec<(u8, Vec<u8>)> = module
+                        .legal_actions(&state, &cards, seat)
+                        .iter()
+                        .map(canonical)
+                        .collect();
+                    offered.sort();
+                    let expected_actions = expected_legal_actions(&state, &cards, seat);
+                    let mut expected: Vec<(u8, Vec<u8>)> =
+                        expected_actions.iter().map(canonical).collect();
+                    expected.sort();
+                    assert_eq!(
+                        offered, expected,
+                        "variant {variant} seed {seed} step {steps}: \
+                         legal actions for seat {seat:?}"
+                    );
+                    assert_eq!(
+                        module
+                            .automatic_action(&state, &cards, seat)
+                            .as_ref()
+                            .map(canonical),
+                        expected_automatic_action(&expected_actions)
+                            .as_ref()
+                            .map(canonical),
+                        "variant {variant} seed {seed} step {steps}: \
+                         automatic action for seat {seat:?}"
+                    );
+                }
+                if module.is_complete(&state) {
+                    break;
+                }
+                steps += 1;
+                assert!(
+                    steps <= 500,
+                    "variant {variant} seed {seed}: hand did not finish"
+                );
+                let seat = state.turn();
+                let legal = module.legal_actions(&state, &cards, seat);
+                let action = legal[rng.below(legal.len())].clone();
+                let next = module
+                    .apply(&state, &cards, seat, &action)
+                    .unwrap_or_else(|error| {
+                        panic!("variant {variant} seed {seed}: legal action refused: {error}")
+                    });
+                state = next.state;
+                cards = next.cards;
+            }
+            assert!(steps > 0, "variant {variant} seed {seed}: no steps");
+        }
+    }
 }
