@@ -26,8 +26,9 @@
 //!   winner, and `three_diamonds_every_hand` overrides even an
 //!   invalid previous winner instead of refusing it.
 //!
-//! Each state also applies one legal action as a control, so a
-//! refusal cannot pass vacuously on a state where nothing is legal.
+//! The opening and following states also apply one legal action
+//! as a control, so a refusal cannot pass vacuously on a state
+//! where nothing is legal.
 
 use std::error::Error as _;
 
