@@ -1735,3 +1735,54 @@ verus! {
         may_raise && other_can_act
     }
 }
+
+/// Whether a seat's last-acted marker is consistent with its
+/// street bet: exactly when a present marker equals `street_bet`
+/// and a missing marker is explainable — the seat is preflop
+/// (`preflop`, where blinds sit markerless until their seat
+/// acts) or has wagered nothing this street. The marker is the
+/// model's `lastActedBet[p]` in `spec/HoldemBetting.tla`,
+/// recording `streetBet[p]` when the seat last acted: every
+/// action writer sets it to the seat's street total at action
+/// time, and `streetBet[p]` only grows through that seat's own
+/// wager — which rewrites the marker — until both reset
+/// together at street close, so a present marker always equals
+/// the street bet. Postflop every chip wagered moves through an
+/// action writer that sets the marker, so a positive street bet
+/// with no marker is a contributor the needs-action computation
+/// would wrongly count as still to act. The Hold'em module
+/// calls this for every seated seat in its live-turn guard, so
+/// a restored state carrying a marker no action sequence
+/// produces admits no action by the same proved predicate
+/// rather than an inline conjunction.
+#[cfg(not(dekki_verus))]
+pub fn last_acted_marker_consistent(marker: Option<u64>, street_bet: u64, preflop: bool) -> bool {
+    match marker {
+        Some(marker) => marker == street_bet,
+        None => preflop || street_bet == 0,
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning consistency to exactly the model's
+// `lastActedBet` invariant — a present marker equals the street
+// bet, and a missing marker only preflop or with nothing wagered.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn last_acted_marker_consistent(
+        marker: Option<u64>,
+        street_bet: u64,
+        preflop: bool,
+    ) -> (result: bool)
+        ensures
+            result == match marker {
+                Some(marker) => marker == street_bet,
+                None => preflop || street_bet == 0,
+            },
+    {
+        match marker {
+            Some(marker) => marker == street_bet,
+            None => preflop || street_bet == 0,
+        }
+    }
+}

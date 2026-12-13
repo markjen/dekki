@@ -18,12 +18,12 @@ use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     best_rank, blind_payment, call_payment, check_is_free, contributes_to_layer, count_contributor,
     count_winner, eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer,
-    is_seated, is_tied_best, layer_amount, max_wager_target, may_raise_after,
-    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
-    offered_all_in_total, opening_current_bet, same_contributor_membership, seat_can_act,
-    seat_is_contender, seat_needs_action, seat_owes_chips, split_pot, street_ready_to_close,
-    uncalled_excess_amount, wager_additional_chips, wager_is_full, wager_may_be_offered,
-    wager_range, wager_target_is_legal, winner_share,
+    is_seated, is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target,
+    may_raise_after, min_full_wager_target, next_clockwise_seat, next_last_full_raise,
+    odd_chip_distance, offered_all_in_total, opening_current_bet, same_contributor_membership,
+    seat_can_act, seat_is_contender, seat_needs_action, seat_owes_chips, split_pot,
+    street_ready_to_close, uncalled_excess_amount, wager_additional_chips, wager_is_full,
+    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -1856,6 +1856,45 @@ fn wager_may_be_offered_is_the_models_may_raise_and_other_can_act() {
                 may_raise && other_can_act,
                 "{may_raise} {other_can_act}"
             );
+        }
+    }
+}
+
+#[test]
+fn last_acted_marker_consistent_is_the_models_last_acted_bet_invariant() {
+    // The Verus contract (#79) pins marker consistency to the
+    // model's `lastActedBet` invariant
+    // (`spec/HoldemBetting.tla`): a present marker records the
+    // seat's street total when it last acted, so it equals the
+    // street bet, and a missing marker is consistent only
+    // preflop (blinds sit markerless) or with nothing wagered.
+    // These cases pin the same decision at the API the Hold'em
+    // live-turn guard calls for every seated seat.
+    assert!(last_acted_marker_consistent(Some(40), 40, false));
+    assert!(last_acted_marker_consistent(Some(0), 0, false));
+    // A marker above or below the street bet is one no action
+    // sequence produces, preflop or not.
+    assert!(!last_acted_marker_consistent(Some(41), 40, false));
+    assert!(!last_acted_marker_consistent(Some(39), 40, true));
+    // Markerless: preflop blinds and an untouched street are
+    // consistent; a postflop contributor with no marker is not.
+    assert!(last_acted_marker_consistent(None, 40, true));
+    assert!(last_acted_marker_consistent(None, 0, false));
+    assert!(!last_acted_marker_consistent(None, 40, false));
+    // Every decision is exactly the invariant restated.
+    for marker in [None, Some(0), Some(40), Some(41)] {
+        for street_bet in [0u64, 40] {
+            for preflop in [false, true] {
+                let expected = match marker {
+                    Some(marker) => marker == street_bet,
+                    None => preflop || street_bet == 0,
+                };
+                assert_eq!(
+                    last_acted_marker_consistent(marker, street_bet, preflop),
+                    expected,
+                    "{marker:?} {street_bet} {preflop}"
+                );
+            }
         }
     }
 }
