@@ -240,7 +240,11 @@ impl State {
     /// larger `seat_count`. Capping keeps every helper inside the
     /// fixed-size arrays instead of panicking past them.
     fn seats(&self) -> u8 {
-        self.seat_count.min(MAX_SEATS as u8)
+        // The cap is the Verus-proved `capped_seat_count`
+        // (#79): the effective count never exceeds the
+        // per-seat array capacity, and a count within
+        // capacity passes through unchanged.
+        dekki_ledger::capped_seat_count(u64::from(self.seat_count), MAX_SEATS as u64) as u8
     }
 
     /// Seats that have not folded.
@@ -896,7 +900,9 @@ impl Holdem {
     pub fn blind_seats(button: Seat, eligible: &[Seat], seat_count: u8) -> (Seat, Seat) {
         // The per-seat state arrays hold only MAX_SEATS seats, so a
         // larger seat count cannot make Seat(11+) a blind seat.
-        let seat_count = seat_count.min(MAX_SEATS as u8);
+        // The cap is the Verus-proved `capped_seat_count` (#79).
+        let seat_count =
+            dekki_ledger::capped_seat_count(u64::from(seat_count), MAX_SEATS as u64) as u8;
         // Enough players is the Verus-proved
         // `has_enough_players` (#79): at least two eligible
         // seats, so the blinds have a pair to post them.
