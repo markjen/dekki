@@ -16,14 +16,15 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
-    best_rank, blind_payment, call_payment, check_is_free, contributes_to_layer, count_contributor,
-    count_winner, eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer,
-    is_seated, is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target,
-    may_raise_after, min_full_wager_target, next_clockwise_seat, next_last_full_raise,
-    odd_chip_distance, offered_all_in_total, opening_current_bet, same_contributor_membership,
-    seat_can_act, seat_is_contender, seat_needs_action, seat_owes_chips, split_pot,
-    street_ready_to_close, uncalled_excess_amount, wager_additional_chips, wager_is_full,
-    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
+    best_rank, blind_payment, call_payment, check_is_free, contributes_to_layer,
+    contribution_consistent, count_contributor, count_winner, eligible_for_layer,
+    extend_layer_amount, is_new_level, is_refund_layer, is_seated, is_tied_best,
+    last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
+    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
+    offered_all_in_total, opening_current_bet, same_contributor_membership, seat_can_act,
+    seat_is_contender, seat_needs_action, seat_owes_chips, split_pot, street_ready_to_close,
+    uncalled_excess_amount, wager_additional_chips, wager_is_full, wager_may_be_offered,
+    wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -1893,6 +1894,45 @@ fn last_acted_marker_consistent_is_the_models_last_acted_bet_invariant() {
                     last_acted_marker_consistent(marker, street_bet, preflop),
                     expected,
                     "{marker:?} {street_bet} {preflop}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn contribution_consistent_is_the_models_contribution_street_bet_invariant() {
+    // The Verus contract (#79) pins contribution consistency
+    // to the model's `contribution`/`streetBet` invariant
+    // (`spec/HoldemBetting.tla`): Init sets both to the posted
+    // blinds, Call/WagerTo add the same amount to both, and
+    // CloseStreet resets the street bet while the contribution
+    // carries earlier streets — so the contribution covers
+    // the street bet and preflop the two are equal. These
+    // cases pin the same decision at the API the Hold'em
+    // live-turn guard calls for every seated seat.
+    assert!(contribution_consistent(40, 40, true));
+    assert!(contribution_consistent(40, 40, false));
+    assert!(contribution_consistent(0, 0, true));
+    // Earlier streets' escrow above the street bet is
+    // consistent only once a street has closed.
+    assert!(contribution_consistent(90, 40, false));
+    assert!(contribution_consistent(90, 0, false));
+    assert!(!contribution_consistent(90, 40, true));
+    // A contribution below the street bet is one no action
+    // sequence produces, preflop or not.
+    assert!(!contribution_consistent(39, 40, true));
+    assert!(!contribution_consistent(39, 40, false));
+    // Every decision is exactly the invariant restated.
+    for contribution in [0u64, 39, 40, 90] {
+        for street_bet in [0u64, 40] {
+            for preflop in [false, true] {
+                let expected =
+                    contribution >= street_bet && (!preflop || contribution == street_bet);
+                assert_eq!(
+                    contribution_consistent(contribution, street_bet, preflop),
+                    expected,
+                    "{contribution} {street_bet} {preflop}"
                 );
             }
         }
