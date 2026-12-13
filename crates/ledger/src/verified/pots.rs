@@ -89,7 +89,10 @@
 //! bet, the model's `streetBet[p] = currentBet` in `Check(p)`), and
 //! the owes-chips predicate ([`seat_owes_chips`]: the seat is below
 //! the current bet, the model's `streetBet[p] < currentBet` guard
-//! shared by `Call(p)` and `Fold(p)`).
+//! shared by `Call(p)` and `Fold(p)`), and the wager-target
+//! legality predicate ([`wager_target_is_legal`]: the target guards
+//! of the model's `WagerTo(p, target)` — above the current bet, at
+//! most the all-in total, and full or all-in).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -1340,5 +1343,65 @@ verus! {
             result == (street_bet < current_bet),
     {
         street_bet < current_bet
+    }
+}
+
+/// Whether a cumulative street total `target` is a legal wager
+/// target: the target guards of the model's `WagerTo(p, target)`
+/// (`spec/HoldemBetting.tla`) — `target > currentBet`,
+/// `target <= maxTarget` (the all-in total,
+/// `streetBet[p] + stack[p]`), and `isFull \/ isAllIn`, where
+/// `isFull == target >= minFullTarget`
+/// ([`min_full_wager_target`]) and `isAllIn == target = maxTarget`.
+/// So a short raise below the minimum full target is legal only
+/// when it puts the seat all-in, and no target above the all-in
+/// total or at or below the current bet is legal. The extra
+/// `target > street_bet` floor is the applied guard for restored
+/// states, whose street bet may sit above `current_bet`: a target
+/// between them would underflow the additional-chips subtraction.
+/// Engine states have `street_bet <= current_bet`, where the floor
+/// adds nothing. The remaining `WagerTo` conditions — reopening
+/// ([`may_raise_after`]), another contender with chips, the turn,
+/// and the street not ready to close — stay with the Hold'em
+/// module, which calls this for the applied wager guard so it
+/// agrees with the offered [`wager_range`].
+#[cfg(not(dekki_verus))]
+pub fn wager_target_is_legal(
+    target: u64,
+    current_bet: u64,
+    street_bet: u64,
+    max_target: u64,
+    min_full_target: u64,
+) -> bool {
+    target > current_bet
+        && target > street_bet
+        && target <= max_target
+        && (target >= min_full_target || target == max_target)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the decision to exactly the model's
+// `WagerTo(p, target)` target guards — above the current bet and
+// the seat's street bet, at most the all-in total, and full or
+// all-in.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn wager_target_is_legal(
+        target: u64,
+        current_bet: u64,
+        street_bet: u64,
+        max_target: u64,
+        min_full_target: u64,
+    ) -> (result: bool)
+        ensures
+            result == (target > current_bet
+                && target > street_bet
+                && target <= max_target
+                && (target >= min_full_target || target == max_target)),
+    {
+        target > current_bet
+            && target > street_bet
+            && target <= max_target
+            && (target >= min_full_target || target == max_target)
     }
 }
