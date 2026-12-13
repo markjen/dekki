@@ -88,7 +88,11 @@ pub fn evaluate_showdown(
         // duplicate contender, or a contender with no hole cards is
         // dropped (the engine passes none of these), so the clockwise
         // searches below only ever look for seats they can reach.
-        if seat.0 < 1 || seat.0 > seat_count || ranked.iter().any(|(holder, _)| *holder == seat) {
+        // Seat membership is the Verus-proved `is_seated` (#79):
+        // the model's `Seats` (`spec/HoldemPots.tla`).
+        if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count))
+            || ranked.iter().any(|(holder, _)| *holder == seat)
+        {
             continue;
         }
         let Some((_, cards)) = hole.iter().find(|(holder, _)| *holder == seat) else {
