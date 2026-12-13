@@ -157,7 +157,11 @@
 //! of the model's `UncalledInfo`), and the capped seat count
 //! ([`capped_seat_count`]: the effective seat count never
 //! exceeds the per-seat array capacity, so a restored or
-//! hand-built state cannot index past the arrays).
+//! hand-built state cannot index past the arrays), and the
+//! contribution after the uncalled-excess return
+//! ([`contribution_after_excess_return`]: virtually returning
+//! the excess from a seat's contribution for the mid-hand pot
+//! view never takes it below zero).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -2807,5 +2811,42 @@ verus! {
         } else {
             max_seats
         }
+    }
+}
+
+/// A seat's contribution after virtually returning the
+/// uncalled `excess` from it, for the mid-hand pot view: the
+/// model decomposes final contributions, so the uncalled top
+/// chips are not in any pot yet. Engine states always have
+/// the contribution covering the street bet the excess came
+/// from, so the return is an exact subtraction; a restored
+/// state may carry a street bet above the seat's
+/// contribution, making the excess larger than the
+/// contribution it is returned from, and then the result
+/// floors at zero instead of wrapping or panicking. The
+/// Hold'em module calls this for that virtual return, so it
+/// keys on the proved floor rather than inline saturating
+/// arithmetic.
+#[cfg(not(dekki_verus))]
+pub fn contribution_after_excess_return(contribution: u64, excess: u64) -> u64 {
+    contribution.saturating_sub(excess)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the returned contribution to exactly the
+// contribution minus the excess when the excess fits — so the
+// returned chips plus the remainder are the whole contribution —
+// and to zero when a restored state's excess exceeds it. The
+// result never exceeds the contribution, so the virtual return
+// cannot create chips for the pot view.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn contribution_after_excess_return(contribution: u64, excess: u64) -> (result: u64)
+        ensures
+            result <= contribution,
+            excess <= contribution ==> result + excess == contribution,
+            excess > contribution ==> result == 0,
+    {
+        contribution.saturating_sub(excess)
     }
 }

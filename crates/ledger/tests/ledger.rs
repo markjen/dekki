@@ -18,18 +18,19 @@ use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     aggressor_consistent, all_in_is_call, best_rank, betting_is_live, betting_resumes,
     blind_payment, blind_raise_consistent, call_payment, capped_seat_count, check_is_free,
-    chips_conserved, contributes_to_layer, contribution_consistent, count_contributor,
-    count_winner, current_bet_consistent, eligible_for_layer, extend_layer_amount,
-    hand_must_reveal, has_enough_players, is_fold_win, is_heads_up, is_new_level, is_refund_layer,
-    is_seated, is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target,
-    may_raise_after, min_full_wager_target, next_clockwise_seat, next_last_full_raise,
-    odd_chip_distance, offered_all_in_total, opening_current_bet, pot_holds_chips,
-    river_aggressor_consistent, same_contributor_membership, seat_can_act, seat_count_is_valid,
-    seat_holds_turn, seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other,
-    seat_needs_action, seat_number_is_valid, seat_owes_chips, showdown_is_all_in, split_pot,
-    stacks_match_seats, street_ready_to_close, uncalled_excess_amount, uncalled_scan_step,
-    unseated_seat_is_empty, wager_additional_chips, wager_is_full, wager_may_be_offered,
-    wager_range, wager_target_is_legal, winner_share,
+    chips_conserved, contributes_to_layer, contribution_after_excess_return,
+    contribution_consistent, count_contributor, count_winner, current_bet_consistent,
+    eligible_for_layer, extend_layer_amount, hand_must_reveal, has_enough_players, is_fold_win,
+    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
+    last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
+    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
+    offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
+    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
+    seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other, seat_needs_action,
+    seat_number_is_valid, seat_owes_chips, showdown_is_all_in, split_pot, stacks_match_seats,
+    street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
+    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
+    wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -2849,6 +2850,37 @@ fn capped_seat_count_never_exceeds_the_array_capacity() {
             capped_seat_count(seat_count, max_seats),
             seat_count.min(max_seats),
             "{seat_count} capped at {max_seats}"
+        );
+    }
+}
+
+#[test]
+fn contribution_after_excess_return_floors_at_zero() {
+    // The Verus contract (#79) pins the virtual return to
+    // exactly the contribution minus the excess when the
+    // excess fits — remainder plus returned excess is the
+    // whole contribution — and to zero when a restored
+    // state's excess exceeds the contribution. These cases
+    // pin the same floor at the API the Hold'em mid-hand pot
+    // view calls.
+    assert_eq!(contribution_after_excess_return(250, 150), 100);
+    assert_eq!(contribution_after_excess_return(250, 250), 0);
+    assert_eq!(contribution_after_excess_return(250, 0), 250);
+    assert_eq!(contribution_after_excess_return(0, 0), 0);
+    // Excess above the contribution floors at zero instead
+    // of wrapping.
+    assert_eq!(contribution_after_excess_return(100, 101), 0);
+    assert_eq!(contribution_after_excess_return(0, 1), 0);
+    assert_eq!(contribution_after_excess_return(0, u64::MAX), 0);
+    // Extremes stay exact when the excess fits.
+    assert_eq!(contribution_after_excess_return(u64::MAX, 0), u64::MAX);
+    assert_eq!(contribution_after_excess_return(u64::MAX, u64::MAX), 0);
+    assert_eq!(contribution_after_excess_return(u64::MAX, u64::MAX - 1), 1);
+    for (contribution, excess) in [(1, 1), (2, 1), (6, 9), (10, 9), (100, 40)] {
+        assert_eq!(
+            contribution_after_excess_return(contribution, excess),
+            contribution.saturating_sub(excess),
+            "{contribution} after returning {excess}"
         );
     }
 }
