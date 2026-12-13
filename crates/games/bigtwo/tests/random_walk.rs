@@ -13,16 +13,20 @@
 //! A dedicated walk also checks `legal_actions` and `automatic_action`
 //! against an independent subset oracle at every step, another
 //! checks the per-viewer `view` data for every seat at every step,
-//! and another checks `hand_result` is `None` at every in-play step
+//! another checks `hand_result` is `None` at every in-play step
 //! and exact at completion, with `tally_wins` over the accumulated
-//! results matching an independent win count.
+//! results matching an independent win count, and another checks
+//! the rank-pattern groups of every seat's hand at every step
+//! against an oracle derived from the hand's rank counts.
 //! The seed is printed on failure, so a failing walk replays exactly.
 
 use dekki_game_bigtwo::{
-    Action, BigTwo, BigTwoConfig, BigTwoError, BigTwoRun, BigTwoViewData, Event, HandResult,
-    OpeningRule, beats, card_key, classify, group_patterns, hand_result, opening_card, tally_wins,
+    Action, BigTwo, BigTwoConfig, BigTwoError, BigTwoRun, BigTwoViewData, CombinationKind, Event,
+    HandResult, OpeningRule, PatternGroup, PatternKind, beats, card_key, classify,
+    classify_selection, group_patterns, hand_result, opening_card, rank_value, straight_low_rank,
+    tally_wins,
 };
-use dekki_rules_core::{Card, DeterministicEntropy, GameModule, HandCards, Seat, Zone};
+use dekki_rules_core::{Card, DeterministicEntropy, GameModule, HandCards, Rank, Seat, Zone};
 
 /// SplitMix64: a small deterministic generator for choosing actions in the
 /// walk. Deals use [`DeterministicEntropy`]; this only picks actions.
@@ -1450,4 +1454,269 @@ fn random_walk_hand_result_lifecycle_and_tally() {
         [true, true],
         "both endings must occur across the walks"
     );
+}
+
+/// Ranks by Big Two rank value: 3 is 0, …, A is 11, 2 is 12.
+const RANK_BY_VALUE: [Rank; 13] = [
+    Rank::Three,
+    Rank::Four,
+    Rank::Five,
+    Rank::Six,
+    Rank::Seven,
+    Rank::Eight,
+    Rank::Nine,
+    Rank::Ten,
+    Rank::Jack,
+    Rank::Queen,
+    Rank::King,
+    Rank::Ace,
+    Rank::Two,
+];
+
+/// The rank-pattern groups a hand must offer, derived from its rank
+/// counts alone — not from `group_patterns`' own construction: a
+/// pair, triple or four for every rank held exactly two, three or
+/// four times (pairs, then triples, then fours, each by rank
+/// ascending), then a straight for every five-rank window from
+/// 3-4-5-6-7 through 10-J-Q-K-A whose ranks are all held, its
+/// options every concrete card set realizing the window. A rank
+/// held once groups nothing, the 2 never joins a straight, and a
+/// flush is a suit pattern, not a rank pattern, so it groups
+/// nothing either. Duplicate listings of one physical card count
+/// once.
+fn expected_pattern_groups(hand: &[Card]) -> Vec<PatternGroup> {
+    let mut by_rank: [Vec<Card>; 13] = std::array::from_fn(|_| Vec::new());
+    for card in hand {
+        let held = &mut by_rank[rank_value(card.rank()) as usize];
+        if !held.contains(card) {
+            held.push(*card);
+        }
+    }
+    for held in &mut by_rank {
+        held.sort_by_key(|card| card_key(*card));
+    }
+    let mut groups = Vec::new();
+    for (kind, count) in [
+        (PatternKind::Pair, 2),
+        (PatternKind::Triple, 3),
+        (PatternKind::FourOfAKind, 4),
+    ] {
+        for held in &by_rank {
+            if held.len() == count {
+                groups.push(PatternGroup {
+                    kind,
+                    options: vec![held.clone()],
+                });
+            }
+        }
+    }
+    for low in 0..=7usize {
+        if (low..low + 5).any(|value| by_rank[value].is_empty()) {
+            continue;
+        }
+        let mut options: Vec<Vec<Card>> = vec![Vec::new()];
+        for held in &by_rank[low..low + 5] {
+            let mut next = Vec::with_capacity(options.len() * held.len());
+            for prefix in &options {
+                for card in held {
+                    let mut option = prefix.clone();
+                    option.push(*card);
+                    next.push(option);
+                }
+            }
+            options = next;
+        }
+        groups.push(PatternGroup {
+            kind: PatternKind::Straight,
+            options,
+        });
+    }
+    groups
+}
+
+/// At every step of randomly played hands across the opening and
+/// ending variants, the rank-pattern groups of every seat's hand
+/// match the rank-count oracle exactly — no missing or phantom
+/// pair, triple, four or straight, no duplicated or unsorted
+/// option, groups in display order — and each group agrees with
+/// the helpers the hand screen reads beside it: `straight_low_rank`
+/// names a straight group's low rank and is `None` for the rest,
+/// and every option plays as the combination kind its pattern
+/// maps to (a four needs a kicker, so it plays as nothing yet; a
+/// suited straight option plays as a straight flush). Grouping is
+/// also a function of the card set alone: permuting the hand or
+/// listing a card twice changes nothing. Until now the walks only
+/// checked that a view's groups came from the viewer's own hand —
+/// the same `group_patterns` call on both sides — so a grouping
+/// bug over real hands would never be noticed; the unit tests pin
+/// only scripted hands, the mockup's included. Every pattern kind
+/// and a multi-option straight must actually occur, so the walk
+/// cannot pass vacuously on hands without patterns.
+#[test]
+fn random_walk_pattern_groups_match_rank_count_oracle() {
+    let module = BigTwo;
+    let configs = [
+        BigTwoConfig::default(),
+        BigTwoConfig {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(2)),
+            stop_on_first_out: true,
+            ..BigTwoConfig::default()
+        },
+        BigTwoConfig {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(3)),
+            three_diamonds_every_hand: true,
+            ..BigTwoConfig::default()
+        },
+        BigTwoConfig {
+            three_diamonds_every_hand: true,
+            stop_on_first_out: true,
+            ..BigTwoConfig::default()
+        },
+    ];
+    // One counter per pattern kind, in display order, plus a
+    // multi-option straight and an empty hand.
+    let mut seen = [0u32; 6];
+    for (variant, config) in configs.iter().enumerate() {
+        for seed in 0..12u64 {
+            let mut entropy = DeterministicEntropy::new(
+                seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    .wrapping_add(variant as u64 + 1),
+            );
+            let dealt = module
+                .deal(config, 4, &mut entropy)
+                .unwrap_or_else(|error| panic!("variant {variant} seed {seed}: deal: {error}"));
+            let mut state = dealt.transition.state;
+            let mut cards = dealt.transition.cards;
+            let mut rng = Rng(seed.wrapping_add(0x51ED_270B_9E37_79B9));
+            let mut steps = 0;
+            loop {
+                for seat in [Seat(1), Seat(2), Seat(3), Seat(4)] {
+                    let context =
+                        format!("variant {variant} seed {seed} step {steps} seat {seat:?}");
+                    let hand = cards.cards_in(Zone::Hand(seat));
+                    let groups = group_patterns(&hand);
+                    assert_eq!(
+                        groups,
+                        expected_pattern_groups(&hand),
+                        "{context}: pattern groups for {hand:?}"
+                    );
+                    let mut permuted = hand.clone();
+                    permuted.reverse();
+                    assert_eq!(
+                        group_patterns(&permuted),
+                        groups,
+                        "{context}: grouping depends on hand order"
+                    );
+                    if hand.is_empty() {
+                        seen[5] += 1;
+                        assert!(groups.is_empty(), "{context}: empty hand has groups");
+                    } else {
+                        let mut duplicated = hand.clone();
+                        duplicated.push(hand[0]);
+                        assert_eq!(
+                            group_patterns(&duplicated),
+                            groups,
+                            "{context}: a duplicated card changes the groups"
+                        );
+                    }
+                    for group in &groups {
+                        let slot = match group.kind {
+                            PatternKind::Pair => 0,
+                            PatternKind::Triple => 1,
+                            PatternKind::FourOfAKind => 2,
+                            PatternKind::Straight => 3,
+                        };
+                        seen[slot] += 1;
+                        if group.kind == PatternKind::Straight && group.options.len() > 1 {
+                            seen[4] += 1;
+                        }
+                        let expected_low = match group.kind {
+                            PatternKind::Straight => Some(
+                                RANK_BY_VALUE[group.options[0]
+                                    .iter()
+                                    .map(|card| rank_value(card.rank()))
+                                    .min()
+                                    .expect("a straight option holds five cards")
+                                    as usize],
+                            ),
+                            _ => None,
+                        };
+                        assert_eq!(
+                            straight_low_rank(group),
+                            expected_low,
+                            "{context}: straight low rank for {group:?}"
+                        );
+                        for option in &group.options {
+                            assert!(
+                                option
+                                    .windows(2)
+                                    .all(|pair| card_key(pair[0]) < card_key(pair[1])),
+                                "{context}: option {option:?} is not sorted and distinct"
+                            );
+                            assert!(
+                                option.iter().all(|card| hand.contains(card)),
+                                "{context}: option {option:?} names a card not held"
+                            );
+                            let expected_kind = match group.kind {
+                                PatternKind::Pair => Some(CombinationKind::Pair),
+                                PatternKind::Triple => Some(CombinationKind::Triple),
+                                // A four plays only with a kicker added.
+                                PatternKind::FourOfAKind => None,
+                                PatternKind::Straight => Some(
+                                    if option.iter().all(|card| card.suit() == option[0].suit()) {
+                                        CombinationKind::StraightFlush
+                                    } else {
+                                        CombinationKind::Straight
+                                    },
+                                ),
+                            };
+                            assert_eq!(
+                                classify_selection(option),
+                                expected_kind,
+                                "{context}: option {option:?} plays as the wrong kind"
+                            );
+                            assert_eq!(
+                                PatternGroup::combination_kind(group.kind),
+                                match group.kind {
+                                    PatternKind::Straight => Some(CombinationKind::Straight),
+                                    _ => expected_kind,
+                                },
+                                "{context}: pattern kind mapping for {group:?}"
+                            );
+                        }
+                    }
+                }
+                if module.is_complete(&state) {
+                    break;
+                }
+                steps += 1;
+                assert!(
+                    steps <= 500,
+                    "variant {variant} seed {seed}: hand did not finish"
+                );
+                let seat = state.turn();
+                let legal = module.legal_actions(&state, &cards, seat);
+                let action = legal[rng.below(legal.len())].clone();
+                let next = module
+                    .apply(&state, &cards, seat, &action)
+                    .unwrap_or_else(|error| {
+                        panic!("variant {variant} seed {seed}: legal action refused: {error}")
+                    });
+                state = next.state;
+                cards = next.cards;
+            }
+            assert!(steps > 0, "variant {variant} seed {seed}: no steps");
+        }
+    }
+    let kinds = [
+        "Pair",
+        "Triple",
+        "FourOfAKind",
+        "Straight",
+        "multi-option straight",
+        "empty hand",
+    ];
+    for (kind, count) in kinds.iter().zip(seen) {
+        assert!(count > 0, "{kind} never occurred across the walks");
+    }
 }
