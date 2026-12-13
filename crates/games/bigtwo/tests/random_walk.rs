@@ -9,12 +9,13 @@
 //! typed event stream of every transition (deal, play, pass, finish, lead
 //! reset, hand completion) matching the action and the resulting state.
 //! A dedicated walk also checks `legal_actions` and `automatic_action`
-//! against an independent subset oracle at every step. The seed is
-//! printed on failure, so a failing walk replays exactly.
+//! against an independent subset oracle at every step, and another
+//! checks the per-viewer `view` data for every seat at every step.
+//! The seed is printed on failure, so a failing walk replays exactly.
 
 use dekki_game_bigtwo::{
-    Action, BigTwo, BigTwoConfig, BigTwoRun, Event, OpeningRule, beats, card_key, classify,
-    opening_card,
+    Action, BigTwo, BigTwoConfig, BigTwoRun, BigTwoViewData, Event, OpeningRule, beats, card_key,
+    classify, group_patterns, opening_card,
 };
 use dekki_rules_core::{Card, DeterministicEntropy, GameModule, HandCards, Seat, Zone};
 
@@ -825,6 +826,129 @@ fn random_walk_legal_and_automatic_actions_match_subset_oracle() {
                         "variant {variant} seed {seed} step {steps}: \
                          automatic action for seat {seat:?}"
                     );
+                }
+                if module.is_complete(&state) {
+                    break;
+                }
+                steps += 1;
+                assert!(
+                    steps <= 500,
+                    "variant {variant} seed {seed}: hand did not finish"
+                );
+                let seat = state.turn();
+                let legal = module.legal_actions(&state, &cards, seat);
+                let action = legal[rng.below(legal.len())].clone();
+                let next = module
+                    .apply(&state, &cards, seat, &action)
+                    .unwrap_or_else(|error| {
+                        panic!("variant {variant} seed {seed}: legal action refused: {error}")
+                    });
+                state = next.state;
+                cards = next.cards;
+            }
+            assert!(steps > 0, "variant {variant} seed {seed}: no steps");
+        }
+    }
+}
+
+/// The view data one seat must see, derived from the state accessors
+/// and the card zones — not from `view`'s own construction. The
+/// opening card is required exactly while a 3♦-opening hand has seen
+/// no play yet (all 52 cards are still in hands), and the pattern groups
+/// come from the viewer's own hand and no one else's.
+fn expected_view(
+    state: &dekki_game_bigtwo::BigTwoState,
+    cards: &HandCards,
+    viewer: Seat,
+) -> BigTwoViewData {
+    BigTwoViewData {
+        current_play: state.current_play().to_vec(),
+        current_owner: state.current_owner(),
+        passed: [Seat(1), Seat(2), Seat(3), Seat(4)]
+            .into_iter()
+            .filter(|seat| state.has_passed(*seat))
+            .collect(),
+        turn: state.turn(),
+        finish_order: state.finish_order().to_vec(),
+        cards_left: std::array::from_fn(|index| {
+            cards.cards_in(Zone::Hand(Seat(index as u8 + 1))).len() as u8
+        }),
+        hand_complete: state.is_complete(),
+        pattern_groups: group_patterns(&cards.cards_in(Zone::Hand(viewer))),
+        opening_card_required: state.opening() == OpeningRule::ThreeOfDiamonds
+            && [Seat(1), Seat(2), Seat(3), Seat(4)]
+                .iter()
+                .map(|seat| cards.cards_in(Zone::Hand(*seat)).len())
+                .sum::<usize>()
+                == 52,
+    }
+}
+
+/// At every step of randomly played hands across the opening and
+/// ending variants, `view` for every seat matches the derived view
+/// exactly — table, owner, passed seats, turn, finish order, cards
+/// left, completion and the opening-card flag — and no pattern
+/// option names a card outside the viewer's own hand, so one seat's
+/// view never leaks another seat's cards. Until now `view` was only
+/// asserted once, on the initial state for one seat; a stale passed
+/// list, a wrong cards-left count, or groups built from the wrong
+/// hand mid-game would never be noticed.
+#[test]
+fn random_walk_views_match_derived_view_for_every_seat() {
+    let module = BigTwo;
+    let configs = [
+        BigTwoConfig::default(),
+        BigTwoConfig {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(2)),
+            stop_on_first_out: true,
+            ..BigTwoConfig::default()
+        },
+        BigTwoConfig {
+            opening: OpeningRule::PreviousWinnerLeads(Seat(3)),
+            three_diamonds_every_hand: true,
+            ..BigTwoConfig::default()
+        },
+        BigTwoConfig {
+            three_diamonds_every_hand: true,
+            stop_on_first_out: true,
+            ..BigTwoConfig::default()
+        },
+    ];
+    for (variant, config) in configs.iter().enumerate() {
+        for seed in 0..6u64 {
+            let mut entropy = DeterministicEntropy::new(
+                seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                    .wrapping_add(variant as u64 + 1),
+            );
+            let dealt = module
+                .deal(config, 4, &mut entropy)
+                .unwrap_or_else(|error| panic!("variant {variant} seed {seed}: deal: {error}"));
+            let mut state = dealt.transition.state;
+            let mut cards = dealt.transition.cards;
+            let mut rng = Rng(seed.wrapping_add(0x9FB2_1C65_1E98_DF25));
+            let mut steps = 0;
+            loop {
+                for viewer in [Seat(1), Seat(2), Seat(3), Seat(4)] {
+                    let view = state.view(&cards, viewer);
+                    assert_eq!(
+                        view,
+                        expected_view(&state, &cards, viewer),
+                        "variant {variant} seed {seed} step {steps}: \
+                         view for seat {viewer:?}"
+                    );
+                    let own_hand = cards.cards_in(Zone::Hand(viewer));
+                    for group in &view.pattern_groups {
+                        for option in &group.options {
+                            for card in option {
+                                assert!(
+                                    own_hand.contains(card),
+                                    "variant {variant} seed {seed} step {steps}: \
+                                     view for seat {viewer:?} groups {card}, \
+                                     which is not in its hand"
+                                );
+                            }
+                        }
+                    }
                 }
                 if module.is_complete(&state) {
                     break;
