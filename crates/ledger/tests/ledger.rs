@@ -25,10 +25,10 @@ use dekki_ledger::{
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_is_all_in,
-    seat_is_contender, seat_needs_action, seat_owes_chips, showdown_is_all_in, split_pot,
-    stacks_match_seats, street_ready_to_close, uncalled_excess_amount, unseated_seat_is_empty,
-    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
-    wager_target_is_legal, winner_share,
+    seat_is_contender, seat_is_eligible, seat_needs_action, seat_owes_chips, showdown_is_all_in,
+    split_pot, stacks_match_seats, street_ready_to_close, uncalled_excess_amount,
+    unseated_seat_is_empty, wager_additional_chips, wager_is_full, wager_may_be_offered,
+    wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -2591,5 +2591,26 @@ fn seat_is_all_in_is_exactly_an_empty_stack() {
     // Every decision is exactly the rule restated.
     for stack in [0, 1, 2, 100, u64::MAX] {
         assert_eq!(seat_is_all_in(stack), stack == 0, "{stack}");
+    }
+}
+
+#[test]
+fn seat_is_eligible_is_exactly_holding_chips() {
+    // The Verus contract (#79) pins eligibility to exactly
+    // holding chips: an eligible seat (`stack > 0` in
+    // docs/rules/holdem.md) is dealt in and can hold the
+    // button, while a chipless seat sits out. These cases
+    // pin the same decision at the API the Hold'em deal
+    // entries call.
+    assert!(!seat_is_eligible(0));
+    assert!(seat_is_eligible(1));
+    assert!(seat_is_eligible(2));
+    assert!(seat_is_eligible(100));
+    assert!(seat_is_eligible(u64::MAX));
+    // Every decision is exactly the rule restated, and the
+    // complement of the all-in predicate on the same stack.
+    for stack in [0, 1, 2, 100, u64::MAX] {
+        assert_eq!(seat_is_eligible(stack), stack > 0, "{stack}");
+        assert_eq!(seat_is_eligible(stack), !seat_is_all_in(stack), "{stack}");
     }
 }

@@ -132,7 +132,9 @@
 //! ([`stacks_match_seats`]: one stack entry per seat, so every
 //! seat's chips are accounted for at the deal), and the
 //! all-in predicate ([`seat_is_all_in`]: no chips remain
-//! behind, so the seat can take no further betting action).
+//! behind, so the seat can take no further betting action), and
+//! the eligible-seat predicate ([`seat_is_eligible`]: the seat
+//! holds chips, so it is dealt in and can hold the button).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -2495,5 +2497,35 @@ verus! {
             result == (stack == 0),
     {
         stack == 0
+    }
+}
+
+/// Whether a seat is eligible to be dealt into a hand:
+/// exactly when it holds chips (`stack > 0`). The rules
+/// define an eligible seat by its stack (`docs/rules/holdem.md`:
+/// the big blind advances to the next eligible seat clockwise,
+/// `stack > 0`); a seat holding no chips sits out, holds no
+/// cards, and cannot hold the button. The Hold'em module
+/// calls this for both eligible-seat selections at the deal
+/// entries, the button-holds-chips check, and the sit-out
+/// marking of a chipless seat, so every eligibility decision
+/// keys on the same proved predicate rather than inline
+/// zero comparisons. It is the complement of
+/// [`seat_is_all_in`] on the same stack value, at the deal
+/// rather than after a wager.
+#[cfg(not(dekki_verus))]
+pub fn seat_is_eligible(stack: u64) -> bool {
+    stack > 0
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning eligibility to exactly a stack holding chips.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_is_eligible(stack: u64) -> (result: bool)
+        ensures
+            result == (stack > 0),
+    {
+        stack > 0
     }
 }
