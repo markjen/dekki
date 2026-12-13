@@ -23,10 +23,10 @@ use dekki_ledger::{
     is_refund_layer, is_seated, is_tied_best, last_acted_marker_consistent, layer_amount,
     max_wager_target, may_raise_after, min_full_wager_target, next_clockwise_seat,
     next_last_full_raise, odd_chip_distance, offered_all_in_total, opening_current_bet,
-    river_aggressor_consistent, same_contributor_membership, seat_can_act, seat_is_contender,
-    seat_needs_action, seat_owes_chips, showdown_is_all_in, split_pot, street_ready_to_close,
-    uncalled_excess_amount, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
-    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
+    river_aggressor_consistent, same_contributor_membership, seat_can_act, seat_count_is_valid,
+    seat_is_contender, seat_needs_action, seat_owes_chips, showdown_is_all_in, split_pot,
+    street_ready_to_close, uncalled_excess_amount, unseated_seat_is_empty, wager_additional_chips,
+    wager_is_full, wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -2462,6 +2462,32 @@ fn showdown_is_all_in_is_no_can_act() {
         assert!(
             !(showdown_is_all_in(can_act_count) && betting_resumes(can_act_count)),
             "{can_act_count}"
+        );
+    }
+}
+
+#[test]
+fn seat_count_is_valid_is_two_to_ten() {
+    // The Verus contract (#79) pins a valid seat count to
+    // exactly 2..=10: fewer than two seats cannot deal a
+    // hand, and more than ten exceeds the Hold'em engine's
+    // per-seat arrays (MAX_SEATS), refused as
+    // Error::WrongSeatCount. These cases pin the same
+    // decision at the API the deal entry points call.
+    assert!(!seat_count_is_valid(0));
+    assert!(!seat_count_is_valid(1));
+    assert!(seat_count_is_valid(2));
+    assert!(seat_count_is_valid(3));
+    assert!(seat_count_is_valid(9));
+    assert!(seat_count_is_valid(10));
+    assert!(!seat_count_is_valid(11));
+    assert!(!seat_count_is_valid(u64::MAX));
+    // Every decision is exactly the rule restated.
+    for seat_count in [0, 1, 2, 3, 9, 10, 11, u64::MAX] {
+        assert_eq!(
+            seat_count_is_valid(seat_count),
+            (2..=10).contains(&seat_count),
+            "{seat_count}"
         );
     }
 }

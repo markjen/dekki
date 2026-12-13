@@ -941,7 +941,10 @@ impl Holdem {
         entropy: &mut dyn Entropy,
     ) -> Result<Dealt<State, Event>, Error> {
         config.validate()?;
-        if !(2..=10).contains(&seats) {
+        // Seat-count validity is the Verus-proved
+        // `seat_count_is_valid` (#79): exactly 2..=10 seats,
+        // refused before any per-seat state is indexed.
+        if !dekki_ledger::seat_count_is_valid(u64::from(seats)) {
             return Err(Error::WrongSeatCount);
         }
         if stacks.len() != usize::from(seats) {
@@ -1500,7 +1503,10 @@ impl GameModule for Holdem {
         entropy: &mut dyn Entropy,
     ) -> Result<Dealt<Self::State, Self::Event>, Self::Error> {
         config.validate()?;
-        if !(2..=10).contains(&seats) {
+        // Seat-count validity is the Verus-proved
+        // `seat_count_is_valid` (#79): exactly 2..=10 seats,
+        // refused before any per-seat state is indexed.
+        if !dekki_ledger::seat_count_is_valid(u64::from(seats)) {
             return Err(Error::WrongSeatCount);
         }
         let stacks = vec![config.starting_stack; usize::from(seats)];
@@ -1525,7 +1531,10 @@ impl GameModule for Holdem {
         entropy: &mut dyn Entropy,
     ) -> Result<Dealt<Self::State, Self::Event>, Self::Error> {
         config.validate()?;
-        if !(2..=10).contains(&seats) {
+        // Seat-count validity is the Verus-proved
+        // `seat_count_is_valid` (#79): exactly 2..=10 seats,
+        // refused before any per-seat state is indexed.
+        if !dekki_ledger::seat_count_is_valid(u64::from(seats)) {
             return Err(Error::WrongSeatCount);
         }
         if stacks.len() != usize::from(seats) {
