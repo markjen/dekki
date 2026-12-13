@@ -19,8 +19,8 @@ use dekki_ledger::{
     best_rank, blind_payment, call_payment, contributes_to_layer, count_contributor, count_winner,
     eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer, is_seated,
     is_tied_best, layer_amount, may_raise_after, min_full_wager_target, next_clockwise_seat,
-    odd_chip_distance, same_contributor_membership, split_pot, uncalled_excess_amount, wager_range,
-    winner_share,
+    odd_chip_distance, opening_current_bet, same_contributor_membership, split_pot,
+    uncalled_excess_amount, wager_range, winner_share,
 };
 use proptest::prelude::*;
 
@@ -1263,6 +1263,38 @@ fn blind_payment_is_the_models_posted_blind() {
             assert_eq!(paid, stack.min(blind), "{stack} {blind}");
             assert!(paid <= stack, "{stack} {blind}");
             assert!(paid <= blind, "{stack} {blind}");
+        }
+    }
+}
+
+#[test]
+fn opening_current_bet_is_the_models_opening_bet() {
+    // The Verus contract (#79) pins the opening bet to the model's
+    // `cur == MaxOf(1..nSeats, sb)` in `Init`
+    // (`spec/HoldemBetting.tla`), where the posted blinds are the
+    // only nonzero street bets; these cases pin the same decision
+    // at the API the Hold'em module calls, including boundaries.
+    // Full blinds: the big blind is the bet to match.
+    assert_eq!(opening_current_bet(1, 2), 2);
+    assert_eq!(opening_current_bet(2, 2), 2);
+    assert_eq!(opening_current_bet(u64::MAX, u64::MAX), u64::MAX);
+    // A short big blind posts less than the small blind, so the
+    // small blind is the bet to match.
+    assert_eq!(opening_current_bet(2, 1), 2);
+    assert_eq!(opening_current_bet(u64::MAX, u64::MAX - 1), u64::MAX);
+    // A short small blind leaves the big blind on top.
+    assert_eq!(opening_current_bet(0, 2), 2);
+    // Neither blind posted: no opening bet.
+    assert_eq!(opening_current_bet(0, 0), 0);
+    assert_eq!(opening_current_bet(1, 0), 1);
+    // Every opening bet is exactly the model's maximum of the two
+    // postings: never below either, the larger one exactly.
+    for small in [0u64, 1, 2, 6, 100, u64::MAX] {
+        for big in [0u64, 1, 2, 6, 100, u64::MAX] {
+            let opening = opening_current_bet(small, big);
+            assert_eq!(opening, small.max(big), "{small} {big}");
+            assert!(opening >= small, "{small} {big}");
+            assert!(opening >= big, "{small} {big}");
         }
     }
 }
