@@ -36,11 +36,15 @@ pub struct BigTwoRun {
     /// The next hand to play (1-based).
     pub hand_number: u32,
     /// When true, 3♦ opens every hand instead of the previous hand's
-    /// 1st-place finisher leading hands 2 and later. Official default: false.
+    /// 1st-place finisher leading hands 2 and later. Official default:
+    /// false. The owner/leader may toggle it between hands; the change
+    /// applies to the next hand (`docs/rules/big-two.md`, #550).
     pub three_diamonds_every_hand: bool,
     /// When true, each hand stops as soon as the first player goes out and
     /// the remaining three players are ranked by cards left. Official
-    /// default: false.
+    /// default: false. The owner/leader may toggle it between hands; the
+    /// change applies to the next hand, so the recorded history may mix
+    /// endings (`docs/rules/big-two.md`, #550).
     pub stop_on_first_out: bool,
     /// Every hand folded into the run, so a repeated delivery of any
     /// exact completed hand is refused instead of counted twice (see
@@ -84,8 +88,8 @@ impl BigTwoRun {
     }
 
     /// The previous hand's winner, if any hand has completed. Any
-    /// recorded result that is not genuine for this run's ending
-    /// (see [`Self::recorded_results_are_genuine`]) names no winner,
+    /// recorded result no legal hand could have produced under either
+    /// ending (see [`Self::recorded_results_are_genuine`]) names no winner,
     /// even when the last result is genuine: the numbering counts a
     /// hand this run never dealt, and [`Self::start_hand`] and
     /// [`Self::finish_hand`] refuse such a run outright, so its last
@@ -114,7 +118,7 @@ impl BigTwoRun {
     /// run still numbered hand 1 opens with 3♦ even if it carries results
     /// a hand-built or restored run should not have yet, as does a run
     /// whose numbering disagrees with its results, that carries a
-    /// recorded result not genuine for its ending, or whose recorded
+    /// recorded result no legal hand could have produced, or whose recorded
     /// results disagree with the hands it folded (see
     /// [`Self::previous_winner`]): no recorded winner leads a hand
     /// whose predecessors the numbering skips or disowns, or that the
@@ -137,9 +141,10 @@ impl BigTwoRun {
     }
 
     /// Run standings: hand wins per seat, in seat order. Only
-    /// recorded results genuine for this run's ending count (see
-    /// [`Self::recorded_results_are_genuine`]); a bogus or
-    /// foreign-ending result is not a hand this run dealt. A run
+    /// recorded results a legal hand could have produced count (see
+    /// [`Self::recorded_results_are_genuine`]); a result genuine under
+    /// either ending counts, since the ending may be toggled between
+    /// hands, while a bogus result is not a hand this run dealt. A run
     /// whose numbering disagrees with its results, or whose recorded
     /// results disagree with the hands it folded (see
     /// [`Self::folded_history_is_consistent`]), counts no wins at
@@ -153,7 +158,7 @@ impl BigTwoRun {
         let genuine: Vec<HandResult> = self
             .results
             .iter()
-            .filter(|result| self.result_is_genuine(result))
+            .filter(|result| result.winner().is_some())
             .cloned()
             .collect();
         tally_wins(&genuine)
@@ -193,35 +198,15 @@ impl BigTwoRun {
     }
 
     /// Whether every recorded result is one a hand of this run could
-    /// have produced: a genuine completed-hand result (see
-    /// [`HandResult::winner`]) of the ending this run selected. A
-    /// hand-built or restored run can carry a result no legal hand
-    /// produces, or a genuine result of the other ending; either
-    /// names a hand this run never dealt, yet the numbering counts
-    /// it as played.
+    /// have produced: a genuine completed-hand result under either
+    /// ending (see [`HandResult::winner`]). The ending may be toggled
+    /// between hands (`docs/rules/big-two.md`, #550), so a result of
+    /// the ending not currently selected is still a hand this run
+    /// dealt; only a result no legal hand produces under either
+    /// ending names a hand this run never dealt, yet the numbering
+    /// counts it as played.
     fn recorded_results_are_genuine(&self) -> bool {
-        self.results
-            .iter()
-            .all(|result| self.result_is_genuine(result))
-    }
-
-    /// Whether one recorded result is genuine for this run's ending
-    /// (see [`Self::recorded_results_are_genuine`]).
-    fn result_is_genuine(&self, result: &HandResult) -> bool {
-        if result.winner().is_none() {
-            return false;
-        }
-        let left = |seat: Seat| result.cards_left[(seat.0 - 1) as usize];
-        let order = &result.finish_order;
-        if self.stop_on_first_out {
-            left(order[0]) == 0
-                && order[1..].iter().all(|seat| left(*seat) > 0)
-                && order[1..]
-                    .windows(2)
-                    .all(|pair| (left(pair[0]), pair[0].0) < (left(pair[1]), pair[1].0))
-        } else {
-            order[..3].iter().all(|seat| left(*seat) == 0) && left(order[3]) > 0
-        }
+        self.results.iter().all(|result| result.winner().is_some())
     }
 
     /// Deal the next hand of the run, with the opening rule from
@@ -230,7 +215,7 @@ impl BigTwoRun {
     /// # Errors
     ///
     /// This run's numbering disagrees with its results, a recorded
-    /// result is not one a hand of this run could have produced, or
+    /// result is not one a legal hand could have produced, or
     /// the recorded results disagree with the hands this run folded
     /// (see [`Self::finish_hand`]): dealing would produce a hand
     /// `finish_hand` then refuses to fold, so its result could never
@@ -262,9 +247,9 @@ impl BigTwoRun {
     /// deals its next hand with ([`Self::next_config`]'s opening — 3♦
     /// for hand 1 and every hand of a `three_diamonds_every_hand` run,
     /// the previous winner otherwise; [`Self::start_hand`] deals every
-    /// hand under the run's own options, so such a hand was not dealt
-    /// by this run), a recorded result is not one a hand of this run
-    /// could have produced, the recorded results disagree with the
+    /// hand under the run's current options, so such a hand was not dealt
+    /// by this run), a recorded result is not one a legal hand could
+    /// have produced, the recorded results disagree with the
     /// hands this run folded (see
     /// [`Self::folded_history_is_consistent`]), or this run's
     /// numbering disagrees with its results: `hand_number`
@@ -515,15 +500,15 @@ mod tests {
     }
 
     #[test]
-    fn foreign_recorded_result_counts_no_win_and_names_no_leader() {
-        // `start_hand`/`finish_hand` refuse a run carrying a genuine
-        // result of the other ending (see
-        // `run_with_a_bogus_or_foreign_recorded_result_refuses_to_deal_or_fold`),
-        // so the read accessors must not build on it either: it was not
-        // a hand this run dealt, so it counts no win in this run's
-        // standings, names no previous winner, and its winner does not
-        // lead the next hand. A genuine result of the run's own ending
-        // still counts and leads.
+    fn mixed_ending_recorded_results_count_and_lead() {
+        // The ending may be toggled between hands
+        // (`docs/rules/big-two.md`, #550), so a recorded result
+        // genuine under the ending not currently selected is still a
+        // hand this run dealt: it counts its win, names the previous
+        // winner, and its winner leads the next hand — in a mixed
+        // history as much as a single-ending one. Only a result no
+        // legal hand could produce under either ending is bogus (see
+        // `bogus_previous_result_names_no_winner_or_leader`).
         let standard = HandResult {
             finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
             cards_left: [0, 4, 0, 0],
@@ -532,9 +517,12 @@ mod tests {
             finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
             cards_left: [4, 0, 5, 3],
         };
-        for (result, run_stop_on_first_out) in
-            [(stop_on_first_out.clone(), false), (standard.clone(), true)]
-        {
+        for (result, run_stop_on_first_out, winner) in [
+            (standard.clone(), false, Seat(3)),
+            (standard.clone(), true, Seat(3)),
+            (stop_on_first_out.clone(), false, Seat(2)),
+            (stop_on_first_out.clone(), true, Seat(2)),
+        ] {
             let run = BigTwoRun {
                 results: vec![result],
                 hand_number: 2,
@@ -542,107 +530,104 @@ mod tests {
                 stop_on_first_out: run_stop_on_first_out,
                 folded_hands: Vec::new(),
             };
-            assert_eq!(run.previous_winner(), None, "run {run:?}");
-            assert_eq!(run.standings(), [0; 4], "run {run:?}");
+            assert_eq!(run.previous_winner(), Some(winner), "run {run:?}");
+            assert_eq!(run.standings()[(winner.0 - 1) as usize], 1, "run {run:?}");
+            assert_eq!(run.standings().iter().sum::<u32>(), 1, "run {run:?}");
             assert_eq!(
                 run.next_config().opening,
-                OpeningRule::ThreeOfDiamonds,
+                OpeningRule::PreviousWinnerLeads(winner),
                 "run {run:?}"
             );
         }
-        // Mixed history: only the result of the run's own ending counts,
-        // and a foreign last result names no previous winner even when
-        // an earlier genuine result does.
-        let run = BigTwoRun {
-            results: vec![standard.clone(), stop_on_first_out.clone()],
-            hand_number: 3,
-            three_diamonds_every_hand: false,
-            stop_on_first_out: false,
-            folded_hands: Vec::new(),
-        };
-        assert_eq!(run.standings(), [0, 0, 1, 0]);
-        assert_eq!(run.previous_winner(), None);
-        assert_eq!(run.next_config().opening, OpeningRule::ThreeOfDiamonds);
-        // Genuine results of the run's own ending still count and lead.
-        for (result, run_stop_on_first_out, winner) in [
-            (standard, false, Seat(3)),
-            (stop_on_first_out, true, Seat(2)),
+        // Mixed histories: every genuine result counts, and the last
+        // winner leads, whichever ending each hand was played under
+        // and whichever ending is selected now.
+        for (results, run_stop_on_first_out, last_winner) in [
+            (
+                vec![standard.clone(), stop_on_first_out.clone()],
+                false,
+                Seat(2),
+            ),
+            (
+                vec![standard.clone(), stop_on_first_out.clone()],
+                true,
+                Seat(2),
+            ),
+            (
+                vec![stop_on_first_out.clone(), standard.clone()],
+                false,
+                Seat(3),
+            ),
+            (vec![stop_on_first_out, standard], true, Seat(3)),
         ] {
             let run = BigTwoRun {
-                results: vec![result],
-                hand_number: 2,
-                three_diamonds_every_hand: false,
-                stop_on_first_out: run_stop_on_first_out,
-                folded_hands: Vec::new(),
-            };
-            assert_eq!(run.previous_winner(), Some(winner));
-            assert_eq!(run.standings()[(winner.0 - 1) as usize], 1);
-            assert_eq!(
-                run.next_config().opening,
-                OpeningRule::PreviousWinnerLeads(winner)
-            );
-        }
-    }
-
-    #[test]
-    fn earlier_foreign_result_names_no_leader_even_if_last_is_genuine() {
-        // `start_hand`/`finish_hand` refuse a run carrying any recorded
-        // result that is not genuine for its ending, so `next_config`
-        // must not name a leader for such a run either — a caller
-        // dealing from the config directly would otherwise let the
-        // last winner lead the next hand of a run whose numbering
-        // counts an earlier hand it never dealt. Standings still
-        // tally the genuine results (see
-        // `foreign_recorded_result_counts_no_win_and_names_no_leader`);
-        // only the leader, which derives from the whole recorded
-        // sequence, is withheld. A history genuine throughout still
-        // leads.
-        let standard = HandResult {
-            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
-            cards_left: [0, 4, 0, 0],
-        };
-        let stop_on_first_out = HandResult {
-            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
-            cards_left: [4, 0, 5, 3],
-        };
-        for (foreign, genuine, run_stop_on_first_out, genuine_winner) in [
-            (stop_on_first_out.clone(), standard.clone(), false, Seat(3)),
-            (standard.clone(), stop_on_first_out.clone(), true, Seat(2)),
-        ] {
-            let run = BigTwoRun {
-                results: vec![foreign, genuine],
+                results,
                 hand_number: 3,
                 three_diamonds_every_hand: false,
                 stop_on_first_out: run_stop_on_first_out,
                 folded_hands: Vec::new(),
             };
-            assert_eq!(run.previous_winner(), None, "run {run:?}");
+            assert_eq!(run.standings(), [0, 1, 1, 0], "run {run:?}");
+            assert_eq!(run.previous_winner(), Some(last_winner), "run {run:?}");
             assert_eq!(
                 run.next_config().opening,
-                OpeningRule::ThreeOfDiamonds,
+                OpeningRule::PreviousWinnerLeads(last_winner),
                 "run {run:?}"
             );
-            // The genuine last result still counts its win.
-            assert_eq!(
-                run.standings()[(genuine_winner.0 - 1) as usize],
-                1,
-                "run {run:?}"
-            );
-            assert_eq!(run.standings().iter().sum::<u32>(), 1, "run {run:?}");
         }
-        // A history genuine throughout still names and leads its winner.
-        let run = BigTwoRun {
-            results: vec![standard.clone(), standard],
-            hand_number: 3,
-            three_diamonds_every_hand: false,
-            stop_on_first_out: false,
-            folded_hands: Vec::new(),
-        };
-        assert_eq!(run.previous_winner(), Some(Seat(3)));
+    }
+
+    #[test]
+    fn toggling_the_ending_between_hands_keeps_standings_and_leader() {
+        // The owner/leader may toggle the ending between hands and the
+        // change applies to the next hand (`docs/rules/big-two.md`,
+        // #550), so a run's recorded history legitimately mixes
+        // endings: folding a standard hand, flipping
+        // `stop_on_first_out`, and dealing the next hand must keep the
+        // win in the standings, keep the winner as previous winner and
+        // next leader, and fold the stop-on-first-out hand — and
+        // flipping back must work the same way.
+        let mut entropy = DeterministicEntropy::new(32);
+        let mut run = BigTwoRun::new();
+        let dealt = run.start_hand(&mut entropy).expect("first hand");
+        let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+        let first = run.finish_hand(&state, &cards).expect("fold hand 1");
+        let first_winner = first.winner().expect("a winner");
+
+        run.stop_on_first_out = true;
+        assert_eq!(run.previous_winner(), Some(first_winner));
+        assert_eq!(run.standings()[(first_winner.0 - 1) as usize], 1);
+        assert_eq!(run.standings().iter().sum::<u32>(), 1);
         assert_eq!(
-            run.next_config().opening,
-            OpeningRule::PreviousWinnerLeads(Seat(3))
+            run.next_config(),
+            BigTwoConfig {
+                opening: OpeningRule::PreviousWinnerLeads(first_winner),
+                three_diamonds_every_hand: false,
+                stop_on_first_out: true,
+            }
         );
+        let dealt = run.start_hand(&mut entropy).expect("toggled hand deals");
+        assert_eq!(dealt.transition.state.turn(), first_winner);
+        assert!(dealt.transition.state.stop_on_first_out());
+        let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+        let second = run.finish_hand(&state, &cards).expect("fold toggled hand");
+        let second_winner = second.winner().expect("a winner");
+        assert_eq!(run.hand_number, 3);
+        assert_eq!(run.standings().iter().sum::<u32>(), 2);
+
+        run.stop_on_first_out = false;
+        assert_eq!(run.previous_winner(), Some(second_winner));
+        assert_eq!(run.standings().iter().sum::<u32>(), 2);
+        let dealt = run
+            .start_hand(&mut entropy)
+            .expect("flipped-back hand deals");
+        assert_eq!(dealt.transition.state.turn(), second_winner);
+        assert!(!dealt.transition.state.stop_on_first_out());
+        let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+        run.finish_hand(&state, &cards)
+            .expect("fold flipped-back hand");
+        assert_eq!(run.hand_number, 4);
+        assert_eq!(run.standings().iter().sum::<u32>(), 3);
     }
 
     #[test]
@@ -1018,16 +1003,16 @@ mod tests {
     }
 
     #[test]
-    fn run_with_a_bogus_or_foreign_recorded_result_refuses_to_deal_or_fold() {
+    fn run_with_a_bogus_recorded_result_refuses_to_deal_or_fold() {
         // `results` is public, so a hand-built or restored run can carry
-        // a recorded result no hand of this run produced: one no legal
-        // hand could produce at all (it already names no winner and
-        // counts no win), or a genuine result of the other ending than
-        // the run selected. Either way the numbering treats it as a
-        // hand already played, so dealing or folding the next hand
-        // would build the standings and the next leader on a hand this
-        // run never dealt. Refuse both without mutating the run, as
-        // with inconsistent numbering.
+        // a recorded result no legal hand could produce under either
+        // ending (it already names no winner and counts no win). The
+        // numbering treats it as a hand already played, so dealing or
+        // folding the next hand would build the standings and the next
+        // leader on a hand this run never dealt. Refuse both without
+        // mutating the run, as with inconsistent numbering. A result
+        // genuine under either ending is not bogus: the ending may be
+        // toggled between hands, so it deals under either selection.
         let standard = HandResult {
             finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
             cards_left: [0, 4, 0, 0],
@@ -1040,15 +1025,9 @@ mod tests {
             finish_order: vec![Seat(2), Seat(2), Seat(3), Seat(4)],
             cards_left: [0; SEATS as usize],
         };
-        for (result, run_stop_on_first_out) in [
-            (bogus.clone(), false),
-            (bogus, true),
-            // Genuine results, but of the ending this run did not select.
-            (stop_on_first_out.clone(), false),
-            (standard.clone(), true),
-        ] {
+        for run_stop_on_first_out in [false, true] {
             let mut run = BigTwoRun {
-                results: vec![result],
+                results: vec![bogus.clone()],
                 hand_number: 2,
                 three_diamonds_every_hand: false,
                 stop_on_first_out: run_stop_on_first_out,
@@ -1061,35 +1040,15 @@ mod tests {
                 "run {run:?}"
             );
             // A completed hand matching the run's next opening and ending
-            // still must not fold on top of the recorded result. Deal it
-            // from a run carrying a genuine result of this run's ending
-            // won by the same seat the recorded result names (or a fresh
-            // run when it names no winner), so only the recorded result
+            // still must not fold on top of the bogus recorded result.
+            // Deal it from a fresh run under the same ending: the bogus
+            // run opens with 3♦, so only the recorded result
             // itself can refuse the fold.
             let dealt = {
                 let mut entropy = DeterministicEntropy::new(30);
-                let mut dealing = BigTwoRun::with_options(false, run_stop_on_first_out);
-                if let Some(winner) = run.previous_winner() {
-                    let mut order = vec![winner];
-                    order.extend(all_seats_for_test().into_iter().filter(|s| *s != winner));
-                    let cards_left = if run_stop_on_first_out {
-                        let mut left = [0; SEATS as usize];
-                        for (place, seat) in order.iter().enumerate().skip(1) {
-                            left[(seat.0 - 1) as usize] = place as u8 + 2;
-                        }
-                        left
-                    } else {
-                        let mut left = [0; SEATS as usize];
-                        left[(order[3].0 - 1) as usize] = 4;
-                        left
-                    };
-                    dealing.results = vec![HandResult {
-                        finish_order: order,
-                        cards_left,
-                    }];
-                    dealing.hand_number = 2;
-                }
-                dealing.start_hand(&mut entropy).expect("deal a hand")
+                BigTwoRun::with_options(false, run_stop_on_first_out)
+                    .start_hand(&mut entropy)
+                    .expect("deal a hand")
             };
             let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
             let before = run.clone();
@@ -1100,8 +1059,14 @@ mod tests {
             );
             assert_eq!(run, before);
         }
-        // Genuine recorded results of the run's own ending still deal.
-        for (result, run_stop_on_first_out) in [(standard, false), (stop_on_first_out, true)] {
+        // Genuine recorded results deal under either ending selection,
+        // led by their winner.
+        for (result, run_stop_on_first_out, winner) in [
+            (standard.clone(), false, Seat(3)),
+            (standard, true, Seat(3)),
+            (stop_on_first_out.clone(), false, Seat(2)),
+            (stop_on_first_out, true, Seat(2)),
+        ] {
             let run = BigTwoRun {
                 results: vec![result],
                 hand_number: 2,
@@ -1110,8 +1075,13 @@ mod tests {
                 folded_hands: Vec::new(),
             };
             let mut entropy = DeterministicEntropy::new(30);
-            run.start_hand(&mut entropy)
-                .expect("genuine recorded result deals");
+            let dealt = run.start_hand(&mut entropy).expect("genuine result deals");
+            assert_eq!(dealt.transition.state.turn(), winner, "run {run:?}");
+            assert_eq!(
+                dealt.transition.state.stop_on_first_out(),
+                run_stop_on_first_out,
+                "run {run:?}"
+            );
         }
     }
 
