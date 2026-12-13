@@ -2127,3 +2127,42 @@ verus! {
         current_bet == highest_street_bet
     }
 }
+
+/// Whether the chips in a hand are conserved: exactly when
+/// `checked_total` — the checked sum of every stack and
+/// contribution — is `Some(issued)`, the total chips the deal
+/// issued. This is the model's `LC!Conserved`
+/// (`spec/LedgerCore.tla`: stacks plus pots equal issued),
+/// invoked as the `ChipConservation` invariant in
+/// `spec/HoldemBetting.tla`, where `issued` is the initial sum
+/// of stacks and every action only moves chips between a stack
+/// and that seat's contribution. A total below `issued` has
+/// burned chips and one above it has minted chips nobody was
+/// issued; a `None` total means the restored stacks and
+/// contributions overflow `u64` when summed, so no issued
+/// total — not even `u64::MAX` — can account for them. The
+/// Hold'em module calls this in its live-turn guard, so a
+/// restored state breaking conservation admits no action by
+/// the same proved predicate rather than an inline equality.
+#[cfg(not(dekki_verus))]
+pub fn chips_conserved(checked_total: Option<u64>, issued: u64) -> bool {
+    checked_total == Some(issued)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning conservation to exactly the model's
+// `LC!Conserved` invariant — the checked stack-plus-contribution
+// total equals the issued total, with an overflowing sum never
+// conserved.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn chips_conserved(
+        checked_total: Option<u64>,
+        issued: u64,
+    ) -> (result: bool)
+        ensures
+            result == (checked_total == Some(issued)),
+    {
+        checked_total == Some(issued)
+    }
+}

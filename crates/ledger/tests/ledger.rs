@@ -17,11 +17,12 @@ use std::collections::BTreeMap;
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     aggressor_consistent, best_rank, blind_payment, blind_raise_consistent, call_payment,
-    check_is_free, contributes_to_layer, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, eligible_for_layer, extend_layer_amount, is_new_level, is_refund_layer,
-    is_seated, is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target,
-    may_raise_after, min_full_wager_target, next_clockwise_seat, next_last_full_raise,
-    odd_chip_distance, offered_all_in_total, opening_current_bet, river_aggressor_consistent,
+    check_is_free, chips_conserved, contributes_to_layer, contribution_consistent,
+    count_contributor, count_winner, current_bet_consistent, eligible_for_layer,
+    extend_layer_amount, is_new_level, is_refund_layer, is_seated, is_tied_best,
+    last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
+    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
+    offered_all_in_total, opening_current_bet, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_is_contender, seat_needs_action,
     seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount,
     unseated_seat_is_empty, wager_additional_chips, wager_is_full, wager_may_be_offered,
@@ -2273,6 +2274,40 @@ fn current_bet_consistent_is_the_models_current_bet_invariant() {
                 current_bet_consistent(current_bet, highest_street_bet),
                 current_bet == highest_street_bet,
                 "{current_bet} {highest_street_bet}"
+            );
+        }
+    }
+}
+
+#[test]
+fn chips_conserved_is_the_models_conservation_invariant() {
+    // The Verus contract (#79) pins chip conservation to the
+    // model's `LC!Conserved` invariant (`spec/LedgerCore.tla`,
+    // via `ChipConservation` in `spec/HoldemBetting.tla`): the
+    // checked sum of stacks and contributions equals the
+    // issued total. These cases pin the same decision at the
+    // API the Hold'em live-turn guard calls.
+    // An empty table and a dealt hand both conserve exactly.
+    assert!(chips_conserved(Some(0), 0));
+    assert!(chips_conserved(Some(300), 300));
+    assert!(chips_conserved(Some(u64::MAX), u64::MAX));
+    // Below the issued total chips were burned; above it chips
+    // were minted that nobody was issued.
+    assert!(!chips_conserved(Some(299), 300));
+    assert!(!chips_conserved(Some(301), 300));
+    assert!(!chips_conserved(Some(0), 300));
+    // An overflowing checked sum is never conserved, whatever
+    // issued total a restored state claims.
+    assert!(!chips_conserved(None, 0));
+    assert!(!chips_conserved(None, 300));
+    assert!(!chips_conserved(None, u64::MAX));
+    // Every decision is exactly the invariant restated.
+    for checked_total in [None, Some(0), Some(300), Some(301)] {
+        for issued in [0, 300, 301] {
+            assert_eq!(
+                chips_conserved(checked_total, issued),
+                checked_total == Some(issued),
+                "{checked_total:?} {issued}"
             );
         }
     }
