@@ -1891,7 +1891,8 @@ verus! {
             result == (small_blind > 0
                 && small_blind <= big_blind
                 && last_full_raise >= big_blind
-                && last_full_raise <= big_blind.max(current_bet)),
+                && (last_full_raise <= big_blind
+                    || last_full_raise <= current_bet)),
     {
         small_blind > 0
             && small_blind <= big_blind
