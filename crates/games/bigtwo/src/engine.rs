@@ -817,14 +817,6 @@ fn discard_holds_weaker_combination(
 /// and under the previous-winner rule a leader who is that winner
 /// and still holds 12 played only the opening single, so over a
 /// discard of more than that card they too are only the second.
-/// Likewise, once a finisher has handed the lead on, a current
-/// owner or fresh leader other than the seat handed that lead
-/// sits over a discard holding the finisher's 13 cards and more:
-/// the handed-on lead itself when the current play beat it, or
-/// that lead and a later combination of the handed seat's when
-/// it cleared and they led again before anyone else took the
-/// table — at least 14 discarded cards under a single, 15 under
-/// anything else.
 fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
     let left = cards_left(cards);
     let active: [bool; SEATS as usize] = std::array::from_fn(|index| left[index] > 0);
@@ -1401,48 +1393,7 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
             }
             OpeningRule::ThreeOfDiamonds => true,
         };
-    // The lead-reset branches name the next active seat clockwise
-    // from a finisher who went out on the final combination as
-    // the next leader, and that finisher is the most recent one
-    // whenever anyone has finished and the seat now in charge —
-    // the current owner, or the leader of a fresh lead — is still
-    // active: a later finisher would itself own the table or
-    // have handed the lead on. The active seats are therefore
-    // the ones the hand-on chose among. If the seat in charge is
-    // not the seat handed the lead, the handed-on lead has left
-    // the table: either the current play beat it, leaving it —
-    // the same size as the current play, since a round keeps one
-    // card count — in the discard beside the finisher's 13
-    // discarded cards, or it cleared, in which case the handed
-    // seat led the next round too and at least one more of their
-    // combinations reached the discard before another seat could
-    // own the table or the fresh lead. So the discard holds at
-    // least 13 plus the current size under a single, and at
-    // least 15 otherwise (a fresh lead likewise: the handed lead
-    // and a later combination of the handed seat's both sit in
-    // it). A smaller discard still holds only the finisher's
-    // cards and at most the handed-on lead, so the seat handed
-    // that lead is the only seat who can be in charge. (A
-    // finished owner went out on the current combination and is
-    // the finisher themself, so they are exempt.)
-    let handed_lead_has_left_the_table = match state.finish_order.last() {
-        Some(finisher) if is_seat(*finisher) => {
-            let in_charge = state.current_owner.unwrap_or(state.turn);
-            !is_seat(in_charge)
-                || !active[seat_index(in_charge)]
-                || in_charge == next_clockwise(*finisher, &active)
-                || discard_len
-                    >= HAND_SIZE
-                        + if state.current_play.is_empty() {
-                            2
-                        } else {
-                            state.current_play.len().min(2)
-                        }
-        }
-        _ => true,
-    };
     trick_is_current
-        && handed_lead_has_left_the_table
         && fresh_lead_leader_is_legal
         && fresh_lead_opening_leader_is_legal
         && turn_order_is_legal
@@ -7520,26 +7471,30 @@ mod tests {
     }
 
     #[test]
-    fn restored_state_whose_handed_lead_never_left_the_table_refuses() {
-        // Seat 2 has finished, so the lead reset handed the lead
-        // to seat 3, the next active seat clockwise. Until that
-        // handed-on lead leaves the table seat 3 is the only seat
-        // who can own the current combination or lead a fresh
-        // round: another seat taking the table means the
-        // handed-on lead was beaten into the discard beside seat
-        // 2's 13 discarded cards, or cleared — and then seat 3
-        // led again, so a second combination of theirs reached
-        // the discard before anyone else took over. A pair (or a
-        // fresh lead) in another seat's charge therefore sits
-        // over at least 15 discarded cards, a single over at
-        // least 14. The first-play and beaten-owner guards alone
-        // accept the states below — the discard holds a weaker
-        // combination and the finisher could have owned it — as
-        // if the handed-on lead had never been dealt.
+    fn restored_beaten_finisher_states_stay_playable() {
+        // Seat 2 has finished; seat 3 is the next active seat
+        // clockwise, the seat a lead reset would hand the lead
+        // to. That hand-on happens only when seat 2's final
+        // combination clears: seat 4 can instead beat it
+        // directly and own the table over exactly seat 2's 13
+        // discarded cards, with seat 3 — who acted on the final
+        // combination first — marked passed (see
+        // `beaten_finisher_stays_playable_through_apply`). Those
+        // beaten-finisher states, and the fresh lead and pair
+        // lead that follow them over 14 discarded cards, are
+        // reachable and must stay playable; no discard bound
+        // separates them from a handed-on lead beaten by seat
+        // 4, which sits over the same counts. The one refused
+        // state below is the mirror image: seat 3 unpassed over
+        // exactly 13 discarded cards, where seat 4 claims to
+        // have beaten the final combination before seat 3 ever
+        // acted on it — the beaten-owner screening guard
+        // already refuses that, since unpassed seat 3 sits
+        // clockwise between finisher seat 2 and owner seat 4.
         let module = engine();
-        // Fourteen discarded cards holding 3♦ (as a done opening
-        // requires) and a pair of 4s weaker than the queens.
-        let discard14 = vec![
+        // Thirteen discarded cards holding 3♦ (as a done opening
+        // requires) and weaker combinations than the queens.
+        let discard13 = vec![
             card(Rank::Three, Suit::Diamonds),
             card(Rank::Four, Suit::Clubs),
             card(Rank::Four, Suit::Diamonds),
@@ -7553,11 +7508,9 @@ mod tests {
             card(Rank::King, Suit::Clubs),
             card(Rank::King, Suit::Diamonds),
             card(Rank::King, Suit::Hearts),
-            card(Rank::King, Suit::Spades),
         ];
-        let mut discard15 = discard14.clone();
-        discard15.push(card(Rank::Ace, Suit::Clubs));
-        let discard13 = discard14[..13].to_vec();
+        let mut discard14 = discard13.clone();
+        discard14.push(card(Rank::King, Suit::Spades));
         let pair_of_queens = vec![
             card(Rank::Queen, Suit::Hearts),
             card(Rank::Queen, Suit::Spades),
@@ -7601,77 +7554,14 @@ mod tests {
             (cards, state)
         };
 
-        // Controls: over 15 discarded cards seat 4's pair may
-        // have beaten the lead seat 3 was handed; over 14 the
-        // pair may be that handed-on lead itself in seat 3's
-        // hands; and a single in seat 4's hands over 14 may
-        // have beaten a handed-on single.
+        // Controls: seat 4 beat seat 2's final single over
+        // exactly seat 2's 13 discarded cards with seat 3
+        // passed; seat 4's pair and single sit over 14 discarded
+        // cards, with seat 3 passed and unpassed respectively;
+        // seat 4 leads the fresh round that beating the final
+        // single cleared to, over 14; and seat 3 owns the
+        // handed-on lead itself over 13.
         for (cards, state) in [
-            restored(
-                &discard15,
-                &pair_of_queens,
-                Some(Seat(4)),
-                Seat(1),
-                [false, false, true, false],
-                [12, 0, 12, 11],
-            ),
-            restored(
-                &discard14,
-                &pair_of_queens,
-                Some(Seat(3)),
-                Seat(1),
-                [false, false, false, true],
-                [13, 0, 11, 12],
-            ),
-            restored(
-                &discard14,
-                &queen,
-                Some(Seat(4)),
-                Seat(1),
-                [false, false, true, false],
-                [12, 0, 13, 12],
-            ),
-            // A fresh lead in seat 4's charge over 15 discarded
-            // cards, and the handed-on fresh lead itself in
-            // seat 3's charge over 14.
-            restored(
-                &discard15,
-                &[],
-                None,
-                Seat(4),
-                [false; SEATS as usize],
-                [12, 0, 13, 12],
-            ),
-            restored(
-                &discard14,
-                &[],
-                None,
-                Seat(3),
-                [false; SEATS as usize],
-                [13, 0, 12, 13],
-            ),
-        ] {
-            let turn = state.turn();
-            assert!(
-                !module.legal_actions(&state, &cards, turn).is_empty(),
-                "playable against {state:?}"
-            );
-        }
-
-        // Seat 4 owns the pair over only 14 discarded cards, the
-        // queen over only 13, or the fresh lead over only 14:
-        // the lead seat 2 handed to seat 3 never left the table,
-        // so seat 4 cannot be in charge yet, under either
-        // opening rule's accounting (3♦ is already discarded).
-        for (cards, state) in [
-            restored(
-                &discard14,
-                &pair_of_queens,
-                Some(Seat(4)),
-                Seat(1),
-                [false, false, true, false],
-                [13, 0, 12, 11],
-            ),
             restored(
                 &discard13,
                 &queen,
@@ -7682,34 +7572,188 @@ mod tests {
             ),
             restored(
                 &discard14,
+                &pair_of_queens,
+                Some(Seat(4)),
+                Seat(1),
+                [false, false, true, false],
+                [13, 0, 12, 11],
+            ),
+            restored(
+                &discard14,
                 &[],
                 None,
                 Seat(4),
                 [false; SEATS as usize],
                 [13, 0, 13, 12],
             ),
+            restored(
+                &discard14,
+                &queen,
+                Some(Seat(4)),
+                Seat(1),
+                [false; SEATS as usize],
+                [13, 0, 12, 12],
+            ),
+            restored(
+                &discard13,
+                &queen,
+                Some(Seat(3)),
+                Seat(1),
+                [false, false, false, true],
+                [13, 0, 12, 13],
+            ),
         ] {
             let turn = state.turn();
-            let play = vec![cards_in(&cards, turn)[0]];
             assert!(
-                module.legal_actions(&state, &cards, turn).is_empty(),
-                "no legal actions against {state:?}"
-            );
-            assert_eq!(module.automatic_action(&state, &cards, turn), None);
-            assert_eq!(
-                module
-                    .apply(&state, &cards, turn, &Action::Play(play))
-                    .map(|_| ()),
-                Err(BigTwoError::IllegalCombination),
-                "play refused against {state:?}"
-            );
-            assert_eq!(
-                module
-                    .apply(&state, &cards, turn, &Action::Pass)
-                    .map(|_| ()),
-                Err(BigTwoError::IllegalCombination),
-                "pass refused against {state:?}"
+                !module.legal_actions(&state, &cards, turn).is_empty(),
+                "playable against {state:?}"
             );
         }
+
+        // Seat 4 owns the queen over only seat 2's 13 discarded
+        // cards with seat 3 unpassed: seat 3 never acted on the
+        // final combination seat 4 claims to have beaten.
+        let (cards, state) = restored(
+            &discard13,
+            &queen,
+            Some(Seat(4)),
+            Seat(1),
+            [false; SEATS as usize],
+            [13, 0, 13, 12],
+        );
+        let turn = state.turn();
+        let play = vec![cards_in(&cards, turn)[0]];
+        assert!(
+            module.legal_actions(&state, &cards, turn).is_empty(),
+            "no legal actions against {state:?}"
+        );
+        assert_eq!(module.automatic_action(&state, &cards, turn), None);
+        assert_eq!(
+            module
+                .apply(&state, &cards, turn, &Action::Play(play))
+                .map(|_| ()),
+            Err(BigTwoError::IllegalCombination),
+            "play refused against {state:?}"
+        );
+        assert_eq!(
+            module
+                .apply(&state, &cards, turn, &Action::Pass)
+                .map(|_| ()),
+            Err(BigTwoError::IllegalCombination),
+            "pass refused against {state:?}"
+        );
+    }
+
+    #[test]
+    fn beaten_finisher_stays_playable_through_apply() {
+        // Regression: seat 2 sheds one single per round while
+        // everyone else passes, goes out on J♣, seat 3 passes, and
+        // seat 4 beats the final single directly with Q♥. No lead
+        // was ever handed on, so seat 4 owns the table over a
+        // discard holding only seat 2's 13 cards, with seat 3 —
+        // the seat a hand-on would have named — marked passed.
+        // That reachable state must stay playable, as must seat
+        // 4's fresh lead once seat 1 passes (14 discarded cards)
+        // and a pair seat 4 then leads over that same discard.
+        let module = engine();
+        let seat2 = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Four, Suit::Diamonds),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Six, Suit::Clubs),
+            card(Rank::Six, Suit::Diamonds),
+            card(Rank::Seven, Suit::Clubs),
+            card(Rank::Eight, Suit::Clubs),
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Ten, Suit::Clubs),
+            card(Rank::Jack, Suit::Clubs),
+        ];
+        let seat4_named = vec![
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::King, Suit::Clubs),
+            card(Rank::King, Suit::Diamonds),
+        ];
+        let used: std::collections::BTreeSet<Card> =
+            seat2.iter().chain(&seat4_named).copied().collect();
+        let mut rest: Vec<Card> = Card::standard_deck()
+            .into_iter()
+            .filter(|card| !used.contains(card))
+            .collect();
+        let mut hands: [Vec<Card>; SEATS as usize] =
+            [Vec::new(), seat2.clone(), Vec::new(), seat4_named];
+        for hand in &mut hands {
+            while hand.len() < HAND_SIZE {
+                hand.push(rest.remove(0));
+            }
+        }
+        let mut cards = deal_hands(hands);
+        let mut state = initial_state(&cards, OpeningRule::ThreeOfDiamonds);
+        assert_eq!(state.turn(), Seat(2));
+        let apply = |state: &BigTwoState,
+                     cards: &HandCards,
+                     seat: Seat,
+                     action: Action|
+         -> (BigTwoState, HandCards) {
+            let transition = module
+                .apply(state, cards, seat, &action)
+                .unwrap_or_else(|error| panic!("{seat:?} {action:?} refused: {error:?}"));
+            (transition.state, transition.cards)
+        };
+        for single in &seat2[..seat2.len() - 1] {
+            (state, cards) = apply(&state, &cards, Seat(2), Action::Play(vec![*single]));
+            for seat in [Seat(3), Seat(4), Seat(1)] {
+                (state, cards) = apply(&state, &cards, seat, Action::Pass);
+            }
+            assert_eq!(state.turn(), Seat(2), "lead resets to seat 2");
+            assert!(state.current_play().is_empty());
+        }
+        (state, cards) = apply(
+            &state,
+            &cards,
+            Seat(2),
+            Action::Play(vec![card(Rank::Jack, Suit::Clubs)]),
+        );
+        assert_eq!(state.finish_order(), &[Seat(2)]);
+        (state, cards) = apply(&state, &cards, Seat(3), Action::Pass);
+        (state, cards) = apply(
+            &state,
+            &cards,
+            Seat(4),
+            Action::Play(vec![card(Rank::Queen, Suit::Hearts)]),
+        );
+        assert_eq!(state.turn(), Seat(1));
+        assert_eq!(state.current_owner(), Some(Seat(4)));
+        assert!(state.has_passed(Seat(3)));
+        assert_eq!(cards.cards_in(Zone::Discard).len(), HAND_SIZE);
+        assert!(
+            !module.legal_actions(&state, &cards, Seat(1)).is_empty(),
+            "beaten-finisher state stays playable: {state:?}"
+        );
+        (state, cards) = apply(&state, &cards, Seat(1), Action::Pass);
+        assert_eq!(state.turn(), Seat(4), "fresh lead to the beater");
+        assert!(state.current_play().is_empty());
+        assert_eq!(cards.cards_in(Zone::Discard).len(), HAND_SIZE + 1);
+        assert!(!module.legal_actions(&state, &cards, Seat(4)).is_empty());
+        (state, cards) = apply(
+            &state,
+            &cards,
+            Seat(4),
+            Action::Play(vec![
+                card(Rank::King, Suit::Clubs),
+                card(Rank::King, Suit::Diamonds),
+            ]),
+        );
+        assert_eq!(state.current_owner(), Some(Seat(4)));
+        assert!(!state.has_passed(Seat(3)));
+        assert_eq!(cards.cards_in(Zone::Discard).len(), HAND_SIZE + 1);
+        assert!(
+            !module
+                .legal_actions(&state, &cards, state.turn())
+                .is_empty(),
+            "pair led over 14 discarded cards stays playable: {state:?}"
+        );
     }
 }
