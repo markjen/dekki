@@ -62,7 +62,10 @@
 //! and the minimum full wager target ([`min_full_wager_target`]:
 //! the current bet plus the last full raise size, saturating
 //! instead of wrapping, the model's `minFullTarget` in
-//! `WagerTo(p, target)`).
+//! `WagerTo(p, target)`), and the action-reopening predicate
+//! ([`may_raise_after`]: a seat may raise again exactly when it
+//! has not acted this street or the bet has risen by at least the
+//! last full raise since it acted, the model's `MayRaise`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -814,5 +817,55 @@ verus! {
                 ==> result == u64::MAX,
     {
         current_bet.saturating_add(last_full_raise)
+    }
+}
+
+/// Whether a seat may bet or raise again on this street: it has not
+/// yet voluntarily acted (`last_acted_bet` is `None`, the model's
+/// `lab[p] = -1`), or the current bet has risen by at least the
+/// last full raise size since it last acted — the model's
+/// `MayRaise(p, lab, cur, lfr) == lab[p] = -1 \/ (cur - lab[p]) >=
+/// lfr` (`spec/HoldemBetting.tla`), the standard TDA per-player
+/// reopening rule, so a short all-in raise that lifts the bet by
+/// less than a full raise does not reopen raising for a seat that
+/// already acted. The subtraction saturates, so a marker above the
+/// current bet (never in engine states, where the marker is the
+/// seat's own street bet) counts as no rise instead of underflowing
+/// into a reopening.
+#[cfg(not(dekki_verus))]
+pub fn may_raise_after(
+    last_acted_bet: Option<u64>,
+    current_bet: u64,
+    last_full_raise: u64,
+) -> bool {
+    match last_acted_bet {
+        None => true,
+        Some(last) => current_bet.saturating_sub(last) >= last_full_raise,
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning reopening to exactly the model's `MayRaise` —
+// not yet acted, or a rise of at least `last_full_raise` since the
+// seat last acted, with the saturating subtraction counting a
+// marker above the current bet as no rise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn may_raise_after(
+        last_acted_bet: Option<u64>,
+        current_bet: u64,
+        last_full_raise: u64,
+    ) -> (result: bool)
+        ensures
+            match last_acted_bet {
+                None => result,
+                Some(last) => result
+                    == (current_bet.saturating_sub(last) >= last_full_raise),
+            },
+    {
+        match last_acted_bet {
+            None => true,
+            Some(last) => current_bet.saturating_sub(last) >= last_full_raise,
+        }
     }
 }
