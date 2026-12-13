@@ -28,7 +28,8 @@
 //! `dekki_ledger::split_pot`, `dekki_ledger::contributes_to_layer`,
 //! `dekki_ledger::eligible_for_layer`,
 //! `dekki_ledger::is_refund_layer`, `dekki_ledger::is_tied_best`,
-//! and `dekki_ledger::odd_chip_distance`
+//! `dekki_ledger::odd_chip_distance`, and
+//! `dekki_ledger::winner_share`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
 //! (refusing overflow), extending a merged run by one
@@ -37,7 +38,10 @@
 //! tied shares differing by at most one chip, selection to the
 //! model's `Contributors` / `Contenders` / `Refund` cases, winner
 //! tie-selection to equal packed ranks with a missing rank below
-//! every present one, and odd-chip order to the model's `Distance`.
+//! every present one, odd-chip order to the model's `Distance`,
+//! and each winner's share to `base + 1` for the first `odd`
+//! winners in that order and `base` for the rest (refusing an
+//! overflowing extra chip instead of wrapping it).
 //! Contributor-set equality, distinct-level compression, and global
 //! conservation are still checked here with proptest, the fallback
 //! recorded in #46; a Verus proof of that remainder remains open on
@@ -363,9 +367,15 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
         // the shares below sum to the pot amount exactly.
         let (base, remainder) =
             dekki_ledger::split_pot(pot.amount, n).expect("winners checked non-empty above");
-        let remainder = remainder as usize;
         for (index, seat) in pot.winners.iter().enumerate() {
-            let share = base + u64::from(u8::from(index < remainder));
+            // Each share is the Verus-proved `winner_share` (#79):
+            // `base + 1` for the first `remainder` winners in
+            // odd-chip order, `base` for the rest. The extra chip
+            // cannot overflow a real split (`remainder > 0` means
+            // at least two winners), and the refusal maps to the
+            // same overflow error as the credit accumulation.
+            let share = dekki_ledger::winner_share(base, remainder, index as u64)
+                .ok_or(PotsError::Overflow)?;
             add_credit(&mut totals, *seat, share)?;
         }
     }
