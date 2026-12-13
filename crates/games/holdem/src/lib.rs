@@ -446,16 +446,24 @@ impl State {
     /// that admits no action either.
     fn is_live_turn(&self, seat: Seat) -> bool {
         let i = Self::idx(seat);
+        // The pinned blinds and raise size are checked by the
+        // Verus-proved `blind_raise_consistent` (#79): the
+        // model's `SmallBlind`/`BigBlind`/`lastFullRaise`
+        // invariant (`spec/HoldemBetting.tla`) — positive
+        // ordered blinds, and the last full raise between the
+        // big blind and `max(big_blind, current_bet)`.
         if self.outcome.is_some()
             || self.folded[i]
             || self.stacks[i] == 0
             || self.contenders().len() < 2
             || self.button.0 < 1
             || self.button.0 > self.seats()
-            || self.config.small_blind == 0
-            || self.config.small_blind > self.config.big_blind
-            || self.last_full_raise < self.config.big_blind
-            || self.last_full_raise > self.config.big_blind.max(self.current_bet)
+            || !dekki_ledger::blind_raise_consistent(
+                self.config.small_blind,
+                self.config.big_blind,
+                self.last_full_raise,
+                self.current_bet,
+            )
         {
             return false;
         }
