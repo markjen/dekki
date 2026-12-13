@@ -98,8 +98,9 @@
 //! heads-up predicate [`is_heads_up`], the stacks/seats
 //! match predicate [`stacks_match_seats`], the all-in
 //! predicate [`seat_is_all_in`], the eligible-seat
-//! predicate [`seat_is_eligible`], and the turn-ownership
-//! predicate [`seat_holds_turn`] (#79).
+//! predicate [`seat_is_eligible`], the turn-ownership
+//! predicate [`seat_holds_turn`], and the pot-holds-chips
+//! predicate [`pot_holds_chips`] (#79).
 
 mod verified;
 
@@ -111,7 +112,7 @@ pub use verified::pots::{
     has_enough_players, is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated,
     is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
-    offered_all_in_total, opening_current_bet, river_aggressor_consistent,
+    offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
     seat_is_all_in, seat_is_contender, seat_is_eligible, seat_needs_action, seat_owes_chips,
     showdown_is_all_in, split_pot, stacks_match_seats, street_ready_to_close,

@@ -35,8 +35,9 @@
 //! `dekki_ledger::is_new_level`,
 //! `dekki_ledger::add_credit_amount`,
 //! `dekki_ledger::count_contributor`,
-//! `dekki_ledger::count_winner`, and
-//! `dekki_ledger::is_seated`
+//! `dekki_ledger::count_winner`,
+//! `dekki_ledger::is_seated`, and
+//! `dekki_ledger::pot_holds_chips`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
 //! (refusing overflow), extending a merged run by one
@@ -412,7 +413,11 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             continue;
         }
         if pot.winners.is_empty() {
-            if pot.amount > 0 {
+            // Holds-chips is the Verus-proved `pot_holds_chips`
+            // (#79): a winnerless pot is refused exactly when it
+            // holds chips, since dropping it would lose them; a
+            // zero pot drops nothing and is skipped.
+            if dekki_ledger::pot_holds_chips(pot.amount) {
                 return Err(PotsError::NoWinners);
             }
             continue;
@@ -457,7 +462,10 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
 }
 
 fn add_credit(totals: &mut BTreeMap<Seat, u64>, seat: Seat, amount: u64) -> Result<(), PotsError> {
-    if amount == 0 {
+    // Holds-chips is the Verus-proved `pot_holds_chips` (#79):
+    // a zero credit is omitted from the totals, so no seat is
+    // listed with a zero award.
+    if !dekki_ledger::pot_holds_chips(amount) {
         return Ok(());
     }
     let entry = totals.entry(seat).or_insert(0);

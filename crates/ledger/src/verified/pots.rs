@@ -137,7 +137,10 @@
 //! holds chips, so it is dealt in and can hold the button), and
 //! the turn-ownership predicate ([`seat_holds_turn`]: the
 //! recorded turn names this seat, the model's `p = turn` guard
-//! shared by every betting action).
+//! shared by every betting action), and the pot-holds-chips
+//! predicate ([`pot_holds_chips`]: a positive amount must be
+//! paid out and a zero amount credits nobody, the payout half
+//! of the model's `LayerConservation`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -2559,5 +2562,34 @@ verus! {
             result == (turn == Some(seat)),
     {
         turn == Some(seat)
+    }
+}
+
+/// Whether a pot (or a single credit from one) holds chips:
+/// exactly when its amount is positive (`amount > 0`). A pot
+/// holding chips must be paid to its winners or refund seat —
+/// dropping it would break the model's `LayerConservation`
+/// (`spec/HoldemPots.tla`: each layer's credits total its
+/// `Pot(l)`), so a winnerless pot is refused exactly in this
+/// case, while a zero pot drops nothing and is skipped. The
+/// same decision omits a zero credit from the payout totals,
+/// so no seat is listed with a zero award. The Hold'em module
+/// calls this in `pots::credits` for both decisions, so they
+/// key on the same proved predicate rather than inline zero
+/// comparisons.
+#[cfg(not(dekki_verus))]
+pub fn pot_holds_chips(amount: u64) -> bool {
+    amount > 0
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning holds-chips to exactly a positive amount.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn pot_holds_chips(amount: u64) -> (result: bool)
+        ensures
+            result == (amount > 0),
+    {
+        amount > 0
     }
 }
