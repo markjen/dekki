@@ -916,7 +916,11 @@ impl Holdem {
             (small_seat, config.small_blind),
             (big_seat, config.big_blind),
         ] {
-            let amount = state.stacks[State::idx(seat)].min(blind);
+            // The posted blind is the Verus-proved `blind_payment`
+            // (#79): the model's `Min(initStack, blind)` at the deal
+            // (`spec/HoldemBetting.tla`), so a short stack posts
+            // all-in for less instead of overposting.
+            let amount = dekki_ledger::blind_payment(state.stacks[State::idx(seat)], blind);
             self.move_to_pot(&mut state, seat, amount)?;
             events.push(Event::BlindPosted { seat, amount });
         }

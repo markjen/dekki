@@ -1023,3 +1023,39 @@ verus! {
         }
     }
 }
+
+/// The blind a seat posts at the deal: the full blind when its
+/// `stack` covers it, or its whole stack when short — a short-stack
+/// blind all-in. That is the model's `sbAmt == Min(initStack[sbS],
+/// SmallBlind)` and `bbAmt == Min(initStack[bbS], BigBlind)` in the
+/// deal action (`spec/HoldemBetting.tla`), so the opening
+/// `currentBet` is the larger posted blind and a seat never posts
+/// chips it does not hold. A zero stack posts nothing (the seat
+/// sits out, folded, in the engine) and a zero blind posts
+/// nothing.
+#[cfg(not(dekki_verus))]
+pub fn blind_payment(stack: u64, blind: u64) -> u64 {
+    if stack < blind { stack } else { blind }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the payment to exactly the model's
+// `Min(initStack, blind)` — never above the stack or the blind,
+// the whole stack exactly when short, and the full blind exactly
+// when the stack covers it.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn blind_payment(stack: u64, blind: u64) -> (result: u64)
+        ensures
+            result <= stack,
+            result <= blind,
+            stack < blind ==> result == stack,
+            stack >= blind ==> result == blind,
+    {
+        if stack < blind {
+            stack
+        } else {
+            blind
+        }
+    }
+}
