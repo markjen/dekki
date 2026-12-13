@@ -1215,11 +1215,13 @@ impl Holdem {
         if let Some((seat, excess)) = state.uncalled_excess()
             && let Some(entry) = contributions.iter_mut().find(|(holder, _)| *holder == seat)
         {
-            // Saturating: a restored state may carry a street bet above
-            // the seat's contribution, making the excess larger than the
-            // contribution it is virtually returned from. Engine states
-            // always have contribution covering the street bet.
-            entry.1 = entry.1.saturating_sub(excess);
+            // The virtual return is the Verus-proved
+            // `contribution_after_excess_return` (#79): exact
+            // when the contribution covers the excess (engine
+            // states, where contribution covers the street
+            // bet), floored at zero for a restored state whose
+            // street bet — and so excess — exceeds it.
+            entry.1 = dekki_ledger::contribution_after_excess_return(entry.1, excess);
         }
         let folded: Vec<Seat> = (1..=state.seats())
             .map(Seat)
