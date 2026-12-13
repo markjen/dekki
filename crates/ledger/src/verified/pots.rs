@@ -105,7 +105,11 @@
 //! `WagerTo(p, target)`), and the all-in total
 //! ([`max_wager_target`]: the street bet plus the whole stack
 //! behind, refusing overflow, the model's `maxTarget` in
-//! `WagerTo(p, target)`).
+//! `WagerTo(p, target)`), and the offered all-in total
+//! ([`offered_all_in_total`]: that total offered exactly when
+//! chips remain behind and it is legal as a call not exceeding
+//! the current bet or as a wager, the model's `Call(p)` and
+//! `WagerTo(p, maxTarget)` cases).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -1611,5 +1615,84 @@ verus! {
             },
     {
         street_bet.checked_add(stack)
+    }
+}
+
+/// The all-in total offered to a seat that still holds `stack`
+/// chips behind, whose all-in total is `max_target`
+/// ([`max_wager_target`]: the model's
+/// `maxTarget == streetBet[p] + stack[p]` in
+/// `WagerTo(p, target)`, `spec/HoldemBetting.tla`): offered
+/// exactly when chips remain behind, the total is representable,
+/// and committing them all is a legal action — either as a call
+/// that does not exceed `current_bet` while the seat still owes
+/// chips (`owes_chips`, [`seat_owes_chips`]: the model's
+/// `streetBet[p] < currentBet` guard in `Call(p)`, where the
+/// call pays the whole stack, possibly short), or as a bet or
+/// raise when a wager range is offered (`wager_offered`,
+/// [`wager_range`] present: the model's `WagerTo(p, maxTarget)`
+/// with `isAllIn == target = maxTarget`). A seat with nothing
+/// behind is already all-in and is offered no all-in action, an
+/// unrepresentable total (only a restored state) offers none,
+/// and a total above the current bet with no wager offered —
+/// action not reopened, or no other contender with chips — is
+/// not offered either. The Hold'em module calls this for the
+/// all-in total `legal_options` offers, so the offered decision
+/// is the same proved predicate rather than an inline match
+/// guard.
+#[cfg(not(dekki_verus))]
+pub fn offered_all_in_total(
+    stack: u64,
+    max_target: Option<u64>,
+    current_bet: u64,
+    owes_chips: bool,
+    wager_offered: bool,
+) -> Option<u64> {
+    match max_target {
+        Some(max_target)
+            if stack > 0 && ((owes_chips && max_target <= current_bet) || wager_offered) =>
+        {
+            Some(max_target)
+        }
+        _ => None,
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the offered total to exactly the representable
+// all-in total when chips remain behind and it is legal as a
+// call not exceeding the current bet or as an offered wager.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn offered_all_in_total(
+        stack: u64,
+        max_target: Option<u64>,
+        current_bet: u64,
+        owes_chips: bool,
+        wager_offered: bool,
+    ) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => stack == 0
+                    || max_target is None
+                    || !((owes_chips
+                        && max_target.unwrap() <= current_bet)
+                        || wager_offered),
+                Some(total) => stack > 0
+                    && max_target == Some(total)
+                    && ((owes_chips && total <= current_bet)
+                        || wager_offered),
+            },
+    {
+        match max_target {
+            Some(max_target)
+                if stack > 0
+                    && ((owes_chips && max_target <= current_bet)
+                        || wager_offered) =>
+            {
+                Some(max_target)
+            }
+            _ => None,
+        }
     }
 }
