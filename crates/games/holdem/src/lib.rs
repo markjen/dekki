@@ -1120,11 +1120,12 @@ impl Holdem {
             .checked_add(state.stacks[i])
             .ok_or(Error::Overflow)?;
         // Full-raise classification uses the same Verus-proved
-        // `min_full_wager_target` (#79) the legal range offers:
-        // the model's `isFull == target >= minFullTarget`.
+        // `min_full_wager_target` (#79) the legal range offers,
+        // classified by the Verus-proved `wager_is_full`: the
+        // model's `isFull == target >= minFullTarget`.
         let min_full =
             dekki_ledger::min_full_wager_target(state.current_bet, state.last_full_raise);
-        let is_full = target >= min_full;
+        let is_full = dekki_ledger::wager_is_full(target, min_full);
         // The applied target guard is the Verus-proved
         // `wager_target_is_legal` (#79): the model's
         // `WagerTo(p, target)` guards — above `currentBet`, at most

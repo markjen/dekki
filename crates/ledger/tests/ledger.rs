@@ -21,8 +21,8 @@ use dekki_ledger::{
     is_seated, is_tied_best, layer_amount, may_raise_after, min_full_wager_target,
     next_clockwise_seat, odd_chip_distance, opening_current_bet, same_contributor_membership,
     seat_can_act, seat_is_contender, seat_needs_action, seat_owes_chips, split_pot,
-    street_ready_to_close, uncalled_excess_amount, wager_range, wager_target_is_legal,
-    winner_share,
+    street_ready_to_close, uncalled_excess_amount, wager_is_full, wager_range,
+    wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -1567,6 +1567,42 @@ fn wager_target_is_legal_is_the_models_wager_to_guard() {
                     }
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn wager_is_full_is_the_models_is_full() {
+    // The Verus contract (#79) pins the decision to the model's
+    // `isFull == target >= minFullTarget` in `WagerTo(p, target)`
+    // (`spec/HoldemBetting.tla`). These cases pin the same
+    // decision at the API the Hold'em module calls, including
+    // boundaries. Minimum full target 20 (current bet 10 plus a
+    // last full raise of 10).
+    assert!(wager_is_full(20, 20));
+    assert!(wager_is_full(21, 20));
+    assert!(wager_is_full(u64::MAX, 20));
+    // Below the minimum a legal wager is only a short all-in: it
+    // does not reopen the action or resize `lastFullRaise`.
+    assert!(!wager_is_full(19, 20));
+    assert!(!wager_is_full(11, 20));
+    assert!(!wager_is_full(0, 20));
+    // A fresh street: the minimum full target is the big blind.
+    assert!(wager_is_full(2, 2));
+    assert!(!wager_is_full(1, 2));
+    assert!(!wager_is_full(0, 2));
+    // Saturated minimum full target: only a target at the
+    // ceiling itself is full.
+    assert!(wager_is_full(u64::MAX, u64::MAX));
+    assert!(!wager_is_full(u64::MAX - 1, u64::MAX));
+    // Every decision is exactly the model's `isFull` restated.
+    for target in [0u64, 1, 2, 11, 19, 20, 21, u64::MAX - 1, u64::MAX] {
+        for min_full_target in [0u64, 2, 20, u64::MAX] {
+            assert_eq!(
+                wager_is_full(target, min_full_target),
+                target >= min_full_target,
+                "{target} {min_full_target}"
+            );
         }
     }
 }
