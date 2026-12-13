@@ -675,7 +675,10 @@ fn current_combination(state: &BigTwoState) -> Option<Option<Combination>> {
 /// holds fewer cards than the combination on the table that
 /// combination is the lead play of its round (a beaten combination
 /// of the same size would be in the discard), so only seats
-/// clockwise between its owner and the seat to act can have passed;
+/// clockwise between its owner and the seat to act can have passed,
+/// and over a non-empty discard its owner owned the previous
+/// round's final combination, so they have already played a
+/// discarded card and hold fewer than 13 minus the lead;
 /// the
 /// finish order is exactly the empty-handed seats (nobody, under
 /// stop-on-first-out, whose hand
@@ -824,6 +827,29 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
             }
             _ => true,
         };
+    // The same lead play over a non-empty discard belongs to the
+    // seat that owned the previous round's final combination: the
+    // lead-reset branches of `Play` and `Pass` name that owner, or
+    // the next active seat clockwise when the owner went out on it.
+    // Nobody can have gone out yet here — a finisher alone played
+    // the 13 cards `Init` dealt them, while discard plus lead is
+    // fewer than ten cards in total — so the owner is the previous
+    // round's final owner and has already played that combination
+    // into the discard. An owner still holding 13 minus the lead
+    // combination never played before this round, so somebody else
+    // owned the previous round and would be leading instead. (An
+    // empty discard is the first play of the hand, where the owner
+    // legitimately holds exactly that many.)
+    let discard_len = cards.cards_in(Zone::Discard).len();
+    let lead_owner_has_played_before = discard_len == 0
+        || discard_len >= state.current_play.len()
+        || state.current_play.is_empty()
+        || match state.current_owner {
+            Some(owner) if is_seat(owner) => {
+                usize::from(left[seat_index(owner)]) + state.current_play.len() < HAND_SIZE
+            }
+            _ => true,
+        };
     // `Play` and `Pass` advance the turn clockwise to the next
     // eligible seat (`NextClockwise` over the active, unpassed seats
     // other than the owner), so the seats strictly clockwise between
@@ -885,6 +911,7 @@ fn playing_state_is_consistent(state: &BigTwoState, cards: &HandCards) -> bool {
         && opening_is_consistent
         && opening_play_is_first
         && lead_play_passes_are_legal
+        && lead_owner_has_played_before
         && current_combination(state).is_some()
 }
 
@@ -3770,6 +3797,95 @@ mod tests {
                 .legal_actions(&passed.state, &passed.cards, Seat(3))
                 .is_empty(),
             "a genuine pass on the lead play is playable"
+        );
+    }
+
+    #[test]
+    fn restored_state_whose_lead_owner_never_played_before_refuses() {
+        // While the discard holds fewer cards than the combination on
+        // the table, that combination is the lead play of its round
+        // (see the guard above). When the discard is also non-empty a
+        // previous round completed, and the lead belongs to the seat
+        // that owned that round's final combination: the lead-reset
+        // branches of `Play`/`Pass` in `spec/BigTwo.tla` name that
+        // owner, or the next active seat clockwise when the owner
+        // went out on it — but nobody can have finished yet, since a
+        // finisher alone played 13 cards and fewer than ten cards
+        // (discard plus lead) have been played in total. So the lead
+        // owner has already played the previous round's final
+        // combination into the discard, and holds fewer than
+        // 13 minus the lead combination. A restored owner still
+        // holding exactly that many never played before this round,
+        // so somebody else owned the previous round and would lead.
+        let module = engine();
+        let cards = mockup_deal();
+        // Seat 1 (the previous winner) opens with the single 3♣,
+        // everyone passes, and seat 1 leads the pair of 8s over the
+        // one discarded card, holding 13 - 1 - 2 = 10 cards.
+        let base = initial_state(&cards, OpeningRule::PreviousWinnerLeads(Seat(1)));
+        let mut transition = module
+            .apply(
+                &base,
+                &cards,
+                Seat(1),
+                &Action::Play(vec![card(Rank::Three, Suit::Clubs)]),
+            )
+            .expect("the previous winner opens");
+        for seat in [Seat(2), Seat(3), Seat(4)] {
+            transition = module
+                .apply(&transition.state, &transition.cards, seat, &Action::Pass)
+                .expect("pass on 3♣");
+        }
+        let lead = module
+            .apply(
+                &transition.state,
+                &transition.cards,
+                Seat(1),
+                &Action::Play(vec![
+                    card(Rank::Eight, Suit::Hearts),
+                    card(Rank::Eight, Suit::Spades),
+                ]),
+            )
+            .expect("seat 1 leads the pair of 8s");
+        assert_eq!(lead.state.turn(), Seat(2));
+        assert!(
+            !module
+                .legal_actions(&lead.state, &lead.cards, Seat(2))
+                .is_empty(),
+            "the genuine lead play is playable"
+        );
+
+        // Tamper: the discarded card came from seat 2 instead of the
+        // owner, who now holds 13 - 2 = 11 cards — the pair is the
+        // first thing seat 1 ever played, so seat 2 owned the
+        // previous round and seat 1 cannot be leading this one.
+        let mut tampered = lead.cards.clone();
+        tampered
+            .move_card(
+                card(Rank::Three, Suit::Clubs),
+                Zone::Discard,
+                Zone::Hand(Seat(1)),
+            )
+            .expect("return the discarded card to seat 1");
+        let from_seat_two = cards_in(&tampered, Seat(2))[0];
+        tampered
+            .move_card(from_seat_two, Zone::Hand(Seat(2)), Zone::Discard)
+            .expect("discard a card from seat 2 instead");
+        assert!(
+            module
+                .legal_actions(&lead.state, &tampered, Seat(2))
+                .is_empty(),
+            "no legal actions when the lead owner never played before"
+        );
+        assert_eq!(
+            module.automatic_action(&lead.state, &tampered, Seat(2)),
+            None
+        );
+        assert_eq!(
+            module
+                .apply(&lead.state, &tampered, Seat(2), &Action::Pass)
+                .map(|_| ()),
+            Err(BigTwoError::IllegalCombination)
         );
     }
 }
