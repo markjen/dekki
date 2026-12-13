@@ -1143,7 +1143,16 @@ impl Holdem {
         ) {
             return Err(Error::IllegalAction);
         }
-        Ok((target - state.street_bet[i], is_full))
+        // The chips the wager moves are the Verus-proved
+        // `wager_additional_chips` (#79): the model's
+        // `delta == target - streetBet[p]` in `WagerTo(p, target)`
+        // (`spec/HoldemBetting.tla`). The legality guard above
+        // floors the target above the street bet, so the amount
+        // is always present here; the refusal keeps a restored
+        // state from underflowing instead of panicking.
+        let additional = dekki_ledger::wager_additional_chips(target, state.street_bet[i])
+            .ok_or(Error::IllegalAction)?;
+        Ok((additional, is_full))
     }
 
     /// Record a legal wager: update `current_bet`, `last_full_raise` for a

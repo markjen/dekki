@@ -71,8 +71,9 @@
 //! predicate [`check_is_free`], the owes-chips predicate
 //! [`seat_owes_chips`], the wager-target legality predicate
 //! [`wager_target_is_legal`], and the full-raise classification
-//! predicate [`wager_is_full`], and the last-full-raise update
-//! [`next_last_full_raise`] (#79).
+//! predicate [`wager_is_full`], the last-full-raise update
+//! [`next_last_full_raise`], and the wager additional-chips
+//! amount [`wager_additional_chips`] (#79).
 
 mod verified;
 
@@ -82,8 +83,8 @@ pub use verified::pots::{
     is_refund_layer, is_seated, is_tied_best, layer_amount, may_raise_after, min_full_wager_target,
     next_clockwise_seat, next_last_full_raise, odd_chip_distance, opening_current_bet,
     same_contributor_membership, seat_can_act, seat_is_contender, seat_needs_action,
-    seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount, wager_is_full,
-    wager_range, wager_target_is_legal, winner_share,
+    seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount,
+    wager_additional_chips, wager_is_full, wager_range, wager_target_is_legal, winner_share,
 };
 
 use std::collections::BTreeMap;
