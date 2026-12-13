@@ -86,9 +86,15 @@ impl BigTwoRun {
     /// The previous hand's winner, if any hand has completed. A
     /// recorded result that is not genuine for this run's ending
     /// (see [`Self::recorded_results_are_genuine`]) names no winner:
-    /// it is not a hand this run dealt.
+    /// it is not a hand this run dealt. Neither does a run whose
+    /// numbering disagrees with its results (see
+    /// [`Self::numbering_is_consistent`]): its numbering disowns the
+    /// recorded hands.
     #[must_use]
     pub fn previous_winner(&self) -> Option<Seat> {
+        if !self.numbering_is_consistent() {
+            return None;
+        }
         self.results
             .last()
             .filter(|result| self.result_is_genuine(result))
@@ -100,7 +106,9 @@ impl BigTwoRun {
     /// 1st-place finisher leads every later hand with any legal combination;
     /// when `three_diamonds_every_hand` is true, 3♦ opens every hand. A
     /// run still numbered hand 1 opens with 3♦ even if it carries results
-    /// a hand-built or restored run should not have yet.
+    /// a hand-built or restored run should not have yet, as does a run
+    /// whose numbering disagrees with its results: no recorded winner
+    /// leads a hand whose predecessors the numbering skips or disowns.
     #[must_use]
     pub fn next_config(&self) -> BigTwoConfig {
         let opening = if self.three_diamonds_every_hand || self.hand_number <= 1 {
@@ -121,9 +129,14 @@ impl BigTwoRun {
     /// Run standings: hand wins per seat, in seat order. Only
     /// recorded results genuine for this run's ending count (see
     /// [`Self::recorded_results_are_genuine`]); a bogus or
-    /// foreign-ending result is not a hand this run dealt.
+    /// foreign-ending result is not a hand this run dealt. A run
+    /// whose numbering disagrees with its results counts no wins at
+    /// all: its numbering disowns the recorded hands.
     #[must_use]
     pub fn standings(&self) -> [u32; SEATS as usize] {
+        if !self.numbering_is_consistent() {
+            return [0; SEATS as usize];
+        }
         let genuine: Vec<HandResult> = self
             .results
             .iter()
@@ -529,6 +542,64 @@ mod tests {
                 OpeningRule::PreviousWinnerLeads(winner)
             );
         }
+    }
+
+    #[test]
+    fn numbering_inconsistent_run_counts_no_win_and_names_no_leader() {
+        // `start_hand`/`finish_hand` refuse a run whose `hand_number`
+        // is not `results.len() + 1` (see
+        // `start_hand_refuses_a_run_whose_numbering_disagrees_with_its_results`),
+        // so the read accessors must not build on it either: a skipped
+        // numbering would let the recorded winner lead a hand whose
+        // predecessors were never played, and a numbering at or behind
+        // the results counts wins for hands the numbering disowns. A
+        // consistent numbering still counts and leads.
+        let result = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        for hand_number in [0, 1, 3, u32::MAX] {
+            let run = BigTwoRun {
+                results: vec![result.clone()],
+                hand_number,
+                three_diamonds_every_hand: false,
+                stop_on_first_out: false,
+                folded_hands: Vec::new(),
+            };
+            assert_eq!(run.previous_winner(), None, "run {run:?}");
+            assert_eq!(run.standings(), [0; 4], "run {run:?}");
+            assert_eq!(
+                run.next_config().opening,
+                OpeningRule::ThreeOfDiamonds,
+                "run {run:?}"
+            );
+        }
+        // No results but a numbering past hand 1 is just as
+        // inconsistent: no winner, no wins, 3♦ opens.
+        let run = BigTwoRun {
+            results: Vec::new(),
+            hand_number: 2,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+        };
+        assert_eq!(run.previous_winner(), None);
+        assert_eq!(run.standings(), [0; 4]);
+        assert_eq!(run.next_config().opening, OpeningRule::ThreeOfDiamonds);
+        // The consistent numbering still counts and leads.
+        let run = BigTwoRun {
+            results: vec![result],
+            hand_number: 2,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+        };
+        assert_eq!(run.previous_winner(), Some(Seat(3)));
+        assert_eq!(run.standings(), [0, 0, 1, 0]);
+        assert_eq!(
+            run.next_config().opening,
+            OpeningRule::PreviousWinnerLeads(Seat(3))
+        );
     }
 
     #[test]
