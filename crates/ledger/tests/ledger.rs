@@ -25,9 +25,9 @@ use dekki_ledger::{
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_is_contender,
-    seat_needs_action, seat_owes_chips, showdown_is_all_in, split_pot, street_ready_to_close,
-    uncalled_excess_amount, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
-    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
+    seat_needs_action, seat_owes_chips, showdown_is_all_in, split_pot, stacks_match_seats,
+    street_ready_to_close, uncalled_excess_amount, unseated_seat_is_empty, wager_additional_chips,
+    wager_is_full, wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -2535,6 +2535,41 @@ fn is_heads_up_is_exactly_two() {
             is_heads_up(eligible_count),
             eligible_count == 2,
             "{eligible_count}"
+        );
+    }
+}
+
+#[test]
+fn stacks_match_seats_is_one_entry_per_seat() {
+    // The Verus contract (#79) pins a stacks/seats match to
+    // exactly one stack entry per seat: a short list leaves a
+    // seat's chips unaccounted for and a long one carries
+    // chips for a seat that does not exist, both refused as
+    // Error::BadStacks by the deal entry points. These cases
+    // pin the same decision at the API they call.
+    assert!(stacks_match_seats(2, 2));
+    assert!(stacks_match_seats(10, 10));
+    assert!(!stacks_match_seats(0, 2));
+    assert!(!stacks_match_seats(1, 2));
+    assert!(!stacks_match_seats(3, 2));
+    assert!(!stacks_match_seats(9, 10));
+    assert!(!stacks_match_seats(11, 10));
+    assert!(!stacks_match_seats(u64::MAX, 10));
+    // Every decision is exactly the rule restated.
+    for (stack_count, seat_count) in [
+        (0, 2),
+        (1, 2),
+        (2, 2),
+        (3, 2),
+        (9, 10),
+        (10, 10),
+        (11, 10),
+        (u64::MAX, 10),
+    ] {
+        assert_eq!(
+            stacks_match_seats(stack_count, seat_count),
+            stack_count == seat_count,
+            "{stack_count} vs {seat_count}"
         );
     }
 }

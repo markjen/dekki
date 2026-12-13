@@ -128,7 +128,9 @@
 //! two seats hold chips, so a hand can be dealt), and the
 //! heads-up predicate ([`is_heads_up`]: exactly two seats hold
 //! chips, so the button is the small blind and acts first
-//! preflop).
+//! preflop), and the stacks/seats match predicate
+//! ([`stacks_match_seats`]: one stack entry per seat, so every
+//! seat's chips are accounted for at the deal).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -2433,5 +2435,33 @@ verus! {
             result == (eligible_count == 2),
     {
         eligible_count == 2
+    }
+}
+
+/// Whether the supplied stacks match the table: exactly when
+/// there is one stack entry per seat
+/// (`stack_count == seat_count`). The deal entry points index
+/// stacks by seat, so a short list would leave a seat's chips
+/// unaccounted for and a long one would carry chips for a
+/// seat that does not exist; both refuse as `BadStacks`
+/// before any per-seat state is read. The Hold'em module
+/// calls this at both deal entries, so both decisions key
+/// on the same proved predicate rather than an inline length
+/// comparison.
+#[cfg(not(dekki_verus))]
+pub fn stacks_match_seats(stack_count: u64, seat_count: u64) -> bool {
+    stack_count == seat_count
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning a stacks/seats match to exactly one stack
+// entry per seat.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn stacks_match_seats(stack_count: u64, seat_count: u64) -> (result: bool)
+        ensures
+            result == (stack_count == seat_count),
+    {
+        stack_count == seat_count
     }
 }
