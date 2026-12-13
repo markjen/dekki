@@ -24,9 +24,9 @@ use dekki_ledger::{
     max_wager_target, may_raise_after, min_full_wager_target, next_clockwise_seat,
     next_last_full_raise, odd_chip_distance, offered_all_in_total, opening_current_bet,
     river_aggressor_consistent, same_contributor_membership, seat_can_act, seat_is_contender,
-    seat_needs_action, seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount,
-    unseated_seat_is_empty, wager_additional_chips, wager_is_full, wager_may_be_offered,
-    wager_range, wager_target_is_legal, winner_share,
+    seat_needs_action, seat_owes_chips, showdown_is_all_in, split_pot, street_ready_to_close,
+    uncalled_excess_amount, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
+    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -2430,6 +2430,37 @@ fn betting_resumes_is_at_least_two_can_act() {
         assert_eq!(
             betting_resumes(can_act_count),
             can_act_count >= 2,
+            "{can_act_count}"
+        );
+    }
+}
+
+#[test]
+fn showdown_is_all_in_is_no_can_act() {
+    // The Verus contract (#79) pins an all-in showdown to
+    // exactly no contender holding chips: the model's
+    // `CanAct` set (`spec/HoldemBetting.tla`) is empty, so
+    // every contender reveals under `hand_must_reveal`
+    // (`docs/rules/holdem.md` section 5). These cases pin
+    // the same decision at the API the Hold'em showdown
+    // calls.
+    assert!(showdown_is_all_in(0));
+    // One contender holding chips behind makes it a
+    // non-all-in showdown where a worse hand may muck.
+    assert!(!showdown_is_all_in(1));
+    assert!(!showdown_is_all_in(2));
+    assert!(!showdown_is_all_in(10));
+    assert!(!showdown_is_all_in(u64::MAX));
+    // Every decision is exactly the rule restated, and an
+    // all-in showdown never overlaps resumed betting.
+    for can_act_count in [0, 1, 2, 3, 10, u64::MAX] {
+        assert_eq!(
+            showdown_is_all_in(can_act_count),
+            can_act_count == 0,
+            "{can_act_count}"
+        );
+        assert!(
+            !(showdown_is_all_in(can_act_count) && betting_resumes(can_act_count)),
             "{can_act_count}"
         );
     }

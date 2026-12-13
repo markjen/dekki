@@ -2312,3 +2312,34 @@ verus! {
         can_act_count >= 2
     }
 }
+
+/// Whether a showdown is all-in: exactly when no contender
+/// still holds chips (`can_act_count == 0`), the model's
+/// `CanAct` set (`spec/HoldemBetting.tla`) being empty. This
+/// is the all-in showdown of `docs/rules/holdem.md` section
+/// 5, where every remaining contender reveals and no hand
+/// may be mucked; a single contender holding chips behind
+/// makes it a non-all-in showdown, where a strictly worse
+/// hand is mucked. Folded seats holding chips do not count:
+/// they are not contenders and cannot act. The Hold'em
+/// module calls this at showdown to decide the `all_in`
+/// input to [`hand_must_reveal`], so that decision is the
+/// same proved predicate rather than an inline scan of the
+/// contenders' stacks.
+#[cfg(not(dekki_verus))]
+pub fn showdown_is_all_in(can_act_count: u64) -> bool {
+    can_act_count == 0
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning an all-in showdown to exactly no contender
+// holding chips (`docs/rules/holdem.md` section 5, model `CanAct`).
+#[cfg(dekki_verus)]
+verus! {
+    pub fn showdown_is_all_in(can_act_count: u64) -> (result: bool)
+        ensures
+            result == (can_act_count == 0),
+    {
+        can_act_count == 0
+    }
+}

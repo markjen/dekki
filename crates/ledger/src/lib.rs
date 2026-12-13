@@ -90,8 +90,9 @@
 //! predicate [`chips_conserved`], the live-betting
 //! predicate [`betting_is_live`], and the showdown reveal
 //! predicate [`hand_must_reveal`], the fold-win
-//! predicate [`is_fold_win`], and the betting-resumes
-//! predicate [`betting_resumes`] (#79).
+//! predicate [`is_fold_win`], the betting-resumes
+//! predicate [`betting_resumes`], and the all-in-showdown
+//! predicate [`showdown_is_all_in`] (#79).
 
 mod verified;
 
@@ -104,9 +105,9 @@ pub use verified::pots::{
     layer_amount, max_wager_target, may_raise_after, min_full_wager_target, next_clockwise_seat,
     next_last_full_raise, odd_chip_distance, offered_all_in_total, opening_current_bet,
     river_aggressor_consistent, same_contributor_membership, seat_can_act, seat_is_contender,
-    seat_needs_action, seat_owes_chips, split_pot, street_ready_to_close, uncalled_excess_amount,
-    unseated_seat_is_empty, wager_additional_chips, wager_is_full, wager_may_be_offered,
-    wager_range, wager_target_is_legal, winner_share,
+    seat_needs_action, seat_owes_chips, showdown_is_all_in, split_pot, street_ready_to_close,
+    uncalled_excess_amount, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
+    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
 
 use std::collections::BTreeMap;
