@@ -144,7 +144,11 @@
 //! all-in-is-call predicate ([`all_in_is_call`]: an all-in
 //! target not exceeding the current bet is a call, the model's
 //! `Call(p)` case at `target = maxTarget`, while a target above
-//! it is a wager).
+//! it is a wager), and the other-seat predicate
+//! ([`seat_is_other`]: a seat distinct from the acting seat,
+//! the `q # p` half of the model's other-`CanAct` guard
+//! `\E q \in CanAct(folded, stack) : q # p` in
+//! `WagerTo(p, target)`).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -2626,5 +2630,34 @@ verus! {
             result == (all_in_target <= current_bet),
     {
         all_in_target <= current_bet
+    }
+}
+
+/// Whether `other` is a seat distinct from `seat`: exactly
+/// when the two seat numbers differ (`other != seat`). A wager
+/// may be offered only while another contender can still act —
+/// the model's other-`CanAct` guard in `WagerTo(p, target)`
+/// (`spec/HoldemBetting.tla`: `\E q \in CanAct(folded, stack) :
+/// q # p`) — so the acting seat itself never counts as the
+/// opponent who could call the raise, however many chips it
+/// holds behind. The same distinctness picks the heads-up big
+/// blind: with exactly two eligible seats, the big blind is
+/// the eligible seat that is not the button. The Hold'em
+/// module calls this for both decisions, so they key on the
+/// proved predicate rather than inline seat comparisons.
+#[cfg(not(dekki_verus))]
+pub fn seat_is_other(other: u64, seat: u64) -> bool {
+    other != seat
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning other-seat to exactly distinct seat numbers.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_is_other(other: u64, seat: u64) -> (result: bool)
+        ensures
+            result == (other != seat),
+    {
+        other != seat
     }
 }
