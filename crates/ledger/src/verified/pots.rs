@@ -3436,3 +3436,35 @@ verus! {
         hole_card_total == 2
     }
 }
+
+/// Whether the showdown show order is complete: exactly when
+/// the clockwise order built from the first shower holds
+/// every contender (`docs/rules/holdem.md` section 5: the
+/// first shower, then each remaining contender clockwise).
+/// A short order would leave a contender unranked in show
+/// order and never asked to reveal or muck; a long order
+/// would ask a seat to show twice. The Hold'em module calls
+/// this in `show_order` on the ordered and contender counts
+/// to decide when the clockwise scan has collected everyone,
+/// so the completeness decision keys on the proved predicate
+/// rather than an inline count comparison — the show-order
+/// sibling of [`board_is_complete`] and
+/// [`hole_hand_is_complete`].
+#[cfg(not(dekki_verus))]
+pub fn show_order_is_complete(ordered_count: u64, contender_count: u64) -> bool {
+    ordered_count == contender_count
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning completeness to exactly one ordered seat per
+// contender, so no short or over-long show order can pass as
+// complete.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn show_order_is_complete(ordered_count: u64, contender_count: u64) -> (result: bool)
+        ensures
+            result == (ordered_count == contender_count),
+    {
+        ordered_count == contender_count
+    }
+}

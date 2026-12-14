@@ -128,9 +128,10 @@
 //! per active seat [`hole_card_count`], the burn card
 //! count per board street [`burn_card_count`], the
 //! showdown board-completeness predicate
-//! [`board_is_complete`], and the showdown hole-hand
-//! completeness predicate [`hole_hand_is_complete`]
-//! (#79).
+//! [`board_is_complete`], the showdown hole-hand
+//! completeness predicate [`hole_hand_is_complete`], and
+//! the showdown show-order completeness predicate
+//! [`show_order_is_complete`] (#79).
 
 mod verified;
 
@@ -149,7 +150,7 @@ pub use verified::pots::{
     offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
     seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other, seat_needs_action,
-    seat_number_is_valid, seat_owes_chips, showdown_is_all_in, split_pot,
+    seat_number_is_valid, seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
     stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
     stack_after_showdown_award, stacks_match_seats, street_bet_after_moving_to_pot,
     street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
