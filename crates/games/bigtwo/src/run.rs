@@ -219,6 +219,31 @@ impl BigTwoRun {
         self.results.get(index)
     }
 
+    /// How many hands this run has completed: the trustworthy
+    /// bound for iterating the recorded hands, so hands
+    /// `1..=completed_hands` are exactly the hands
+    /// [`Self::result_for_hand`] names. The fields are public,
+    /// so neither `results.len()` nor `hand_number - 1` can be
+    /// trusted unchecked: a hand-built or restored run can
+    /// carry results no sequence of dealt hands could produce,
+    /// or numbering that disagrees with them. Like
+    /// [`Self::result_for_hand`], a run whose numbering
+    /// disagrees with its results, that carries a recorded
+    /// result not genuine under either ending, or whose
+    /// recorded results disagree with the hands it folded
+    /// reports no count at all rather than a count of hands it
+    /// never dealt. A fresh run has completed no hands.
+    #[must_use]
+    pub fn completed_hands(&self) -> Option<u32> {
+        if !self.numbering_is_consistent()
+            || !self.recorded_results_are_genuine()
+            || !self.folded_history_is_consistent()
+        {
+            return None;
+        }
+        u32::try_from(self.results.len()).ok()
+    }
+
     /// Whether `hand_number` is the next hand after the recorded
     /// results: `hand_number == results.len() + 1`, the numbering
     /// [`Self::new`] starts and [`Self::finish_hand`] maintains. A
@@ -976,6 +1001,90 @@ mod tests {
         for hand in [1, 2] {
             assert_eq!(run.result_for_hand(hand), None, "hand {hand}");
         }
+    }
+
+    #[test]
+    fn completed_hands_counts_recorded_hands_and_refuses_the_rest() {
+        // `completed_hands` is the bound for iterating the
+        // recorded hands: trusting public `results.len()` or
+        // `hand_number - 1` unchecked counts hands a hand-built
+        // or restored run never dealt, so a bogus recorded
+        // result or numbering that disagrees with the results
+        // reports no count, matching `result_for_hand`. A
+        // consistent run counts its recorded hands exactly,
+        // genuine results of either ending included, and the
+        // count bounds `result_for_hand` exactly.
+        let standard = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        let stop_on_first_out = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [4, 0, 5, 3],
+        };
+        let bogus = HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        let run_with = |results: Vec<HandResult>, hand_number: u32| BigTwoRun {
+            results,
+            hand_number,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        assert_eq!(BigTwoRun::new().completed_hands(), Some(0));
+        let mixed = run_with(vec![standard, stop_on_first_out], 3);
+        assert_eq!(mixed.completed_hands(), Some(2));
+        // Spot-check the bound itself, not only the mirror:
+        // hands 1..=2 name a result, hand 3 does not, and the
+        // standings count exactly the completed hands.
+        for hand in 1..=2 {
+            assert!(mixed.result_for_hand(hand).is_some(), "hand {hand}");
+        }
+        assert_eq!(mixed.result_for_hand(3), None);
+        assert_eq!(mixed.standings().iter().sum::<u32>(), 2);
+        // One bogus result disowns the count, including the
+        // genuine hand recorded before it.
+        let with_bogus = run_with(vec![mixed.results[0].clone(), bogus], 3);
+        assert_eq!(with_bogus.completed_hands(), None);
+        // Numbering that disagrees with the results disowns
+        // the count too, in either direction.
+        for hand_number in [1, 2, 4, u32::MAX] {
+            let inconsistent = run_with(mixed.results.clone(), hand_number);
+            assert_eq!(
+                inconsistent.completed_hands(),
+                None,
+                "run numbered {hand_number}"
+            );
+        }
+    }
+
+    #[test]
+    fn completed_hands_counts_folded_hands_until_the_record_is_replaced() {
+        // A run that folded real hands counts them; if the
+        // recorded results are then replaced, the folded
+        // history disowns the run and no count is reported —
+        // `completed_hands` must follow `result_for_hand`
+        // through both.
+        let mut entropy = DeterministicEntropy::new(21);
+        let mut run = BigTwoRun::new();
+        assert_eq!(run.completed_hands(), Some(0));
+        for completed in 1..=2 {
+            let dealt = run.start_hand(&mut entropy).expect("next hand");
+            let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+            run.finish_hand(&state, &cards).expect("fold the hand");
+            assert_eq!(run.completed_hands(), Some(completed));
+        }
+        run.results[0] = HandResult {
+            finish_order: vec![Seat(1), Seat(2), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        // The replacement is genuine on its own, so only the
+        // folded-history check can refuse the count.
+        assert_eq!(run.previous_winner(), None);
+        assert_eq!(run.completed_hands(), None);
     }
 
     #[test]
