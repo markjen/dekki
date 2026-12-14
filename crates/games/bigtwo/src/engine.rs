@@ -27,12 +27,15 @@
 //! wins (the Finish mockup: "Jo 1 win"); no per-card points rule is
 //! pinned anywhere, so none is implemented.
 //!
-//! Visibility uses the [`GameModule::card_visible`] default: a seat sees its
-//! own hand and everyone sees the current combination. Projections and
-//! replays are #55, still open.
+//! Visibility is pinned by a [`GameModule::card_visible`] override: a seat
+//! sees its own hand and everyone sees the current combination — nothing
+//! else, so a restored layout that parked a card in another game's zone
+//! or a non-seat's hand cannot reveal it. Projections and replays are
+//! #55, still open.
 
 use dekki_rules_core::{
-    Card, CardError, Dealt, Entropy, GameModule, HandCards, Rank, Seat, Suit, Transition, Zone,
+    Card, CardError, Dealt, Entropy, GameModule, HandCards, Rank, Seat, Suit, Transition, Viewer,
+    Zone,
 };
 
 use crate::combo::{Combination, CombinationKind, classify, classify_kind};
@@ -2097,6 +2100,29 @@ impl GameModule for BigTwo {
 
     fn is_complete(&self, state: &Self::State) -> bool {
         state.is_complete()
+    }
+
+    /// A seat sees its own hand and everyone sees the current
+    /// combination (`Trick`); nothing else is ever face up. This
+    /// narrows the trait default, which would also reveal the
+    /// face-up zones Big Two never produces (`Board`, `Public`) and
+    /// a hand zone naming a non-seat — a restored layout that parked
+    /// a card there must not reveal it, exactly as
+    /// [`BigTwoState::view`] hides non-seat hand zones. Cleared
+    /// combinations in the `Discard` stay hidden, as under the
+    /// default, so reachable hands are unchanged.
+    fn card_visible(
+        &self,
+        _state: &Self::State,
+        cards: &HandCards,
+        card: Card,
+        viewer: Viewer,
+    ) -> bool {
+        match cards.zone_of(card) {
+            Some(Zone::Hand(owner)) => is_seat(owner) && viewer == Viewer::Seat(owner),
+            Some(Zone::Trick) => true,
+            _ => false,
+        }
     }
 }
 
