@@ -1556,8 +1556,15 @@ impl Holdem {
         let awards = pots::credits(&pot_list)?;
         for (seat, amount) in &awards {
             let i = State::idx(*seat);
-            state.stacks[i] = state.stacks[i]
-                .checked_add(*amount)
+            // Each award credit is the Verus-proved
+            // `stack_after_showdown_award` (#79): exact when
+            // the stack plus the award fits (engine states
+            // keep both within the chips issued at the deal),
+            // refused for a restored state whose sum
+            // overflows, so the payout neither wraps nor
+            // invents chips — the showdown sibling of the
+            // fold-win credit.
+            state.stacks[i] = dekki_ledger::stack_after_showdown_award(state.stacks[i], *amount)
                 .ok_or(Error::Overflow)?;
         }
         state.contribution = [0; MAX_SEATS];
