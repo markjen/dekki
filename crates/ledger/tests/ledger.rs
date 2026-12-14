@@ -22,9 +22,9 @@ use dekki_ledger::{
     contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, eligible_for_layer, extend_layer_amount,
-    fold_win_pot_after_contribution, hand_must_reveal, has_enough_players, has_ranked_contender,
-    hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
-    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    fold_win_pot_after_contribution, hand_must_reveal, has_eligible_contender, has_enough_players,
+    has_ranked_contender, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up,
+    is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
@@ -3344,4 +3344,19 @@ fn has_ranked_contender_requires_at_least_one_ranked() {
     // One ranked contender is rankable even though it is not
     // enough players to deal a hand.
     assert!(has_ranked_contender(1) && !has_enough_players(1));
+}
+
+#[test]
+fn has_eligible_contender_requires_at_least_one_eligible() {
+    // The Verus contract (#79) pins a winnable pot layer to
+    // exactly at least one eligible contender. These cases pin
+    // the same predicate at the API the Hold'em module calls
+    // in `finish_layer` for the no-eligible fallback refund.
+    assert!(!has_eligible_contender(0));
+    for eligible in [1, 2, 6, 9, 10, u64::MAX] {
+        assert!(has_eligible_contender(eligible), "{eligible} eligible");
+    }
+    // One eligible contender can win the layer even though a
+    // lone contributor would make it a refund layer instead.
+    assert!(has_eligible_contender(1) && is_refund_layer(1));
 }
