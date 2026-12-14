@@ -21,14 +21,15 @@ use dekki_ledger::{
     chips_conserved, contributes_to_layer, contribution_after_excess_debit,
     contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
     count_contributor, count_winner, current_bet_consistent, eligible_for_layer,
-    extend_layer_amount, hand_must_reveal, has_enough_players, is_fold_win, is_heads_up,
-    is_new_level, is_refund_layer, is_seated, is_tied_best, last_acted_marker_consistent,
-    layer_amount, max_wager_target, may_raise_after, min_full_wager_target, next_clockwise_seat,
-    next_last_full_raise, odd_chip_distance, offered_all_in_total, opening_current_bet,
-    pot_holds_chips, river_aggressor_consistent, same_contributor_membership, seat_can_act,
-    seat_count_is_valid, seat_holds_turn, seat_is_all_in, seat_is_contender, seat_is_eligible,
-    seat_is_other, seat_needs_action, seat_number_is_valid, seat_owes_chips, showdown_is_all_in,
-    split_pot, stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
+    extend_layer_amount, fold_win_pot_after_contribution, hand_must_reveal, has_enough_players,
+    is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
+    last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
+    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
+    offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
+    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
+    seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other, seat_needs_action,
+    seat_number_is_valid, seat_owes_chips, showdown_is_all_in, split_pot,
+    stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
     stack_after_showdown_award, stacks_match_seats, street_bet_after_moving_to_pot,
     street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
     wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
@@ -3105,6 +3106,39 @@ fn stack_after_showdown_award_credits_exactly_and_refuses_overflow() {
             stack_after_showdown_award(stack, award),
             stack.checked_add(award),
             "{stack} after showdown award of {award}"
+        );
+    }
+}
+
+#[test]
+fn fold_win_pot_after_contribution_accumulates_exactly_and_refuses_overflow() {
+    // The Verus contract (#79) pins the running fold-win pot
+    // total to exactly the previous total plus this seat's
+    // contribution when that sum fits — the accumulated pot
+    // holds precisely the chips the contributions escrowed —
+    // and to refusal exactly when the sum overflows `u64`.
+    // These cases pin the same accumulation at the API the
+    // Hold'em fold-win settlement calls.
+    assert_eq!(fold_win_pot_after_contribution(90, 30), Some(120));
+    assert_eq!(fold_win_pot_after_contribution(90, 0), Some(90));
+    assert_eq!(fold_win_pot_after_contribution(0, 30), Some(30));
+    assert_eq!(fold_win_pot_after_contribution(0, 0), Some(0));
+    // A sum above `u64::MAX` is refused instead of wrapping.
+    assert_eq!(fold_win_pot_after_contribution(u64::MAX, 1), None);
+    assert_eq!(fold_win_pot_after_contribution(1, u64::MAX), None);
+    assert_eq!(fold_win_pot_after_contribution(u64::MAX, u64::MAX), None);
+    // Extremes stay exact when the sum fits.
+    assert_eq!(fold_win_pot_after_contribution(u64::MAX, 0), Some(u64::MAX));
+    assert_eq!(fold_win_pot_after_contribution(0, u64::MAX), Some(u64::MAX));
+    assert_eq!(
+        fold_win_pot_after_contribution(u64::MAX - 1, 1),
+        Some(u64::MAX)
+    );
+    for (total_so_far, contribution) in [(1, 1), (2, 1), (6, 9), (10, 9), (100, 40)] {
+        assert_eq!(
+            fold_win_pot_after_contribution(total_so_far, contribution),
+            total_so_far.checked_add(contribution),
+            "{total_so_far} after contribution of {contribution}"
         );
     }
 }

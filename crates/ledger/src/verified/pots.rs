@@ -3154,3 +3154,46 @@ verus! {
         stack.checked_add(award)
     }
 }
+
+/// The fold-win pot total after adding one seat's hand
+/// contribution: when every other contender folds, the sole
+/// contender takes the whole pot, so the amount paid is the
+/// sum of all hand contributions, folded seats' included,
+/// accumulated seat by seat. Each step must add exactly that
+/// seat's contribution — neither dropping escrowed chips nor
+/// inventing any — because the total is what the proved
+/// fold-win credit ([`stack_after_fold_win`]) pays out.
+/// Engine states keep the running total within the chips
+/// issued at the deal, so each step is an exact addition; a
+/// restored state whose contributions sum past `u64` is
+/// refused (`None`) instead of wrapping or panicking. The
+/// Hold'em module calls this for each step of the
+/// contribution sum in its fold-win settlement, so it keys
+/// on the proved accumulation rather than inline checked
+/// arithmetic.
+#[cfg(not(dekki_verus))]
+pub fn fold_win_pot_after_contribution(total_so_far: u64, contribution: u64) -> Option<u64> {
+    total_so_far.checked_add(contribution)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the running pot total to exactly the previous
+// total plus this seat's contribution when that sum fits — so the
+// accumulated pot holds precisely the chips the contributions
+// escrowed — and to refusal exactly when the sum overflows `u64`,
+// so the fold-win payout total can neither wrap nor invent chips.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn fold_win_pot_after_contribution(total_so_far: u64, contribution: u64) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => (total_so_far as int) + (contribution as int) > u64::MAX as int,
+                Some(total) =>
+                    (total as int) == (total_so_far as int) + (contribution as int)
+                    && total >= total_so_far
+                    && total >= contribution,
+            },
+    {
+        total_so_far.checked_add(contribution)
+    }
+}

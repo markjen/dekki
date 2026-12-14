@@ -1478,10 +1478,20 @@ impl Holdem {
             .into_iter()
             .next()
             .expect("fold win has one contender");
+        // The pot total is accumulated through the
+        // Verus-proved `fold_win_pot_after_contribution`
+        // (#79): each step adds exactly one seat's
+        // contribution (folded seats' included), exact
+        // within the chips issued at the deal and refused
+        // for a restored state whose contributions sum past
+        // `u64`, so the amount paid neither wraps nor
+        // invents chips.
         let amount = state
             .contribution
             .iter()
-            .try_fold(0u64, |sum, &chips| sum.checked_add(chips))
+            .try_fold(0u64, |sum, &chips| {
+                dekki_ledger::fold_win_pot_after_contribution(sum, chips)
+            })
             .ok_or(Error::Overflow)?;
         let i = State::idx(winner);
         // The whole-pot credit is the Verus-proved
