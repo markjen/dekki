@@ -1565,6 +1565,15 @@ impl Holdem {
         let mut hole = Vec::with_capacity(contenders.len());
         for &seat in &contenders {
             let hand = cards.cards_in(Zone::Hand(seat));
+            // Hole-hand completeness is the Verus-proved
+            // `hole_hand_is_complete` (#79): exactly two hole
+            // cards per contender before showdown evaluation
+            // reads them, so a short or over-dealt hand refuses
+            // here rather than at the conversion — the
+            // hole-card sibling of the board check above.
+            if !dekki_ledger::hole_hand_is_complete(u64::try_from(hand.len()).unwrap_or(u64::MAX)) {
+                return Err(Error::IllegalAction);
+            }
             let pair: [Card; 2] = hand.try_into().map_err(|_| Error::IllegalAction)?;
             hole.push((seat, pair));
         }
