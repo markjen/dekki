@@ -55,7 +55,20 @@ fn show_order(first: Seat, contenders: &[Seat], seat_count: u8) -> Vec<Seat> {
         u64::try_from(order.len()).unwrap_or(u64::MAX),
         u64::try_from(contenders.len()).unwrap_or(u64::MAX),
     ) {
-        if contenders.contains(&seat) {
+        // Listed-contender membership is the Verus-proved
+        // `seat_is_listed_contender` (#79): only a seat
+        // listed among the contenders enters the show
+        // order, so a folded or unranked seat is never
+        // asked to reveal.
+        if dekki_ledger::seat_is_listed_contender(
+            u64::try_from(
+                contenders
+                    .iter()
+                    .filter(|&contender| contender == &seat)
+                    .count(),
+            )
+            .unwrap_or(u64::MAX),
+        ) {
             order.push(seat);
         }
         seat = next_clockwise(seat, seat_count);
@@ -146,11 +159,37 @@ pub fn evaluate_showdown(
     // Show order: the last river aggressor first when the river was bet,
     // otherwise the first contender clockwise from the button.
     let contender_seats: Vec<Seat> = ranked.iter().map(|(seat, _)| *seat).collect();
+    // Listed-contender membership is the Verus-proved
+    // `seat_is_listed_contender` (#79) for both
+    // first-shower picks: the river aggressor shows
+    // first only when listed among the ranked
+    // contenders, and the clockwise search from the
+    // button stops at the first listed contender.
     let first = match river_aggressor {
-        Some(aggressor) if contender_seats.contains(&aggressor) => aggressor,
+        Some(aggressor)
+            if dekki_ledger::seat_is_listed_contender(
+                u64::try_from(
+                    contender_seats
+                        .iter()
+                        .filter(|&contender| contender == &aggressor)
+                        .count(),
+                )
+                .unwrap_or(u64::MAX),
+            ) =>
+        {
+            aggressor
+        }
         _ => {
             let mut seat = next_clockwise(button, seat_count);
-            while !contender_seats.contains(&seat) {
+            while !dekki_ledger::seat_is_listed_contender(
+                u64::try_from(
+                    contender_seats
+                        .iter()
+                        .filter(|&contender| contender == &seat)
+                        .count(),
+                )
+                .unwrap_or(u64::MAX),
+            ) {
                 seat = next_clockwise(seat, seat_count);
             }
             seat
