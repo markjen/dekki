@@ -2042,6 +2042,25 @@ impl GameModule for Holdem {
                 )
                 .unwrap_or(u64::MAX),
             )
+            // Mucked membership is the Verus-proved
+            // `seat_is_mucked` (#79): a seat listed among
+            // the mucked seats keeps its hole cards hidden
+            // even if a restored or hand-built state also
+            // lists it among the shown seats, so the
+            // mucking rule cannot be undone by the stored
+            // lists alone. Engine states keep shown and
+            // mucked disjoint, so this gate never fires
+            // there.
+            && !dekki_ledger::seat_is_mucked(
+                u64::try_from(
+                    showdown
+                        .mucked
+                        .iter()
+                        .filter(|&mucked| mucked == &owner)
+                        .count(),
+                )
+                .unwrap_or(u64::MAX),
+            )
         {
             return true;
         }
