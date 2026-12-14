@@ -183,7 +183,11 @@ impl BigTwoState {
     /// The view data for `viewer`: the table, the finish order, cards left,
     /// and the rank-pattern groups in the viewer's own hand. The wire form
     /// is `BigTwoView` in `api/dekki/card/v1/big_two.proto`; projections
-    /// (#55) own turning this into a per-viewer message.
+    /// (#55) own turning this into a per-viewer message. A viewer that is
+    /// not one of the four seats has no hand to group — cards a restored
+    /// layout parked in a non-seat's hand zone stay hidden, exactly as
+    /// [`BigTwoState::has_passed`] refuses non-seats — while the public
+    /// table fields still project verbatim.
     #[must_use]
     pub fn view(&self, cards: &HandCards, viewer: Seat) -> BigTwoViewData {
         BigTwoViewData {
@@ -198,7 +202,11 @@ impl BigTwoState {
             finish_order: self.finish_order.clone(),
             cards_left: cards_left(cards),
             hand_complete: self.is_complete(),
-            pattern_groups: group_patterns(&cards_in(cards, viewer)),
+            pattern_groups: if is_seat(viewer) {
+                group_patterns(&cards_in(cards, viewer))
+            } else {
+                Vec::new()
+            },
             opening_card_required: self.opening_card_required(),
         }
     }
