@@ -3896,3 +3896,40 @@ verus! {
         shown_occurrences >= 1
     }
 }
+
+/// Whether a seat's hole cards are mucked at showdown:
+/// exactly when the seat occurs at least once in the
+/// mucked list (`mucked_occurrences >= 1`). The mucked
+/// seats are the contenders whose hands stay hidden
+/// under the reveal rule of `spec/Visibility.tla` —
+/// a strictly worse hand that neither beats nor ties
+/// the best hand shown so far — so a listed seat's
+/// hole cards must never become visible to everyone,
+/// even in a restored or hand-built state that also
+/// lists the seat among the shown seats. The Hold'em
+/// module calls this on the count of the owner's
+/// occurrences in the showdown mucked list as a
+/// negative gate on that reveal check, so it keys on
+/// the proved predicate rather than an inline
+/// membership check — the hidden-membership sibling
+/// of [`seat_is_shown`] (the reveal half) and
+/// [`hand_must_reveal`] (the per-hand half).
+#[cfg(not(dekki_verus))]
+pub fn seat_is_mucked(mucked_occurrences: u64) -> bool {
+    mucked_occurrences >= 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning mucked membership to exactly at least one
+// occurrence in the mucked list, so a seat absent from it can never
+// be treated as mucked and a mucked seat can never be skipped as
+// absent.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_is_mucked(mucked_occurrences: u64) -> (result: bool)
+        ensures
+            result == (mucked_occurrences >= 1),
+    {
+        mucked_occurrences >= 1
+    }
+}
