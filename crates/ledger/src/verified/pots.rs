@@ -181,7 +181,10 @@
 //! ([`contribution_after_excess_debit`]: debiting the owner's
 //! contribution by the excess returned at street close is
 //! exact, and an excess above the contribution is refused
-//! instead of wrapping).
+//! instead of wrapping), and the stack after a fold win
+//! ([`stack_after_fold_win`]: crediting the sole contender's
+//! stack by the whole pot is exact, and a sum above
+//! `u64::MAX` is refused instead of wrapping).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -3067,5 +3070,45 @@ verus! {
             },
     {
         contribution.checked_sub(excess)
+    }
+}
+
+/// The sole contender's stack after a fold win pays it the
+/// whole pot: every other contender folded, so the pot —
+/// the sum of all hand contributions, folded seats'
+/// included — goes to that one stack, and crediting it must
+/// neither create nor destroy chips. Engine states keep the
+/// stack plus the pot within the chips issued at the deal
+/// (the pot is part of that total and the winner's stack is
+/// the rest of its share), so the credit is an exact
+/// addition; a restored state whose stack plus the pot
+/// overflows `u64` is refused (`None`) instead of wrapping
+/// or panicking. The Hold'em module calls this for the
+/// stack credit in its fold-win settlement, so it keys on
+/// the proved credit rather than inline checked arithmetic.
+#[cfg(not(dekki_verus))]
+pub fn stack_after_fold_win(stack: u64, pot: u64) -> Option<u64> {
+    stack.checked_add(pot)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the new stack to exactly the old stack plus the
+// whole pot when that sum fits — so the credit pays precisely the
+// chips the contributions held — and to refusal exactly when the
+// sum overflows `u64`, so the payout can neither wrap nor invent
+// chips.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn stack_after_fold_win(stack: u64, pot: u64) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => (stack as int) + (pot as int) > u64::MAX as int,
+                Some(total) =>
+                    (total as int) == (stack as int) + (pot as int)
+                    && total >= stack
+                    && total >= pot,
+            },
+    {
+        stack.checked_add(pot)
     }
 }

@@ -28,10 +28,10 @@ use dekki_ledger::{
     pot_holds_chips, river_aggressor_consistent, same_contributor_membership, seat_can_act,
     seat_count_is_valid, seat_holds_turn, seat_is_all_in, seat_is_contender, seat_is_eligible,
     seat_is_other, seat_needs_action, seat_number_is_valid, seat_owes_chips, showdown_is_all_in,
-    split_pot, stack_after_excess_return, stack_after_moving_to_pot, stacks_match_seats,
-    street_bet_after_moving_to_pot, street_ready_to_close, uncalled_excess_amount,
-    uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
-    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
+    split_pot, stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
+    stacks_match_seats, street_bet_after_moving_to_pot, street_ready_to_close,
+    uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips,
+    wager_is_full, wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -3046,6 +3046,35 @@ fn contribution_after_excess_debit_debits_exactly_and_refuses_overdraw() {
             contribution_after_excess_debit(contribution, excess),
             contribution.checked_sub(excess),
             "{contribution} after excess debit of {excess}"
+        );
+    }
+}
+
+#[test]
+fn stack_after_fold_win_credits_exactly_and_refuses_overflow() {
+    // The Verus contract (#79) pins the new stack to exactly
+    // the old stack plus the whole pot when that sum fits —
+    // the credit pays precisely the chips the contributions
+    // held — and to refusal exactly when the sum overflows
+    // `u64`. These cases pin the same credit at the API the
+    // Hold'em fold-win settlement calls.
+    assert_eq!(stack_after_fold_win(90, 30), Some(120));
+    assert_eq!(stack_after_fold_win(90, 0), Some(90));
+    assert_eq!(stack_after_fold_win(0, 30), Some(30));
+    assert_eq!(stack_after_fold_win(0, 0), Some(0));
+    // A sum above `u64::MAX` is refused instead of wrapping.
+    assert_eq!(stack_after_fold_win(u64::MAX, 1), None);
+    assert_eq!(stack_after_fold_win(1, u64::MAX), None);
+    assert_eq!(stack_after_fold_win(u64::MAX, u64::MAX), None);
+    // Extremes stay exact when the sum fits.
+    assert_eq!(stack_after_fold_win(u64::MAX, 0), Some(u64::MAX));
+    assert_eq!(stack_after_fold_win(0, u64::MAX), Some(u64::MAX));
+    assert_eq!(stack_after_fold_win(u64::MAX - 1, 1), Some(u64::MAX));
+    for (stack, pot) in [(1, 1), (2, 1), (6, 9), (10, 9), (100, 40)] {
+        assert_eq!(
+            stack_after_fold_win(stack, pot),
+            stack.checked_add(pot),
+            "{stack} after fold win of {pot}"
         );
     }
 }
