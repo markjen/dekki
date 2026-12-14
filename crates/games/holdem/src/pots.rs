@@ -252,7 +252,7 @@ pub fn decompose(
     // `has_contribution_level` (#79): with no distinct
     // positive level every contribution was zero, so there
     // are no chips to slice into pots.
-    if !dekki_ledger::has_contribution_level(u64::try_from(levels.len()).unwrap_or(u64::MAX)) {
+    if !dekki_ledger::has_contribution_level(crate::count_u64(levels.len())) {
         return Ok(Vec::new());
     }
 
@@ -285,17 +285,15 @@ pub fn decompose(
         // Verus-proved `has_run_contributor` (#79): before
         // the first level there is no run, so the segment
         // starts one instead of merging into nothing.
-        let same_contributor_set = dekki_ledger::has_run_contributor(
-            u64::try_from(run_contributors.len()).unwrap_or(u64::MAX),
-        ) && contrib
-            .values()
-            .all(|&amount| dekki_ledger::same_contributor_membership(amount, prev_level, level));
+        let same_contributor_set =
+            dekki_ledger::has_run_contributor(crate::count_u64(run_contributors.len()))
+                && contrib.values().all(|&amount| {
+                    dekki_ledger::same_contributor_membership(amount, prev_level, level)
+                });
         if !same_contributor_set {
             // The same Verus-proved `has_run_contributor`
             // (#79): only an open run flushes into a layer.
-            if dekki_ledger::has_run_contributor(
-                u64::try_from(run_contributors.len()).unwrap_or(u64::MAX),
-            ) {
+            if dekki_ledger::has_run_contributor(crate::count_u64(run_contributors.len())) {
                 pots.push(finish_layer(
                     run_amount,
                     prev_level,
@@ -327,8 +325,7 @@ pub fn decompose(
     }
     // The same Verus-proved `has_run_contributor` (#79):
     // the final run flushes only if it is open.
-    if dekki_ledger::has_run_contributor(u64::try_from(run_contributors.len()).unwrap_or(u64::MAX))
-    {
+    if dekki_ledger::has_run_contributor(crate::count_u64(run_contributors.len())) {
         pots.push(finish_layer(
             run_amount,
             prev_level,
@@ -402,7 +399,7 @@ fn finish_layer(
     // contender there is no winner to select, so the layer
     // refunds instead of dropping its chips; with at least
     // one, winner selection proceeds exactly as before.
-    if !dekki_ledger::has_eligible_contender(u64::try_from(eligible.len()).unwrap_or(u64::MAX)) {
+    if !dekki_ledger::has_eligible_contender(crate::count_u64(eligible.len())) {
         // Unreachable for engine-produced contributions (see `decompose`):
         // refund rather than drop chips, so conservation still holds.
         return Ok(Pot {
@@ -477,7 +474,7 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             // Verus-proved `has_winner` (#79): a refund pot
             // naming winners too would silently ignore one
             // side, so it is refused instead.
-            if dekki_ledger::has_winner(u64::try_from(pot.winners.len()).unwrap_or(u64::MAX)) {
+            if dekki_ledger::has_winner(crate::count_u64(pot.winners.len())) {
                 return Err(PotsError::RefundWithWinners);
             }
             add_credit(&mut totals, seat, pot.amount)?;
@@ -485,7 +482,7 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
         }
         // The same Verus-proved `has_winner` (#79): with no
         // winner there is nobody to split the pot among.
-        if !dekki_ledger::has_winner(u64::try_from(pot.winners.len()).unwrap_or(u64::MAX)) {
+        if !dekki_ledger::has_winner(crate::count_u64(pot.winners.len())) {
             // Holds-chips is the Verus-proved `pot_holds_chips`
             // (#79): a winnerless pot is refused exactly when it
             // holds chips, since dropping it would lose them; a
@@ -513,15 +510,12 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             // `seat_is_duplicate` (#79): a winner already
             // listed earlier in this pot would be paid a
             // double share, so the repeat is refused.
-            if dekki_ledger::seat_is_duplicate(
-                u64::try_from(
-                    pot.winners[..index]
-                        .iter()
-                        .filter(|&prior| prior == seat)
-                        .count(),
-                )
-                .unwrap_or(u64::MAX),
-            ) {
+            if dekki_ledger::seat_is_duplicate(crate::count_u64(
+                pot.winners[..index]
+                    .iter()
+                    .filter(|&prior| prior == seat)
+                    .count(),
+            )) {
                 return Err(PotsError::DuplicateSeat(*seat));
             }
             // Winner eligibility is the Verus-proved
@@ -530,15 +524,12 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             // contributor to this layer) would break the
             // model's `Eligibility` invariant if paid, so
             // it is refused.
-            if !dekki_ledger::winner_is_eligible(
-                u64::try_from(
-                    pot.eligible
-                        .iter()
-                        .filter(|&eligible| eligible == seat)
-                        .count(),
-                )
-                .unwrap_or(u64::MAX),
-            ) {
+            if !dekki_ledger::winner_is_eligible(crate::count_u64(
+                pot.eligible
+                    .iter()
+                    .filter(|&eligible| eligible == seat)
+                    .count(),
+            )) {
                 return Err(PotsError::IneligibleWinner(*seat));
             }
             n = dekki_ledger::count_winner(n).ok_or(PotsError::Overflow)?;
@@ -555,7 +546,7 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             // cannot overflow a real split (`remainder > 0` means
             // at least two winners), and the refusal maps to the
             // same overflow error as the credit accumulation.
-            let share = dekki_ledger::winner_share(base, remainder, index as u64)
+            let share = dekki_ledger::winner_share(base, remainder, crate::count_u64(index))
                 .ok_or(PotsError::Overflow)?;
             add_credit(&mut totals, *seat, share)?;
         }

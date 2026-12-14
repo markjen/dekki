@@ -67,11 +67,13 @@ use showdown::evaluate_showdown;
 /// Maximum seats in a Hold'em hand.
 pub const MAX_SEATS: usize = 10;
 
-/// A list length or occurrence count as the `u64` the Verus-proved
-/// predicates in `dekki_ledger` take (#79), saturating at
-/// `u64::MAX` instead of wrapping: a count too large for `u64`
-/// is still at least one, so every `>= 1` membership predicate
-/// and every exact-count refusal keeps its answer.
+/// A list length, occurrence count, or list index as the `u64`
+/// the Verus-proved predicates in `dekki_ledger` take (#79),
+/// saturating at `u64::MAX` instead of wrapping: a count too
+/// large for `u64` is still at least one, so every `>= 1`
+/// membership predicate and every exact-count refusal keeps its
+/// answer, and a winner index that large is past every
+/// remainder, so it earns no odd chip.
 pub(crate) fn count_u64(count: usize) -> u64 {
     u64::try_from(count).unwrap_or(u64::MAX)
 }
@@ -301,7 +303,7 @@ impl State {
         // `seat_needs_action` (#79): the per-seat half of the
         // model's `NeedsAction` (`spec/HoldemBetting.tla`),
         // including the at-most-one-contender-with-chips case.
-        let can_act_count = u64::try_from(self.can_act().len()).unwrap_or(u64::MAX);
+        let can_act_count = count_u64(self.can_act().len());
         (1..=self.seats())
             .map(Seat)
             .filter(|seat| {
@@ -326,8 +328,8 @@ impl State {
         // `street_ready_to_close` (#79): the model's
         // `StreetReadyToClose` (`spec/HoldemBetting.tla`) over the
         // contender and needs-action cardinalities.
-        let contender_count = u64::try_from(self.contenders().len()).unwrap_or(u64::MAX);
-        let needs_action_count = u64::try_from(self.needs_action().len()).unwrap_or(u64::MAX);
+        let contender_count = count_u64(self.contenders().len());
+        let needs_action_count = count_u64(self.needs_action().len());
         dekki_ledger::street_ready_to_close(contender_count, needs_action_count)
     }
 
@@ -483,7 +485,7 @@ impl State {
         // `is_seated` (#79): the model's `button \in Seats`
         // (`spec/HoldemPots.tla`), which pot decomposition
         // already refuses to settle without.
-        let contender_count = u64::try_from(self.contenders().len()).unwrap_or(u64::MAX);
+        let contender_count = count_u64(self.contenders().len());
         if !dekki_ledger::betting_is_live(self.outcome.is_some(), contender_count)
             || !dekki_ledger::seat_can_act(self.folded[i], self.stacks[i])
             || !dekki_ledger::is_seated(u64::from(self.button.0), u64::from(self.seats()))
@@ -620,7 +622,7 @@ impl State {
         // `needs_action` filters by: the guards above already
         // refused a folded or all-in turn seat, so this is exactly
         // the model's `NeedsAction` membership for it.
-        let can_act_count = u64::try_from(self.can_act().len()).unwrap_or(u64::MAX);
+        let can_act_count = count_u64(self.can_act().len());
         dekki_ledger::seat_needs_action(
             self.folded[i],
             self.stacks[i],
@@ -704,15 +706,12 @@ impl State {
             // needs-action seats), so a folded, all-in,
             // or already-matched seat is never given
             // the turn.
-            if dekki_ledger::seat_is_candidate(
-                u64::try_from(
-                    candidates
-                        .iter()
-                        .filter(|&candidate| candidate == &seat)
-                        .count(),
-                )
-                .unwrap_or(u64::MAX),
-            ) {
+            if dekki_ledger::seat_is_candidate(count_u64(
+                candidates
+                    .iter()
+                    .filter(|&candidate| candidate == &seat)
+                    .count(),
+            )) {
                 return Some(seat);
             }
             seat = self.next_clockwise(seat);
@@ -1032,10 +1031,7 @@ impl Holdem {
         // One stack entry per seat is the Verus-proved
         // `stacks_match_seats` (#79): a short or long list
         // refuses before any per-seat state is indexed.
-        if !dekki_ledger::stacks_match_seats(
-            u64::try_from(stacks.len()).unwrap_or(u64::MAX),
-            u64::from(seats),
-        ) {
+        if !dekki_ledger::stacks_match_seats(count_u64(stacks.len()), u64::from(seats)) {
             return Err(Error::BadStacks);
         }
         // Eligibility is the Verus-proved `seat_is_eligible`
@@ -1051,7 +1047,7 @@ impl Holdem {
         // `has_enough_players` (#79): at least two seats
         // hold chips, so the hand has an opponent and a
         // blind pair.
-        if !dekki_ledger::has_enough_players(u64::try_from(eligible.len()).unwrap_or(u64::MAX)) {
+        if !dekki_ledger::has_enough_players(count_u64(eligible.len())) {
             return Err(Error::TooFewPlayers);
         }
         // Button membership is the Verus-proved `is_seated`
@@ -1164,8 +1160,7 @@ impl Holdem {
         // first active seat clockwise from the big blind (model
         // `PreflopFirstStart`). Heads-up is the Verus-proved
         // `is_heads_up` (#79): exactly two eligible seats.
-        let first = if dekki_ledger::is_heads_up(u64::try_from(eligible.len()).unwrap_or(u64::MAX))
-        {
+        let first = if dekki_ledger::is_heads_up(count_u64(eligible.len())) {
             button
         } else {
             state.next_clockwise(big_seat)
@@ -1539,9 +1534,7 @@ impl Holdem {
             // `is_fold_win` (#79): the model's `isFoldWin ==
             // Cardinality(Contenders(folded)) = 1` in
             // `CloseStreet` (`spec/HoldemBetting.tla`).
-            if dekki_ledger::is_fold_win(
-                u64::try_from(state.contenders().len()).unwrap_or(u64::MAX),
-            ) {
+            if dekki_ledger::is_fold_win(count_u64(state.contenders().len())) {
                 self.fold_win(state, events)?;
                 return Ok(());
             }
@@ -1577,9 +1570,7 @@ impl Holdem {
             // `CanAct` seats when at least two contenders hold
             // chips, and empty — the all-in runout below —
             // otherwise.
-            if dekki_ledger::betting_resumes(
-                u64::try_from(state.can_act().len()).unwrap_or(u64::MAX),
-            ) {
+            if dekki_ledger::betting_resumes(count_u64(state.can_act().len())) {
                 let first = state.next_clockwise(state.button);
                 state.turn = state.first_clockwise_from(first, &state.needs_action());
                 return Ok(());
@@ -1643,7 +1634,7 @@ impl Holdem {
         // cards (flop 3 + turn 1 + river 1) before showdown
         // evaluation reads them, so a short or over-dealt
         // board refuses here rather than at the conversion.
-        if !dekki_ledger::board_is_complete(u64::try_from(board_cards.len()).unwrap_or(u64::MAX)) {
+        if !dekki_ledger::board_is_complete(count_u64(board_cards.len())) {
             return Err(Error::IllegalAction);
         }
         let board: [Card; 5] = board_cards.try_into().map_err(|_| Error::IllegalAction)?;
@@ -1656,7 +1647,7 @@ impl Holdem {
             // reads them, so a short or over-dealt hand refuses
             // here rather than at the conversion — the
             // hole-card sibling of the board check above.
-            if !dekki_ledger::hole_hand_is_complete(u64::try_from(hand.len()).unwrap_or(u64::MAX)) {
+            if !dekki_ledger::hole_hand_is_complete(count_u64(hand.len())) {
                 return Err(Error::IllegalAction);
             }
             let pair: [Card; 2] = hand.try_into().map_err(|_| Error::IllegalAction)?;
@@ -1671,9 +1662,7 @@ impl Holdem {
         // counts exactly the contenders holding chips, so
         // this matches the previous all-stacks-zero scan,
         // folded seats' chips excluded either way.
-        let all_in = dekki_ledger::showdown_is_all_in(
-            u64::try_from(state.can_act().len()).unwrap_or(u64::MAX),
-        );
+        let all_in = dekki_ledger::showdown_is_all_in(count_u64(state.can_act().len()));
         let result = evaluate_showdown(
             &contenders,
             &hole,
@@ -1797,10 +1786,7 @@ impl GameModule for Holdem {
         // One stack entry per seat is the Verus-proved
         // `stacks_match_seats` (#79): a short or long list
         // refuses before any per-seat state is indexed.
-        if !dekki_ledger::stacks_match_seats(
-            u64::try_from(stacks.len()).unwrap_or(u64::MAX),
-            u64::from(seats),
-        ) {
+        if !dekki_ledger::stacks_match_seats(count_u64(stacks.len()), u64::from(seats)) {
             return Err(Error::BadStacks);
         }
         // Eligibility is the Verus-proved `seat_is_eligible`
@@ -1816,7 +1802,7 @@ impl GameModule for Holdem {
         // `has_enough_players` (#79): at least two seats
         // hold chips, so the hand has an opponent and a
         // blind pair.
-        if !dekki_ledger::has_enough_players(u64::try_from(eligible.len()).unwrap_or(u64::MAX)) {
+        if !dekki_ledger::has_enough_players(count_u64(eligible.len())) {
             return Err(Error::TooFewPlayers);
         }
         let button = eligible[usize::try_from(
@@ -2094,14 +2080,13 @@ impl GameModule for Holdem {
             // revealed to everyone, so a mucked or folded
             // hand absent from the list stays hidden.
             && dekki_ledger::seat_is_shown(
-                u64::try_from(
+                count_u64(
                     showdown
                         .shown
                         .iter()
                         .filter(|&shown| shown == &owner)
                         .count(),
-                )
-                .unwrap_or(u64::MAX),
+                ),
             )
             // Mucked membership is the Verus-proved
             // `seat_is_mucked` (#79): a seat listed among
@@ -2113,14 +2098,13 @@ impl GameModule for Holdem {
             // mucked disjoint, so this gate never fires
             // there.
             && !dekki_ledger::seat_is_mucked(
-                u64::try_from(
+                count_u64(
                     showdown
                         .mucked
                         .iter()
                         .filter(|&mucked| mucked == &owner)
                         .count(),
-                )
-                .unwrap_or(u64::MAX),
+                ),
             )
         {
             return true;
