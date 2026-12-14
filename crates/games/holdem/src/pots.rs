@@ -39,8 +39,9 @@
 //! `dekki_ledger::is_seated`,
 //! `dekki_ledger::pot_holds_chips`,
 //! `dekki_ledger::seat_number_is_valid`,
-//! `dekki_ledger::has_eligible_contender`, and
-//! `dekki_ledger::has_winner`
+//! `dekki_ledger::has_eligible_contender`,
+//! `dekki_ledger::has_winner`, and
+//! `dekki_ledger::has_run_contributor`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
 //! (refusing overflow), extending a merged run by one
@@ -252,12 +253,21 @@ pub fn decompose(
         // into the current run exactly when every seat's membership
         // in the model's `Contributors` set is unchanged from the
         // previous level, so the run keeps one contributor set.
-        let same_contributor_set = !run_contributors.is_empty()
-            && contrib.values().all(|&amount| {
-                dekki_ledger::same_contributor_membership(amount, prev_level, level)
-            });
+        // Whether a run is open to merge into is the
+        // Verus-proved `has_run_contributor` (#79): before
+        // the first level there is no run, so the segment
+        // starts one instead of merging into nothing.
+        let same_contributor_set = dekki_ledger::has_run_contributor(
+            u64::try_from(run_contributors.len()).unwrap_or(u64::MAX),
+        ) && contrib
+            .values()
+            .all(|&amount| dekki_ledger::same_contributor_membership(amount, prev_level, level));
         if !same_contributor_set {
-            if !run_contributors.is_empty() {
+            // The same Verus-proved `has_run_contributor`
+            // (#79): only an open run flushes into a layer.
+            if dekki_ledger::has_run_contributor(
+                u64::try_from(run_contributors.len()).unwrap_or(u64::MAX),
+            ) {
                 pots.push(finish_layer(
                     run_amount,
                     prev_level,
@@ -287,7 +297,10 @@ pub fn decompose(
                 .ok_or(PotsError::Overflow)?;
         prev_level = level;
     }
-    if !run_contributors.is_empty() {
+    // The same Verus-proved `has_run_contributor` (#79):
+    // the final run flushes only if it is open.
+    if dekki_ledger::has_run_contributor(u64::try_from(run_contributors.len()).unwrap_or(u64::MAX))
+    {
         pots.push(finish_layer(
             run_amount,
             prev_level,
