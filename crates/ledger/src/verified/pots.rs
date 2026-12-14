@@ -3526,3 +3526,32 @@ verus! {
         eligible_count >= 1
     }
 }
+
+/// Whether a pot has anyone to pay: exactly when at least
+/// one tied winner remains (`winner_count >= 1`). With no
+/// winner there is nobody to split the pot among, so
+/// `credits` refuses a chip-holding winnerless pot instead
+/// of dropping its chips, and refuses a pot naming both a
+/// refund seat and winners instead of silently ignoring
+/// either side. The Hold'em module calls this on the winner
+/// count for both decisions, so they key on the proved
+/// predicate rather than inline emptiness checks — the
+/// payout sibling of [`has_eligible_contender`] and
+/// [`count_winner`].
+#[cfg(not(dekki_verus))]
+pub fn has_winner(winner_count: u64) -> bool {
+    winner_count >= 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning a payable pot to exactly at least one tied
+// winner, so a winnerless pot can never pass as payable.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn has_winner(winner_count: u64) -> (result: bool)
+        ensures
+            result == (winner_count >= 1),
+    {
+        winner_count >= 1
+    }
+}

@@ -38,8 +38,9 @@
 //! `dekki_ledger::count_winner`,
 //! `dekki_ledger::is_seated`,
 //! `dekki_ledger::pot_holds_chips`,
-//! `dekki_ledger::seat_number_is_valid`, and
-//! `dekki_ledger::has_eligible_contender`
+//! `dekki_ledger::seat_number_is_valid`,
+//! `dekki_ledger::has_eligible_contender`, and
+//! `dekki_ledger::has_winner`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
 //! (refusing overflow), extending a merged run by one
@@ -422,13 +423,19 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             if !dekki_ledger::seat_number_is_valid(u64::from(seat.0)) {
                 return Err(PotsError::BadSeat(seat));
             }
-            if !pot.winners.is_empty() {
+            // Whether anyone is named to be paid is the
+            // Verus-proved `has_winner` (#79): a refund pot
+            // naming winners too would silently ignore one
+            // side, so it is refused instead.
+            if dekki_ledger::has_winner(u64::try_from(pot.winners.len()).unwrap_or(u64::MAX)) {
                 return Err(PotsError::RefundWithWinners);
             }
             add_credit(&mut totals, seat, pot.amount)?;
             continue;
         }
-        if pot.winners.is_empty() {
+        // The same Verus-proved `has_winner` (#79): with no
+        // winner there is nobody to split the pot among.
+        if !dekki_ledger::has_winner(u64::try_from(pot.winners.len()).unwrap_or(u64::MAX)) {
             // Holds-chips is the Verus-proved `pot_holds_chips`
             // (#79): a winnerless pot is refused exactly when it
             // holds chips, since dropping it would lose them; a
