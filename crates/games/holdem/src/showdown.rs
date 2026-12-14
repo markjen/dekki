@@ -121,7 +121,12 @@ pub fn evaluate_showdown(
         ranked.push((seat, evaluate_7(seven)?));
     }
 
-    if ranked.is_empty() {
+    // Whether anyone is left to rank is the Verus-proved
+    // `has_ranked_contender` (#79): with no ranked contender
+    // there is no first shower to search for clockwise, so
+    // the result is empty; with at least one, show order and
+    // reveal proceed exactly as before.
+    if !dekki_ledger::has_ranked_contender(u64::try_from(ranked.len()).unwrap_or(u64::MAX)) {
         return Ok(ShowdownResult {
             ranks: Vec::new(),
             order: Vec::new(),
