@@ -1356,6 +1356,10 @@ verus! {
 /// `Contenders` set, whose cardinality drives
 /// [`street_ready_to_close`]'s fold-win case and which
 /// [`seat_can_act`] and [`seat_needs_action`] narrow further.
+/// Its negation likewise builds the folded-seat lists pot
+/// decomposition consumes (mid-hand and at settlement), and
+/// the predicate itself gates rule-authorized reveal, so a
+/// folded seat is never eligible for a pot or shown.
 #[cfg(not(dekki_verus))]
 pub fn seat_is_contender(folded: bool) -> bool {
     !folded
