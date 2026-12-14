@@ -17,12 +17,12 @@ use std::collections::BTreeMap;
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     aggressor_consistent, all_in_is_call, best_rank, betting_is_live, betting_resumes,
-    blind_payment, blind_raise_consistent, board_card_count, board_is_complete, burn_card_count,
-    call_payment, capped_seat_count, check_is_free, chips_conserved, conserved_total_after_chips,
-    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
-    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, eligible_for_layer, extend_layer_amount,
-    fold_win_pot_after_contribution, hand_must_reveal, has_contribution_level,
+    blind_payment, blind_raise_consistent, blinds_are_valid, board_card_count, board_is_complete,
+    burn_card_count, call_payment, capped_seat_count, check_is_free, chips_conserved,
+    conserved_total_after_chips, contributes_to_layer, contribution_after_excess_debit,
+    contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
+    count_contributor, count_winner, current_bet_consistent, eligible_for_layer,
+    extend_layer_amount, fold_win_pot_after_contribution, hand_must_reveal, has_contribution_level,
     has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
     has_winner, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
     is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
@@ -33,10 +33,10 @@ use dekki_ledger::{
     seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other, seat_needs_action,
     seat_number_is_valid, seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
     stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
-    stack_after_showdown_award, stacks_match_seats, street_bet_after_moving_to_pot,
-    street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
-    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
-    wager_target_is_legal, winner_share,
+    stack_after_showdown_award, stacks_match_seats, starting_stack_is_valid,
+    street_bet_after_moving_to_pot, street_ready_to_close, uncalled_excess_amount,
+    uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
+    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -3413,4 +3413,52 @@ fn has_contribution_level_requires_at_least_one_level() {
     // zero contribution never becomes a level at all.
     assert!(has_contribution_level(1) && is_new_level(1, None));
     assert!(!is_new_level(0, None));
+}
+
+#[test]
+fn blinds_are_valid_requires_positive_ordered_blinds() {
+    // The Verus contract (#79) pins dealable blinds to
+    // exactly `0 < small_blind <= big_blind`. These cases
+    // pin the same predicate at the API the Hold'em module
+    // calls in `Config::validate` for the deal-time refusal.
+    assert!(!blinds_are_valid(0, 0));
+    assert!(!blinds_are_valid(0, 2));
+    assert!(!blinds_are_valid(3, 2));
+    assert!(!blinds_are_valid(u64::MAX, 1));
+    for (small_blind, big_blind) in [
+        (1, 1),
+        (1, 2),
+        (25, 50),
+        (1, u64::MAX),
+        (u64::MAX, u64::MAX),
+    ] {
+        assert!(
+            blinds_are_valid(small_blind, big_blind),
+            "{small_blind}/{big_blind} blinds"
+        );
+    }
+    // Dealable blinds are exactly the ordering the dealt
+    // hand's `blind_raise_consistent` assumes: with the
+    // last full raise at the big blind, consistency holds
+    // exactly for the valid pairs above.
+    assert!(blinds_are_valid(1, 2) && blind_raise_consistent(1, 2, 2, 2));
+    assert!(!blind_raise_consistent(0, 2, 2, 2));
+    assert!(!blind_raise_consistent(3, 2, 2, 3));
+}
+
+#[test]
+fn starting_stack_is_valid_requires_at_least_one_chip() {
+    // The Verus contract (#79) pins a dealable starting
+    // stack to exactly at least one chip. These cases pin
+    // the same predicate at the API the Hold'em module
+    // calls in `Config::validate` for the deal-time refusal.
+    assert!(!starting_stack_is_valid(0));
+    for stack in [1, 2, 100, u64::MAX] {
+        assert!(starting_stack_is_valid(stack), "{stack} chips");
+    }
+    // A valid starting stack issues real chips: folding it
+    // into the issued total moves the total by exactly the
+    // stack, while a zero stack would issue nothing.
+    assert!(starting_stack_is_valid(100) && issued_total_after_stack(0, 100) == Some(100));
+    assert_eq!(issued_total_after_stack(0, 0), Some(0));
 }
