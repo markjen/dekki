@@ -1805,8 +1805,11 @@ impl GameModule for Holdem {
         // (#79): seats are one-based, so offset zero is
         // seat 1 and the draw below the seat count lands
         // on a seated button.
+        // A missing draw falls back through the
+        // Verus-proved `drawn_offset_or_first` (#79) to
+        // offset zero, the first seat.
         let button = Seat(seat_u8(dekki_ledger::seat_number_from_index(
-            uniform_below(entropy, u64::from(seats)).unwrap_or(0),
+            dekki_ledger::drawn_offset_or_first(uniform_below(entropy, u64::from(seats))),
         )));
         self.deal_with_button(config, seats, button, &stacks, entropy)
     }
@@ -1861,9 +1864,13 @@ impl GameModule for Holdem {
         if !dekki_ledger::has_enough_players(count_u64(eligible.len())) {
             return Err(Error::TooFewPlayers);
         }
-        let button = eligible[usize::try_from(
-            uniform_below(entropy, count_u64(eligible.len())).unwrap_or(0),
-        )
+        // A missing draw falls back through the
+        // Verus-proved `drawn_offset_or_first` (#79) to
+        // offset zero, the first eligible seat.
+        let button = eligible[usize::try_from(dekki_ledger::drawn_offset_or_first(uniform_below(
+            entropy,
+            count_u64(eligible.len()),
+        )))
         .unwrap_or(0)];
         self.deal_with_button(config, seats, button, stacks, entropy)
     }
