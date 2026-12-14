@@ -3787,3 +3787,40 @@ verus! {
         eligible_occurrences >= 1
     }
 }
+
+/// Whether a seat is one of the listed contenders at
+/// showdown: exactly when the seat occurs at least once
+/// in the contender list (`contender_occurrences >= 1`).
+/// The contenders are the non-folded seats ranked for
+/// showdown — the model's `Contenders` set in
+/// `spec/HoldemPots.tla` — so only a listed contender
+/// may enter the show order, show first as the river
+/// aggressor, or be picked as the first contender
+/// clockwise from the button; a folded or unranked seat
+/// asked to reveal would break the hidden-hand rule.
+/// The Hold'em module calls this on the count of the
+/// seat's occurrences in the contender list for those
+/// three membership checks in showdown, so they key on
+/// the proved predicate rather than inline membership
+/// checks — the listed-membership sibling of
+/// [`seat_is_contender`] (the not-folded half) and
+/// [`winner_is_eligible`].
+#[cfg(not(dekki_verus))]
+pub fn seat_is_listed_contender(contender_occurrences: u64) -> bool {
+    contender_occurrences >= 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning listed-contender membership to exactly at least
+// one occurrence in the contender list, so a seat absent from it
+// can never pass as a contender and a listed contender can never
+// be skipped as absent.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_is_listed_contender(contender_occurrences: u64) -> (result: bool)
+        ensures
+            result == (contender_occurrences >= 1),
+    {
+        contender_occurrences >= 1
+    }
+}
