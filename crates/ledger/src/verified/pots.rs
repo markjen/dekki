@@ -4052,9 +4052,11 @@ verus! {
 /// reveal decision — a seat in show order with no
 /// ranked entry has nothing to reveal or muck and
 /// must be dropped before that decision, never
-/// revealed on an absent rank. The Hold'em module
+/// revealed on an absent rank, and likewise has no
+/// rank to list when the ranked entries are
+/// reordered into show order. The Hold'em module
 /// calls this on the count of the seat's occurrences
-/// among the ranked entries for that drop check, so
+/// among the ranked entries for those drop checks, so
 /// it keys on the proved predicate rather than an
 /// inline lookup miss — the ranked-membership
 /// sibling of [`seat_is_listed_contender`]
