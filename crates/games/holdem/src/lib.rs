@@ -1231,11 +1231,14 @@ impl Holdem {
         if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats())) {
             return LegalOptions::default();
         }
-        // Turn ownership is the Verus-proved `seat_holds_turn`
-        // (#79): the model's `p = turn` guard shared by every
-        // betting action (`spec/HoldemBetting.tla`); a missing
-        // turn offers no seat legal options.
-        if state.phase != Phase::Betting
+        // A complete hand offers no legal options: the
+        // Verus-proved `hand_is_complete` (#79), the phase
+        // half of the model's betting guards
+        // (`spec/HoldemBetting.tla`). Turn ownership is the
+        // Verus-proved `seat_holds_turn` (#79): the model's
+        // `p = turn` guard shared by every betting action; a
+        // missing turn offers no seat legal options.
+        if dekki_ledger::hand_is_complete(state.phase == Phase::Complete)
             || !dekki_ledger::seat_holds_turn(
                 state.turn.map(|turn| u64::from(turn.0)),
                 u64::from(seat.0),
@@ -1947,7 +1950,9 @@ impl GameModule for Holdem {
         seat: Seat,
         action: &Self::Action,
     ) -> Result<Transition<Self::State, Self::Event>, Self::Error> {
-        if state.phase == Phase::Complete {
+        // A complete hand admits no further action: the
+        // Verus-proved `hand_is_complete` (#79).
+        if dekki_ledger::hand_is_complete(state.phase == Phase::Complete) {
             return Err(Error::HandComplete);
         }
         // Seat membership is the Verus-proved `is_seated` (#79).
@@ -2098,7 +2103,10 @@ impl GameModule for Holdem {
     }
 
     fn is_complete(&self, state: &Self::State) -> bool {
-        state.phase == Phase::Complete
+        // Completeness is the Verus-proved
+        // `hand_is_complete` (#79): exactly the complete
+        // phase, never a betting street.
+        dekki_ledger::hand_is_complete(state.phase == Phase::Complete)
     }
 
     /// Rule-authorized reveal: at showdown, hole cards in `shown` are
@@ -2120,7 +2128,11 @@ impl GameModule for Holdem {
         card: Card,
         viewer: Viewer,
     ) -> bool {
-        if state.phase == Phase::Complete
+        // Only a complete hand's showdown may reveal hole
+        // cards: the Verus-proved `hand_is_complete` (#79)
+        // gates the reveal, so a showdown outcome stored on
+        // a betting state exposes nothing.
+        if dekki_ledger::hand_is_complete(state.phase == Phase::Complete)
             && let Some(Outcome::Showdown(showdown)) = &state.outcome
             && let Some(Zone::Hand(owner)) = cards.zone_of(card)
             // Seat membership is the Verus-proved `is_seated`

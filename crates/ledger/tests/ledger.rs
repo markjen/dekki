@@ -23,7 +23,7 @@ use dekki_ledger::{
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, drawn_offset_or_first, eligible_for_layer, extend_layer_amount,
-    fold_win_pot_after_contribution, hand_must_reveal, has_contribution_level,
+    fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal, has_contribution_level,
     has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
     has_winner, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
     is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
@@ -3852,4 +3852,16 @@ fn drawn_offset_or_first_passes_draw_through_and_falls_back_to_first() {
         seat_number_from_index(drawn_offset_or_first(Some(9))),
         10
     ));
+}
+
+#[test]
+fn hand_is_complete_is_exactly_the_complete_phase() {
+    // The Verus contract (#79) pins completeness to exactly
+    // the complete phase. These cases pin the same answer
+    // at the API the Hold'em module calls for its legal-
+    // options, apply, is-complete, and reveal-gate phase
+    // checks: never complete while betting, always
+    // complete once settled.
+    assert!(!hand_is_complete(false));
+    assert!(hand_is_complete(true));
 }

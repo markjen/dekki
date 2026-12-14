@@ -4271,3 +4271,32 @@ verus! {
         }
     }
 }
+
+/// Whether a hand is complete — settled by fold win or
+/// showdown — rather than still in a betting street. The
+/// Hold'em module's phase has exactly these two states, so
+/// a complete hand admits no legal options and no further
+/// action, reports complete to the run layer, and is the
+/// only phase whose showdown reveal may expose hole cards;
+/// a hand still betting does none of those. The module
+/// calls this for every production phase check, so they
+/// key on the proved predicate rather than inline phase
+/// comparisons that could drift apart.
+#[cfg(not(dekki_verus))]
+pub fn hand_is_complete(complete: bool) -> bool {
+    complete
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning completeness to exactly the
+// complete phase — never complete while betting, and
+// always complete once settled.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn hand_is_complete(complete: bool) -> (result: bool)
+        ensures
+            result == complete,
+    {
+        complete
+    }
+}

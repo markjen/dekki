@@ -162,7 +162,9 @@
 //! [`seat_index_from_number`], and the
 //! capped seat value for `u8` storage
 //! [`capped_seat_value`], and the drawn-offset
-//! fallback [`drawn_offset_or_first`] (#79).
+//! fallback [`drawn_offset_or_first`], and the
+//! hand-complete phase predicate
+//! [`hand_is_complete`] (#79).
 
 mod verified;
 
@@ -174,7 +176,7 @@ pub use verified::pots::{
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, drawn_offset_or_first, eligible_for_layer, extend_layer_amount,
-    fold_win_pot_after_contribution, hand_must_reveal, has_contribution_level,
+    fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal, has_contribution_level,
     has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
     has_winner, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
     is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
