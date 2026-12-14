@@ -17,9 +17,9 @@ use std::collections::BTreeMap;
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     aggressor_consistent, all_in_is_call, best_rank, betting_is_live, betting_resumes,
-    blind_payment, blind_raise_consistent, board_card_count, call_payment, capped_seat_count,
-    check_is_free, chips_conserved, conserved_total_after_chips, contributes_to_layer,
-    contribution_after_excess_debit, contribution_after_excess_return,
+    blind_payment, blind_raise_consistent, board_card_count, burn_card_count, call_payment,
+    capped_seat_count, check_is_free, chips_conserved, conserved_total_after_chips,
+    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, eligible_for_layer, extend_layer_amount,
     fold_win_pot_after_contribution, hand_must_reveal, has_enough_players, hole_card_count,
@@ -3240,5 +3240,24 @@ fn hole_card_count_deals_exactly_two_per_active_seat() {
             + board_card_count(false)
             + board_card_count(false),
         7
+    );
+}
+
+#[test]
+fn burn_card_count_burns_exactly_one_per_board_street() {
+    // The Verus contract (#79) pins the burn card count to
+    // exactly one card before the board cards on each board
+    // street. These cases pin the same count at the API the
+    // Hold'em module calls for the burn draws in `deal_board`.
+    assert_eq!(burn_card_count(), 1);
+    // The three board streets burn exactly three cards in
+    // total, beside the five board cards they precede.
+    assert_eq!(burn_card_count() * 3, 3);
+    assert_eq!(
+        burn_card_count() * 3
+            + board_card_count(true)
+            + board_card_count(false)
+            + board_card_count(false),
+        8
     );
 }

@@ -3345,3 +3345,35 @@ verus! {
         2
     }
 }
+
+/// The number of burn cards dealt before the board cards on
+/// each board street: exactly one, before the flop, the turn,
+/// and the river (`docs/rules/holdem.md` section 3), so three
+/// burn cards leave the stock across a hand that reaches the
+/// river. Burning any other count would shift every later
+/// board card away from the deck order the hand was dealt
+/// from, or leave a card the deck accounting expects in the
+/// burn zone in the stock. The Hold'em module calls this in
+/// `deal_board` for the burn draws before the board cards, so
+/// it keys on the proved count rather than an inline single
+/// draw. Preflop burns no card through this path —
+/// `deal_board` runs only after advancing to the flop, turn,
+/// or river.
+#[cfg(not(dekki_verus))]
+pub fn burn_card_count() -> u64 {
+    1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the count to exactly one burn card per board
+// street, so the three board streets burn exactly three cards
+// before the five board cards are dealt.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn burn_card_count() -> (result: u64)
+        ensures
+            result == 1,
+    {
+        1
+    }
+}
