@@ -23,8 +23,8 @@ use dekki_ledger::{
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, eligible_for_layer, extend_layer_amount,
     fold_win_pot_after_contribution, hand_must_reveal, has_eligible_contender, has_enough_players,
-    has_ranked_contender, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up,
-    is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    has_ranked_contender, has_winner, hole_card_count, hole_hand_is_complete, is_fold_win,
+    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
@@ -3359,4 +3359,20 @@ fn has_eligible_contender_requires_at_least_one_eligible() {
     // One eligible contender can win the layer even though a
     // lone contributor would make it a refund layer instead.
     assert!(has_eligible_contender(1) && is_refund_layer(1));
+}
+
+#[test]
+fn has_winner_requires_at_least_one_winner() {
+    // The Verus contract (#79) pins a payable pot to exactly
+    // at least one tied winner. These cases pin the same
+    // predicate at the API the Hold'em module calls in
+    // `credits` for the refund-with-winners and no-winners
+    // refusals.
+    assert!(!has_winner(0));
+    for winners in [1, 2, 6, 9, 10, u64::MAX] {
+        assert!(has_winner(winners), "{winners} winners");
+    }
+    // One winner takes the whole pot: the split divisor is
+    // that single winner, counted by `count_winner`.
+    assert!(has_winner(1) && count_winner(0) == Some(1));
 }
