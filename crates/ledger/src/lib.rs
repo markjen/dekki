@@ -140,9 +140,10 @@
 //! the dealable-blinds predicate [`blinds_are_valid`], the
 //! dealable starting-stack predicate
 //! [`starting_stack_is_valid`], the duplicate-seat
-//! predicate [`seat_is_duplicate`], and the
-//! after-the-button predicate [`seat_is_after_button`]
-//! (#79).
+//! predicate [`seat_is_duplicate`], the
+//! after-the-button predicate [`seat_is_after_button`],
+//! and the winner-eligibility predicate
+//! [`winner_is_eligible`] (#79).
 
 mod verified;
 
@@ -169,7 +170,7 @@ pub use verified::pots::{
     stacks_match_seats, starting_stack_is_valid, street_bet_after_moving_to_pot,
     street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
     wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
-    wager_target_is_legal, winner_share,
+    wager_target_is_legal, winner_is_eligible, winner_share,
 };
 
 use std::collections::BTreeMap;

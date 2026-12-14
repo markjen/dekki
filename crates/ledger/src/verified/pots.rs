@@ -3753,3 +3753,37 @@ verus! {
         seat > button
     }
 }
+
+/// Whether a named winner of a pot may be paid from it:
+/// exactly when the seat occurs at least once in the pot's
+/// eligible set (`eligible_occurrences >= 1`). Winners are
+/// the tied best eligible contenders — contributors to the
+/// layer that have not folded, the model's `Winners(l)`
+/// subset of `Contenders(l)` in `spec/HoldemPots.tla` — so
+/// paying a winner outside the eligible set would break
+/// the model's `Eligibility` invariant, crediting a folded
+/// seat or a non-contributor. The Hold'em module calls
+/// this on the count of the winner's occurrences in the
+/// pot's eligible list for that refusal in `credits`, so
+/// it keys on the proved predicate rather than an inline
+/// membership check — the payout-eligibility sibling of
+/// [`eligible_for_layer`] and [`seat_is_duplicate`].
+#[cfg(not(dekki_verus))]
+pub fn winner_is_eligible(eligible_occurrences: u64) -> bool {
+    eligible_occurrences >= 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning winner eligibility to exactly at least one
+// occurrence in the eligible set, so a seat absent from it can
+// never pass as payable and a listed eligible seat can never be
+// refused as ineligible.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn winner_is_eligible(eligible_occurrences: u64) -> (result: bool)
+        ensures
+            result == (eligible_occurrences >= 1),
+    {
+        eligible_occurrences >= 1
+    }
+}
