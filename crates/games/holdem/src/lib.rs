@@ -1300,7 +1300,13 @@ impl Holdem {
         // a contribution entry has a contribution to
         // return the uncalled excess from, so a seat
         // with no entry is skipped exactly as the
-        // inline lookup miss skipped it.
+        // inline lookup miss skipped it. The guard
+        // mirrors the `find` below, which still does
+        // the work of locating the entry: for engine
+        // states the guard always holds (contributions
+        // lists every seat), so it only names the
+        // membership check on the proved predicate at
+        // the cost of a second scan.
         if let Some((seat, excess)) = state.uncalled_excess()
             && dekki_ledger::seat_is_contributor(count_u64(
                 contributions
@@ -2058,7 +2064,13 @@ impl GameModule for Holdem {
         if state.phase == Phase::Complete
             && let Some(Outcome::Showdown(showdown)) = &state.outcome
             && let Some(Zone::Hand(owner)) = cards.zone_of(card)
-            && (1..=state.seats()).contains(&owner.0)
+            // Seat membership is the Verus-proved `is_seated`
+            // (#79): only a seat in `1..=seats()` can have its
+            // hole cards revealed, so a restored or hand-built
+            // state naming an unseated owner in `shown` never
+            // exposes that hand (and never indexes the folded
+            // array past the table).
+            && dekki_ledger::is_seated(u64::from(owner.0), u64::from(state.seats()))
             && !state.folded[State::idx(owner)]
             // Shown membership is the Verus-proved
             // `seat_is_shown` (#79): only a seat listed
