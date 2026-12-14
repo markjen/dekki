@@ -523,7 +523,10 @@ verus! {
 /// eligible contender's rank through this step ends at the true
 /// maximum, which is the `best` [`is_tied_best`] is proved against;
 /// the result is missing only when no contender folded in so far
-/// has a rank.
+/// has a rank. The Hold'em module also folds each revealed hand
+/// through this step in the showdown reveal loop, so the bar a
+/// later contender must beat or tie is the best hand shown so
+/// far, not the first or last shown.
 #[cfg(not(dekki_verus))]
 pub fn best_rank(best_so_far: Option<u64>, rank: Option<u64>) -> Option<u64> {
     match (best_so_far, rank) {

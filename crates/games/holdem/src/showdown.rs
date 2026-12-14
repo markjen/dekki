@@ -209,7 +209,9 @@ pub fn evaluate_showdown(
     // hand shown so far.
     let mut shown = Vec::new();
     let mut mucked = Vec::new();
-    let mut best_shown: Option<HandRank> = None;
+    // The best hand shown so far, as the packed rank
+    // `hand_must_reveal` and `best_rank` below consume.
+    let mut best_shown: Option<u64> = None;
     for &seat in &order {
         // Ranked membership is the Verus-proved
         // `seat_is_ranked` (#79): only a seat with a
@@ -235,13 +237,15 @@ pub fn evaluate_showdown(
         // contender, otherwise a contender reveals exactly
         // when first to show or beating/tying the best hand
         // shown so far, and a strictly worse hand mucks hidden.
-        if dekki_ledger::hand_must_reveal(
-            all_in,
-            u64::from(rank.raw()),
-            best_shown.map(|best| u64::from(best.raw())),
-        ) {
+        if dekki_ledger::hand_must_reveal(all_in, u64::from(rank.raw()), best_shown) {
             shown.push(seat);
-            best_shown = Some(best_shown.map_or(rank, |best| best.max(rank)));
+            // The best-shown update is the Verus-proved
+            // `best_rank` (#79): each revealed hand folds
+            // into the running maximum, so the bar a later
+            // contender must beat or tie is the best hand
+            // shown so far — not the first or last shown —
+            // exactly as the inline max kept it.
+            best_shown = dekki_ledger::best_rank(best_shown, Some(u64::from(rank.raw())));
         } else {
             mucked.push(seat);
         }
@@ -451,6 +455,58 @@ mod tests {
         assert_eq!(result.ranks[0].1, result.ranks[1].1);
         assert_eq!(result.shown, vec![Seat(2), Seat(1)]);
         assert!(result.mucked.is_empty());
+    }
+
+    #[test]
+    fn best_shown_not_first_shown_sets_the_muck_bar() {
+        // Board K♠ Q♠ J♠ 9♣ 2♦. Seat 1 shows first with A♥ K♥ (pair
+        // of kings), seat 2 then shows A♠ T♠ (royal), and seat 3
+        // holds A♣ T♣ (Broadway straight) — better than the first
+        // hand shown but worse than the best, so it mucks. This
+        // pins the reveal loop's best-shown fold (the proved
+        // `best_rank`): keying on the first shown hand instead of
+        // the running maximum would reveal seat 3.
+        let contenders = vec![Seat(1), Seat(2), Seat(3)];
+        let hole = vec![
+            (
+                Seat(1),
+                hole(
+                    card(CoreRank::Ace, CoreSuit::Hearts),
+                    card(CoreRank::King, CoreSuit::Hearts),
+                ),
+            ),
+            (
+                Seat(2),
+                hole(
+                    card(CoreRank::Ace, CoreSuit::Spades),
+                    card(CoreRank::Ten, CoreSuit::Spades),
+                ),
+            ),
+            (
+                Seat(3),
+                hole(
+                    card(CoreRank::Ace, CoreSuit::Clubs),
+                    card(CoreRank::Ten, CoreSuit::Clubs),
+                ),
+            ),
+        ];
+        let result = evaluate_showdown(
+            &contenders,
+            &hole,
+            &board(),
+            Seat(1),
+            Some(Seat(1)),
+            false,
+            3,
+        )
+        .expect("showdown");
+        assert_eq!(result.order, vec![Seat(1), Seat(2), Seat(3)]);
+        assert_eq!(result.shown, vec![Seat(1), Seat(2)]);
+        assert_eq!(result.mucked, vec![Seat(3)]);
+        // Seat 3's straight really does beat seat 1's pair, so the
+        // muck above is the best-shown bar at work, not rank order.
+        assert!(result.ranks[2].1 > result.ranks[0].1);
+        assert!(result.ranks[2].1 < result.ranks[1].1);
     }
 
     #[test]
