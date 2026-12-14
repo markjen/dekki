@@ -23,7 +23,7 @@ use dekki_ledger::{
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, eligible_for_layer, extend_layer_amount,
     fold_win_pot_after_contribution, hand_must_reveal, has_enough_players, is_fold_win,
-    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
+    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
@@ -3172,6 +3172,37 @@ fn conserved_total_after_chips_accumulates_exactly_and_refuses_overflow() {
             conserved_total_after_chips(total_so_far, chips),
             total_so_far.checked_add(chips),
             "{total_so_far} after chips of {chips}"
+        );
+    }
+}
+
+#[test]
+fn issued_total_after_stack_accumulates_exactly_and_refuses_overflow() {
+    // The Verus contract (#79) pins the running issued total
+    // to exactly the previous total plus this starting stack
+    // when that sum fits — the accumulated total holds
+    // precisely the chips the deal issued — and to refusal
+    // exactly when the sum overflows `u64`, so an over-issued
+    // deal can never wrap into a smaller issued total. These
+    // cases pin the same accumulation at the API the Hold'em
+    // deal calls for each starting stack.
+    assert_eq!(issued_total_after_stack(90, 30), Some(120));
+    assert_eq!(issued_total_after_stack(90, 0), Some(90));
+    assert_eq!(issued_total_after_stack(0, 30), Some(30));
+    assert_eq!(issued_total_after_stack(0, 0), Some(0));
+    // A sum above `u64::MAX` is refused instead of wrapping.
+    assert_eq!(issued_total_after_stack(u64::MAX, 1), None);
+    assert_eq!(issued_total_after_stack(1, u64::MAX), None);
+    assert_eq!(issued_total_after_stack(u64::MAX, u64::MAX), None);
+    // Extremes stay exact when the sum fits.
+    assert_eq!(issued_total_after_stack(u64::MAX, 0), Some(u64::MAX));
+    assert_eq!(issued_total_after_stack(0, u64::MAX), Some(u64::MAX));
+    assert_eq!(issued_total_after_stack(u64::MAX - 1, 1), Some(u64::MAX));
+    for (total_so_far, stack) in [(1, 1), (2, 1), (6, 9), (10, 9), (100, 40)] {
+        assert_eq!(
+            issued_total_after_stack(total_so_far, stack),
+            total_so_far.checked_add(stack),
+            "{total_so_far} after stack of {stack}"
         );
     }
 }
