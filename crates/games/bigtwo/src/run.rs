@@ -174,6 +174,30 @@ impl BigTwoRun {
         }
     }
 
+    /// The config for the next hand, strictly validated:
+    /// exactly [`Self::next_config`], or no config at all.
+    /// That helper always answers, falling back to a 3♦
+    /// opening when the run's numbering disagrees with its
+    /// results, a recorded result is not genuine under
+    /// either ending, or the recorded results disagree
+    /// with the hands it folded, so its answer for a
+    /// disowned run is indistinguishable from hand 1's —
+    /// a caller rendering or persisting who leads next
+    /// cannot tell "first hand" from "this history cannot
+    /// be trusted", and dealing from it would open a hand
+    /// [`Self::start_hand`] refuses to deal. Like
+    /// [`Self::validated_previous_winner`], this reports
+    /// no config for such a disowned run; a fresh run
+    /// reports its hand-1 config, a genuine run the
+    /// previous winner's lead (or 3♦ under
+    /// `three_diamonds_every_hand`), with the run's
+    /// variant options carried through unchanged.
+    #[must_use]
+    pub fn validated_next_config(&self) -> Option<BigTwoConfig> {
+        self.completed_hands()?;
+        Some(self.next_config())
+    }
+
     /// Run standings: hand wins per seat, in seat order. Only
     /// recorded results genuine under either ending count (see
     /// [`Self::recorded_results_are_genuine`]); a result no legal
@@ -2959,6 +2983,134 @@ mod tests {
         // the folded-history check can refuse the winner.
         assert_eq!(run.previous_winner(), None);
         assert_eq!(run.validated_previous_winner(), None);
+    }
+
+    #[test]
+    fn validated_next_config_names_genuine_config_and_refuses_the_rest() {
+        // `next_config` always answers, falling back to a
+        // 3♦ opening for a disowned run, indistinguishable
+        // from hand 1. `validated_next_config` must instead
+        // name the next config of every genuine run exactly
+        // — genuine results of either ending included,
+        // matching `next_config`, with the previous winner
+        // leading and the variant options carried through —
+        // and refuse a run with a bogus recorded result or
+        // numbering that disagrees with the results,
+        // matching `completed_hands`.
+        let standard = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        let stop_on_first_out = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [4, 0, 5, 3],
+        };
+        let bogus = HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        let run_with = |results: Vec<HandResult>, hand_number: u32| BigTwoRun {
+            results,
+            hand_number,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        // A fresh run genuinely opens hand 1 with 3♦,
+        // distinct from a disowned run's refusal.
+        assert_eq!(
+            BigTwoRun::new().validated_next_config(),
+            Some(BigTwoRun::new().next_config())
+        );
+        assert_eq!(
+            BigTwoRun::new()
+                .validated_next_config()
+                .expect("fresh config")
+                .opening,
+            OpeningRule::ThreeOfDiamonds
+        );
+        let mixed = run_with(vec![standard, stop_on_first_out], 3);
+        assert_eq!(
+            mixed.validated_next_config(),
+            Some(BigTwoConfig {
+                opening: OpeningRule::PreviousWinnerLeads(Seat(2)),
+                three_diamonds_every_hand: false,
+                stop_on_first_out: false,
+            })
+        );
+        assert_eq!(mixed.validated_next_config(), Some(mixed.next_config()));
+        // The variant options ride through unchanged, and
+        // 3♦-every-hand still opens with 3♦ on a genuine run.
+        let mut variant = run_with(mixed.results.clone(), 3);
+        variant.three_diamonds_every_hand = true;
+        variant.stop_on_first_out = true;
+        assert_eq!(
+            variant.validated_next_config(),
+            Some(BigTwoConfig {
+                opening: OpeningRule::ThreeOfDiamonds,
+                three_diamonds_every_hand: true,
+                stop_on_first_out: true,
+            })
+        );
+        // One bogus result disowns the next config,
+        // including when the last recorded result is the
+        // genuine one, where `next_config` alone already
+        // falls back to the same 3♦ opening as hand 1.
+        for results in [
+            vec![mixed.results[0].clone(), bogus.clone()],
+            vec![bogus, mixed.results[1].clone()],
+        ] {
+            let with_bogus = run_with(results, 3);
+            assert_eq!(
+                with_bogus.next_config().opening,
+                OpeningRule::ThreeOfDiamonds
+            );
+            assert_eq!(with_bogus.validated_next_config(), None);
+        }
+        // Numbering that disagrees with the results
+        // disowns the next config too, in either direction.
+        for hand_number in [0, 1, 2, 4, u32::MAX] {
+            let inconsistent = run_with(mixed.results.clone(), hand_number);
+            assert_eq!(
+                inconsistent.validated_next_config(),
+                None,
+                "run numbered {hand_number}"
+            );
+        }
+    }
+
+    #[test]
+    fn validated_next_config_counts_folded_hands_until_the_record_is_replaced() {
+        // A run that folded real hands names its next
+        // config, led by the previous winner; if the
+        // recorded results are then replaced, the folded
+        // history disowns the run and it reports no config
+        // at all — `validated_next_config` must follow
+        // `completed_hands` through both, where
+        // `next_config` alone would fall back to the same
+        // 3♦ opening as hand 1.
+        let mut entropy = DeterministicEntropy::new(21);
+        let mut run = BigTwoRun::new();
+        assert_eq!(run.validated_next_config(), Some(run.next_config()));
+        for _ in 0..2 {
+            let dealt = run.start_hand(&mut entropy).expect("next hand");
+            let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+            run.finish_hand(&state, &cards).expect("fold the hand");
+            assert_eq!(run.validated_next_config(), Some(run.next_config()));
+            assert_eq!(
+                run.validated_next_config().expect("genuine config").opening,
+                OpeningRule::PreviousWinnerLeads(run.previous_winner().expect("previous winner"))
+            );
+        }
+        run.results[0] = HandResult {
+            finish_order: vec![Seat(1), Seat(2), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        // The replacement is genuine on its own, so only
+        // the folded-history check can refuse the config.
+        assert_eq!(run.next_config().opening, OpeningRule::ThreeOfDiamonds);
+        assert_eq!(run.validated_next_config(), None);
     }
 
     #[test]
