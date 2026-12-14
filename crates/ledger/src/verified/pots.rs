@@ -168,7 +168,11 @@
 //! the street bet after moving chips into the pot
 //! ([`street_bet_after_moving_to_pot`]: crediting a seat's
 //! street bet by the amount escrowed is exact, and a sum above
-//! `u64::MAX` is refused instead of wrapping).
+//! `u64::MAX` is refused instead of wrapping), and the
+//! contribution after moving chips into the pot
+//! ([`contribution_after_moving_to_pot`]: crediting a seat's
+//! hand contribution by the amount escrowed is exact, and a sum
+//! above `u64::MAX` is refused instead of wrapping).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -2931,5 +2935,46 @@ verus! {
             },
     {
         street_bet.checked_add(amount)
+    }
+}
+
+/// A seat's hand contribution after moving `amount` chips from
+/// its stack into the hand escrow: every blind, call, and wager
+/// credits the contribution by exactly the chips it debits from
+/// the stack, so this third leg of that move — beside the stack
+/// debit and the street-bet credit — must neither create nor
+/// destroy chips, since the contribution is what the pot
+/// decomposition later splits. Engine states keep the
+/// contribution plus the amount moved within the chips issued
+/// at the deal, so the credit is an exact addition; a restored
+/// state whose contribution plus the amount moved overflows
+/// `u64` is refused (`None`) instead of wrapping or panicking.
+/// The Hold'em module calls this for the contribution credit in
+/// its escrow move, so it keys on the proved credit rather than
+/// inline checked arithmetic.
+#[cfg(not(dekki_verus))]
+pub fn contribution_after_moving_to_pot(contribution: u64, amount: u64) -> Option<u64> {
+    contribution.checked_add(amount)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the new contribution to exactly the old
+// contribution plus the amount moved when that sum fits — so the
+// credit adds precisely the chips the stack debit escrowed — and
+// to refusal exactly when the sum overflows `u64`, so the credit
+// can neither wrap nor invent chips for the pot decomposition.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn contribution_after_moving_to_pot(contribution: u64, amount: u64) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => (contribution as int) + (amount as int) > u64::MAX as int,
+                Some(total) =>
+                    (total as int) == (contribution as int) + (amount as int)
+                    && total >= contribution
+                    && total >= amount,
+            },
+    {
+        contribution.checked_add(amount)
     }
 }
