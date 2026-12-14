@@ -22,7 +22,7 @@ use dekki_ledger::{
     chips_conserved, conserved_total_after_chips, contributes_to_layer,
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, eligible_for_layer, extend_layer_amount,
+    current_bet_consistent, drawn_offset_or_first, eligible_for_layer, extend_layer_amount,
     fold_win_pot_after_contribution, hand_must_reveal, has_contribution_level,
     has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
     has_winner, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
@@ -3827,4 +3827,29 @@ fn capped_seat_value_is_exact_within_u8_and_saturates_above() {
         capped_seat_value(seat_number_from_index(9)),
         seat_number_from_index(9)
     );
+}
+
+#[test]
+fn drawn_offset_or_first_passes_draw_through_and_falls_back_to_first() {
+    // The Verus contract (#79) pins a present draw to
+    // exactly that offset and a missing draw to offset
+    // zero. These cases pin the same fallback at the API
+    // the Hold'em module calls for both entropy-drawn
+    // button picks.
+    for offset in [0, 1, 2, 8, 9, u64::MAX] {
+        assert_eq!(
+            drawn_offset_or_first(Some(offset)),
+            offset,
+            "offset {offset}"
+        );
+    }
+    assert_eq!(drawn_offset_or_first(None), 0);
+    // The fallback offset is the first seat once made
+    // one-based, while a drawn offset within the table
+    // stays seated exactly as drawn.
+    assert_eq!(seat_number_from_index(drawn_offset_or_first(None)), 1);
+    assert!(is_seated(
+        seat_number_from_index(drawn_offset_or_first(Some(9))),
+        10
+    ));
 }

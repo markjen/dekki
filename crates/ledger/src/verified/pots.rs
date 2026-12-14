@@ -4238,3 +4238,36 @@ verus! {
         }
     }
 }
+
+/// A drawn zero-based offset, or the first offset when the
+/// draw produced none: the entropy draw below the seat (or
+/// eligible-seat) count passes through exactly, so the
+/// button lands on the drawn seat, and a missing draw
+/// falls back to offset zero — the first seat — instead of
+/// past the table. The Hold'em module calls this for both
+/// of its entropy-drawn button picks, so they key on the
+/// proved fallback rather than inline fallback.
+#[cfg(not(dekki_verus))]
+pub fn drawn_offset_or_first(drawn: Option<u64>) -> u64 {
+    drawn.unwrap_or_default()
+}
+
+// The verified definition: the same fallback spelled as a match
+// for the prover, plus the contract pinning a present draw to
+// exactly that offset and a missing draw to offset zero, the
+// first seat.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn drawn_offset_or_first(drawn: Option<u64>) -> (result: u64)
+        ensures
+            match drawn {
+                Some(offset) => result == offset,
+                None => result == 0,
+            },
+    {
+        match drawn {
+            Some(offset) => offset,
+            None => 0,
+        }
+    }
+}

@@ -161,7 +161,8 @@
 //! seat-index-from-number offset
 //! [`seat_index_from_number`], and the
 //! capped seat value for `u8` storage
-//! [`capped_seat_value`] (#79).
+//! [`capped_seat_value`], and the drawn-offset
+//! fallback [`drawn_offset_or_first`] (#79).
 
 mod verified;
 
@@ -172,7 +173,7 @@ pub use verified::pots::{
     check_is_free, chips_conserved, conserved_total_after_chips, contributes_to_layer,
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, eligible_for_layer, extend_layer_amount,
+    current_bet_consistent, drawn_offset_or_first, eligible_for_layer, extend_layer_amount,
     fold_win_pot_after_contribution, hand_must_reveal, has_contribution_level,
     has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
     has_winner, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
