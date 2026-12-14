@@ -3285,3 +3285,35 @@ verus! {
         total_so_far.checked_add(stack)
     }
 }
+
+/// The number of community cards dealt for a street: three on
+/// the flop, one on the turn and one on the river, so the
+/// board reaches five cards by showdown (`docs/rules/holdem.md`
+/// section 3). Dealing any other count would leave the board
+/// short of the five cards showdown evaluation reads, or deal
+/// past them and burn cards the deck accounting expects in
+/// the stock. The Hold'em module calls this in `deal_board`
+/// for the street it just advanced to, so it keys on the
+/// proved count rather than an inline match. Preflop deals no
+/// board cards through this path — `deal_board` runs only
+/// after advancing to the flop, turn, or river — so a
+/// non-flop street is exactly the one-card turn or river.
+#[cfg(not(dekki_verus))]
+pub fn board_card_count(is_flop: bool) -> u64 {
+    if is_flop { 3 } else { 1 }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the count to exactly three on the flop and
+// exactly one on any other street, so the board always totals
+// five cards across the three board streets.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn board_card_count(is_flop: bool) -> (result: u64)
+        ensures
+            is_flop ==> result == 3,
+            !is_flop ==> result == 1,
+    {
+        if is_flop { 3 } else { 1 }
+    }
+}
