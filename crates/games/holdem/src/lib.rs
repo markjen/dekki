@@ -67,6 +67,15 @@ use showdown::evaluate_showdown;
 /// Maximum seats in a Hold'em hand.
 pub const MAX_SEATS: usize = 10;
 
+/// A list length or occurrence count as the `u64` the Verus-proved
+/// predicates in `dekki_ledger` take (#79), saturating at
+/// `u64::MAX` instead of wrapping: a count too large for `u64`
+/// is still at least one, so every `>= 1` membership predicate
+/// and every exact-count refusal keeps its answer.
+pub(crate) fn count_u64(count: usize) -> u64 {
+    u64::try_from(count).unwrap_or(u64::MAX)
+}
+
 /// Returns the crate identifier for smoke verification.
 ///
 /// ```
@@ -903,7 +912,15 @@ fn next_in(seat: Seat, seats: &[Seat], seat_count: u8) -> Seat {
     // Bounded: an eligible set with no seat in `1..=seat_count` is a
     // caller bug, and must fail loudly instead of cycling forever.
     for _ in 0..seat_count {
-        if seats.contains(&next) {
+        // Listed-eligible membership is the Verus-proved
+        // `seat_is_listed_eligible` (#79): only a seat
+        // listed among the eligible seats may be picked
+        // as the next eligible seat clockwise, so a seat
+        // holding no chips is skipped exactly as the
+        // inline membership check skipped it.
+        if dekki_ledger::seat_is_listed_eligible(count_u64(
+            seats.iter().filter(|&listed| listed == &next).count(),
+        )) {
             return next;
         }
         next = step(next);
@@ -938,8 +955,15 @@ impl Holdem {
         // `has_enough_players` (#79): at least two eligible
         // seats, so the blinds have a pair to post them.
         assert!(
-            dekki_ledger::has_enough_players(u64::try_from(eligible.len()).unwrap_or(u64::MAX))
-                && eligible.contains(&button)
+            dekki_ledger::has_enough_players(count_u64(eligible.len()))
+                // The same Verus-proved
+                // `seat_is_listed_eligible` (#79): the
+                // button must be listed among the
+                // eligible seats, so a seat holding no
+                // chips can never hold the button.
+                && dekki_ledger::seat_is_listed_eligible(count_u64(
+                    eligible.iter().filter(|&listed| listed == &button).count(),
+                ))
                 && eligible.iter().all(|seat| {
                     dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count))
                 })
@@ -948,22 +972,19 @@ impl Holdem {
                     // `seat_is_duplicate` (#79): a seat listed
                     // twice among the eligible could be picked
                     // for both blinds, so the repeat refuses.
-                    !dekki_ledger::seat_is_duplicate(
-                        u64::try_from(
-                            eligible[..index]
-                                .iter()
-                                .filter(|&prior| prior == seat)
-                                .count(),
-                        )
-                        .unwrap_or(u64::MAX),
-                    )
+                    !dekki_ledger::seat_is_duplicate(count_u64(
+                        eligible[..index]
+                            .iter()
+                            .filter(|&prior| prior == seat)
+                            .count(),
+                    ))
                 }),
             "blind_seats needs at least two eligible seats including the button"
         );
         // Heads-up is the Verus-proved `is_heads_up` (#79):
         // exactly two eligible seats, so the button posts
         // the small blind instead of the next seat.
-        if dekki_ledger::is_heads_up(u64::try_from(eligible.len()).unwrap_or(u64::MAX)) {
+        if dekki_ledger::is_heads_up(count_u64(eligible.len())) {
             // The big blind is the other eligible seat: distinct
             // from the button by the Verus-proved `seat_is_other`
             // (#79).
