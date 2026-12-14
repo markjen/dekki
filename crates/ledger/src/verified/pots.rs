@@ -3468,3 +3468,32 @@ verus! {
         ordered_count == contender_count
     }
 }
+
+/// Whether a showdown has anyone to rank: exactly when at
+/// least one contender survived the seated, duplicate, and
+/// hole-card filtering (`ranked_count >= 1`). With nobody
+/// ranked there is no hand to order, reveal, or award, so
+/// `evaluate_showdown` returns the empty result instead of
+/// searching clockwise for a first shower who does not
+/// exist. The Hold'em module calls this on the ranked count
+/// for that early return, so the empty-showdown decision
+/// keys on the proved predicate rather than an inline
+/// emptiness check — the showdown sibling of
+/// [`has_enough_players`] and [`show_order_is_complete`].
+#[cfg(not(dekki_verus))]
+pub fn has_ranked_contender(ranked_count: u64) -> bool {
+    ranked_count >= 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning a rankable showdown to exactly at least one
+// ranked contender, so an empty field can never pass as rankable.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn has_ranked_contender(ranked_count: u64) -> (result: bool)
+        ensures
+            result == (ranked_count >= 1),
+    {
+        ranked_count >= 1
+    }
+}
