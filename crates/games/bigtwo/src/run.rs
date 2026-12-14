@@ -453,6 +453,33 @@ impl BigTwoRun {
             .and_then(|result| result.finisher_at(position))
     }
 
+    /// The seat that finished in 1-based `position` of 1-based
+    /// recorded hand `hand`, strictly validated: the outer
+    /// `Option` says whether this run's history can be
+    /// trusted at all, and the inner one is exactly
+    /// [`Self::finisher_for_hand`]. That helper reports
+    /// `None` both for a `hand` outside the recorded range
+    /// or a `position` outside 1..=4 of a genuine run —
+    /// hand 1 of a fresh run included — and for a run whose
+    /// numbering disagrees with its results, that carries a
+    /// recorded result not genuine under either ending, or
+    /// whose recorded results disagree with the hands it
+    /// folded, so a caller rendering or persisting a hand's
+    /// places cannot tell "no such hand or place yet" from
+    /// "this history cannot be trusted". Like
+    /// [`Self::validated_winner_for_hand`], this reports no
+    /// answer at all (outer `None`) for such a disowned
+    /// run; a genuine run reports `Some(Some(seat))` for a
+    /// recorded hand and position, genuine under either
+    /// ending, and `Some(None)` for a `hand` outside the
+    /// recorded range or a `position` outside 1..=4.
+    /// Position 1 is [`Self::validated_winner_for_hand`].
+    #[must_use]
+    pub fn validated_finisher_for_hand(&self, hand: u32, position: u8) -> Option<Option<Seat>> {
+        self.completed_hands()?;
+        Some(self.finisher_for_hand(hand, position))
+    }
+
     /// The 1-based finishing position of `seat` in 1-based
     /// recorded hand `hand`: position 1 is the hand's winner
     /// (see [`Self::winner_for_hand`]), position 4 the last
@@ -3459,6 +3486,226 @@ mod tests {
         for hand in [1, 2, 3] {
             assert_eq!(run.winner_for_hand(hand), None, "hand {hand}");
             assert_eq!(run.validated_winner_for_hand(hand), None, "hand {hand}");
+        }
+    }
+
+    #[test]
+    fn validated_finisher_for_hand_names_genuine_finishers_and_refuses_the_rest() {
+        // `finisher_for_hand` reports `None` both for a hand
+        // or position outside the recorded range of a
+        // genuine run and for a disowned one,
+        // indistinguishable. `validated_finisher_for_hand`
+        // must instead name every place of every recorded
+        // hand of a genuine run exactly — genuine results of
+        // either ending included, matching
+        // `finisher_for_hand`, with `Some(None)` for a hand
+        // or position outside the recorded range — and
+        // refuse a run with a bogus recorded result or
+        // numbering that disagrees with the results,
+        // matching `completed_hands`.
+        let standard = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        let stop_on_first_out = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [4, 0, 5, 3],
+        };
+        let bogus = HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        let run_with = |results: Vec<HandResult>, hand_number: u32| BigTwoRun {
+            results,
+            hand_number,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        // A fresh run genuinely has no recorded hand,
+        // distinct from a disowned run's refusal.
+        for hand in [0, 1, u32::MAX] {
+            for position in [0, 1, 4, 5, u8::MAX] {
+                assert_eq!(
+                    BigTwoRun::new().finisher_for_hand(hand, position),
+                    None,
+                    "hand {hand} position {position}"
+                );
+                assert_eq!(
+                    BigTwoRun::new().validated_finisher_for_hand(hand, position),
+                    Some(None),
+                    "hand {hand} position {position}"
+                );
+            }
+        }
+        let mixed = run_with(vec![standard, stop_on_first_out], 3);
+        for (hand, order) in [(1, [3, 1, 4, 2]), (2, [2, 4, 1, 3])] {
+            for (index, seat) in order.into_iter().enumerate() {
+                let position = u8::try_from(index + 1).expect("position fits");
+                assert_eq!(
+                    mixed.validated_finisher_for_hand(hand, position),
+                    Some(Some(Seat(seat))),
+                    "hand {hand} position {position}"
+                );
+                assert_eq!(
+                    mixed.validated_finisher_for_hand(hand, position),
+                    Some(mixed.finisher_for_hand(hand, position)),
+                    "hand {hand} position {position}"
+                );
+            }
+            // Position 1 is the winner, strictly validated
+            // the same way.
+            assert_eq!(
+                mixed.validated_finisher_for_hand(hand, 1),
+                mixed.validated_winner_for_hand(hand),
+                "hand {hand}"
+            );
+        }
+        assert_eq!(
+            mixed.validated_finisher_for_hand(2, 1),
+            mixed.validated_previous_winner()
+        );
+        // A hand or position outside the recorded range of
+        // a genuine run is `Some(None)`, not a refusal.
+        for hand in [0, 3, u32::MAX] {
+            for position in [1, 4] {
+                assert_eq!(
+                    mixed.finisher_for_hand(hand, position),
+                    None,
+                    "hand {hand} position {position}"
+                );
+                assert_eq!(
+                    mixed.validated_finisher_for_hand(hand, position),
+                    Some(None),
+                    "hand {hand} position {position}"
+                );
+            }
+        }
+        for position in [0, 5, 6, u8::MAX] {
+            for hand in [1, 2] {
+                assert_eq!(
+                    mixed.finisher_for_hand(hand, position),
+                    None,
+                    "hand {hand} position {position}"
+                );
+                assert_eq!(
+                    mixed.validated_finisher_for_hand(hand, position),
+                    Some(None),
+                    "hand {hand} position {position}"
+                );
+            }
+        }
+        // One bogus result disowns every hand's finishers,
+        // including the genuine one recorded beside it,
+        // where `finisher_for_hand` alone already reports
+        // the same `None` as a hand not yet played.
+        for results in [
+            vec![mixed.results[0].clone(), bogus.clone()],
+            vec![bogus, mixed.results[1].clone()],
+        ] {
+            let with_bogus = run_with(results, 3);
+            for hand in [0, 1, 2, 3] {
+                for position in [0, 1, 4, 5] {
+                    assert_eq!(
+                        with_bogus.finisher_for_hand(hand, position),
+                        None,
+                        "hand {hand} position {position}"
+                    );
+                    assert_eq!(
+                        with_bogus.validated_finisher_for_hand(hand, position),
+                        None,
+                        "hand {hand} position {position}"
+                    );
+                }
+            }
+        }
+        // Numbering that disagrees with the results
+        // disowns every hand's finishers too, in either
+        // direction.
+        for hand_number in [0, 1, 2, 4, u32::MAX] {
+            let inconsistent = run_with(mixed.results.clone(), hand_number);
+            for hand in [1, 2] {
+                for position in 1..=4 {
+                    assert_eq!(
+                        inconsistent.finisher_for_hand(hand, position),
+                        None,
+                        "hand {hand} position {position} of run numbered {hand_number}"
+                    );
+                    assert_eq!(
+                        inconsistent.validated_finisher_for_hand(hand, position),
+                        None,
+                        "hand {hand} position {position} of run numbered {hand_number}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn validated_finisher_for_hand_counts_folded_hands_until_the_record_is_replaced() {
+        // A run that folded real hands names each folded
+        // hand's finishers in order; if the recorded
+        // results are then replaced, the folded history
+        // disowns the run and it reports no answer at all —
+        // `validated_finisher_for_hand` must follow
+        // `completed_hands` through both, where
+        // `finisher_for_hand` alone would report the same
+        // `None` as a hand not yet played.
+        let mut entropy = DeterministicEntropy::new(21);
+        let mut run = BigTwoRun::new();
+        assert_eq!(run.validated_finisher_for_hand(1, 1), Some(None));
+        let mut orders = Vec::new();
+        for completed in 1..=2u32 {
+            let dealt = run.start_hand(&mut entropy).expect("next hand");
+            let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+            let result = run.finish_hand(&state, &cards).expect("fold the hand");
+            orders.push(result.finish_order.clone());
+            for (index, order) in orders.iter().enumerate() {
+                let hand = u32::try_from(index + 1).expect("hand fits");
+                for (place, seat) in order.iter().enumerate() {
+                    let position = u8::try_from(place + 1).expect("position fits");
+                    assert_eq!(
+                        run.validated_finisher_for_hand(hand, position),
+                        Some(Some(*seat)),
+                        "hand {hand} position {position}"
+                    );
+                    assert_eq!(
+                        run.validated_finisher_for_hand(hand, position),
+                        Some(run.finisher_for_hand(hand, position)),
+                        "hand {hand} position {position}"
+                    );
+                }
+            }
+            assert_eq!(
+                run.validated_finisher_for_hand(completed + 1, 1),
+                Some(None)
+            );
+            assert_eq!(
+                run.validated_finisher_for_hand(completed, 1),
+                run.validated_previous_winner()
+            );
+        }
+        run.results[0] = HandResult {
+            finish_order: vec![Seat(1), Seat(2), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        // The replacement is genuine on its own, so only
+        // the folded-history check can refuse the finishers.
+        assert_eq!(run.previous_winner(), None);
+        for hand in [1, 2, 3] {
+            for position in 1..=4 {
+                assert_eq!(
+                    run.finisher_for_hand(hand, position),
+                    None,
+                    "hand {hand} position {position}"
+                );
+                assert_eq!(
+                    run.validated_finisher_for_hand(hand, position),
+                    None,
+                    "hand {hand} position {position}"
+                );
+            }
         }
     }
 
