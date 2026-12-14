@@ -3317,3 +3317,31 @@ verus! {
         if is_flop { 3 } else { 1 }
     }
 }
+
+/// The number of private hole cards dealt to each active seat:
+/// exactly two, dealt one at a time clockwise starting left of
+/// the button (`docs/rules/holdem.md` section 3). Dealing any
+/// other count would leave showdown evaluation without the
+/// two-card hand it reads beside the five board cards, or deal
+/// past it and burn cards the deck accounting expects in the
+/// stock. The Hold'em module calls this in `deal_with_button`
+/// for the number of dealing rounds, so it keys on the proved
+/// count rather than an inline literal.
+#[cfg(not(dekki_verus))]
+pub fn hole_card_count() -> u64 {
+    2
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the count to exactly two hole cards per active
+// seat, so every dealt hand holds precisely the two-card hand
+// showdown evaluation reads.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn hole_card_count() -> (result: u64)
+        ensures
+            result == 2,
+    {
+        2
+    }
+}

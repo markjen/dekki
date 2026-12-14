@@ -22,14 +22,14 @@ use dekki_ledger::{
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, eligible_for_layer, extend_layer_amount,
-    fold_win_pot_after_contribution, hand_must_reveal, has_enough_players, is_fold_win,
-    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
-    last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
-    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
-    offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
-    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
-    seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other, seat_needs_action,
-    seat_number_is_valid, seat_owes_chips, showdown_is_all_in, split_pot,
+    fold_win_pot_after_contribution, hand_must_reveal, has_enough_players, hole_card_count,
+    is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
+    issued_total_after_stack, last_acted_marker_consistent, layer_amount, max_wager_target,
+    may_raise_after, min_full_wager_target, next_clockwise_seat, next_last_full_raise,
+    odd_chip_distance, offered_all_in_total, opening_current_bet, pot_holds_chips,
+    river_aggressor_consistent, same_contributor_membership, seat_can_act, seat_count_is_valid,
+    seat_holds_turn, seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other,
+    seat_needs_action, seat_number_is_valid, seat_owes_chips, showdown_is_all_in, split_pot,
     stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
     stack_after_showdown_award, stacks_match_seats, street_bet_after_moving_to_pot,
     street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
@@ -3221,5 +3221,24 @@ fn board_card_count_deals_three_on_the_flop_and_one_elsewhere() {
     assert_eq!(
         board_card_count(true) + board_card_count(false) + board_card_count(false),
         5
+    );
+}
+
+#[test]
+fn hole_card_count_deals_exactly_two_per_active_seat() {
+    // The Verus contract (#79) pins the hole card count to
+    // exactly two private cards per active seat. These cases
+    // pin the same count at the API the Hold'em module calls
+    // for the dealing rounds in `deal_with_button`.
+    assert_eq!(hole_card_count(), 2);
+    // Together with the five board cards, each active seat's
+    // two hole cards make the seven cards showdown evaluation
+    // picks its best five from.
+    assert_eq!(
+        hole_card_count()
+            + board_card_count(true)
+            + board_card_count(false)
+            + board_card_count(false),
+        7
     );
 }

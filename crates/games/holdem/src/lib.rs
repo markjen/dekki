@@ -1029,7 +1029,12 @@ impl Holdem {
             .position(|&seat| seat.0 > button.0)
             .unwrap_or(0);
         deal_order.rotate_left(deal_start);
-        for _ in 0..2 {
+        // The hole card count is the Verus-proved
+        // `hole_card_count` (#79): exactly two private cards
+        // per active seat, dealt one at a time in rounds, so
+        // every dealt hand holds the two-card hand showdown
+        // evaluation reads beside the five board cards.
+        for _ in 0..dekki_ledger::hole_card_count() {
             for &seat in &deal_order {
                 cards.draw(Zone::Hand(seat))?;
             }
