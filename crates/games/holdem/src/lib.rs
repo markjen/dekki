@@ -1324,9 +1324,14 @@ impl Holdem {
             // street bet — and so excess — exceeds it.
             entry.1 = dekki_ledger::contribution_after_excess_return(entry.1, excess);
         }
+        // Folded membership is the negation of the Verus-proved
+        // `seat_is_contender` (#79): exactly the seated seats
+        // that are not contenders, so a folded contributor's
+        // chips stay in the mid-hand pots while the seat itself
+        // is never eligible to win them.
         let folded: Vec<Seat> = (1..=state.seats())
             .map(Seat)
-            .filter(|seat| state.folded[State::idx(*seat)])
+            .filter(|seat| !dekki_ledger::seat_is_contender(state.folded[State::idx(*seat)]))
             .collect();
         match pots::decompose(&contributions, &folded, &[], state.button, state.seats()) {
             Ok(mut pots) => {
@@ -1681,9 +1686,14 @@ impl Holdem {
         let contributions: Vec<(Seat, u64)> = (1..=state.seats())
             .map(|n| (Seat(n), state.contribution[State::idx(Seat(n))]))
             .collect();
+        // Folded membership is the negation of the same
+        // Verus-proved `seat_is_contender` (#79) `current_pots`
+        // keys on: exactly the seated non-contenders, so
+        // decomposition excludes folded contributors from
+        // eligibility at settlement exactly as mid-hand.
         let folded: Vec<Seat> = (1..=state.seats())
             .map(Seat)
-            .filter(|seat| state.folded[State::idx(*seat)])
+            .filter(|seat| !dekki_ledger::seat_is_contender(state.folded[State::idx(*seat)]))
             .collect();
         let pot_list = pots::decompose(
             &contributions,
@@ -2071,7 +2081,13 @@ impl GameModule for Holdem {
             // exposes that hand (and never indexes the folded
             // array past the table).
             && dekki_ledger::is_seated(u64::from(owner.0), u64::from(state.seats()))
-            && !state.folded[State::idx(owner)]
+            // Contender membership is the Verus-proved
+            // `seat_is_contender` (#79): only a non-folded
+            // contender's hole cards can be rule-revealed, so
+            // a folded seat named in a restored `shown` list
+            // stays hidden exactly as the inline flag read
+            // kept it.
+            && dekki_ledger::seat_is_contender(state.folded[State::idx(owner)])
             // Shown membership is the Verus-proved
             // `seat_is_shown` (#79): only a seat listed
             // among the shown seats has its hole cards
@@ -2305,6 +2321,27 @@ mod tests {
             }]
         );
         assert_conservation(&state);
+    }
+
+    #[test]
+    fn current_pots_exclude_a_folded_contributor_from_eligibility() {
+        // The folded list `current_pots` hands decomposition is
+        // the seated non-contenders (the negation of the proved
+        // `seat_is_contender`, #79): a folded contributor's chips
+        // stay in the pot, but the seat is never eligible.
+        let (mut state, _cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        state.contribution[..3].copy_from_slice(&[10, 10, 10]);
+        state.street_bet[..3].copy_from_slice(&[10, 10, 10]);
+        state.folded[1] = true;
+        assert_eq!(
+            Holdem.current_pots(&state),
+            vec![Pot {
+                amount: 30,
+                eligible: vec![Seat(1), Seat(3)],
+                winners: Vec::new(),
+                refund_to: None,
+            }]
+        );
     }
 
     #[test]
