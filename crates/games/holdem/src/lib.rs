@@ -1388,7 +1388,15 @@ impl Holdem {
     /// Deal the board cards for the current street: burn one, then three
     /// on the flop or one on the turn/river.
     fn deal_board(&self, state: &State, cards: &mut HandCards) -> Result<(), Error> {
-        cards.draw(Zone::Burn)?;
+        // The burn card count is the Verus-proved
+        // `burn_card_count` (#79): exactly one card burned
+        // before the board cards on each board street, so
+        // three burn cards leave the stock across the flop,
+        // turn, and river. This runs only after advancing to
+        // a board street, so preflop burns no card here.
+        for _ in 0..dekki_ledger::burn_card_count() {
+            cards.draw(Zone::Burn)?;
+        }
         // The board card count is the Verus-proved
         // `board_card_count` (#79): three on the flop, one on
         // the turn and river, so the board totals five cards
