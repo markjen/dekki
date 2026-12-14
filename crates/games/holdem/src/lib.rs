@@ -4388,7 +4388,7 @@ mod tests {
         // host table sizes 6, 9 and 10 (#79), so full-ring hands walk
         // the same invariants as heads-up ones.
         for hand in 0..200u64 {
-            let seats = [2u8, 3, 4, 5, 6, 9, 10][(hand % 7) as usize];
+            let seats = [2u8, 3, 4, 5, 6, 9, 10][usize::from(seat_u8(hand % 7))];
             let mut stacks = Vec::new();
             let mut rng = hand ^ 0x51AB_3C9D_77AA_11E5;
             for _ in 0..seats {
@@ -4397,7 +4397,7 @@ mod tests {
                     .wrapping_add(1_442_695_040_888_963_407);
                 stacks.push(1 + (rng % 50));
             }
-            let button = Seat(1 + (hand % u64::from(seats)) as u8);
+            let button = Seat(seat_u8(hand % u64::from(seats) + 1));
             play_hand(1000 + hand, seats, &stacks, button);
         }
     }
