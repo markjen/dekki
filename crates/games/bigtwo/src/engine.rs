@@ -56,7 +56,7 @@ pub(crate) const fn seat_index(seat: Seat) -> usize {
 }
 
 /// Whether `seat` is one of the four Big Two seats, `Seat(1)..=Seat(4)`.
-const fn is_seat(seat: Seat) -> bool {
+pub(crate) const fn is_seat(seat: Seat) -> bool {
     seat.0 >= 1 && seat.0 <= SEATS
 }
 
