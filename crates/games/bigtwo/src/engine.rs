@@ -401,6 +401,22 @@ impl HandResult {
             .and_then(|index| u8::try_from(index + 1).ok())
     }
 
+    /// How many cards `seat` still held when the hand ended: 0 for
+    /// the winner (see [`HandResult::winner`]). The fields are
+    /// public, so indexing `cards_left` by `seat.0 - 1` unchecked
+    /// panics for a seat that does not exist and labels seats from
+    /// a hand-built or restored result no legal hand could
+    /// produce; like [`HandResult::position`], such a result
+    /// reports no count for any seat, and a `seat` that is not one
+    /// of the four seats likewise has no count.
+    #[must_use]
+    pub fn cards_left_for(&self, seat: Seat) -> Option<u8> {
+        if !self.is_genuine() || !is_seat(seat) {
+            return None;
+        }
+        Some(self.cards_left[seat_index(seat)])
+    }
+
     /// Whether this result is one a legal hand could produce under
     /// either ending: its finish order is a permutation of the four
     /// seats and its cards left match an ending (see
@@ -3582,6 +3598,110 @@ mod tests {
             );
             for seat in [Seat(1), Seat(2), Seat(3), Seat(4)] {
                 assert_eq!(bogus.position(seat), None, "{bogus:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn cards_left_for_reports_the_validated_counts_for_both_endings() {
+        // The same two genuine results as the position test:
+        // standard (seats 3, 1, 4 out, seat 2 last holding cards)
+        // and stop-on-first-out (seat 2 out, the rest ranked by
+        // fewest cards left).
+        let standard = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        let stop_on_first_out = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [5, 0, 9, 2],
+        };
+        for result in [&standard, &stop_on_first_out] {
+            for seat in [Seat(1), Seat(2), Seat(3), Seat(4)] {
+                assert_eq!(
+                    result.cards_left_for(seat),
+                    Some(result.cards_left[seat_index(seat)]),
+                    "{result:?}"
+                );
+                // Every seat with a count also has a position, and
+                // the winner is exactly a seat holding no cards in
+                // first place.
+                assert!(result.position(seat).is_some(), "{result:?}");
+            }
+            let winner = result.winner().expect("a genuine result has a winner");
+            assert_eq!(result.cards_left_for(winner), Some(0), "{result:?}");
+            // A seat that does not exist has no count (indexing the
+            // public array by seat.0 - 1 would panic for Seat(0)).
+            for non_seat in [Seat(0), Seat(5), Seat(9)] {
+                assert_eq!(result.cards_left_for(non_seat), None, "{result:?}");
+            }
+        }
+        // Standard ending: only the last seat still holds cards.
+        for seat in [Seat(3), Seat(1), Seat(4)] {
+            assert_eq!(standard.cards_left_for(seat), Some(0));
+        }
+        assert_eq!(standard.cards_left_for(Seat(2)), Some(4));
+        // Stop-on-first-out: counts rise with finishing position.
+        let mut by_position: Vec<(u8, u8)> = [Seat(1), Seat(2), Seat(3), Seat(4)]
+            .iter()
+            .map(|seat| {
+                (
+                    stop_on_first_out.position(*seat).expect("genuine"),
+                    stop_on_first_out.cards_left_for(*seat).expect("genuine"),
+                )
+            })
+            .collect();
+        by_position.sort_unstable();
+        assert_eq!(by_position, [(1, 0), (2, 2), (3, 5), (4, 9)]);
+    }
+
+    #[test]
+    fn cards_left_for_rejects_hand_built_divergences() {
+        // Results no legal hand could produce report no count for
+        // any seat, matching winner()/position(), even when the raw
+        // cards_left array holds a plausible count for the seat.
+        for bogus in [
+            // A duplicated seat, so one seat never finished.
+            HandResult {
+                finish_order: vec![Seat(1), Seat(1), Seat(2), Seat(3)],
+                cards_left: [0, 0, 0, 4],
+            },
+            // Short of a full order, and empty.
+            HandResult {
+                finish_order: vec![Seat(1), Seat(2), Seat(3)],
+                cards_left: [0, 0, 0, 4],
+            },
+            HandResult {
+                finish_order: Vec::new(),
+                cards_left: [0; SEATS as usize],
+            },
+            // A seat that does not exist.
+            HandResult {
+                finish_order: vec![Seat(9), Seat(1), Seat(2), Seat(3)],
+                cards_left: [0; SEATS as usize],
+            },
+            // Cards left matching neither ending: the last seat also
+            // emptied its hand.
+            HandResult {
+                finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+                cards_left: [0, 0, 0, 0],
+            },
+            // More cards left than the seat was dealt.
+            HandResult {
+                finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+                cards_left: [0, 14, 0, 0],
+            },
+            // Stop-on-first-out shape, but the remaining seats are
+            // not ranked by fewest cards left.
+            HandResult {
+                finish_order: vec![Seat(2), Seat(1), Seat(4), Seat(3)],
+                cards_left: [5, 0, 9, 2],
+            },
+        ] {
+            assert_eq!(bogus.winner(), None, "{bogus:?}");
+            for seat in [Seat(1), Seat(2), Seat(3), Seat(4)] {
+                assert_eq!(bogus.position(seat), None, "{bogus:?}");
+                assert_eq!(bogus.cards_left_for(seat), None, "{bogus:?}");
             }
         }
     }
