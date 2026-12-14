@@ -1062,12 +1062,19 @@ impl Holdem {
         }
         // Eligibility is the Verus-proved `seat_is_eligible`
         // (#79): a seat is dealt in exactly when it holds
-        // chips; a chipless seat sits out.
+        // chips; a chipless seat sits out. The seat number
+        // for each stack index is the Verus-proved
+        // `seat_number_from_index` (#79): seats are
+        // one-based, so index zero is seat 1.
         let eligible: Vec<Seat> = stacks
             .iter()
             .enumerate()
             .filter(|&(_, &stack)| dekki_ledger::seat_is_eligible(stack))
-            .map(|(index, _)| Seat(seat_u8(count_u64(index) + 1)))
+            .map(|(index, _)| {
+                Seat(seat_u8(dekki_ledger::seat_number_from_index(count_u64(
+                    index,
+                ))))
+            })
             .collect();
         // Enough players is the Verus-proved
         // `has_enough_players` (#79): at least two seats
@@ -1782,9 +1789,14 @@ impl GameModule for Holdem {
             return Err(Error::WrongSeatCount);
         }
         let stacks = vec![config.starting_stack; usize::from(seats)];
-        let button = Seat(seat_u8(
-            uniform_below(entropy, u64::from(seats)).unwrap_or(0) + 1,
-        ));
+        // The drawn offset becomes a seat number through
+        // the Verus-proved `seat_number_from_index`
+        // (#79): seats are one-based, so offset zero is
+        // seat 1 and the draw below the seat count lands
+        // on a seated button.
+        let button = Seat(seat_u8(dekki_ledger::seat_number_from_index(
+            uniform_below(entropy, u64::from(seats)).unwrap_or(0),
+        )));
         self.deal_with_button(config, seats, button, &stacks, entropy)
     }
 
@@ -1817,12 +1829,19 @@ impl GameModule for Holdem {
         }
         // Eligibility is the Verus-proved `seat_is_eligible`
         // (#79): a seat is dealt in exactly when it holds
-        // chips; a chipless seat sits out.
+        // chips; a chipless seat sits out. The seat number
+        // for each stack index is the Verus-proved
+        // `seat_number_from_index` (#79): seats are
+        // one-based, so index zero is seat 1.
         let eligible: Vec<Seat> = stacks
             .iter()
             .enumerate()
             .filter(|&(_, &stack)| dekki_ledger::seat_is_eligible(stack))
-            .map(|(index, _)| Seat(seat_u8(count_u64(index) + 1)))
+            .map(|(index, _)| {
+                Seat(seat_u8(dekki_ledger::seat_number_from_index(count_u64(
+                    index,
+                ))))
+            })
             .collect();
         // Enough players is the Verus-proved
         // `has_enough_players` (#79): at least two seats

@@ -4126,3 +4126,43 @@ verus! {
         contributor_occurrences >= 1
     }
 }
+
+/// The one-based seat number for a zero-based `index` into
+/// the per-seat arrays (or a zero-based drawn offset): seats
+/// are numbered from one (the model's `Seats`,
+/// `spec/HoldemPots.tla`), so index `i` is seat `i + 1`.
+/// The engine only passes indices below the validated seat
+/// count, where this is exact; an index at the `u64` ceiling
+/// saturates there instead of wrapping onto seat zero or
+/// panicking, staying past every real seat. The Hold'em
+/// module calls this for its deal-path seat constructions,
+/// so they key on the proved offset rather than inline
+/// arithmetic.
+#[cfg(not(dekki_verus))]
+pub fn seat_number_from_index(index: u64) -> u64 {
+    if index < u64::MAX {
+        index + 1
+    } else {
+        u64::MAX
+    }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the seat number to exactly one past the index
+// below the ceiling — never seat zero — and saturating at the
+// ceiling instead of wrapping.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_number_from_index(index: u64) -> (result: u64)
+        ensures
+            result >= 1,
+            index < u64::MAX ==> result == index + 1,
+            index == u64::MAX ==> result == u64::MAX,
+    {
+        if index < u64::MAX {
+            index + 1
+        } else {
+            u64::MAX
+        }
+    }
+}

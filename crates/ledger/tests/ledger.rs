@@ -33,13 +33,13 @@ use dekki_ledger::{
     seat_holds_turn, seat_is_after_button, seat_is_all_in, seat_is_candidate, seat_is_contender,
     seat_is_contributor, seat_is_duplicate, seat_is_eligible, seat_is_folded,
     seat_is_listed_contender, seat_is_listed_eligible, seat_is_mucked, seat_is_other,
-    seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_is_valid, seat_owes_chips,
-    show_order_is_complete, showdown_is_all_in, split_pot, stack_after_excess_return,
-    stack_after_fold_win, stack_after_moving_to_pot, stack_after_showdown_award,
-    stacks_match_seats, starting_stack_is_valid, street_bet_after_moving_to_pot,
-    street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
-    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
-    wager_target_is_legal, winner_is_eligible, winner_share,
+    seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_from_index, seat_number_is_valid,
+    seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
+    stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
+    stack_after_showdown_award, stacks_match_seats, starting_stack_is_valid,
+    street_bet_after_moving_to_pot, street_ready_to_close, uncalled_excess_amount,
+    uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
+    wager_may_be_offered, wager_range, wager_target_is_legal, winner_is_eligible, winner_share,
 };
 use proptest::prelude::*;
 
@@ -3757,4 +3757,25 @@ fn seat_is_contributor_requires_a_contributor_occurrence() {
     // it is from the recorded contributors.
     assert!(seat_is_contributor(1) && !seat_is_duplicate(0));
     assert!(!seat_is_contributor(0) && seat_is_other(4, 3));
+}
+
+#[test]
+fn seat_number_from_index_is_one_based_and_saturating() {
+    // The Verus contract (#79) pins the seat number to
+    // exactly one past the zero-based index below the
+    // ceiling, never seat zero, saturating at the
+    // ceiling. These cases pin the same offset at the
+    // API the Hold'em module calls for its deal-path
+    // seat constructions.
+    for (index, seat) in [(0, 1), (1, 2), (8, 9), (9, 10)] {
+        assert_eq!(seat_number_from_index(index), seat, "index {index}");
+    }
+    assert_eq!(seat_number_from_index(u64::MAX - 1), u64::MAX);
+    assert_eq!(seat_number_from_index(u64::MAX), u64::MAX);
+    // A constructed seat number is a valid seat number
+    // exactly within the table: the first index is
+    // seat 1, while a saturated index stays past every
+    // real seat.
+    assert!(seat_number_is_valid(seat_number_from_index(0)));
+    assert!(!is_seated(seat_number_from_index(u64::MAX), 10));
 }
