@@ -337,12 +337,22 @@ fn finish_layer(
     // contributors at this layer's top level that have not folded,
     // the model's `Contenders` set. Every contributor put in at
     // least `run_end`, so the predicate's contributor half holds and
-    // the folded half decides.
+    // the folded half decides. Folded membership itself is the
+    // Verus-proved `seat_is_folded` (#79): only a seat listed in
+    // the folded set is excluded, so a contributor absent from it
+    // stays eligible for the layer.
     let eligible: Vec<Seat> = contributors
         .iter()
         .copied()
         .filter(|&(seat, amount)| {
-            dekki_ledger::eligible_for_layer(amount, run_end, folded.contains(&seat))
+            dekki_ledger::eligible_for_layer(
+                amount,
+                run_end,
+                dekki_ledger::seat_is_folded(
+                    u64::try_from(folded.iter().filter(|&folded| folded == &seat).count())
+                        .unwrap_or(u64::MAX),
+                ),
+            )
         })
         .map(|(seat, _)| seat)
         .collect();
