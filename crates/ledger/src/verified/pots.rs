@@ -3615,3 +3615,75 @@ verus! {
         level_count >= 1
     }
 }
+
+/// Whether the host-set blinds can be dealt: exactly when
+/// `0 < small_blind <= big_blind`. These are the model's
+/// `SmallBlind` and `BigBlind` in `spec/HoldemBetting.tla`,
+/// posted at the deal as `Min(initStack[sbS], SmallBlind)`
+/// and `Min(initStack[bbS], BigBlind)`; the fixed host-set
+/// structure itself is the confirmed #161 decision and is
+/// unchanged here. A zero small blind would let the first
+/// street open with nothing committed, and inverted blinds
+/// would make the small blind the bet to match instead of
+/// the big blind. The Hold'em module calls this in
+/// `Config::validate` for the deal-time refusal, so it keys
+/// on the proved predicate rather than an inline
+/// conjunction — the deal-side half of
+/// [`blind_raise_consistent`], which assumes exactly this
+/// ordering for a hand already dealt. The Cargo definition
+/// is `const` so `Config::validate` stays `const`; the
+/// Verus definition is plain, as the verifier compiles
+/// this module standalone and never sees the Hold'em
+/// caller.
+#[cfg(not(dekki_verus))]
+pub const fn blinds_are_valid(small_blind: u64, big_blind: u64) -> bool {
+    small_blind > 0 && small_blind <= big_blind
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning dealable blinds to exactly a positive small
+// blind no larger than the big blind, so zero or inverted blinds
+// can never pass as dealable.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn blinds_are_valid(small_blind: u64, big_blind: u64) -> (result: bool)
+        ensures
+            result == (small_blind > 0 && small_blind <= big_blind),
+    {
+        small_blind > 0 && small_blind <= big_blind
+    }
+}
+
+/// Whether the per-seat starting stack can be dealt:
+/// exactly when `starting_stack >= 1`. The model's
+/// `initStack` draws each seat's stack from
+/// `StackChoices` in `spec/HoldemBetting.tla`, and
+/// `issued` totals them; a zero starting stack would deal
+/// every seat in with no chips, so nobody could post a
+/// blind or act and the hand could never start. The
+/// Hold'em module calls this in `Config::validate` for
+/// the deal-time refusal, so it keys on the proved
+/// predicate rather than an inline zero check — the
+/// starting-stack sibling of [`blinds_are_valid`] and
+/// [`issued_total_after_stack`]. The Cargo definition is
+/// `const` so `Config::validate` stays `const`; the
+/// Verus definition is plain, as the verifier compiles
+/// this module standalone and never sees the Hold'em
+/// caller.
+#[cfg(not(dekki_verus))]
+pub const fn starting_stack_is_valid(starting_stack: u64) -> bool {
+    starting_stack >= 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning a dealable starting stack to exactly at least
+// one chip, so a zero stack can never pass as dealable.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn starting_stack_is_valid(starting_stack: u64) -> (result: bool)
+        ensures
+            result == (starting_stack >= 1),
+    {
+        starting_stack >= 1
+    }
+}

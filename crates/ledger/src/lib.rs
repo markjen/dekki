@@ -136,19 +136,22 @@
 //! eligible-contender predicate [`has_eligible_contender`],
 //! the winner predicate [`has_winner`], the open-run
 //! predicate [`has_run_contributor`], and the
-//! contribution-level predicate [`has_contribution_level`]
-//! (#79).
+//! contribution-level predicate [`has_contribution_level`],
+//! the dealable-blinds predicate [`blinds_are_valid`], and
+//! the dealable starting-stack predicate
+//! [`starting_stack_is_valid`] (#79).
 
 mod verified;
 
 pub use verified::pots::{
     add_credit_amount, aggressor_consistent, all_in_is_call, best_rank, betting_is_live,
-    betting_resumes, blind_payment, blind_raise_consistent, board_card_count, board_is_complete,
-    burn_card_count, call_payment, capped_seat_count, check_is_free, chips_conserved,
-    conserved_total_after_chips, contributes_to_layer, contribution_after_excess_debit,
-    contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
-    count_contributor, count_winner, current_bet_consistent, eligible_for_layer,
-    extend_layer_amount, fold_win_pot_after_contribution, hand_must_reveal, has_contribution_level,
+    betting_resumes, blind_payment, blind_raise_consistent, blinds_are_valid, board_card_count,
+    board_is_complete, burn_card_count, call_payment, capped_seat_count, check_is_free,
+    chips_conserved, conserved_total_after_chips, contributes_to_layer,
+    contribution_after_excess_debit, contribution_after_excess_return,
+    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
+    current_bet_consistent, eligible_for_layer, extend_layer_amount,
+    fold_win_pot_after_contribution, hand_must_reveal, has_contribution_level,
     has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
     has_winner, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
     is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
@@ -159,10 +162,10 @@ pub use verified::pots::{
     seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other, seat_needs_action,
     seat_number_is_valid, seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
     stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
-    stack_after_showdown_award, stacks_match_seats, street_bet_after_moving_to_pot,
-    street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
-    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
-    wager_target_is_legal, winner_share,
+    stack_after_showdown_award, stacks_match_seats, starting_stack_is_valid,
+    street_bet_after_moving_to_pot, street_ready_to_close, uncalled_excess_amount,
+    uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
+    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
 
 use std::collections::BTreeMap;

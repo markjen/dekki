@@ -117,10 +117,17 @@ impl Config {
     /// The blinds break `0 < small_blind <= big_blind`, or the starting
     /// stack is zero.
     pub const fn validate(self) -> Result<(), Error> {
-        if self.small_blind == 0 || self.small_blind > self.big_blind {
+        // Dealable blinds are the Verus-proved
+        // `blinds_are_valid` (#79): exactly
+        // `0 < small_blind <= big_blind`, the ordering
+        // `blind_raise_consistent` assumes once dealt.
+        if !dekki_ledger::blinds_are_valid(self.small_blind, self.big_blind) {
             return Err(Error::InvalidBlinds);
         }
-        if self.starting_stack == 0 {
+        // A dealable starting stack is the Verus-proved
+        // `starting_stack_is_valid` (#79): at least one
+        // chip per seat, so the blinds can be posted.
+        if !dekki_ledger::starting_stack_is_valid(self.starting_stack) {
             return Err(Error::InvalidStartingStack);
         }
         Ok(())
