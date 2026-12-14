@@ -3824,3 +3824,38 @@ verus! {
         contender_occurrences >= 1
     }
 }
+
+/// Whether a seat is one of the candidate seats for the
+/// next turn: exactly when the seat occurs at least once
+/// in the candidate list (`candidate_occurrences >= 1`).
+/// The candidates are the seats that still need to act —
+/// the model's `NeedsAction` set in
+/// `spec/HoldemBetting.tla` — so the clockwise search
+/// for the next turn stops only at a listed candidate;
+/// a seat that has folded, is all-in, or has already
+/// matched the bet must never be given the turn. The
+/// Hold'em module calls this on the count of the seat's
+/// occurrences in the candidate list for that search,
+/// so it keys on the proved predicate rather than an
+/// inline membership check — the turn-selection sibling
+/// of [`seat_is_listed_contender`] (showdown membership)
+/// and [`seat_needs_action`] (the per-seat half).
+#[cfg(not(dekki_verus))]
+pub fn seat_is_candidate(candidate_occurrences: u64) -> bool {
+    candidate_occurrences >= 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning candidate membership to exactly at least one
+// occurrence in the candidate list, so a seat absent from it can
+// never take the turn and a listed candidate can never be skipped
+// as absent.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_is_candidate(candidate_occurrences: u64) -> (result: bool)
+        ensures
+            result == (candidate_occurrences >= 1),
+    {
+        candidate_occurrences >= 1
+    }
+}
