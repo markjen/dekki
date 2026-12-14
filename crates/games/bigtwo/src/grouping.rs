@@ -240,6 +240,25 @@ pub fn same_rank(group: &PatternGroup) -> Option<Rank> {
     rank
 }
 
+/// The inclusive rank span a pattern group covers, for labelling it on
+/// the hand screen without branching on its kind first: a same-rank
+/// group reports `(rank, rank)` (see [`same_rank`]), and a straight
+/// reports `(`[`straight_low_rank`]`, `[`straight_high_rank`]`)`. It is
+/// derived from those already-validated accessors, so it returns `None`
+/// for exactly the hand-built groups they reject: no options, an option
+/// that does not realize the labelled kind, or options that disagree on
+/// the rank or span.
+#[must_use]
+pub fn rank_span(group: &PatternGroup) -> Option<(Rank, Rank)> {
+    match group.kind {
+        PatternKind::Straight => Some((straight_low_rank(group)?, straight_high_rank(group)?)),
+        PatternKind::Pair | PatternKind::Triple | PatternKind::FourOfAKind => {
+            let rank = same_rank(group)?;
+            Some((rank, rank))
+        }
+    }
+}
+
 /// The rank of one same-rank option, or `None` when the cards are not
 /// exactly `count` distinct cards of a single rank.
 fn same_rank_option(option: &[Card], count: usize) -> Option<Rank> {
@@ -1009,5 +1028,177 @@ mod tests {
         );
         assert_eq!(straight_low_rank(&agreeing), Some(Rank::Eight));
         assert_eq!(straight_high_rank(&agreeing), Some(Rank::Queen));
+    }
+
+    #[test]
+    fn rank_span_labels_grouped_patterns_of_every_kind() {
+        // Pair of 3s, triple of 5s, four 2s, straight 8-Q: same-rank
+        // groups span their one rank, the straight spans low to high.
+        let hand = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Eight, Suit::Hearts),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Ten, Suit::Hearts),
+            card(Rank::Jack, Suit::Diamonds),
+            card(Rank::Queen, Suit::Clubs),
+            card(Rank::Two, Suit::Diamonds),
+            card(Rank::Two, Suit::Clubs),
+            card(Rank::Two, Suit::Hearts),
+            card(Rank::Two, Suit::Spades),
+        ];
+        let groups = group_patterns(&hand);
+        assert_eq!(
+            groups
+                .iter()
+                .map(|group| (group.kind, rank_span(group)))
+                .collect::<Vec<_>>(),
+            vec![
+                (PatternKind::Pair, Some((Rank::Three, Rank::Three))),
+                (PatternKind::Triple, Some((Rank::Five, Rank::Five))),
+                (PatternKind::FourOfAKind, Some((Rank::Two, Rank::Two))),
+                (PatternKind::Straight, Some((Rank::Eight, Rank::Queen))),
+            ]
+        );
+        // The span agrees with the kind-specific accessors, every
+        // option's ranks lie inside it, and both endpoints occur.
+        for group in &groups {
+            let (low, high) = rank_span(group).expect("grouped pattern has a span");
+            match group.kind {
+                PatternKind::Straight => {
+                    assert_eq!(Some(low), straight_low_rank(group));
+                    assert_eq!(Some(high), straight_high_rank(group));
+                    assert_eq!(same_rank(group), None);
+                }
+                PatternKind::Pair | PatternKind::Triple | PatternKind::FourOfAKind => {
+                    assert_eq!(low, high);
+                    assert_eq!(Some(low), same_rank(group));
+                    assert_eq!(straight_low_rank(group), None);
+                    assert_eq!(straight_high_rank(group), None);
+                }
+            }
+            for option in &group.options {
+                assert!(
+                    option.iter().all(|card| {
+                        (rank_value(low)..=rank_value(high)).contains(&rank_value(card.rank()))
+                    }),
+                    "{group:?}"
+                );
+                assert!(option.iter().any(|card| card.rank() == low), "{group:?}");
+                assert!(option.iter().any(|card| card.rank() == high), "{group:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn rank_span_validates_hand_built_groups() {
+        let group = |kind: PatternKind, options: Vec<Vec<Card>>| PatternGroup { kind, options };
+        let straight = |ranks: [Rank; 5]| {
+            ranks
+                .into_iter()
+                .map(|rank| card(rank, Suit::Diamonds))
+                .collect::<Vec<_>>()
+        };
+        // No options, an option that does not realize the labelled
+        // kind, a straight window using the 2, and options disagreeing
+        // on the rank or span are all groups group_patterns would
+        // never return: no span.
+        for bogus in [
+            group(PatternKind::Pair, Vec::new()),
+            group(PatternKind::Straight, Vec::new()),
+            group(
+                PatternKind::Pair,
+                vec![vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Four, Suit::Clubs),
+                ]],
+            ),
+            group(
+                PatternKind::Pair,
+                vec![straight([
+                    Rank::Three,
+                    Rank::Four,
+                    Rank::Five,
+                    Rank::Six,
+                    Rank::Seven,
+                ])],
+            ),
+            group(
+                PatternKind::Straight,
+                vec![vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Three, Suit::Clubs),
+                ]],
+            ),
+            group(
+                PatternKind::Straight,
+                vec![straight([
+                    Rank::Jack,
+                    Rank::Queen,
+                    Rank::King,
+                    Rank::Ace,
+                    Rank::Two,
+                ])],
+            ),
+            group(
+                PatternKind::Pair,
+                vec![
+                    vec![
+                        card(Rank::Three, Suit::Diamonds),
+                        card(Rank::Three, Suit::Clubs),
+                    ],
+                    vec![
+                        card(Rank::Four, Suit::Diamonds),
+                        card(Rank::Four, Suit::Clubs),
+                    ],
+                ],
+            ),
+            group(
+                PatternKind::Straight,
+                vec![
+                    straight([Rank::Three, Rank::Four, Rank::Five, Rank::Six, Rank::Seven]),
+                    straight([Rank::Four, Rank::Five, Rank::Six, Rank::Seven, Rank::Eight]),
+                ],
+            ),
+        ] {
+            assert_eq!(rank_span(&bogus), None, "{bogus:?}");
+        }
+        // Legal but unsorted options report their true span, and
+        // options agreeing on the span still name it.
+        let unsorted_pair = group(
+            PatternKind::Triple,
+            vec![vec![
+                card(Rank::Seven, Suit::Spades),
+                card(Rank::Seven, Suit::Diamonds),
+                card(Rank::Seven, Suit::Hearts),
+            ]],
+        );
+        assert_eq!(rank_span(&unsorted_pair), Some((Rank::Seven, Rank::Seven)));
+        let agreeing_straight = group(
+            PatternKind::Straight,
+            vec![
+                vec![
+                    card(Rank::Queen, Suit::Clubs),
+                    card(Rank::Eight, Suit::Hearts),
+                    card(Rank::Ten, Suit::Hearts),
+                    card(Rank::Nine, Suit::Diamonds),
+                    card(Rank::Jack, Suit::Diamonds),
+                ],
+                vec![
+                    card(Rank::Eight, Suit::Spades),
+                    card(Rank::Nine, Suit::Diamonds),
+                    card(Rank::Ten, Suit::Hearts),
+                    card(Rank::Jack, Suit::Diamonds),
+                    card(Rank::Queen, Suit::Clubs),
+                ],
+            ],
+        );
+        assert_eq!(
+            rank_span(&agreeing_straight),
+            Some((Rank::Eight, Rank::Queen))
+        );
     }
 }
