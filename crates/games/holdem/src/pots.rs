@@ -348,10 +348,9 @@ fn finish_layer(
             dekki_ledger::eligible_for_layer(
                 amount,
                 run_end,
-                dekki_ledger::seat_is_folded(
-                    u64::try_from(folded.iter().filter(|&folded| folded == &seat).count())
-                        .unwrap_or(u64::MAX),
-                ),
+                dekki_ledger::seat_is_folded(crate::count_u64(
+                    folded.iter().filter(|&listed| listed == &seat).count(),
+                )),
             )
         })
         .map(|(seat, _)| seat)

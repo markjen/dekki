@@ -3969,3 +3969,41 @@ verus! {
         folded_occurrences >= 1
     }
 }
+
+/// Whether a seat is one of the listed eligible seats
+/// for a hand: exactly when the seat occurs at least
+/// once in the eligible list (`eligible_occurrences
+/// >= 1`). The eligible seats are the seats holding
+/// chips, dealt in and able to hold the button — the
+/// listed-membership half of [`seat_is_eligible`]
+/// (the holds-chips half) — so only a listed seat may
+/// be picked as the next eligible seat clockwise or
+/// accepted as the button; a seat absent from the
+/// list holds no chips in this hand and must never
+/// post a blind or hold the button. The Hold'em
+/// module calls this on the count of the seat's
+/// occurrences in the eligible list for those two
+/// membership checks, so they key on the proved
+/// predicate rather than inline membership checks —
+/// the eligible-membership sibling of
+/// [`seat_is_listed_contender`] (showdown membership)
+/// and [`seat_is_folded`] (folded membership).
+#[cfg(not(dekki_verus))]
+pub fn seat_is_listed_eligible(eligible_occurrences: u64) -> bool {
+    eligible_occurrences >= 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning listed-eligible membership to exactly at least
+// one occurrence in the eligible list, so a seat absent from it can
+// never pass as eligible and a listed eligible seat can never be
+// skipped as absent.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_is_listed_eligible(eligible_occurrences: u64) -> (result: bool)
+        ensures
+            result == (eligible_occurrences >= 1),
+    {
+        eligible_occurrences >= 1
+    }
+}
