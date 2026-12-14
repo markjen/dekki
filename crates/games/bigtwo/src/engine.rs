@@ -182,6 +182,17 @@ impl BigTwoState {
         matches!(self.phase, Phase::Done)
     }
 
+    /// Whether the opening play of this hand has been made. Unlike
+    /// [`BigTwoState::opening_card_required`], this names the stored
+    /// fact under every opening rule: under
+    /// [`OpeningRule::PreviousWinnerLeads`] no play must contain 3♦,
+    /// so `opening_card_required` is false both before and after the
+    /// opening play and cannot tell the two apart.
+    #[must_use]
+    pub const fn opening_done(&self) -> bool {
+        self.opening_done
+    }
+
     /// Whether the next play must still contain 3♦: hand 1 before its
     /// opening play.
     #[must_use]
