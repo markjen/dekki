@@ -122,6 +122,29 @@ impl BigTwoRun {
         self.results.last().and_then(HandResult::winner)
     }
 
+    /// The previous hand's winner, strictly validated: the
+    /// outer `Option` says whether this run's history can be
+    /// trusted at all, and the inner one is exactly
+    /// [`Self::previous_winner`]. That helper reports `None`
+    /// both for a fresh run, where no hand has completed,
+    /// and for a run whose numbering disagrees with its
+    /// results, that carries a recorded result not genuine
+    /// under either ending, or whose recorded results
+    /// disagree with the hands it folded, so a caller
+    /// rendering or persisting who leads next cannot tell
+    /// "no hands yet" from "this history cannot be
+    /// trusted". Like [`Self::validated_standings`], this
+    /// reports no answer at all (outer `None`) for such a
+    /// disowned run; a fresh run reports `Some(None)`, and
+    /// a genuine run with completed hands reports
+    /// `Some(Some(seat))` for the last recorded hand's
+    /// winner, genuine under either ending.
+    #[must_use]
+    pub fn validated_previous_winner(&self) -> Option<Option<Seat>> {
+        self.completed_hands()?;
+        Some(self.previous_winner())
+    }
+
     /// The config for the next hand: when `three_diamonds_every_hand` is
     /// false (official default), 3♦ opens hand 1 and the previous hand's
     /// 1st-place finisher leads every later hand with any legal combination;
@@ -2834,6 +2857,108 @@ mod tests {
             assert_eq!(run.validated_wins_for(seat), None, "seat {seat:?}");
         }
         assert_eq!(run.validated_wins_for(Seat(0)), None);
+    }
+
+    #[test]
+    fn validated_previous_winner_names_genuine_winner_and_refuses_the_rest() {
+        // `previous_winner` reports `None` both for a fresh
+        // run and for a disowned one, indistinguishable.
+        // `validated_previous_winner` must instead name the
+        // last winner of every genuine run exactly —
+        // genuine results of either ending included,
+        // matching `previous_winner` and `winner_for_hand`
+        // of the last completed hand, with `Some(None)` for
+        // a fresh run — and refuse a run with a bogus
+        // recorded result or numbering that disagrees with
+        // the results, matching `completed_hands`.
+        let standard = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        let stop_on_first_out = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [4, 0, 5, 3],
+        };
+        let bogus = HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        let run_with = |results: Vec<HandResult>, hand_number: u32| BigTwoRun {
+            results,
+            hand_number,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        // A fresh run genuinely has no previous winner,
+        // distinct from a disowned run's refusal.
+        assert_eq!(BigTwoRun::new().previous_winner(), None);
+        assert_eq!(BigTwoRun::new().validated_previous_winner(), Some(None));
+        let mixed = run_with(vec![standard, stop_on_first_out], 3);
+        assert_eq!(mixed.validated_previous_winner(), Some(Some(Seat(2))));
+        assert_eq!(
+            mixed.validated_previous_winner(),
+            Some(mixed.previous_winner())
+        );
+        assert_eq!(
+            mixed.validated_previous_winner(),
+            Some(mixed.winner_for_hand(mixed.completed_hands().expect("completed hands")))
+        );
+        // One bogus result disowns the previous winner,
+        // including when the last recorded result is the
+        // genuine one, where `previous_winner` alone
+        // already reports the same `None` as a fresh run.
+        for results in [
+            vec![mixed.results[0].clone(), bogus.clone()],
+            vec![bogus, mixed.results[1].clone()],
+        ] {
+            let with_bogus = run_with(results, 3);
+            assert_eq!(with_bogus.previous_winner(), None);
+            assert_eq!(with_bogus.validated_previous_winner(), None);
+        }
+        // Numbering that disagrees with the results
+        // disowns the previous winner too, in either
+        // direction.
+        for hand_number in [0, 1, 2, 4, u32::MAX] {
+            let inconsistent = run_with(mixed.results.clone(), hand_number);
+            assert_eq!(inconsistent.previous_winner(), None);
+            assert_eq!(
+                inconsistent.validated_previous_winner(),
+                None,
+                "run numbered {hand_number}"
+            );
+        }
+    }
+
+    #[test]
+    fn validated_previous_winner_counts_folded_hands_until_the_record_is_replaced() {
+        // A run that folded real hands names its previous
+        // winner; if the recorded results are then
+        // replaced, the folded history disowns the run and
+        // it reports no answer at all —
+        // `validated_previous_winner` must follow
+        // `completed_hands` through both, where
+        // `previous_winner` alone would report the same
+        // `None` as a fresh run.
+        let mut entropy = DeterministicEntropy::new(21);
+        let mut run = BigTwoRun::new();
+        assert_eq!(run.validated_previous_winner(), Some(None));
+        for _ in 0..2 {
+            let dealt = run.start_hand(&mut entropy).expect("next hand");
+            let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+            run.finish_hand(&state, &cards).expect("fold the hand");
+            assert_eq!(run.validated_previous_winner(), Some(run.previous_winner()));
+            assert!(matches!(run.validated_previous_winner(), Some(Some(_))));
+        }
+        run.results[0] = HandResult {
+            finish_order: vec![Seat(1), Seat(2), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        // The replacement is genuine on its own, so only
+        // the folded-history check can refuse the winner.
+        assert_eq!(run.previous_winner(), None);
+        assert_eq!(run.validated_previous_winner(), None);
     }
 
     #[test]
