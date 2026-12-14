@@ -18,17 +18,17 @@ use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     aggressor_consistent, all_in_is_call, best_rank, betting_is_live, betting_resumes,
     blind_payment, blind_raise_consistent, call_payment, capped_seat_count, check_is_free,
-    chips_conserved, contributes_to_layer, contribution_after_excess_return,
-    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, eligible_for_layer, extend_layer_amount, hand_must_reveal,
-    has_enough_players, is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated,
-    is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
-    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
-    offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
-    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
-    seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other, seat_needs_action,
-    seat_number_is_valid, seat_owes_chips, showdown_is_all_in, split_pot,
-    stack_after_excess_return, stack_after_moving_to_pot, stacks_match_seats,
+    chips_conserved, contributes_to_layer, contribution_after_excess_debit,
+    contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
+    count_contributor, count_winner, current_bet_consistent, eligible_for_layer,
+    extend_layer_amount, hand_must_reveal, has_enough_players, is_fold_win, is_heads_up,
+    is_new_level, is_refund_layer, is_seated, is_tied_best, last_acted_marker_consistent,
+    layer_amount, max_wager_target, may_raise_after, min_full_wager_target, next_clockwise_seat,
+    next_last_full_raise, odd_chip_distance, offered_all_in_total, opening_current_bet,
+    pot_holds_chips, river_aggressor_consistent, same_contributor_membership, seat_can_act,
+    seat_count_is_valid, seat_holds_turn, seat_is_all_in, seat_is_contender, seat_is_eligible,
+    seat_is_other, seat_needs_action, seat_number_is_valid, seat_owes_chips, showdown_is_all_in,
+    split_pot, stack_after_excess_return, stack_after_moving_to_pot, stacks_match_seats,
     street_bet_after_moving_to_pot, street_ready_to_close, uncalled_excess_amount,
     uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
     wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
@@ -3012,6 +3012,40 @@ fn stack_after_excess_return_credits_exactly_and_refuses_overflow() {
             stack_after_excess_return(stack, excess),
             stack.checked_add(excess),
             "{stack} after excess return of {excess}"
+        );
+    }
+}
+
+#[test]
+fn contribution_after_excess_debit_debits_exactly_and_refuses_overdraw() {
+    // The Verus contract (#79) pins the new contribution to
+    // exactly the old contribution minus the excess returned
+    // when the excess fits — the debit removes precisely the
+    // chips the stack credit returns — and to refusal exactly
+    // when the excess exceeds the contribution. These cases
+    // pin the same debit at the API the Hold'em street close
+    // calls.
+    assert_eq!(contribution_after_excess_debit(250, 150), Some(100));
+    assert_eq!(contribution_after_excess_debit(250, 250), Some(0));
+    assert_eq!(contribution_after_excess_debit(250, 0), Some(250));
+    assert_eq!(contribution_after_excess_debit(0, 0), Some(0));
+    // An excess above the contribution is refused instead of
+    // wrapping (unlike the saturating virtual return).
+    assert_eq!(contribution_after_excess_debit(100, 101), None);
+    assert_eq!(contribution_after_excess_debit(0, 1), None);
+    assert_eq!(contribution_after_excess_debit(0, u64::MAX), None);
+    // Extremes stay exact when the excess fits.
+    assert_eq!(contribution_after_excess_debit(u64::MAX, 0), Some(u64::MAX));
+    assert_eq!(contribution_after_excess_debit(u64::MAX, u64::MAX), Some(0));
+    assert_eq!(
+        contribution_after_excess_debit(u64::MAX, u64::MAX - 1),
+        Some(1)
+    );
+    for (contribution, excess) in [(1, 1), (2, 1), (6, 9), (10, 9), (100, 40)] {
+        assert_eq!(
+            contribution_after_excess_debit(contribution, excess),
+            contribution.checked_sub(excess),
+            "{contribution} after excess debit of {excess}"
         );
     }
 }

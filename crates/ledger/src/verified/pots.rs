@@ -176,7 +176,12 @@
 //! stack after the uncalled-excess return
 //! ([`stack_after_excess_return`]: crediting the owner's stack
 //! by the excess returned at street close is exact, and a sum
-//! above `u64::MAX` is refused instead of wrapping).
+//! above `u64::MAX` is refused instead of wrapping), and the
+//! contribution after the uncalled-excess debit
+//! ([`contribution_after_excess_debit`]: debiting the owner's
+//! contribution by the excess returned at street close is
+//! exact, and an excess above the contribution is refused
+//! instead of wrapping).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
 //! Hold'em module under proptest.
@@ -3020,5 +3025,47 @@ verus! {
             },
     {
         stack.checked_add(excess)
+    }
+}
+
+/// A seat's hand contribution after the uncalled excess is
+/// debited from it at street close: the excess was escrowed
+/// from that same seat earlier on the street and no other
+/// seat matched it, so removing it from the contribution
+/// must neither create nor destroy chips — it is the debit
+/// leg beside the stack credit, and the chips removed are
+/// exactly the ones the stack credit returns and the pot
+/// never held. Engine states keep the excess within the
+/// contribution it came from, so the debit is an exact
+/// subtraction; a restored state whose excess exceeds the
+/// contribution is refused (`None`) instead of wrapping or
+/// panicking. This is the exact street-close debit, unlike
+/// the saturating virtual return
+/// ([`contribution_after_excess_return`]) used for the
+/// mid-hand pot view. The Hold'em module calls this for the
+/// contribution debit in its street close, so it keys on the
+/// proved debit rather than inline checked arithmetic.
+#[cfg(not(dekki_verus))]
+pub fn contribution_after_excess_debit(contribution: u64, excess: u64) -> Option<u64> {
+    contribution.checked_sub(excess)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the new contribution to exactly the old
+// contribution minus the excess returned when the excess fits —
+// so the debit removes precisely the chips the stack credit
+// returns — and to refusal exactly when the excess exceeds the
+// contribution, so the return can neither wrap nor destroy
+// chips the pot decomposition still counts.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn contribution_after_excess_debit(contribution: u64, excess: u64) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => excess > contribution,
+                Some(remaining) => remaining + excess == contribution,
+            },
+    {
+        contribution.checked_sub(excess)
     }
 }
