@@ -53,6 +53,26 @@ pub struct Combination {
 }
 
 impl CombinationKind {
+    /// How many cards a combination of this kind holds: 1, 2 or 3 for
+    /// a single, pair or triple, 5 for every five-card kind. A pure
+    /// function of the kind, like [`CombinationKind::category`]: a
+    /// hand-built [`Combination`] whose cards do not match its kind
+    /// still reports the kind's count, not its cards' length. Two
+    /// combinations can only beat each other when their counts match.
+    #[must_use]
+    pub const fn card_count(self) -> usize {
+        match self {
+            Self::Single => 1,
+            Self::Pair => 2,
+            Self::Triple => 3,
+            Self::Straight
+            | Self::Flush
+            | Self::FullHouse
+            | Self::FourOfAKind
+            | Self::StraightFlush => 5,
+        }
+    }
+
     /// Five-card category, low to high: straight 1, flush 2, full house 3,
     /// four of a kind 4, straight flush 5. Zero for 1-, 2- and 3-card
     /// combinations. Matches `FiveCardCategory` in `spec/BigTwo.tla`.
