@@ -4077,3 +4077,41 @@ verus! {
         ranked_occurrences >= 1
     }
 }
+
+/// Whether a seat is a contributor: exactly when
+/// the seat occurs at least once among the
+/// contribution entries
+/// (`contributor_occurrences >= 1`). Only a
+/// contributor has a recorded contribution to
+/// adjust — a seat with no contribution entry has
+/// nothing to debit the uncalled excess from and
+/// must be skipped before that adjustment, never
+/// credited or debited on an absent entry. The
+/// Hold'em module calls this on the count of the
+/// seat's occurrences among the contribution
+/// entries for that lookup check in
+/// `current_pots`, so it keys on the proved
+/// predicate rather than an inline lookup miss —
+/// the contributor-membership sibling of
+/// [`seat_is_ranked`] (ranked membership) and
+/// [`has_run_contributor`] (the any-contributor
+/// half).
+#[cfg(not(dekki_verus))]
+pub fn seat_is_contributor(contributor_occurrences: u64) -> bool {
+    contributor_occurrences >= 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning contributor membership to exactly at least one
+// occurrence among the contribution entries, so a seat with no
+// contribution entry can never pass as a contributor and a
+// contributor can never be skipped as absent.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_is_contributor(contributor_occurrences: u64) -> (result: bool)
+        ensures
+            result == (contributor_occurrences >= 1),
+    {
+        contributor_occurrences >= 1
+    }
+}

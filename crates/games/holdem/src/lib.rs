@@ -1295,7 +1295,19 @@ impl Holdem {
         let mut contributions: Vec<(Seat, u64)> = (1..=state.seats())
             .map(|n| (Seat(n), state.contribution[State::idx(Seat(n))]))
             .collect();
+        // Contributor membership is the Verus-proved
+        // `seat_is_contributor` (#79): only a seat with
+        // a contribution entry has a contribution to
+        // return the uncalled excess from, so a seat
+        // with no entry is skipped exactly as the
+        // inline lookup miss skipped it.
         if let Some((seat, excess)) = state.uncalled_excess()
+            && dekki_ledger::seat_is_contributor(count_u64(
+                contributions
+                    .iter()
+                    .filter(|(holder, _)| *holder == seat)
+                    .count(),
+            ))
             && let Some(entry) = contributions.iter_mut().find(|(holder, _)| *holder == seat)
         {
             // The virtual return is the Verus-proved
