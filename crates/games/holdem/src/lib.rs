@@ -2146,6 +2146,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn count_u64_is_exact_and_saturates_at_the_top() {
+        // The conversion every count fed to a Verus-proved
+        // predicate goes through (#79): exact for real counts,
+        // and the largest count stays the largest `u64` rather
+        // than wrapping to a small one a `>= 1` membership
+        // predicate would misread.
+        assert_eq!(count_u64(0), 0);
+        assert_eq!(count_u64(1), 1);
+        assert_eq!(count_u64(MAX_SEATS), 10);
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(count_u64(usize::MAX), u64::MAX);
+    }
+
     fn dealt(seed: u64, seats: u8, stacks: &[u64], button: Seat) -> (State, HandCards) {
         let mut entropy = DeterministicEntropy::new(seed);
         let dealt = Holdem
