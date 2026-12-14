@@ -3497,3 +3497,32 @@ verus! {
         ranked_count >= 1
     }
 }
+
+/// Whether a pot layer has anyone who can win it: exactly
+/// when at least one eligible contender remains after the
+/// contributor and folded filtering (`eligible_count >= 1`).
+/// With nobody eligible there is no winner to select, so
+/// `finish_layer` refunds the layer to its first contributor
+/// instead of dropping its chips. The Hold'em module calls
+/// this on the eligible count for that fallback, so the
+/// no-eligible decision keys on the proved predicate rather
+/// than an inline emptiness check — the pot-layer sibling of
+/// [`has_ranked_contender`] and [`eligible_for_layer`].
+#[cfg(not(dekki_verus))]
+pub fn has_eligible_contender(eligible_count: u64) -> bool {
+    eligible_count >= 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning a winnable layer to exactly at least one
+// eligible contender, so a layer nobody can win can never pass
+// as winnable.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn has_eligible_contender(eligible_count: u64) -> (result: bool)
+        ensures
+            result == (eligible_count >= 1),
+    {
+        eligible_count >= 1
+    }
+}

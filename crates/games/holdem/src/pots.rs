@@ -37,8 +37,9 @@
 //! `dekki_ledger::count_contributor`,
 //! `dekki_ledger::count_winner`,
 //! `dekki_ledger::is_seated`,
-//! `dekki_ledger::pot_holds_chips`, and
-//! `dekki_ledger::seat_number_is_valid`
+//! `dekki_ledger::pot_holds_chips`,
+//! `dekki_ledger::seat_number_is_valid`, and
+//! `dekki_ledger::has_eligible_contender`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
 //! (refusing overflow), extending a merged run by one
@@ -73,7 +74,10 @@
 //! `Seats`, which the button, the folded seats, and every
 //! contribution and rank seat must lie in), and payee-seat
 //! validity to exactly a positive seat number (seats are
-//! 1-based, so Seat(0) can never be paid a refund or a share).
+//! 1-based, so Seat(0) can never be paid a refund or a share), and
+//! a winnable layer to exactly at least one eligible contender
+//! (the model's `Contenders` set being non-empty, which decides
+//! winner selection versus the fallback refund).
 //! Whole-decomposition conservation is still checked here with proptest,
 //! the fallback recorded in #46; a Verus proof of that remainder
 //! remains open on #79.
@@ -342,7 +346,12 @@ fn finish_layer(
             refund_to: Some(contributors[0].0),
         });
     }
-    if eligible.is_empty() {
+    // Whether anyone can win this layer is the Verus-proved
+    // `has_eligible_contender` (#79): with no eligible
+    // contender there is no winner to select, so the layer
+    // refunds instead of dropping its chips; with at least
+    // one, winner selection proceeds exactly as before.
+    if !dekki_ledger::has_eligible_contender(u64::try_from(eligible.len()).unwrap_or(u64::MAX)) {
         // Unreachable for engine-produced contributions (see `decompose`):
         // refund rather than drop chips, so conservation still holds.
         return Ok(Pot {
