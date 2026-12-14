@@ -1484,7 +1484,14 @@ impl Holdem {
             .try_fold(0u64, |sum, &chips| sum.checked_add(chips))
             .ok_or(Error::Overflow)?;
         let i = State::idx(winner);
-        state.stacks[i] = state.stacks[i].checked_add(amount).ok_or(Error::Overflow)?;
+        // The whole-pot credit is the Verus-proved
+        // `stack_after_fold_win` (#79): exact when the stack
+        // plus the pot fits (engine states keep both within
+        // the chips issued at the deal), refused for a
+        // restored state whose sum overflows, so the payout
+        // neither wraps nor invents chips.
+        state.stacks[i] =
+            dekki_ledger::stack_after_fold_win(state.stacks[i], amount).ok_or(Error::Overflow)?;
         state.contribution = [0; MAX_SEATS];
         state.street_bet = [0; MAX_SEATS];
         state.current_bet = 0;
