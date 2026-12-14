@@ -159,15 +159,17 @@
 //! seat-number-from-index offset
 //! [`seat_number_from_index`], and the
 //! seat-index-from-number offset
-//! [`seat_index_from_number`] (#79).
+//! [`seat_index_from_number`], and the
+//! capped seat value for `u8` storage
+//! [`capped_seat_value`] (#79).
 
 mod verified;
 
 pub use verified::pots::{
     add_credit_amount, aggressor_consistent, all_in_is_call, best_rank, betting_is_live,
     betting_resumes, blind_payment, blind_raise_consistent, blinds_are_valid, board_card_count,
-    board_is_complete, burn_card_count, call_payment, capped_seat_count, check_is_free,
-    chips_conserved, conserved_total_after_chips, contributes_to_layer,
+    board_is_complete, burn_card_count, call_payment, capped_seat_count, capped_seat_value,
+    check_is_free, chips_conserved, conserved_total_after_chips, contributes_to_layer,
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, eligible_for_layer, extend_layer_amount,

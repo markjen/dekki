@@ -18,11 +18,12 @@ use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     aggressor_consistent, all_in_is_call, best_rank, betting_is_live, betting_resumes,
     blind_payment, blind_raise_consistent, blinds_are_valid, board_card_count, board_is_complete,
-    burn_card_count, call_payment, capped_seat_count, check_is_free, chips_conserved,
-    conserved_total_after_chips, contributes_to_layer, contribution_after_excess_debit,
-    contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
-    count_contributor, count_winner, current_bet_consistent, eligible_for_layer,
-    extend_layer_amount, fold_win_pot_after_contribution, hand_must_reveal, has_contribution_level,
+    burn_card_count, call_payment, capped_seat_count, capped_seat_value, check_is_free,
+    chips_conserved, conserved_total_after_chips, contributes_to_layer,
+    contribution_after_excess_debit, contribution_after_excess_return,
+    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
+    current_bet_consistent, eligible_for_layer, extend_layer_amount,
+    fold_win_pot_after_contribution, hand_must_reveal, has_contribution_level,
     has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
     has_winner, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
     is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
@@ -3803,4 +3804,27 @@ fn seat_index_from_number_is_zero_based_and_never_wraps() {
         assert_eq!(seat_index_from_number(seat_number_from_index(index)), index);
     }
     assert!(!is_seated(seat_index_from_number(0), 10));
+}
+
+#[test]
+fn capped_seat_value_is_exact_within_u8_and_saturates_above() {
+    // The Verus contract (#79) pins the cap to exactly the
+    // value at or below the u8 ceiling and to the ceiling
+    // above it. These cases pin the same cap at the API
+    // the Hold'em module calls for its u8 seat conversion.
+    for value in [0, 1, 2, 9, 10, 254, 255] {
+        assert_eq!(capped_seat_value(value), value, "value {value}");
+    }
+    for value in [256, 257, 512, u64::MAX] {
+        assert_eq!(capped_seat_value(value), 255, "value {value}");
+    }
+    // A capped oversized value stays past every real seat
+    // instead of wrapping onto one, while real seats and
+    // counts pass through seated.
+    assert!(!is_seated(capped_seat_value(256), 10));
+    assert!(is_seated(capped_seat_value(10), 10));
+    assert_eq!(
+        capped_seat_value(seat_number_from_index(9)),
+        seat_number_from_index(9)
+    );
 }
