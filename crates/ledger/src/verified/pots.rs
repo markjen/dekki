@@ -172,6 +172,10 @@
 //! contribution after moving chips into the pot
 //! ([`contribution_after_moving_to_pot`]: crediting a seat's
 //! hand contribution by the amount escrowed is exact, and a sum
+//! above `u64::MAX` is refused instead of wrapping), and the
+//! stack after the uncalled-excess return
+//! ([`stack_after_excess_return`]: crediting the owner's stack
+//! by the excess returned at street close is exact, and a sum
 //! above `u64::MAX` is refused instead of wrapping).
 //! The Hold'em module calls them instead of comparing or
 //! multiplying inline. Whole-decomposition conservation stays in the
@@ -2976,5 +2980,45 @@ verus! {
             },
     {
         contribution.checked_add(amount)
+    }
+}
+
+/// A seat's stack after the uncalled excess returns to it at
+/// street close: the excess was escrowed from that same stack
+/// earlier on the street and no other seat matched it, so
+/// crediting it back must neither create nor destroy chips —
+/// it is the return leg beside the contribution debit, and
+/// the returned chips are exactly the ones the pot never
+/// held. Engine states keep the stack plus the excess within
+/// the chips issued at the deal, so the credit is an exact
+/// addition; a restored state whose stack plus the excess
+/// overflows `u64` is refused (`None`) instead of wrapping
+/// or panicking. The Hold'em module calls this for the stack
+/// credit in its street close, so it keys on the proved
+/// credit rather than inline checked arithmetic.
+#[cfg(not(dekki_verus))]
+pub fn stack_after_excess_return(stack: u64, excess: u64) -> Option<u64> {
+    stack.checked_add(excess)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the new stack to exactly the old stack plus the
+// excess returned when that sum fits — so the credit returns
+// precisely the chips the excess debit removes from the
+// contribution — and to refusal exactly when the sum overflows
+// `u64`, so the return can neither wrap nor invent chips.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn stack_after_excess_return(stack: u64, excess: u64) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => (stack as int) + (excess as int) > u64::MAX as int,
+                Some(total) =>
+                    (total as int) == (stack as int) + (excess as int)
+                    && total >= stack
+                    && total >= excess,
+            },
+    {
+        stack.checked_add(excess)
     }
 }

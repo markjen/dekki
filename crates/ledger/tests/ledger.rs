@@ -28,10 +28,10 @@ use dekki_ledger::{
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
     seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other, seat_needs_action,
     seat_number_is_valid, seat_owes_chips, showdown_is_all_in, split_pot,
-    stack_after_moving_to_pot, stacks_match_seats, street_bet_after_moving_to_pot,
-    street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
-    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
-    wager_target_is_legal, winner_share,
+    stack_after_excess_return, stack_after_moving_to_pot, stacks_match_seats,
+    street_bet_after_moving_to_pot, street_ready_to_close, uncalled_excess_amount,
+    uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
+    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -2982,6 +2982,36 @@ fn contribution_after_moving_to_pot_credits_exactly_and_refuses_overflow() {
             contribution_after_moving_to_pot(contribution, amount),
             contribution.checked_add(amount),
             "{contribution} after moving {amount} to the pot"
+        );
+    }
+}
+
+#[test]
+fn stack_after_excess_return_credits_exactly_and_refuses_overflow() {
+    // The Verus contract (#79) pins the new stack to exactly
+    // the old stack plus the excess returned when that sum
+    // fits — the credit returns precisely the chips the
+    // excess debit removes from the contribution — and to
+    // refusal exactly when the sum overflows. These cases pin
+    // the same credit at the API the Hold'em street close
+    // calls.
+    assert_eq!(stack_after_excess_return(100, 50), Some(150));
+    assert_eq!(stack_after_excess_return(150, 0), Some(150));
+    assert_eq!(stack_after_excess_return(0, 50), Some(50));
+    assert_eq!(stack_after_excess_return(0, 0), Some(0));
+    // A sum above u64::MAX is refused instead of wrapping.
+    assert_eq!(stack_after_excess_return(u64::MAX, 1), None);
+    assert_eq!(stack_after_excess_return(1, u64::MAX), None);
+    assert_eq!(stack_after_excess_return(u64::MAX, u64::MAX), None);
+    // Extremes stay exact when the sum fits.
+    assert_eq!(stack_after_excess_return(u64::MAX, 0), Some(u64::MAX));
+    assert_eq!(stack_after_excess_return(0, u64::MAX), Some(u64::MAX));
+    assert_eq!(stack_after_excess_return(u64::MAX - 1, 1), Some(u64::MAX));
+    for (stack, excess) in [(1, 1), (2, 1), (6, 9), (10, 9), (100, 40)] {
+        assert_eq!(
+            stack_after_excess_return(stack, excess),
+            stack.checked_add(excess),
+            "{stack} after excess return of {excess}"
         );
     }
 }
