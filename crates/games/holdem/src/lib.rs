@@ -1261,9 +1261,16 @@ impl Holdem {
         state.street_bet[i] =
             dekki_ledger::street_bet_after_moving_to_pot(state.street_bet[i], amount)
                 .ok_or(Error::Overflow)?;
-        state.contribution[i] = state.contribution[i]
-            .checked_add(amount)
-            .ok_or(Error::Overflow)?;
+        // The contribution credit is the Verus-proved
+        // `contribution_after_moving_to_pot` (#79): exact when
+        // the sum fits (engine states keep it within the
+        // chips issued at the deal), refused for a restored
+        // state whose contribution plus the amount moved
+        // overflows, so the credit neither wraps nor invents
+        // chips for the pot decomposition.
+        state.contribution[i] =
+            dekki_ledger::contribution_after_moving_to_pot(state.contribution[i], amount)
+                .ok_or(Error::Overflow)?;
         Ok(())
     }
 

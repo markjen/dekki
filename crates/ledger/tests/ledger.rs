@@ -19,10 +19,10 @@ use dekki_ledger::{
     aggressor_consistent, all_in_is_call, best_rank, betting_is_live, betting_resumes,
     blind_payment, blind_raise_consistent, call_payment, capped_seat_count, check_is_free,
     chips_conserved, contributes_to_layer, contribution_after_excess_return,
-    contribution_consistent, count_contributor, count_winner, current_bet_consistent,
-    eligible_for_layer, extend_layer_amount, hand_must_reveal, has_enough_players, is_fold_win,
-    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
-    last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
+    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
+    current_bet_consistent, eligible_for_layer, extend_layer_amount, hand_must_reveal,
+    has_enough_players, is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated,
+    is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
@@ -2944,6 +2944,44 @@ fn street_bet_after_moving_to_pot_credits_exactly_and_refuses_overflow() {
             street_bet_after_moving_to_pot(street_bet, amount),
             street_bet.checked_add(amount),
             "{street_bet} after moving {amount} to the pot"
+        );
+    }
+}
+
+#[test]
+fn contribution_after_moving_to_pot_credits_exactly_and_refuses_overflow() {
+    // The Verus contract (#79) pins the new contribution to
+    // exactly the old contribution plus the amount moved when
+    // that sum fits — the credit adds precisely the chips the
+    // stack debit escrowed — and to refusal exactly when the
+    // sum overflows. These cases pin the same credit at the
+    // API the Hold'em escrow move calls.
+    assert_eq!(contribution_after_moving_to_pot(100, 150), Some(250));
+    assert_eq!(contribution_after_moving_to_pot(250, 0), Some(250));
+    assert_eq!(contribution_after_moving_to_pot(0, 250), Some(250));
+    assert_eq!(contribution_after_moving_to_pot(0, 0), Some(0));
+    // A sum above u64::MAX is refused instead of wrapping.
+    assert_eq!(contribution_after_moving_to_pot(u64::MAX, 1), None);
+    assert_eq!(contribution_after_moving_to_pot(1, u64::MAX), None);
+    assert_eq!(contribution_after_moving_to_pot(u64::MAX, u64::MAX), None);
+    // Extremes stay exact when the sum fits.
+    assert_eq!(
+        contribution_after_moving_to_pot(u64::MAX, 0),
+        Some(u64::MAX)
+    );
+    assert_eq!(
+        contribution_after_moving_to_pot(0, u64::MAX),
+        Some(u64::MAX)
+    );
+    assert_eq!(
+        contribution_after_moving_to_pot(u64::MAX - 1, 1),
+        Some(u64::MAX)
+    );
+    for (contribution, amount) in [(1, 1), (2, 1), (6, 9), (10, 9), (100, 40)] {
+        assert_eq!(
+            contribution_after_moving_to_pot(contribution, amount),
+            contribution.checked_add(amount),
+            "{contribution} after moving {amount} to the pot"
         );
     }
 }

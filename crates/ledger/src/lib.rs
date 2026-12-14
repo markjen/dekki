@@ -109,8 +109,10 @@
 //! the uncalled-excess return
 //! [`contribution_after_excess_return`], the stack after
 //! moving chips into the pot [`stack_after_moving_to_pot`],
-//! and the street bet after moving chips into the pot
-//! [`street_bet_after_moving_to_pot`] (#79).
+//! the street bet after moving chips into the pot
+//! [`street_bet_after_moving_to_pot`], and the contribution
+//! after moving chips into the pot
+//! [`contribution_after_moving_to_pot`] (#79).
 
 mod verified;
 
@@ -118,10 +120,10 @@ pub use verified::pots::{
     add_credit_amount, aggressor_consistent, all_in_is_call, best_rank, betting_is_live,
     betting_resumes, blind_payment, blind_raise_consistent, call_payment, capped_seat_count,
     check_is_free, chips_conserved, contributes_to_layer, contribution_after_excess_return,
-    contribution_consistent, count_contributor, count_winner, current_bet_consistent,
-    eligible_for_layer, extend_layer_amount, hand_must_reveal, has_enough_players, is_fold_win,
-    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
-    last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
+    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
+    current_bet_consistent, eligible_for_layer, extend_layer_amount, hand_must_reveal,
+    has_enough_players, is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated,
+    is_tied_best, last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
