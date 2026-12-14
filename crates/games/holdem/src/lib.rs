@@ -1402,9 +1402,17 @@ impl Holdem {
                 // wraps nor invents chips.
                 state.stacks[i] = dekki_ledger::stack_after_excess_return(state.stacks[i], amount)
                     .ok_or(Error::Overflow)?;
-                state.contribution[i] = state.contribution[i]
-                    .checked_sub(amount)
-                    .ok_or(Error::Overflow)?;
+                // The contribution debit beside it is the
+                // Verus-proved `contribution_after_excess_debit`
+                // (#79): exact when the excess fits within the
+                // contribution it was escrowed into (engine
+                // states keep it there), refused for a restored
+                // state whose excess exceeds the contribution,
+                // so the return neither wraps nor destroys
+                // chips the pot still counts.
+                state.contribution[i] =
+                    dekki_ledger::contribution_after_excess_debit(state.contribution[i], amount)
+                        .ok_or(Error::Overflow)?;
             }
             events.push(Event::StreetClosed {
                 street: state.street,
