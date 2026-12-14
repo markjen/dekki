@@ -192,6 +192,29 @@ impl BigTwoRun {
         Some(self.standings()[seat_index(seat)])
     }
 
+    /// Run standings, strictly validated: hand wins per seat, in
+    /// seat order, or no standings at all. [`Self::standings`]
+    /// filters a recorded result not genuine under either ending
+    /// out of the tally and reports `[0; 4]` for a run whose
+    /// numbering or folded history disowns its results, so its
+    /// answer for a disowned run is indistinguishable from a
+    /// fresh run's — a caller rendering or persisting the
+    /// standings cannot tell "no hands yet" from "this history
+    /// cannot be trusted". Like [`Self::completed_hands`], this
+    /// reports no standings when the numbering disagrees with
+    /// the results, when any recorded result is not genuine
+    /// under either ending, or when the recorded results
+    /// disagree with the hands this run folded; a fresh run
+    /// reports `Some([0; 4])`, and a genuine run's standings
+    /// are exactly [`Self::standings`] (every recorded result
+    /// counts, so the entries sum to
+    /// [`Self::completed_hands`]).
+    #[must_use]
+    pub fn validated_standings(&self) -> Option<[u32; SEATS as usize]> {
+        self.completed_hands()?;
+        Some(self.standings())
+    }
+
     /// The recorded result of 1-based hand `hand`: hand 1 is the
     /// first completed hand, and the last recorded hand is
     /// `hand_number - 1`. The fields are public, so indexing
@@ -2548,6 +2571,108 @@ mod tests {
                 "hand {hand}"
             );
         }
+    }
+
+    #[test]
+    fn validated_standings_names_genuine_standings_and_refuses_the_rest() {
+        // `standings` filters a non-genuine recorded result
+        // out of the tally and reports `[0; 4]` for a
+        // disowned run, indistinguishable from a fresh run.
+        // `validated_standings` must instead name the
+        // standings of every genuine run exactly — genuine
+        // results of either ending included, entries summing
+        // to `completed_hands` — and refuse a run with a
+        // bogus recorded result or numbering that disagrees
+        // with the results, matching `completed_hands`.
+        let standard = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        let stop_on_first_out = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [4, 0, 5, 3],
+        };
+        let bogus = HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        let run_with = |results: Vec<HandResult>, hand_number: u32| BigTwoRun {
+            results,
+            hand_number,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        // A fresh run has genuine (empty) standings, distinct
+        // from a disowned run's refusal.
+        assert_eq!(BigTwoRun::new().validated_standings(), Some([0; 4]));
+        let mixed = run_with(vec![standard, stop_on_first_out], 3);
+        assert_eq!(mixed.validated_standings(), Some([0, 1, 1, 0]));
+        assert_eq!(mixed.validated_standings(), Some(mixed.standings()));
+        assert_eq!(
+            mixed
+                .validated_standings()
+                .expect("genuine standings")
+                .iter()
+                .sum::<u32>(),
+            mixed.completed_hands().expect("completed hands")
+        );
+        for seat in all_seats_for_test() {
+            assert_eq!(
+                mixed.validated_standings().expect("genuine standings")[(seat.0 - 1) as usize],
+                mixed.wins_for(seat).expect("a seat"),
+                "seat {seat:?}"
+            );
+        }
+        // One bogus result disowns the standings, including
+        // the genuine win recorded before it, where
+        // `standings` alone would still count that win.
+        let with_bogus = run_with(vec![mixed.results[0].clone(), bogus], 3);
+        assert_eq!(with_bogus.standings(), [0, 0, 1, 0]);
+        assert_eq!(with_bogus.validated_standings(), None);
+        // Numbering that disagrees with the results disowns
+        // the standings too, in either direction.
+        for hand_number in [0, 1, 2, 4, u32::MAX] {
+            let inconsistent = run_with(mixed.results.clone(), hand_number);
+            assert_eq!(
+                inconsistent.validated_standings(),
+                None,
+                "run numbered {hand_number}"
+            );
+        }
+    }
+
+    #[test]
+    fn validated_standings_counts_folded_hands_until_the_record_is_replaced() {
+        // A run that folded real hands names its standings;
+        // if the recorded results are then replaced, the
+        // folded history disowns the run and it reports no
+        // standings — `validated_standings` must follow
+        // `completed_hands` through both.
+        let mut entropy = DeterministicEntropy::new(21);
+        let mut run = BigTwoRun::new();
+        for _ in 0..2 {
+            let dealt = run.start_hand(&mut entropy).expect("next hand");
+            let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+            run.finish_hand(&state, &cards).expect("fold the hand");
+        }
+        assert_eq!(run.validated_standings(), Some(run.standings()));
+        assert_eq!(
+            run.validated_standings()
+                .expect("genuine standings")
+                .iter()
+                .sum::<u32>(),
+            2
+        );
+        run.results[0] = HandResult {
+            finish_order: vec![Seat(1), Seat(2), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        // The replacement is genuine on its own, so only
+        // the folded-history check can refuse the standings.
+        assert_eq!(run.previous_winner(), None);
+        assert_eq!(run.validated_standings(), None);
     }
 
     #[test]
