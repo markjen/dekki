@@ -4202,3 +4202,39 @@ verus! {
         }
     }
 }
+
+/// A seat number, seat count, or seat distance capped at
+/// the `u8` ceiling seats are stored in: the value itself
+/// when it fits in a `u8`, and 255 when it does not. The
+/// proved seat helpers and the deal paths only produce
+/// values within the validated seat count, where this is
+/// exact; an oversized value saturates at the ceiling
+/// instead of truncating or wrapping onto a real seat,
+/// staying past every seat at the table. The Hold'em
+/// module calls this for its `u8` seat conversion, so it
+/// keys on the proved cap rather than inline conversion
+/// fallback.
+#[cfg(not(dekki_verus))]
+pub fn capped_seat_value(value: u64) -> u64 {
+    if value <= 255 { value } else { 255 }
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the cap to exactly the value at or below the u8
+// ceiling — so every real seat passes through unchanged — and to
+// the ceiling above it, never wrapping onto a real seat.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn capped_seat_value(value: u64) -> (result: u64)
+        ensures
+            result <= 255,
+            value <= 255 ==> result == value,
+            value > 255 ==> result == 255,
+    {
+        if value <= 255 {
+            value
+        } else {
+            255
+        }
+    }
+}

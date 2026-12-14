@@ -90,7 +90,11 @@ pub(crate) fn count_u64(count: usize) -> u64 {
 /// exact there, and a value too large for `u8` stays past
 /// every real seat rather than wrapping onto one.
 pub(crate) fn seat_u8(seat: u64) -> u8 {
-    u8::try_from(seat).unwrap_or(u8::MAX)
+    // The cap is the Verus-proved `capped_seat_value`
+    // (#79): exact at or below the `u8` ceiling, and
+    // saturating at it above, so the conversion below
+    // always fits and never wraps onto a real seat.
+    u8::try_from(dekki_ledger::capped_seat_value(seat)).unwrap_or(u8::MAX)
 }
 
 /// Returns the crate identifier for smoke verification.
