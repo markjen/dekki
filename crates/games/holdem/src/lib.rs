@@ -1393,7 +1393,15 @@ impl Holdem {
             let excess = state.uncalled_excess();
             if let Some((seat, amount)) = excess {
                 let i = State::idx(seat);
-                state.stacks[i] = state.stacks[i].checked_add(amount).ok_or(Error::Overflow)?;
+                // The stack credit is the Verus-proved
+                // `stack_after_excess_return` (#79): exact when
+                // the sum fits (engine states keep it within
+                // the chips issued at the deal), refused for a
+                // restored state whose stack plus the excess
+                // returned overflows, so the return neither
+                // wraps nor invents chips.
+                state.stacks[i] = dekki_ledger::stack_after_excess_return(state.stacks[i], amount)
+                    .ok_or(Error::Overflow)?;
                 state.contribution[i] = state.contribution[i]
                     .checked_sub(amount)
                     .ok_or(Error::Overflow)?;
