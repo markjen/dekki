@@ -3311,7 +3311,8 @@ pub fn board_card_count(is_flop: bool) -> u64 {
 verus! {
     pub fn board_card_count(is_flop: bool) -> (result: u64)
         ensures
-            result == if is_flop { 3 } else { 1 },
+            is_flop ==> result == 3,
+            !is_flop ==> result == 1,
     {
         if is_flop { 3 } else { 1 }
     }
