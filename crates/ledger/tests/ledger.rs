@@ -29,12 +29,12 @@ use dekki_ledger::{
     next_last_full_raise, odd_chip_distance, offered_all_in_total, opening_current_bet,
     pot_holds_chips, river_aggressor_consistent, same_contributor_membership, seat_can_act,
     seat_count_is_valid, seat_holds_turn, seat_is_all_in, seat_is_contender, seat_is_eligible,
-    seat_is_other, seat_needs_action, seat_number_is_valid, seat_owes_chips, showdown_is_all_in,
-    split_pot, stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
-    stack_after_showdown_award, stacks_match_seats, street_bet_after_moving_to_pot,
-    street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
-    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
-    wager_target_is_legal, winner_share,
+    seat_is_other, seat_needs_action, seat_number_is_valid, seat_owes_chips,
+    show_order_is_complete, showdown_is_all_in, split_pot, stack_after_excess_return,
+    stack_after_fold_win, stack_after_moving_to_pot, stack_after_showdown_award,
+    stacks_match_seats, street_bet_after_moving_to_pot, street_ready_to_close,
+    uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips,
+    wager_is_full, wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -3300,4 +3300,32 @@ fn hole_hand_is_complete_requires_exactly_two_hole_cards() {
     }
     // The deal gives each active seat exactly a complete hand.
     assert!(hole_hand_is_complete(hole_card_count()));
+}
+
+#[test]
+fn show_order_is_complete_requires_every_contender_ordered() {
+    // The Verus contract (#79) pins show-order completeness to
+    // exactly one ordered seat per contender. These cases pin
+    // the same predicate at the API the Hold'em module calls in
+    // `show_order` for the clockwise scan.
+    for contenders in [0, 1, 2, 6, 9, 10] {
+        assert!(
+            show_order_is_complete(contenders, contenders),
+            "{contenders} contenders ordered"
+        );
+    }
+    // Every short order refuses: a contender is still unasked.
+    for (ordered, contenders) in [(0, 1), (0, 2), (1, 2), (2, 6), (9, 10), (10, u64::MAX)] {
+        assert!(
+            !show_order_is_complete(ordered, contenders),
+            "{ordered} of {contenders} ordered"
+        );
+    }
+    // So does every over-long order, extremes included.
+    for (ordered, contenders) in [(1, 0), (3, 2), (11, 10), (u64::MAX, 10)] {
+        assert!(
+            !show_order_is_complete(ordered, contenders),
+            "{ordered} of {contenders} ordered"
+        );
+    }
 }

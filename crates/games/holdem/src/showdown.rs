@@ -43,7 +43,18 @@ fn next_clockwise(seat: Seat, seat_count: u8) -> Seat {
 fn show_order(first: Seat, contenders: &[Seat], seat_count: u8) -> Vec<Seat> {
     let mut order = Vec::with_capacity(contenders.len());
     let mut seat = first;
-    while order.len() < contenders.len() {
+    // Show-order completeness is the Verus-proved
+    // `show_order_is_complete` (#79): the clockwise scan
+    // stops exactly when the order holds every contender,
+    // so nobody is left unasked to reveal or muck and nobody
+    // shows twice. The order starts empty and grows by at
+    // most one push per pass, entered only while incomplete,
+    // so its length never passes the contender count and
+    // this is the previous short-order scan exactly.
+    while !dekki_ledger::show_order_is_complete(
+        u64::try_from(order.len()).unwrap_or(u64::MAX),
+        u64::try_from(contenders.len()).unwrap_or(u64::MAX),
+    ) {
         if contenders.contains(&seat) {
             order.push(seat);
         }
