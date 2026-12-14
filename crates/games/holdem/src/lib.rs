@@ -582,12 +582,21 @@ impl State {
         // invariant (`spec/LedgerCore.tla`, via
         // `spec/HoldemBetting.tla`) — the checked sum of stacks
         // and contributions equals the issued total, and an
-        // overflowing sum is never conserved.
+        // overflowing sum is never conserved. The sum itself is
+        // accumulated through the Verus-proved
+        // `conserved_total_after_chips` (#79): each step adds
+        // exactly one stack or contribution amount, exact
+        // within the chips issued at the deal and refused for a
+        // restored state whose amounts sum past `u64`, so a
+        // non-conserved state cannot wrap into looking
+        // conserved.
         let checked_total = self
             .stacks
             .iter()
             .chain(self.contribution.iter())
-            .try_fold(0u64, |sum, &chips| sum.checked_add(chips));
+            .try_fold(0u64, |sum, &chips| {
+                dekki_ledger::conserved_total_after_chips(sum, chips)
+            });
         if !dekki_ledger::chips_conserved(checked_total, self.issued) {
             return false;
         }

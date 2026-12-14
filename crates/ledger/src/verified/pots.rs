@@ -3197,3 +3197,48 @@ verus! {
         total_so_far.checked_add(contribution)
     }
 }
+
+/// The conserved chip total after adding one stack or
+/// contribution amount: chip conservation compares the sum of
+/// every stack and contribution against the chips issued at
+/// the deal ([`chips_conserved`]), accumulated amount by
+/// amount. Each step must add exactly that amount — neither
+/// dropping chips nor inventing any — because a wrapped or
+/// short total could make a state that burned or minted chips
+/// look conserved. Engine states keep the running total
+/// within the chips issued at the deal, so each step is an
+/// exact addition; a restored state whose stacks and
+/// contributions sum past `u64` is refused (`None`) instead
+/// of wrapping, and
+/// [`chips_conserved`] then reports it as not conserved. The
+/// Hold'em module calls this for each step of the
+/// stack-plus-contribution sum in its live-turn guard, so it
+/// keys on the proved accumulation rather than inline checked
+/// arithmetic.
+#[cfg(not(dekki_verus))]
+pub fn conserved_total_after_chips(total_so_far: u64, chips: u64) -> Option<u64> {
+    total_so_far.checked_add(chips)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the running conserved total to exactly the
+// previous total plus this stack or contribution amount when that
+// sum fits — so the accumulated total holds precisely the chips
+// the stacks and contributions hold — and to refusal exactly when
+// the sum overflows `u64`, so a non-conserved restored state can
+// never wrap into looking conserved.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn conserved_total_after_chips(total_so_far: u64, chips: u64) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => (total_so_far as int) + (chips as int) > u64::MAX as int,
+                Some(total) =>
+                    (total as int) == (total_so_far as int) + (chips as int)
+                    && total >= total_so_far
+                    && total >= chips,
+            },
+    {
+        total_so_far.checked_add(chips)
+    }
+}

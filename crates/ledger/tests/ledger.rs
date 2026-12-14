@@ -18,11 +18,12 @@ use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     aggressor_consistent, all_in_is_call, best_rank, betting_is_live, betting_resumes,
     blind_payment, blind_raise_consistent, call_payment, capped_seat_count, check_is_free,
-    chips_conserved, contributes_to_layer, contribution_after_excess_debit,
-    contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
-    count_contributor, count_winner, current_bet_consistent, eligible_for_layer,
-    extend_layer_amount, fold_win_pot_after_contribution, hand_must_reveal, has_enough_players,
-    is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
+    chips_conserved, conserved_total_after_chips, contributes_to_layer,
+    contribution_after_excess_debit, contribution_after_excess_return,
+    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
+    current_bet_consistent, eligible_for_layer, extend_layer_amount,
+    fold_win_pot_after_contribution, hand_must_reveal, has_enough_players, is_fold_win,
+    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
     last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
@@ -3139,6 +3140,38 @@ fn fold_win_pot_after_contribution_accumulates_exactly_and_refuses_overflow() {
             fold_win_pot_after_contribution(total_so_far, contribution),
             total_so_far.checked_add(contribution),
             "{total_so_far} after contribution of {contribution}"
+        );
+    }
+}
+
+#[test]
+fn conserved_total_after_chips_accumulates_exactly_and_refuses_overflow() {
+    // The Verus contract (#79) pins the running conserved
+    // total to exactly the previous total plus this stack or
+    // contribution amount when that sum fits — the accumulated
+    // total holds precisely the chips the stacks and
+    // contributions hold — and to refusal exactly when the sum
+    // overflows `u64`, so a non-conserved restored state can
+    // never wrap into looking conserved. These cases pin the
+    // same accumulation at the API the Hold'em live-turn guard
+    // calls before `chips_conserved`.
+    assert_eq!(conserved_total_after_chips(90, 30), Some(120));
+    assert_eq!(conserved_total_after_chips(90, 0), Some(90));
+    assert_eq!(conserved_total_after_chips(0, 30), Some(30));
+    assert_eq!(conserved_total_after_chips(0, 0), Some(0));
+    // A sum above `u64::MAX` is refused instead of wrapping.
+    assert_eq!(conserved_total_after_chips(u64::MAX, 1), None);
+    assert_eq!(conserved_total_after_chips(1, u64::MAX), None);
+    assert_eq!(conserved_total_after_chips(u64::MAX, u64::MAX), None);
+    // Extremes stay exact when the sum fits.
+    assert_eq!(conserved_total_after_chips(u64::MAX, 0), Some(u64::MAX));
+    assert_eq!(conserved_total_after_chips(0, u64::MAX), Some(u64::MAX));
+    assert_eq!(conserved_total_after_chips(u64::MAX - 1, 1), Some(u64::MAX));
+    for (total_so_far, chips) in [(1, 1), (2, 1), (6, 9), (10, 9), (100, 40)] {
+        assert_eq!(
+            conserved_total_after_chips(total_so_far, chips),
+            total_so_far.checked_add(chips),
+            "{total_so_far} after chips of {chips}"
         );
     }
 }
