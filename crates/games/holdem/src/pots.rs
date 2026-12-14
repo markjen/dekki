@@ -493,7 +493,21 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             ) {
                 return Err(PotsError::DuplicateSeat(*seat));
             }
-            if !pot.eligible.contains(seat) {
+            // Winner eligibility is the Verus-proved
+            // `winner_is_eligible` (#79): a winner absent
+            // from the pot's eligible set (folded, or not a
+            // contributor to this layer) would break the
+            // model's `Eligibility` invariant if paid, so
+            // it is refused.
+            if !dekki_ledger::winner_is_eligible(
+                u64::try_from(
+                    pot.eligible
+                        .iter()
+                        .filter(|&eligible| eligible == seat)
+                        .count(),
+                )
+                .unwrap_or(u64::MAX),
+            ) {
                 return Err(PotsError::IneligibleWinner(*seat));
             }
             n = dekki_ledger::count_winner(n).ok_or(PotsError::Overflow)?;

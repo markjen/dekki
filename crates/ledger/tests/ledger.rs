@@ -37,7 +37,7 @@ use dekki_ledger::{
     stacks_match_seats, starting_stack_is_valid, street_bet_after_moving_to_pot,
     street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
     wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
-    wager_target_is_legal, winner_share,
+    wager_target_is_legal, winner_is_eligible, winner_share,
 };
 use proptest::prelude::*;
 
@@ -3516,4 +3516,26 @@ fn seat_is_after_button_requires_a_greater_seat_number() {
     // a distinct seat before the button is not after it.
     assert!(seat_is_after_button(4, 3) && seat_is_other(4, 3));
     assert!(!seat_is_after_button(2, 3) && seat_is_other(2, 3));
+}
+
+#[test]
+fn winner_is_eligible_requires_an_eligible_occurrence() {
+    // The Verus contract (#79) pins winner eligibility to
+    // exactly at least one occurrence in the pot's
+    // eligible set. These cases pin the same predicate at
+    // the API the Hold'em module calls for its
+    // ineligible-winner refusal in `credits`.
+    assert!(!winner_is_eligible(0));
+    for occurrences in [1, 2, 9, u64::MAX] {
+        assert!(
+            winner_is_eligible(occurrences),
+            "{occurrences} eligible occurrences"
+        );
+    }
+    // Eligibility is membership, not duplication: a winner
+    // listed once in the eligible set is payable and is
+    // no duplicate, while a seat absent from it is
+    // refused however distinct it is from the winners.
+    assert!(winner_is_eligible(1) && !seat_is_duplicate(0));
+    assert!(!winner_is_eligible(0) && seat_is_other(4, 3));
 }
