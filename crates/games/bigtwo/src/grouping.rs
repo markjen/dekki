@@ -259,6 +259,23 @@ pub fn rank_span(group: &PatternGroup) -> Option<(Rank, Rank)> {
     }
 }
 
+/// How many concrete card sets realize a pattern group, for labelling
+/// it on the hand screen (for example a straight with two options
+/// when a rank in its window is held twice) without trusting a
+/// hand-built group's option list unchecked. A group
+/// [`group_patterns`] returns reports exactly one option for a
+/// same-rank pattern and the cartesian count for a straight. It is
+/// validated through [`rank_span`], so it returns `None` for exactly
+/// the hand-built groups that accessor rejects: no options, an
+/// option that does not realize the labelled kind, or options that
+/// disagree on the rank or span. Options that agree are counted as
+/// listed.
+#[must_use]
+pub fn option_count(group: &PatternGroup) -> Option<usize> {
+    rank_span(group)?;
+    Some(group.options.len())
+}
+
 /// The rank of one same-rank option, or `None` when the cards are not
 /// exactly `count` distinct cards of a single rank.
 fn same_rank_option(option: &[Card], count: usize) -> Option<Rank> {
@@ -1200,5 +1217,171 @@ mod tests {
             rank_span(&agreeing_straight),
             Some((Rank::Eight, Rank::Queen))
         );
+    }
+
+    #[test]
+    fn option_count_counts_grouped_pattern_options() {
+        // The mockup hand: pairs of 3s and 8s, straight 8-Q with two
+        // options (8♥ or 8♠), then straights 9-K and 10-A with one
+        // option each.
+        let groups = group_patterns(&mockup_hand());
+        assert_eq!(
+            groups
+                .iter()
+                .map(|group| (group.kind, option_count(group)))
+                .collect::<Vec<_>>(),
+            vec![
+                (PatternKind::Pair, Some(1)),
+                (PatternKind::Pair, Some(1)),
+                (PatternKind::Straight, Some(2)),
+                (PatternKind::Straight, Some(1)),
+                (PatternKind::Straight, Some(1)),
+            ]
+        );
+
+        // Straight 3-4-5-6-7 with 3s held twice and 5s held three
+        // times: the straight count is the cartesian product (2 x 3),
+        // while the pair and triple groups for those ranks each
+        // report their one option.
+        let hand = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Four, Suit::Spades),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Six, Suit::Hearts),
+            card(Rank::Seven, Suit::Diamonds),
+        ];
+        let groups = group_patterns(&hand);
+        assert_eq!(
+            groups
+                .iter()
+                .map(|group| (group.kind, option_count(group)))
+                .collect::<Vec<_>>(),
+            vec![
+                (PatternKind::Pair, Some(1)),
+                (PatternKind::Triple, Some(1)),
+                (PatternKind::Straight, Some(6)),
+            ]
+        );
+        // Every grouped pattern is validated, and the count is its
+        // option list's length.
+        for group in &groups {
+            assert!(rank_span(group).is_some(), "{group:?}");
+            assert_eq!(option_count(group), Some(group.options.len()));
+        }
+    }
+
+    #[test]
+    fn option_count_validates_hand_built_groups() {
+        let group = |kind: PatternKind, options: Vec<Vec<Card>>| PatternGroup { kind, options };
+        let straight = |ranks: [Rank; 5]| {
+            ranks
+                .into_iter()
+                .map(|rank| card(rank, Suit::Diamonds))
+                .collect::<Vec<_>>()
+        };
+        // No options, an option that does not realize the labelled
+        // kind, a straight window using the 2, and options
+        // disagreeing on the rank or span are all groups
+        // group_patterns would never return: no count, exactly where
+        // rank_span also reports none.
+        for bogus in [
+            group(PatternKind::Pair, Vec::new()),
+            group(PatternKind::Straight, Vec::new()),
+            group(
+                PatternKind::Pair,
+                vec![vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Four, Suit::Clubs),
+                ]],
+            ),
+            group(
+                PatternKind::Straight,
+                vec![vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Three, Suit::Clubs),
+                ]],
+            ),
+            group(
+                PatternKind::Straight,
+                vec![straight([
+                    Rank::Jack,
+                    Rank::Queen,
+                    Rank::King,
+                    Rank::Ace,
+                    Rank::Two,
+                ])],
+            ),
+            group(
+                PatternKind::Pair,
+                vec![
+                    vec![
+                        card(Rank::Three, Suit::Diamonds),
+                        card(Rank::Three, Suit::Clubs),
+                    ],
+                    vec![
+                        card(Rank::Four, Suit::Diamonds),
+                        card(Rank::Four, Suit::Clubs),
+                    ],
+                ],
+            ),
+            group(
+                PatternKind::Straight,
+                vec![
+                    straight([Rank::Three, Rank::Four, Rank::Five, Rank::Six, Rank::Seven]),
+                    straight([Rank::Four, Rank::Five, Rank::Six, Rank::Seven, Rank::Eight]),
+                ],
+            ),
+        ] {
+            assert_eq!(rank_span(&bogus), None, "{bogus:?}");
+            assert_eq!(option_count(&bogus), None, "{bogus:?}");
+        }
+        // Legal but unsorted options still count, and options
+        // agreeing on the rank or span are counted as listed.
+        let unsorted_triple = group(
+            PatternKind::Triple,
+            vec![vec![
+                card(Rank::Seven, Suit::Spades),
+                card(Rank::Seven, Suit::Diamonds),
+                card(Rank::Seven, Suit::Hearts),
+            ]],
+        );
+        assert_eq!(option_count(&unsorted_triple), Some(1));
+        let agreeing_pair = group(
+            PatternKind::Pair,
+            vec![
+                vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Three, Suit::Clubs),
+                ],
+                vec![
+                    card(Rank::Three, Suit::Hearts),
+                    card(Rank::Three, Suit::Spades),
+                ],
+            ],
+        );
+        assert_eq!(option_count(&agreeing_pair), Some(2));
+        let agreeing_straight = group(
+            PatternKind::Straight,
+            vec![
+                vec![
+                    card(Rank::Eight, Suit::Hearts),
+                    card(Rank::Nine, Suit::Diamonds),
+                    card(Rank::Ten, Suit::Hearts),
+                    card(Rank::Jack, Suit::Diamonds),
+                    card(Rank::Queen, Suit::Clubs),
+                ],
+                vec![
+                    card(Rank::Eight, Suit::Spades),
+                    card(Rank::Nine, Suit::Diamonds),
+                    card(Rank::Ten, Suit::Hearts),
+                    card(Rank::Jack, Suit::Diamonds),
+                    card(Rank::Queen, Suit::Clubs),
+                ],
+            ],
+        );
+        assert_eq!(option_count(&agreeing_straight), Some(2));
     }
 }
