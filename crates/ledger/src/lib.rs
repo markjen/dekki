@@ -139,8 +139,10 @@
 //! contribution-level predicate [`has_contribution_level`],
 //! the dealable-blinds predicate [`blinds_are_valid`], the
 //! dealable starting-stack predicate
-//! [`starting_stack_is_valid`], and the duplicate-seat
-//! predicate [`seat_is_duplicate`] (#79).
+//! [`starting_stack_is_valid`], the duplicate-seat
+//! predicate [`seat_is_duplicate`], and the
+//! after-the-button predicate [`seat_is_after_button`]
+//! (#79).
 
 mod verified;
 
@@ -160,13 +162,14 @@ pub use verified::pots::{
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
-    seat_is_all_in, seat_is_contender, seat_is_duplicate, seat_is_eligible, seat_is_other,
-    seat_needs_action, seat_number_is_valid, seat_owes_chips, show_order_is_complete,
-    showdown_is_all_in, split_pot, stack_after_excess_return, stack_after_fold_win,
-    stack_after_moving_to_pot, stack_after_showdown_award, stacks_match_seats,
-    starting_stack_is_valid, street_bet_after_moving_to_pot, street_ready_to_close,
-    uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips,
-    wager_is_full, wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
+    seat_is_after_button, seat_is_all_in, seat_is_contender, seat_is_duplicate, seat_is_eligible,
+    seat_is_other, seat_needs_action, seat_number_is_valid, seat_owes_chips,
+    show_order_is_complete, showdown_is_all_in, split_pot, stack_after_excess_return,
+    stack_after_fold_win, stack_after_moving_to_pot, stack_after_showdown_award,
+    stacks_match_seats, starting_stack_is_valid, street_bet_after_moving_to_pot,
+    street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
+    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
+    wager_target_is_legal, winner_share,
 };
 
 use std::collections::BTreeMap;

@@ -1040,11 +1040,19 @@ impl Holdem {
 
         let (mut cards, record) = HandCards::shuffle(&self.composition(config), entropy)?;
         // Two hole cards each, one at a time clockwise starting left of
-        // the button (rules §3).
+        // the button (rules §3). The rotation start is the first
+        // eligible seat after the button, keyed on the
+        // Verus-proved `seat_is_after_button` (#79); when no
+        // eligible seat follows the button it wraps to the
+        // first eligible seat, so the button is never dealt
+        // to first unless it is the only eligible seat left
+        // in the rotation.
         let mut deal_order = eligible.clone();
         let deal_start = deal_order
             .iter()
-            .position(|&seat| seat.0 > button.0)
+            .position(|&seat| {
+                dekki_ledger::seat_is_after_button(u64::from(seat.0), u64::from(button.0))
+            })
             .unwrap_or(0);
         deal_order.rotate_left(deal_start);
         // The hole card count is the Verus-proved

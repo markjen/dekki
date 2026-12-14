@@ -3722,3 +3722,34 @@ verus! {
         prior_occurrences >= 1
     }
 }
+
+/// Whether a seat sits clockwise after the button in seat
+/// order: exactly when its seat number is greater than the
+/// button's (`seat > button`). Hole cards are dealt one at
+/// a time clockwise starting left of the button, so the
+/// deal order starts at the first eligible seat after the
+/// button and wraps to the first eligible seat when none
+/// follows it. The Hold'em module calls this for that
+/// deal-order rotation start, so it keys on the proved
+/// predicate rather than an inline seat comparison — the
+/// clockwise-order sibling of [`seat_is_other`] and
+/// [`next_clockwise_seat`]. The button itself is never
+/// after itself, so it can never be dealt to first.
+#[cfg(not(dekki_verus))]
+pub fn seat_is_after_button(seat: u64, button: u64) -> bool {
+    seat > button
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning after-the-button to exactly a greater seat
+// number, so the button and every seat before it can never pass
+// as the first seat clockwise from the button.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_is_after_button(seat: u64, button: u64) -> (result: bool)
+        ensures
+            result == (seat > button),
+    {
+        seat > button
+    }
+}
