@@ -4007,3 +4007,38 @@ verus! {
         eligible_occurrences >= 1
     }
 }
+
+/// Whether a seat has hole cards recorded for a
+/// showdown: exactly when the seat occurs at least
+/// once among the hole-card entries
+/// (`hole_occurrences >= 1`). Only a contender with
+/// recorded hole cards can be ranked — a contender
+/// with no entry has no hand to evaluate and must
+/// be dropped before show order, never ranked on
+/// absent cards. The Hold'em module calls this on
+/// the count of the seat's occurrences among the
+/// hole-card entries for that drop check, so it
+/// keys on the proved predicate rather than an
+/// inline lookup miss — the hole-card sibling of
+/// [`seat_is_listed_contender`] (contender
+/// membership) and [`hole_hand_is_complete`] (the
+/// two-card completeness half).
+#[cfg(not(dekki_verus))]
+pub fn seat_has_hole_cards(hole_occurrences: u64) -> bool {
+    hole_occurrences >= 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning hole-card presence to exactly at least one
+// occurrence among the hole-card entries, so a contender with no
+// recorded hole cards can never pass as ranked and a contender
+// with recorded hole cards can never be dropped as absent.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_has_hole_cards(hole_occurrences: u64) -> (result: bool)
+        ensures
+            result == (hole_occurrences >= 1),
+    {
+        hole_occurrences >= 1
+    }
+}

@@ -29,11 +29,11 @@ use dekki_ledger::{
     last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
-    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
-    seat_is_after_button, seat_is_all_in, seat_is_candidate, seat_is_contender, seat_is_duplicate,
-    seat_is_eligible, seat_is_folded, seat_is_listed_contender, seat_is_listed_eligible,
-    seat_is_mucked, seat_is_other, seat_is_shown, seat_needs_action, seat_number_is_valid,
-    seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
+    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_has_hole_cards,
+    seat_holds_turn, seat_is_after_button, seat_is_all_in, seat_is_candidate, seat_is_contender,
+    seat_is_duplicate, seat_is_eligible, seat_is_folded, seat_is_listed_contender,
+    seat_is_listed_eligible, seat_is_mucked, seat_is_other, seat_is_shown, seat_needs_action,
+    seat_number_is_valid, seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
     stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
     stack_after_showdown_award, stacks_match_seats, starting_stack_is_valid,
     street_bet_after_moving_to_pot, street_ready_to_close, uncalled_excess_amount,
@@ -3683,4 +3683,28 @@ fn seat_is_listed_eligible_requires_an_eligible_occurrence() {
     // the eligible seats.
     assert!(seat_is_listed_eligible(1) && !seat_is_duplicate(0));
     assert!(!seat_is_listed_eligible(0) && seat_is_other(4, 3));
+}
+
+#[test]
+fn seat_has_hole_cards_requires_a_hole_card_occurrence() {
+    // The Verus contract (#79) pins hole-card
+    // presence to exactly at least one occurrence
+    // among the hole-card entries. These cases pin
+    // the same predicate at the API the Hold'em
+    // module calls for the showdown contender drop
+    // check in evaluate_showdown.
+    assert!(!seat_has_hole_cards(0));
+    for occurrences in [1, 2, 9, u64::MAX] {
+        assert!(
+            seat_has_hole_cards(occurrences),
+            "{occurrences} hole-card occurrences"
+        );
+    }
+    // Hole-card presence is not the two-card
+    // completeness half: one recorded entry is
+    // present however its cards count, while a
+    // contender with no entry is absent however
+    // distinct it is from the recorded holders.
+    assert!(seat_has_hole_cards(1) && !seat_is_duplicate(0));
+    assert!(!seat_has_hole_cards(0) && seat_is_other(4, 3));
 }

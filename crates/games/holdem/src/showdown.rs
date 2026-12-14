@@ -117,12 +117,19 @@ pub fn evaluate_showdown(
         // Duplicate-seat is the Verus-proved
         // `seat_is_duplicate` (#79): a contender already
         // ranked would be ranked and asked to reveal twice,
-        // so the repeat is dropped.
+        // so the repeat is dropped. Hole-card presence is
+        // the Verus-proved `seat_has_hole_cards` (#79): a
+        // contender with no hole-card entry has no hand
+        // to evaluate, so it is dropped exactly as the
+        // inline lookup miss dropped it.
         if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count))
             || dekki_ledger::seat_is_duplicate(
                 u64::try_from(ranked.iter().filter(|(holder, _)| *holder == seat).count())
                     .unwrap_or(u64::MAX),
             )
+            || !dekki_ledger::seat_has_hole_cards(crate::count_u64(
+                hole.iter().filter(|(holder, _)| *holder == seat).count(),
+            ))
         {
             continue;
         }
