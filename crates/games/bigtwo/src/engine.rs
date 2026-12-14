@@ -170,6 +170,12 @@ impl BigTwoState {
         &self.finish_order
     }
 
+    /// Whether the hand is in play or has a full finishing order.
+    #[must_use]
+    pub const fn phase(&self) -> Phase {
+        self.phase
+    }
+
     /// Whether the hand has a full finishing order.
     #[must_use]
     pub const fn is_complete(&self) -> bool {
