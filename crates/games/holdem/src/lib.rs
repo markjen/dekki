@@ -79,13 +79,16 @@ pub(crate) fn count_u64(count: usize) -> u64 {
 }
 
 /// A seat number, seat count, or seat distance from a
-/// Verus-proved `dekki_ledger` helper as the `u8` seats are
-/// stored in (#79), saturating at `u8::MAX` instead of
-/// truncating: the proved results already fit (a capped
-/// count is at most `MAX_SEATS`, a clockwise successor and
-/// an odd-chip distance lie within the seat count), so this
-/// is exact there, and a value too large for `u8` stays
-/// past every real seat rather than wrapping onto one.
+/// Verus-proved `dekki_ledger` helper, a seat index, or a
+/// drawn button as the `u8` seats are stored in (#79),
+/// saturating at `u8::MAX` instead of truncating: the
+/// proved results and the deal-path seats already fit (a
+/// capped count is at most `MAX_SEATS`, a clockwise
+/// successor and an odd-chip distance lie within the seat
+/// count, eligible indices are below the validated seat
+/// count, and a drawn button is below it too), so this is
+/// exact there, and a value too large for `u8` stays past
+/// every real seat rather than wrapping onto one.
 pub(crate) fn seat_u8(seat: u64) -> u8 {
     u8::try_from(seat).unwrap_or(u8::MAX)
 }
@@ -1064,7 +1067,7 @@ impl Holdem {
             .iter()
             .enumerate()
             .filter(|&(_, &stack)| dekki_ledger::seat_is_eligible(stack))
-            .map(|(index, _)| Seat((index + 1) as u8))
+            .map(|(index, _)| Seat(seat_u8(count_u64(index) + 1)))
             .collect();
         // Enough players is the Verus-proved
         // `has_enough_players` (#79): at least two seats
@@ -1779,9 +1782,9 @@ impl GameModule for Holdem {
             return Err(Error::WrongSeatCount);
         }
         let stacks = vec![config.starting_stack; usize::from(seats)];
-        let button = Seat(
-            u8::try_from(uniform_below(entropy, u64::from(seats)).unwrap_or(0) + 1).unwrap_or(1),
-        );
+        let button = Seat(seat_u8(
+            uniform_below(entropy, u64::from(seats)).unwrap_or(0) + 1,
+        ));
         self.deal_with_button(config, seats, button, &stacks, entropy)
     }
 
@@ -1819,7 +1822,7 @@ impl GameModule for Holdem {
             .iter()
             .enumerate()
             .filter(|&(_, &stack)| dekki_ledger::seat_is_eligible(stack))
-            .map(|(index, _)| Seat(u8::try_from(index + 1).unwrap_or(u8::MAX)))
+            .map(|(index, _)| Seat(seat_u8(count_u64(index) + 1)))
             .collect();
         // Enough players is the Verus-proved
         // `has_enough_players` (#79): at least two seats
@@ -1829,7 +1832,7 @@ impl GameModule for Holdem {
             return Err(Error::TooFewPlayers);
         }
         let button = eligible[usize::try_from(
-            uniform_below(entropy, u64::try_from(eligible.len()).unwrap_or(0)).unwrap_or(0),
+            uniform_below(entropy, count_u64(eligible.len())).unwrap_or(0),
         )
         .unwrap_or(0)];
         self.deal_with_button(config, seats, button, stacks, entropy)
@@ -2180,6 +2183,14 @@ mod tests {
         assert_eq!(seat_u8(u64::from(u8::MAX)), u8::MAX);
         assert_eq!(seat_u8(u64::from(u8::MAX) + 1), u8::MAX);
         assert_eq!(seat_u8(u64::MAX), u8::MAX);
+        // The deal paths build eligible seats from a stack
+        // index through this composition: index i is seat
+        // i + 1 for every seat at the table.
+        for index in 0..MAX_SEATS {
+            assert_eq!(seat_u8(count_u64(index) + 1), seat_u8(count_u64(index + 1)));
+        }
+        assert_eq!(seat_u8(count_u64(0) + 1), 1);
+        assert_eq!(seat_u8(count_u64(MAX_SEATS - 1) + 1), 10);
     }
 
     fn dealt(seed: u64, seats: u8, stacks: &[u64], button: Seat) -> (State, HandCards) {
