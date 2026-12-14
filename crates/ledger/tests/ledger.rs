@@ -30,13 +30,14 @@ use dekki_ledger::{
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
-    seat_is_all_in, seat_is_contender, seat_is_duplicate, seat_is_eligible, seat_is_other,
-    seat_needs_action, seat_number_is_valid, seat_owes_chips, show_order_is_complete,
-    showdown_is_all_in, split_pot, stack_after_excess_return, stack_after_fold_win,
-    stack_after_moving_to_pot, stack_after_showdown_award, stacks_match_seats,
-    starting_stack_is_valid, street_bet_after_moving_to_pot, street_ready_to_close,
-    uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips,
-    wager_is_full, wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
+    seat_is_after_button, seat_is_all_in, seat_is_contender, seat_is_duplicate, seat_is_eligible,
+    seat_is_other, seat_needs_action, seat_number_is_valid, seat_owes_chips,
+    show_order_is_complete, showdown_is_all_in, split_pot, stack_after_excess_return,
+    stack_after_fold_win, stack_after_moving_to_pot, stack_after_showdown_award,
+    stacks_match_seats, starting_stack_is_valid, street_bet_after_moving_to_pot,
+    street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
+    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
+    wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -3480,4 +3481,39 @@ fn seat_is_duplicate_requires_a_prior_occurrence() {
     // the distinct seat `seat_is_other` pins.
     assert!(!seat_is_duplicate(0) && seat_is_other(4, 3));
     assert!(seat_is_duplicate(1) && !seat_is_other(3, 3));
+}
+
+#[test]
+fn seat_is_after_button_requires_a_greater_seat_number() {
+    // The Verus contract (#79) pins after-the-button to
+    // exactly a seat number greater than the button's.
+    // These cases pin the same predicate at the API the
+    // Hold'em module calls for its deal-order rotation
+    // start.
+    for button in [0, 1, 5, 9] {
+        assert!(
+            !seat_is_after_button(button, button),
+            "button {button} is never after itself"
+        );
+        assert!(
+            seat_is_after_button(button + 1, button),
+            "seat {} follows button {button}",
+            button + 1
+        );
+        if button > 0 {
+            assert!(
+                !seat_is_after_button(button - 1, button),
+                "seat {} precedes button {button}",
+                button - 1
+            );
+        }
+    }
+    assert!(seat_is_after_button(u64::MAX, 0));
+    assert!(!seat_is_after_button(0, u64::MAX));
+    // The first seat clockwise from the button is a
+    // distinct seat, never the button: after-the-button
+    // implies the distinctness `seat_is_other` pins, while
+    // a distinct seat before the button is not after it.
+    assert!(seat_is_after_button(4, 3) && seat_is_other(4, 3));
+    assert!(!seat_is_after_button(2, 3) && seat_is_other(2, 3));
 }
