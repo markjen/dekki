@@ -40,7 +40,7 @@ pub use engine::{
     Action, BigTwo, BigTwoConfig, BigTwoError, BigTwoState, BigTwoViewData, Event, HAND_SIZE,
     HandResult, OpeningRule, Phase, SEATS, hand_result, opening_card, tally_wins,
 };
-pub use grouping::{PatternGroup, PatternKind, group_patterns, straight_low_rank};
+pub use grouping::{PatternGroup, PatternKind, group_patterns, same_rank, straight_low_rank};
 pub use order::{card_key, rank_value, sort_cards, suit_value};
 pub use run::BigTwoRun;
 
