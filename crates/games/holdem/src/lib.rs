@@ -1008,9 +1008,16 @@ impl Holdem {
         {
             return Err(Error::DeadButtonUnsupported);
         }
+        // The issued total is the Verus-proved
+        // `issued_total_after_stack` (#79): each step adds
+        // exactly one starting stack, and a deal whose stacks
+        // sum past `u64` is refused instead of wrapping into
+        // a smaller issued total.
         let issued = stacks
             .iter()
-            .try_fold(0u64, |sum, &stack| sum.checked_add(stack))
+            .try_fold(0u64, |sum, &stack| {
+                dekki_ledger::issued_total_after_stack(sum, stack)
+            })
             .ok_or(Error::BadStacks)?;
 
         let (mut cards, record) = HandCards::shuffle(&self.composition(config), entropy)?;

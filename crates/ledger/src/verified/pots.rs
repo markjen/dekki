@@ -3242,3 +3242,46 @@ verus! {
         total_so_far.checked_add(chips)
     }
 }
+
+/// The issued chip total after adding one starting stack: the
+/// deal sums every seat's starting stack into the issued total
+/// that chip conservation later checks the stacks and
+/// contributions against ([`chips_conserved`]), accumulated
+/// stack by stack. Each step must add exactly that stack —
+/// neither dropping chips nor inventing any — because a
+/// wrapped or short issued total would make a conserved hand
+/// look non-conserved (or, wrapped the other way, let chips
+/// no one was issued pass conservation). A deal whose
+/// starting stacks sum past `u64` is refused (`None`) instead
+/// of wrapping, and the Hold'em module refuses such a deal.
+/// The Hold'em module calls this for each step of the
+/// starting-stack sum in `deal_with_button`, so it keys on
+/// the proved accumulation rather than inline checked
+/// arithmetic.
+#[cfg(not(dekki_verus))]
+pub fn issued_total_after_stack(total_so_far: u64, stack: u64) -> Option<u64> {
+    total_so_far.checked_add(stack)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the running issued total to exactly the
+// previous total plus this starting stack when that sum fits —
+// so the accumulated total holds precisely the chips the deal
+// issued — and to refusal exactly when the sum overflows `u64`,
+// so an over-issued deal can never wrap into a smaller issued
+// total.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn issued_total_after_stack(total_so_far: u64, stack: u64) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => (total_so_far as int) + (stack as int) > u64::MAX as int,
+                Some(total) =>
+                    (total as int) == (total_so_far as int) + (stack as int)
+                    && total >= total_so_far
+                    && total >= stack,
+            },
+    {
+        total_so_far.checked_add(stack)
+    }
+}

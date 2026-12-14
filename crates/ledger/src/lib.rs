@@ -119,9 +119,11 @@
 //! a fold win [`stack_after_fold_win`], the stack after
 //! a showdown award [`stack_after_showdown_award`], the
 //! fold-win pot total after each contribution
-//! [`fold_win_pot_after_contribution`], and the conserved
+//! [`fold_win_pot_after_contribution`], the conserved
 //! chip total after each stack or contribution
-//! [`conserved_total_after_chips`] (#79).
+//! [`conserved_total_after_chips`], and the issued chip
+//! total after each starting stack
+//! [`issued_total_after_stack`] (#79).
 
 mod verified;
 
@@ -133,7 +135,7 @@ pub use verified::pots::{
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, eligible_for_layer, extend_layer_amount,
     fold_win_pot_after_contribution, hand_must_reveal, has_enough_players, is_fold_win,
-    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
+    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
