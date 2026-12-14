@@ -375,6 +375,33 @@ impl BigTwoRun {
         ])
     }
 
+    /// How many cards each seat still held when 1-based
+    /// recorded hand `hand` ended, in seat order: entry 0 is
+    /// seat 1's count and entry 3 seat 4's, so the array is
+    /// exactly [`Self::cards_left_for_hand`] at seats 1..=4
+    /// and the winner's entry (see
+    /// [`Self::winner_for_hand`]) is 0. The fields are
+    /// public, so copying `results[hand - 1]`'s `cards_left`
+    /// unchecked panics for hand 0 or a hand past the
+    /// recorded ones and labels counts from a hand-built or
+    /// restored run no sequence of dealt hands could
+    /// produce. Like [`Self::result_for_hand`], a run whose
+    /// numbering disagrees with its results, that carries a
+    /// recorded result not genuine under either ending, or
+    /// whose recorded results disagree with the hands it
+    /// folded reports no counts for any hand, and a `hand`
+    /// outside the recorded range likewise has no counts.
+    #[must_use]
+    pub fn cards_left_by_seat_for_hand(&self, hand: u32) -> Option<[u8; SEATS as usize]> {
+        let result = self.result_for_hand(hand)?;
+        Some([
+            result.cards_left_for(Seat(1))?,
+            result.cards_left_for(Seat(2))?,
+            result.cards_left_for(Seat(3))?,
+            result.cards_left_for(Seat(4))?,
+        ])
+    }
+
     /// Whether `hand_number` is the next hand after the recorded
     /// results: `hand_number == results.len() + 1`, the numbering
     /// [`Self::new`] starts and [`Self::finish_hand`] maintains. A
@@ -2047,6 +2074,126 @@ mod tests {
         assert_eq!(run.previous_winner(), None);
         for hand in [1, 2] {
             assert_eq!(run.finish_order_for_hand(hand), None, "hand {hand}");
+        }
+    }
+
+    #[test]
+    fn cards_left_by_seat_for_hand_names_recorded_counts_and_refuses_the_rest() {
+        // `cards_left_by_seat_for_hand` completes the
+        // per-hand accessors alongside `cards_left_for_hand`
+        // and `finish_order_for_hand`: copying
+        // `results[hand - 1].cards_left` unchecked panics
+        // for hand 0 or past the recorded hands and labels
+        // counts from a result no legal hand could produce,
+        // so those report no counts, while every recorded
+        // hand of a consistent run names its counts exactly,
+        // in seat order — genuine results of either ending
+        // included. A bogus recorded result, or numbering
+        // that disagrees with the results, disowns the whole
+        // history: no hand reports counts, matching
+        // `result_for_hand`.
+        let standard = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        let stop_on_first_out = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [4, 0, 5, 3],
+        };
+        let bogus = HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        let run_with = |results: Vec<HandResult>, hand_number: u32| BigTwoRun {
+            results,
+            hand_number,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        let empty = BigTwoRun::new();
+        for hand in [0, 1, 2, u32::MAX] {
+            assert_eq!(empty.cards_left_by_seat_for_hand(hand), None, "hand {hand}");
+        }
+        let mixed = run_with(vec![standard, stop_on_first_out], 3);
+        for (hand, counts) in [(1, [0, 4, 0, 0]), (2, [4, 0, 5, 3])] {
+            assert_eq!(
+                mixed.cards_left_by_seat_for_hand(hand),
+                Some(counts),
+                "hand {hand}"
+            );
+            // The array is exactly the per-seat counts, and
+            // the winner's entry is 0.
+            for (index, count) in counts.into_iter().enumerate() {
+                let seat = Seat(u8::try_from(index + 1).expect("seat fits"));
+                assert_eq!(mixed.cards_left_for_hand(hand, seat), Some(count));
+            }
+            let winner = mixed.winner_for_hand(hand).expect("a winner");
+            assert_eq!(counts[(winner.0 - 1) as usize], 0);
+        }
+        for hand in [0, 3, 4, u32::MAX] {
+            assert_eq!(mixed.cards_left_by_seat_for_hand(hand), None, "hand {hand}");
+        }
+        // One bogus result disowns every hand, including the
+        // genuine one recorded before it.
+        let with_bogus = run_with(vec![mixed.results[0].clone(), bogus], 3);
+        for hand in [1, 2] {
+            assert_eq!(
+                with_bogus.cards_left_by_seat_for_hand(hand),
+                None,
+                "hand {hand}"
+            );
+        }
+        // Numbering that disagrees with the results disowns
+        // every hand too, in either direction.
+        for hand_number in [0, 1, 2, 4, u32::MAX] {
+            let inconsistent = run_with(mixed.results.clone(), hand_number);
+            for hand in [1, 2] {
+                assert_eq!(
+                    inconsistent.cards_left_by_seat_for_hand(hand),
+                    None,
+                    "hand {hand} of run numbered {hand_number}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn cards_left_by_seat_for_hand_counts_folded_hands_until_the_record_is_replaced() {
+        // A run that folded real hands names each folded
+        // hand's cards left by seat; if the recorded results
+        // are then replaced, the folded history disowns the
+        // run and no hand reports counts —
+        // `cards_left_by_seat_for_hand` must follow
+        // `result_for_hand` through both.
+        let mut entropy = DeterministicEntropy::new(21);
+        let mut run = BigTwoRun::new();
+        let mut counts = Vec::new();
+        for _ in 0..2 {
+            let dealt = run.start_hand(&mut entropy).expect("next hand");
+            let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+            let result = run.finish_hand(&state, &cards).expect("fold the hand");
+            counts.push(result.cards_left);
+        }
+        for (index, expected) in counts.iter().enumerate() {
+            let hand = u32::try_from(index + 1).expect("hand fits");
+            assert_eq!(
+                run.cards_left_by_seat_for_hand(hand),
+                Some(*expected),
+                "hand {hand}"
+            );
+        }
+        assert_eq!(run.cards_left_by_seat_for_hand(3), None);
+        run.results[0] = HandResult {
+            finish_order: vec![Seat(1), Seat(2), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        // The replacement is genuine on its own, so only the
+        // folded-history check can refuse the counts.
+        assert_eq!(run.previous_winner(), None);
+        for hand in [1, 2] {
+            assert_eq!(run.cards_left_by_seat_for_hand(hand), None, "hand {hand}");
         }
     }
 
