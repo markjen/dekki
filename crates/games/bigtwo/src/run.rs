@@ -215,6 +215,33 @@ impl BigTwoRun {
         Some(self.standings())
     }
 
+    /// How many hands `seat` has won in this run, strictly
+    /// validated: exactly the `seat` entry of
+    /// [`Self::validated_standings`], or no count at all.
+    /// [`Self::wins_for`] filters a recorded result not
+    /// genuine under either ending out of the tally and
+    /// reports `Some(0)` for a run whose numbering or folded
+    /// history disowns its results, so its answer for a
+    /// disowned run is indistinguishable from a fresh run's
+    /// — a caller rendering or persisting one seat's wins
+    /// cannot tell "no wins yet" from "this history cannot
+    /// be trusted". Like [`Self::validated_standings`], this
+    /// reports no count when the numbering disagrees with
+    /// the results, when any recorded result is not genuine
+    /// under either ending, or when the recorded results
+    /// disagree with the hands this run folded; a fresh run
+    /// reports `Some(0)` for every seat, and a genuine run's
+    /// count is exactly [`Self::wins_for`]. Like
+    /// [`Self::wins_for`], a `seat` that is not one of the
+    /// four seats has no win count.
+    #[must_use]
+    pub fn validated_wins_for(&self, seat: Seat) -> Option<u32> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.validated_standings()?[seat_index(seat)])
+    }
+
     /// The recorded result of 1-based hand `hand`: hand 1 is the
     /// first completed hand, and the last recorded hand is
     /// `hand_number - 1`. The fields are public, so indexing
@@ -2673,6 +2700,140 @@ mod tests {
         // the folded-history check can refuse the standings.
         assert_eq!(run.previous_winner(), None);
         assert_eq!(run.validated_standings(), None);
+    }
+
+    #[test]
+    fn validated_wins_for_names_genuine_wins_and_refuses_the_rest() {
+        // `wins_for` filters a non-genuine recorded result
+        // out of the tally and reports `Some(0)` for a
+        // disowned run, indistinguishable from a fresh run.
+        // `validated_wins_for` must instead name every seat's
+        // wins on a genuine run exactly — genuine results of
+        // either ending included, matching `wins_for` and
+        // `validated_standings` — and refuse a run with a
+        // bogus recorded result or numbering that disagrees
+        // with the results, matching `validated_standings`,
+        // as well as a seat that does not exist.
+        let standard = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        let stop_on_first_out = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [4, 0, 5, 3],
+        };
+        let bogus = HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        let run_with = |results: Vec<HandResult>, hand_number: u32| BigTwoRun {
+            results,
+            hand_number,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        // A fresh run has genuine (zero) wins for every
+        // seat, distinct from a disowned run's refusal.
+        for seat in all_seats_for_test() {
+            assert_eq!(
+                BigTwoRun::new().validated_wins_for(seat),
+                Some(0),
+                "seat {seat:?}"
+            );
+        }
+        let mixed = run_with(vec![standard, stop_on_first_out], 3);
+        assert_eq!(mixed.validated_wins_for(Seat(2)), Some(1));
+        assert_eq!(mixed.validated_wins_for(Seat(3)), Some(1));
+        assert_eq!(mixed.validated_wins_for(Seat(1)), Some(0));
+        for seat in all_seats_for_test() {
+            assert_eq!(
+                mixed.validated_wins_for(seat),
+                mixed.wins_for(seat),
+                "seat {seat:?}"
+            );
+            assert_eq!(
+                mixed.validated_wins_for(seat),
+                Some(
+                    mixed.validated_standings().expect("genuine standings")[(seat.0 - 1) as usize]
+                ),
+                "seat {seat:?}"
+            );
+        }
+        // One bogus result disowns every seat's wins,
+        // including the genuine win recorded before it,
+        // where `wins_for` alone would still count that win.
+        let with_bogus = run_with(vec![mixed.results[0].clone(), bogus], 3);
+        assert_eq!(with_bogus.wins_for(Seat(3)), Some(1));
+        for seat in all_seats_for_test() {
+            assert_eq!(with_bogus.validated_wins_for(seat), None, "seat {seat:?}");
+        }
+        // Numbering that disagrees with the results disowns
+        // every seat's wins too, in either direction, where
+        // `wins_for` alone would report `Some(0)`.
+        for hand_number in [0, 1, 2, 4, u32::MAX] {
+            let inconsistent = run_with(mixed.results.clone(), hand_number);
+            for seat in all_seats_for_test() {
+                assert_eq!(inconsistent.wins_for(seat), Some(0), "seat {seat:?}");
+                assert_eq!(
+                    inconsistent.validated_wins_for(seat),
+                    None,
+                    "seat {seat:?} of run numbered {hand_number}"
+                );
+            }
+        }
+        // A seat that does not exist has no validated win
+        // count, genuine run or not.
+        for seat in [Seat(0), Seat(5), Seat(u8::MAX)] {
+            assert_eq!(mixed.validated_wins_for(seat), None, "seat {seat:?}");
+            assert_eq!(
+                BigTwoRun::new().validated_wins_for(seat),
+                None,
+                "seat {seat:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn validated_wins_for_counts_folded_hands_until_the_record_is_replaced() {
+        // A run that folded real hands names every seat's
+        // wins; if the recorded results are then replaced,
+        // the folded history disowns the run and it reports
+        // no wins — `validated_wins_for` must follow
+        // `validated_standings` through both.
+        let mut entropy = DeterministicEntropy::new(21);
+        let mut run = BigTwoRun::new();
+        for _ in 0..2 {
+            let dealt = run.start_hand(&mut entropy).expect("next hand");
+            let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+            run.finish_hand(&state, &cards).expect("fold the hand");
+        }
+        for seat in all_seats_for_test() {
+            assert_eq!(
+                run.validated_wins_for(seat),
+                run.wins_for(seat),
+                "seat {seat:?}"
+            );
+        }
+        assert_eq!(
+            all_seats_for_test()
+                .iter()
+                .map(|seat| run.validated_wins_for(*seat).expect("genuine wins"))
+                .sum::<u32>(),
+            2
+        );
+        run.results[0] = HandResult {
+            finish_order: vec![Seat(1), Seat(2), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        // The replacement is genuine on its own, so only
+        // the folded-history check can refuse the wins.
+        assert_eq!(run.previous_winner(), None);
+        for seat in all_seats_for_test() {
+            assert_eq!(run.validated_wins_for(seat), None, "seat {seat:?}");
+        }
+        assert_eq!(run.validated_wins_for(Seat(0)), None);
     }
 
     #[test]
