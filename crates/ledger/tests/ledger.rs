@@ -17,8 +17,8 @@ use std::collections::BTreeMap;
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     aggressor_consistent, all_in_is_call, best_rank, betting_is_live, betting_resumes,
-    blind_payment, blind_raise_consistent, call_payment, capped_seat_count, check_is_free,
-    chips_conserved, conserved_total_after_chips, contributes_to_layer,
+    blind_payment, blind_raise_consistent, board_card_count, call_payment, capped_seat_count,
+    check_is_free, chips_conserved, conserved_total_after_chips, contributes_to_layer,
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, eligible_for_layer, extend_layer_amount,
@@ -3205,4 +3205,21 @@ fn issued_total_after_stack_accumulates_exactly_and_refuses_overflow() {
             "{total_so_far} after stack of {stack}"
         );
     }
+}
+
+#[test]
+fn board_card_count_deals_three_on_the_flop_and_one_elsewhere() {
+    // The Verus contract (#79) pins the board card count to
+    // exactly three on the flop and exactly one on any other
+    // street, so the board totals five cards across the flop,
+    // turn, and river. These cases pin the same count at the
+    // API the Hold'em module calls in `deal_board`.
+    assert_eq!(board_card_count(true), 3);
+    assert_eq!(board_card_count(false), 1);
+    // The three board streets deal exactly the five-card board
+    // showdown evaluation reads.
+    assert_eq!(
+        board_card_count(true) + board_card_count(false) + board_card_count(false),
+        5
+    );
 }

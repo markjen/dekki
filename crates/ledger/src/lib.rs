@@ -121,17 +121,18 @@
 //! fold-win pot total after each contribution
 //! [`fold_win_pot_after_contribution`], the conserved
 //! chip total after each stack or contribution
-//! [`conserved_total_after_chips`], and the issued chip
+//! [`conserved_total_after_chips`], the issued chip
 //! total after each starting stack
-//! [`issued_total_after_stack`] (#79).
+//! [`issued_total_after_stack`], and the board card count
+//! per street [`board_card_count`] (#79).
 
 mod verified;
 
 pub use verified::pots::{
     add_credit_amount, aggressor_consistent, all_in_is_call, best_rank, betting_is_live,
-    betting_resumes, blind_payment, blind_raise_consistent, call_payment, capped_seat_count,
-    check_is_free, chips_conserved, conserved_total_after_chips, contributes_to_layer,
-    contribution_after_excess_debit, contribution_after_excess_return,
+    betting_resumes, blind_payment, blind_raise_consistent, board_card_count, call_payment,
+    capped_seat_count, check_is_free, chips_conserved, conserved_total_after_chips,
+    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, eligible_for_layer, extend_layer_amount,
     fold_win_pot_after_contribution, hand_must_reveal, has_enough_players, is_fold_win,

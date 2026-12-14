@@ -1384,10 +1384,13 @@ impl Holdem {
     /// on the flop or one on the turn/river.
     fn deal_board(&self, state: &State, cards: &mut HandCards) -> Result<(), Error> {
         cards.draw(Zone::Burn)?;
-        let count = match state.street {
-            Street::Flop => 3,
-            Street::Preflop | Street::Turn | Street::River => 1,
-        };
+        // The board card count is the Verus-proved
+        // `board_card_count` (#79): three on the flop, one on
+        // the turn and river, so the board totals five cards
+        // by showdown. This runs only after advancing to a
+        // board street, so a non-flop street here is exactly
+        // the one-card turn or river.
+        let count = dekki_ledger::board_card_count(state.street == Street::Flop);
         for _ in 0..count {
             cards.draw(Zone::Board)?;
         }
