@@ -176,11 +176,7 @@ fn classified_combinations_hold_their_kinds_card_count() {
         (Rank::Three, Rank::Two),
         (Rank::Two, Rank::Three),
         (Rank::Ace, Rank::King),
-        (Rank::Seven, Rank::Seven),
     ] {
-        if triple_rank == pair_rank {
-            continue;
-        }
         check(
             &[
                 card(triple_rank, Suit::Diamonds),
