@@ -23,19 +23,19 @@ use dekki_ledger::{
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, eligible_for_layer, extend_layer_amount,
     fold_win_pot_after_contribution, hand_must_reveal, has_eligible_contender, has_enough_players,
-    has_ranked_contender, has_winner, hole_card_count, hole_hand_is_complete, is_fold_win,
-    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
-    last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
-    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
-    offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
-    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
-    seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other, seat_needs_action,
-    seat_number_is_valid, seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
-    stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
-    stack_after_showdown_award, stacks_match_seats, street_bet_after_moving_to_pot,
-    street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
-    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
-    wager_target_is_legal, winner_share,
+    has_ranked_contender, has_run_contributor, has_winner, hole_card_count, hole_hand_is_complete,
+    is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
+    issued_total_after_stack, last_acted_marker_consistent, layer_amount, max_wager_target,
+    may_raise_after, min_full_wager_target, next_clockwise_seat, next_last_full_raise,
+    odd_chip_distance, offered_all_in_total, opening_current_bet, pot_holds_chips,
+    river_aggressor_consistent, same_contributor_membership, seat_can_act, seat_count_is_valid,
+    seat_holds_turn, seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other,
+    seat_needs_action, seat_number_is_valid, seat_owes_chips, show_order_is_complete,
+    showdown_is_all_in, split_pot, stack_after_excess_return, stack_after_fold_win,
+    stack_after_moving_to_pot, stack_after_showdown_award, stacks_match_seats,
+    street_bet_after_moving_to_pot, street_ready_to_close, uncalled_excess_amount,
+    uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
+    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -3375,4 +3375,23 @@ fn has_winner_requires_at_least_one_winner() {
     // One winner takes the whole pot: the split divisor is
     // that single winner, counted by `count_winner`.
     assert!(has_winner(1) && count_winner(0) == Some(1));
+}
+
+#[test]
+fn has_run_contributor_requires_at_least_one_contributor() {
+    // The Verus contract (#79) pins an open merged pot run
+    // to exactly at least one recorded contributor. These
+    // cases pin the same predicate at the API the Hold'em
+    // module calls in `decompose` for the merge guard and
+    // both run-flush decisions.
+    assert!(!has_run_contributor(0));
+    for contributors in [1, 2, 6, 9, 10, u64::MAX] {
+        assert!(
+            has_run_contributor(contributors),
+            "{contributors} contributors"
+        );
+    }
+    // A lone contributor is still an open run; it flushes
+    // as a refund layer rather than vanishing.
+    assert!(has_run_contributor(1) && is_refund_layer(1));
 }

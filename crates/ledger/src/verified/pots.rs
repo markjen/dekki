@@ -3555,3 +3555,33 @@ verus! {
         winner_count >= 1
     }
 }
+
+/// Whether a merged pot run is open: exactly when at least
+/// one contributor is recorded for it
+/// (`run_contributor_count >= 1`). Before the first level
+/// there is no run to merge into or flush, so `decompose`
+/// starts a fresh run instead of merging, and flushes a run
+/// into a finished layer only once it holds contributors —
+/// an empty run would finish as a layer nobody contributed
+/// to. The Hold'em module calls this on the run contributor
+/// count for the merge guard and both flush decisions, so
+/// they key on the proved predicate rather than inline
+/// emptiness checks — the decomposition sibling of
+/// [`has_winner`] and [`same_contributor_membership`].
+#[cfg(not(dekki_verus))]
+pub fn has_run_contributor(run_contributor_count: u64) -> bool {
+    run_contributor_count >= 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning an open run to exactly at least one recorded
+// contributor, so an empty run can never pass as open.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn has_run_contributor(run_contributor_count: u64) -> (result: bool)
+        ensures
+            result == (run_contributor_count >= 1),
+    {
+        run_contributor_count >= 1
+    }
+}
