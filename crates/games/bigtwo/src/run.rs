@@ -305,6 +305,28 @@ impl BigTwoRun {
             .and_then(|result| result.finisher_at(position))
     }
 
+    /// The 1-based finishing position of `seat` in 1-based
+    /// recorded hand `hand`: position 1 is the hand's winner
+    /// (see [`Self::winner_for_hand`]), position 4 the last
+    /// seat. The inverse of [`Self::finisher_for_hand`]. The
+    /// fields are public, so searching `results` by `hand - 1`
+    /// and its `finish_order` for `seat` unchecked panics for
+    /// hand 0 or a hand past the recorded ones, and labels
+    /// places from a hand-built or restored run no sequence of
+    /// dealt hands could produce. Like
+    /// [`Self::result_for_hand`], a run whose numbering
+    /// disagrees with its results, that carries a recorded
+    /// result not genuine under either ending, or whose
+    /// recorded results disagree with the hands it folded
+    /// reports no position for any hand or seat, and a `hand`
+    /// outside the recorded range or a `seat` that is not one
+    /// of the four seats likewise has no position.
+    #[must_use]
+    pub fn position_for_hand(&self, hand: u32, seat: Seat) -> Option<u8> {
+        self.result_for_hand(hand)
+            .and_then(|result| result.position(seat))
+    }
+
     /// Whether `hand_number` is the next hand after the recorded
     /// results: `hand_number == results.len() + 1`, the numbering
     /// [`Self::new`] starts and [`Self::finish_hand`] maintains. A
@@ -1507,6 +1529,170 @@ mod tests {
                     run.finisher_for_hand(hand, position),
                     None,
                     "hand {hand} position {position}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn position_for_hand_names_recorded_positions_and_refuses_the_rest() {
+        // `position_for_hand` is the inverse of
+        // `finisher_for_hand`: searching `results` by
+        // `hand - 1` and its `finish_order` for a seat
+        // unchecked panics for hand 0 or past the recorded
+        // hands, so those report no position, while every
+        // seat of every recorded hand of a consistent run
+        // names its place exactly — genuine results of
+        // either ending included. A bogus recorded result,
+        // or numbering that disagrees with the results,
+        // disowns the whole history: no hand reports a
+        // position, matching `result_for_hand`.
+        let standard = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        let stop_on_first_out = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [4, 0, 5, 3],
+        };
+        let bogus = HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        let run_with = |results: Vec<HandResult>, hand_number: u32| BigTwoRun {
+            results,
+            hand_number,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        let empty = BigTwoRun::new();
+        for hand in [0, 1, 2, u32::MAX] {
+            for seat in [Seat(0), Seat(1), Seat(4), Seat(5), Seat(u8::MAX)] {
+                assert_eq!(
+                    empty.position_for_hand(hand, seat),
+                    None,
+                    "hand {hand} seat {seat:?}"
+                );
+            }
+        }
+        let mixed = run_with(vec![standard, stop_on_first_out], 3);
+        for (hand, order) in [(1, [3, 1, 4, 2]), (2, [2, 4, 1, 3])] {
+            for (index, seat) in order.into_iter().enumerate() {
+                let position = u8::try_from(index + 1).expect("position fits");
+                assert_eq!(
+                    mixed.position_for_hand(hand, Seat(seat)),
+                    Some(position),
+                    "hand {hand} seat {seat}"
+                );
+                // Spot-check against the inverse: the seat at
+                // that position in that hand is the seat asked
+                // about.
+                assert_eq!(
+                    mixed.finisher_for_hand(hand, position),
+                    Some(Seat(seat)),
+                    "hand {hand} position {position}"
+                );
+            }
+        }
+        // Position 1 is the winner, and the last recorded
+        // hand's winner is the previous winner.
+        for hand in [1, 2] {
+            let winner = mixed.winner_for_hand(hand).expect("a winner");
+            assert_eq!(mixed.position_for_hand(hand, winner), Some(1));
+        }
+        let previous = mixed.previous_winner().expect("a previous winner");
+        assert_eq!(mixed.position_for_hand(2, previous), Some(1));
+        for hand in [0, 3, 4, u32::MAX] {
+            for seat in [Seat(1), Seat(4)] {
+                assert_eq!(
+                    mixed.position_for_hand(hand, seat),
+                    None,
+                    "hand {hand} seat {seat:?}"
+                );
+            }
+        }
+        for seat in [Seat(0), Seat(5), Seat(6), Seat(u8::MAX)] {
+            for hand in [1, 2] {
+                assert_eq!(
+                    mixed.position_for_hand(hand, seat),
+                    None,
+                    "hand {hand} seat {seat:?}"
+                );
+            }
+        }
+        // One bogus result disowns every hand, including the
+        // genuine one recorded before it.
+        let with_bogus = run_with(vec![mixed.results[0].clone(), bogus], 3);
+        for hand in [1, 2] {
+            for seat in 1..=4 {
+                assert_eq!(
+                    with_bogus.position_for_hand(hand, Seat(seat)),
+                    None,
+                    "hand {hand} seat {seat}"
+                );
+            }
+        }
+        // Numbering that disagrees with the results disowns
+        // every hand too, in either direction.
+        for hand_number in [0, 1, 2, 4, u32::MAX] {
+            let inconsistent = run_with(mixed.results.clone(), hand_number);
+            for hand in [1, 2] {
+                for seat in 1..=4 {
+                    assert_eq!(
+                        inconsistent.position_for_hand(hand, Seat(seat)),
+                        None,
+                        "hand {hand} seat {seat} of run numbered {hand_number}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn position_for_hand_counts_folded_hands_until_the_record_is_replaced() {
+        // A run that folded real hands names each folded
+        // hand's positions; if the recorded results are then
+        // replaced, the folded history disowns the run and no
+        // hand reports a position — `position_for_hand` must
+        // follow `result_for_hand` through both.
+        let mut entropy = DeterministicEntropy::new(21);
+        let mut run = BigTwoRun::new();
+        let mut orders = Vec::new();
+        for _ in 0..2 {
+            let dealt = run.start_hand(&mut entropy).expect("next hand");
+            let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+            let result = run.finish_hand(&state, &cards).expect("fold the hand");
+            orders.push(result.finish_order.clone());
+        }
+        for (index, order) in orders.iter().enumerate() {
+            let hand = u32::try_from(index + 1).expect("hand fits");
+            for (place, seat) in order.iter().enumerate() {
+                let position = u8::try_from(place + 1).expect("position fits");
+                assert_eq!(
+                    run.position_for_hand(hand, *seat),
+                    Some(position),
+                    "hand {hand} seat {seat:?}"
+                );
+            }
+        }
+        let previous = run.previous_winner().expect("a previous winner");
+        assert_eq!(run.position_for_hand(2, previous), Some(1));
+        assert_eq!(run.position_for_hand(3, previous), None);
+        run.results[0] = HandResult {
+            finish_order: vec![Seat(1), Seat(2), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        // The replacement is genuine on its own, so only the
+        // folded-history check can refuse the positions.
+        assert_eq!(run.previous_winner(), None);
+        for hand in [1, 2] {
+            for seat in 1..=4 {
+                assert_eq!(
+                    run.position_for_hand(hand, Seat(seat)),
+                    None,
+                    "hand {hand} seat {seat}"
                 );
             }
         }
