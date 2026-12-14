@@ -36,7 +36,10 @@ fn next_clockwise(seat: Seat, seat_count: u8) -> Seat {
     // The successor is the Verus-proved `next_clockwise_seat` (#79):
     // the model's `NextCW`, wrapping from the last seat to seat 1
     // and staying seated, so show order cycles the table exactly.
-    Seat(dekki_ledger::next_clockwise_seat(u64::from(seat.0), u64::from(seat_count)) as u8)
+    Seat(crate::seat_u8(dekki_ledger::next_clockwise_seat(
+        u64::from(seat.0),
+        u64::from(seat_count),
+    )))
 }
 
 /// Contenders in show order: starting at `first`, then clockwise.

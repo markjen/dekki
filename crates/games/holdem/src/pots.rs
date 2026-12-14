@@ -142,12 +142,14 @@ fn distance_from_left_of_button(seat: Seat, button: Seat, seat_count: u8) -> u8 
     // the model's `Distance`, refusing seats outside the hand.
     // `decompose` refuses such seats before any layer is finished, so
     // the distance always exists here and fits the seat count.
-    dekki_ledger::odd_chip_distance(
-        u64::from(seat.0),
-        u64::from(button.0),
-        u64::from(seat_count),
+    crate::seat_u8(
+        dekki_ledger::odd_chip_distance(
+            u64::from(seat.0),
+            u64::from(button.0),
+            u64::from(seat_count),
+        )
+        .expect("seat and button validated by decompose"),
     )
-    .expect("seat and button validated by decompose") as u8
 }
 
 /// Decompose final contributions into main and side pots.

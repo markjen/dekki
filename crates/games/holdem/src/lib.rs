@@ -78,6 +78,18 @@ pub(crate) fn count_u64(count: usize) -> u64 {
     u64::try_from(count).unwrap_or(u64::MAX)
 }
 
+/// A seat number, seat count, or seat distance from a
+/// Verus-proved `dekki_ledger` helper as the `u8` seats are
+/// stored in (#79), saturating at `u8::MAX` instead of
+/// truncating: the proved results already fit (a capped
+/// count is at most `MAX_SEATS`, a clockwise successor and
+/// an odd-chip distance lie within the seat count), so this
+/// is exact there, and a value too large for `u8` stays
+/// past every real seat rather than wrapping onto one.
+pub(crate) fn seat_u8(seat: u64) -> u8 {
+    u8::try_from(seat).unwrap_or(u8::MAX)
+}
+
 /// Returns the crate identifier for smoke verification.
 ///
 /// ```
@@ -262,7 +274,10 @@ impl State {
         // (#79): the effective count never exceeds the
         // per-seat array capacity, and a count within
         // capacity passes through unchanged.
-        dekki_ledger::capped_seat_count(u64::from(self.seat_count), MAX_SEATS as u64) as u8
+        seat_u8(dekki_ledger::capped_seat_count(
+            u64::from(self.seat_count),
+            count_u64(MAX_SEATS),
+        ))
     }
 
     /// Seats that have not folded.
@@ -691,7 +706,10 @@ impl State {
         // The successor is the Verus-proved `next_clockwise_seat`
         // (#79): the model's `NextCW`, wrapping from the last seat
         // to seat 1 and staying seated.
-        Seat(dekki_ledger::next_clockwise_seat(u64::from(seat.0), u64::from(self.seats())) as u8)
+        Seat(seat_u8(dekki_ledger::next_clockwise_seat(
+            u64::from(seat.0),
+            u64::from(self.seats()),
+        )))
     }
 
     /// The first seat clockwise from `start` (inclusive) among
@@ -905,7 +923,10 @@ fn next_in(seat: Seat, seats: &[Seat], seat_count: u8) -> Seat {
     // Each step is the Verus-proved `next_clockwise_seat` (#79):
     // the model's `NextCW`, wrapping from the last seat to seat 1.
     let step = |seat: Seat| {
-        Seat(dekki_ledger::next_clockwise_seat(u64::from(seat.0), u64::from(seat_count)) as u8)
+        Seat(seat_u8(dekki_ledger::next_clockwise_seat(
+            u64::from(seat.0),
+            u64::from(seat_count),
+        )))
     };
     let mut next = step(seat);
     // Bounded: an eligible set with no seat in `1..=seat_count` is a
@@ -948,8 +969,10 @@ impl Holdem {
         // The per-seat state arrays hold only MAX_SEATS seats, so a
         // larger seat count cannot make Seat(11+) a blind seat.
         // The cap is the Verus-proved `capped_seat_count` (#79).
-        let seat_count =
-            dekki_ledger::capped_seat_count(u64::from(seat_count), MAX_SEATS as u64) as u8;
+        let seat_count = seat_u8(dekki_ledger::capped_seat_count(
+            u64::from(seat_count),
+            count_u64(MAX_SEATS),
+        ));
         // Enough players is the Verus-proved
         // `has_enough_players` (#79): at least two eligible
         // seats, so the blinds have a pair to post them.
@@ -2142,6 +2165,21 @@ mod tests {
         assert_eq!(count_u64(MAX_SEATS), 10);
         #[cfg(target_pointer_width = "64")]
         assert_eq!(count_u64(usize::MAX), u64::MAX);
+    }
+
+    #[test]
+    fn seat_u8_is_exact_and_saturates_at_the_top() {
+        // The conversion every proved seat/count/distance
+        // result goes through (#79): exact for real seats,
+        // and a value past `u8` stays past every real seat
+        // rather than truncating onto one (256 would wrap
+        // to the invalid seat 0).
+        assert_eq!(seat_u8(0), 0);
+        assert_eq!(seat_u8(1), 1);
+        assert_eq!(seat_u8(count_u64(MAX_SEATS)), 10);
+        assert_eq!(seat_u8(u64::from(u8::MAX)), u8::MAX);
+        assert_eq!(seat_u8(u64::from(u8::MAX) + 1), u8::MAX);
+        assert_eq!(seat_u8(u64::MAX), u8::MAX);
     }
 
     fn dealt(seed: u64, seats: u8, stacks: &[u64], button: Seat) -> (State, HandCards) {
