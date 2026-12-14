@@ -263,6 +263,26 @@ impl BigTwoRun {
         self.completed_hands()?.checked_add(1)
     }
 
+    /// The winner of 1-based recorded hand `hand`: the 1st-place
+    /// finisher [`Self::result_for_hand`] names for that hand, so
+    /// the winner of the last recorded hand is
+    /// [`Self::previous_winner`]. The fields are public, so
+    /// indexing `results` by `hand - 1` and taking its
+    /// `finish_order`'s first entry unchecked panics for hand 0,
+    /// a hand past the recorded ones, or an empty finish order,
+    /// and labels hands from a hand-built or restored run no
+    /// sequence of dealt hands could produce. Like
+    /// [`Self::result_for_hand`], a run whose numbering
+    /// disagrees with its results, that carries a recorded
+    /// result not genuine under either ending, or whose recorded
+    /// results disagree with the hands it folded reports no
+    /// winner for any hand, and a `hand` outside the recorded
+    /// range likewise has no winner.
+    #[must_use]
+    pub fn winner_for_hand(&self, hand: u32) -> Option<Seat> {
+        self.result_for_hand(hand).and_then(HandResult::winner)
+    }
+
     /// Whether `hand_number` is the next hand after the recorded
     /// results: `hand_number == results.len() + 1`, the numbering
     /// [`Self::new`] starts and [`Self::finish_hand`] maintains. A
@@ -1200,6 +1220,107 @@ mod tests {
         assert_eq!(run.previous_winner(), None);
         assert_eq!(run.completed_hands(), None);
         assert_eq!(run.next_hand_number(), None);
+    }
+
+    #[test]
+    fn winner_for_hand_names_recorded_winners_and_refuses_the_rest() {
+        // `winner_for_hand` is the per-hand form of
+        // `previous_winner`: indexing `results` by `hand - 1`
+        // and taking `finish_order[0]` unchecked panics for
+        // hand 0, past the recorded hands, or an empty finish
+        // order, so those report no winner, while every
+        // recorded hand of a consistent run names its winner
+        // exactly — genuine results of either ending included.
+        // A bogus recorded result, or numbering that disagrees
+        // with the results, disowns the whole history: no hand
+        // reports a winner, matching `result_for_hand`.
+        let standard = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        let stop_on_first_out = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [4, 0, 5, 3],
+        };
+        let bogus = HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        let run_with = |results: Vec<HandResult>, hand_number: u32| BigTwoRun {
+            results,
+            hand_number,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        let empty = BigTwoRun::new();
+        for hand in [0, 1, 2, u32::MAX] {
+            assert_eq!(empty.winner_for_hand(hand), None, "hand {hand}");
+        }
+        let mixed = run_with(vec![standard, stop_on_first_out], 3);
+        assert_eq!(mixed.winner_for_hand(1), Some(Seat(3)));
+        assert_eq!(mixed.winner_for_hand(2), Some(Seat(2)));
+        // Spot-check the winners themselves, not only the
+        // mirror: the last recorded hand's winner is the
+        // previous winner, and each winner holds exactly the
+        // win `wins_for` credits.
+        assert_eq!(mixed.winner_for_hand(2), mixed.previous_winner());
+        assert_eq!(mixed.wins_for(Seat(3)), Some(1));
+        assert_eq!(mixed.wins_for(Seat(2)), Some(1));
+        for hand in [0, 3, 4, u32::MAX] {
+            assert_eq!(mixed.winner_for_hand(hand), None, "hand {hand}");
+        }
+        // One bogus result disowns every hand, including the
+        // genuine one recorded before it.
+        let with_bogus = run_with(vec![mixed.results[0].clone(), bogus], 3);
+        for hand in [1, 2] {
+            assert_eq!(with_bogus.winner_for_hand(hand), None, "hand {hand}");
+        }
+        // Numbering that disagrees with the results disowns
+        // every hand too, in either direction.
+        for hand_number in [0, 1, 2, 4, u32::MAX] {
+            let inconsistent = run_with(mixed.results.clone(), hand_number);
+            for hand in [1, 2] {
+                assert_eq!(
+                    inconsistent.winner_for_hand(hand),
+                    None,
+                    "hand {hand} of run numbered {hand_number}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn winner_for_hand_counts_folded_hands_until_the_record_is_replaced() {
+        // A run that folded real hands names each folded
+        // hand's winner; if the recorded results are then
+        // replaced, the folded history disowns the run and no
+        // hand reports a winner — `winner_for_hand` must
+        // follow `result_for_hand` through both.
+        let mut entropy = DeterministicEntropy::new(21);
+        let mut run = BigTwoRun::new();
+        let mut winners = Vec::new();
+        for _ in 0..2 {
+            let dealt = run.start_hand(&mut entropy).expect("next hand");
+            let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+            let result = run.finish_hand(&state, &cards).expect("fold the hand");
+            winners.push(result.winner().expect("a winner"));
+        }
+        assert_eq!(run.winner_for_hand(1), Some(winners[0]));
+        assert_eq!(run.winner_for_hand(2), Some(winners[1]));
+        assert_eq!(run.winner_for_hand(2), run.previous_winner());
+        assert_eq!(run.winner_for_hand(3), None);
+        run.results[0] = HandResult {
+            finish_order: vec![Seat(1), Seat(2), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        // The replacement is genuine on its own, so only the
+        // folded-history check can refuse the winners.
+        assert_eq!(run.previous_winner(), None);
+        for hand in [1, 2] {
+            assert_eq!(run.winner_for_hand(hand), None, "hand {hand}");
+        }
     }
 
     #[test]
