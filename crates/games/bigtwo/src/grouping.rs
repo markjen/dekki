@@ -187,12 +187,38 @@ pub fn straight_low_rank(group: &PatternGroup) -> Option<Rank> {
     low
 }
 
+/// The rank a straight pattern ends at, for a group whose kind is
+/// [`PatternKind::Straight`] — the high-end sibling of
+/// [`straight_low_rank`], so the hand screen can label a straight's full
+/// span (for example 8–Q) without digging unchecked into an option. It
+/// is derived from the already-validated [`straight_low_rank`], so it
+/// returns `None` for exactly the groups that function rejects: other
+/// kinds, and hand-built groups [`group_patterns`] would never return.
+/// The high rank is four ranks above the low rank; the highest straight
+/// is 10–A, so the 2 is never a straight's high rank.
+#[must_use]
+pub fn straight_high_rank(group: &PatternGroup) -> Option<Rank> {
+    match straight_low_rank(group)? {
+        Rank::Three => Some(Rank::Seven),
+        Rank::Four => Some(Rank::Eight),
+        Rank::Five => Some(Rank::Nine),
+        Rank::Six => Some(Rank::Ten),
+        Rank::Seven => Some(Rank::Jack),
+        Rank::Eight => Some(Rank::Queen),
+        Rank::Nine => Some(Rank::King),
+        Rank::Ten => Some(Rank::Ace),
+        // Unreachable: straight_low_rank only returns Three through Ten.
+        Rank::Jack | Rank::Queen | Rank::King | Rank::Ace | Rank::Two => None,
+    }
+}
+
 /// The rank a same-rank pattern is made of, for a group whose kind is
 /// [`PatternKind::Pair`], [`PatternKind::Triple`] or
 /// [`PatternKind::FourOfAKind`] — the same-rank sibling of
 /// [`straight_low_rank`], so the hand screen can label a group without
 /// digging unchecked into its first option. Returns `None` for straight
-/// groups (their label is [`straight_low_rank`]), and for a hand-built
+/// groups (their label is [`straight_low_rank`]–[`straight_high_rank`]),
+/// and for a hand-built
 /// group [`group_patterns`] would never return: no options, an option
 /// that is not exactly [`PatternKind::card_count`] distinct cards of one
 /// rank, or options made of different ranks. A legal option whose cards
@@ -827,5 +853,161 @@ mod tests {
             ],
         );
         assert_eq!(same_rank(&agreeing), Some(Rank::Three));
+    }
+
+    #[test]
+    fn straight_high_rank_labels_every_straight_window() {
+        // Every legal straight window, 3-7 through 10-A: the high rank
+        // is four ranks above the low rank and is the highest rank in
+        // every grouped option. The 2 is never a high rank.
+        let ranks = [
+            Rank::Three,
+            Rank::Four,
+            Rank::Five,
+            Rank::Six,
+            Rank::Seven,
+            Rank::Eight,
+            Rank::Nine,
+            Rank::Ten,
+            Rank::Jack,
+            Rank::Queen,
+            Rank::King,
+            Rank::Ace,
+        ];
+        for low_index in 0..=7 {
+            let window = &ranks[low_index..low_index + 5];
+            // Mixed suits, so each option plays as a plain straight.
+            let suits = [
+                Suit::Diamonds,
+                Suit::Clubs,
+                Suit::Hearts,
+                Suit::Spades,
+                Suit::Diamonds,
+            ];
+            let hand: Vec<Card> = window
+                .iter()
+                .zip(suits)
+                .map(|(rank, suit)| card(*rank, suit))
+                .collect();
+            let groups = group_patterns(&hand);
+            let straight = groups
+                .iter()
+                .find(|group| group.kind == PatternKind::Straight)
+                .expect("window hand groups a straight");
+            let low = straight_low_rank(straight).expect("grouped straight has a low rank");
+            let high = straight_high_rank(straight).expect("grouped straight has a high rank");
+            assert_eq!(low, window[0]);
+            assert_eq!(high, window[4]);
+            assert_eq!(rank_value(high), rank_value(low) + 4);
+            assert_ne!(high, Rank::Two);
+            for option in &straight.options {
+                assert_eq!(
+                    option
+                        .iter()
+                        .map(|card| card.rank())
+                        .max_by_key(|rank| rank_value(*rank)),
+                    Some(high)
+                );
+                assert_eq!(
+                    crate::combo::classify_selection(option),
+                    Some(CombinationKind::Straight)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn straight_high_rank_validates_hand_built_groups() {
+        let group = |kind: PatternKind, options: Vec<Vec<Card>>| PatternGroup { kind, options };
+        let straight = |ranks: [Rank; 5]| {
+            ranks
+                .into_iter()
+                .map(|rank| card(rank, Suit::Diamonds))
+                .collect::<Vec<_>>()
+        };
+        // No options, a non-straight kind, a non-straight option, a
+        // window using the 2, a duplicated physical card, and options
+        // starting at different ranks are all groups group_patterns
+        // would never return: no high rank, exactly where
+        // straight_low_rank also reports none.
+        for bogus in [
+            group(PatternKind::Straight, Vec::new()),
+            group(
+                PatternKind::Pair,
+                vec![vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Three, Suit::Clubs),
+                ]],
+            ),
+            group(
+                PatternKind::Straight,
+                vec![vec![card(Rank::Two, Suit::Spades)]],
+            ),
+            group(
+                PatternKind::Straight,
+                vec![straight([
+                    Rank::Jack,
+                    Rank::Queen,
+                    Rank::King,
+                    Rank::Ace,
+                    Rank::Two,
+                ])],
+            ),
+            group(
+                PatternKind::Straight,
+                vec![vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Five, Suit::Hearts),
+                    card(Rank::Six, Suit::Spades),
+                    card(Rank::Seven, Suit::Diamonds),
+                ]],
+            ),
+            group(
+                PatternKind::Straight,
+                vec![
+                    straight([Rank::Three, Rank::Four, Rank::Five, Rank::Six, Rank::Seven]),
+                    straight([Rank::Four, Rank::Five, Rank::Six, Rank::Seven, Rank::Eight]),
+                ],
+            ),
+        ] {
+            assert_eq!(straight_low_rank(&bogus), None, "{bogus:?}");
+            assert_eq!(straight_high_rank(&bogus), None, "{bogus:?}");
+        }
+        // A legal but unsorted option reports its true high rank, and
+        // options agreeing on the span (8♥ or 8♠ in an 8-Q straight)
+        // still name it.
+        let unsorted = group(
+            PatternKind::Straight,
+            vec![vec![
+                card(Rank::Seven, Suit::Diamonds),
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Five, Suit::Hearts),
+                card(Rank::Four, Suit::Clubs),
+                card(Rank::Six, Suit::Spades),
+            ]],
+        );
+        assert_eq!(straight_high_rank(&unsorted), Some(Rank::Seven));
+        let agreeing = group(
+            PatternKind::Straight,
+            vec![
+                vec![
+                    card(Rank::Eight, Suit::Hearts),
+                    card(Rank::Nine, Suit::Diamonds),
+                    card(Rank::Ten, Suit::Hearts),
+                    card(Rank::Jack, Suit::Diamonds),
+                    card(Rank::Queen, Suit::Clubs),
+                ],
+                vec![
+                    card(Rank::Eight, Suit::Spades),
+                    card(Rank::Nine, Suit::Diamonds),
+                    card(Rank::Ten, Suit::Hearts),
+                    card(Rank::Jack, Suit::Diamonds),
+                    card(Rank::Queen, Suit::Clubs),
+                ],
+            ],
+        );
+        assert_eq!(straight_low_rank(&agreeing), Some(Rank::Eight));
+        assert_eq!(straight_high_rank(&agreeing), Some(Rank::Queen));
     }
 }
