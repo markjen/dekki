@@ -4042,3 +4042,38 @@ verus! {
         hole_occurrences >= 1
     }
 }
+
+/// Whether a seat is ranked for a showdown: exactly
+/// when the seat occurs at least once among the
+/// ranked entries (`ranked_occurrences >= 1`). Only
+/// a ranked seat has a hand rank to compare for the
+/// reveal decision — a seat in show order with no
+/// ranked entry has nothing to reveal or muck and
+/// must be dropped before that decision, never
+/// revealed on an absent rank. The Hold'em module
+/// calls this on the count of the seat's occurrences
+/// among the ranked entries for that drop check, so
+/// it keys on the proved predicate rather than an
+/// inline lookup miss — the ranked-membership
+/// sibling of [`seat_is_listed_contender`]
+/// (contender membership) and
+/// [`has_ranked_contender`] (the any-ranked half).
+#[cfg(not(dekki_verus))]
+pub fn seat_is_ranked(ranked_occurrences: u64) -> bool {
+    ranked_occurrences >= 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning ranked membership to exactly at least one
+// occurrence among the ranked entries, so a seat with no ranked
+// entry can never pass as ranked and a ranked seat can never be
+// dropped as absent.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_is_ranked(ranked_occurrences: u64) -> (result: bool)
+        ensures
+            result == (ranked_occurrences >= 1),
+    {
+        ranked_occurrences >= 1
+    }
+}

@@ -211,6 +211,17 @@ pub fn evaluate_showdown(
     let mut mucked = Vec::new();
     let mut best_shown: Option<HandRank> = None;
     for &seat in &order {
+        // Ranked membership is the Verus-proved
+        // `seat_is_ranked` (#79): only a seat with a
+        // ranked entry has a rank to reveal or muck
+        // on, so a seat with no entry is dropped
+        // exactly as the inline lookup miss dropped
+        // it.
+        if !dekki_ledger::seat_is_ranked(crate::count_u64(
+            ranked.iter().filter(|(holder, _)| *holder == seat).count(),
+        )) {
+            continue;
+        }
         let rank = ranked
             .iter()
             .find(|(holder, _)| *holder == seat)
