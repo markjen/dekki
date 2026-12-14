@@ -250,8 +250,20 @@ pub fn evaluate_showdown(
     // `ranks` is documented as in show order, so reorder the
     // contender-input-order evaluation to match `order` — a consumer
     // pairing `ranks[i]` with `order[i]` must get that shower's hand.
+    // Ranked membership is the same Verus-proved `seat_is_ranked`
+    // (#79) the reveal loop above keys on: a seat in show order
+    // with no ranked entry has no rank to list and is dropped
+    // exactly as the inline lookup miss dropped it. The guard
+    // mirrors the `find` that still does the work — it always
+    // holds for engine states, where `order` is built from the
+    // ranked seats, and adds a second scan.
     let ranks: Vec<(Seat, HandRank)> = order
         .iter()
+        .filter(|seat| {
+            dekki_ledger::seat_is_ranked(crate::count_u64(
+                ranked.iter().filter(|(holder, _)| holder == *seat).count(),
+            ))
+        })
         .filter_map(|seat| ranked.iter().find(|(holder, _)| holder == seat).copied())
         .collect();
 
@@ -500,5 +512,10 @@ mod tests {
         .expect("showdown");
         assert_eq!(result.order, vec![Seat(2), Seat(1)]);
         assert_eq!(result.ranks.len(), 2);
+        // The ranks reorder lists exactly the ranked seats, in
+        // show order: the dropped duplicate and out-of-range
+        // contenders have no ranked entry to list.
+        let rank_seats: Vec<Seat> = result.ranks.iter().map(|(seat, _)| *seat).collect();
+        assert_eq!(rank_seats, result.order);
     }
 }
