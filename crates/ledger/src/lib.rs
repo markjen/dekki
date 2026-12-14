@@ -126,9 +126,11 @@
 //! [`issued_total_after_stack`], the board card count
 //! per street [`board_card_count`], the hole card count
 //! per active seat [`hole_card_count`], the burn card
-//! count per board street [`burn_card_count`], and the
+//! count per board street [`burn_card_count`], the
 //! showdown board-completeness predicate
-//! [`board_is_complete`] (#79).
+//! [`board_is_complete`], and the showdown hole-hand
+//! completeness predicate [`hole_hand_is_complete`]
+//! (#79).
 
 mod verified;
 
@@ -140,14 +142,15 @@ pub use verified::pots::{
     contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
     count_contributor, count_winner, current_bet_consistent, eligible_for_layer,
     extend_layer_amount, fold_win_pot_after_contribution, hand_must_reveal, has_enough_players,
-    hole_card_count, is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated,
-    is_tied_best, issued_total_after_stack, last_acted_marker_consistent, layer_amount,
-    max_wager_target, may_raise_after, min_full_wager_target, next_clockwise_seat,
-    next_last_full_raise, odd_chip_distance, offered_all_in_total, opening_current_bet,
-    pot_holds_chips, river_aggressor_consistent, same_contributor_membership, seat_can_act,
-    seat_count_is_valid, seat_holds_turn, seat_is_all_in, seat_is_contender, seat_is_eligible,
-    seat_is_other, seat_needs_action, seat_number_is_valid, seat_owes_chips, showdown_is_all_in,
-    split_pot, stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
+    hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
+    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
+    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
+    offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
+    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
+    seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other, seat_needs_action,
+    seat_number_is_valid, seat_owes_chips, showdown_is_all_in, split_pot,
+    stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
     stack_after_showdown_award, stacks_match_seats, street_bet_after_moving_to_pot,
     street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
     wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,

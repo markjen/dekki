@@ -3406,3 +3406,33 @@ verus! {
         board_card_total == 5
     }
 }
+
+/// Whether a contender's hole hand is complete for showdown:
+/// exactly when it holds two hole cards — the pair dealt to
+/// every active seat (`docs/rules/holdem.md` section 3). A
+/// short hand means a hole card was never dealt or left the
+/// hand zone, and showdown evaluation would read a card that
+/// is not there; a long hand means extra cards reached the
+/// zone and the deck accounting no longer matches the zones.
+/// The Hold'em module calls this in `showdown` on each
+/// contender's hand zone card count before evaluating, so the
+/// completeness decision keys on the proved predicate rather
+/// than the array conversion alone — the hole-card sibling of
+/// [`board_is_complete`].
+#[cfg(not(dekki_verus))]
+pub fn hole_hand_is_complete(hole_card_total: u64) -> bool {
+    hole_card_total == 2
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning completeness to exactly two hole cards, so
+// no short or over-dealt hand can pass as complete.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn hole_hand_is_complete(hole_card_total: u64) -> (result: bool)
+        ensures
+            result == (hole_card_total == 2),
+    {
+        hole_card_total == 2
+    }
+}
