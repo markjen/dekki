@@ -187,6 +187,52 @@ pub fn straight_low_rank(group: &PatternGroup) -> Option<Rank> {
     low
 }
 
+/// The rank a same-rank pattern is made of, for a group whose kind is
+/// [`PatternKind::Pair`], [`PatternKind::Triple`] or
+/// [`PatternKind::FourOfAKind`] — the same-rank sibling of
+/// [`straight_low_rank`], so the hand screen can label a group without
+/// digging unchecked into its first option. Returns `None` for straight
+/// groups (their label is [`straight_low_rank`]), and for a hand-built
+/// group [`group_patterns`] would never return: no options, an option
+/// that is not exactly [`PatternKind::card_count`] distinct cards of one
+/// rank, or options made of different ranks. A legal option whose cards
+/// are merely unsorted reports its true rank.
+#[must_use]
+pub fn same_rank(group: &PatternGroup) -> Option<Rank> {
+    if group.kind == PatternKind::Straight || group.options.is_empty() {
+        return None;
+    }
+    let mut rank: Option<Rank> = None;
+    for option in &group.options {
+        let option_rank = same_rank_option(option, group.kind.card_count())?;
+        match rank {
+            None => rank = Some(option_rank),
+            Some(seen) if seen != option_rank => return None,
+            Some(_) => {}
+        }
+    }
+    rank
+}
+
+/// The rank of one same-rank option, or `None` when the cards are not
+/// exactly `count` distinct cards of a single rank.
+fn same_rank_option(option: &[Card], count: usize) -> Option<Rank> {
+    if option.len() != count {
+        return None;
+    }
+    let mut sorted: Vec<Card> = option.to_vec();
+    sort_cards(&mut sorted);
+    sorted.dedup();
+    if sorted.len() != count {
+        return None;
+    }
+    let rank = sorted[0].rank();
+    sorted
+        .iter()
+        .all(|card| card.rank() == rank)
+        .then_some(rank)
+}
+
 /// The low rank of one straight option, or `None` when the cards are not
 /// five distinct consecutive ranks with no 2 among them. A suited option
 /// (a straight flush when played) is still a straight pattern.
@@ -632,5 +678,154 @@ mod tests {
             ],
         };
         assert_eq!(straight_low_rank(&mixed), None);
+    }
+
+    #[test]
+    fn same_rank_labels_grouped_same_rank_patterns() {
+        // Pair of 3s, triple of 5s, four 2s, straight 8-Q: every
+        // same-rank group reports its rank, the straight reports none
+        // (its label is straight_low_rank), and conversely.
+        let hand = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Eight, Suit::Hearts),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Ten, Suit::Hearts),
+            card(Rank::Jack, Suit::Diamonds),
+            card(Rank::Queen, Suit::Clubs),
+            card(Rank::Two, Suit::Diamonds),
+            card(Rank::Two, Suit::Clubs),
+            card(Rank::Two, Suit::Hearts),
+            card(Rank::Two, Suit::Spades),
+        ];
+        let groups = group_patterns(&hand);
+        assert_eq!(
+            groups
+                .iter()
+                .map(|group| (group.kind, same_rank(group), straight_low_rank(group)))
+                .collect::<Vec<_>>(),
+            vec![
+                (PatternKind::Pair, Some(Rank::Three), None),
+                (PatternKind::Triple, Some(Rank::Five), None),
+                (PatternKind::FourOfAKind, Some(Rank::Two), None),
+                (PatternKind::Straight, None, Some(Rank::Eight)),
+            ]
+        );
+        // The reported rank is the rank of every card in every option.
+        for group in &groups {
+            if let Some(rank) = same_rank(group) {
+                assert!(
+                    group
+                        .options
+                        .iter()
+                        .flatten()
+                        .all(|card| card.rank() == rank),
+                    "{group:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn same_rank_validates_hand_built_groups() {
+        let group = |kind: PatternKind, options: Vec<Vec<Card>>| PatternGroup { kind, options };
+        // No options, a straight label, wrong card count for the kind
+        // (including a four with its kicker already added), mixed
+        // ranks, and a duplicated physical card are all groups
+        // group_patterns would never return: no rank.
+        for bogus in [
+            group(PatternKind::Pair, Vec::new()),
+            group(
+                PatternKind::Straight,
+                vec![vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Three, Suit::Clubs),
+                ]],
+            ),
+            group(
+                PatternKind::Pair,
+                vec![vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Three, Suit::Clubs),
+                    card(Rank::Three, Suit::Hearts),
+                ]],
+            ),
+            group(
+                PatternKind::Triple,
+                vec![vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Three, Suit::Clubs),
+                ]],
+            ),
+            group(
+                PatternKind::FourOfAKind,
+                vec![vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Three, Suit::Clubs),
+                    card(Rank::Three, Suit::Hearts),
+                    card(Rank::Three, Suit::Spades),
+                    card(Rank::Five, Suit::Diamonds),
+                ]],
+            ),
+            group(
+                PatternKind::Pair,
+                vec![vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Four, Suit::Clubs),
+                ]],
+            ),
+            group(
+                PatternKind::Pair,
+                vec![vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Three, Suit::Diamonds),
+                ]],
+            ),
+            // Options made of different ranks are not one pattern.
+            group(
+                PatternKind::Pair,
+                vec![
+                    vec![
+                        card(Rank::Three, Suit::Diamonds),
+                        card(Rank::Three, Suit::Clubs),
+                    ],
+                    vec![
+                        card(Rank::Four, Suit::Diamonds),
+                        card(Rank::Four, Suit::Clubs),
+                    ],
+                ],
+            ),
+        ] {
+            assert_eq!(same_rank(&bogus), None, "{bogus:?}");
+        }
+        // A legal but unsorted option reports its true rank, and
+        // options agreeing on the rank (as straight options agree on
+        // the low rank) still name it.
+        let unsorted = group(
+            PatternKind::Triple,
+            vec![vec![
+                card(Rank::Seven, Suit::Spades),
+                card(Rank::Seven, Suit::Diamonds),
+                card(Rank::Seven, Suit::Hearts),
+            ]],
+        );
+        assert_eq!(same_rank(&unsorted), Some(Rank::Seven));
+        let agreeing = group(
+            PatternKind::Pair,
+            vec![
+                vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Three, Suit::Clubs),
+                ],
+                vec![
+                    card(Rank::Three, Suit::Hearts),
+                    card(Rank::Three, Suit::Spades),
+                ],
+            ],
+        );
+        assert_eq!(same_rank(&agreeing), Some(Rank::Three));
     }
 }
