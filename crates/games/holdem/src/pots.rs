@@ -603,11 +603,27 @@ mod tests {
     }
 
     fn seats(amounts: &[u64]) -> Vec<(Seat, u64)> {
+        // Index-to-seat through the validated wrappers (#79),
+        // the same composition the deal path uses: exact for
+        // every index below the seat count, saturating past
+        // every real seat instead of truncating onto one.
         amounts
             .iter()
             .enumerate()
-            .map(|(i, &amount)| (Seat((i + 1) as u8), amount))
+            .map(|(i, &amount)| (Seat(crate::seat_u8(crate::count_u64(i) + 1)), amount))
             .collect()
+    }
+
+    #[test]
+    fn seats_helper_maps_indices_to_one_based_seats() {
+        // Pins the helper composition above for a full ring:
+        // index i is seat i + 1, amounts carried through.
+        let contributions = seats(&[10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+        let expected: Vec<(Seat, u64)> = (1u8..=10)
+            .map(|seat| (Seat(seat), u64::from(seat) * 10))
+            .collect();
+        assert_eq!(contributions, expected);
+        assert_eq!(seats(&[]), Vec::new());
     }
 
     #[test]
@@ -1125,29 +1141,34 @@ mod proptests {
         // decompose under the same invariants, and a seat may have no
         // rank at all (the missing-rank path `decompose` documents).
         (2u8..=10u8).prop_flat_map(|seat_count| {
-            let amounts = prop::collection::vec(0u64..=200u64, seat_count as usize);
-            let folded_flags = prop::collection::vec(any::<bool>(), seat_count as usize);
+            let amounts = prop::collection::vec(0u64..=200u64, usize::from(seat_count));
+            let folded_flags = prop::collection::vec(any::<bool>(), usize::from(seat_count));
             let rank_picks =
-                prop::collection::vec(prop::option::of(0usize..5usize), seat_count as usize);
+                prop::collection::vec(prop::option::of(0usize..5usize), usize::from(seat_count));
             let button = 1u8..=seat_count;
             (amounts, folded_flags, rank_picks, button).prop_map(
                 move |(amounts, folded_flags, rank_picks, button)| {
                     let contributions: Vec<(Seat, u64)> = amounts
                         .iter()
                         .enumerate()
-                        .map(|(i, &amount)| (Seat((i + 1) as u8), amount))
+                        .map(|(i, &amount)| (Seat(crate::seat_u8(crate::count_u64(i) + 1)), amount))
                         .collect();
                     let folded: Vec<Seat> = folded_flags
                         .iter()
                         .enumerate()
                         .filter(|&(_, &flag)| flag)
-                        .map(|(i, _)| Seat((i + 1) as u8))
+                        .map(|(i, _)| Seat(crate::seat_u8(crate::count_u64(i) + 1)))
                         .collect();
                     let ranks: Vec<(Seat, HandRank)> = rank_picks
                         .iter()
                         .enumerate()
                         .filter_map(|(i, &pick)| {
-                            pick.map(|pick| (Seat((i + 1) as u8), canned_ranks()[pick]))
+                            pick.map(|pick| {
+                                (
+                                    Seat(crate::seat_u8(crate::count_u64(i) + 1)),
+                                    canned_ranks()[pick],
+                                )
+                            })
                         })
                         .collect();
                     (contributions, folded, ranks, Seat(button), seat_count)
@@ -1227,13 +1248,13 @@ mod proptests {
                 if pot.refund_to.is_some() || pot.winners.is_empty() {
                     continue;
                 }
-                let n = pot.winners.len() as u64;
+                let n = crate::count_u64(pot.winners.len());
                 let shares: Vec<u64> = pot
                     .winners
                     .iter()
                     .enumerate()
                     .map(|(i, _)| {
-                        pot.amount / n + u64::from(u8::from((i as u64) < pot.amount % n))
+                        pot.amount / n + u64::from(u8::from(crate::count_u64(i) < pot.amount % n))
                     })
                     .collect();
                 let min = shares.iter().min().copied().unwrap_or(0);
