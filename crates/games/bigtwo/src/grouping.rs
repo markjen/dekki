@@ -36,6 +36,28 @@ pub enum PatternKind {
     Straight,
 }
 
+impl PatternKind {
+    /// How many cards one option of a group of this kind holds: 2 for a
+    /// pair, 3 for a triple, 4 for a four of a kind, 5 for a straight.
+    /// A pure function of the kind, like
+    /// [`CombinationKind::card_count`]: a hand-built [`PatternGroup`]
+    /// whose options do not match its kind still reports the kind's
+    /// count, not an option's length. The counts agree with the
+    /// combination the pattern plays as (see
+    /// [`PatternGroup::combination_kind`]) except for a four of a kind:
+    /// the pattern holds 4 cards and only plays as the 5-card
+    /// combination once a kicker is added.
+    #[must_use]
+    pub const fn card_count(self) -> usize {
+        match self {
+            Self::Pair => 2,
+            Self::Triple => 3,
+            Self::FourOfAKind => 4,
+            Self::Straight => 5,
+        }
+    }
+}
+
 /// One rank-pattern group in a hand.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PatternGroup {
@@ -473,6 +495,74 @@ mod tests {
             ]],
         };
         assert_eq!(straight_low_rank(&pair), None);
+    }
+
+    #[test]
+    fn pattern_card_count_matches_grouped_options_and_combination() {
+        // The kind's count is pinned three ways: the literal counts,
+        // every option group_patterns returns for a hand holding all
+        // four kinds, and the combination each pattern plays as.
+        assert_eq!(PatternKind::Pair.card_count(), 2);
+        assert_eq!(PatternKind::Triple.card_count(), 3);
+        assert_eq!(PatternKind::FourOfAKind.card_count(), 4);
+        assert_eq!(PatternKind::Straight.card_count(), 5);
+
+        // Pair of 3s, triple of 5s, four 2s, straight 8-Q.
+        let hand = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Eight, Suit::Hearts),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Ten, Suit::Hearts),
+            card(Rank::Jack, Suit::Diamonds),
+            card(Rank::Queen, Suit::Clubs),
+            card(Rank::Two, Suit::Diamonds),
+            card(Rank::Two, Suit::Clubs),
+            card(Rank::Two, Suit::Hearts),
+            card(Rank::Two, Suit::Spades),
+        ];
+        let groups = group_patterns(&hand);
+        assert_eq!(
+            groups.iter().map(|group| group.kind).collect::<Vec<_>>(),
+            vec![
+                PatternKind::Pair,
+                PatternKind::Triple,
+                PatternKind::FourOfAKind,
+                PatternKind::Straight,
+            ]
+        );
+        for group in &groups {
+            assert!(!group.options.is_empty());
+            for option in &group.options {
+                assert_eq!(option.len(), group.kind.card_count());
+            }
+            // Where the pattern plays as a combination directly, the
+            // counts agree; a four is the one divergence, needing a
+            // kicker to reach the 5-card combination.
+            match PatternGroup::combination_kind(group.kind) {
+                Some(combination) => {
+                    assert_eq!(combination.card_count(), group.kind.card_count());
+                }
+                None => {
+                    assert_eq!(group.kind, PatternKind::FourOfAKind);
+                    assert_eq!(
+                        group.kind.card_count() + 1,
+                        CombinationKind::FourOfAKind.card_count()
+                    );
+                }
+            }
+        }
+
+        // A hand-built group whose options disagree with its kind
+        // still reports the kind's count, not an option's length.
+        let mismatched = PatternGroup {
+            kind: PatternKind::Straight,
+            options: vec![vec![card(Rank::Three, Suit::Diamonds)]],
+        };
+        assert_eq!(mismatched.kind.card_count(), 5);
     }
 
     #[test]
