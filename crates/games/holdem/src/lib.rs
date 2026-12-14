@@ -928,10 +928,21 @@ impl Holdem {
                 && eligible.iter().all(|seat| {
                     dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count))
                 })
-                && eligible
-                    .iter()
-                    .enumerate()
-                    .all(|(index, seat)| !eligible[..index].contains(seat)),
+                && eligible.iter().enumerate().all(|(index, seat)| {
+                    // Duplicate-seat is the Verus-proved
+                    // `seat_is_duplicate` (#79): a seat listed
+                    // twice among the eligible could be picked
+                    // for both blinds, so the repeat refuses.
+                    !dekki_ledger::seat_is_duplicate(
+                        u64::try_from(
+                            eligible[..index]
+                                .iter()
+                                .filter(|&prior| prior == seat)
+                                .count(),
+                        )
+                        .unwrap_or(u64::MAX),
+                    )
+                }),
             "blind_seats needs at least two eligible seats including the button"
         );
         // Heads-up is the Verus-proved `is_heads_up` (#79):

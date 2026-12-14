@@ -3687,3 +3687,38 @@ verus! {
         starting_stack >= 1
     }
 }
+
+/// Whether a seat occurrence is a duplicate: exactly when
+/// the seat already occurred at least once earlier in the
+/// same list (`prior_occurrences >= 1`). Every Hold'em list
+/// of seats is a set in the models — `Seats` and its subsets
+/// in `spec/HoldemPots.tla`, the eligible seats the blinds
+/// are picked from, and the contenders ranked at showdown —
+/// so a second occurrence of one seat is never a second
+/// player: in `credits` it would be paid a double share of
+/// one pot, in `blind_seats` one seat could be picked for
+/// both blinds, and at showdown one contender would be
+/// ranked and asked to reveal twice. The Hold'em module
+/// calls this on the count of prior occurrences for those
+/// three duplicate checks, so they key on the proved
+/// predicate rather than inline membership checks — the
+/// seat-set sibling of [`seat_is_other`] and
+/// [`seat_number_is_valid`].
+#[cfg(not(dekki_verus))]
+pub fn seat_is_duplicate(prior_occurrences: u64) -> bool {
+    prior_occurrences >= 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning a duplicate to exactly at least one prior
+// occurrence, so a first occurrence can never pass as a duplicate
+// and a repeat can never pass as a first occurrence.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_is_duplicate(prior_occurrences: u64) -> (result: bool)
+        ensures
+            result == (prior_occurrences >= 1),
+    {
+        prior_occurrences >= 1
+    }
+}

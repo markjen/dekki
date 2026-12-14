@@ -101,8 +101,15 @@ pub fn evaluate_showdown(
         // searches below only ever look for seats they can reach.
         // Seat membership is the Verus-proved `is_seated` (#79):
         // the model's `Seats` (`spec/HoldemPots.tla`).
+        // Duplicate-seat is the Verus-proved
+        // `seat_is_duplicate` (#79): a contender already
+        // ranked would be ranked and asked to reveal twice,
+        // so the repeat is dropped.
         if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count))
-            || ranked.iter().any(|(holder, _)| *holder == seat)
+            || dekki_ledger::seat_is_duplicate(
+                u64::try_from(ranked.iter().filter(|(holder, _)| *holder == seat).count())
+                    .unwrap_or(u64::MAX),
+            )
         {
             continue;
         }

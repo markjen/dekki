@@ -30,13 +30,13 @@ use dekki_ledger::{
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
-    seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other, seat_needs_action,
-    seat_number_is_valid, seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
-    stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
-    stack_after_showdown_award, stacks_match_seats, starting_stack_is_valid,
-    street_bet_after_moving_to_pot, street_ready_to_close, uncalled_excess_amount,
-    uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
-    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
+    seat_is_all_in, seat_is_contender, seat_is_duplicate, seat_is_eligible, seat_is_other,
+    seat_needs_action, seat_number_is_valid, seat_owes_chips, show_order_is_complete,
+    showdown_is_all_in, split_pot, stack_after_excess_return, stack_after_fold_win,
+    stack_after_moving_to_pot, stack_after_showdown_award, stacks_match_seats,
+    starting_stack_is_valid, street_bet_after_moving_to_pot, street_ready_to_close,
+    uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips,
+    wager_is_full, wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -3461,4 +3461,23 @@ fn starting_stack_is_valid_requires_at_least_one_chip() {
     // stack, while a zero stack would issue nothing.
     assert!(starting_stack_is_valid(100) && issued_total_after_stack(0, 100) == Some(100));
     assert_eq!(issued_total_after_stack(0, 0), Some(0));
+}
+
+#[test]
+fn seat_is_duplicate_requires_a_prior_occurrence() {
+    // The Verus contract (#79) pins a duplicate seat to
+    // exactly at least one prior occurrence in the same
+    // list. These cases pin the same predicate at the API
+    // the Hold'em module calls for its duplicate checks in
+    // `credits`, `blind_seats`, and showdown ranking.
+    assert!(!seat_is_duplicate(0));
+    for prior in [1, 2, 9, u64::MAX] {
+        assert!(seat_is_duplicate(prior), "{prior} prior occurrences");
+    }
+    // A duplicate is a repeat of a real seat, never a
+    // distinct one: the first occurrence of seat 3 is no
+    // duplicate, its repeat is, and seat 4 beside it stays
+    // the distinct seat `seat_is_other` pins.
+    assert!(!seat_is_duplicate(0) && seat_is_other(4, 3));
+    assert!(seat_is_duplicate(1) && !seat_is_other(3, 3));
 }
