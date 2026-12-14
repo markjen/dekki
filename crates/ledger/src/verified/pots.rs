@@ -3933,3 +3933,39 @@ verus! {
         mucked_occurrences >= 1
     }
 }
+
+/// Whether a seat has folded for pot decomposition:
+/// exactly when the seat occurs at least once in the
+/// folded set (`folded_occurrences >= 1`). The folded
+/// seats are excluded from the model's `Contenders`
+/// set in `spec/HoldemPots.tla`, so a listed seat can
+/// never be eligible to win a pot layer its chips
+/// contributed to, while a seat absent from the set
+/// keeps its eligibility however many layers it
+/// contributed to. The Hold'em module calls this on
+/// the count of the contributor's occurrences in the
+/// folded set for the eligibility filter in
+/// `finish_layer`, so it keys on the proved
+/// predicate rather than an inline membership check —
+/// the folded-membership sibling of
+/// [`eligible_for_layer`] (the per-layer half) and
+/// [`seat_is_contender`] (the per-seat half).
+#[cfg(not(dekki_verus))]
+pub fn seat_is_folded(folded_occurrences: u64) -> bool {
+    folded_occurrences >= 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning folded membership to exactly at least one
+// occurrence in the folded set, so a seat absent from it can never
+// be treated as folded and a folded seat can never be skipped as
+// absent.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_is_folded(folded_occurrences: u64) -> (result: bool)
+        ensures
+            result == (folded_occurrences >= 1),
+    {
+        folded_occurrences >= 1
+    }
+}
