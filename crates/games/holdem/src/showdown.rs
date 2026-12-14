@@ -52,23 +52,20 @@ fn show_order(first: Seat, contenders: &[Seat], seat_count: u8) -> Vec<Seat> {
     // so its length never passes the contender count and
     // this is the previous short-order scan exactly.
     while !dekki_ledger::show_order_is_complete(
-        u64::try_from(order.len()).unwrap_or(u64::MAX),
-        u64::try_from(contenders.len()).unwrap_or(u64::MAX),
+        crate::count_u64(order.len()),
+        crate::count_u64(contenders.len()),
     ) {
         // Listed-contender membership is the Verus-proved
         // `seat_is_listed_contender` (#79): only a seat
         // listed among the contenders enters the show
         // order, so a folded or unranked seat is never
         // asked to reveal.
-        if dekki_ledger::seat_is_listed_contender(
-            u64::try_from(
-                contenders
-                    .iter()
-                    .filter(|&contender| contender == &seat)
-                    .count(),
-            )
-            .unwrap_or(u64::MAX),
-        ) {
+        if dekki_ledger::seat_is_listed_contender(crate::count_u64(
+            contenders
+                .iter()
+                .filter(|&contender| contender == &seat)
+                .count(),
+        )) {
             order.push(seat);
         }
         seat = next_clockwise(seat, seat_count);
@@ -123,10 +120,9 @@ pub fn evaluate_showdown(
         // to evaluate, so it is dropped exactly as the
         // inline lookup miss dropped it.
         if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count))
-            || dekki_ledger::seat_is_duplicate(
-                u64::try_from(ranked.iter().filter(|(holder, _)| *holder == seat).count())
-                    .unwrap_or(u64::MAX),
-            )
+            || dekki_ledger::seat_is_duplicate(crate::count_u64(
+                ranked.iter().filter(|(holder, _)| *holder == seat).count(),
+            ))
             || !dekki_ledger::seat_has_hole_cards(crate::count_u64(
                 hole.iter().filter(|(holder, _)| *holder == seat).count(),
             ))
@@ -153,7 +149,7 @@ pub fn evaluate_showdown(
     // there is no first shower to search for clockwise, so
     // the result is empty; with at least one, show order and
     // reveal proceed exactly as before.
-    if !dekki_ledger::has_ranked_contender(u64::try_from(ranked.len()).unwrap_or(u64::MAX)) {
+    if !dekki_ledger::has_ranked_contender(crate::count_u64(ranked.len())) {
         return Ok(ShowdownResult {
             ranks: Vec::new(),
             order: Vec::new(),
@@ -174,29 +170,23 @@ pub fn evaluate_showdown(
     // button stops at the first listed contender.
     let first = match river_aggressor {
         Some(aggressor)
-            if dekki_ledger::seat_is_listed_contender(
-                u64::try_from(
-                    contender_seats
-                        .iter()
-                        .filter(|&contender| contender == &aggressor)
-                        .count(),
-                )
-                .unwrap_or(u64::MAX),
-            ) =>
+            if dekki_ledger::seat_is_listed_contender(crate::count_u64(
+                contender_seats
+                    .iter()
+                    .filter(|&contender| contender == &aggressor)
+                    .count(),
+            )) =>
         {
             aggressor
         }
         _ => {
             let mut seat = next_clockwise(button, seat_count);
-            while !dekki_ledger::seat_is_listed_contender(
-                u64::try_from(
-                    contender_seats
-                        .iter()
-                        .filter(|&contender| contender == &seat)
-                        .count(),
-                )
-                .unwrap_or(u64::MAX),
-            ) {
+            while !dekki_ledger::seat_is_listed_contender(crate::count_u64(
+                contender_seats
+                    .iter()
+                    .filter(|&contender| contender == &seat)
+                    .count(),
+            )) {
                 seat = next_clockwise(seat, seat_count);
             }
             seat
