@@ -180,14 +180,24 @@ pub fn decompose(
     // contribution seat, the button, every folded seat, and every
     // rank seat must lie in `1..=seat_count`, the model's `Seats`
     // (`button \in Seats`, `folded \subseteq Seats` in `Init`).
+    // Duplicate-seat is the Verus-proved `seat_is_duplicate` (#79)
+    // for all three inputs: a seat already recorded from an earlier
+    // contribution, folded, or rank entry is refused exactly as the
+    // inline insert checks refused it, so no seat is ever counted,
+    // folded, or ranked twice. The recorded map/set still does the
+    // storing; the guard adds a scan of its keys (at most one prior
+    // occurrence can be recorded, since a repeat returns first).
     let mut contrib: BTreeMap<Seat, u64> = BTreeMap::new();
     for &(seat, amount) in contributions {
         if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count)) {
             return Err(PotsError::BadSeat(seat));
         }
-        if contrib.insert(seat, amount).is_some() {
+        if dekki_ledger::seat_is_duplicate(crate::count_u64(
+            contrib.keys().filter(|&recorded| recorded == &seat).count(),
+        )) {
             return Err(PotsError::DuplicateSeat(seat));
         }
+        contrib.insert(seat, amount);
     }
     if !dekki_ledger::is_seated(u64::from(button.0), u64::from(seat_count)) {
         return Err(PotsError::BadSeat(button));
@@ -197,18 +207,30 @@ pub fn decompose(
         if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count)) {
             return Err(PotsError::BadSeat(seat));
         }
-        if !folded_set.insert(seat) {
+        if dekki_ledger::seat_is_duplicate(crate::count_u64(
+            folded_set
+                .iter()
+                .filter(|&recorded| recorded == &seat)
+                .count(),
+        )) {
             return Err(PotsError::DuplicateSeat(seat));
         }
+        folded_set.insert(seat);
     }
     let mut rank_map: BTreeMap<Seat, HandRank> = BTreeMap::new();
     for &(seat, rank) in ranks {
         if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count)) {
             return Err(PotsError::BadSeat(seat));
         }
-        if rank_map.insert(seat, rank).is_some() {
+        if dekki_ledger::seat_is_duplicate(crate::count_u64(
+            rank_map
+                .keys()
+                .filter(|&recorded| recorded == &seat)
+                .count(),
+        )) {
             return Err(PotsError::DuplicateSeat(seat));
         }
+        rank_map.insert(seat, rank);
     }
 
     // Distinct positive contribution levels, ascending: sort the
@@ -837,6 +859,27 @@ mod tests {
         );
         assert_eq!(
             decompose(&[(Seat(1), 10), (Seat(1), 5)], &[], &[], Seat(1), 2).unwrap_err(),
+            PotsError::DuplicateSeat(Seat(1))
+        );
+        // Duplicate-seat is the Verus-proved `seat_is_duplicate`
+        // (#79) for the folded and rank inputs too: a seat listed
+        // twice in either is refused, never folded or ranked twice.
+        assert_eq!(
+            decompose(&contributions, &[Seat(1), Seat(1)], &[], Seat(1), 2).unwrap_err(),
+            PotsError::DuplicateSeat(Seat(1))
+        );
+        assert_eq!(
+            decompose(
+                &contributions,
+                &[],
+                &[
+                    (Seat(1), rank("As Ks Qs Js Ts 2c 3d")),
+                    (Seat(1), rank("Ah Kh Qh Jh Th 2d 3c")),
+                ],
+                Seat(1),
+                2
+            )
+            .unwrap_err(),
             PotsError::DuplicateSeat(Seat(1))
         );
         // Seat membership is the Verus-proved `is_seated` (#79):

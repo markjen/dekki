@@ -3697,12 +3697,14 @@ verus! {
 /// so a second occurrence of one seat is never a second
 /// player: in `credits` it would be paid a double share of
 /// one pot, in `blind_seats` one seat could be picked for
-/// both blinds, and at showdown one contender would be
-/// ranked and asked to reveal twice. The Hold'em module
-/// calls this on the count of prior occurrences for those
-/// three duplicate checks, so they key on the proved
-/// predicate rather than inline membership checks — the
-/// seat-set sibling of [`seat_is_other`] and
+/// both blinds, at showdown one contender would be
+/// ranked and asked to reveal twice, and in `decompose` a
+/// seat recorded twice among the contribution, folded, or
+/// rank inputs would be counted, folded, or ranked twice.
+/// The Hold'em module calls this on the count of prior
+/// occurrences for those duplicate checks, so they key on
+/// the proved predicate rather than inline membership
+/// checks — the seat-set sibling of [`seat_is_other`] and
 /// [`seat_number_is_valid`].
 #[cfg(not(dekki_verus))]
 pub fn seat_is_duplicate(prior_occurrences: u64) -> bool {
