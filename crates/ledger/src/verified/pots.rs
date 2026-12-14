@@ -3585,3 +3585,33 @@ verus! {
         run_contributor_count >= 1
     }
 }
+
+/// Whether pot decomposition has any layer to build: exactly
+/// when at least one distinct positive contribution level
+/// remains after compression (`level_count >= 1`). With no
+/// level every contribution was zero, so there are no chips
+/// to slice into main or side pots and `decompose` returns
+/// no pots instead of entering the run-merging loop. The
+/// Hold'em module calls this on the compressed level count
+/// for that early return, so the empty-decomposition
+/// decision keys on the proved predicate rather than an
+/// inline emptiness check — the decomposition sibling of
+/// [`has_run_contributor`] and [`is_new_level`].
+#[cfg(not(dekki_verus))]
+pub fn has_contribution_level(level_count: u64) -> bool {
+    level_count >= 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning a non-empty decomposition to exactly at least
+// one distinct positive contribution level, so an all-zero
+// contribution set can never pass as having a layer to build.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn has_contribution_level(level_count: u64) -> (result: bool)
+        ensures
+            result == (level_count >= 1),
+    {
+        level_count >= 1
+    }
+}

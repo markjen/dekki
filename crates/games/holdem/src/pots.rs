@@ -40,8 +40,9 @@
 //! `dekki_ledger::pot_holds_chips`,
 //! `dekki_ledger::seat_number_is_valid`,
 //! `dekki_ledger::has_eligible_contender`,
-//! `dekki_ledger::has_winner`, and
-//! `dekki_ledger::has_run_contributor`
+//! `dekki_ledger::has_winner`,
+//! `dekki_ledger::has_run_contributor`, and
+//! `dekki_ledger::has_contribution_level`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
 //! (refusing overflow), extending a merged run by one
@@ -224,7 +225,11 @@ pub fn decompose(
         }
         keep
     });
-    if levels.is_empty() {
+    // Whether any layer exists to build is the Verus-proved
+    // `has_contribution_level` (#79): with no distinct
+    // positive level every contribution was zero, so there
+    // are no chips to slice into pots.
+    if !dekki_ledger::has_contribution_level(u64::try_from(levels.len()).unwrap_or(u64::MAX)) {
         return Ok(Vec::new());
     }
 

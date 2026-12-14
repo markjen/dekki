@@ -22,20 +22,21 @@ use dekki_ledger::{
     contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, eligible_for_layer, extend_layer_amount,
-    fold_win_pot_after_contribution, hand_must_reveal, has_eligible_contender, has_enough_players,
-    has_ranked_contender, has_run_contributor, has_winner, hole_card_count, hole_hand_is_complete,
-    is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
-    issued_total_after_stack, last_acted_marker_consistent, layer_amount, max_wager_target,
-    may_raise_after, min_full_wager_target, next_clockwise_seat, next_last_full_raise,
-    odd_chip_distance, offered_all_in_total, opening_current_bet, pot_holds_chips,
-    river_aggressor_consistent, same_contributor_membership, seat_can_act, seat_count_is_valid,
-    seat_holds_turn, seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other,
-    seat_needs_action, seat_number_is_valid, seat_owes_chips, show_order_is_complete,
-    showdown_is_all_in, split_pot, stack_after_excess_return, stack_after_fold_win,
-    stack_after_moving_to_pot, stack_after_showdown_award, stacks_match_seats,
-    street_bet_after_moving_to_pot, street_ready_to_close, uncalled_excess_amount,
-    uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
-    wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
+    fold_win_pot_after_contribution, hand_must_reveal, has_contribution_level,
+    has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
+    has_winner, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
+    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    last_acted_marker_consistent, layer_amount, max_wager_target, may_raise_after,
+    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
+    offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
+    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
+    seat_is_all_in, seat_is_contender, seat_is_eligible, seat_is_other, seat_needs_action,
+    seat_number_is_valid, seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
+    stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
+    stack_after_showdown_award, stacks_match_seats, street_bet_after_moving_to_pot,
+    street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
+    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
+    wager_target_is_legal, winner_share,
 };
 use proptest::prelude::*;
 
@@ -3394,4 +3395,22 @@ fn has_run_contributor_requires_at_least_one_contributor() {
     // A lone contributor is still an open run; it flushes
     // as a refund layer rather than vanishing.
     assert!(has_run_contributor(1) && is_refund_layer(1));
+}
+
+#[test]
+fn has_contribution_level_requires_at_least_one_level() {
+    // The Verus contract (#79) pins a non-empty pot
+    // decomposition to exactly at least one distinct
+    // positive contribution level. These cases pin the same
+    // predicate at the API the Hold'em module calls in
+    // `decompose` for the all-zero early return.
+    assert!(!has_contribution_level(0));
+    for levels in [1, 2, 6, 9, 10, u64::MAX] {
+        assert!(has_contribution_level(levels), "{levels} levels");
+    }
+    // A single level is a real layer to build: it is kept by
+    // `is_new_level` as the first positive level, while a
+    // zero contribution never becomes a level at all.
+    assert!(has_contribution_level(1) && is_new_level(1, None));
+    assert!(!is_new_level(0, None));
 }
