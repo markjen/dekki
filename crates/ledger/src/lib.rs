@@ -145,7 +145,8 @@
 //! the winner-eligibility predicate
 //! [`winner_is_eligible`], the listed-contender
 //! predicate [`seat_is_listed_contender`], and the
-//! candidate-seat predicate [`seat_is_candidate`] (#79).
+//! candidate-seat predicate [`seat_is_candidate`], and the
+//! shown-seat predicate [`seat_is_shown`] (#79).
 
 mod verified;
 
@@ -166,7 +167,7 @@ pub use verified::pots::{
     offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_holds_turn,
     seat_is_after_button, seat_is_all_in, seat_is_candidate, seat_is_contender, seat_is_duplicate,
-    seat_is_eligible, seat_is_listed_contender, seat_is_other, seat_needs_action,
+    seat_is_eligible, seat_is_listed_contender, seat_is_other, seat_is_shown, seat_needs_action,
     seat_number_is_valid, seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
     stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
     stack_after_showdown_award, stacks_match_seats, starting_stack_is_valid,

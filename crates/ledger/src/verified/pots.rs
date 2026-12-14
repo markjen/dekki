@@ -3859,3 +3859,40 @@ verus! {
         candidate_occurrences >= 1
     }
 }
+
+/// Whether a seat's hole cards are shown at showdown:
+/// exactly when the seat occurs at least once in the
+/// shown list (`shown_occurrences >= 1`). The shown
+/// seats are the rule-authorized reveal of
+/// `spec/Visibility.tla` — the first shower and each
+/// contender that beats or ties the best hand shown so
+/// far (every contender when all-in) — so only a listed
+/// seat's hole cards may become visible to everyone; a
+/// mucked or folded hand absent from the list must stay
+/// hidden from other players in live views and replays.
+/// The Hold'em module calls this on the count of the
+/// owner's occurrences in the showdown shown list for
+/// that reveal check, so it keys on the proved
+/// predicate rather than an inline membership check —
+/// the reveal-membership sibling of
+/// [`seat_is_listed_contender`] (showdown membership)
+/// and [`hand_must_reveal`] (the per-hand half).
+#[cfg(not(dekki_verus))]
+pub fn seat_is_shown(shown_occurrences: u64) -> bool {
+    shown_occurrences >= 1
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning shown membership to exactly at least one
+// occurrence in the shown list, so a seat absent from it can never
+// have its hole cards revealed and a shown seat can never be
+// skipped as absent.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn seat_is_shown(shown_occurrences: u64) -> (result: bool)
+        ensures
+            result == (shown_occurrences >= 1),
+    {
+        shown_occurrences >= 1
+    }
+}

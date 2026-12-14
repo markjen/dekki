@@ -2027,7 +2027,21 @@ impl GameModule for Holdem {
             && let Some(Zone::Hand(owner)) = cards.zone_of(card)
             && (1..=state.seats()).contains(&owner.0)
             && !state.folded[State::idx(owner)]
-            && showdown.shown.contains(&owner)
+            // Shown membership is the Verus-proved
+            // `seat_is_shown` (#79): only a seat listed
+            // among the shown seats has its hole cards
+            // revealed to everyone, so a mucked or folded
+            // hand absent from the list stays hidden.
+            && dekki_ledger::seat_is_shown(
+                u64::try_from(
+                    showdown
+                        .shown
+                        .iter()
+                        .filter(|&shown| shown == &owner)
+                        .count(),
+                )
+                .unwrap_or(u64::MAX),
+            )
         {
             return true;
         }
