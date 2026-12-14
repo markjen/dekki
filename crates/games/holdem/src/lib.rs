@@ -688,7 +688,22 @@ impl State {
     fn first_clockwise_from(&self, start: Seat, candidates: &[Seat]) -> Option<Seat> {
         let mut seat = start;
         for _ in 0..self.seats() {
-            if candidates.contains(&seat) {
+            // Candidate membership is the Verus-proved
+            // `seat_is_candidate` (#79): the clockwise
+            // search for the next turn stops only at a
+            // seat listed among the candidates (the
+            // needs-action seats), so a folded, all-in,
+            // or already-matched seat is never given
+            // the turn.
+            if dekki_ledger::seat_is_candidate(
+                u64::try_from(
+                    candidates
+                        .iter()
+                        .filter(|&candidate| candidate == &seat)
+                        .count(),
+                )
+                .unwrap_or(u64::MAX),
+            ) {
                 return Some(seat);
             }
             seat = self.next_clockwise(seat);
