@@ -41,8 +41,9 @@
 //! `dekki_ledger::seat_number_is_valid`,
 //! `dekki_ledger::has_eligible_contender`,
 //! `dekki_ledger::has_winner`,
-//! `dekki_ledger::has_run_contributor`, and
-//! `dekki_ledger::has_contribution_level`
+//! `dekki_ledger::has_run_contributor`,
+//! `dekki_ledger::has_contribution_level`, and
+//! `dekki_ledger::seat_is_duplicate`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
 //! (refusing overflow), extending a merged run by one
@@ -477,7 +478,19 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             if !dekki_ledger::seat_number_is_valid(u64::from(seat.0)) {
                 return Err(PotsError::BadSeat(*seat));
             }
-            if pot.winners[..index].contains(seat) {
+            // Duplicate-seat is the Verus-proved
+            // `seat_is_duplicate` (#79): a winner already
+            // listed earlier in this pot would be paid a
+            // double share, so the repeat is refused.
+            if dekki_ledger::seat_is_duplicate(
+                u64::try_from(
+                    pot.winners[..index]
+                        .iter()
+                        .filter(|&prior| prior == seat)
+                        .count(),
+                )
+                .unwrap_or(u64::MAX),
+            ) {
                 return Err(PotsError::DuplicateSeat(*seat));
             }
             if !pot.eligible.contains(seat) {
