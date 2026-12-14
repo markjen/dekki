@@ -17,8 +17,8 @@ use std::collections::BTreeMap;
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     aggressor_consistent, all_in_is_call, best_rank, betting_is_live, betting_resumes,
-    blind_payment, blind_raise_consistent, board_card_count, burn_card_count, call_payment,
-    capped_seat_count, check_is_free, chips_conserved, conserved_total_after_chips,
+    blind_payment, blind_raise_consistent, board_card_count, board_is_complete, burn_card_count,
+    call_payment, capped_seat_count, check_is_free, chips_conserved, conserved_total_after_chips,
     contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, eligible_for_layer, extend_layer_amount,
@@ -3260,4 +3260,25 @@ fn burn_card_count_burns_exactly_one_per_board_street() {
             + board_card_count(false),
         8
     );
+}
+
+#[test]
+fn board_is_complete_requires_exactly_five_board_cards() {
+    // The Verus contract (#79) pins board completeness to
+    // exactly five community cards. These cases pin the same
+    // predicate at the API the Hold'em module calls in
+    // `showdown` before evaluating.
+    assert!(board_is_complete(5));
+    // Every short board refuses: preflop through the turn.
+    for total in [0, 1, 2, 3, 4] {
+        assert!(!board_is_complete(total), "{total} board cards");
+    }
+    // So does every over-dealt board, extremes included.
+    for total in [6, 7, 52, u64::MAX] {
+        assert!(!board_is_complete(total), "{total} board cards");
+    }
+    // The three board streets deal exactly the complete board.
+    assert!(board_is_complete(
+        board_card_count(true) + board_card_count(false) + board_card_count(false)
+    ));
 }

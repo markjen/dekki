@@ -1553,6 +1553,14 @@ impl Holdem {
     ) -> Result<(), Error> {
         let contenders = state.contenders();
         let board_cards = cards.cards_in(Zone::Board);
+        // Board completeness is the Verus-proved
+        // `board_is_complete` (#79): exactly five community
+        // cards (flop 3 + turn 1 + river 1) before showdown
+        // evaluation reads them, so a short or over-dealt
+        // board refuses here rather than at the conversion.
+        if !dekki_ledger::board_is_complete(u64::try_from(board_cards.len()).unwrap_or(u64::MAX)) {
+            return Err(Error::IllegalAction);
+        }
         let board: [Card; 5] = board_cards.try_into().map_err(|_| Error::IllegalAction)?;
         let mut hole = Vec::with_capacity(contenders.len());
         for &seat in &contenders {

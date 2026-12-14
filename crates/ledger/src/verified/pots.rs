@@ -3377,3 +3377,32 @@ verus! {
         1
     }
 }
+
+/// Whether the board is complete for showdown: exactly when
+/// it holds five community cards — the flop's three plus one
+/// each on the turn and river (`docs/rules/holdem.md`
+/// section 3). A short board means a board street was never
+/// dealt and showdown evaluation would read cards that are
+/// not there; a long board means cards were dealt past the
+/// river and the deck accounting no longer matches the
+/// zones. The Hold'em module calls this in `showdown` on the
+/// board zone's card count before evaluating, so the
+/// completeness decision keys on the proved predicate rather
+/// than the array conversion alone.
+#[cfg(not(dekki_verus))]
+pub fn board_is_complete(board_card_total: u64) -> bool {
+    board_card_total == 5
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning completeness to exactly five board cards, so
+// no short or over-dealt board can pass as complete.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn board_is_complete(board_card_total: u64) -> (result: bool)
+        ensures
+            result == (board_card_total == 5),
+    {
+        board_card_total == 5
+    }
+}
