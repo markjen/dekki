@@ -37,8 +37,8 @@ mod run;
 
 pub use combo::{Combination, CombinationKind, beats, classify, classify_kind, classify_selection};
 pub use engine::{
-    Action, BigTwo, BigTwoConfig, BigTwoError, BigTwoState, BigTwoViewData, Event, HandResult,
-    OpeningRule, Phase, SEATS, hand_result, opening_card, tally_wins,
+    Action, BigTwo, BigTwoConfig, BigTwoError, BigTwoState, BigTwoViewData, Event, HAND_SIZE,
+    HandResult, OpeningRule, Phase, SEATS, hand_result, opening_card, tally_wins,
 };
 pub use grouping::{PatternGroup, PatternKind, group_patterns, straight_low_rank};
 pub use order::{card_key, rank_value, sort_cards, suit_value};
