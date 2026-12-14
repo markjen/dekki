@@ -30,11 +30,11 @@ use dekki_ledger::{
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
     offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
     same_contributor_membership, seat_can_act, seat_count_is_valid, seat_has_hole_cards,
-    seat_holds_turn, seat_is_after_button, seat_is_all_in, seat_is_candidate, seat_is_contender,
-    seat_is_contributor, seat_is_duplicate, seat_is_eligible, seat_is_folded,
-    seat_is_listed_contender, seat_is_listed_eligible, seat_is_mucked, seat_is_other,
-    seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_from_index, seat_number_is_valid,
-    seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
+    seat_holds_turn, seat_index_from_number, seat_is_after_button, seat_is_all_in,
+    seat_is_candidate, seat_is_contender, seat_is_contributor, seat_is_duplicate, seat_is_eligible,
+    seat_is_folded, seat_is_listed_contender, seat_is_listed_eligible, seat_is_mucked,
+    seat_is_other, seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_from_index,
+    seat_number_is_valid, seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
     stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
     stack_after_showdown_award, stacks_match_seats, starting_stack_is_valid,
     street_bet_after_moving_to_pot, street_ready_to_close, uncalled_excess_amount,
@@ -3778,4 +3778,29 @@ fn seat_number_from_index_is_one_based_and_saturating() {
     // real seat.
     assert!(seat_number_is_valid(seat_number_from_index(0)));
     assert!(!is_seated(seat_number_from_index(u64::MAX), 10));
+}
+
+#[test]
+fn seat_index_from_number_is_zero_based_and_never_wraps() {
+    // The Verus contract (#79) pins the index to exactly
+    // one below the one-based seat number for every real
+    // seat, with seat zero mapping to the ceiling instead
+    // of wrapping onto a real seat. These cases pin the
+    // same offset at the API the Hold'em module calls for
+    // its per-seat array indexing.
+    for (seat, index) in [(1, 0), (2, 1), (9, 8), (10, 9)] {
+        assert_eq!(seat_index_from_number(seat), index, "seat {seat}");
+    }
+    assert_eq!(seat_index_from_number(u64::MAX), u64::MAX - 1);
+    assert_eq!(seat_index_from_number(0), u64::MAX);
+    // The two offsets invert each other on every real
+    // seat and index within the table, while seat zero
+    // stays past every real seat.
+    for seat in 1..=10 {
+        assert_eq!(seat_number_from_index(seat_index_from_number(seat)), seat);
+    }
+    for index in 0..10 {
+        assert_eq!(seat_index_from_number(seat_number_from_index(index)), index);
+    }
+    assert!(!is_seated(seat_index_from_number(0), 10));
 }

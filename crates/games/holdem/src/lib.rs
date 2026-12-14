@@ -262,9 +262,16 @@ pub struct State {
 }
 
 impl State {
-    /// Array index for `seat` (`seat.0 - 1`).
+    /// Array index for `seat`: the Verus-proved
+    /// `seat_index_from_number` (#79), one below the
+    /// one-based seat number, so seat 1 is index 0.
+    /// Seats in a hand are within the validated seat
+    /// count, where this is exact; seat zero maps past
+    /// every per-seat array instead of wrapping onto a
+    /// real seat.
     fn idx(seat: Seat) -> usize {
-        usize::from(seat.0 - 1)
+        usize::try_from(dekki_ledger::seat_index_from_number(u64::from(seat.0)))
+            .unwrap_or(usize::MAX)
     }
 
     /// Effective seat count for indexing the per-seat arrays: the
