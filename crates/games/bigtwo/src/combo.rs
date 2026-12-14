@@ -90,6 +90,21 @@ impl CombinationKind {
 }
 
 impl Combination {
+    /// Whether this is a genuine combination: its cards are a legal
+    /// combination of exactly the labelled kind, as [`classify`] would
+    /// return. The fields are public, so a hand-built value can pair a
+    /// kind with cards that do not realize it; [`Combination::key`]
+    /// cannot tell those apart from the legal lowest single (3♦ keys
+    /// to 0, the same fallback an invalid combination gets), so
+    /// callers holding a combination they did not get from
+    /// [`classify`] check this instead of re-classifying. Cards merely
+    /// unsorted are still valid, matching `key` and
+    /// [`Combination::beats`].
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        self.validated().is_some()
+    }
+
     /// The tie-break key within the category. Matches `FiveCardKey` (and
     /// `MaxVal` for 1-, 2- and 3-card combinations) in `spec/BigTwo.tla`:
     ///
@@ -803,6 +818,139 @@ mod tests {
         .expect("full house");
         assert!(unsorted_house.beats(&lower_house));
         assert!(!lower_house.beats(&unsorted_house));
+    }
+
+    #[test]
+    fn is_valid_agrees_with_classify_for_every_kind() {
+        // Every combination classify returns is valid, its kind is the
+        // one classify_selection reports, and reversing its cards (a
+        // merely unsorted legal combination) stays valid.
+        let legal: Vec<Vec<Card>> = vec![
+            vec![card(Rank::Three, Suit::Diamonds)],
+            vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Clubs),
+            ],
+            vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Clubs),
+                card(Rank::Three, Suit::Hearts),
+            ],
+            vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Four, Suit::Clubs),
+                card(Rank::Five, Suit::Hearts),
+                card(Rank::Six, Suit::Spades),
+                card(Rank::Seven, Suit::Diamonds),
+            ],
+            vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Five, Suit::Diamonds),
+                card(Rank::Seven, Suit::Diamonds),
+                card(Rank::Nine, Suit::Diamonds),
+                card(Rank::Jack, Suit::Diamonds),
+            ],
+            vec![
+                card(Rank::Nine, Suit::Diamonds),
+                card(Rank::Nine, Suit::Clubs),
+                card(Rank::Nine, Suit::Hearts),
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Clubs),
+            ],
+            vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Clubs),
+                card(Rank::Three, Suit::Hearts),
+                card(Rank::Three, Suit::Spades),
+                card(Rank::Two, Suit::Spades),
+            ],
+            vec![
+                card(Rank::Three, Suit::Spades),
+                card(Rank::Four, Suit::Spades),
+                card(Rank::Five, Suit::Spades),
+                card(Rank::Six, Suit::Spades),
+                card(Rank::Seven, Suit::Spades),
+            ],
+        ];
+        for cards in &legal {
+            let combination = classify(cards).expect("legal combination");
+            assert!(combination.is_valid(), "{combination:?}");
+            assert_eq!(classify_selection(cards), Some(combination.kind));
+            let mut reversed = combination.clone();
+            reversed.cards.reverse();
+            assert!(reversed.is_valid(), "{reversed:?}");
+            assert_eq!(reversed.key(), combination.key());
+        }
+        // The ambiguity is_valid exists for: the legal lowest single
+        // and an invalid combination both key to 0.
+        let lowest = classify(&[card(Rank::Three, Suit::Diamonds)]).expect("single");
+        assert_eq!(lowest.key(), 0);
+        assert!(lowest.is_valid());
+    }
+
+    #[test]
+    fn is_valid_rejects_hand_built_divergences() {
+        // Empty, illegal, duplicated, four-card and kind-mismatched
+        // values are invalid under every label they could carry, and
+        // an invalid combination neither beats nor is beaten.
+        let legit = classify(&[card(Rank::Ace, Suit::Spades)]).expect("single");
+        let divergences = [
+            Combination {
+                kind: CombinationKind::Single,
+                cards: Vec::new(),
+            },
+            Combination {
+                kind: CombinationKind::Pair,
+                cards: vec![card(Rank::Two, Suit::Spades)],
+            },
+            Combination {
+                kind: CombinationKind::Pair,
+                cards: vec![card(Rank::Two, Suit::Spades), card(Rank::Two, Suit::Spades)],
+            },
+            Combination {
+                kind: CombinationKind::FourOfAKind,
+                cards: vec![
+                    card(Rank::Two, Suit::Diamonds),
+                    card(Rank::Two, Suit::Clubs),
+                    card(Rank::Two, Suit::Hearts),
+                    card(Rank::Two, Suit::Spades),
+                ],
+            },
+            // A legal pair carrying the wrong kind label.
+            Combination {
+                kind: CombinationKind::Triple,
+                cards: vec![
+                    card(Rank::Two, Suit::Diamonds),
+                    card(Rank::Two, Suit::Clubs),
+                ],
+            },
+            // Two pair labelled as a straight flush.
+            Combination {
+                kind: CombinationKind::StraightFlush,
+                cards: vec![
+                    card(Rank::Three, Suit::Diamonds),
+                    card(Rank::Three, Suit::Clubs),
+                    card(Rank::Five, Suit::Hearts),
+                    card(Rank::Five, Suit::Spades),
+                    card(Rank::Nine, Suit::Diamonds),
+                ],
+            },
+        ];
+        for divergence in &divergences {
+            assert!(!divergence.is_valid(), "{divergence:?}");
+            assert_eq!(divergence.key(), 0, "{divergence:?}");
+            assert!(!divergence.beats(&legit), "{divergence:?}");
+            assert!(!legit.beats(divergence), "{divergence:?}");
+            // Re-labelling with the kind classify reports (when the
+            // cards are legal at all) is the only way back to valid.
+            if let Some(kind) = classify_selection(&divergence.cards) {
+                let relabelled = Combination {
+                    kind,
+                    cards: divergence.cards.clone(),
+                };
+                assert!(relabelled.is_valid(), "{relabelled:?}");
+            }
+        }
     }
 
     #[test]
