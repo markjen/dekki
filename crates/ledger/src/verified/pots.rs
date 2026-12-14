@@ -3112,3 +3112,45 @@ verus! {
         stack.checked_add(pot)
     }
 }
+
+/// A winner's stack after a showdown award is credited to
+/// it: the award is that seat's share of the decomposed
+/// pots (main and side pots, odd chips included), so
+/// crediting it must neither create nor destroy chips —
+/// the awards sum to the pot total the contributions held.
+/// Engine states keep the stack plus the award within the
+/// chips issued at the deal (the award is part of that
+/// total and the winner's stack is the rest of its share),
+/// so the credit is an exact addition; a restored state
+/// whose stack plus the award overflows `u64` is refused
+/// (`None`) instead of wrapping or panicking. The Hold'em
+/// module calls this for each award credit in its showdown
+/// settlement — the showdown sibling of the fold-win credit
+/// ([`stack_after_fold_win`]) — so it keys on the proved
+/// credit rather than inline checked arithmetic.
+#[cfg(not(dekki_verus))]
+pub fn stack_after_showdown_award(stack: u64, award: u64) -> Option<u64> {
+    stack.checked_add(award)
+}
+
+// The verified definition: same executable body as above, plus the
+// contract pinning the new stack to exactly the old stack plus the
+// award when that sum fits — so the credit pays precisely the
+// seat's share of the pots — and to refusal exactly when the sum
+// overflows `u64`, so the payout can neither wrap nor invent
+// chips.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn stack_after_showdown_award(stack: u64, award: u64) -> (result: Option<u64>)
+        ensures
+            match result {
+                None => (stack as int) + (award as int) > u64::MAX as int,
+                Some(total) =>
+                    (total as int) == (stack as int) + (award as int)
+                    && total >= stack
+                    && total >= award,
+            },
+    {
+        stack.checked_add(award)
+    }
+}

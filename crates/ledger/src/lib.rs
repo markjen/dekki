@@ -116,7 +116,8 @@
 //! the uncalled-excess return [`stack_after_excess_return`],
 //! the contribution after the uncalled-excess debit
 //! [`contribution_after_excess_debit`], and the stack after
-//! a fold win [`stack_after_fold_win`] (#79).
+//! a fold win [`stack_after_fold_win`], and the stack after
+//! a showdown award [`stack_after_showdown_award`] (#79).
 
 mod verified;
 
@@ -134,9 +135,10 @@ pub use verified::pots::{
     seat_count_is_valid, seat_holds_turn, seat_is_all_in, seat_is_contender, seat_is_eligible,
     seat_is_other, seat_needs_action, seat_number_is_valid, seat_owes_chips, showdown_is_all_in,
     split_pot, stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
-    stacks_match_seats, street_bet_after_moving_to_pot, street_ready_to_close,
-    uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips,
-    wager_is_full, wager_may_be_offered, wager_range, wager_target_is_legal, winner_share,
+    stack_after_showdown_award, stacks_match_seats, street_bet_after_moving_to_pot,
+    street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
+    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
+    wager_target_is_legal, winner_share,
 };
 
 use std::collections::BTreeMap;
