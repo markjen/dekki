@@ -5402,3 +5402,51 @@ verus! {
         shown_ok && !mucked_ok
     }
 }
+
+/// Whether a showdown contender reveal is
+/// consistent: exactly when the seat is a contender
+/// ([`seat_is_contender`]: not folded) and its
+/// showdown reveal is consistent
+/// ([`showdown_reveal_is_consistent`]: listed among
+/// the shown seats and absent from the mucked list),
+/// as computed for the Hold'em module's showdown
+/// reveal check in `card_visible`. A folded seat
+/// keeps its hole cards hidden even in a restored
+/// or hand-built state that lists it among the
+/// shown seats, and a contender absent from the
+/// shown list or listed among the mucked seats has
+/// no rule-authorized reveal, so the reveal
+/// proceeds only with both halves passing, and
+/// never otherwise. Engine states list only
+/// non-folded contenders in `shown`, so the
+/// contender half never fires there. The Hold'em
+/// module calls this for its production reveal
+/// check, so the combined refusal keys on the
+/// proved predicate directly rather than joining
+/// the halves at the call site. It complements
+/// [`seat_is_contender`] /
+/// [`showdown_reveal_is_consistent`], which pin
+/// each half this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn showdown_contender_reveal_is_consistent(contender_ok: bool, reveal_ok: bool) -> bool {
+    contender_ok && reveal_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning a consistent showdown
+// contender reveal to exactly both halves passing —
+// contender-reveal-consistent only when the seat is a
+// contender and its showdown reveal is consistent, and
+// never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn showdown_contender_reveal_is_consistent(
+        contender_ok: bool,
+        reveal_ok: bool,
+    ) -> (result: bool)
+        ensures
+            result == (contender_ok && reveal_ok),
+    {
+        contender_ok && reveal_ok
+    }
+}
