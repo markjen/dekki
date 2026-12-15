@@ -768,16 +768,28 @@ impl State {
     /// by at least `last_full_raise` since it last acted.
     #[must_use]
     pub fn may_raise(&self, seat: Seat) -> bool {
-        // Seat membership is the Verus-proved `is_seated` (#79).
-        if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(self.seats())) {
-            return false;
-        }
-        // The reopening decision is the Verus-proved
-        // `may_raise_after` (#79): the model's `MayRaise`.
-        dekki_ledger::may_raise_after(
-            self.last_acted_bet[Self::idx(seat)],
-            self.current_bet,
-            self.last_full_raise,
+        // Seat membership is the Verus-proved
+        // `is_seated` (#79). The reopening decision
+        // is the Verus-proved `may_raise_after`
+        // (#79): the model's `MayRaise`. Both
+        // together are the Verus-proved
+        // `may_raise_is_admissible` (#79): a seat
+        // may raise only when it is seated and
+        // action has reopened for it, and an
+        // unseated seat or one for whom action has
+        // not reopened may not. The reopening half
+        // still short-circuits on the seated half,
+        // so an unseated seat never indexes
+        // per-seat state.
+        let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(self.seats()));
+        dekki_ledger::may_raise_is_admissible(
+            seated,
+            seated
+                && dekki_ledger::may_raise_after(
+                    self.last_acted_bet[Self::idx(seat)],
+                    self.current_bet,
+                    self.last_full_raise,
+                ),
         )
     }
 
@@ -3645,6 +3657,18 @@ mod tests {
         assert!(!state.may_raise(Seat(0)));
         assert!(!state.may_raise(Seat(4)));
         assert!(!state.may_raise(Seat(11)));
+        // May-raise admission at `may_raise` (#79):
+        // the seated check and the reopening
+        // decision joined by
+        // `may_raise_is_admissible` — a seated seat
+        // that has not yet acted may raise, while
+        // the same seat, having acted at the
+        // current bet with no full raise since, may
+        // not.
+        assert!(state.may_raise(Seat(1)));
+        let mut acted = state.clone();
+        acted.last_acted_bet[State::idx(Seat(1))] = Some(acted.current_bet);
+        assert!(!acted.may_raise(Seat(1)));
         assert_eq!(
             Holdem.legal_options(&state, Seat(0)),
             LegalOptions::default()
