@@ -4592,3 +4592,36 @@ verus! {
         fold
     }
 }
+
+/// Whether the pinned automatic fallback folds: exactly
+/// when no check is offered and a fold is offered, as
+/// computed for `check` / `fold` in the Hold'em module's
+/// `LegalOptions`. The fallback is check if free, else
+/// fold (rules §4.4) — a seat that has matched the
+/// current bet checks rather than folding, and a seat
+/// with neither option has no automatic action. The
+/// Hold'em module calls this for its production
+/// automatic-action fallback, so the priority keys on
+/// the proved predicate rather than an inline flag
+/// combination. It complements [`check_is_offered`] /
+/// [`fold_is_offered`], which offer the two actions
+/// this predicate prioritises.
+#[cfg(not(dekki_verus))]
+pub fn automatic_fold_is_chosen(check: bool, fold: bool) -> bool {
+    !check && fold
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an automatic fold to exactly
+// no offered check with an offered fold — never chosen
+// when a check is free or no fold is offered, and always
+// chosen otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn automatic_fold_is_chosen(check: bool, fold: bool) -> (result: bool)
+        ensures
+            result == (!check && fold),
+    {
+        !check && fold
+    }
+}
