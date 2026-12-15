@@ -510,16 +510,27 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             // Payee-seat validity is the Verus-proved
             // `seat_number_is_valid` (#79): seats are 1-based
             // (the model's `ActiveSeats == 1..nSeats`), so a
-            // refund to Seat(0) would pay nobody.
-            if !dekki_ledger::seat_number_is_valid(u64::from(seat.0)) {
-                return Err(PotsError::BadSeat(seat));
-            }
-            // Whether anyone is named to be paid is the
-            // Verus-proved `has_winner` (#79): a refund pot
-            // naming winners too would silently ignore one
-            // side, so it is refused instead.
-            if dekki_ledger::has_winner(crate::count_u64(pot.winners.len())) {
-                return Err(PotsError::RefundWithWinners);
+            // refund to Seat(0) would pay nobody. Whether
+            // anyone is named to be paid is the Verus-proved
+            // `has_winner` (#79): a refund pot naming
+            // winners too would silently ignore one side.
+            // Both halves together are the Verus-proved
+            // `refund_pot_is_admissible` (#79): the refund
+            // is paid only for a valid payee with no
+            // winners named, and never otherwise. The
+            // refusal still keys on the payee half, so an
+            // invalid payee and a valid payee with winners
+            // named keep their distinct errors.
+            let payee_valid = dekki_ledger::seat_number_is_valid(u64::from(seat.0));
+            if !dekki_ledger::refund_pot_is_admissible(
+                payee_valid,
+                dekki_ledger::has_winner(crate::count_u64(pot.winners.len())),
+            ) {
+                return Err(if payee_valid {
+                    PotsError::RefundWithWinners
+                } else {
+                    PotsError::BadSeat(seat)
+                });
             }
             add_credit(&mut totals, seat, pot.amount)?;
             continue;
