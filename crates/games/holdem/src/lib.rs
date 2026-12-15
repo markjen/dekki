@@ -1937,7 +1937,12 @@ impl GameModule for Holdem {
         if dekki_ledger::call_is_offered(options.call_amount) {
             actions.push(Action::Call);
         }
-        if options.fold {
+        // The offered fold is the Verus-proved
+        // `fold_is_offered` (#79): offered exactly when
+        // the seat owes chips, the model's
+        // `streetBet[p] < currentBet` guard in
+        // `Fold(p)` (`spec/HoldemBetting.tla`).
+        if dekki_ledger::fold_is_offered(options.fold) {
             actions.push(Action::Fold);
         }
         // The offered wager is the Verus-proved
