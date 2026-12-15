@@ -1859,16 +1859,16 @@ impl BigTwoRun {
     /// [`Self::seats_with_tied_cards_left_for_hand`] is
     /// between 1 and `SEATS` exclusive (equivalently
     /// [`Self::seats_with_unique_cards_left_for_hand`]
-    /// is), and the negation of
-    /// [`Self::all_unique_cards_left_for_hand`] or
-    /// [`Self::all_tied_cards_left_for_hand`], over
+    /// is), and neither
+    /// [`Self::all_unique_cards_left_for_hand`] nor
+    /// [`Self::all_tied_cards_left_for_hand`] holds, over
     /// [`Self::cards_left_by_position_for_hand`] too. A
     /// genuine hand always reports true under the
     /// standard ending, where every seat but the last
     /// went out and shares the winner's 0 while the last
     /// seat's count is unique, and under
-    /// stop-on-first-out reports true exactly when some
-    /// but not all of the seats still holding cards tie
+    /// stop-on-first-out reports true exactly when at
+    /// least two of the seats still holding cards tie
     /// (the winner's 0 is unique there), so it is false
     /// there exactly when those seats all hold different
     /// counts. The fields are public, so comparing the
