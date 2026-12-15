@@ -5024,3 +5024,45 @@ verus! {
         turn_admissible && blind_raise_ok
     }
 }
+
+/// Whether a live turn's bet is consistent: exactly
+/// when the turn is consistent
+/// ([`live_turn_is_consistent`]: the turn admissible
+/// and the blinds and raise size consistent) and the
+/// current bet is consistent
+/// ([`current_bet_consistent`]: the current bet is
+/// the highest street bet on the street, the model's
+/// `currentBet` invariant), as computed for the
+/// Hold'em module's live-turn guard. A decided hand,
+/// a folded or all-in turn seat, an off-table
+/// button, pinned blinds / a raise size no wager
+/// produced, or a current bet no street bet matches
+/// each admit no action, so the turn proceeds only
+/// with both halves passing, and never when either
+/// one fails. The Hold'em module calls this for its
+/// production live-turn guard, so the combined
+/// refusal keys on the proved predicate directly
+/// rather than negating each half at the call site.
+/// It complements [`live_turn_is_consistent`] /
+/// [`current_bet_consistent`], which pin each half
+/// this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn live_turn_bet_is_consistent(turn_consistent: bool, current_bet_ok: bool) -> bool {
+    turn_consistent && current_bet_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning a bet-consistent live turn
+// to exactly both halves passing — bet-consistent only
+// when the turn is consistent and the current bet is
+// consistent, and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn live_turn_bet_is_consistent(turn_consistent: bool, current_bet_ok: bool)
+        -> (result: bool)
+        ensures
+            result == (turn_consistent && current_bet_ok),
+    {
+        turn_consistent && current_bet_ok
+    }
+}
