@@ -18,8 +18,8 @@ use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
     aggressor_consistent, all_in_is_call, best_rank, betting_is_live, betting_resumes,
     blind_payment, blind_raise_consistent, blinds_are_valid, board_card_count, board_is_complete,
-    burn_card_count, call_payment, capped_seat_count, capped_seat_value, check_is_free,
-    chips_conserved, conserved_total_after_chips, contributes_to_layer,
+    burn_card_count, call_is_offered, call_payment, capped_seat_count, capped_seat_value,
+    check_is_free, chips_conserved, conserved_total_after_chips, contributes_to_layer,
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, drawn_offset_or_first, eligible_for_layer, extend_layer_amount,
@@ -3914,4 +3914,17 @@ fn turn_is_absent_is_exactly_no_recorded_turn() {
     assert!(turn_is_absent(None));
     assert!(!turn_is_absent(Some(1)));
     assert!(!turn_is_absent(Some(10)));
+}
+
+#[test]
+fn call_is_offered_is_exactly_a_present_call_amount() {
+    // The Verus contract (#79) pins an offered call to
+    // exactly a present call amount. These cases pin the
+    // same answer at the API the Hold'em module calls for
+    // its legal-actions check: never offered when
+    // `call_payment` returned no amount, always offered
+    // when it did.
+    assert!(!call_is_offered(None));
+    assert!(call_is_offered(Some(1)));
+    assert!(call_is_offered(Some(50)));
 }

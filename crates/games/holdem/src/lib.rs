@@ -1925,7 +1925,11 @@ impl GameModule for Holdem {
         if options.check {
             actions.push(Action::Check);
         }
-        if options.call_amount.is_some() {
+        // The offered call is the Verus-proved `call_is_offered`
+        // (#79): offered exactly when `call_payment` returned an
+        // amount, the model's `streetBet[p] < currentBet` guard
+        // in `Call(p)` (`spec/HoldemBetting.tla`).
+        if dekki_ledger::call_is_offered(options.call_amount) {
             actions.push(Action::Call);
         }
         if options.fold {

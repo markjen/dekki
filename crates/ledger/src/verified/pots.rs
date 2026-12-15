@@ -4420,3 +4420,36 @@ verus! {
         turn.is_none()
     }
 }
+
+/// Whether a call is offered to the seat holding the turn:
+/// exactly when [`call_payment`] returned an amount
+/// (`call_amount is Some`). In the model `Call(p)` is
+/// guarded by `streetBet[p] < currentBet`
+/// (`spec/HoldemBetting.tla`) — the seat still owes chips —
+/// which is exactly when `call_payment` yields the amount
+/// the call would pay, and `None` when nothing is owed.
+/// The Hold'em module calls this for its production
+/// offered-call check when listing the legal actions, so
+/// it keys on the proved predicate rather than an inline
+/// presence check. It complements [`seat_owes_chips`],
+/// which names the same guard from the seat's street bet
+/// and the current bet, and [`call_payment`], which prices
+/// the call this predicate offers.
+#[cfg(not(dekki_verus))]
+pub fn call_is_offered(call_amount: Option<u64>) -> bool {
+    call_amount.is_some()
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an offered call to exactly a
+// present call amount — never offered when `call_payment`
+// returned no amount, and always offered when it did.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn call_is_offered(call_amount: Option<u64>) -> (result: bool)
+        ensures
+            result == (call_amount is Some),
+    {
+        call_amount.is_some()
+    }
+}
