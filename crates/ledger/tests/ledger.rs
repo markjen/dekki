@@ -20,17 +20,17 @@ use dekki_ledger::{
     automatic_action_is_available, automatic_action_is_unavailable, automatic_check_is_chosen,
     automatic_fold_is_chosen, best_rank, betting_is_live, betting_resumes, betting_turn_is_live,
     blind_payment, blind_raise_consistent, blind_seats_are_ready, blind_seats_are_selectable,
-    blinds_are_valid, board_card_count, board_is_complete, burn_card_count, call_is_offered,
-    call_payment, capped_seat_count, capped_seat_value, card_is_visible_by_reveal_or_default,
-    check_is_free, check_is_offered, chips_conserved, conserved_total_after_chips,
-    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
-    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, default_card_is_visible, drawn_offset_or_first, eligible_for_layer,
-    eligible_seats_are_valid, extend_layer_amount, fold_is_offered,
-    fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal, has_contribution_level,
-    has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
-    has_winner, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
-    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    blinds_are_valid, board_card_count, board_is_complete, burn_card_count, button_is_dealable,
+    call_is_offered, call_payment, capped_seat_count, capped_seat_value,
+    card_is_visible_by_reveal_or_default, check_is_free, check_is_offered, chips_conserved,
+    conserved_total_after_chips, contributes_to_layer, contribution_after_excess_debit,
+    contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
+    count_contributor, count_winner, current_bet_consistent, default_card_is_visible,
+    drawn_offset_or_first, eligible_for_layer, eligible_seats_are_valid, extend_layer_amount,
+    fold_is_offered, fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal,
+    has_contribution_level, has_eligible_contender, has_enough_players, has_ranked_contender,
+    has_run_contributor, has_winner, hole_card_count, hole_hand_is_complete, is_fold_win,
+    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, layer_amount, legal_options_are_blocked,
     live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
     live_turn_bet_is_consistent, live_turn_chips_are_consistent,
@@ -4472,4 +4472,21 @@ fn showdown_seated_complete_contender_reveal_is_consistent_exactly_when_both_hal
     assert!(!showdown_seated_complete_contender_reveal_is_consistent(
         false, false
     ));
+}
+
+#[test]
+fn button_is_dealable_exactly_when_both_halves_pass() {
+    // The Verus contract (#79) pins a dealable button
+    // to exactly the seated half and the eligible
+    // half passing. These cases pin the same answer
+    // at the API the Hold'em module calls for its
+    // dead-button refusal: a seated button holding
+    // chips deals, an off-table button is refused
+    // even if the eligible half would pass, and a
+    // seated but chipless button is refused too
+    // rather than dealt around.
+    assert!(button_is_dealable(true, true));
+    assert!(!button_is_dealable(true, false));
+    assert!(!button_is_dealable(false, true));
+    assert!(!button_is_dealable(false, false));
 }
