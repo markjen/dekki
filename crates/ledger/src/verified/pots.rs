@@ -5860,3 +5860,46 @@ verus! {
         seat_count_ok && stacks_ok
     }
 }
+
+/// Whether a Hold'em deal is admissible: exactly
+/// when the table shape is valid
+/// ([`table_shape_is_valid`]: a valid seat count
+/// with one stack entry per seat) and enough
+/// players hold chips ([`has_enough_players`]: at
+/// least two eligible seats), as computed for the
+/// Hold'em module's deal entry points
+/// (`deal_with_button` and `deal_with_stacks`). A
+/// malformed table and a table with too few
+/// chip-holding seats are both refused before any
+/// cards are dealt, so the deal proceeds only
+/// with both halves passing, and never otherwise.
+/// The Hold'em module calls this for its
+/// production deal-admission check at both
+/// entries, so the combined refusal keys on the
+/// proved predicate directly rather than joining
+/// the halves at each call site; the call sites
+/// still report `WrongSeatCount` before
+/// `BadStacks` before `TooFewPlayers`, so a table
+/// failing several halves keeps the existing
+/// error precedence. It complements
+/// [`table_shape_is_valid`] / [`has_enough_players`],
+/// which pin each half this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn deal_is_admissible(table_shape_ok: bool, enough_players_ok: bool) -> bool {
+    table_shape_ok && enough_players_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an admissible deal to exactly
+// both halves passing — admissible only when the table
+// shape is valid and enough players hold chips, and never
+// when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn deal_is_admissible(table_shape_ok: bool, enough_players_ok: bool) -> (result: bool)
+        ensures
+            result == (table_shape_ok && enough_players_ok),
+    {
+        table_shape_ok && enough_players_ok
+    }
+}

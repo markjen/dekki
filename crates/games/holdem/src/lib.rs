@@ -1188,22 +1188,18 @@ impl Holdem {
         // failing both halves keeps the existing error
         // precedence.
         let seat_count_ok = dekki_ledger::seat_count_is_valid(u64::from(seats));
-        if !dekki_ledger::table_shape_is_valid(
-            seat_count_ok,
-            dekki_ledger::stacks_match_seats(count_u64(stacks.len()), u64::from(seats)),
-        ) {
-            return Err(if seat_count_ok {
-                Error::BadStacks
-            } else {
-                Error::WrongSeatCount
-            });
-        }
+        let stacks_ok = dekki_ledger::stacks_match_seats(count_u64(stacks.len()), u64::from(seats));
+        let table_shape_ok = dekki_ledger::table_shape_is_valid(seat_count_ok, stacks_ok);
         // Eligibility is the Verus-proved `seat_is_eligible`
         // (#79): a seat is dealt in exactly when it holds
         // chips; a chipless seat sits out. The seat number
         // for each stack index is the Verus-proved
         // `seat_number_from_index` (#79): seats are
-        // one-based, so index zero is seat 1.
+        // one-based, so index zero is seat 1. The scan is
+        // pure and indexes no per-seat state, so it runs
+        // before the admission gate below even on a
+        // malformed table, which is still refused before
+        // any cards are dealt.
         let eligible: Vec<Seat> = stacks
             .iter()
             .enumerate()
@@ -1217,9 +1213,26 @@ impl Holdem {
         // Enough players is the Verus-proved
         // `has_enough_players` (#79): at least two seats
         // hold chips, so the hand has an opponent and a
-        // blind pair.
-        if !dekki_ledger::has_enough_players(count_u64(eligible.len())) {
-            return Err(Error::TooFewPlayers);
+        // blind pair. Table shape and enough players
+        // together are the Verus-proved
+        // `deal_is_admissible` (#79): the deal proceeds
+        // only when the table shape is valid and enough
+        // players hold chips, and never otherwise. The
+        // errors still report seat count before stacks
+        // before player count, so a table failing
+        // several halves keeps the existing error
+        // precedence.
+        if !dekki_ledger::deal_is_admissible(
+            table_shape_ok,
+            dekki_ledger::has_enough_players(count_u64(eligible.len())),
+        ) {
+            return Err(if !seat_count_ok {
+                Error::WrongSeatCount
+            } else if !stacks_ok {
+                Error::BadStacks
+            } else {
+                Error::TooFewPlayers
+            });
         }
         // Button membership is the Verus-proved `is_seated`
         // (#79) and button eligibility the Verus-proved
@@ -2002,22 +2015,18 @@ impl GameModule for Holdem {
         // failing both halves keeps the existing error
         // precedence.
         let seat_count_ok = dekki_ledger::seat_count_is_valid(u64::from(seats));
-        if !dekki_ledger::table_shape_is_valid(
-            seat_count_ok,
-            dekki_ledger::stacks_match_seats(count_u64(stacks.len()), u64::from(seats)),
-        ) {
-            return Err(if seat_count_ok {
-                Error::BadStacks
-            } else {
-                Error::WrongSeatCount
-            });
-        }
+        let stacks_ok = dekki_ledger::stacks_match_seats(count_u64(stacks.len()), u64::from(seats));
+        let table_shape_ok = dekki_ledger::table_shape_is_valid(seat_count_ok, stacks_ok);
         // Eligibility is the Verus-proved `seat_is_eligible`
         // (#79): a seat is dealt in exactly when it holds
         // chips; a chipless seat sits out. The seat number
         // for each stack index is the Verus-proved
         // `seat_number_from_index` (#79): seats are
-        // one-based, so index zero is seat 1.
+        // one-based, so index zero is seat 1. The scan is
+        // pure and indexes no per-seat state, so it runs
+        // before the admission gate below even on a
+        // malformed table, which is still refused before
+        // any cards are dealt.
         let eligible: Vec<Seat> = stacks
             .iter()
             .enumerate()
@@ -2031,9 +2040,26 @@ impl GameModule for Holdem {
         // Enough players is the Verus-proved
         // `has_enough_players` (#79): at least two seats
         // hold chips, so the hand has an opponent and a
-        // blind pair.
-        if !dekki_ledger::has_enough_players(count_u64(eligible.len())) {
-            return Err(Error::TooFewPlayers);
+        // blind pair. Table shape and enough players
+        // together are the Verus-proved
+        // `deal_is_admissible` (#79): the deal proceeds
+        // only when the table shape is valid and enough
+        // players hold chips, and never otherwise. The
+        // errors still report seat count before stacks
+        // before player count, so a table failing
+        // several halves keeps the existing error
+        // precedence.
+        if !dekki_ledger::deal_is_admissible(
+            table_shape_ok,
+            dekki_ledger::has_enough_players(count_u64(eligible.len())),
+        ) {
+            return Err(if !seat_count_ok {
+                Error::WrongSeatCount
+            } else if !stacks_ok {
+                Error::BadStacks
+            } else {
+                Error::TooFewPlayers
+            });
         }
         // A missing draw falls back through the
         // Verus-proved `drawn_offset_or_first` (#79) to

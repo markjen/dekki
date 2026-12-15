@@ -26,8 +26,8 @@ use dekki_ledger::{
     config_is_valid, conserved_total_after_chips, contributes_to_layer,
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, default_card_is_visible, drawn_offset_or_first, eligible_for_layer,
-    eligible_seats_are_valid, extend_layer_amount, fold_is_offered,
+    current_bet_consistent, deal_is_admissible, default_card_is_visible, drawn_offset_or_first,
+    eligible_for_layer, eligible_seats_are_valid, extend_layer_amount, fold_is_offered,
     fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal, has_contribution_level,
     has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
     has_winner, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
@@ -4525,4 +4525,21 @@ fn table_shape_is_valid_exactly_when_both_halves_pass() {
     assert!(!table_shape_is_valid(true, false));
     assert!(!table_shape_is_valid(false, true));
     assert!(!table_shape_is_valid(false, false));
+}
+
+#[test]
+fn deal_is_admissible_exactly_when_both_halves_pass() {
+    // The Verus contract (#79) pins an admissible
+    // deal to exactly the table-shape half and the
+    // enough-players half passing. These cases pin
+    // the same answer at the API the Hold'em
+    // module calls at both deal entries: a valid
+    // table with at least two chip-holding seats
+    // deals, too few players is refused even on a
+    // valid table, and a malformed table is refused
+    // even with enough players.
+    assert!(deal_is_admissible(true, true));
+    assert!(!deal_is_admissible(true, false));
+    assert!(!deal_is_admissible(false, true));
+    assert!(!deal_is_admissible(false, false));
 }
