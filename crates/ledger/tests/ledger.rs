@@ -40,8 +40,8 @@ use dekki_ledger::{
     stack_after_showdown_award, stacks_match_seats, starting_stack_is_valid,
     street_bet_after_moving_to_pot, street_is_flop, street_is_preflop, street_is_river,
     street_ready_to_close, turn_is_absent, uncalled_excess_amount, uncalled_scan_step,
-    unseated_seat_is_empty, wager_additional_chips, wager_is_full, wager_may_be_offered,
-    wager_range, wager_target_is_legal, winner_is_eligible, winner_share,
+    unseated_seat_is_empty, wager_additional_chips, wager_is_full, wager_is_offered,
+    wager_may_be_offered, wager_range, wager_target_is_legal, winner_is_eligible, winner_share,
 };
 use proptest::prelude::*;
 
@@ -3940,4 +3940,17 @@ fn all_in_is_offered_is_exactly_a_present_all_in_total() {
     assert!(!all_in_is_offered(None));
     assert!(all_in_is_offered(Some(1)));
     assert!(all_in_is_offered(Some(100)));
+}
+
+#[test]
+fn wager_is_offered_is_exactly_a_present_wager_range() {
+    // The Verus contract (#79) pins an offered wager to
+    // exactly a present wager range. These cases pin the
+    // same answer at the API the Hold'em module calls for
+    // its legal-actions check: never offered when
+    // `wager_range` returned no range, always offered
+    // when it did.
+    assert!(!wager_is_offered(None));
+    assert!(wager_is_offered(Some((1, 1))));
+    assert!(wager_is_offered(Some((50, 100))));
 }

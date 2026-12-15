@@ -4488,3 +4488,38 @@ verus! {
         all_in_total.is_some()
     }
 }
+
+/// Whether a wager is offered to the seat holding the
+/// turn: exactly when [`wager_range`] returned a range
+/// (`wager is Some`), gated by [`wager_may_be_offered`]
+/// in the Hold'em module. In the model `WagerTo(p,
+/// target)` requires a legal target above `currentBet`
+/// up to `maxTarget` (`spec/HoldemBetting.tla`) — which
+/// is exactly when `wager_range` yields the
+/// minimum-to-all-in target range the wager would use,
+/// and `None` when no legal wager exists. The Hold'em
+/// module calls this for its production offered-wager
+/// check when listing the legal actions, so it keys on
+/// the proved predicate rather than an inline presence
+/// check. It complements [`wager_range`], which prices
+/// the wager this predicate offers, and
+/// [`call_is_offered`] / [`all_in_is_offered`], the same
+/// presence pattern for the offered call and all-in.
+#[cfg(not(dekki_verus))]
+pub fn wager_is_offered(wager: Option<(u64, u64)>) -> bool {
+    wager.is_some()
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an offered wager to exactly a
+// present wager range — never offered when `wager_range`
+// returned no range, and always offered when it did.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn wager_is_offered(wager: Option<(u64, u64)>) -> (result: bool)
+        ensures
+            result == (wager is Some),
+    {
+        wager.is_some()
+    }
+}
