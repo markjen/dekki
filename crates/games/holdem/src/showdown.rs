@@ -120,23 +120,34 @@ pub fn evaluate_showdown(
         // so the repeat is dropped. Both halves together
         // are the Verus-proved `contender_is_admissible`
         // (#79): only a seated, non-duplicate contender
-        // is ranked, and the duplicate scan still
+        // is admissible, and the duplicate scan still
         // short-circuits on the seated half, so it runs
         // only for a seated contender. Hole-card presence is
         // the Verus-proved `seat_has_hole_cards` (#79): a
         // contender with no hole-card entry has no hand
         // to evaluate, so it is dropped exactly as the
-        // inline lookup miss dropped it.
+        // inline lookup miss dropped it. Admissibility and
+        // hole-card presence together are the Verus-proved
+        // `contender_is_rankable` (#79): only an admissible
+        // contender with hole cards is ranked, and the
+        // hole-card scan still short-circuits on the
+        // admissible half, so it runs only for an
+        // admissible contender.
         let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count));
-        if !dekki_ledger::contender_is_admissible(
+        let admissible = dekki_ledger::contender_is_admissible(
             seated,
             seated
                 && dekki_ledger::seat_is_duplicate(crate::count_u64(
                     ranked.iter().filter(|(holder, _)| *holder == seat).count(),
                 )),
-        ) || !dekki_ledger::seat_has_hole_cards(crate::count_u64(
-            hole.iter().filter(|(holder, _)| *holder == seat).count(),
-        )) {
+        );
+        if !dekki_ledger::contender_is_rankable(
+            admissible,
+            admissible
+                && dekki_ledger::seat_has_hole_cards(crate::count_u64(
+                    hole.iter().filter(|(holder, _)| *holder == seat).count(),
+                )),
+        ) {
             continue;
         }
         let Some((_, cards)) = hole.iter().find(|(holder, _)| *holder == seat) else {

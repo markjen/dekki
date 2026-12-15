@@ -25,8 +25,8 @@ use dekki_ledger::{
     button_is_dealable, call_is_offered, call_payment, capped_seat_count, capped_seat_value,
     card_is_visible_by_reveal_or_default, check_is_free, check_is_offered, chips_conserved,
     config_is_valid, configured_button_deal_is_admissible, configured_deal_is_admissible,
-    conserved_total_after_chips, contender_is_admissible, contributes_to_layer,
-    contribution_after_excess_debit, contribution_after_excess_return,
+    conserved_total_after_chips, contender_is_admissible, contender_is_rankable,
+    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, deal_is_admissible, default_card_is_visible, drawn_offset_or_first,
     eligible_for_layer, eligible_seats_are_valid, extend_layer_amount, fold_is_offered,
@@ -4776,4 +4776,20 @@ fn contender_is_admissible_exactly_when_seated_and_not_duplicate() {
     assert!(!contender_is_admissible(true, true));
     assert!(!contender_is_admissible(false, false));
     assert!(!contender_is_admissible(false, true));
+}
+
+#[test]
+fn contender_is_rankable_exactly_when_admissible_and_has_hole_cards() {
+    // The Verus contract (#79) pins a rankable
+    // showdown contender to exactly an admissible
+    // one with hole cards. These cases pin the same
+    // answer at the API the Hold'em module calls
+    // at its `evaluate_showdown` degenerate-
+    // contender decision: only that shape is
+    // ranked; an inadmissible contender and one
+    // with no hole-card entry are dropped instead.
+    assert!(contender_is_rankable(true, true));
+    assert!(!contender_is_rankable(true, false));
+    assert!(!contender_is_rankable(false, true));
+    assert!(!contender_is_rankable(false, false));
 }
