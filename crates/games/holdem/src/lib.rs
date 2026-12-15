@@ -2314,15 +2314,6 @@ impl GameModule for Holdem {
             // among the shown seats has its hole cards
             // revealed to everyone, so a mucked or folded
             // hand absent from the list stays hidden.
-            && dekki_ledger::seat_is_shown(
-                count_u64(
-                    showdown
-                        .shown
-                        .iter()
-                        .filter(|&shown| shown == &owner)
-                        .count(),
-                ),
-            )
             // Mucked membership is the Verus-proved
             // `seat_is_mucked` (#79): a seat listed among
             // the mucked seats keeps its hole cards hidden
@@ -2331,15 +2322,26 @@ impl GameModule for Holdem {
             // mucking rule cannot be undone by the stored
             // lists alone. Engine states keep shown and
             // mucked disjoint, so this gate never fires
-            // there.
-            && !dekki_ledger::seat_is_mucked(
-                count_u64(
+            // there. Both halves together are the
+            // Verus-proved `showdown_reveal_is_consistent`
+            // (#79): the reveal proceeds only when the
+            // seat is shown and not mucked, and never
+            // otherwise.
+            && dekki_ledger::showdown_reveal_is_consistent(
+                dekki_ledger::seat_is_shown(count_u64(
+                    showdown
+                        .shown
+                        .iter()
+                        .filter(|&shown| shown == &owner)
+                        .count(),
+                )),
+                dekki_ledger::seat_is_mucked(count_u64(
                     showdown
                         .mucked
                         .iter()
                         .filter(|&mucked| mucked == &owner)
                         .count(),
-                ),
+                )),
             )
         {
             return true;
