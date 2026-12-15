@@ -418,7 +418,8 @@ fn finish_layer(
         })
         .map(|(seat, _)| seat)
         .collect();
-    // The refund decision is the Verus-proved `is_refund_layer`
+    // The single-contributor half of the refund decision is
+    // the Verus-proved `is_refund_layer`
     // (#79): exactly the single-contributor case, counted by
     // folding the Verus-proved `count_contributor` (#79) over the
     // run's contributors at its top level — the model's
@@ -429,23 +430,30 @@ fn finish_layer(
             dekki_ledger::count_contributor(count, amount, run_end)
         })
         .ok_or(PotsError::Overflow)?;
-    if dekki_ledger::is_refund_layer(contributor_count) {
-        // Model `Refund`: a lone contributor's chips were never called.
-        return Ok(Pot {
-            amount,
-            eligible,
-            winners: Vec::new(),
-            refund_to: Some(contributors[0].0),
-        });
-    }
     // Whether anyone can win this layer is the Verus-proved
     // `has_eligible_contender` (#79): with no eligible
     // contender there is no winner to select, so the layer
     // refunds instead of dropping its chips; with at least
     // one, winner selection proceeds exactly as before.
-    if !dekki_ledger::has_eligible_contender(crate::count_u64(eligible.len())) {
-        // Unreachable for engine-produced contributions (see `decompose`):
-        // refund rather than drop chips, so conservation still holds.
+    // Both halves together are the Verus-proved
+    // `layer_is_refunded` (#79): the layer is refunded
+    // exactly when it has a single contributor or no
+    // eligible contender, and never otherwise. The
+    // eligible half still short-circuits on the
+    // single-contributor half, so it is computed only
+    // for a multi-contributor layer, and both refund
+    // shapes keep the identical pot below.
+    let single_contributor = dekki_ledger::is_refund_layer(contributor_count);
+    if dekki_ledger::layer_is_refunded(
+        single_contributor,
+        single_contributor
+            || dekki_ledger::has_eligible_contender(crate::count_u64(eligible.len())),
+    ) {
+        // Model `Refund`: a lone contributor's chips were never
+        // called. The no-eligible-contender shape is unreachable
+        // for engine-produced contributions (see `decompose`):
+        // refund rather than drop chips, so conservation still
+        // holds.
         return Ok(Pot {
             amount,
             eligible,
