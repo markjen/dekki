@@ -536,44 +536,52 @@ impl State {
         // (#79): the turn's bet is consistent only when
         // the turn is consistent and the current-bet
         // check passes, and either failing refuses it.
-        let contender_count = count_u64(self.contenders().len());
-        let highest = (1..=self.seats())
-            .map(|n| self.street_bet[Self::idx(Seat(n))])
-            .max()
-            .unwrap_or(0);
-        if !dekki_ledger::live_turn_bet_is_consistent(
-            dekki_ledger::live_turn_is_consistent(
-                dekki_ledger::live_turn_is_admissible(
-                    dekki_ledger::betting_turn_is_live(
-                        dekki_ledger::betting_is_live(self.outcome.is_some(), contender_count),
-                        dekki_ledger::seat_can_act(self.folded[i], self.stacks[i]),
-                    ),
-                    dekki_ledger::is_seated(u64::from(self.button.0), u64::from(self.seats())),
-                ),
-                dekki_ledger::blind_raise_consistent(
-                    self.config.small_blind,
-                    self.config.big_blind,
-                    self.last_full_raise,
-                    self.current_bet,
-                ),
-            ),
-            dekki_ledger::current_bet_consistent(self.current_bet, highest),
-        ) {
-            return false;
-        }
         // Each seat's contribution is checked by the
         // Verus-proved `contribution_consistent` (#79): the
         // model's `contribution`/`streetBet` invariant
         // (`spec/HoldemBetting.tla`) — the contribution covers
         // the street bet, and preflop the two are equal.
-        if (1..=self.seats()).any(|n| {
+        // That with the bet-consistent turn is the
+        // Verus-proved
+        // `live_turn_contributions_are_consistent` (#79):
+        // the turn's contributions are consistent only
+        // when the bet-consistent turn and every seat's
+        // contribution check pass, and either failing
+        // refuses it.
+        let contender_count = count_u64(self.contenders().len());
+        let highest = (1..=self.seats())
+            .map(|n| self.street_bet[Self::idx(Seat(n))])
+            .max()
+            .unwrap_or(0);
+        let contributions_ok = (1..=self.seats()).all(|n| {
             let j = Self::idx(Seat(n));
-            !dekki_ledger::contribution_consistent(
+            dekki_ledger::contribution_consistent(
                 self.contribution[j],
                 self.street_bet[j],
                 dekki_ledger::street_is_preflop(self.street == Street::Preflop),
             )
-        }) {
+        });
+        if !dekki_ledger::live_turn_contributions_are_consistent(
+            dekki_ledger::live_turn_bet_is_consistent(
+                dekki_ledger::live_turn_is_consistent(
+                    dekki_ledger::live_turn_is_admissible(
+                        dekki_ledger::betting_turn_is_live(
+                            dekki_ledger::betting_is_live(self.outcome.is_some(), contender_count),
+                            dekki_ledger::seat_can_act(self.folded[i], self.stacks[i]),
+                        ),
+                        dekki_ledger::is_seated(u64::from(self.button.0), u64::from(self.seats())),
+                    ),
+                    dekki_ledger::blind_raise_consistent(
+                        self.config.small_blind,
+                        self.config.big_blind,
+                        self.last_full_raise,
+                        self.current_bet,
+                    ),
+                ),
+                dekki_ledger::current_bet_consistent(self.current_bet, highest),
+            ),
+            contributions_ok,
+        ) {
             return false;
         }
         // Each seat's marker is checked by the Verus-proved

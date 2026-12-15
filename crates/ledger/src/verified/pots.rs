@@ -5064,3 +5064,52 @@ verus! {
         turn_consistent && current_bet_ok
     }
 }
+
+/// Whether a live turn's contributions are consistent:
+/// exactly when the turn's bet is consistent
+/// ([`live_turn_bet_is_consistent`]: the turn
+/// consistent and the current bet consistent) and
+/// every seat's contribution is consistent
+/// ([`contribution_consistent`] per seat: the
+/// contribution covers the street bet, and preflop
+/// the two are equal), as computed for the Hold'em
+/// module's live-turn guard. A decided hand, a folded
+/// or all-in turn seat, an off-table button, pinned
+/// blinds / a raise size no wager produced, a current
+/// bet no street bet matches, or a contribution no
+/// street bet accounts for each admit no action, so
+/// the turn proceeds only with both halves passing,
+/// and never when either one fails. The Hold'em
+/// module calls this for its production live-turn
+/// guard, so the combined refusal keys on the proved
+/// predicate directly rather than negating each half
+/// at the call site. It complements
+/// [`live_turn_bet_is_consistent`] /
+/// [`contribution_consistent`], which pin each half
+/// this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn live_turn_contributions_are_consistent(
+    turn_bet_consistent: bool,
+    contributions_ok: bool,
+) -> bool {
+    turn_bet_consistent && contributions_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning a contribution-consistent live
+// turn to exactly both halves passing —
+// contribution-consistent only when the turn's bet is
+// consistent and every seat's contribution is consistent,
+// and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn live_turn_contributions_are_consistent(
+        turn_bet_consistent: bool,
+        contributions_ok: bool,
+    ) -> (result: bool)
+        ensures
+            result == (turn_bet_consistent && contributions_ok),
+    {
+        turn_bet_consistent && contributions_ok
+    }
+}
