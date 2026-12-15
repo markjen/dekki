@@ -522,18 +522,26 @@ impl State {
         // `live_turn_is_admissible` (#79): the turn is
         // admissible only when it is live and the button
         // is seated, and either failing refuses it.
+        // That with the consistent blinds and raise size
+        // is the Verus-proved `live_turn_is_consistent`
+        // (#79): the turn is consistent only when it is
+        // admissible and the blind/raise check passes,
+        // and either failing refuses it.
         let contender_count = count_u64(self.contenders().len());
-        if !dekki_ledger::live_turn_is_admissible(
-            dekki_ledger::betting_turn_is_live(
-                dekki_ledger::betting_is_live(self.outcome.is_some(), contender_count),
-                dekki_ledger::seat_can_act(self.folded[i], self.stacks[i]),
+        if !dekki_ledger::live_turn_is_consistent(
+            dekki_ledger::live_turn_is_admissible(
+                dekki_ledger::betting_turn_is_live(
+                    dekki_ledger::betting_is_live(self.outcome.is_some(), contender_count),
+                    dekki_ledger::seat_can_act(self.folded[i], self.stacks[i]),
+                ),
+                dekki_ledger::is_seated(u64::from(self.button.0), u64::from(self.seats())),
             ),
-            dekki_ledger::is_seated(u64::from(self.button.0), u64::from(self.seats())),
-        ) || !dekki_ledger::blind_raise_consistent(
-            self.config.small_blind,
-            self.config.big_blind,
-            self.last_full_raise,
-            self.current_bet,
+            dekki_ledger::blind_raise_consistent(
+                self.config.small_blind,
+                self.config.big_blind,
+                self.last_full_raise,
+                self.current_bet,
+            ),
         ) {
             return false;
         }
