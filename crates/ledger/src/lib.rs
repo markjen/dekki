@@ -255,7 +255,9 @@
 //! wager-is-admissible predicate
 //! [`wager_is_admissible`], and the
 //! all-in-is-admissible predicate
-//! [`all_in_is_admissible`] (#79).
+//! [`all_in_is_admissible`], and the
+//! segment-merges-into-run predicate
+//! [`segment_merges_into_run`] (#79).
 
 mod verified;
 
@@ -292,8 +294,9 @@ pub use verified::pots::{
     seat_is_contributor, seat_is_duplicate, seat_is_eligible, seat_is_folded,
     seat_is_listed_contender, seat_is_listed_eligible, seat_is_mucked, seat_is_other,
     seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_from_index, seat_number_is_valid,
-    seat_owes_chips, show_order_is_complete, showdown_complete_contender_reveal_is_consistent,
-    showdown_contender_reveal_is_consistent, showdown_is_all_in, showdown_reveal_is_consistent,
+    seat_owes_chips, segment_merges_into_run, show_order_is_complete,
+    showdown_complete_contender_reveal_is_consistent, showdown_contender_reveal_is_consistent,
+    showdown_is_all_in, showdown_reveal_is_consistent,
     showdown_seated_complete_contender_reveal_is_consistent, split_pot, stack_after_excess_return,
     stack_after_fold_win, stack_after_moving_to_pot, stack_after_showdown_award,
     stacks_match_seats, starting_stack_is_valid, street_bet_after_moving_to_pot, street_is_flop,

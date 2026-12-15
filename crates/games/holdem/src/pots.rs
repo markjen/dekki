@@ -42,8 +42,9 @@
 //! `dekki_ledger::has_eligible_contender`,
 //! `dekki_ledger::has_winner`,
 //! `dekki_ledger::has_run_contributor`,
-//! `dekki_ledger::has_contribution_level`, and
-//! `dekki_ledger::seat_is_duplicate`
+//! `dekki_ledger::has_contribution_level`,
+//! `dekki_ledger::seat_is_duplicate`, and
+//! `dekki_ledger::segment_merges_into_run`
 //! (`crates/ledger/src/verified/pots.rs`, #79): their contracts pin
 //! each layer's amount to its height times its contributor count
 //! (refusing overflow), extending a merged run by one
@@ -287,15 +288,29 @@ pub fn decompose(
         // Verus-proved `has_run_contributor` (#79): before
         // the first level there is no run, so the segment
         // starts one instead of merging into nothing.
-        let same_contributor_set =
-            dekki_ledger::has_run_contributor(crate::count_u64(run_contributors.len()))
+        // Both halves together are the Verus-proved
+        // `segment_merges_into_run` (#79): the segment
+        // merges only into an open run with the same
+        // contributor set, and never otherwise. The
+        // membership half still short-circuits on the
+        // open-run half, so the scan runs only for an
+        // open run, and the first segment still starts
+        // a run while a changed contributor set still
+        // flushes the open run below and starts a new
+        // one, keeping the existing behavior.
+        let run_open = dekki_ledger::has_run_contributor(crate::count_u64(run_contributors.len()));
+        let segment_merges = dekki_ledger::segment_merges_into_run(
+            run_open,
+            run_open
                 && contrib.values().all(|&amount| {
                     dekki_ledger::same_contributor_membership(amount, prev_level, level)
-                });
-        if !same_contributor_set {
+                }),
+        );
+        if !segment_merges {
             // The same Verus-proved `has_run_contributor`
-            // (#79): only an open run flushes into a layer.
-            if dekki_ledger::has_run_contributor(crate::count_u64(run_contributors.len())) {
+            // (#79) as `run_open` above: only an open run
+            // flushes into a layer.
+            if run_open {
                 pots.push(finish_layer(
                     run_amount,
                     prev_level,
