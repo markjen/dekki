@@ -6096,3 +6096,51 @@ verus! {
         !hand_complete && seated && holds_turn
     }
 }
+
+/// Whether legal options may be listed for a seat at
+/// the Hold'em module's `legal_options` entry:
+/// exactly when the seat is seated ([`is_seated`]:
+/// the model's seat membership), the hand is not
+/// complete ([`hand_is_complete`]: a complete hand
+/// offers no legal options), and that seat holds
+/// the turn ([`seat_holds_turn`]: the model's
+/// `p = turn` guard shared by every betting action
+/// in `spec/HoldemBetting.tla`), as computed before
+/// the restored-live-turn check, which still needs
+/// a seated seat to index per-seat state safely.
+/// An unseated seat, a complete hand, and a seat
+/// not holding the turn are all offered no options,
+/// so the listing proceeds only with all three
+/// halves passing, and never otherwise. The
+/// Hold'em module calls this for its production
+/// legal-options admission check at that entry, so
+/// the combined refusal keys on the proved
+/// predicate directly rather than joining the
+/// seated check with [`legal_options_are_blocked`]
+/// at the call site. It complements
+/// [`is_seated`] / [`hand_is_complete`] /
+/// [`seat_holds_turn`], which pin each half this
+/// predicate combines, [`legal_options_are_blocked`],
+/// the phase-and-turn half of the same refusal, and
+/// [`action_is_admissible`], the same three halves
+/// at the `apply` entry.
+#[cfg(not(dekki_verus))]
+pub fn legal_options_are_admissible(seated: bool, hand_complete: bool, holds_turn: bool) -> bool {
+    seated && !hand_complete && holds_turn
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning admissible legal options to
+// exactly a seated turn holder in an incomplete hand —
+// admissible only when the seat is seated, the hand is
+// not complete, and the seat holds the turn, and never
+// when any fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn legal_options_are_admissible(seated: bool, hand_complete: bool, holds_turn: bool) -> (result: bool)
+        ensures
+            result == (seated && !hand_complete && holds_turn),
+    {
+        seated && !hand_complete && holds_turn
+    }
+}
