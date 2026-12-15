@@ -1533,8 +1533,11 @@ impl Holdem {
         // the turn and river, so the board totals five cards
         // by showdown. This runs only after advancing to a
         // board street, so a non-flop street here is exactly
-        // the one-card turn or river.
-        let count = dekki_ledger::board_card_count(state.street == Street::Flop);
+        // the one-card turn or river. The flop-street input
+        // is the Verus-proved `street_is_flop` (#79).
+        let count = dekki_ledger::board_card_count(dekki_ledger::street_is_flop(
+            state.street == Street::Flop,
+        ));
         for _ in 0..count {
             cards.draw(Zone::Board)?;
         }

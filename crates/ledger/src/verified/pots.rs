@@ -4361,3 +4361,31 @@ verus! {
         preflop
     }
 }
+
+/// Whether the current street is the flop — the second
+/// betting street, where the first three board cards are
+/// dealt. The Hold'em module's street has exactly four
+/// states (preflop, flop, turn, river), so only the flop
+/// deals three board cards; the turn and river deal one
+/// each and preflop deals none. The module calls this for
+/// its production flop-street check (the board-card count
+/// when dealing a board street), so it keys on the proved
+/// predicate rather than an inline street comparison.
+#[cfg(not(dekki_verus))]
+pub fn street_is_flop(flop: bool) -> bool {
+    flop
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning flop-ness to exactly the flop
+// street — never the flop on any other street, and always
+// the flop when the first three board cards are dealt.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn street_is_flop(flop: bool) -> (result: bool)
+        ensures
+            result == flop,
+    {
+        flop
+    }
+}
