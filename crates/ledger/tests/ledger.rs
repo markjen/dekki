@@ -25,13 +25,14 @@ use dekki_ledger::{
     chips_conserved, conserved_total_after_chips, contributes_to_layer,
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, drawn_offset_or_first, eligible_for_layer, eligible_seats_are_valid,
-    extend_layer_amount, fold_is_offered, fold_win_pot_after_contribution, hand_is_complete,
-    hand_must_reveal, has_contribution_level, has_eligible_contender, has_enough_players,
-    has_ranked_contender, has_run_contributor, has_winner, hole_card_count, hole_hand_is_complete,
-    is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
-    issued_total_after_stack, last_acted_marker_consistent, layer_amount,
-    legal_options_are_blocked, live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
+    current_bet_consistent, default_card_is_visible, drawn_offset_or_first, eligible_for_layer,
+    eligible_seats_are_valid, extend_layer_amount, fold_is_offered,
+    fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal, has_contribution_level,
+    has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
+    has_winner, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
+    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    last_acted_marker_consistent, layer_amount, legal_options_are_blocked,
+    live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
     live_turn_bet_is_consistent, live_turn_chips_are_consistent,
     live_turn_contributions_are_consistent, live_turn_is_admissible, live_turn_is_consistent,
     live_turn_markers_are_consistent, live_turn_unseated_are_consistent, max_wager_target,
@@ -4401,4 +4402,24 @@ fn zone_is_publicly_visible_exactly_for_board_trick_or_public() {
     assert!(zone_is_publicly_visible(false, true, false));
     assert!(zone_is_publicly_visible(false, false, true));
     assert!(!zone_is_publicly_visible(false, false, false));
+}
+
+#[test]
+fn default_card_is_visible_exactly_by_owner_for_hand_and_public_otherwise() {
+    // The Verus contract (#79) pins default visibility
+    // to exactly the owner half for a hand zone and
+    // exactly the public half for any other zone.
+    // These cases pin the same answer at the API the
+    // Hold'em module calls for its default visibility:
+    // a hand-zone card is visible only to its owner
+    // (the public half cannot expose hole cards), and
+    // a non-hand card is visible exactly when its
+    // zone is publicly visible (the owner half cannot
+    // expose a hidden zone).
+    assert!(default_card_is_visible(true, true, false));
+    assert!(!default_card_is_visible(true, false, true));
+    assert!(!default_card_is_visible(true, false, false));
+    assert!(default_card_is_visible(false, false, true));
+    assert!(!default_card_is_visible(false, true, false));
+    assert!(!default_card_is_visible(false, false, false));
 }
