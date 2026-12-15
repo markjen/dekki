@@ -228,7 +228,8 @@
 //! predicate
 //! [`showdown_seated_complete_contender_reveal_is_consistent`],
 //! and the button-is-dealable predicate
-//! [`button_is_dealable`] (#79).
+//! [`button_is_dealable`], and the config-is-valid
+//! predicate [`config_is_valid`] (#79).
 
 mod verified;
 
@@ -240,8 +241,8 @@ pub use verified::pots::{
     blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid, board_card_count,
     board_is_complete, burn_card_count, button_is_dealable, call_is_offered, call_payment,
     capped_seat_count, capped_seat_value, card_is_visible_by_reveal_or_default, check_is_free,
-    check_is_offered, chips_conserved, conserved_total_after_chips, contributes_to_layer,
-    contribution_after_excess_debit, contribution_after_excess_return,
+    check_is_offered, chips_conserved, config_is_valid, conserved_total_after_chips,
+    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, default_card_is_visible, drawn_offset_or_first, eligible_for_layer,
     eligible_seats_are_valid, extend_layer_amount, fold_is_offered,
