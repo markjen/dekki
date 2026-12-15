@@ -4453,3 +4453,38 @@ verus! {
         call_amount.is_some()
     }
 }
+
+/// Whether an all-in is offered to the seat holding the
+/// turn: exactly when [`offered_all_in_total`] returned a
+/// total (`all_in_total is Some`). In the model the all-in
+/// is `Call(p)` paying the whole stack when the target does
+/// not exceed `currentBet`, or `WagerTo(p, maxTarget)` with
+/// `isAllIn == target = maxTarget` (`spec/HoldemBetting.tla`)
+/// — which is exactly when `offered_all_in_total` yields
+/// the total the all-in would commit, and `None` when no
+/// legal all-in exists. The Hold'em module calls this for
+/// its production offered-all-in check when listing the
+/// legal actions, so it keys on the proved predicate
+/// rather than an inline presence check. It complements
+/// [`offered_all_in_total`], which prices the all-in this
+/// predicate offers, and [`call_is_offered`], the same
+/// presence pattern for the offered call.
+#[cfg(not(dekki_verus))]
+pub fn all_in_is_offered(all_in_total: Option<u64>) -> bool {
+    all_in_total.is_some()
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an offered all-in to exactly a
+// present all-in total — never offered when
+// `offered_all_in_total` returned no total, and always
+// offered when it did.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn all_in_is_offered(all_in_total: Option<u64>) -> (result: bool)
+        ensures
+            result == (all_in_total is Some),
+    {
+        all_in_total.is_some()
+    }
+}

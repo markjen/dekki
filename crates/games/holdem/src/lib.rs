@@ -1938,7 +1938,12 @@ impl GameModule for Holdem {
         if let Some((min_target, _)) = options.wager {
             actions.push(Action::WagerTo(min_target));
         }
-        if options.all_in_total.is_some() {
+        // The offered all-in is the Verus-proved
+        // `all_in_is_offered` (#79): offered exactly when
+        // `offered_all_in_total` returned a total, the
+        // model's all-in `Call(p)` / `WagerTo(p, maxTarget)`
+        // (`spec/HoldemBetting.tla`).
+        if dekki_ledger::all_in_is_offered(options.all_in_total) {
             actions.push(Action::AllIn);
         }
         actions
