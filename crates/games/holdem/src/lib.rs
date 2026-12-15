@@ -2383,15 +2383,22 @@ impl GameModule for Holdem {
                 // exceeding the current bet is the model's
                 // `Call(p)` case at `target = maxTarget`
                 // (`spec/HoldemBetting.tla`); above it, the
-                // `WagerTo(p, maxTarget)` case below.
-                if dekki_ledger::all_in_is_call(target, next.current_bet) {
+                // `WagerTo(p, maxTarget)` case below. The
+                // Verus-proved `seat_owes_chips` (#79) is the
+                // model's `streetBet[p] < currentBet` guard in
+                // `Call(p)`. Both together are the Verus-proved
+                // `all_in_call_is_admissible` (#79): the all-in
+                // proceeds as a call only when it is
+                // call-shaped and the seat owes chips; a
+                // call-shaped all-in owing nothing still
+                // refuses below, and a wager-shaped all-in is
+                // unchanged.
+                let all_in_is_call = dekki_ledger::all_in_is_call(target, next.current_bet);
+                let owes_chips =
+                    dekki_ledger::seat_owes_chips(next.street_bet[i], next.current_bet);
+                if dekki_ledger::all_in_call_is_admissible(all_in_is_call, owes_chips) {
                     // All-in call (possibly short): the stack does not
-                    // cover what is owed. The Verus-proved
-                    // `seat_owes_chips` (#79) is the model's
-                    // `streetBet[p] < currentBet` guard in `Call(p)`.
-                    if !dekki_ledger::seat_owes_chips(next.street_bet[i], next.current_bet) {
-                        return Err(Error::IllegalAction);
-                    }
+                    // cover what is owed.
                     let paid = next.stacks[i];
                     self.move_to_pot(&mut next, seat, paid)?;
                     next.last_acted_bet[i] = Some(next.street_bet[i]);
@@ -2401,6 +2408,8 @@ impl GameModule for Holdem {
                         street_total: next.street_bet[i],
                         all_in: true,
                     });
+                } else if all_in_is_call {
+                    return Err(Error::IllegalAction);
                 } else {
                     let (delta, full_raise) = self.check_wager(&next, seat, target)?;
                     self.move_to_pot(&mut next, seat, delta)?;

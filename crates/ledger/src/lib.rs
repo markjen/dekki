@@ -245,13 +245,15 @@
 //! legal-options-are-admissible predicate
 //! [`legal_options_are_admissible`], and the
 //! may-raise-is-admissible predicate
-//! [`may_raise_is_admissible`] (#79).
+//! [`may_raise_is_admissible`], and the
+//! all-in-call-is-admissible predicate
+//! [`all_in_call_is_admissible`] (#79).
 
 mod verified;
 
 pub use verified::pots::{
     action_is_admissible, add_credit_amount, aggressor_consistent, aggressors_are_consistent,
-    all_in_is_call, all_in_is_offered, automatic_action_is_available,
+    all_in_call_is_admissible, all_in_is_call, all_in_is_offered, automatic_action_is_available,
     automatic_action_is_unavailable, automatic_check_is_chosen, automatic_fold_is_chosen,
     best_rank, betting_is_live, betting_resumes, betting_turn_is_live, blind_payment,
     blind_raise_consistent, blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid,

@@ -6191,3 +6191,48 @@ verus! {
         seated && reopened
     }
 }
+
+/// Whether an all-in proceeds as a call at the
+/// Hold'em module's `Action::AllIn` branch:
+/// exactly when the all-in target does not exceed
+/// the current bet ([`all_in_is_call`]: the
+/// model's `Call(p)` case at `target = maxTarget`
+/// in `spec/HoldemBetting.tla`) and the seat
+/// still owes chips ([`seat_owes_chips`]: the
+/// model's `streetBet[p] < currentBet` guard in
+/// `Call(p)`), as computed before the call moves
+/// the remaining stack to the pot. An all-in
+/// above the current bet is a wager, and an
+/// all-in at or below it from a seat owing
+/// nothing is refused, so the call proceeds only
+/// with both halves passing, and never
+/// otherwise. The Hold'em module calls this for
+/// its production all-in-call admission check at
+/// that branch, so the combined decision keys on
+/// the proved predicate directly rather than
+/// nesting the owes-chips refusal inside the
+/// call/wager split at the call site; the
+/// call-shaped-but-owing-nothing case still
+/// refuses with the same error, and the wager
+/// case is unchanged. It complements
+/// [`all_in_is_call`] / [`seat_owes_chips`],
+/// which pin each half this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn all_in_call_is_admissible(all_in_is_call: bool, owes_chips: bool) -> bool {
+    all_in_is_call && owes_chips
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an admissible all-in call to
+// exactly a call-shaped all-in from a seat owing chips —
+// admissible only when the all-in is a call and the seat
+// owes chips, and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn all_in_call_is_admissible(all_in_is_call: bool, owes_chips: bool) -> (result: bool)
+        ensures
+            result == (all_in_is_call && owes_chips),
+    {
+        all_in_is_call && owes_chips
+    }
+}

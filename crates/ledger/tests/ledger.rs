@@ -16,13 +16,13 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, action_is_admissible,
-    add_credit_amount, aggressor_consistent, aggressors_are_consistent, all_in_is_call,
-    all_in_is_offered, automatic_action_is_available, automatic_action_is_unavailable,
-    automatic_check_is_chosen, automatic_fold_is_chosen, best_rank, betting_is_live,
-    betting_resumes, betting_turn_is_live, blind_payment, blind_raise_consistent,
-    blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid, board_card_count,
-    board_is_complete, burn_card_count, button_deal_is_admissible, button_is_dealable,
-    call_is_offered, call_payment, capped_seat_count, capped_seat_value,
+    add_credit_amount, aggressor_consistent, aggressors_are_consistent, all_in_call_is_admissible,
+    all_in_is_call, all_in_is_offered, automatic_action_is_available,
+    automatic_action_is_unavailable, automatic_check_is_chosen, automatic_fold_is_chosen,
+    best_rank, betting_is_live, betting_resumes, betting_turn_is_live, blind_payment,
+    blind_raise_consistent, blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid,
+    board_card_count, board_is_complete, burn_card_count, button_deal_is_admissible,
+    button_is_dealable, call_is_offered, call_payment, capped_seat_count, capped_seat_value,
     card_is_visible_by_reveal_or_default, check_is_free, check_is_offered, chips_conserved,
     config_is_valid, configured_button_deal_is_admissible, configured_deal_is_admissible,
     conserved_total_after_chips, contributes_to_layer, contribution_after_excess_debit,
@@ -4658,4 +4658,21 @@ fn may_raise_is_admissible_exactly_when_seated_and_reopened() {
     assert!(!may_raise_is_admissible(true, false));
     assert!(!may_raise_is_admissible(false, true));
     assert!(!may_raise_is_admissible(false, false));
+}
+
+#[test]
+fn all_in_call_is_admissible_exactly_when_call_shaped_and_owing() {
+    // The Verus contract (#79) pins an admissible
+    // all-in call to exactly a call-shaped all-in
+    // and a seat owing chips. These cases pin the
+    // same answer at the API the Hold'em module
+    // calls at its `Action::AllIn` branch: only
+    // that combination calls; an all-in above the
+    // current bet wagers instead, and a
+    // call-shaped all-in owing nothing is
+    // refused, however the other half falls.
+    assert!(all_in_call_is_admissible(true, true));
+    assert!(!all_in_call_is_admissible(true, false));
+    assert!(!all_in_call_is_admissible(false, true));
+    assert!(!all_in_call_is_admissible(false, false));
 }
