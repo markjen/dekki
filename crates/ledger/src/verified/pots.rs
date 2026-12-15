@@ -5359,3 +5359,46 @@ verus! {
         turn_chips_consistent && needs_action_ok
     }
 }
+
+/// Whether a showdown reveal is consistent: exactly
+/// when the seat is shown ([`seat_is_shown`]: listed
+/// among the shown seats) and not mucked
+/// ([`seat_is_mucked`]: absent from the mucked list),
+/// as computed for the Hold'em module's showdown
+/// reveal check in `card_visible`. A seat absent from
+/// the shown list has no rule-authorized reveal, and
+/// a mucked seat keeps its hole cards hidden even in
+/// a restored or hand-built state that also lists it
+/// among the shown seats, so the reveal proceeds only
+/// with the shown half passing and the mucked half
+/// failing, and never otherwise. Engine states keep
+/// shown and mucked disjoint, so the mucked half
+/// never fires there. The Hold'em module calls this
+/// for its production reveal check, so the combined
+/// refusal keys on the proved predicate directly
+/// rather than negating the mucked half at the call
+/// site. It complements [`seat_is_shown`] /
+/// [`seat_is_mucked`], which pin each half this
+/// predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn showdown_reveal_is_consistent(shown_ok: bool, mucked_ok: bool) -> bool {
+    shown_ok && !mucked_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning a consistent showdown reveal
+// to exactly the shown half passing and the mucked half
+// failing — reveal-consistent only when the seat is shown
+// and not mucked, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn showdown_reveal_is_consistent(
+        shown_ok: bool,
+        mucked_ok: bool,
+    ) -> (result: bool)
+        ensures
+            result == (shown_ok && !mucked_ok),
+    {
+        shown_ok && !mucked_ok
+    }
+}
