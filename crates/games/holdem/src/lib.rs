@@ -1173,7 +1173,19 @@ impl Holdem {
         stacks: &[u64],
         entropy: &mut dyn Entropy,
     ) -> Result<Dealt<State, Event>, Error> {
-        config.validate()?;
+        // Config validity is `Config::validate`, keyed
+        // on the Verus-proved `config_is_valid` (#79):
+        // valid blinds and a nonzero starting stack.
+        // The blinds half is recomputed through the
+        // Verus-proved `blinds_are_valid` (#79) so the
+        // combined gate below can still report
+        // `InvalidBlinds` before
+        // `InvalidStartingStack`. Neither half has side
+        // effects and no entropy is drawn before the
+        // gate, so joining them with the deal halves
+        // below changes no behavior.
+        let blinds_ok = dekki_ledger::blinds_are_valid(config.small_blind, config.big_blind);
+        let config_ok = config.validate().is_ok();
         // Seat-count validity is the Verus-proved
         // `seat_count_is_valid` (#79): exactly 2..=10 seats,
         // refused before any per-seat state is indexed.
@@ -1253,8 +1265,25 @@ impl Holdem {
                 .get(State::idx(button))
                 .is_some_and(|&stack| dekki_ledger::seat_is_eligible(stack)),
         );
-        if !dekki_ledger::button_deal_is_admissible(deal_ok, button_ok) {
-            return Err(if !seat_count_ok {
+        // Config validity and button-deal admissibility
+        // together are the Verus-proved
+        // `configured_button_deal_is_admissible` (#79):
+        // the deal proceeds only when both pass, and
+        // never otherwise. The errors still report
+        // invalid blinds before an invalid starting
+        // stack before seat count before stacks before
+        // player count before the dead button, so a
+        // deal failing several halves keeps the
+        // existing error precedence.
+        if !dekki_ledger::configured_button_deal_is_admissible(
+            config_ok,
+            dekki_ledger::button_deal_is_admissible(deal_ok, button_ok),
+        ) {
+            return Err(if !blinds_ok {
+                Error::InvalidBlinds
+            } else if !config_ok {
+                Error::InvalidStartingStack
+            } else if !seat_count_ok {
                 Error::WrongSeatCount
             } else if !stacks_ok {
                 Error::BadStacks
@@ -2879,6 +2908,40 @@ mod tests {
         assert_eq!(
             Holdem.deal(&zero_stack, 3, &mut entropy).unwrap_err(),
             Error::InvalidStartingStack
+        );
+        // Combined-gate precedence (#79): config errors
+        // report before table errors, and invalid
+        // blinds before an invalid starting stack, so
+        // a deal failing several halves keeps the
+        // existing error.
+        assert_eq!(
+            Holdem
+                .deal_with_button(&no_blind, 1, Seat(1), &[100], &mut entropy)
+                .unwrap_err(),
+            Error::InvalidBlinds
+        );
+        assert_eq!(
+            Holdem
+                .deal_with_button(&zero_stack, 3, Seat(2), &[100, 0, 100], &mut entropy)
+                .unwrap_err(),
+            Error::InvalidStartingStack
+        );
+        let no_blind_zero_stack = Config {
+            small_blind: 0,
+            starting_stack: 0,
+            ..config()
+        };
+        assert_eq!(
+            Holdem
+                .deal_with_button(
+                    &no_blind_zero_stack,
+                    3,
+                    Seat(1),
+                    &[100, 100, 100],
+                    &mut entropy
+                )
+                .unwrap_err(),
+            Error::InvalidBlinds
         );
     }
 

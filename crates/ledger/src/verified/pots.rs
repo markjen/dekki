@@ -5950,3 +5950,50 @@ verus! {
         deal_ok && button_ok
     }
 }
+
+/// Whether a configured Hold'em button deal is
+/// admissible: exactly when the config is valid
+/// ([`config_is_valid`]: valid blinds with a
+/// nonzero starting stack) and the button deal
+/// itself is admissible
+/// ([`button_deal_is_admissible`]: an admissible
+/// deal with a dealable button), as computed for
+/// the Hold'em module's `deal_with_button` entry,
+/// which every deal path (`deal`,
+/// `deal_with_stacks`, `deal_with_dealer`) funnels
+/// through. An invalid config and an inadmissible
+/// button deal are both refused before any cards
+/// are dealt, so the deal proceeds only with both
+/// halves passing, and never otherwise. The
+/// Hold'em module calls this for its production
+/// configured-deal admission check, so the
+/// combined refusal keys on the proved predicate
+/// directly rather than joining the halves at the
+/// call site; the call site still reports
+/// `InvalidBlinds` before `InvalidStartingStack`
+/// before `WrongSeatCount` before `BadStacks`
+/// before `TooFewPlayers` before
+/// `DeadButtonUnsupported`, so a deal failing
+/// several halves keeps the existing error
+/// precedence. It complements [`config_is_valid`]
+/// / [`button_deal_is_admissible`], which pin each
+/// half this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn configured_button_deal_is_admissible(config_ok: bool, button_deal_ok: bool) -> bool {
+    config_ok && button_deal_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an admissible configured
+// button deal to exactly both halves passing — admissible
+// only when the config is valid and the button deal is
+// admissible, and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn configured_button_deal_is_admissible(config_ok: bool, button_deal_ok: bool) -> (result: bool)
+        ensures
+            result == (config_ok && button_deal_ok),
+    {
+        config_ok && button_deal_ok
+    }
+}
