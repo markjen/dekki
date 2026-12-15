@@ -1935,7 +1935,14 @@ impl GameModule for Holdem {
         if options.fold {
             actions.push(Action::Fold);
         }
-        if let Some((min_target, _)) = options.wager {
+        // The offered wager is the Verus-proved
+        // `wager_is_offered` (#79): offered exactly when
+        // `wager_range` returned a range, the model's
+        // `WagerTo(p, target)` (`spec/HoldemBetting.tla`);
+        // the action carries the range's minimum target.
+        if dekki_ledger::wager_is_offered(options.wager)
+            && let Some((min_target, _)) = options.wager
+        {
             actions.push(Action::WagerTo(min_target));
         }
         // The offered all-in is the Verus-proved
