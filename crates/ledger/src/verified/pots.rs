@@ -4767,3 +4767,38 @@ verus! {
         river_aggressor_ok && aggressor_ok
     }
 }
+
+/// Whether legal options are blocked for a seat:
+/// exactly when the hand is complete
+/// ([`hand_is_complete`]) or the seat does not hold the
+/// turn ([`seat_holds_turn`]), as computed for the
+/// Hold'em module's legal-options listing. A complete
+/// hand offers no seat legal options, and neither does
+/// a seat without the turn (including a missing turn);
+/// only an incomplete hand with the seat holding the
+/// turn proceeds to list options. The Hold'em module
+/// calls this for its production legal-options guard,
+/// so the combined refusal keys on the proved predicate
+/// directly rather than combining the phase and turn
+/// checks at the call site. It complements
+/// [`hand_is_complete`] / [`seat_holds_turn`], which pin
+/// each guard this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn legal_options_are_blocked(hand_complete: bool, holds_turn: bool) -> bool {
+    hand_complete || !holds_turn
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning blocked legal options to
+// exactly a complete hand or a seat without the turn —
+// blocked whenever either guard fails, and never for an
+// incomplete hand whose seat holds the turn.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn legal_options_are_blocked(hand_complete: bool, holds_turn: bool) -> (result: bool)
+        ensures
+            result == (hand_complete || !holds_turn),
+    {
+        hand_complete || !holds_turn
+    }
+}

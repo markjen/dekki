@@ -181,7 +181,9 @@
 //! automatic-action-unavailability predicate
 //! [`automatic_action_is_unavailable`], and the
 //! aggressors-consistency predicate
-//! [`aggressors_are_consistent`] (#79).
+//! [`aggressors_are_consistent`], and the
+//! legal-options-blocked predicate
+//! [`legal_options_are_blocked`] (#79).
 
 mod verified;
 
@@ -200,12 +202,12 @@ pub use verified::pots::{
     has_enough_players, has_ranked_contender, has_run_contributor, has_winner, hole_card_count,
     hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated,
     is_tied_best, issued_total_after_stack, last_acted_marker_consistent, layer_amount,
-    max_wager_target, may_raise_after, min_full_wager_target, next_clockwise_seat,
-    next_last_full_raise, odd_chip_distance, offered_all_in_total, opening_current_bet,
-    pot_holds_chips, river_aggressor_consistent, same_contributor_membership, seat_can_act,
-    seat_count_is_valid, seat_has_hole_cards, seat_holds_turn, seat_index_from_number,
-    seat_is_after_button, seat_is_all_in, seat_is_candidate, seat_is_contender,
-    seat_is_contributor, seat_is_duplicate, seat_is_eligible, seat_is_folded,
+    legal_options_are_blocked, max_wager_target, may_raise_after, min_full_wager_target,
+    next_clockwise_seat, next_last_full_raise, odd_chip_distance, offered_all_in_total,
+    opening_current_bet, pot_holds_chips, river_aggressor_consistent, same_contributor_membership,
+    seat_can_act, seat_count_is_valid, seat_has_hole_cards, seat_holds_turn,
+    seat_index_from_number, seat_is_after_button, seat_is_all_in, seat_is_candidate,
+    seat_is_contender, seat_is_contributor, seat_is_duplicate, seat_is_eligible, seat_is_folded,
     seat_is_listed_contender, seat_is_listed_eligible, seat_is_mucked, seat_is_other,
     seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_from_index, seat_number_is_valid,
     seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
