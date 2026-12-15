@@ -4389,3 +4389,34 @@ verus! {
         flop
     }
 }
+
+/// Whether no seat holds the turn: exactly when the recorded
+/// turn is absent (`turn is None`). In the model the turn is
+/// a seat or `0` for none (`spec/HoldemBetting.tla`), and
+/// every betting action is guarded by `p = turn`, so an
+/// absent turn admits no action: at the deal it means every
+/// eligible seat is all-in from the blinds and the hand runs
+/// out at once instead of waiting for action nobody can
+/// take. The Hold'em module calls this for that production
+/// deal runout check, so it keys on the proved predicate
+/// rather than an inline absence check. It complements
+/// [`seat_holds_turn`], which names the one seat that may
+/// act when a turn is present.
+#[cfg(not(dekki_verus))]
+pub fn turn_is_absent(turn: Option<u64>) -> bool {
+    turn.is_none()
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an absent turn to exactly no
+// recorded turn seat — never absent while a seat holds the
+// turn, and always absent when none does.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn turn_is_absent(turn: Option<u64>) -> (result: bool)
+        ensures
+            result == (turn is None),
+    {
+        turn.is_none()
+    }
+}

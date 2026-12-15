@@ -1210,7 +1210,9 @@ impl Holdem {
             state.next_clockwise(big_seat)
         };
         state.turn = state.first_clockwise_from(first, &state.needs_action());
-        if state.turn.is_none() {
+        // An absent turn is the Verus-proved `turn_is_absent`
+        // (#79): no seat needs action, so nobody can act.
+        if dekki_ledger::turn_is_absent(state.turn.map(|turn| u64::from(turn.0))) {
             // Everyone is all-in from the blinds: run the hand out at once.
             self.close_streets(&mut state, &mut cards, &mut events)?;
         }
