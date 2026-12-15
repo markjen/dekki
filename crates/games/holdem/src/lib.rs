@@ -2308,7 +2308,6 @@ impl GameModule for Holdem {
             // a folded seat named in a restored `shown` list
             // stays hidden exactly as the inline flag read
             // kept it.
-            && dekki_ledger::seat_is_contender(state.folded[State::idx(owner)])
             // Shown membership is the Verus-proved
             // `seat_is_shown` (#79): only a seat listed
             // among the shown seats has its hole cards
@@ -2326,22 +2325,35 @@ impl GameModule for Holdem {
             // Verus-proved `showdown_reveal_is_consistent`
             // (#79): the reveal proceeds only when the
             // seat is shown and not mucked, and never
-            // otherwise.
-            && dekki_ledger::showdown_reveal_is_consistent(
-                dekki_ledger::seat_is_shown(count_u64(
-                    showdown
-                        .shown
-                        .iter()
-                        .filter(|&shown| shown == &owner)
-                        .count(),
-                )),
-                dekki_ledger::seat_is_mucked(count_u64(
-                    showdown
-                        .mucked
-                        .iter()
-                        .filter(|&mucked| mucked == &owner)
-                        .count(),
-                )),
+            // otherwise. Both halves together with
+            // contender membership are the
+            // Verus-proved
+            // `showdown_contender_reveal_is_consistent`
+            // (#79): the reveal proceeds only when
+            // the seat is a contender and its
+            // showdown reveal is consistent, and
+            // never otherwise. The `is_seated` gate
+            // above still short-circuits before the
+            // folded-array read, so an unseated owner
+            // never indexes past the table.
+            && dekki_ledger::showdown_contender_reveal_is_consistent(
+                dekki_ledger::seat_is_contender(state.folded[State::idx(owner)]),
+                dekki_ledger::showdown_reveal_is_consistent(
+                    dekki_ledger::seat_is_shown(count_u64(
+                        showdown
+                            .shown
+                            .iter()
+                            .filter(|&shown| shown == &owner)
+                            .count(),
+                    )),
+                    dekki_ledger::seat_is_mucked(count_u64(
+                        showdown
+                            .mucked
+                            .iter()
+                            .filter(|&mucked| mucked == &owner)
+                            .count(),
+                    )),
+                ),
             )
         {
             return true;
