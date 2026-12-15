@@ -558,34 +558,55 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             // The same Verus-proved `seat_number_is_valid`
             // (#79): a winner of Seat(0) is not a seat in any
             // hand, so paying it would drop its share.
-            if !dekki_ledger::seat_number_is_valid(u64::from(seat.0)) {
-                return Err(PotsError::BadSeat(*seat));
-            }
             // Duplicate-seat is the Verus-proved
             // `seat_is_duplicate` (#79): a winner already
             // listed earlier in this pot would be paid a
             // double share, so the repeat is refused.
-            if dekki_ledger::seat_is_duplicate(crate::count_u64(
-                pot.winners[..index]
-                    .iter()
-                    .filter(|&prior| prior == seat)
-                    .count(),
-            )) {
-                return Err(PotsError::DuplicateSeat(*seat));
-            }
             // Winner eligibility is the Verus-proved
             // `winner_is_eligible` (#79): a winner absent
             // from the pot's eligible set (folded, or not a
             // contributor to this layer) would break the
             // model's `Eligibility` invariant if paid, so
             // it is refused.
-            if !dekki_ledger::winner_is_eligible(crate::count_u64(
-                pot.eligible
-                    .iter()
-                    .filter(|&eligible| eligible == seat)
-                    .count(),
-            )) {
-                return Err(PotsError::IneligibleWinner(*seat));
+            // All three halves together are the
+            // Verus-proved `winner_is_admissible` (#79):
+            // a winner is paid only when its seat is
+            // valid, not a duplicate, and eligible, and
+            // never otherwise. The duplicate scan still
+            // short-circuits on the seat half and the
+            // eligibility scan on the seat and duplicate
+            // halves, and the refusal still keys on
+            // those halves in order, so an invalid seat,
+            // a repeat, and an ineligible winner keep
+            // their distinct errors, exactly as the
+            // sequenced checks refused them.
+            let seat_valid = dekki_ledger::seat_number_is_valid(u64::from(seat.0));
+            let is_duplicate = seat_valid
+                && dekki_ledger::seat_is_duplicate(crate::count_u64(
+                    pot.winners[..index]
+                        .iter()
+                        .filter(|&prior| prior == seat)
+                        .count(),
+                ));
+            if !dekki_ledger::winner_is_admissible(
+                seat_valid,
+                is_duplicate,
+                seat_valid
+                    && !is_duplicate
+                    && dekki_ledger::winner_is_eligible(crate::count_u64(
+                        pot.eligible
+                            .iter()
+                            .filter(|&eligible| eligible == seat)
+                            .count(),
+                    )),
+            ) {
+                return Err(if !seat_valid {
+                    PotsError::BadSeat(*seat)
+                } else if is_duplicate {
+                    PotsError::DuplicateSeat(*seat)
+                } else {
+                    PotsError::IneligibleWinner(*seat)
+                });
             }
             n = dekki_ledger::count_winner(n).ok_or(PotsError::Overflow)?;
         }

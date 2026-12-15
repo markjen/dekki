@@ -6682,3 +6682,59 @@ verus! {
         payee_valid && !has_winners
     }
 }
+
+/// Whether a named pot winner is admissible
+/// for payment in the Hold'em module's
+/// `credits`: exactly when its seat is valid
+/// ([`seat_number_is_valid`]: seats are
+/// 1-based, the model's `ActiveSeats ==
+/// 1..nSeats`), it is not a duplicate of an
+/// earlier winner in the same pot
+/// ([`seat_is_duplicate`]), and it is
+/// eligible for the pot
+/// ([`winner_is_eligible`]: in the pot's
+/// eligible set, the model's `Eligibility`
+/// invariant), as computed before the pot
+/// is split. A winner of `Seat(0)` would
+/// drop its share, a repeat would be paid a
+/// double share, and an ineligible winner
+/// cannot win the layer, so a winner is
+/// paid only when all three halves hold,
+/// and never otherwise. The Hold'em module
+/// calls this for its production
+/// winner-validation decision at that gate,
+/// so the combined decision keys on the
+/// proved predicate directly rather than
+/// sequencing the seat, duplicate, and
+/// eligibility refusals at the call site;
+/// the duplicate and eligibility scans
+/// still short-circuit on the earlier
+/// halves, and the call site still chooses
+/// the refusal from those halves, so an
+/// invalid seat, a repeat, and an
+/// ineligible winner keep their distinct
+/// errors in that precedence. It
+/// complements [`seat_number_is_valid`] /
+/// [`seat_is_duplicate`] /
+/// [`winner_is_eligible`], which pin each
+/// half this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn winner_is_admissible(seat_valid: bool, is_duplicate: bool, is_eligible: bool) -> bool {
+    seat_valid && !is_duplicate && is_eligible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an admissible pot winner to
+// exactly a valid, non-duplicate, eligible one —
+// admissible only when all three halves hold, and never
+// when any fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn winner_is_admissible(seat_valid: bool, is_duplicate: bool, is_eligible: bool)
+        -> (result: bool)
+        ensures
+            result == (seat_valid && !is_duplicate && is_eligible),
+    {
+        seat_valid && !is_duplicate && is_eligible
+    }
+}
