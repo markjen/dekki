@@ -3877,6 +3877,86 @@ impl BigTwoRun {
         Some(self.total_distinct_repeated_cards_left_for_hand(hand))
     }
 
+    /// How many distinct numbers of cards left were held
+    /// by exactly one seat when 1-based recorded hand
+    /// `hand` ended: the number of distinct entries of
+    /// [`Self::cards_left_by_seat_for_hand`] that occur
+    /// exactly once among its entries, so it is likewise
+    /// that count over
+    /// [`Self::cards_left_by_position_for_hand`], at most
+    /// [`Self::distinct_cards_left_for_hand`] (it counts a
+    /// subset of the distinct counts), equal to it exactly
+    /// when every count is held by exactly one seat, and
+    /// equal to
+    /// [`Self::seats_with_unique_cards_left_for_hand`],
+    /// since each such distinct count is held by its one
+    /// seat. A genuine hand always reports 1 under the
+    /// standard ending, where the seats that went out tie
+    /// on the winner's 0 and only the last seat's count
+    /// is unique, and 1, 2, or `SEATS` under
+    /// stop-on-first-out, where the winner's 0 is unique
+    /// and the three seats still holding cards all tie,
+    /// pair off with a singleton, or all differ — never 0
+    /// and never `SEATS - 1`. The fields are public, so
+    /// counting unique entries in
+    /// `results[hand - 1]`'s `cards_left` unchecked
+    /// panics for hand 0 or a hand past the recorded
+    /// ones, and labels a count from a hand-built or
+    /// restored run no sequence of dealt hands could
+    /// produce. Like [`Self::result_for_hand`], a run
+    /// whose numbering disagrees with its results, that
+    /// carries a recorded result not genuine under either
+    /// ending, or whose recorded results disagree with
+    /// the hands it folded reports no count for any hand,
+    /// and a `hand` outside the recorded range likewise
+    /// has no count.
+    #[must_use]
+    pub fn distinct_unique_cards_left_for_hand(&self, hand: u32) -> Option<u8> {
+        let counts = self.cards_left_by_seat_for_hand(hand)?;
+        u8::try_from(
+            counts
+                .iter()
+                .filter(|count| counts.iter().filter(|other| *other == *count).count() == 1)
+                .count(),
+        )
+        .ok()
+    }
+
+    /// How many distinct numbers of cards left were held
+    /// by exactly one seat when 1-based recorded hand
+    /// `hand` ended, strictly validated: the outer
+    /// `Option` says whether this run's history can be
+    /// trusted at all, and the inner one is exactly
+    /// [`Self::distinct_unique_cards_left_for_hand`].
+    /// That helper reports `None` both for a `hand`
+    /// outside the recorded range of a genuine run —
+    /// hand 1 of a fresh run included — and for a run
+    /// whose numbering disagrees with its results, that
+    /// carries a recorded result not genuine under either
+    /// ending, or whose recorded results disagree with
+    /// the hands it folded, so a caller rendering or
+    /// persisting a hand's count cannot tell "no such
+    /// hand yet" from "this history cannot be trusted".
+    /// Like
+    /// [`Self::validated_total_distinct_repeated_cards_left_for_hand`],
+    /// this reports no answer at all (outer `None`) for
+    /// such a disowned run; a genuine run reports
+    /// `Some(Some(count))` for a recorded hand, genuine
+    /// under either ending, and `Some(None)` for a `hand`
+    /// outside the recorded range. The count is at most
+    /// [`Self::validated_distinct_cards_left_for_hand`],
+    /// equal to it exactly when every count is held by
+    /// exactly one seat, and equal to
+    /// [`Self::validated_seats_with_unique_cards_left_for_hand`],
+    /// the distinct-unique-cards-left count companion to
+    /// the by-seat and by-position arrays alongside
+    /// [`Self::validated_total_distinct_repeated_cards_left_for_hand`].
+    #[must_use]
+    pub fn validated_distinct_unique_cards_left_for_hand(&self, hand: u32) -> Option<Option<u8>> {
+        self.completed_hands()?;
+        Some(self.distinct_unique_cards_left_for_hand(hand))
+    }
+
     /// Whether `hand_number` is the next hand after the recorded
     /// results: `hand_number == results.len() + 1`, the numbering
     /// [`Self::new`] starts and [`Self::finish_hand`] maintains. A
@@ -16240,6 +16320,212 @@ mod tests {
             assert_eq!(run.total_distinct_repeated_cards_left_for_hand(hand), None);
             assert_eq!(
                 run.validated_total_distinct_repeated_cards_left_for_hand(hand),
+                None,
+                "hand {hand}"
+            );
+        }
+    }
+
+    #[test]
+    fn validated_distinct_unique_cards_left_for_hand_names_genuine_counts_and_refuses_the_rest() {
+        // The plain helper reports `None` both outside
+        // the recorded range and for a disowned run; the
+        // validated companion must name genuine counts
+        // (either ending), `Some(None)` outside the
+        // range, and refuse bogus/inconsistent runs.
+        let standard = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        let stop_on_first_out_pair = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [5, 0, 5, 3],
+        };
+        let stop_on_first_out_unique = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [4, 0, 5, 3],
+        };
+        let stop_on_first_out_triple = HandResult {
+            finish_order: vec![Seat(2), Seat(1), Seat(3), Seat(4)],
+            cards_left: [5, 0, 5, 5],
+        };
+        let bogus = HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        let run_with = |results: Vec<HandResult>, hand_number: u32| BigTwoRun {
+            results,
+            hand_number,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        for hand in [0, 1, u32::MAX] {
+            assert_eq!(
+                BigTwoRun::new().distinct_unique_cards_left_for_hand(hand),
+                None
+            );
+            assert_eq!(
+                BigTwoRun::new().validated_distinct_unique_cards_left_for_hand(hand),
+                Some(None),
+                "hand {hand}"
+            );
+        }
+        let mixed = run_with(
+            vec![
+                standard,
+                stop_on_first_out_pair,
+                stop_on_first_out_unique,
+                stop_on_first_out_triple,
+            ],
+            5,
+        );
+        // Standard unique count is just 4 (0 ties three
+        // ways); pair unique counts are 0 and 3;
+        // all-unique counts are all four; triple unique
+        // count is just the winner's 0. Never 0 and
+        // never SEATS - 1.
+        for (hand, expected) in [(1u32, 1u8), (2, 2), (3, 4), (4, 1)] {
+            let distinct = mixed
+                .validated_distinct_cards_left_for_hand(hand)
+                .expect("genuine run")
+                .expect("recorded hand");
+            let seats_unique = mixed
+                .validated_seats_with_unique_cards_left_for_hand(hand)
+                .expect("genuine run")
+                .expect("recorded hand");
+            assert!(expected <= distinct, "hand {hand}");
+            assert_eq!(expected, seats_unique, "hand {hand}");
+            assert_ne!(expected, 0, "hand {hand}");
+            assert_ne!(expected, SEATS - 1, "hand {hand}");
+            for counts in [
+                mixed
+                    .validated_cards_left_by_seat_for_hand(hand)
+                    .expect("genuine run")
+                    .expect("recorded counts"),
+                mixed
+                    .validated_cards_left_by_position_for_hand(hand)
+                    .expect("genuine run")
+                    .expect("recorded counts"),
+            ] {
+                assert_eq!(
+                    u8::try_from(
+                        counts
+                            .iter()
+                            .filter(|count| {
+                                counts.iter().filter(|other| *other == *count).count() == 1
+                            })
+                            .count()
+                    )
+                    .expect("count fits"),
+                    expected,
+                    "hand {hand}"
+                );
+                // The distinct-unique count is the
+                // distinct count exactly when every
+                // count is held by exactly one seat.
+                let all_unique = counts
+                    .iter()
+                    .all(|count| counts.iter().filter(|other| *other == count).count() == 1);
+                assert_eq!(expected == distinct, all_unique, "hand {hand}");
+            }
+            assert_eq!(
+                mixed.validated_distinct_unique_cards_left_for_hand(hand),
+                Some(Some(expected)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_distinct_unique_cards_left_for_hand(hand),
+                Some(mixed.distinct_unique_cards_left_for_hand(hand)),
+                "hand {hand}"
+            );
+        }
+        for hand in [0, 5, u32::MAX] {
+            assert_eq!(
+                mixed.distinct_unique_cards_left_for_hand(hand),
+                None,
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_distinct_unique_cards_left_for_hand(hand),
+                Some(None),
+                "hand {hand}"
+            );
+        }
+        for results in [
+            vec![mixed.results[0].clone(), bogus.clone()],
+            vec![bogus, mixed.results[1].clone()],
+        ] {
+            let with_bogus = run_with(results, 3);
+            for hand in [0, 1, 2, 3] {
+                assert_eq!(with_bogus.distinct_unique_cards_left_for_hand(hand), None);
+                assert_eq!(
+                    with_bogus.validated_distinct_unique_cards_left_for_hand(hand),
+                    None,
+                    "hand {hand}"
+                );
+            }
+        }
+        for hand_number in [0, 1, 2, 3, 4, 6, u32::MAX] {
+            let inconsistent = run_with(mixed.results.clone(), hand_number);
+            for hand in [1, 2, 3, 4] {
+                assert_eq!(
+                    inconsistent.distinct_unique_cards_left_for_hand(hand),
+                    None,
+                    "hand {hand} of run numbered {hand_number}"
+                );
+                assert_eq!(
+                    inconsistent.validated_distinct_unique_cards_left_for_hand(hand),
+                    None,
+                    "hand {hand} of run numbered {hand_number}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validated_distinct_unique_cards_left_for_hand_counts_folded_hands_until_the_record_is_replaced()
+     {
+        let mut entropy = DeterministicEntropy::new(21);
+        let mut run = BigTwoRun::new();
+        assert_eq!(
+            run.validated_distinct_unique_cards_left_for_hand(1),
+            Some(None)
+        );
+        for completed in 1..=2u32 {
+            let dealt = run.start_hand(&mut entropy).expect("next hand");
+            let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+            run.finish_hand(&state, &cards).expect("fold the hand");
+            // Standard ending: only the last seat still
+            // holds cards and the rest tie on 0, so the
+            // only distinct unique count is that seat's.
+            for hand in 1..=completed {
+                assert_eq!(
+                    run.validated_distinct_unique_cards_left_for_hand(hand),
+                    Some(Some(1)),
+                    "hand {hand}"
+                );
+                assert_eq!(
+                    run.validated_distinct_unique_cards_left_for_hand(hand),
+                    Some(run.distinct_unique_cards_left_for_hand(hand)),
+                    "hand {hand}"
+                );
+            }
+            assert_eq!(
+                run.validated_distinct_unique_cards_left_for_hand(completed + 1),
+                Some(None)
+            );
+        }
+        run.results[0] = HandResult {
+            finish_order: vec![Seat(1), Seat(2), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        assert_eq!(run.previous_winner(), None);
+        for hand in [1, 2, 3] {
+            assert_eq!(run.distinct_unique_cards_left_for_hand(hand), None);
+            assert_eq!(
+                run.validated_distinct_unique_cards_left_for_hand(hand),
                 None,
                 "hand {hand}"
             );
