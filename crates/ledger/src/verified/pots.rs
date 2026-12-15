@@ -6236,3 +6236,51 @@ verus! {
         all_in_is_call && owes_chips
     }
 }
+
+/// Whether legal options are listed for a seat at
+/// the Hold'em module's `legal_options` gate:
+/// exactly when the listing itself is admissible
+/// ([`legal_options_are_admissible`]: a seated
+/// turn holder in an incomplete hand, the
+/// phase/seat/turn halves of the model's betting
+/// guards in `spec/HoldemBetting.tla`) and the
+/// turn is live (the module's `is_live_turn`: the
+/// seat needs to act, at least two contenders
+/// remain, and the restored-state invariants the
+/// engine maintains all hold), as computed before
+/// any option is offered. A seat failing either
+/// half is offered no options, so the listing
+/// proceeds only with both halves passing, and
+/// never otherwise. The Hold'em module calls
+/// this for its production legal-options listing
+/// check at that gate, so the combined decision
+/// keys on the proved predicate directly rather
+/// than sequencing the two refusals at the call
+/// site; the live-turn half still short-circuits
+/// on the admissible half, so it runs only for a
+/// seated turn holder in an incomplete hand, and
+/// either failing still offers the same empty
+/// options. It complements
+/// [`legal_options_are_admissible`], which pins
+/// the listing half this predicate combines with
+/// the live-turn check.
+#[cfg(not(dekki_verus))]
+pub fn live_legal_options_are_admissible(options_admissible: bool, live_turn: bool) -> bool {
+    options_admissible && live_turn
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning admissible live legal options
+// to exactly an admissible listing for a live turn —
+// admissible only when the listing is admissible and the
+// turn is live, and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn live_legal_options_are_admissible(options_admissible: bool, live_turn: bool)
+        -> (result: bool)
+        ensures
+            result == (options_admissible && live_turn),
+    {
+        options_admissible && live_turn
+    }
+}

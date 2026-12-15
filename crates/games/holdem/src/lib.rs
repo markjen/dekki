@@ -1445,22 +1445,31 @@ impl Holdem {
         // (#79): the listing proceeds only for a seated
         // turn holder in an incomplete hand, and an
         // unseated seat, a complete hand, or a seat not
-        // holding the turn is offered no options. The
-        // live-turn check below still runs only for a
-        // seated turn holder.
+        // holding the turn is offered no options. That
+        // with the live-turn check is the Verus-proved
+        // `live_legal_options_are_admissible` (#79):
+        // options are listed only for an admissible
+        // listing on a live turn — a restored turn
+        // naming a seat that needs no action (folded,
+        // all-in, already acted and matched, or sole
+        // contender) has no legal options, and engine
+        // turns always need action. The live-turn half
+        // still short-circuits on the admissible half,
+        // so it runs only for a seated turn holder in
+        // an incomplete hand, and either failing still
+        // offers the same empty options.
         let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats()));
         let hand_complete = dekki_ledger::hand_is_complete(state.phase == Phase::Complete);
         let holds_turn = dekki_ledger::seat_holds_turn(
             state.turn.map(|turn| u64::from(turn.0)),
             u64::from(seat.0),
         );
-        if !dekki_ledger::legal_options_are_admissible(seated, hand_complete, holds_turn) {
-            return LegalOptions::default();
-        }
-        // A restored turn naming a seat that needs no action (folded,
-        // all-in, already acted and matched, or sole contender) has
-        // no legal options; engine turns always need action.
-        if !state.is_live_turn(seat) {
+        let options_admissible =
+            dekki_ledger::legal_options_are_admissible(seated, hand_complete, holds_turn);
+        if !dekki_ledger::live_legal_options_are_admissible(
+            options_admissible,
+            options_admissible && state.is_live_turn(seat),
+        ) {
             return LegalOptions::default();
         }
         let i = State::idx(seat);
