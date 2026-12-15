@@ -571,7 +571,12 @@ impl State {
         // turn's unseated seats are consistent only when
         // the markers-consistent turn and every unseated
         // seat's emptiness check pass, and either failing
-        // refuses it.
+        // refuses it. That with both aggressor invariants
+        // below is the Verus-proved
+        // `live_turn_aggressors_are_consistent` (#79):
+        // the turn's aggressors are consistent only when
+        // the unseated-consistent turn and the aggressor
+        // checks pass, and either failing refuses it.
         let contender_count = count_u64(self.contenders().len());
         let highest = (1..=self.seats())
             .map(|n| self.street_bet[Self::idx(Seat(n))])
@@ -600,7 +605,7 @@ impl State {
                 self.contribution[j],
             )
         });
-        if !dekki_ledger::live_turn_unseated_are_consistent(
+        let turn_unseated_consistent = dekki_ledger::live_turn_unseated_are_consistent(
             dekki_ledger::live_turn_markers_are_consistent(
                 dekki_ledger::live_turn_contributions_are_consistent(
                     dekki_ledger::live_turn_bet_is_consistent(
@@ -632,9 +637,7 @@ impl State {
                 markers_ok,
             ),
             unseated_ok,
-        ) {
-            return false;
-        }
+        );
         // The river aggressor is checked by the Verus-proved
         // `river_aggressor_consistent` (#79): `apply_wager` is
         // the only writer of either aggressor, setting both on
@@ -677,7 +680,13 @@ impl State {
         // the live turn proceeds only when the
         // river-aggressor and last-aggressor checks both
         // pass, and either failing refuses the state.
-        if !dekki_ledger::aggressors_are_consistent(river_aggressor_ok, aggressor_ok) {
+        // That with the unseated-consistent turn above is
+        // the Verus-proved
+        // `live_turn_aggressors_are_consistent` (#79).
+        if !dekki_ledger::live_turn_aggressors_are_consistent(
+            turn_unseated_consistent,
+            dekki_ledger::aggressors_are_consistent(river_aggressor_ok, aggressor_ok),
+        ) {
             return false;
         }
         // Chip conservation is checked by the Verus-proved

@@ -5208,3 +5208,54 @@ verus! {
         turn_markers_consistent && unseated_ok
     }
 }
+
+/// Whether a live turn's aggressors are consistent:
+/// exactly when the turn's unseated seats are consistent
+/// ([`live_turn_unseated_are_consistent`]: the turn's
+/// markers consistent and every seat past the seat count
+/// empty) and both aggressor invariants hold
+/// ([`aggressors_are_consistent`]: the river aggressor
+/// agreeing with the last aggressor on the river and
+/// absent before it, and a named last aggressor seated,
+/// non-folded, and matched at a positive bet), as
+/// computed for the Hold'em module's live-turn guard. A
+/// decided hand, a folded or all-in turn seat, an
+/// off-table button, pinned blinds / a raise size no
+/// wager produced, a current bet no street bet matches,
+/// a contribution or marker no street bet accounts for,
+/// chips parked past the seat count, or an aggressor no
+/// wager produced each admit no action, so the turn
+/// proceeds only with both halves passing, and never
+/// when either one fails. The Hold'em module calls this
+/// for its production live-turn guard, so the combined
+/// refusal keys on the proved predicate directly rather
+/// than negating each half at the call site. It
+/// complements [`live_turn_unseated_are_consistent`] /
+/// [`aggressors_are_consistent`], which pin each half
+/// this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn live_turn_aggressors_are_consistent(
+    turn_unseated_consistent: bool,
+    aggressors_ok: bool,
+) -> bool {
+    turn_unseated_consistent && aggressors_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an aggressor-consistent live
+// turn to exactly both halves passing —
+// aggressor-consistent only when the turn's unseated
+// seats are consistent and both aggressor invariants
+// hold, and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn live_turn_aggressors_are_consistent(
+        turn_unseated_consistent: bool,
+        aggressors_ok: bool,
+    ) -> (result: bool)
+        ensures
+            result == (turn_unseated_consistent && aggressors_ok),
+    {
+        turn_unseated_consistent && aggressors_ok
+    }
+}
