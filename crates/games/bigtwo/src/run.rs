@@ -1057,6 +1057,67 @@ impl BigTwoRun {
         Some(self.min_cards_left_for_hand(hand))
     }
 
+    /// The spread between the most and fewest cards any one
+    /// seat still held when 1-based recorded hand `hand`
+    /// ended: the maximum of
+    /// [`Self::cards_left_by_seat_for_hand`] minus its
+    /// minimum, so it is exactly the spread of
+    /// [`Self::cards_left_by_position_for_hand`] too, and
+    /// exactly [`Self::max_cards_left_for_hand`] minus
+    /// [`Self::min_cards_left_for_hand`]. The winner went
+    /// out, so a genuine hand's minimum is the winner's 0
+    /// under either ending and its range is its maximum.
+    /// The fields are public, so taking the spread of
+    /// `results[hand - 1]`'s `cards_left` unchecked panics
+    /// for hand 0 or a hand past the recorded ones, and
+    /// labels a range from a hand-built or restored run no
+    /// sequence of dealt hands could produce. Like
+    /// [`Self::result_for_hand`], a run whose numbering
+    /// disagrees with its results, that carries a recorded
+    /// result not genuine under either ending, or whose
+    /// recorded results disagree with the hands it folded
+    /// reports no range for any hand, and a `hand` outside
+    /// the recorded range likewise has no range.
+    #[must_use]
+    pub fn range_cards_left_for_hand(&self, hand: u32) -> Option<u8> {
+        let counts = self.cards_left_by_seat_for_hand(hand)?;
+        let maximum = counts.into_iter().max()?;
+        let minimum = counts.into_iter().min()?;
+        maximum.checked_sub(minimum)
+    }
+
+    /// The spread between the most and fewest cards any one
+    /// seat still held when 1-based recorded hand `hand`
+    /// ended, strictly validated: the outer `Option` says
+    /// whether this run's history can be trusted at all,
+    /// and the inner one is exactly
+    /// [`Self::range_cards_left_for_hand`]. That helper
+    /// reports `None` both for a `hand` outside the
+    /// recorded range of a genuine run — hand 1 of a fresh
+    /// run included — and for a run whose numbering
+    /// disagrees with its results, that carries a recorded
+    /// result not genuine under either ending, or whose
+    /// recorded results disagree with the hands it folded,
+    /// so a caller rendering or persisting a hand's range
+    /// cannot tell "no such hand yet" from "this history
+    /// cannot be trusted". Like
+    /// [`Self::validated_min_cards_left_for_hand`], this
+    /// reports no answer at all (outer `None`) for such a
+    /// disowned run; a genuine run reports
+    /// `Some(Some(range))` for a recorded hand, genuine
+    /// under either ending, and `Some(None)` for a `hand`
+    /// outside the recorded range. The range is exactly
+    /// [`Self::validated_max_cards_left_for_hand`] minus
+    /// [`Self::validated_min_cards_left_for_hand`], the
+    /// scalar companion to the by-seat and by-position
+    /// arrays alongside
+    /// [`Self::validated_total_cards_left_for_hand`].
+    #[must_use]
+    pub fn validated_range_cards_left_for_hand(&self, hand: u32) -> Option<Option<u8>> {
+        self.completed_hands()?;
+        Some(self.range_cards_left_for_hand(hand))
+    }
+
     /// Whether `hand_number` is the next hand after the recorded
     /// results: `hand_number == results.len() + 1`, the numbering
     /// [`Self::new`] starts and [`Self::finish_hand`] maintains. A
@@ -5988,6 +6049,184 @@ mod tests {
             assert_eq!(run.min_cards_left_for_hand(hand), None, "hand {hand}");
             assert_eq!(
                 run.validated_min_cards_left_for_hand(hand),
+                None,
+                "hand {hand}"
+            );
+        }
+    }
+
+    #[test]
+    fn validated_range_cards_left_for_hand_names_genuine_ranges_and_refuses_the_rest() {
+        // `range_cards_left_for_hand` reports `None` both for
+        // a hand outside the recorded range of a genuine run
+        // and for a disowned one, indistinguishable.
+        // `validated_range_cards_left_for_hand` must instead
+        // name every recorded hand's range of a genuine
+        // run exactly — genuine results of either ending
+        // included, matching `range_cards_left_for_hand`,
+        // with `Some(None)` for a hand outside the recorded
+        // range — and refuse a run with a bogus recorded
+        // result or numbering that disagrees with the
+        // results, matching `completed_hands`.
+        let standard = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        let stop_on_first_out = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [4, 0, 5, 3],
+        };
+        let bogus = HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        let run_with = |results: Vec<HandResult>, hand_number: u32| BigTwoRun {
+            results,
+            hand_number,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        for hand in [0, 1, u32::MAX] {
+            assert_eq!(BigTwoRun::new().range_cards_left_for_hand(hand), None);
+            assert_eq!(
+                BigTwoRun::new().validated_range_cards_left_for_hand(hand),
+                Some(None),
+                "hand {hand}"
+            );
+        }
+        let mixed = run_with(vec![standard, stop_on_first_out], 3);
+        for (hand, range) in [(1, 4u8), (2, 5u8)] {
+            // The range is exactly the spread of the
+            // strictly validated by-seat and by-position
+            // arrays, and the validated maximum minus the
+            // validated minimum: the winner went out, so
+            // the minimum is 0 and the range is the maximum
+            // under either ending.
+            let by_seat = mixed
+                .validated_cards_left_by_seat_for_hand(hand)
+                .expect("genuine run")
+                .expect("recorded counts");
+            let by_position = mixed
+                .validated_cards_left_by_position_for_hand(hand)
+                .expect("genuine run")
+                .expect("recorded counts");
+            assert_eq!(
+                by_seat.into_iter().max().expect("four seats")
+                    - by_seat.into_iter().min().expect("four seats"),
+                range,
+                "hand {hand}"
+            );
+            assert_eq!(
+                by_position.into_iter().max().expect("four seats")
+                    - by_position.into_iter().min().expect("four seats"),
+                range,
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed
+                    .validated_max_cards_left_for_hand(hand)
+                    .expect("genuine run")
+                    .expect("recorded maximum")
+                    - mixed
+                        .validated_min_cards_left_for_hand(hand)
+                        .expect("genuine run")
+                        .expect("recorded minimum"),
+                range,
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_range_cards_left_for_hand(hand),
+                Some(Some(range)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_range_cards_left_for_hand(hand),
+                Some(mixed.range_cards_left_for_hand(hand)),
+                "hand {hand}"
+            );
+        }
+        for hand in [0, 3, u32::MAX] {
+            assert_eq!(mixed.range_cards_left_for_hand(hand), None, "hand {hand}");
+            assert_eq!(
+                mixed.validated_range_cards_left_for_hand(hand),
+                Some(None),
+                "hand {hand}"
+            );
+        }
+        for results in [
+            vec![mixed.results[0].clone(), bogus.clone()],
+            vec![bogus, mixed.results[1].clone()],
+        ] {
+            let with_bogus = run_with(results, 3);
+            for hand in [0, 1, 2, 3] {
+                assert_eq!(with_bogus.range_cards_left_for_hand(hand), None);
+                assert_eq!(
+                    with_bogus.validated_range_cards_left_for_hand(hand),
+                    None,
+                    "hand {hand}"
+                );
+            }
+        }
+        for hand_number in [0, 1, 2, 4, u32::MAX] {
+            let inconsistent = run_with(mixed.results.clone(), hand_number);
+            for hand in [1, 2] {
+                assert_eq!(inconsistent.range_cards_left_for_hand(hand), None);
+                assert_eq!(
+                    inconsistent.validated_range_cards_left_for_hand(hand),
+                    None,
+                    "hand {hand} of run numbered {hand_number}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validated_range_cards_left_for_hand_counts_folded_hands_until_the_record_is_replaced() {
+        // A run that folded real hands names each folded
+        // hand's range; if the recorded results are then
+        // replaced, the folded history disowns the run and
+        // it reports no answer at all.
+        let mut entropy = DeterministicEntropy::new(21);
+        let mut run = BigTwoRun::new();
+        assert_eq!(run.validated_range_cards_left_for_hand(1), Some(None));
+        let mut recorded = Vec::new();
+        for completed in 1..=2u32 {
+            let dealt = run.start_hand(&mut entropy).expect("next hand");
+            let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+            let result = run.finish_hand(&state, &cards).expect("fold the hand");
+            recorded.push(
+                result.cards_left.iter().copied().max().expect("four seats")
+                    - result.cards_left.iter().copied().min().expect("four seats"),
+            );
+            for (index, range) in recorded.iter().enumerate() {
+                let hand = u32::try_from(index + 1).expect("hand fits");
+                assert_eq!(
+                    run.validated_range_cards_left_for_hand(hand),
+                    Some(Some(*range)),
+                    "hand {hand}"
+                );
+                assert_eq!(
+                    run.validated_range_cards_left_for_hand(hand),
+                    Some(run.range_cards_left_for_hand(hand)),
+                    "hand {hand}"
+                );
+            }
+            assert_eq!(
+                run.validated_range_cards_left_for_hand(completed + 1),
+                Some(None)
+            );
+        }
+        run.results[0] = HandResult {
+            finish_order: vec![Seat(1), Seat(2), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        assert_eq!(run.previous_winner(), None);
+        for hand in [1, 2, 3] {
+            assert_eq!(run.range_cards_left_for_hand(hand), None, "hand {hand}");
+            assert_eq!(
+                run.validated_range_cards_left_for_hand(hand),
                 None,
                 "hand {hand}"
             );
