@@ -6635,3 +6635,50 @@ verus! {
         seated && !is_duplicate
     }
 }
+
+/// Whether a refund pot is admissible for
+/// payment in the Hold'em module's `credits`:
+/// exactly when its payee seat is valid
+/// ([`seat_number_is_valid`]: seats are
+/// 1-based, the model's `ActiveSeats ==
+/// 1..nSeats`) and it names no winners
+/// ([`has_winner`]), as computed before the
+/// refund is credited. A refund to `Seat(0)`
+/// would pay nobody, and a refund pot naming
+/// winners too would silently ignore one
+/// side, so a refund is paid only when the
+/// payee is valid with no winners named, and
+/// never otherwise. The Hold'em module calls
+/// this for its production refund-validation
+/// decision at that gate, so the combined
+/// decision keys on the proved predicate
+/// directly rather than sequencing the
+/// payee and winners refusals at the call
+/// site; the call site still chooses the
+/// refusal from the payee half, so an
+/// invalid payee and a valid payee with
+/// winners named keep their distinct
+/// errors. It complements
+/// [`seat_number_is_valid`] / [`has_winner`],
+/// which pin each half this predicate
+/// combines.
+#[cfg(not(dekki_verus))]
+pub fn refund_pot_is_admissible(payee_valid: bool, has_winners: bool) -> bool {
+    payee_valid && !has_winners
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an admissible refund pot to
+// exactly a valid payee with no winners named —
+// admissible only when both halves hold, and never when
+// either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn refund_pot_is_admissible(payee_valid: bool, has_winners: bool)
+        -> (result: bool)
+        ensures
+            result == (payee_valid && !has_winners),
+    {
+        payee_valid && !has_winners
+    }
+}
