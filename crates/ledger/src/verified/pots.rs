@@ -4948,3 +4948,39 @@ verus! {
         betting_live && can_act
     }
 }
+
+/// Whether a live turn is admissible: exactly when
+/// the betting turn is live ([`betting_turn_is_live`]:
+/// betting live and the turn seat can act) and the
+/// button is seated ([`is_seated`] on the button, the
+/// model's `button \in Seats`), as computed for the
+/// Hold'em module's live-turn guard. A decided hand, a
+/// folded or all-in turn seat, or an off-table button
+/// each admit no action, so the turn proceeds only
+/// with both halves passing, and never when either
+/// one fails. The Hold'em module calls this for its
+/// production live-turn guard, so the combined
+/// refusal keys on the proved predicate directly
+/// rather than negating each half at the call site.
+/// It complements [`betting_turn_is_live`] /
+/// [`is_seated`], which pin each half this predicate
+/// combines.
+#[cfg(not(dekki_verus))]
+pub fn live_turn_is_admissible(turn_live: bool, button_seated: bool) -> bool {
+    turn_live && button_seated
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an admissible live turn to
+// exactly both halves passing — admissible only when the
+// betting turn is live and the button is seated, and
+// never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn live_turn_is_admissible(turn_live: bool, button_seated: bool) -> (result: bool)
+        ensures
+            result == (turn_live && button_seated),
+    {
+        turn_live && button_seated
+    }
+}
