@@ -5997,3 +5997,54 @@ verus! {
         config_ok && button_deal_ok
     }
 }
+
+/// Whether a configured Hold'em deal with real
+/// starting stacks is admissible: exactly when
+/// the config is valid ([`config_is_valid`]:
+/// valid blinds with a nonzero starting stack)
+/// and the deal itself is admissible
+/// ([`deal_is_admissible`]: a valid table shape
+/// with enough chip-holding players), as
+/// computed for the Hold'em module's
+/// `deal_with_stacks` entry, which draws the
+/// button among the chip-holding seats before
+/// funneling into `deal_with_button`. An invalid
+/// config and an inadmissible deal are both
+/// refused before any button is drawn or cards
+/// are dealt, so the deal proceeds only with
+/// both halves passing, and never otherwise. The
+/// Hold'em module calls this for its production
+/// configured-deal admission check at that
+/// entry, so the combined refusal keys on the
+/// proved predicate directly rather than joining
+/// the halves at the call site; the call site
+/// still reports `InvalidBlinds` before
+/// `InvalidStartingStack` before
+/// `WrongSeatCount` before `BadStacks` before
+/// `TooFewPlayers`, so a deal failing several
+/// halves keeps the existing error precedence.
+/// It complements [`config_is_valid`] /
+/// [`deal_is_admissible`], which pin each half
+/// this predicate combines, and
+/// [`configured_button_deal_is_admissible`],
+/// which joins the config to the later
+/// button-deal gate.
+#[cfg(not(dekki_verus))]
+pub fn configured_deal_is_admissible(config_ok: bool, deal_ok: bool) -> bool {
+    config_ok && deal_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an admissible configured deal
+// to exactly both halves passing — admissible only when
+// the config is valid and the deal is admissible, and
+// never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn configured_deal_is_admissible(config_ok: bool, deal_ok: bool) -> (result: bool)
+        ensures
+            result == (config_ok && deal_ok),
+    {
+        config_ok && deal_ok
+    }
+}

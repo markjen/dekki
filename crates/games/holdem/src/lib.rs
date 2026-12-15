@@ -2041,7 +2041,19 @@ impl GameModule for Holdem {
         stacks: &[u64],
         entropy: &mut dyn Entropy,
     ) -> Result<Dealt<Self::State, Self::Event>, Self::Error> {
-        config.validate()?;
+        // Config validity is `Config::validate`, keyed
+        // on the Verus-proved `config_is_valid` (#79):
+        // valid blinds and a nonzero starting stack.
+        // The blinds half is recomputed through the
+        // Verus-proved `blinds_are_valid` (#79) so the
+        // combined gate below can still report
+        // `InvalidBlinds` before
+        // `InvalidStartingStack`. Neither half has side
+        // effects and no entropy is drawn before the
+        // gate, so joining them with the deal halves
+        // below changes no behavior.
+        let blinds_ok = dekki_ledger::blinds_are_valid(config.small_blind, config.big_blind);
+        let config_ok = config.validate().is_ok();
         // Seat-count validity is the Verus-proved
         // `seat_count_is_valid` (#79): exactly 2..=10 seats,
         // refused before any per-seat state is indexed.
@@ -2090,11 +2102,26 @@ impl GameModule for Holdem {
         // before player count, so a table failing
         // several halves keeps the existing error
         // precedence.
-        if !dekki_ledger::deal_is_admissible(
+        let deal_ok = dekki_ledger::deal_is_admissible(
             table_shape_ok,
             dekki_ledger::has_enough_players(count_u64(eligible.len())),
-        ) {
-            return Err(if !seat_count_ok {
+        );
+        // Config validity and deal admissibility
+        // together are the Verus-proved
+        // `configured_deal_is_admissible` (#79): the
+        // button draw below proceeds only when both
+        // pass, and never otherwise. The errors still
+        // report invalid blinds before an invalid
+        // starting stack before seat count before
+        // stacks before player count, so a deal
+        // failing several halves keeps the existing
+        // error precedence.
+        if !dekki_ledger::configured_deal_is_admissible(config_ok, deal_ok) {
+            return Err(if !blinds_ok {
+                Error::InvalidBlinds
+            } else if !config_ok {
+                Error::InvalidStartingStack
+            } else if !seat_count_ok {
                 Error::WrongSeatCount
             } else if !stacks_ok {
                 Error::BadStacks
@@ -2942,6 +2969,48 @@ mod tests {
                 )
                 .unwrap_err(),
             Error::InvalidBlinds
+        );
+        // Configured-deal precedence at
+        // `deal_with_stacks` (#79): config errors
+        // report before table errors, invalid blinds
+        // before an invalid starting stack, and seat
+        // count before stacks before player count,
+        // so a deal failing several halves keeps the
+        // existing error and no button is drawn.
+        assert_eq!(
+            GameModule::deal_with_stacks(&Holdem, &no_blind, 1, &[100], &mut entropy).unwrap_err(),
+            Error::InvalidBlinds
+        );
+        assert_eq!(
+            GameModule::deal_with_stacks(&Holdem, &zero_stack, 3, &[100, 0, 0], &mut entropy)
+                .unwrap_err(),
+            Error::InvalidStartingStack
+        );
+        assert_eq!(
+            GameModule::deal_with_stacks(
+                &Holdem,
+                &no_blind_zero_stack,
+                3,
+                &[100, 100, 100],
+                &mut entropy
+            )
+            .unwrap_err(),
+            Error::InvalidBlinds
+        );
+        assert_eq!(
+            GameModule::deal_with_stacks(&Holdem, &config(), 1, &[100, 100], &mut entropy)
+                .unwrap_err(),
+            Error::WrongSeatCount
+        );
+        assert_eq!(
+            GameModule::deal_with_stacks(&Holdem, &config(), 3, &[100, 0], &mut entropy)
+                .unwrap_err(),
+            Error::BadStacks
+        );
+        assert_eq!(
+            GameModule::deal_with_stacks(&Holdem, &config(), 3, &[100, 0, 0], &mut entropy)
+                .unwrap_err(),
+            Error::TooFewPlayers
         );
     }
 
