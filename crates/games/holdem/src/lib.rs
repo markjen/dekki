@@ -560,6 +560,18 @@ impl State {
         // turn's markers are consistent only when the
         // contributions-consistent turn and every seat's
         // marker check pass, and either failing refuses it.
+        // Each seat past the count is checked by the
+        // Verus-proved `unseated_seat_is_empty` (#79): the
+        // deal zeroes every per-seat array past the seat
+        // count and actions only touch seated seats, so an
+        // unseated seat holds no stack, street bet, or
+        // contribution. That with the markers-consistent
+        // turn is the Verus-proved
+        // `live_turn_unseated_are_consistent` (#79): the
+        // turn's unseated seats are consistent only when
+        // the markers-consistent turn and every unseated
+        // seat's emptiness check pass, and either failing
+        // refuses it.
         let contender_count = count_u64(self.contenders().len());
         let highest = (1..=self.seats())
             .map(|n| self.street_bet[Self::idx(Seat(n))])
@@ -581,50 +593,46 @@ impl State {
                 dekki_ledger::street_is_preflop(self.street == Street::Preflop),
             )
         });
-        if !dekki_ledger::live_turn_markers_are_consistent(
-            dekki_ledger::live_turn_contributions_are_consistent(
-                dekki_ledger::live_turn_bet_is_consistent(
-                    dekki_ledger::live_turn_is_consistent(
-                        dekki_ledger::live_turn_is_admissible(
-                            dekki_ledger::betting_turn_is_live(
-                                dekki_ledger::betting_is_live(
-                                    self.outcome.is_some(),
-                                    contender_count,
-                                ),
-                                dekki_ledger::seat_can_act(self.folded[i], self.stacks[i]),
-                            ),
-                            dekki_ledger::is_seated(
-                                u64::from(self.button.0),
-                                u64::from(self.seats()),
-                            ),
-                        ),
-                        dekki_ledger::blind_raise_consistent(
-                            self.config.small_blind,
-                            self.config.big_blind,
-                            self.last_full_raise,
-                            self.current_bet,
-                        ),
-                    ),
-                    dekki_ledger::current_bet_consistent(self.current_bet, highest),
-                ),
-                contributions_ok,
-            ),
-            markers_ok,
-        ) {
-            return false;
-        }
-        // Each seat past the count is checked by the
-        // Verus-proved `unseated_seat_is_empty` (#79): the deal
-        // zeroes every per-seat array past the seat count and
-        // actions only touch seated seats, so an unseated seat
-        // holds no stack, street bet, or contribution.
-        if (usize::from(self.seats())..MAX_SEATS).any(|j| {
-            !dekki_ledger::unseated_seat_is_empty(
+        let unseated_ok = (usize::from(self.seats())..MAX_SEATS).all(|j| {
+            dekki_ledger::unseated_seat_is_empty(
                 self.stacks[j],
                 self.street_bet[j],
                 self.contribution[j],
             )
-        }) {
+        });
+        if !dekki_ledger::live_turn_unseated_are_consistent(
+            dekki_ledger::live_turn_markers_are_consistent(
+                dekki_ledger::live_turn_contributions_are_consistent(
+                    dekki_ledger::live_turn_bet_is_consistent(
+                        dekki_ledger::live_turn_is_consistent(
+                            dekki_ledger::live_turn_is_admissible(
+                                dekki_ledger::betting_turn_is_live(
+                                    dekki_ledger::betting_is_live(
+                                        self.outcome.is_some(),
+                                        contender_count,
+                                    ),
+                                    dekki_ledger::seat_can_act(self.folded[i], self.stacks[i]),
+                                ),
+                                dekki_ledger::is_seated(
+                                    u64::from(self.button.0),
+                                    u64::from(self.seats()),
+                                ),
+                            ),
+                            dekki_ledger::blind_raise_consistent(
+                                self.config.small_blind,
+                                self.config.big_blind,
+                                self.last_full_raise,
+                                self.current_bet,
+                            ),
+                        ),
+                        dekki_ledger::current_bet_consistent(self.current_bet, highest),
+                    ),
+                    contributions_ok,
+                ),
+                markers_ok,
+            ),
+            unseated_ok,
+        ) {
             return false;
         }
         // The river aggressor is checked by the Verus-proved
