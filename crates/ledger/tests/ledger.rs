@@ -15,26 +15,26 @@
 use std::collections::BTreeMap;
 
 use dekki_ledger::{
-    AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
-    aggressor_consistent, aggressors_are_consistent, all_in_is_call, all_in_is_offered,
-    automatic_action_is_available, automatic_action_is_unavailable, automatic_check_is_chosen,
-    automatic_fold_is_chosen, best_rank, betting_is_live, betting_resumes, betting_turn_is_live,
-    blind_payment, blind_raise_consistent, blind_seats_are_ready, blind_seats_are_selectable,
-    blinds_are_valid, board_card_count, board_is_complete, burn_card_count,
-    button_deal_is_admissible, button_is_dealable, call_is_offered, call_payment,
-    capped_seat_count, capped_seat_value, card_is_visible_by_reveal_or_default, check_is_free,
-    check_is_offered, chips_conserved, config_is_valid, configured_button_deal_is_admissible,
-    configured_deal_is_admissible, conserved_total_after_chips, contributes_to_layer,
-    contribution_after_excess_debit, contribution_after_excess_return,
-    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, deal_is_admissible, default_card_is_visible, drawn_offset_or_first,
-    eligible_for_layer, eligible_seats_are_valid, extend_layer_amount, fold_is_offered,
-    fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal, has_contribution_level,
-    has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
-    has_winner, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
-    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
-    last_acted_marker_consistent, layer_amount, legal_options_are_blocked,
-    live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
+    AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, action_is_admissible,
+    add_credit_amount, aggressor_consistent, aggressors_are_consistent, all_in_is_call,
+    all_in_is_offered, automatic_action_is_available, automatic_action_is_unavailable,
+    automatic_check_is_chosen, automatic_fold_is_chosen, best_rank, betting_is_live,
+    betting_resumes, betting_turn_is_live, blind_payment, blind_raise_consistent,
+    blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid, board_card_count,
+    board_is_complete, burn_card_count, button_deal_is_admissible, button_is_dealable,
+    call_is_offered, call_payment, capped_seat_count, capped_seat_value,
+    card_is_visible_by_reveal_or_default, check_is_free, check_is_offered, chips_conserved,
+    config_is_valid, configured_button_deal_is_admissible, configured_deal_is_admissible,
+    conserved_total_after_chips, contributes_to_layer, contribution_after_excess_debit,
+    contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
+    count_contributor, count_winner, current_bet_consistent, deal_is_admissible,
+    default_card_is_visible, drawn_offset_or_first, eligible_for_layer, eligible_seats_are_valid,
+    extend_layer_amount, fold_is_offered, fold_win_pot_after_contribution, hand_is_complete,
+    hand_must_reveal, has_contribution_level, has_eligible_contender, has_enough_players,
+    has_ranked_contender, has_run_contributor, has_winner, hole_card_count, hole_hand_is_complete,
+    is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
+    issued_total_after_stack, last_acted_marker_consistent, layer_amount,
+    legal_options_are_blocked, live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
     live_turn_bet_is_consistent, live_turn_chips_are_consistent,
     live_turn_contributions_are_consistent, live_turn_is_admissible, live_turn_is_consistent,
     live_turn_markers_are_consistent, live_turn_unseated_are_consistent, max_wager_target,
@@ -4598,4 +4598,25 @@ fn configured_deal_is_admissible_exactly_when_both_halves_pass() {
     assert!(!configured_deal_is_admissible(true, false));
     assert!(!configured_deal_is_admissible(false, true));
     assert!(!configured_deal_is_admissible(false, false));
+}
+
+#[test]
+fn action_is_admissible_exactly_when_incomplete_seated_and_holding_turn() {
+    // The Verus contract (#79) pins an admissible
+    // action to exactly an incomplete hand, a
+    // seated acting seat, and that seat holding
+    // the turn. These cases pin the same answer
+    // at the API the Hold'em module calls at
+    // `apply`: only that combination proceeds; a
+    // complete hand, an unseated seat, or a seat
+    // not holding the turn is refused however the
+    // other halves fall.
+    assert!(action_is_admissible(false, true, true));
+    assert!(!action_is_admissible(true, true, true));
+    assert!(!action_is_admissible(false, false, true));
+    assert!(!action_is_admissible(false, true, false));
+    assert!(!action_is_admissible(true, false, false));
+    assert!(!action_is_admissible(true, false, true));
+    assert!(!action_is_admissible(true, true, false));
+    assert!(!action_is_admissible(false, false, false));
 }

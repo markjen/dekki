@@ -2251,22 +2251,36 @@ impl GameModule for Holdem {
         action: &Self::Action,
     ) -> Result<Transition<Self::State, Self::Event>, Self::Error> {
         // A complete hand admits no further action: the
-        // Verus-proved `hand_is_complete` (#79).
-        if dekki_ledger::hand_is_complete(state.phase == Phase::Complete) {
-            return Err(Error::HandComplete);
-        }
-        // Seat membership is the Verus-proved `is_seated` (#79).
-        if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats())) {
-            return Err(Error::NotSeated(seat));
-        }
-        // Turn ownership is the Verus-proved `seat_holds_turn`
-        // (#79): the model's `p = turn` guard shared by every
-        // betting action (`spec/HoldemBetting.tla`).
-        if !dekki_ledger::seat_holds_turn(
+        // Verus-proved `hand_is_complete` (#79). Seat
+        // membership is the Verus-proved `is_seated`
+        // (#79). Turn ownership is the Verus-proved
+        // `seat_holds_turn` (#79): the model's
+        // `p = turn` guard shared by every betting
+        // action (`spec/HoldemBetting.tla`). All three
+        // together are the Verus-proved
+        // `action_is_admissible` (#79): the action
+        // proceeds only when the hand is incomplete,
+        // the seat is seated, and the seat holds the
+        // turn, and never otherwise. The errors still
+        // report hand-complete before not-seated
+        // before not-your-turn, so an action failing
+        // several halves keeps the existing error
+        // precedence, and the live-turn check below
+        // still runs only for a seated turn holder.
+        let hand_complete = dekki_ledger::hand_is_complete(state.phase == Phase::Complete);
+        let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats()));
+        let holds_turn = dekki_ledger::seat_holds_turn(
             state.turn.map(|turn| u64::from(turn.0)),
             u64::from(seat.0),
-        ) {
-            return Err(Error::NotYourTurn(seat));
+        );
+        if !dekki_ledger::action_is_admissible(hand_complete, seated, holds_turn) {
+            return Err(if hand_complete {
+                Error::HandComplete
+            } else if !seated {
+                Error::NotSeated(seat)
+            } else {
+                Error::NotYourTurn(seat)
+            });
         }
         // Refuse a restored turn that needs no action (see
         // `legal_options`): a folded seat must not call, and the sole
@@ -3556,6 +3570,26 @@ mod tests {
         assert_eq!(
             Holdem.apply(&state, &cards, Seat(1), &Action::Check),
             Err(Error::HandComplete)
+        );
+        // Action-admission precedence at `apply`
+        // (#79): hand-complete reports before
+        // not-seated before not-your-turn, so an
+        // action failing several halves of
+        // `action_is_admissible` keeps the existing
+        // error.
+        assert_eq!(
+            Holdem.apply(&state, &cards, Seat(4), &Action::Check),
+            Err(Error::HandComplete)
+        );
+        let (live, live_cards) = dealt(7, 3, &[100, 100, 100], Seat(1));
+        assert_eq!(live.turn, Some(Seat(1)));
+        assert_eq!(
+            Holdem.apply(&live, &live_cards, Seat(4), &Action::Check),
+            Err(Error::NotSeated(Seat(4)))
+        );
+        assert_eq!(
+            Holdem.apply(&live, &live_cards, Seat(2), &Action::Check),
+            Err(Error::NotYourTurn(Seat(2)))
         );
         assert!(Holdem.legal_actions(&state, &cards, Seat(1)).is_empty());
         assert!(Holdem.is_complete(&state));
