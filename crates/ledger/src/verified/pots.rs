@@ -6537,3 +6537,52 @@ verus! {
         seated && !is_duplicate
     }
 }
+
+/// Whether a showdown contender is rankable
+/// in the Hold'em module's
+/// `evaluate_showdown`: exactly when it is
+/// admissible ([`contender_is_admissible`]:
+/// seated and not a duplicate of an
+/// already-ranked contender) and it has
+/// hole cards recorded
+/// ([`seat_has_hole_cards`]), as computed
+/// before the contender's hand is
+/// evaluated. An inadmissible contender and
+/// a contender with no hole-card entry are
+/// both dropped, so a contender is ranked
+/// only when admissible with hole cards,
+/// and never otherwise. The Hold'em module
+/// calls this for its production
+/// degenerate-contender decision at that
+/// gate, so the combined decision keys on
+/// the proved predicate directly rather
+/// than sequencing the admissibility and
+/// hole-card drops at the call site; the
+/// hole-card half still short-circuits on
+/// the admissible half, so its scan runs
+/// only for an admissible contender, and
+/// the duplicate scan still short-circuits
+/// on the seated half inside the admissible
+/// computation. It complements
+/// [`contender_is_admissible`] /
+/// [`seat_has_hole_cards`], which pin each
+/// half this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn contender_is_rankable(admissible: bool, has_hole_cards: bool) -> bool {
+    admissible && has_hole_cards
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning a rankable contender to
+// exactly an admissible one with hole cards — rankable
+// only when both halves hold, and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn contender_is_rankable(admissible: bool, has_hole_cards: bool)
+        -> (result: bool)
+        ensures
+            result == (admissible && has_hole_cards),
+    {
+        admissible && has_hole_cards
+    }
+}
