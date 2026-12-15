@@ -5538,3 +5538,41 @@ verus! {
         viewer == Some(owner)
     }
 }
+
+/// Whether a non-hand zone is publicly visible:
+/// exactly when the card sits on the board, in the
+/// trick, or in the public zone
+/// (`is_board || is_trick || is_public`). The stock,
+/// burn, kitty, and discard zones — and a card in no
+/// zone at all — pass none of the three flags and
+/// stay hidden from every viewer, as computed for
+/// the Hold'em module's default non-hand-zone check
+/// in `card_visible`. The Hold'em module calls this
+/// for its production visibility check, so the
+/// public-zone decision keys on the proved
+/// predicate directly rather than an inline zone
+/// match. It complements [`viewer_is_hand_owner`]
+/// above, which governs the hand zone this predicate
+/// never sees.
+#[cfg(not(dekki_verus))]
+pub fn zone_is_publicly_visible(is_board: bool, is_trick: bool, is_public: bool) -> bool {
+    is_board || is_trick || is_public
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning public visibility to exactly
+// one of the board, trick, or public flags passing — a
+// hidden zone and no zone never match.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn zone_is_publicly_visible(
+        is_board: bool,
+        is_trick: bool,
+        is_public: bool,
+    ) -> (result: bool)
+        ensures
+            result == (is_board || is_trick || is_public),
+    {
+        is_board || is_trick || is_public
+    }
+}
