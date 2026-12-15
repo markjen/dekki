@@ -691,7 +691,12 @@ impl State {
         // (#79): the turn's chips are consistent only
         // when the aggressor-consistent turn and the
         // conservation check pass, and either failing
-        // refuses it.
+        // refuses it. That with the needs-action check
+        // below is the Verus-proved
+        // `live_turn_action_is_consistent` (#79): the
+        // turn's action is consistent only when the
+        // chip-consistent turn and the needs-action
+        // check pass, and either failing refuses it.
         let turn_aggressors_consistent = dekki_ledger::live_turn_aggressors_are_consistent(
             turn_unseated_consistent,
             dekki_ledger::aggressors_are_consistent(river_aggressor_ok, aggressor_ok),
@@ -718,24 +723,30 @@ impl State {
             .try_fold(0u64, |sum, &chips| {
                 dekki_ledger::conserved_total_after_chips(sum, chips)
             });
-        if !dekki_ledger::live_turn_chips_are_consistent(
+        let turn_chips_consistent = dekki_ledger::live_turn_chips_are_consistent(
             turn_aggressors_consistent,
             dekki_ledger::chips_conserved(checked_total, self.issued),
-        ) {
-            return false;
-        }
+        );
         // The same Verus-proved `seat_needs_action` (#79) that
         // `needs_action` filters by: the guards above already
         // refused a folded or all-in turn seat, so this is exactly
-        // the model's `NeedsAction` membership for it.
+        // the model's `NeedsAction` membership for it. That with
+        // the chip-consistent turn above is the Verus-proved
+        // `live_turn_action_is_consistent` (#79): the turn's
+        // action is consistent only when the chip-consistent
+        // turn and the needs-action check pass, and either
+        // failing refuses it.
         let can_act_count = count_u64(self.can_act().len());
-        dekki_ledger::seat_needs_action(
-            self.folded[i],
-            self.stacks[i],
-            self.street_bet[i],
-            self.current_bet,
-            self.last_acted_bet[i],
-            can_act_count,
+        dekki_ledger::live_turn_action_is_consistent(
+            turn_chips_consistent,
+            dekki_ledger::seat_needs_action(
+                self.folded[i],
+                self.stacks[i],
+                self.street_bet[i],
+                self.current_bet,
+                self.last_acted_bet[i],
+                can_act_count,
+            ),
         )
     }
 

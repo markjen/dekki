@@ -5310,3 +5310,52 @@ verus! {
         turn_aggressors_consistent && chips_conserved_ok
     }
 }
+
+/// Whether a live turn's action is consistent:
+/// exactly when the turn's chips are consistent
+/// ([`live_turn_chips_are_consistent`]: the turn's
+/// aggressors consistent and chip conservation
+/// holding) and the turn seat needs action
+/// ([`seat_needs_action`]: the model's `NeedsAction`
+/// membership for a seat that can act), as computed
+/// for the Hold'em module's live-turn guard. A decided
+/// hand, a folded or all-in turn seat, an off-table
+/// button, pinned blinds / a raise size no wager
+/// produced, a current bet no street bet matches, a
+/// contribution or marker no street bet accounts for,
+/// chips parked past the seat count, an aggressor no
+/// wager produced, chips created, destroyed, or
+/// summing past `u64`, or a turn seat that needs no
+/// action each admit no action, so the turn proceeds
+/// only with both halves passing, and never when
+/// either one fails. The Hold'em module calls this
+/// for its production live-turn guard, so the
+/// combined refusal keys on the proved predicate
+/// directly rather than negating each half at the
+/// call site. It complements
+/// [`live_turn_chips_are_consistent`] /
+/// [`seat_needs_action`], which pin each half this
+/// predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn live_turn_action_is_consistent(turn_chips_consistent: bool, needs_action_ok: bool) -> bool {
+    turn_chips_consistent && needs_action_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an action-consistent live
+// turn to exactly both halves passing —
+// action-consistent only when the turn's chips are
+// consistent and the turn seat needs action, and never
+// when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn live_turn_action_is_consistent(
+        turn_chips_consistent: bool,
+        needs_action_ok: bool,
+    ) -> (result: bool)
+        ensures
+            result == (turn_chips_consistent && needs_action_ok),
+    {
+        turn_chips_consistent && needs_action_ok
+    }
+}
