@@ -4838,3 +4838,39 @@ verus! {
         enough_players && button_listed
     }
 }
+
+/// Whether the eligible seats are valid for blind-seat
+/// selection: exactly when every eligible seat is seated
+/// ([`is_seated`]) and none is duplicated
+/// ([`seat_is_duplicate`]), as computed for the Hold'em
+/// module's blind-seat selection. An eligible seat
+/// outside the table or listed twice could be picked
+/// for a blind it cannot post (or for both blinds), so
+/// the selection proceeds only with both checks
+/// passing, and never when either one fails. The
+/// Hold'em module calls this for its production
+/// blind-seats assertion, so the combined validity keys
+/// on the proved predicate directly rather than
+/// conjoining the seated and duplicate checks at the
+/// call site. It complements [`is_seated`] /
+/// [`seat_is_duplicate`], which pin each check this
+/// predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn eligible_seats_are_valid(all_seated: bool, has_duplicate: bool) -> bool {
+    all_seated && !has_duplicate
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning valid eligible seats to
+// exactly every eligible seat seated with none
+// duplicated — valid only when both checks pass, and
+// never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn eligible_seats_are_valid(all_seated: bool, has_duplicate: bool) -> (result: bool)
+        ensures
+            result == (all_seated && !has_duplicate),
+    {
+        all_seated && !has_duplicate
+    }
+}
