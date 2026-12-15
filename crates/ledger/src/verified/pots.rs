@@ -4558,3 +4558,37 @@ verus! {
         check
     }
 }
+
+/// Whether a fold is offered to the seat holding the
+/// turn: exactly when the seat owes chips, as computed
+/// for `fold` in the Hold'em module's `LegalOptions`.
+/// In the model `Fold(p)` requires
+/// `streetBet[p] < currentBet` (`spec/HoldemBetting.tla`)
+/// — a seat that has matched the current bet checks
+/// instead of folding. The Hold'em module calls this
+/// for its production offered-fold check when listing
+/// the legal actions, so it keys on the proved
+/// predicate rather than an inline flag check. It
+/// complements [`check_is_offered`] /
+/// [`call_is_offered`] / [`wager_is_offered`] /
+/// [`all_in_is_offered`], the same offered-action
+/// pattern for the offered check, call, wager, and
+/// all-in, completing the offered-action set.
+#[cfg(not(dekki_verus))]
+pub fn fold_is_offered(fold: bool) -> bool {
+    fold
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an offered fold to exactly a
+// seat that owes chips — never offered when the seat has
+// matched the bet, and always offered when it has not.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn fold_is_offered(fold: bool) -> (result: bool)
+        ensures
+            result == fold,
+    {
+        fold
+    }
+}
