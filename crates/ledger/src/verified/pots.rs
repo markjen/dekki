@@ -4914,3 +4914,37 @@ verus! {
         ready && valid
     }
 }
+
+/// Whether a betting turn is live: exactly when
+/// betting is live ([`betting_is_live`]: no recorded
+/// outcome with at least two contenders) and the turn
+/// seat can act ([`seat_can_act`]: not folded and
+/// holding chips), as computed for the Hold'em
+/// module's live-turn guard. A decided hand admits no
+/// action, and neither does a folded or all-in turn
+/// seat, so the turn proceeds only with both halves
+/// passing, and never when either one fails. The
+/// Hold'em module calls this for its production
+/// live-turn guard, so the combined refusal keys on
+/// the proved predicate directly rather than negating
+/// each half at the call site. It complements
+/// [`betting_is_live`] / [`seat_can_act`], which pin
+/// each half this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn betting_turn_is_live(betting_live: bool, can_act: bool) -> bool {
+    betting_live && can_act
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning a live betting turn to exactly
+// both halves passing — live only when betting is live and
+// the turn seat can act, and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn betting_turn_is_live(betting_live: bool, can_act: bool) -> (result: bool)
+        ensures
+            result == (betting_live && can_act),
+    {
+        betting_live && can_act
+    }
+}
