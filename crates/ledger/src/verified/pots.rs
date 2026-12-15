@@ -4732,3 +4732,38 @@ verus! {
         !check && !fold
     }
 }
+
+/// Whether both aggressor invariants hold together:
+/// exactly when the river-aggressor check
+/// ([`river_aggressor_consistent`]) and the
+/// last-aggressor check ([`aggressor_consistent`]) both
+/// pass, as computed for a restored Hold'em state. The
+/// live-turn guard refuses the state when either
+/// aggressor is inconsistent, so the pair is consistent
+/// only with both checks passing, and never when either
+/// one fails. The Hold'em module calls this for its
+/// production live-turn guard, so the combined refusal
+/// keys on the proved predicate directly rather than
+/// negating each check at the call site. It complements
+/// [`river_aggressor_consistent`] /
+/// [`aggressor_consistent`], which pin each aggressor
+/// invariant this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn aggressors_are_consistent(river_aggressor_ok: bool, aggressor_ok: bool) -> bool {
+    river_aggressor_ok && aggressor_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning consistent aggressors to
+// exactly both aggressor checks passing — consistent
+// only when the river-aggressor and last-aggressor
+// invariants both hold, and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn aggressors_are_consistent(river_aggressor_ok: bool, aggressor_ok: bool) -> (result: bool)
+        ensures
+            result == (river_aggressor_ok && aggressor_ok),
+    {
+        river_aggressor_ok && aggressor_ok
+    }
+}
