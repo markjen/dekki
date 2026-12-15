@@ -2105,6 +2105,84 @@ impl BigTwoRun {
         Some(self.min_tie_size_cards_left_for_hand(hand))
     }
 
+    /// The spread between the largest and smallest numbers
+    /// of seats that held the same number of cards as each
+    /// other when 1-based recorded hand `hand` ended: the
+    /// greatest multiplicity of any entry of
+    /// [`Self::cards_left_by_seat_for_hand`] minus the
+    /// least, so it is likewise that spread over
+    /// [`Self::cards_left_by_position_for_hand`], and
+    /// exactly [`Self::max_tie_size_cards_left_for_hand`]
+    /// minus [`Self::min_tie_size_cards_left_for_hand`],
+    /// the tie-size companion to
+    /// [`Self::range_cards_left_for_hand`]. It is 0
+    /// exactly when
+    /// [`Self::all_unique_cards_left_for_hand`] or
+    /// [`Self::all_tied_cards_left_for_hand`] holds. A
+    /// genuine hand always reports 2 under the standard
+    /// ending, where every seat but the last went out and
+    /// shares the winner's 0 while the last seat alone
+    /// still holds cards, and 0 to 2 under
+    /// stop-on-first-out, where the winner's 0 is unique
+    /// and the seats still holding cards may all differ,
+    /// one pair of them may tie, or all three may tie.
+    /// The fields are public, so taking the spread of
+    /// multiplicities in `results[hand - 1]`'s
+    /// `cards_left` unchecked panics for hand 0 or a hand
+    /// past the recorded ones, and labels a spread from
+    /// a hand-built or restored run no sequence of dealt
+    /// hands could produce. Like
+    /// [`Self::result_for_hand`], a run whose numbering
+    /// disagrees with its results, that carries a recorded
+    /// result not genuine under either ending, or whose
+    /// recorded results disagree with the hands it folded
+    /// reports no spread for any hand, and a `hand`
+    /// outside the recorded range likewise has no spread.
+    #[must_use]
+    pub fn range_tie_size_cards_left_for_hand(&self, hand: u32) -> Option<u8> {
+        let maximum = self.max_tie_size_cards_left_for_hand(hand)?;
+        let minimum = self.min_tie_size_cards_left_for_hand(hand)?;
+        maximum.checked_sub(minimum)
+    }
+
+    /// The spread between the largest and smallest numbers
+    /// of seats that held the same number of cards as each
+    /// other when 1-based recorded hand `hand` ended,
+    /// strictly validated: the outer `Option` says whether
+    /// this run's history can be trusted at all, and the
+    /// inner one is exactly
+    /// [`Self::range_tie_size_cards_left_for_hand`]. That
+    /// helper reports `None` both for a `hand` outside
+    /// the recorded range of a genuine run — hand 1 of a
+    /// fresh run included — and for a run whose numbering
+    /// disagrees with its results, that carries a
+    /// recorded result not genuine under either ending,
+    /// or whose recorded results disagree with the hands
+    /// it folded, so a caller rendering or persisting a
+    /// hand's spread cannot tell "no such hand yet" from
+    /// "this history cannot be trusted". Like
+    /// [`Self::validated_min_tie_size_cards_left_for_hand`],
+    /// this reports no answer at all (outer `None`) for
+    /// such a disowned run; a genuine run reports
+    /// `Some(Some(spread))` for a recorded hand, genuine
+    /// under either ending, and `Some(None)` for a
+    /// `hand` outside the recorded range. The spread is
+    /// exactly
+    /// [`Self::validated_max_tie_size_cards_left_for_hand`]
+    /// minus
+    /// [`Self::validated_min_tie_size_cards_left_for_hand`]:
+    /// 0 exactly when
+    /// [`Self::validated_all_unique_cards_left_for_hand`]
+    /// or [`Self::validated_all_tied_cards_left_for_hand`]
+    /// is true, the tie-size-spread scalar companion to
+    /// the by-seat and by-position arrays alongside
+    /// [`Self::validated_range_cards_left_for_hand`].
+    #[must_use]
+    pub fn validated_range_tie_size_cards_left_for_hand(&self, hand: u32) -> Option<Option<u8>> {
+        self.completed_hands()?;
+        Some(self.range_tie_size_cards_left_for_hand(hand))
+    }
+
     /// Whether `hand_number` is the next hand after the recorded
     /// results: `hand_number == results.len() + 1`, the numbering
     /// [`Self::new`] starts and [`Self::finish_hand`] maintains. A
@@ -10196,6 +10274,255 @@ mod tests {
             );
             assert_eq!(
                 run.validated_min_tie_size_cards_left_for_hand(hand),
+                None,
+                "hand {hand}"
+            );
+        }
+    }
+
+    #[test]
+    fn validated_range_tie_size_cards_left_for_hand_names_genuine_spreads_and_refuses_the_rest() {
+        // `range_tie_size_cards_left_for_hand` reports
+        // `None` both for a hand outside the recorded
+        // range of a genuine run and for a disowned one,
+        // indistinguishable.
+        // `validated_range_tie_size_cards_left_for_hand`
+        // must instead name every recorded hand's spread
+        // of a genuine run exactly — genuine results of
+        // either ending included, matching
+        // `range_tie_size_cards_left_for_hand`, with
+        // `Some(None)` for a hand outside the recorded
+        // range — and refuse a run with a bogus recorded
+        // result or numbering that disagrees with the
+        // results, matching `completed_hands`.
+        let standard = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        // Two seats tie under stop-on-first-out.
+        let stop_on_first_out_pair = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [5, 0, 5, 3],
+        };
+        let stop_on_first_out_unique = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [4, 0, 5, 3],
+        };
+        // All three seats still holding cards tie under
+        // stop-on-first-out.
+        let stop_on_first_out_triple = HandResult {
+            finish_order: vec![Seat(2), Seat(1), Seat(3), Seat(4)],
+            cards_left: [5, 0, 5, 5],
+        };
+        let bogus = HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        let run_with = |results: Vec<HandResult>, hand_number: u32| BigTwoRun {
+            results,
+            hand_number,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        for hand in [0, 1, u32::MAX] {
+            assert_eq!(
+                BigTwoRun::new().range_tie_size_cards_left_for_hand(hand),
+                None
+            );
+            assert_eq!(
+                BigTwoRun::new().validated_range_tie_size_cards_left_for_hand(hand),
+                Some(None),
+                "hand {hand}"
+            );
+        }
+        let mixed = run_with(
+            vec![
+                standard,
+                stop_on_first_out_pair,
+                stop_on_first_out_unique,
+                stop_on_first_out_triple,
+            ],
+            5,
+        );
+        // Standard ending: multiplicities 3 and 1, spread
+        // 2. Stop-on-first-out pair: 2 and 1, spread 1;
+        // unique: all 1, spread 0; triple: 3 and 1,
+        // spread 2.
+        for (hand, expected) in [(1u32, 2u8), (2, 1), (3, 0), (4, 2)] {
+            // The spread is 0 exactly when the strictly
+            // validated all-unique or all-tied answer is
+            // true, and exactly the strictly validated
+            // largest tie minus the strictly validated
+            // smallest tie; it is also the spread of
+            // multiplicities of either strictly validated
+            // array.
+            assert_eq!(
+                expected == 0,
+                mixed.validated_all_unique_cards_left_for_hand(hand) == Some(Some(true))
+                    || mixed.validated_all_tied_cards_left_for_hand(hand) == Some(Some(true)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed
+                    .validated_max_tie_size_cards_left_for_hand(hand)
+                    .expect("genuine run")
+                    .expect("recorded count")
+                    - mixed
+                        .validated_min_tie_size_cards_left_for_hand(hand)
+                        .expect("genuine run")
+                        .expect("recorded count"),
+                expected,
+                "hand {hand}"
+            );
+            for counts in [
+                mixed
+                    .validated_cards_left_by_seat_for_hand(hand)
+                    .expect("genuine run")
+                    .expect("recorded counts"),
+                mixed
+                    .validated_cards_left_by_position_for_hand(hand)
+                    .expect("genuine run")
+                    .expect("recorded counts"),
+            ] {
+                let multiplicities: Vec<u8> = counts
+                    .iter()
+                    .map(|count| {
+                        u8::try_from(counts.iter().filter(|other| *other == count).count())
+                            .expect("multiplicity fits")
+                    })
+                    .collect();
+                assert_eq!(
+                    multiplicities.iter().max().expect("nonempty")
+                        - multiplicities.iter().min().expect("nonempty"),
+                    expected,
+                    "hand {hand}"
+                );
+            }
+            assert_eq!(
+                mixed.validated_range_tie_size_cards_left_for_hand(hand),
+                Some(Some(expected)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_range_tie_size_cards_left_for_hand(hand),
+                Some(mixed.range_tie_size_cards_left_for_hand(hand)),
+                "hand {hand}"
+            );
+        }
+        for hand in [0, 5, u32::MAX] {
+            assert_eq!(
+                mixed.range_tie_size_cards_left_for_hand(hand),
+                None,
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_range_tie_size_cards_left_for_hand(hand),
+                Some(None),
+                "hand {hand}"
+            );
+        }
+        for results in [
+            vec![mixed.results[0].clone(), bogus.clone()],
+            vec![bogus, mixed.results[1].clone()],
+        ] {
+            let with_bogus = run_with(results, 3);
+            for hand in [0, 1, 2, 3] {
+                assert_eq!(with_bogus.range_tie_size_cards_left_for_hand(hand), None);
+                assert_eq!(
+                    with_bogus.validated_range_tie_size_cards_left_for_hand(hand),
+                    None,
+                    "hand {hand}"
+                );
+            }
+        }
+        for hand_number in [0, 1, 2, 3, 4, 6, u32::MAX] {
+            let inconsistent = run_with(mixed.results.clone(), hand_number);
+            for hand in [1, 2, 3, 4] {
+                assert_eq!(
+                    inconsistent.range_tie_size_cards_left_for_hand(hand),
+                    None,
+                    "hand {hand} of run numbered {hand_number}"
+                );
+                assert_eq!(
+                    inconsistent.validated_range_tie_size_cards_left_for_hand(hand),
+                    None,
+                    "hand {hand} of run numbered {hand_number}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validated_range_tie_size_cards_left_for_hand_counts_folded_hands_until_the_record_is_replaced()
+     {
+        // A run that folded real hands names each folded
+        // hand's spread; if the recorded results are then
+        // replaced, the folded history disowns the run
+        // and it reports no spread at all.
+        let mut entropy = DeterministicEntropy::new(21);
+        let mut run = BigTwoRun::new();
+        assert_eq!(
+            run.validated_range_tie_size_cards_left_for_hand(1),
+            Some(None)
+        );
+        for completed in 1..=2u32 {
+            let dealt = run.start_hand(&mut entropy).expect("next hand");
+            let (state, cards) = play_hand(&dealt.transition.state, &dealt.transition.cards);
+            let result = run.finish_hand(&state, &cards).expect("fold the hand");
+            // Folded hands here use the standard ending,
+            // where the last seat alone still holds
+            // cards while the seats that went out share
+            // the winner's 0, so the tie sizes are 3
+            // and 1 and their spread is 2.
+            let multiplicities: Vec<usize> = result
+                .cards_left
+                .iter()
+                .map(|count| {
+                    result
+                        .cards_left
+                        .iter()
+                        .filter(|other| *other == count)
+                        .count()
+                })
+                .collect();
+            assert_eq!(
+                multiplicities.iter().max().expect("nonempty")
+                    - multiplicities.iter().min().expect("nonempty"),
+                2,
+                "folded hand {completed}"
+            );
+            for hand in 1..=completed {
+                assert_eq!(
+                    run.validated_range_tie_size_cards_left_for_hand(hand),
+                    Some(Some(2)),
+                    "hand {hand}"
+                );
+                assert_eq!(
+                    run.validated_range_tie_size_cards_left_for_hand(hand),
+                    Some(run.range_tie_size_cards_left_for_hand(hand)),
+                    "hand {hand}"
+                );
+            }
+            assert_eq!(
+                run.validated_range_tie_size_cards_left_for_hand(completed + 1),
+                Some(None)
+            );
+        }
+        run.results[0] = HandResult {
+            finish_order: vec![Seat(1), Seat(2), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        assert_eq!(run.previous_winner(), None);
+        for hand in [1, 2, 3] {
+            assert_eq!(
+                run.range_tie_size_cards_left_for_hand(hand),
+                None,
+                "hand {hand}"
+            );
+            assert_eq!(
+                run.validated_range_tie_size_cards_left_for_hand(hand),
                 None,
                 "hand {hand}"
             );
