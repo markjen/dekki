@@ -33,12 +33,12 @@ use dekki_ledger::{
     issued_total_after_stack, last_acted_marker_consistent, layer_amount,
     legal_options_are_blocked, live_turn_bet_is_consistent, live_turn_contributions_are_consistent,
     live_turn_is_admissible, live_turn_is_consistent, live_turn_markers_are_consistent,
-    max_wager_target, may_raise_after, min_full_wager_target, next_clockwise_seat,
-    next_last_full_raise, odd_chip_distance, offered_all_in_total, opening_current_bet,
-    pot_holds_chips, river_aggressor_consistent, same_contributor_membership, seat_can_act,
-    seat_count_is_valid, seat_has_hole_cards, seat_holds_turn, seat_index_from_number,
-    seat_is_after_button, seat_is_all_in, seat_is_candidate, seat_is_contender,
-    seat_is_contributor, seat_is_duplicate, seat_is_eligible, seat_is_folded,
+    live_turn_unseated_are_consistent, max_wager_target, may_raise_after, min_full_wager_target,
+    next_clockwise_seat, next_last_full_raise, odd_chip_distance, offered_all_in_total,
+    opening_current_bet, pot_holds_chips, river_aggressor_consistent, same_contributor_membership,
+    seat_can_act, seat_count_is_valid, seat_has_hole_cards, seat_holds_turn,
+    seat_index_from_number, seat_is_after_button, seat_is_all_in, seat_is_candidate,
+    seat_is_contender, seat_is_contributor, seat_is_duplicate, seat_is_eligible, seat_is_folded,
     seat_is_listed_contender, seat_is_listed_eligible, seat_is_mucked, seat_is_other,
     seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_from_index, seat_number_is_valid,
     seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
@@ -4231,4 +4231,22 @@ fn live_turn_markers_are_consistent_exactly_when_contributions_and_markers_consi
     assert!(!live_turn_markers_are_consistent(true, false));
     assert!(!live_turn_markers_are_consistent(false, true));
     assert!(!live_turn_markers_are_consistent(false, false));
+}
+
+#[test]
+fn live_turn_unseated_are_consistent_exactly_when_markers_and_unseated_consistent() {
+    // The Verus contract (#79) pins an
+    // unseated-consistent live turn to exactly the
+    // turn's markers consistent (turn's contributions
+    // consistent and every seat's last-acted marker
+    // consistent) and every seat past the seat count
+    // empty (no stack, street bet, or contribution)
+    // both passing. These cases pin the same answer at
+    // the API the Hold'em module calls for its
+    // live-turn guard: either half failing alone
+    // refuses the turn, and only both passing proceeds.
+    assert!(live_turn_unseated_are_consistent(true, true));
+    assert!(!live_turn_unseated_are_consistent(true, false));
+    assert!(!live_turn_unseated_are_consistent(false, true));
+    assert!(!live_turn_unseated_are_consistent(false, false));
 }

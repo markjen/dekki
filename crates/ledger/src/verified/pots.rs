@@ -5163,3 +5163,48 @@ verus! {
         turn_contributions_consistent && markers_ok
     }
 }
+
+/// Whether a live turn's unseated seats are consistent:
+/// exactly when the turn's markers are consistent
+/// ([`live_turn_markers_are_consistent`]: the turn's
+/// contributions consistent and every seat's last-acted
+/// marker consistent) and every seat past the seat count
+/// is empty ([`unseated_seat_is_empty`] per seat: no
+/// stack, street bet, or contribution), as computed for
+/// the Hold'em module's live-turn guard. A decided hand,
+/// a folded or all-in turn seat, an off-table button,
+/// pinned blinds / a raise size no wager produced, a
+/// current bet no street bet matches, a contribution or
+/// marker no street bet accounts for, or chips parked
+/// past the seat count each admit no action, so the turn
+/// proceeds only with both halves passing, and never
+/// when either one fails. The Hold'em module calls this
+/// for its production live-turn guard, so the combined
+/// refusal keys on the proved predicate directly rather
+/// than negating each half at the call site. It
+/// complements [`live_turn_markers_are_consistent`] /
+/// [`unseated_seat_is_empty`], which pin each half this
+/// predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn live_turn_unseated_are_consistent(turn_markers_consistent: bool, unseated_ok: bool) -> bool {
+    turn_markers_consistent && unseated_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an unseated-consistent live
+// turn to exactly both halves passing —
+// unseated-consistent only when the turn's markers are
+// consistent and every seat past the seat count is empty,
+// and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn live_turn_unseated_are_consistent(
+        turn_markers_consistent: bool,
+        unseated_ok: bool,
+    ) -> (result: bool)
+        ensures
+            result == (turn_markers_consistent && unseated_ok),
+    {
+        turn_markers_consistent && unseated_ok
+    }
+}
