@@ -5450,3 +5450,56 @@ verus! {
         contender_ok && reveal_ok
     }
 }
+
+/// Whether a showdown complete-contender reveal is
+/// consistent: exactly when the hand is complete
+/// ([`hand_is_complete`]: the complete phase, never
+/// a betting street) and the seat's showdown
+/// contender reveal is consistent
+/// ([`showdown_contender_reveal_is_consistent`]:
+/// a non-folded contender listed among the shown
+/// seats and absent from the mucked list), as
+/// computed for the Hold'em module's showdown
+/// reveal check in `card_visible`. A showdown
+/// outcome stored on a betting state in a restored
+/// or hand-built state exposes nothing, and a
+/// complete hand still reveals only a contender
+/// with a consistent reveal, so the reveal
+/// proceeds only with both halves passing, and
+/// never otherwise. Engine states set a showdown
+/// outcome only on a complete hand, so the
+/// complete half never fires there. The Hold'em
+/// module calls this for its production reveal
+/// check, so the combined refusal keys on the
+/// proved predicate directly rather than joining
+/// the halves at the call site. It complements
+/// [`hand_is_complete`] /
+/// [`showdown_contender_reveal_is_consistent`],
+/// which pin each half this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn showdown_complete_contender_reveal_is_consistent(
+    complete_ok: bool,
+    contender_reveal_ok: bool,
+) -> bool {
+    complete_ok && contender_reveal_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning a consistent showdown
+// complete-contender reveal to exactly both halves
+// passing — complete-contender-reveal-consistent only
+// when the hand is complete and the seat's showdown
+// contender reveal is consistent, and never when
+// either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn showdown_complete_contender_reveal_is_consistent(
+        complete_ok: bool,
+        contender_reveal_ok: bool,
+    ) -> (result: bool)
+        ensures
+            result == (complete_ok && contender_reveal_ok),
+    {
+        complete_ok && contender_reveal_ok
+    }
+}

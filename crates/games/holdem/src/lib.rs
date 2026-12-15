@@ -2291,9 +2291,12 @@ impl GameModule for Holdem {
         // Only a complete hand's showdown may reveal hole
         // cards: the Verus-proved `hand_is_complete` (#79)
         // gates the reveal, so a showdown outcome stored on
-        // a betting state exposes nothing.
-        if dekki_ledger::hand_is_complete(state.phase == Phase::Complete)
-            && let Some(Outcome::Showdown(showdown)) = &state.outcome
+        // a betting state exposes nothing. That half is
+        // joined with the contender reveal below in the
+        // Verus-proved
+        // `showdown_complete_contender_reveal_is_consistent`
+        // (#79).
+        if let Some(Outcome::Showdown(showdown)) = &state.outcome
             && let Some(Zone::Hand(owner)) = cards.zone_of(card)
             // Seat membership is the Verus-proved `is_seated`
             // (#79): only a seat in `1..=seats()` can have its
@@ -2332,13 +2335,22 @@ impl GameModule for Holdem {
             // (#79): the reveal proceeds only when
             // the seat is a contender and its
             // showdown reveal is consistent, and
+            // never otherwise. Both halves together
+            // with hand completeness are the
+            // Verus-proved
+            // `showdown_complete_contender_reveal_is_consistent`
+            // (#79): the reveal proceeds only when
+            // the hand is complete and the seat's
+            // contender reveal is consistent, and
             // never otherwise. The `is_seated` gate
             // above still short-circuits before the
             // folded-array read, so an unseated owner
             // never indexes past the table.
-            && dekki_ledger::showdown_contender_reveal_is_consistent(
-                dekki_ledger::seat_is_contender(state.folded[State::idx(owner)]),
-                dekki_ledger::showdown_reveal_is_consistent(
+            && dekki_ledger::showdown_complete_contender_reveal_is_consistent(
+                dekki_ledger::hand_is_complete(state.phase == Phase::Complete),
+                dekki_ledger::showdown_contender_reveal_is_consistent(
+                    dekki_ledger::seat_is_contender(state.folded[State::idx(owner)]),
+                    dekki_ledger::showdown_reveal_is_consistent(
                     dekki_ledger::seat_is_shown(count_u64(
                         showdown
                             .shown
@@ -2353,6 +2365,7 @@ impl GameModule for Holdem {
                             .filter(|&mucked| mucked == &owner)
                             .count(),
                     )),
+                    ),
                 ),
             )
         {
