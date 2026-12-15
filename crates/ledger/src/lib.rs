@@ -189,7 +189,9 @@
 //! eligible-seats-valid predicate
 //! [`eligible_seats_are_valid`], and the
 //! blind-seats-selectable predicate
-//! [`blind_seats_are_selectable`] (#79).
+//! [`blind_seats_are_selectable`], and the
+//! betting-turn-live predicate
+//! [`betting_turn_is_live`] (#79).
 
 mod verified;
 
@@ -197,33 +199,34 @@ pub use verified::pots::{
     add_credit_amount, aggressor_consistent, aggressors_are_consistent, all_in_is_call,
     all_in_is_offered, automatic_action_is_available, automatic_action_is_unavailable,
     automatic_check_is_chosen, automatic_fold_is_chosen, best_rank, betting_is_live,
-    betting_resumes, blind_payment, blind_raise_consistent, blind_seats_are_ready,
-    blind_seats_are_selectable, blinds_are_valid, board_card_count, board_is_complete,
-    burn_card_count, call_is_offered, call_payment, capped_seat_count, capped_seat_value,
-    check_is_free, check_is_offered, chips_conserved, conserved_total_after_chips,
-    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
-    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, drawn_offset_or_first, eligible_for_layer, eligible_seats_are_valid,
-    extend_layer_amount, fold_is_offered, fold_win_pot_after_contribution, hand_is_complete,
-    hand_must_reveal, has_contribution_level, has_eligible_contender, has_enough_players,
-    has_ranked_contender, has_run_contributor, has_winner, hole_card_count, hole_hand_is_complete,
-    is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
-    issued_total_after_stack, last_acted_marker_consistent, layer_amount,
-    legal_options_are_blocked, max_wager_target, may_raise_after, min_full_wager_target,
-    next_clockwise_seat, next_last_full_raise, odd_chip_distance, offered_all_in_total,
-    opening_current_bet, pot_holds_chips, river_aggressor_consistent, same_contributor_membership,
-    seat_can_act, seat_count_is_valid, seat_has_hole_cards, seat_holds_turn,
-    seat_index_from_number, seat_is_after_button, seat_is_all_in, seat_is_candidate,
-    seat_is_contender, seat_is_contributor, seat_is_duplicate, seat_is_eligible, seat_is_folded,
-    seat_is_listed_contender, seat_is_listed_eligible, seat_is_mucked, seat_is_other,
-    seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_from_index, seat_number_is_valid,
-    seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
-    stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
-    stack_after_showdown_award, stacks_match_seats, starting_stack_is_valid,
-    street_bet_after_moving_to_pot, street_is_flop, street_is_preflop, street_is_river,
-    street_ready_to_close, turn_is_absent, uncalled_excess_amount, uncalled_scan_step,
-    unseated_seat_is_empty, wager_additional_chips, wager_is_full, wager_is_offered,
-    wager_may_be_offered, wager_range, wager_target_is_legal, winner_is_eligible, winner_share,
+    betting_resumes, betting_turn_is_live, blind_payment, blind_raise_consistent,
+    blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid, board_card_count,
+    board_is_complete, burn_card_count, call_is_offered, call_payment, capped_seat_count,
+    capped_seat_value, check_is_free, check_is_offered, chips_conserved,
+    conserved_total_after_chips, contributes_to_layer, contribution_after_excess_debit,
+    contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
+    count_contributor, count_winner, current_bet_consistent, drawn_offset_or_first,
+    eligible_for_layer, eligible_seats_are_valid, extend_layer_amount, fold_is_offered,
+    fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal, has_contribution_level,
+    has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
+    has_winner, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
+    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    last_acted_marker_consistent, layer_amount, legal_options_are_blocked, max_wager_target,
+    may_raise_after, min_full_wager_target, next_clockwise_seat, next_last_full_raise,
+    odd_chip_distance, offered_all_in_total, opening_current_bet, pot_holds_chips,
+    river_aggressor_consistent, same_contributor_membership, seat_can_act, seat_count_is_valid,
+    seat_has_hole_cards, seat_holds_turn, seat_index_from_number, seat_is_after_button,
+    seat_is_all_in, seat_is_candidate, seat_is_contender, seat_is_contributor, seat_is_duplicate,
+    seat_is_eligible, seat_is_folded, seat_is_listed_contender, seat_is_listed_eligible,
+    seat_is_mucked, seat_is_other, seat_is_ranked, seat_is_shown, seat_needs_action,
+    seat_number_from_index, seat_number_is_valid, seat_owes_chips, show_order_is_complete,
+    showdown_is_all_in, split_pot, stack_after_excess_return, stack_after_fold_win,
+    stack_after_moving_to_pot, stack_after_showdown_award, stacks_match_seats,
+    starting_stack_is_valid, street_bet_after_moving_to_pot, street_is_flop, street_is_preflop,
+    street_is_river, street_ready_to_close, turn_is_absent, uncalled_excess_amount,
+    uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
+    wager_is_offered, wager_may_be_offered, wager_range, wager_target_is_legal, winner_is_eligible,
+    winner_share,
 };
 
 use std::collections::BTreeMap;
