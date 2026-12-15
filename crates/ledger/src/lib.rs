@@ -257,7 +257,9 @@
 //! all-in-is-admissible predicate
 //! [`all_in_is_admissible`], and the
 //! segment-merges-into-run predicate
-//! [`segment_merges_into_run`] (#79).
+//! [`segment_merges_into_run`], and the
+//! contender-is-admissible predicate
+//! [`contender_is_admissible`] (#79).
 
 mod verified;
 
@@ -271,8 +273,8 @@ pub use verified::pots::{
     button_deal_is_admissible, button_is_dealable, call_is_offered, call_payment,
     capped_seat_count, capped_seat_value, card_is_visible_by_reveal_or_default, check_is_free,
     check_is_offered, chips_conserved, config_is_valid, configured_button_deal_is_admissible,
-    configured_deal_is_admissible, conserved_total_after_chips, contributes_to_layer,
-    contribution_after_excess_debit, contribution_after_excess_return,
+    configured_deal_is_admissible, conserved_total_after_chips, contender_is_admissible,
+    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, deal_is_admissible, default_card_is_visible, drawn_offset_or_first,
     eligible_for_layer, eligible_seats_are_valid, extend_layer_amount, fold_is_offered,

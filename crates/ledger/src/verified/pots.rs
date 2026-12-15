@@ -6493,3 +6493,47 @@ verus! {
         run_open && same_contributor_set
     }
 }
+
+/// Whether a showdown contender is admissible
+/// for ranking in the Hold'em module's
+/// `evaluate_showdown`: exactly when the seat
+/// is seated ([`is_seated`]: in the model's
+/// `Seats`, `spec/HoldemPots.tla`) and it is
+/// not a duplicate of an already-ranked
+/// contender ([`seat_is_duplicate`]), as
+/// computed before the contender's hand is
+/// evaluated. An unseated seat and a repeat
+/// contender are both dropped, so a contender
+/// is ranked only when seated and not a
+/// duplicate, and never otherwise. The
+/// Hold'em module calls this for its
+/// production degenerate-contender decision
+/// at that gate, so the combined decision
+/// keys on the proved predicate directly
+/// rather than sequencing the two drops at
+/// the call site; the duplicate half still
+/// short-circuits on the seated half, so its
+/// scan runs only for a seated contender,
+/// and the hole-card half is unchanged. It
+/// complements [`is_seated`] /
+/// [`seat_is_duplicate`], which pin each half
+/// this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn contender_is_admissible(seated: bool, is_duplicate: bool) -> bool {
+    seated && !is_duplicate
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an admissible contender to
+// exactly a seated, non-duplicate one — admissible only
+// when both halves hold, and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn contender_is_admissible(seated: bool, is_duplicate: bool)
+        -> (result: bool)
+        ensures
+            result == (seated && !is_duplicate),
+    {
+        seated && !is_duplicate
+    }
+}
