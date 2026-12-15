@@ -231,9 +231,11 @@
 //! [`button_is_dealable`], the config-is-valid
 //! predicate [`config_is_valid`], and the
 //! table-shape-is-valid predicate
-//! [`table_shape_is_valid`], and the
+//! [`table_shape_is_valid`], the
 //! deal-is-admissible predicate
-//! [`deal_is_admissible`] (#79).
+//! [`deal_is_admissible`], and the
+//! button-deal-is-admissible predicate
+//! [`button_deal_is_admissible`] (#79).
 
 mod verified;
 
@@ -243,10 +245,11 @@ pub use verified::pots::{
     automatic_check_is_chosen, automatic_fold_is_chosen, best_rank, betting_is_live,
     betting_resumes, betting_turn_is_live, blind_payment, blind_raise_consistent,
     blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid, board_card_count,
-    board_is_complete, burn_card_count, button_is_dealable, call_is_offered, call_payment,
-    capped_seat_count, capped_seat_value, card_is_visible_by_reveal_or_default, check_is_free,
-    check_is_offered, chips_conserved, config_is_valid, conserved_total_after_chips,
-    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
+    board_is_complete, burn_card_count, button_deal_is_admissible, button_is_dealable,
+    call_is_offered, call_payment, capped_seat_count, capped_seat_value,
+    card_is_visible_by_reveal_or_default, check_is_free, check_is_offered, chips_conserved,
+    config_is_valid, conserved_total_after_chips, contributes_to_layer,
+    contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, deal_is_admissible, default_card_is_visible, drawn_offset_or_first,
     eligible_for_layer, eligible_seats_are_valid, extend_layer_amount, fold_is_offered,

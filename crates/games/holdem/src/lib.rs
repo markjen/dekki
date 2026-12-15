@@ -1222,18 +1222,10 @@ impl Holdem {
         // before player count, so a table failing
         // several halves keeps the existing error
         // precedence.
-        if !dekki_ledger::deal_is_admissible(
+        let deal_ok = dekki_ledger::deal_is_admissible(
             table_shape_ok,
             dekki_ledger::has_enough_players(count_u64(eligible.len())),
-        ) {
-            return Err(if !seat_count_ok {
-                Error::WrongSeatCount
-            } else if !stacks_ok {
-                Error::BadStacks
-            } else {
-                Error::TooFewPlayers
-            });
-        }
+        );
         // Button membership is the Verus-proved `is_seated`
         // (#79) and button eligibility the Verus-proved
         // `seat_is_eligible` (#79): only a seated button
@@ -1242,15 +1234,35 @@ impl Holdem {
         // around. Both halves together are the
         // Verus-proved `button_is_dealable` (#79): the deal
         // proceeds only when the button is seated and
-        // eligible, and never otherwise. The seated half
-        // still short-circuits before the stack read, so
-        // an off-table button never indexes the stacks.
+        // eligible, and never otherwise. The stack read
+        // is bounds-checked, so an off-table button or a
+        // mismatched stack list never indexes past the
+        // stacks even though this scan runs before the
+        // admission gate below. Deal admissibility and
+        // button dealability together are the
+        // Verus-proved `button_deal_is_admissible` (#79):
+        // the deal proceeds only when both pass, and
+        // never otherwise. The errors still report seat
+        // count before stacks before player count before
+        // the dead button, so a deal failing several
+        // halves keeps the existing error precedence.
         let button_is_seated = dekki_ledger::is_seated(u64::from(button.0), u64::from(seats));
-        if !dekki_ledger::button_is_dealable(
+        let button_ok = dekki_ledger::button_is_dealable(
             button_is_seated,
-            button_is_seated && dekki_ledger::seat_is_eligible(stacks[State::idx(button)]),
-        ) {
-            return Err(Error::DeadButtonUnsupported);
+            stacks
+                .get(State::idx(button))
+                .is_some_and(|&stack| dekki_ledger::seat_is_eligible(stack)),
+        );
+        if !dekki_ledger::button_deal_is_admissible(deal_ok, button_ok) {
+            return Err(if !seat_count_ok {
+                Error::WrongSeatCount
+            } else if !stacks_ok {
+                Error::BadStacks
+            } else if !deal_ok {
+                Error::TooFewPlayers
+            } else {
+                Error::DeadButtonUnsupported
+            });
         }
         // The issued total is the Verus-proved
         // `issued_total_after_stack` (#79): each step adds
