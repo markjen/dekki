@@ -221,7 +221,9 @@
 //! zone-is-publicly-visible predicate
 //! [`zone_is_publicly_visible`], and the
 //! default-card-is-visible predicate
-//! [`default_card_is_visible`] (#79).
+//! [`default_card_is_visible`], and the
+//! card-is-visible-by-reveal-or-default predicate
+//! [`card_is_visible_by_reveal_or_default`] (#79).
 
 mod verified;
 
@@ -232,15 +234,16 @@ pub use verified::pots::{
     betting_resumes, betting_turn_is_live, blind_payment, blind_raise_consistent,
     blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid, board_card_count,
     board_is_complete, burn_card_count, call_is_offered, call_payment, capped_seat_count,
-    capped_seat_value, check_is_free, check_is_offered, chips_conserved,
-    conserved_total_after_chips, contributes_to_layer, contribution_after_excess_debit,
-    contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
-    count_contributor, count_winner, current_bet_consistent, default_card_is_visible,
-    drawn_offset_or_first, eligible_for_layer, eligible_seats_are_valid, extend_layer_amount,
-    fold_is_offered, fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal,
-    has_contribution_level, has_eligible_contender, has_enough_players, has_ranked_contender,
-    has_run_contributor, has_winner, hole_card_count, hole_hand_is_complete, is_fold_win,
-    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    capped_seat_value, card_is_visible_by_reveal_or_default, check_is_free, check_is_offered,
+    chips_conserved, conserved_total_after_chips, contributes_to_layer,
+    contribution_after_excess_debit, contribution_after_excess_return,
+    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
+    current_bet_consistent, default_card_is_visible, drawn_offset_or_first, eligible_for_layer,
+    eligible_seats_are_valid, extend_layer_amount, fold_is_offered,
+    fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal, has_contribution_level,
+    has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
+    has_winner, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
+    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, layer_amount, legal_options_are_blocked,
     live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
     live_turn_bet_is_consistent, live_turn_chips_are_consistent,

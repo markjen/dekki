@@ -2295,8 +2295,13 @@ impl GameModule for Holdem {
         // joined with the contender reveal below in the
         // Verus-proved
         // `showdown_complete_contender_reveal_is_consistent`
-        // (#79).
-        if let Some(Outcome::Showdown(showdown)) = &state.outcome
+        // (#79). This reveal half is joined with the
+        // default visibility below in the Verus-proved
+        // `card_is_visible_by_reveal_or_default` (#79):
+        // the card is visible exactly when either half
+        // holds, and hidden when neither does.
+        let showdown_reveal_authorized = if let Some(Outcome::Showdown(showdown)) =
+            &state.outcome
             && let Some(Zone::Hand(owner)) = cards.zone_of(card)
             // Seat membership is the Verus-proved `is_seated`
             // (#79): only a seat in `1..=seats()` can have its
@@ -2367,10 +2372,11 @@ impl GameModule for Holdem {
                     )),
                     ),
                 ),
-            )
-        {
-            return true;
-        }
+            ) {
+            true
+        } else {
+            false
+        };
         // Default visibility is the Verus-proved
         // `default_card_is_visible` (#79): outside the
         // showdown reveal above, a hand zone is visible
@@ -2384,22 +2390,25 @@ impl GameModule for Holdem {
         // hidden). Neither half can make the other zone
         // kind visible.
         let zone = cards.zone_of(card);
-        dekki_ledger::default_card_is_visible(
-            matches!(zone, Some(Zone::Hand(_))),
-            match zone {
-                Some(Zone::Hand(owner)) => dekki_ledger::viewer_is_hand_owner(
-                    match viewer {
-                        Viewer::Seat(seat) => Some(u64::from(seat.0)),
-                        Viewer::Rail => None,
-                    },
-                    u64::from(owner.0),
+        dekki_ledger::card_is_visible_by_reveal_or_default(
+            showdown_reveal_authorized,
+            dekki_ledger::default_card_is_visible(
+                matches!(zone, Some(Zone::Hand(_))),
+                match zone {
+                    Some(Zone::Hand(owner)) => dekki_ledger::viewer_is_hand_owner(
+                        match viewer {
+                            Viewer::Seat(seat) => Some(u64::from(seat.0)),
+                            Viewer::Rail => None,
+                        },
+                        u64::from(owner.0),
+                    ),
+                    _ => false,
+                },
+                dekki_ledger::zone_is_publicly_visible(
+                    zone == Some(Zone::Board),
+                    zone == Some(Zone::Trick),
+                    zone == Some(Zone::Public),
                 ),
-                _ => false,
-            },
-            dekki_ledger::zone_is_publicly_visible(
-                zone == Some(Zone::Board),
-                zone == Some(Zone::Trick),
-                zone == Some(Zone::Public),
             ),
         )
     }
