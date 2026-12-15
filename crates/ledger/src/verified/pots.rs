@@ -4696,3 +4696,39 @@ verus! {
         check || fold
     }
 }
+
+/// Whether the pinned automatic fallback has no action
+/// to take: exactly when neither a check nor a fold is
+/// offered, as computed for `check` / `fold` in the
+/// Hold'em module's `LegalOptions`. The fallback is
+/// check if free, else fold (rules §4.4), so a seat
+/// offered neither option has no automatic action,
+/// while a seat offered either one does. The Hold'em
+/// module calls this for its production
+/// automatic-action fallback, so the no-action case
+/// keys on the proved predicate directly rather than
+/// negating [`automatic_action_is_available`] at the
+/// call site. It is the exact complement of
+/// [`automatic_action_is_available`] and complements
+/// [`automatic_check_is_chosen`] /
+/// [`automatic_fold_is_chosen`], which pick between
+/// the two actions whose absence this predicate pins.
+#[cfg(not(dekki_verus))]
+pub fn automatic_action_is_unavailable(check: bool, fold: bool) -> bool {
+    !check && !fold
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an unavailable automatic
+// action to exactly neither an offered check nor an
+// offered fold — unavailable only when both options are
+// absent, and never when either is offered.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn automatic_action_is_unavailable(check: bool, fold: bool) -> (result: bool)
+        ensures
+            result == (!check && !fold),
+    {
+        !check && !fold
+    }
+}
