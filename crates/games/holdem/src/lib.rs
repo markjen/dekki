@@ -2371,30 +2371,37 @@ impl GameModule for Holdem {
         {
             return true;
         }
-        match cards.zone_of(card) {
-            // Hand ownership is the Verus-proved
-            // `viewer_is_hand_owner` (#79): outside the
-            // showdown reveal above, a hand zone is
-            // visible only when the viewer's seat is
-            // its owner; a rail viewer owns no hand.
-            Some(Zone::Hand(owner)) => dekki_ledger::viewer_is_hand_owner(
-                match viewer {
-                    Viewer::Seat(seat) => Some(u64::from(seat.0)),
-                    Viewer::Rail => None,
-                },
-                u64::from(owner.0),
-            ),
-            // Public-zone visibility is the Verus-proved
-            // `zone_is_publicly_visible` (#79): board,
-            // trick, and public zones are visible to
-            // everyone; stock, burn, kitty, discard,
-            // and no zone stay hidden.
-            zone => dekki_ledger::zone_is_publicly_visible(
+        // Default visibility is the Verus-proved
+        // `default_card_is_visible` (#79): outside the
+        // showdown reveal above, a hand zone is visible
+        // exactly when the viewer's seat is its owner
+        // (the Verus-proved `viewer_is_hand_owner`; a
+        // rail viewer owns no hand), and any other zone
+        // exactly when it is publicly visible (the
+        // Verus-proved `zone_is_publicly_visible`:
+        // board, trick, and public zones to everyone;
+        // stock, burn, kitty, discard, and no zone
+        // hidden). Neither half can make the other zone
+        // kind visible.
+        let zone = cards.zone_of(card);
+        dekki_ledger::default_card_is_visible(
+            matches!(zone, Some(Zone::Hand(_))),
+            match zone {
+                Some(Zone::Hand(owner)) => dekki_ledger::viewer_is_hand_owner(
+                    match viewer {
+                        Viewer::Seat(seat) => Some(u64::from(seat.0)),
+                        Viewer::Rail => None,
+                    },
+                    u64::from(owner.0),
+                ),
+                _ => false,
+            },
+            dekki_ledger::zone_is_publicly_visible(
                 zone == Some(Zone::Board),
                 zone == Some(Zone::Trick),
                 zone == Some(Zone::Public),
             ),
-        }
+        )
     }
 }
 

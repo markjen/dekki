@@ -5576,3 +5576,61 @@ verus! {
         is_board || is_trick || is_public
     }
 }
+
+/// Whether a card is visible under the default
+/// (non-reveal) rule: exactly when a hand-zone card's
+/// viewer is its owner ([`viewer_is_hand_owner`]), or
+/// a card in any other zone is publicly visible
+/// ([`zone_is_publicly_visible`]: board, trick, or
+/// public). A hand-zone card never becomes visible
+/// through the public half — hole cards stay hidden
+/// from the rail and other seats outside the
+/// rule-authorized showdown reveal — and a non-hand
+/// card never becomes visible through the owner
+/// half, so the stock, burn, kitty, and discard
+/// zones and a card in no zone stay hidden from
+/// every viewer, as computed for the Hold'em
+/// module's default visibility check in
+/// `card_visible`. The Hold'em module calls this for
+/// its production visibility check, so the
+/// hand-vs-public dispatch keys on the proved
+/// predicate directly rather than an inline match.
+/// It complements [`viewer_is_hand_owner`] /
+/// [`zone_is_publicly_visible`], which pin each half
+/// this predicate selects between.
+#[cfg(not(dekki_verus))]
+pub fn default_card_is_visible(
+    is_hand_zone: bool,
+    viewer_is_owner: bool,
+    zone_publicly_visible: bool,
+) -> bool {
+    if is_hand_zone {
+        viewer_is_owner
+    } else {
+        zone_publicly_visible
+    }
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning default visibility to exactly
+// the owner half for a hand zone and exactly the public
+// half for any other zone — neither half can make the
+// other zone kind visible.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn default_card_is_visible(
+        is_hand_zone: bool,
+        viewer_is_owner: bool,
+        zone_publicly_visible: bool,
+    ) -> (result: bool)
+        ensures
+            result == ((is_hand_zone && viewer_is_owner)
+                || (!is_hand_zone && zone_publicly_visible)),
+    {
+        if is_hand_zone {
+            viewer_is_owner
+        } else {
+            zone_publicly_visible
+        }
+    }
+}

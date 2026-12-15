@@ -219,7 +219,9 @@
 //! viewer-is-hand-owner predicate
 //! [`viewer_is_hand_owner`], and the
 //! zone-is-publicly-visible predicate
-//! [`zone_is_publicly_visible`] (#79).
+//! [`zone_is_publicly_visible`], and the
+//! default-card-is-visible predicate
+//! [`default_card_is_visible`] (#79).
 
 mod verified;
 
@@ -233,12 +235,12 @@ pub use verified::pots::{
     capped_seat_value, check_is_free, check_is_offered, chips_conserved,
     conserved_total_after_chips, contributes_to_layer, contribution_after_excess_debit,
     contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
-    count_contributor, count_winner, current_bet_consistent, drawn_offset_or_first,
-    eligible_for_layer, eligible_seats_are_valid, extend_layer_amount, fold_is_offered,
-    fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal, has_contribution_level,
-    has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
-    has_winner, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
-    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    count_contributor, count_winner, current_bet_consistent, default_card_is_visible,
+    drawn_offset_or_first, eligible_for_layer, eligible_seats_are_valid, extend_layer_amount,
+    fold_is_offered, fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal,
+    has_contribution_level, has_eligible_contender, has_enough_players, has_ranked_contender,
+    has_run_contributor, has_winner, hole_card_count, hole_hand_is_complete, is_fold_win,
+    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, layer_amount, legal_options_are_blocked,
     live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
     live_turn_bet_is_consistent, live_turn_chips_are_consistent,
