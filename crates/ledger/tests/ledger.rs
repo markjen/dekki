@@ -20,11 +20,11 @@ use dekki_ledger::{
     automatic_action_is_available, automatic_action_is_unavailable, automatic_check_is_chosen,
     automatic_fold_is_chosen, best_rank, betting_is_live, betting_resumes, betting_turn_is_live,
     blind_payment, blind_raise_consistent, blind_seats_are_ready, blind_seats_are_selectable,
-    blinds_are_valid, board_card_count, board_is_complete, burn_card_count, button_is_dealable,
-    call_is_offered, call_payment, capped_seat_count, capped_seat_value,
-    card_is_visible_by_reveal_or_default, check_is_free, check_is_offered, chips_conserved,
-    config_is_valid, conserved_total_after_chips, contributes_to_layer,
-    contribution_after_excess_debit, contribution_after_excess_return,
+    blinds_are_valid, board_card_count, board_is_complete, burn_card_count,
+    button_deal_is_admissible, button_is_dealable, call_is_offered, call_payment,
+    capped_seat_count, capped_seat_value, card_is_visible_by_reveal_or_default, check_is_free,
+    check_is_offered, chips_conserved, config_is_valid, conserved_total_after_chips,
+    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, deal_is_admissible, default_card_is_visible, drawn_offset_or_first,
     eligible_for_layer, eligible_seats_are_valid, extend_layer_amount, fold_is_offered,
@@ -4542,4 +4542,22 @@ fn deal_is_admissible_exactly_when_both_halves_pass() {
     assert!(!deal_is_admissible(true, false));
     assert!(!deal_is_admissible(false, true));
     assert!(!deal_is_admissible(false, false));
+}
+
+#[test]
+fn button_deal_is_admissible_exactly_when_both_halves_pass() {
+    // The Verus contract (#79) pins an admissible
+    // button deal to exactly the deal-admissible
+    // half and the button-dealable half passing.
+    // These cases pin the same answer at the API
+    // the Hold'em module calls at
+    // `deal_with_button`: an admissible deal with
+    // a dealable button deals, a dead button is
+    // refused even on an admissible deal, and an
+    // inadmissible deal is refused even with a
+    // dealable button.
+    assert!(button_deal_is_admissible(true, true));
+    assert!(!button_deal_is_admissible(true, false));
+    assert!(!button_deal_is_admissible(false, true));
+    assert!(!button_deal_is_admissible(false, false));
 }

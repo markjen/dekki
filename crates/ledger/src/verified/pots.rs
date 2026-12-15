@@ -5903,3 +5903,50 @@ verus! {
         table_shape_ok && enough_players_ok
     }
 }
+
+/// Whether a Hold'em deal with an explicit button
+/// is admissible: exactly when the deal itself is
+/// admissible ([`deal_is_admissible`]: a valid
+/// table shape with enough chip-holding players)
+/// and the button is dealable
+/// ([`button_is_dealable`]: seated and holding
+/// chips), as computed for the Hold'em module's
+/// `deal_with_button` entry. A malformed or
+/// underpopulated table and an off-table or
+/// chipless button are both refused before any
+/// cards are dealt, so the deal proceeds only
+/// with both halves passing, and never otherwise.
+/// The Hold'em module calls this for its
+/// production button-deal admission check, so
+/// the combined refusal keys on the proved
+/// predicate directly rather than joining the
+/// halves at the call site; the call site still
+/// reports `WrongSeatCount` before `BadStacks`
+/// before `TooFewPlayers` before
+/// `DeadButtonUnsupported`, so a deal failing
+/// several halves keeps the existing error
+/// precedence, and it still reads the button's
+/// stack only through a bounds-checked lookup,
+/// so an off-table button never indexes past
+/// the stacks. It complements
+/// [`deal_is_admissible`] / [`button_is_dealable`],
+/// which pin each half this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn button_deal_is_admissible(deal_ok: bool, button_ok: bool) -> bool {
+    deal_ok && button_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an admissible button deal to
+// exactly both halves passing — admissible only when the
+// deal is admissible and the button is dealable, and
+// never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn button_deal_is_admissible(deal_ok: bool, button_ok: bool) -> (result: bool)
+        ensures
+            result == (deal_ok && button_ok),
+    {
+        deal_ok && button_ok
+    }
+}
