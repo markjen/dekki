@@ -55,9 +55,9 @@ use dekki_ledger::{
     stacks_match_seats, starting_stack_is_valid, street_bet_after_moving_to_pot, street_is_flop,
     street_is_preflop, street_is_river, street_ready_to_close, table_shape_is_valid,
     turn_is_absent, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
-    viewer_is_hand_owner, wager_additional_chips, wager_is_full, wager_is_offered,
-    wager_may_be_offered, wager_range, wager_target_is_legal, winner_is_eligible, winner_share,
-    zone_is_publicly_visible,
+    viewer_is_hand_owner, wager_additional_chips, wager_is_admissible, wager_is_full,
+    wager_is_offered, wager_may_be_offered, wager_range, wager_target_is_legal, winner_is_eligible,
+    winner_share, zone_is_publicly_visible,
 };
 use proptest::prelude::*;
 
@@ -4708,4 +4708,21 @@ fn live_action_is_admissible_exactly_when_admissible_and_live() {
     assert!(!live_action_is_admissible(true, false));
     assert!(!live_action_is_admissible(false, true));
     assert!(!live_action_is_admissible(false, false));
+}
+
+#[test]
+fn wager_is_admissible_exactly_when_offered_and_target_legal() {
+    // The Verus contract (#79) pins an admissible
+    // wager to exactly a wager that may be
+    // offered to a legal target. These cases pin
+    // the same answer at the API the Hold'em
+    // module calls at its `check_wager` gate:
+    // only that combination is admitted; a wager
+    // that may not be offered or a target that is
+    // not legal is refused, however the other
+    // half falls.
+    assert!(wager_is_admissible(true, true));
+    assert!(!wager_is_admissible(true, false));
+    assert!(!wager_is_admissible(false, true));
+    assert!(!wager_is_admissible(false, false));
 }

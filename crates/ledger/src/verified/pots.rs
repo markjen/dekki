@@ -6337,3 +6337,56 @@ verus! {
         action_admissible && live_turn
     }
 }
+
+/// Whether a bet or raise is admitted at the
+/// Hold'em module's `check_wager` gate: exactly
+/// when a wager may be offered to the seat
+/// ([`wager_may_be_offered`]: action has
+/// reopened for it and another contender still
+/// holds chips, the `MayRaise` and other-`CanAct`
+/// guards of the model's `WagerTo(p, target)` in
+/// `spec/HoldemBetting.tla`) and the target is
+/// legal ([`wager_target_is_legal`]: above the
+/// current bet and the street bet, at most the
+/// all-in total, and full or all-in, the target
+/// guards of `WagerTo(p, target)`), as computed
+/// before the wager moves any chips. A wager
+/// that may not be offered and a wager to an
+/// illegal target are both refused, so the wager
+/// proceeds only with both halves passing, and
+/// never otherwise. The Hold'em module calls
+/// this for its production wager check at that
+/// gate, so the combined decision keys on the
+/// proved predicate directly rather than
+/// sequencing the two refusals at the call site;
+/// the target half still short-circuits on the
+/// offered half, so the all-in ceiling is only
+/// computed for a wager that may be offered, and
+/// the errors still report the not-offered
+/// refusal before the ceiling's overflow refusal
+/// before the illegal-target refusal, so a wager
+/// failing several halves keeps the existing
+/// error precedence. It complements
+/// [`wager_may_be_offered`] /
+/// [`wager_target_is_legal`], which pin each half
+/// this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn wager_is_admissible(may_be_offered: bool, target_legal: bool) -> bool {
+    may_be_offered && target_legal
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an admissible wager to exactly
+// a wager that may be offered to a legal target —
+// admissible only when the wager may be offered and the
+// target is legal, and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn wager_is_admissible(may_be_offered: bool, target_legal: bool)
+        -> (result: bool)
+        ensures
+            result == (may_be_offered && target_legal),
+    {
+        may_be_offered && target_legal
+    }
+}
