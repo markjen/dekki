@@ -549,7 +549,7 @@ impl State {
             !dekki_ledger::contribution_consistent(
                 self.contribution[j],
                 self.street_bet[j],
-                self.street == Street::Preflop,
+                dekki_ledger::street_is_preflop(self.street == Street::Preflop),
             )
         }) {
             return false;
@@ -565,7 +565,7 @@ impl State {
             !dekki_ledger::last_acted_marker_consistent(
                 self.last_acted_bet[j],
                 self.street_bet[j],
-                self.street == Street::Preflop,
+                dekki_ledger::street_is_preflop(self.street == Street::Preflop),
             )
         }) {
             return false;
@@ -611,7 +611,7 @@ impl State {
             dekki_ledger::is_seated(u64::from(aggressor.0), u64::from(self.seats()))
         });
         let aggressor_ok = dekki_ledger::aggressor_consistent(
-            self.street == Street::Preflop,
+            dekki_ledger::street_is_preflop(self.street == Street::Preflop),
             self.last_aggressor.map(|seat| u64::from(seat.0)),
             u64::from(self.seats()),
             seated_aggressor.is_some_and(|aggressor| self.folded[Self::idx(aggressor)]),
