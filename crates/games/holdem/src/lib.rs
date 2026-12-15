@@ -1420,28 +1420,29 @@ impl Holdem {
     /// The exact legal options for `seat` (see [`LegalOptions`]).
     #[must_use]
     pub fn legal_options(&self, state: &State, seat: Seat) -> LegalOptions {
-        // Seat membership is the Verus-proved `is_seated` (#79).
-        if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats())) {
-            return LegalOptions::default();
-        }
-        // A complete hand offers no legal options: the
-        // Verus-proved `hand_is_complete` (#79), the phase
-        // half of the model's betting guards
-        // (`spec/HoldemBetting.tla`). Turn ownership is the
-        // Verus-proved `seat_holds_turn` (#79): the model's
-        // `p = turn` guard shared by every betting action; a
-        // missing turn offers no seat legal options. Both
-        // guards together are the Verus-proved
-        // `legal_options_are_blocked` (#79): the listing
-        // proceeds only for an incomplete hand whose seat
-        // holds the turn.
-        if dekki_ledger::legal_options_are_blocked(
-            dekki_ledger::hand_is_complete(state.phase == Phase::Complete),
-            dekki_ledger::seat_holds_turn(
-                state.turn.map(|turn| u64::from(turn.0)),
-                u64::from(seat.0),
-            ),
-        ) {
+        // Seat membership is the Verus-proved `is_seated`
+        // (#79). A complete hand offers no legal options:
+        // the Verus-proved `hand_is_complete` (#79), the
+        // phase half of the model's betting guards
+        // (`spec/HoldemBetting.tla`). Turn ownership is
+        // the Verus-proved `seat_holds_turn` (#79): the
+        // model's `p = turn` guard shared by every
+        // betting action; a missing turn offers no seat
+        // legal options. All three together are the
+        // Verus-proved `legal_options_are_admissible`
+        // (#79): the listing proceeds only for a seated
+        // turn holder in an incomplete hand, and an
+        // unseated seat, a complete hand, or a seat not
+        // holding the turn is offered no options. The
+        // live-turn check below still runs only for a
+        // seated turn holder.
+        let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats()));
+        let hand_complete = dekki_ledger::hand_is_complete(state.phase == Phase::Complete);
+        let holds_turn = dekki_ledger::seat_holds_turn(
+            state.turn.map(|turn| u64::from(turn.0)),
+            u64::from(seat.0),
+        );
+        if !dekki_ledger::legal_options_are_admissible(seated, hand_complete, holds_turn) {
             return LegalOptions::default();
         }
         // A restored turn naming a seat that needs no action (folded,
@@ -3590,6 +3591,29 @@ mod tests {
         assert_eq!(
             Holdem.apply(&live, &live_cards, Seat(2), &Action::Check),
             Err(Error::NotYourTurn(Seat(2)))
+        );
+        // Legal-options admission at `legal_options`
+        // (#79): the same three halves as
+        // `action_is_admissible`, joined by
+        // `legal_options_are_admissible` — an unseated
+        // seat, a complete hand, and a seated seat
+        // without the turn are each offered no
+        // options, while the live turn holder is.
+        assert_eq!(
+            Holdem.legal_options(&live, Seat(4)),
+            LegalOptions::default()
+        );
+        assert_eq!(
+            Holdem.legal_options(&state, Seat(1)),
+            LegalOptions::default()
+        );
+        assert_eq!(
+            Holdem.legal_options(&live, Seat(2)),
+            LegalOptions::default()
+        );
+        assert_ne!(
+            Holdem.legal_options(&live, Seat(1)),
+            LegalOptions::default()
         );
         assert!(Holdem.legal_actions(&state, &cards, Seat(1)).is_empty());
         assert!(Holdem.is_complete(&state));
