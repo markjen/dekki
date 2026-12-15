@@ -5503,3 +5503,38 @@ verus! {
         complete_ok && contender_reveal_ok
     }
 }
+
+/// Whether the viewer is the owner of a hand zone:
+/// exactly when the viewer's seat names the owner
+/// (`viewer == Some(owner)`). A rail viewer (no seat,
+/// `None`) owns no hand, and another seat's viewer
+/// never matches, so outside the rule-authorized
+/// showdown reveal a hand zone's hole cards are
+/// visible only to their owner and folded or mucked
+/// hands stay hidden from everyone else, as computed
+/// for the Hold'em module's default hand-zone check
+/// in `card_visible`. The Hold'em module calls this
+/// for its production visibility check, so the
+/// owner-only decision keys on the proved predicate
+/// directly rather than an inline viewer comparison.
+/// It complements the showdown reveal predicates
+/// above, which govern the one case where a hand is
+/// visible to viewers other than its owner.
+#[cfg(not(dekki_verus))]
+pub fn viewer_is_hand_owner(viewer: Option<u64>, owner: u64) -> bool {
+    viewer == Some(owner)
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning hand ownership to exactly the
+// viewer's seat naming the owner — a rail viewer and
+// another seat never match.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn viewer_is_hand_owner(viewer: Option<u64>, owner: u64) -> (result: bool)
+        ensures
+            result == (viewer == Some(owner)),
+    {
+        viewer == Some(owner)
+    }
+}

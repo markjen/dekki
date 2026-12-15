@@ -2372,7 +2372,18 @@ impl GameModule for Holdem {
             return true;
         }
         match cards.zone_of(card) {
-            Some(Zone::Hand(owner)) => viewer == Viewer::Seat(owner),
+            // Hand ownership is the Verus-proved
+            // `viewer_is_hand_owner` (#79): outside the
+            // showdown reveal above, a hand zone is
+            // visible only when the viewer's seat is
+            // its owner; a rail viewer owns no hand.
+            Some(Zone::Hand(owner)) => dekki_ledger::viewer_is_hand_owner(
+                match viewer {
+                    Viewer::Seat(seat) => Some(u64::from(seat.0)),
+                    Viewer::Rail => None,
+                },
+                u64::from(owner.0),
+            ),
             Some(Zone::Board | Zone::Trick | Zone::Public) => true,
             Some(Zone::Stock | Zone::Burn | Zone::Kitty | Zone::Discard) | None => false,
         }
