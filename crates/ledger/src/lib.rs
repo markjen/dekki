@@ -228,8 +228,10 @@
 //! predicate
 //! [`showdown_seated_complete_contender_reveal_is_consistent`],
 //! and the button-is-dealable predicate
-//! [`button_is_dealable`], and the config-is-valid
-//! predicate [`config_is_valid`] (#79).
+//! [`button_is_dealable`], the config-is-valid
+//! predicate [`config_is_valid`], and the
+//! table-shape-is-valid predicate
+//! [`table_shape_is_valid`] (#79).
 
 mod verified;
 
@@ -268,10 +270,11 @@ pub use verified::pots::{
     showdown_seated_complete_contender_reveal_is_consistent, split_pot, stack_after_excess_return,
     stack_after_fold_win, stack_after_moving_to_pot, stack_after_showdown_award,
     stacks_match_seats, starting_stack_is_valid, street_bet_after_moving_to_pot, street_is_flop,
-    street_is_preflop, street_is_river, street_ready_to_close, turn_is_absent,
-    uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty, viewer_is_hand_owner,
-    wager_additional_chips, wager_is_full, wager_is_offered, wager_may_be_offered, wager_range,
-    wager_target_is_legal, winner_is_eligible, winner_share, zone_is_publicly_visible,
+    street_is_preflop, street_is_river, street_ready_to_close, table_shape_is_valid,
+    turn_is_absent, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
+    viewer_is_hand_owner, wager_additional_chips, wager_is_full, wager_is_offered,
+    wager_may_be_offered, wager_range, wager_target_is_legal, winner_is_eligible, winner_share,
+    zone_is_publicly_visible,
 };
 
 use std::collections::BTreeMap;

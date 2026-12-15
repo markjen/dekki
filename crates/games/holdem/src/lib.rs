@@ -1177,14 +1177,26 @@ impl Holdem {
         // Seat-count validity is the Verus-proved
         // `seat_count_is_valid` (#79): exactly 2..=10 seats,
         // refused before any per-seat state is indexed.
-        if !dekki_ledger::seat_count_is_valid(u64::from(seats)) {
-            return Err(Error::WrongSeatCount);
-        }
         // One stack entry per seat is the Verus-proved
         // `stacks_match_seats` (#79): a short or long list
         // refuses before any per-seat state is indexed.
-        if !dekki_ledger::stacks_match_seats(count_u64(stacks.len()), u64::from(seats)) {
-            return Err(Error::BadStacks);
+        // Both halves together are the Verus-proved
+        // `table_shape_is_valid` (#79): the deal proceeds
+        // only when the seat count is valid and the stacks
+        // match the seats, and never otherwise. The
+        // seat-count error still reports first, so a table
+        // failing both halves keeps the existing error
+        // precedence.
+        let seat_count_ok = dekki_ledger::seat_count_is_valid(u64::from(seats));
+        if !dekki_ledger::table_shape_is_valid(
+            seat_count_ok,
+            dekki_ledger::stacks_match_seats(count_u64(stacks.len()), u64::from(seats)),
+        ) {
+            return Err(if seat_count_ok {
+                Error::BadStacks
+            } else {
+                Error::WrongSeatCount
+            });
         }
         // Eligibility is the Verus-proved `seat_is_eligible`
         // (#79): a seat is dealt in exactly when it holds
@@ -1979,14 +1991,26 @@ impl GameModule for Holdem {
         // Seat-count validity is the Verus-proved
         // `seat_count_is_valid` (#79): exactly 2..=10 seats,
         // refused before any per-seat state is indexed.
-        if !dekki_ledger::seat_count_is_valid(u64::from(seats)) {
-            return Err(Error::WrongSeatCount);
-        }
         // One stack entry per seat is the Verus-proved
         // `stacks_match_seats` (#79): a short or long list
         // refuses before any per-seat state is indexed.
-        if !dekki_ledger::stacks_match_seats(count_u64(stacks.len()), u64::from(seats)) {
-            return Err(Error::BadStacks);
+        // Both halves together are the Verus-proved
+        // `table_shape_is_valid` (#79): the deal proceeds
+        // only when the seat count is valid and the stacks
+        // match the seats, and never otherwise. The
+        // seat-count error still reports first, so a table
+        // failing both halves keeps the existing error
+        // precedence.
+        let seat_count_ok = dekki_ledger::seat_count_is_valid(u64::from(seats));
+        if !dekki_ledger::table_shape_is_valid(
+            seat_count_ok,
+            dekki_ledger::stacks_match_seats(count_u64(stacks.len()), u64::from(seats)),
+        ) {
+            return Err(if seat_count_ok {
+                Error::BadStacks
+            } else {
+                Error::WrongSeatCount
+            });
         }
         // Eligibility is the Verus-proved `seat_is_eligible`
         // (#79): a seat is dealt in exactly when it holds
