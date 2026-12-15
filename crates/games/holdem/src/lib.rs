@@ -2384,8 +2384,16 @@ impl GameModule for Holdem {
                 },
                 u64::from(owner.0),
             ),
-            Some(Zone::Board | Zone::Trick | Zone::Public) => true,
-            Some(Zone::Stock | Zone::Burn | Zone::Kitty | Zone::Discard) | None => false,
+            // Public-zone visibility is the Verus-proved
+            // `zone_is_publicly_visible` (#79): board,
+            // trick, and public zones are visible to
+            // everyone; stock, burn, kitty, discard,
+            // and no zone stay hidden.
+            zone => dekki_ledger::zone_is_publicly_visible(
+                zone == Some(Zone::Board),
+                zone == Some(Zone::Trick),
+                zone == Some(Zone::Public),
+            ),
         }
     }
 }

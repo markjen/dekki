@@ -50,7 +50,7 @@ use dekki_ledger::{
     street_is_preflop, street_is_river, street_ready_to_close, turn_is_absent,
     uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty, viewer_is_hand_owner,
     wager_additional_chips, wager_is_full, wager_is_offered, wager_may_be_offered, wager_range,
-    wager_target_is_legal, winner_is_eligible, winner_share,
+    wager_target_is_legal, winner_is_eligible, winner_share, zone_is_publicly_visible,
 };
 use proptest::prelude::*;
 
@@ -4385,4 +4385,20 @@ fn viewer_is_hand_owner_exactly_when_viewer_seat_names_owner() {
     assert!(!viewer_is_hand_owner(Some(2), 1));
     assert!(!viewer_is_hand_owner(Some(1), 2));
     assert!(!viewer_is_hand_owner(None, 1));
+}
+
+#[test]
+fn zone_is_publicly_visible_exactly_for_board_trick_or_public() {
+    // The Verus contract (#79) pins public visibility
+    // to exactly the board, trick, or public flag
+    // passing. These cases pin the same answer at the
+    // API the Hold'em module calls for its default
+    // non-hand-zone visibility: each public zone is
+    // visible to everyone, and a hidden zone (stock,
+    // burn, kitty, discard) or no zone passes no flag
+    // and stays hidden.
+    assert!(zone_is_publicly_visible(true, false, false));
+    assert!(zone_is_publicly_visible(false, true, false));
+    assert!(zone_is_publicly_visible(false, false, true));
+    assert!(!zone_is_publicly_visible(false, false, false));
 }
