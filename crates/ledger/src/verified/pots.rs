@@ -5818,3 +5818,45 @@ verus! {
         blinds_ok && starting_stack_ok
     }
 }
+
+/// Whether a Hold'em table shape is valid: exactly
+/// when the seat count is valid
+/// ([`seat_count_is_valid`]: `2..=10` seats) and
+/// the stacks match the seats
+/// ([`stacks_match_seats`]: one stack entry per
+/// seat), as computed for the Hold'em module's
+/// deal entry points (`deal_with_button` and
+/// `deal_with_stacks`). A wrong seat count and a
+/// mismatched stack list are both refused before
+/// any per-seat state is indexed, so the deal
+/// proceeds only with both halves passing, and
+/// never otherwise. The Hold'em module calls this
+/// for its production table-shape check at both
+/// entries, so the combined refusal keys on the
+/// proved predicate directly rather than joining
+/// the halves at each call site; the call sites
+/// still report `WrongSeatCount` before
+/// `BadStacks`, so a table failing both halves
+/// keeps the existing error precedence. It
+/// complements [`seat_count_is_valid`] /
+/// [`stacks_match_seats`], which pin each half
+/// this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn table_shape_is_valid(seat_count_ok: bool, stacks_ok: bool) -> bool {
+    seat_count_ok && stacks_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning a valid table shape to exactly
+// both halves passing — valid only when the seat count is
+// valid and the stacks match the seats, and never when
+// either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn table_shape_is_valid(seat_count_ok: bool, stacks_ok: bool) -> (result: bool)
+        ensures
+            result == (seat_count_ok && stacks_ok),
+    {
+        seat_count_ok && stacks_ok
+    }
+}
