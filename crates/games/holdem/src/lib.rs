@@ -1244,13 +1244,18 @@ impl Holdem {
         // (`spec/HoldemBetting.tla`). Turn ownership is the
         // Verus-proved `seat_holds_turn` (#79): the model's
         // `p = turn` guard shared by every betting action; a
-        // missing turn offers no seat legal options.
-        if dekki_ledger::hand_is_complete(state.phase == Phase::Complete)
-            || !dekki_ledger::seat_holds_turn(
+        // missing turn offers no seat legal options. Both
+        // guards together are the Verus-proved
+        // `legal_options_are_blocked` (#79): the listing
+        // proceeds only for an incomplete hand whose seat
+        // holds the turn.
+        if dekki_ledger::legal_options_are_blocked(
+            dekki_ledger::hand_is_complete(state.phase == Phase::Complete),
+            dekki_ledger::seat_holds_turn(
                 state.turn.map(|turn| u64::from(turn.0)),
                 u64::from(seat.0),
-            )
-        {
+            ),
+        ) {
             return LegalOptions::default();
         }
         // A restored turn naming a seat that needs no action (folded,
