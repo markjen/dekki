@@ -47,7 +47,7 @@ use dekki_ledger::{
     seat_is_candidate, seat_is_contender, seat_is_contributor, seat_is_duplicate, seat_is_eligible,
     seat_is_folded, seat_is_listed_contender, seat_is_listed_eligible, seat_is_mucked,
     seat_is_other, seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_from_index,
-    seat_number_is_valid, seat_owes_chips, show_order_is_complete,
+    seat_number_is_valid, seat_owes_chips, segment_merges_into_run, show_order_is_complete,
     showdown_complete_contender_reveal_is_consistent, showdown_contender_reveal_is_consistent,
     showdown_is_all_in, showdown_reveal_is_consistent,
     showdown_seated_complete_contender_reveal_is_consistent, split_pot, stack_after_excess_return,
@@ -4742,4 +4742,21 @@ fn all_in_is_admissible_exactly_when_call_admissible_or_wager_shaped() {
     assert!(all_in_is_admissible(true, false));
     assert!(!all_in_is_admissible(false, true));
     assert!(all_in_is_admissible(false, false));
+}
+
+#[test]
+fn segment_merges_into_run_exactly_when_run_open_and_contributor_set_same() {
+    // The Verus contract (#79) pins a merging
+    // segment to exactly an open run with the
+    // same contributor set. These cases pin the
+    // same answer at the API the Hold'em module
+    // calls at its `decompose` run-merging
+    // decision: only that shape merges; the
+    // first segment (no open run) and a segment
+    // whose contributor set changed start a
+    // new run instead.
+    assert!(segment_merges_into_run(true, true));
+    assert!(!segment_merges_into_run(true, false));
+    assert!(!segment_merges_into_run(false, true));
+    assert!(!segment_merges_into_run(false, false));
 }

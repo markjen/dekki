@@ -6440,3 +6440,56 @@ verus! {
         call_admissible || !is_call
     }
 }
+
+/// Whether a contribution-level segment merges
+/// into the open pot run in the Hold'em
+/// module's `decompose`: exactly when a run is
+/// open ([`has_run_contributor`]: an earlier
+/// segment started one) and every seat's
+/// contributor membership is unchanged from
+/// the previous level
+/// ([`same_contributor_membership`] over all
+/// seats, the per-seat half of the model's
+/// `Contributors(h) = Contributors(l)` in
+/// `spec/HoldemPots.tla`, whose `Ends` / `Width`
+/// operators merge consecutive levels with the
+/// same contributor set into one pot), as
+/// computed before the segment extends the
+/// run's amount. The first segment never merges
+/// (there is no run to merge into) and a
+/// segment whose contributor set changed never
+/// merges (the open run flushes into a layer
+/// and the segment starts a new run), so the
+/// segment merges only into an open run with
+/// the same contributor set, and never
+/// otherwise. The Hold'em module calls this
+/// for its production run-merging decision at
+/// that gate, so the combined decision keys on
+/// the proved predicate directly rather than
+/// sequencing the open-run check and the
+/// membership scan at the call site; the
+/// membership half still short-circuits on the
+/// open-run half, so the scan runs only for an
+/// open run, keeping the existing behavior. It
+/// complements [`has_run_contributor`] /
+/// [`same_contributor_membership`], which pin
+/// each half this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn segment_merges_into_run(run_open: bool, same_contributor_set: bool) -> bool {
+    run_open && same_contributor_set
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning a merging segment to exactly
+// an open run with the same contributor set — merging
+// only when both halves hold, and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn segment_merges_into_run(run_open: bool, same_contributor_set: bool)
+        -> (result: bool)
+        ensures
+            result == (run_open && same_contributor_set),
+    {
+        run_open && same_contributor_set
+    }
+}
