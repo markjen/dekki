@@ -1651,24 +1651,39 @@ impl Holdem {
         // and other-`CanAct` guards in `WagerTo(p, target)`
         // (`spec/HoldemBetting.tla`), with distinctness from
         // the seat itself decided by the same Verus-proved
-        // `seat_is_other` (#79).
-        if !dekki_ledger::wager_may_be_offered(
+        // `seat_is_other` (#79). That with the target guard
+        // below is the Verus-proved `wager_is_admissible`
+        // (#79): a wager is admitted only when it may be
+        // offered to a legal target, and never otherwise.
+        // The target half still short-circuits on the
+        // offered half, so the ceiling below is only
+        // computed for a wager that may be offered, and
+        // the errors still report the not-offered refusal
+        // before the ceiling's overflow refusal before
+        // the illegal-target refusal, so a wager failing
+        // several halves keeps the existing error
+        // precedence.
+        let may_be_offered = dekki_ledger::wager_may_be_offered(
             state.may_raise(seat),
             state
                 .can_act()
                 .iter()
                 .any(|&other| dekki_ledger::seat_is_other(u64::from(other.0), u64::from(seat.0))),
-        ) {
-            return Err(Error::IllegalAction);
-        }
+        );
         // The ceiling is the same Verus-proved `max_wager_target`
         // (#79) the legal options offer: the model's
         // `maxTarget == streetBet[p] + stack[p]` in
         // `WagerTo(p, target)`. A restored street bet plus stack
         // may overflow `u64` (see `legal_options`); refuse with
         // the typed overflow error.
-        let max_target = dekki_ledger::max_wager_target(state.street_bet[i], state.stacks[i])
-            .ok_or(Error::Overflow)?;
+        let max_target = if may_be_offered {
+            Some(
+                dekki_ledger::max_wager_target(state.street_bet[i], state.stacks[i])
+                    .ok_or(Error::Overflow)?,
+            )
+        } else {
+            None
+        };
         // Full-raise classification uses the same Verus-proved
         // `min_full_wager_target` (#79) the legal range offers,
         // classified by the Verus-proved `wager_is_full`: the
@@ -1684,12 +1699,17 @@ impl Holdem {
         // underflow `target - street_bet` below, so the predicate
         // also floors the target above the street bet. Engine
         // states have `street_bet <= current_bet < target`.
-        if !dekki_ledger::wager_target_is_legal(
-            target,
-            state.current_bet,
-            state.street_bet[i],
-            max_target,
-            min_full,
+        if !dekki_ledger::wager_is_admissible(
+            may_be_offered,
+            max_target.is_some_and(|max_target| {
+                dekki_ledger::wager_target_is_legal(
+                    target,
+                    state.current_bet,
+                    state.street_bet[i],
+                    max_target,
+                    min_full,
+                )
+            }),
         ) {
             return Err(Error::IllegalAction);
         }
