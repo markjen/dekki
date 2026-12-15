@@ -1974,9 +1974,14 @@ impl GameModule for Holdem {
         seat: Seat,
     ) -> Option<Self::Action> {
         let options = self.legal_options(state, seat);
-        if options.check {
+        // The fallback priority is the Verus-proved
+        // `check_is_offered` / `automatic_fold_is_chosen`
+        // (#79): check if free, else fold (rules §4.4) —
+        // a seat that has matched the current bet checks
+        // rather than folding.
+        if dekki_ledger::check_is_offered(options.check) {
             Some(Action::Check)
-        } else if options.fold {
+        } else if dekki_ledger::automatic_fold_is_chosen(options.check, options.fold) {
             Some(Action::Fold)
         } else {
             None

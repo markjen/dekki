@@ -16,10 +16,10 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
-    aggressor_consistent, all_in_is_call, all_in_is_offered, best_rank, betting_is_live,
-    betting_resumes, blind_payment, blind_raise_consistent, blinds_are_valid, board_card_count,
-    board_is_complete, burn_card_count, call_is_offered, call_payment, capped_seat_count,
-    capped_seat_value, check_is_free, check_is_offered, chips_conserved,
+    aggressor_consistent, all_in_is_call, all_in_is_offered, automatic_fold_is_chosen, best_rank,
+    betting_is_live, betting_resumes, blind_payment, blind_raise_consistent, blinds_are_valid,
+    board_card_count, board_is_complete, burn_card_count, call_is_offered, call_payment,
+    capped_seat_count, capped_seat_value, check_is_free, check_is_offered, chips_conserved,
     conserved_total_after_chips, contributes_to_layer, contribution_after_excess_debit,
     contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
     count_contributor, count_winner, current_bet_consistent, drawn_offset_or_first,
@@ -3978,4 +3978,19 @@ fn fold_is_offered_is_exactly_a_seat_that_owes_chips() {
     // checks instead), always offered when it has not.
     assert!(!fold_is_offered(false));
     assert!(fold_is_offered(true));
+}
+
+#[test]
+fn automatic_fold_is_chosen_exactly_when_no_check_and_fold_offered() {
+    // The Verus contract (#79) pins an automatic fold to
+    // exactly no offered check with an offered fold.
+    // These cases pin the same answer at the API the
+    // Hold'em module calls for its automatic-action
+    // fallback (check if free, else fold): a free check
+    // wins over folding, and with neither option there
+    // is no automatic fold.
+    assert!(!automatic_fold_is_chosen(true, true));
+    assert!(!automatic_fold_is_chosen(true, false));
+    assert!(automatic_fold_is_chosen(false, true));
+    assert!(!automatic_fold_is_chosen(false, false));
 }
