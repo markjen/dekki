@@ -31,15 +31,15 @@ use dekki_ledger::{
     has_ranked_contender, has_run_contributor, has_winner, hole_card_count, hole_hand_is_complete,
     is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
     issued_total_after_stack, last_acted_marker_consistent, layer_amount,
-    legal_options_are_blocked, max_wager_target, may_raise_after, min_full_wager_target,
-    next_clockwise_seat, next_last_full_raise, odd_chip_distance, offered_all_in_total,
-    opening_current_bet, pot_holds_chips, river_aggressor_consistent, same_contributor_membership,
-    seat_can_act, seat_count_is_valid, seat_has_hole_cards, seat_holds_turn,
-    seat_index_from_number, seat_is_after_button, seat_is_all_in, seat_is_candidate,
-    seat_is_contender, seat_is_contributor, seat_is_duplicate, seat_is_eligible, seat_is_folded,
-    seat_is_listed_contender, seat_is_listed_eligible, seat_is_mucked, seat_is_other,
-    seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_from_index, seat_number_is_valid,
-    seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
+    legal_options_are_blocked, live_turn_is_admissible, max_wager_target, may_raise_after,
+    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
+    offered_all_in_total, opening_current_bet, pot_holds_chips, river_aggressor_consistent,
+    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_has_hole_cards,
+    seat_holds_turn, seat_index_from_number, seat_is_after_button, seat_is_all_in,
+    seat_is_candidate, seat_is_contender, seat_is_contributor, seat_is_duplicate, seat_is_eligible,
+    seat_is_folded, seat_is_listed_contender, seat_is_listed_eligible, seat_is_mucked,
+    seat_is_other, seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_from_index,
+    seat_number_is_valid, seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
     stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
     stack_after_showdown_award, stacks_match_seats, starting_stack_is_valid,
     street_bet_after_moving_to_pot, street_is_flop, street_is_preflop, street_is_river,
@@ -4144,4 +4144,20 @@ fn betting_turn_is_live_exactly_when_betting_live_and_seat_can_act() {
     assert!(!betting_turn_is_live(true, false));
     assert!(!betting_turn_is_live(false, true));
     assert!(!betting_turn_is_live(false, false));
+}
+
+#[test]
+fn live_turn_is_admissible_exactly_when_turn_live_and_button_seated() {
+    // The Verus contract (#79) pins an admissible live
+    // turn to exactly the betting turn live (betting
+    // live and the turn seat able to act) and the
+    // button seated both passing. These cases pin the
+    // same answer at the API the Hold'em module calls
+    // for its live-turn guard: either half failing
+    // alone refuses the turn, and only both passing
+    // proceeds.
+    assert!(live_turn_is_admissible(true, true));
+    assert!(!live_turn_is_admissible(true, false));
+    assert!(!live_turn_is_admissible(false, true));
+    assert!(!live_turn_is_admissible(false, false));
 }
