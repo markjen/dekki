@@ -39,9 +39,9 @@ use dekki_ledger::{
     stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
     stack_after_showdown_award, stacks_match_seats, starting_stack_is_valid,
     street_bet_after_moving_to_pot, street_is_flop, street_is_preflop, street_is_river,
-    street_ready_to_close, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
-    wager_additional_chips, wager_is_full, wager_may_be_offered, wager_range,
-    wager_target_is_legal, winner_is_eligible, winner_share,
+    street_ready_to_close, turn_is_absent, uncalled_excess_amount, uncalled_scan_step,
+    unseated_seat_is_empty, wager_additional_chips, wager_is_full, wager_may_be_offered,
+    wager_range, wager_target_is_legal, winner_is_eligible, winner_share,
 };
 use proptest::prelude::*;
 
@@ -3902,4 +3902,16 @@ fn street_is_flop_is_exactly_the_flop_street() {
     // are dealt.
     assert!(!street_is_flop(false));
     assert!(street_is_flop(true));
+}
+
+#[test]
+fn turn_is_absent_is_exactly_no_recorded_turn() {
+    // The Verus contract (#79) pins an absent turn to
+    // exactly no recorded turn seat. These cases pin the
+    // same answer at the API the Hold'em module calls for
+    // its deal runout check: never absent while a seat
+    // holds the turn, always absent when none does.
+    assert!(turn_is_absent(None));
+    assert!(!turn_is_absent(Some(1)));
+    assert!(!turn_is_absent(Some(10)));
 }
