@@ -1507,7 +1507,11 @@ impl Holdem {
         state.street_bet[i] = target;
         state.last_acted_bet[i] = Some(target);
         state.last_aggressor = Some(seat);
-        if state.street == Street::River {
+        // Only a river wager records the river aggressor:
+        // the Verus-proved `street_is_river` (#79), the
+        // river-street predicate the street close below
+        // also keys on, so the two checks cannot drift.
+        if dekki_ledger::street_is_river(state.street == Street::River) {
             state.river_aggressor = Some(seat);
         }
     }
@@ -1595,7 +1599,12 @@ impl Holdem {
             state.last_full_raise = state.config.big_blind;
             state.last_acted_bet = [None; MAX_SEATS];
             state.last_aggressor = None;
-            if state.street == Street::River {
+            // Only a river close goes to showdown instead
+            // of advancing: the Verus-proved
+            // `street_is_river` (#79), the same
+            // river-street predicate `apply_wager` keys
+            // the river-aggressor recording on.
+            if dekki_ledger::street_is_river(state.street == Street::River) {
                 self.showdown(state, cards, events)?;
                 return Ok(());
             }
