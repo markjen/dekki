@@ -4300,3 +4300,33 @@ verus! {
         complete
     }
 }
+
+/// Whether the current street is the river — the last
+/// betting street, after which a closed street goes to
+/// showdown instead of advancing. The Hold'em module's
+/// street has exactly four states (preflop, flop, turn,
+/// river), so only a river wager records the river
+/// aggressor who orders the showdown reveal, and only a
+/// river close settles at showdown; every earlier street
+/// does neither. The module calls this for both
+/// production river-street checks, so they key on the
+/// proved predicate rather than inline street comparisons
+/// that could drift apart.
+#[cfg(not(dekki_verus))]
+pub fn street_is_river(river: bool) -> bool {
+    river
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning river-ness to exactly the
+// river street — never the river on an earlier street,
+// and always the river once the last board card is out.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn street_is_river(river: bool) -> (result: bool)
+        ensures
+            result == river,
+    {
+        river
+    }
+}

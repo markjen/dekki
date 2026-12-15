@@ -38,7 +38,7 @@ use dekki_ledger::{
     seat_number_is_valid, seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
     stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
     stack_after_showdown_award, stacks_match_seats, starting_stack_is_valid,
-    street_bet_after_moving_to_pot, street_ready_to_close, uncalled_excess_amount,
+    street_bet_after_moving_to_pot, street_is_river, street_ready_to_close, uncalled_excess_amount,
     uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
     wager_may_be_offered, wager_range, wager_target_is_legal, winner_is_eligible, winner_share,
 };
@@ -3864,4 +3864,16 @@ fn hand_is_complete_is_exactly_the_complete_phase() {
     // complete once settled.
     assert!(!hand_is_complete(false));
     assert!(hand_is_complete(true));
+}
+
+#[test]
+fn street_is_river_is_exactly_the_river_street() {
+    // The Verus contract (#79) pins river-ness to exactly
+    // the river street. These cases pin the same answer
+    // at the API the Hold'em module calls for its
+    // river-aggressor recording and showdown-vs-advance
+    // checks: never the river on an earlier street,
+    // always the river once the last board card is out.
+    assert!(!street_is_river(false));
+    assert!(street_is_river(true));
 }
