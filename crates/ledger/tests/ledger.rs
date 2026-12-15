@@ -16,11 +16,11 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
-    aggressor_consistent, all_in_is_call, best_rank, betting_is_live, betting_resumes,
-    blind_payment, blind_raise_consistent, blinds_are_valid, board_card_count, board_is_complete,
-    burn_card_count, call_is_offered, call_payment, capped_seat_count, capped_seat_value,
-    check_is_free, chips_conserved, conserved_total_after_chips, contributes_to_layer,
-    contribution_after_excess_debit, contribution_after_excess_return,
+    aggressor_consistent, all_in_is_call, all_in_is_offered, best_rank, betting_is_live,
+    betting_resumes, blind_payment, blind_raise_consistent, blinds_are_valid, board_card_count,
+    board_is_complete, burn_card_count, call_is_offered, call_payment, capped_seat_count,
+    capped_seat_value, check_is_free, chips_conserved, conserved_total_after_chips,
+    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, drawn_offset_or_first, eligible_for_layer, extend_layer_amount,
     fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal, has_contribution_level,
@@ -3927,4 +3927,17 @@ fn call_is_offered_is_exactly_a_present_call_amount() {
     assert!(!call_is_offered(None));
     assert!(call_is_offered(Some(1)));
     assert!(call_is_offered(Some(50)));
+}
+
+#[test]
+fn all_in_is_offered_is_exactly_a_present_all_in_total() {
+    // The Verus contract (#79) pins an offered all-in to
+    // exactly a present all-in total. These cases pin the
+    // same answer at the API the Hold'em module calls for
+    // its legal-actions check: never offered when
+    // `offered_all_in_total` returned no total, always
+    // offered when it did.
+    assert!(!all_in_is_offered(None));
+    assert!(all_in_is_offered(Some(1)));
+    assert!(all_in_is_offered(Some(100)));
 }
