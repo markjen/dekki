@@ -58,7 +58,8 @@ use dekki_ledger::{
     turn_is_absent, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
     viewer_is_hand_owner, wager_additional_chips, wager_is_admissible, wager_is_full,
     wager_is_offered, wager_may_be_offered, wager_range, wager_target_is_legal,
-    winner_is_admissible, winner_is_eligible, winner_share, zone_is_publicly_visible,
+    winner_is_admissible, winner_is_eligible, winner_share, winnerless_pot_is_refused,
+    zone_is_publicly_visible,
 };
 use proptest::prelude::*;
 
@@ -4844,4 +4845,21 @@ fn winner_is_admissible_exactly_when_valid_not_duplicate_and_eligible() {
     assert!(!winner_is_admissible(false, false, false));
     assert!(!winner_is_admissible(false, true, true));
     assert!(!winner_is_admissible(false, true, false));
+}
+
+#[test]
+fn winnerless_pot_is_refused_exactly_when_no_winner_and_holds_chips() {
+    // The Verus contract (#79) pins a refused
+    // winnerless pot to exactly one naming no
+    // winner while holding chips. These cases
+    // pin the same answer at the API the
+    // Hold'em module calls at its `credits`
+    // winnerless-pot gate: only that shape is
+    // refused; a zero winnerless pot is
+    // skipped and a pot naming winners
+    // proceeds to winner validation.
+    assert!(winnerless_pot_is_refused(false, true));
+    assert!(!winnerless_pot_is_refused(false, false));
+    assert!(!winnerless_pot_is_refused(true, true));
+    assert!(!winnerless_pot_is_refused(true, false));
 }

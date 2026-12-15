@@ -537,14 +537,25 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
         }
         // The same Verus-proved `has_winner` (#79): with no
         // winner there is nobody to split the pot among.
-        if !dekki_ledger::has_winner(crate::count_u64(pot.winners.len())) {
-            // Holds-chips is the Verus-proved `pot_holds_chips`
-            // (#79): a winnerless pot is refused exactly when it
-            // holds chips, since dropping it would lose them; a
-            // zero pot drops nothing and is skipped.
-            if dekki_ledger::pot_holds_chips(pot.amount) {
-                return Err(PotsError::NoWinners);
-            }
+        // Holds-chips is the Verus-proved `pot_holds_chips`
+        // (#79): a winnerless pot holding chips cannot be
+        // dropped without losing them, while a zero pot
+        // drops nothing. Both halves together are the
+        // Verus-proved `winnerless_pot_is_refused` (#79):
+        // the pot is refused exactly when it names no
+        // winner and holds chips, and never otherwise.
+        // The holds-chips half still short-circuits on
+        // the winner half, so it is computed only for a
+        // winnerless pot, and a zero winnerless pot is
+        // still skipped below.
+        let has_winners = dekki_ledger::has_winner(crate::count_u64(pot.winners.len()));
+        if dekki_ledger::winnerless_pot_is_refused(
+            has_winners,
+            !has_winners && dekki_ledger::pot_holds_chips(pot.amount),
+        ) {
+            return Err(PotsError::NoWinners);
+        }
+        if !has_winners {
             continue;
         }
         // The winner count is the fold of the Verus-proved

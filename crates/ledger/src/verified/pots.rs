@@ -6738,3 +6738,48 @@ verus! {
         seat_valid && !is_duplicate && is_eligible
     }
 }
+
+/// Whether a non-refund pot is refused in the
+/// Hold'em module's `credits` for naming no
+/// winner: exactly when it names no winner
+/// ([`has_winner`]) and it holds chips
+/// ([`pot_holds_chips`]: a positive amount
+/// must be paid out, never dropped), as
+/// computed before the pot is split. A
+/// chip-holding winnerless pot has nobody to
+/// split among, so paying it would drop its
+/// chips and it is refused; a zero winnerless
+/// pot drops nothing and is skipped, and a
+/// pot naming winners proceeds to winner
+/// validation. The Hold'em module calls this
+/// for its production winnerless-pot decision
+/// at that gate, so the combined decision
+/// keys on the proved predicate directly
+/// rather than sequencing the winner and
+/// holds-chips checks at the call site; the
+/// holds-chips half still short-circuits on
+/// the winner half, so it is computed only
+/// for a winnerless pot. It complements
+/// [`has_winner`] / [`pot_holds_chips`],
+/// which pin each half this predicate
+/// combines.
+#[cfg(not(dekki_verus))]
+pub fn winnerless_pot_is_refused(has_winners: bool, holds_chips: bool) -> bool {
+    !has_winners && holds_chips
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning a refused winnerless pot to
+// exactly one naming no winner while holding chips —
+// refused only when both halves hold, and never when
+// either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn winnerless_pot_is_refused(has_winners: bool, holds_chips: bool)
+        -> (result: bool)
+        ensures
+            result == (!has_winners && holds_chips),
+    {
+        !has_winners && holds_chips
+    }
+}
