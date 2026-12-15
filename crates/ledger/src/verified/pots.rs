@@ -5259,3 +5259,54 @@ verus! {
         turn_unseated_consistent && aggressors_ok
     }
 }
+
+/// Whether a live turn's chips are consistent:
+/// exactly when the turn's aggressors are consistent
+/// ([`live_turn_aggressors_are_consistent`]: the turn's
+/// unseated seats consistent and both aggressor
+/// invariants holding) and chip conservation holds
+/// ([`chips_conserved`]: the checked sum of stacks and
+/// contributions equals the issued total, and an
+/// overflowing sum is never conserved), as computed
+/// for the Hold'em module's live-turn guard. A decided
+/// hand, a folded or all-in turn seat, an off-table
+/// button, pinned blinds / a raise size no wager
+/// produced, a current bet no street bet matches, a
+/// contribution or marker no street bet accounts for,
+/// chips parked past the seat count, an aggressor no
+/// wager produced, or chips created, destroyed, or
+/// summing past `u64` each admit no action, so the
+/// turn proceeds only with both halves passing, and
+/// never when either one fails. The Hold'em module
+/// calls this for its production live-turn guard, so
+/// the combined refusal keys on the proved predicate
+/// directly rather than negating each half at the
+/// call site. It complements
+/// [`live_turn_aggressors_are_consistent`] /
+/// [`chips_conserved`], which pin each half this
+/// predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn live_turn_chips_are_consistent(
+    turn_aggressors_consistent: bool,
+    chips_conserved_ok: bool,
+) -> bool {
+    turn_aggressors_consistent && chips_conserved_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning a chip-consistent live turn
+// to exactly both halves passing — chip-consistent only
+// when the turn's aggressors are consistent and chip
+// conservation holds, and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn live_turn_chips_are_consistent(
+        turn_aggressors_consistent: bool,
+        chips_conserved_ok: bool,
+    ) -> (result: bool)
+        ensures
+            result == (turn_aggressors_consistent && chips_conserved_ok),
+    {
+        turn_aggressors_consistent && chips_conserved_ok
+    }
+}

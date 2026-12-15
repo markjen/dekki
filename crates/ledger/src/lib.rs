@@ -205,7 +205,9 @@
 //! live-turn-unseated-consistent predicate
 //! [`live_turn_unseated_are_consistent`], and the
 //! live-turn-aggressors-consistent predicate
-//! [`live_turn_aggressors_are_consistent`] (#79).
+//! [`live_turn_aggressors_are_consistent`], and the
+//! live-turn-chips-consistent predicate
+//! [`live_turn_chips_are_consistent`] (#79).
 
 mod verified;
 
@@ -227,23 +229,23 @@ pub use verified::pots::{
     is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, layer_amount, legal_options_are_blocked,
     live_turn_aggressors_are_consistent, live_turn_bet_is_consistent,
-    live_turn_contributions_are_consistent, live_turn_is_admissible, live_turn_is_consistent,
-    live_turn_markers_are_consistent, live_turn_unseated_are_consistent, max_wager_target,
-    may_raise_after, min_full_wager_target, next_clockwise_seat, next_last_full_raise,
-    odd_chip_distance, offered_all_in_total, opening_current_bet, pot_holds_chips,
-    river_aggressor_consistent, same_contributor_membership, seat_can_act, seat_count_is_valid,
-    seat_has_hole_cards, seat_holds_turn, seat_index_from_number, seat_is_after_button,
-    seat_is_all_in, seat_is_candidate, seat_is_contender, seat_is_contributor, seat_is_duplicate,
-    seat_is_eligible, seat_is_folded, seat_is_listed_contender, seat_is_listed_eligible,
-    seat_is_mucked, seat_is_other, seat_is_ranked, seat_is_shown, seat_needs_action,
-    seat_number_from_index, seat_number_is_valid, seat_owes_chips, show_order_is_complete,
-    showdown_is_all_in, split_pot, stack_after_excess_return, stack_after_fold_win,
-    stack_after_moving_to_pot, stack_after_showdown_award, stacks_match_seats,
-    starting_stack_is_valid, street_bet_after_moving_to_pot, street_is_flop, street_is_preflop,
-    street_is_river, street_ready_to_close, turn_is_absent, uncalled_excess_amount,
-    uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
-    wager_is_offered, wager_may_be_offered, wager_range, wager_target_is_legal, winner_is_eligible,
-    winner_share,
+    live_turn_chips_are_consistent, live_turn_contributions_are_consistent,
+    live_turn_is_admissible, live_turn_is_consistent, live_turn_markers_are_consistent,
+    live_turn_unseated_are_consistent, max_wager_target, may_raise_after, min_full_wager_target,
+    next_clockwise_seat, next_last_full_raise, odd_chip_distance, offered_all_in_total,
+    opening_current_bet, pot_holds_chips, river_aggressor_consistent, same_contributor_membership,
+    seat_can_act, seat_count_is_valid, seat_has_hole_cards, seat_holds_turn,
+    seat_index_from_number, seat_is_after_button, seat_is_all_in, seat_is_candidate,
+    seat_is_contender, seat_is_contributor, seat_is_duplicate, seat_is_eligible, seat_is_folded,
+    seat_is_listed_contender, seat_is_listed_eligible, seat_is_mucked, seat_is_other,
+    seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_from_index, seat_number_is_valid,
+    seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
+    stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
+    stack_after_showdown_award, stacks_match_seats, starting_stack_is_valid,
+    street_bet_after_moving_to_pot, street_is_flop, street_is_preflop, street_is_river,
+    street_ready_to_close, turn_is_absent, uncalled_excess_amount, uncalled_scan_step,
+    unseated_seat_is_empty, wager_additional_chips, wager_is_full, wager_is_offered,
+    wager_may_be_offered, wager_range, wager_target_is_legal, winner_is_eligible, winner_share,
 };
 
 use std::collections::BTreeMap;

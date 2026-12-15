@@ -682,13 +682,20 @@ impl State {
         // pass, and either failing refuses the state.
         // That with the unseated-consistent turn above is
         // the Verus-proved
-        // `live_turn_aggressors_are_consistent` (#79).
-        if !dekki_ledger::live_turn_aggressors_are_consistent(
+        // `live_turn_aggressors_are_consistent` (#79):
+        // the turn's aggressors are consistent only when
+        // the unseated-consistent turn and the aggressor
+        // checks pass, and either failing refuses it.
+        // That with chip conservation below is the
+        // Verus-proved `live_turn_chips_are_consistent`
+        // (#79): the turn's chips are consistent only
+        // when the aggressor-consistent turn and the
+        // conservation check pass, and either failing
+        // refuses it.
+        let turn_aggressors_consistent = dekki_ledger::live_turn_aggressors_are_consistent(
             turn_unseated_consistent,
             dekki_ledger::aggressors_are_consistent(river_aggressor_ok, aggressor_ok),
-        ) {
-            return false;
-        }
+        );
         // Chip conservation is checked by the Verus-proved
         // `chips_conserved` (#79): the model's `LC!Conserved`
         // invariant (`spec/LedgerCore.tla`, via
@@ -701,7 +708,9 @@ impl State {
         // within the chips issued at the deal and refused for a
         // restored state whose amounts sum past `u64`, so a
         // non-conserved state cannot wrap into looking
-        // conserved.
+        // conserved. That with the aggressor-consistent
+        // turn above is the Verus-proved
+        // `live_turn_chips_are_consistent` (#79).
         let checked_total = self
             .stacks
             .iter()
@@ -709,7 +718,10 @@ impl State {
             .try_fold(0u64, |sum, &chips| {
                 dekki_ledger::conserved_total_after_chips(sum, chips)
             });
-        if !dekki_ledger::chips_conserved(checked_total, self.issued) {
+        if !dekki_ledger::live_turn_chips_are_consistent(
+            turn_aggressors_consistent,
+            dekki_ledger::chips_conserved(checked_total, self.issued),
+        ) {
             return false;
         }
         // The same Verus-proved `seat_needs_action` (#79) that
