@@ -2283,32 +2283,45 @@ impl GameModule for Holdem {
         // `action_is_admissible` (#79): the action
         // proceeds only when the hand is incomplete,
         // the seat is seated, and the seat holds the
-        // turn, and never otherwise. The errors still
+        // turn, and never otherwise. That with the
+        // live-turn check is the Verus-proved
+        // `live_action_is_admissible` (#79): an
+        // action is admitted only for an admissible
+        // action on a live turn — a restored turn
+        // naming a seat that needs no action (see
+        // `legal_options`) is refused, so a folded
+        // seat must not call and the sole contender
+        // must not fold into a contender-less
+        // runout. The live-turn half still
+        // short-circuits on the admissible half, so
+        // it runs only for a seated turn holder in
+        // an incomplete hand, and the errors still
         // report hand-complete before not-seated
-        // before not-your-turn, so an action failing
-        // several halves keeps the existing error
-        // precedence, and the live-turn check below
-        // still runs only for a seated turn holder.
+        // before not-your-turn before the
+        // illegal-action refusal, so an action
+        // failing several halves keeps the existing
+        // error precedence.
         let hand_complete = dekki_ledger::hand_is_complete(state.phase == Phase::Complete);
         let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats()));
         let holds_turn = dekki_ledger::seat_holds_turn(
             state.turn.map(|turn| u64::from(turn.0)),
             u64::from(seat.0),
         );
-        if !dekki_ledger::action_is_admissible(hand_complete, seated, holds_turn) {
+        let action_admissible =
+            dekki_ledger::action_is_admissible(hand_complete, seated, holds_turn);
+        if !dekki_ledger::live_action_is_admissible(
+            action_admissible,
+            action_admissible && state.is_live_turn(seat),
+        ) {
             return Err(if hand_complete {
                 Error::HandComplete
             } else if !seated {
                 Error::NotSeated(seat)
-            } else {
+            } else if !holds_turn {
                 Error::NotYourTurn(seat)
+            } else {
+                Error::IllegalAction
             });
-        }
-        // Refuse a restored turn that needs no action (see
-        // `legal_options`): a folded seat must not call, and the sole
-        // contender must not fold into a contender-less runout.
-        if !state.is_live_turn(seat) {
-            return Err(Error::IllegalAction);
         }
         let mut next = state.clone();
         let mut next_cards = cards.clone();

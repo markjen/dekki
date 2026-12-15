@@ -6284,3 +6284,56 @@ verus! {
         options_admissible && live_turn
     }
 }
+
+/// Whether an action is admitted for a seat at
+/// the Hold'em module's `apply` gate: exactly
+/// when the action itself is admissible
+/// ([`action_is_admissible`]: an incomplete hand,
+/// a seated seat, and that seat holding the
+/// turn, the phase/seat/turn halves of the
+/// model's betting guards in
+/// `spec/HoldemBetting.tla`) and the turn is
+/// live (the module's `is_live_turn`: the seat
+/// needs to act, at least two contenders remain,
+/// and the restored-state invariants the engine
+/// maintains all hold), as computed before the
+/// action is applied. A seat failing either
+/// half is refused, so the action proceeds only
+/// with both halves passing, and never
+/// otherwise. The Hold'em module calls this for
+/// its production action check at that gate, so
+/// the combined decision keys on the proved
+/// predicate directly rather than sequencing
+/// the two refusals at the call site; the
+/// live-turn half still short-circuits on the
+/// admissible half, so it runs only for a
+/// seated turn holder in an incomplete hand,
+/// and the errors still report hand-complete
+/// before not-seated before not-your-turn
+/// before the illegal-action refusal for a turn
+/// that is not live. It complements
+/// [`action_is_admissible`], which pins the
+/// action half this predicate combines with the
+/// live-turn check, and mirrors
+/// [`live_legal_options_are_admissible`] at the
+/// `legal_options` gate.
+#[cfg(not(dekki_verus))]
+pub fn live_action_is_admissible(action_admissible: bool, live_turn: bool) -> bool {
+    action_admissible && live_turn
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an admissible live action to
+// exactly an admissible action on a live turn —
+// admissible only when the action is admissible and the
+// turn is live, and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn live_action_is_admissible(action_admissible: bool, live_turn: bool)
+        -> (result: bool)
+        ensures
+            result == (action_admissible && live_turn),
+    {
+        action_admissible && live_turn
+    }
+}
