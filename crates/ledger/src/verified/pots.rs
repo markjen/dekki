@@ -6144,3 +6144,50 @@ verus! {
         seated && !hand_complete && holds_turn
     }
 }
+
+/// Whether a seat may bet or raise at the Hold'em
+/// module's `State::may_raise` entry: exactly when
+/// the seat is seated ([`is_seated`]: the model's
+/// seat membership) and action has reopened for it
+/// ([`may_raise_after`]: the model's `MayRaise` in
+/// `spec/HoldemBetting.tla` — it has not yet
+/// voluntarily acted on this street, or
+/// `current_bet` has risen by at least
+/// `last_full_raise` since it last acted), as
+/// computed before the wager-offer checks that
+/// consume it. An unseated seat and a seated seat
+/// for whom action has not reopened both may not
+/// raise, so the raise proceeds only with both
+/// halves passing, and never otherwise. The
+/// Hold'em module calls this for its production
+/// may-raise check at that entry, so the combined
+/// refusal keys on the proved predicate directly
+/// rather than joining the seated check with the
+/// reopening decision at the call site; the
+/// reopening half is still computed only for a
+/// seated seat, so an unseated seat never indexes
+/// per-seat state. It complements [`is_seated`] /
+/// [`may_raise_after`], which pin each half this
+/// predicate combines, and [`wager_may_be_offered`],
+/// which joins this decision with another
+/// contender holding chips before a wager is
+/// offered.
+#[cfg(not(dekki_verus))]
+pub fn may_raise_is_admissible(seated: bool, reopened: bool) -> bool {
+    seated && reopened
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an admissible raise to exactly
+// a seated seat for whom action has reopened — admissible
+// only when the seat is seated and action has reopened,
+// and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn may_raise_is_admissible(seated: bool, reopened: bool) -> (result: bool)
+        ensures
+            result == (seated && reopened),
+    {
+        seated && reopened
+    }
+}
