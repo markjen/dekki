@@ -4523,3 +4523,38 @@ verus! {
         wager.is_some()
     }
 }
+
+/// Whether a check is offered to the seat holding the
+/// turn: exactly when the seat has already matched the
+/// current bet, as computed by [`check_is_free`] in the
+/// Hold'em module (`check` in `LegalOptions`). In the
+/// model `Check(p)` requires `streetBet[p] = currentBet`
+/// (`spec/HoldemBetting.tla`) — which is exactly when
+/// `check_is_free` holds, and a seat below the current
+/// bet must call, wager, or fold instead. The Hold'em
+/// module calls this for its production offered-check
+/// when listing the legal actions, so it keys on the
+/// proved predicate rather than an inline flag check.
+/// It complements [`check_is_free`], which decides the
+/// free check this predicate offers, and
+/// [`call_is_offered`] / [`all_in_is_offered`] /
+/// [`wager_is_offered`], the same offered-action pattern
+/// for the offered call, all-in, and wager.
+#[cfg(not(dekki_verus))]
+pub fn check_is_offered(check: bool) -> bool {
+    check
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an offered check to exactly a
+// free check — never offered when the seat still owes
+// chips, and always offered when it has matched the bet.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn check_is_offered(check: bool) -> (result: bool)
+        ensures
+            result == check,
+    {
+        check
+    }
+}

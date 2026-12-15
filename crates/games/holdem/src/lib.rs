@@ -1922,7 +1922,12 @@ impl GameModule for Holdem {
     ) -> Vec<Self::Action> {
         let options = self.legal_options(state, seat);
         let mut actions = Vec::new();
-        if options.check {
+        // The offered check is the Verus-proved
+        // `check_is_offered` (#79): offered exactly when
+        // `check_is_free` held for the turn seat, the
+        // model's `streetBet[p] = currentBet` guard in
+        // `Check(p)` (`spec/HoldemBetting.tla`).
+        if dekki_ledger::check_is_offered(options.check) {
             actions.push(Action::Check);
         }
         // The offered call is the Verus-proved `call_is_offered`

@@ -170,8 +170,9 @@
 //! [`street_is_flop`], the absent-turn predicate
 //! [`turn_is_absent`], the offered-call predicate
 //! [`call_is_offered`], the offered-all-in predicate
-//! [`all_in_is_offered`], and the offered-wager predicate
-//! [`wager_is_offered`] (#79).
+//! [`all_in_is_offered`], the offered-wager predicate
+//! [`wager_is_offered`], and the offered-check predicate
+//! [`check_is_offered`] (#79).
 
 mod verified;
 
@@ -179,7 +180,7 @@ pub use verified::pots::{
     add_credit_amount, aggressor_consistent, all_in_is_call, all_in_is_offered, best_rank,
     betting_is_live, betting_resumes, blind_payment, blind_raise_consistent, blinds_are_valid,
     board_card_count, board_is_complete, burn_card_count, call_is_offered, call_payment,
-    capped_seat_count, capped_seat_value, check_is_free, chips_conserved,
+    capped_seat_count, capped_seat_value, check_is_free, check_is_offered, chips_conserved,
     conserved_total_after_chips, contributes_to_layer, contribution_after_excess_debit,
     contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
     count_contributor, count_winner, current_bet_consistent, drawn_offset_or_first,
