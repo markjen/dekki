@@ -38,9 +38,10 @@ use dekki_ledger::{
     seat_number_is_valid, seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
     stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
     stack_after_showdown_award, stacks_match_seats, starting_stack_is_valid,
-    street_bet_after_moving_to_pot, street_is_river, street_ready_to_close, uncalled_excess_amount,
-    uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
-    wager_may_be_offered, wager_range, wager_target_is_legal, winner_is_eligible, winner_share,
+    street_bet_after_moving_to_pot, street_is_preflop, street_is_river, street_ready_to_close,
+    uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips,
+    wager_is_full, wager_may_be_offered, wager_range, wager_target_is_legal, winner_is_eligible,
+    winner_share,
 };
 use proptest::prelude::*;
 
@@ -3876,4 +3877,17 @@ fn street_is_river_is_exactly_the_river_street() {
     // always the river once the last board card is out.
     assert!(!street_is_river(false));
     assert!(street_is_river(true));
+}
+
+#[test]
+fn street_is_preflop_is_exactly_the_preflop_street() {
+    // The Verus contract (#79) pins preflop-ness to
+    // exactly the preflop street. These cases pin the
+    // same answer at the API the Hold'em module calls
+    // for its contribution, last-acted marker, and
+    // aggressor invariant checks: never preflop once
+    // board cards are out, always preflop on the first
+    // betting street.
+    assert!(!street_is_preflop(false));
+    assert!(street_is_preflop(true));
 }

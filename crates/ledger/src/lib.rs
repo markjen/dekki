@@ -165,7 +165,8 @@
 //! fallback [`drawn_offset_or_first`], and the
 //! hand-complete phase predicate
 //! [`hand_is_complete`], and the river-street predicate
-//! [`street_is_river`] (#79).
+//! [`street_is_river`], and the preflop-street predicate
+//! [`street_is_preflop`] (#79).
 
 mod verified;
 
@@ -192,9 +193,10 @@ pub use verified::pots::{
     seat_number_is_valid, seat_owes_chips, show_order_is_complete, showdown_is_all_in, split_pot,
     stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
     stack_after_showdown_award, stacks_match_seats, starting_stack_is_valid,
-    street_bet_after_moving_to_pot, street_is_river, street_ready_to_close, uncalled_excess_amount,
-    uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips, wager_is_full,
-    wager_may_be_offered, wager_range, wager_target_is_legal, winner_is_eligible, winner_share,
+    street_bet_after_moving_to_pot, street_is_preflop, street_is_river, street_ready_to_close,
+    uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty, wager_additional_chips,
+    wager_is_full, wager_may_be_offered, wager_range, wager_target_is_legal, winner_is_eligible,
+    winner_share,
 };
 
 use std::collections::BTreeMap;
