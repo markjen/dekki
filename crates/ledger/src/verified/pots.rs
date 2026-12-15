@@ -6048,3 +6048,51 @@ verus! {
         config_ok && deal_ok
     }
 }
+
+/// Whether a Hold'em action is admissible at the
+/// `apply` entry: exactly when the hand is not
+/// complete ([`hand_is_complete`]: a complete hand
+/// admits no further action), the acting seat is
+/// seated ([`is_seated`]: the model's seat
+/// membership), and that seat holds the turn
+/// ([`seat_holds_turn`]: the model's `p = turn`
+/// guard shared by every betting action in
+/// `spec/HoldemBetting.tla`), as computed for the
+/// Hold'em module's `apply` entry before the
+/// restored-live-turn check, which still needs a
+/// seated seat to index per-seat state safely. A
+/// complete hand, an unseated seat, and a seat
+/// not holding the turn are all refused before
+/// any action is applied, so the action proceeds
+/// only with all three halves passing, and never
+/// otherwise. The Hold'em module calls this for
+/// its production action admission check at that
+/// entry, so the combined refusal keys on the
+/// proved predicate directly rather than joining
+/// the halves at the call site; the call site
+/// still reports `HandComplete` before
+/// `NotSeated` before `NotYourTurn`, so an action
+/// failing several halves keeps the existing
+/// error precedence. It complements
+/// [`hand_is_complete`] / [`is_seated`] /
+/// [`seat_holds_turn`], which pin each half this
+/// predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn action_is_admissible(hand_complete: bool, seated: bool, holds_turn: bool) -> bool {
+    !hand_complete && seated && holds_turn
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an admissible action to exactly
+// an incomplete hand with a seated turn holder — admissible
+// only when the hand is not complete, the seat is seated,
+// and the seat holds the turn, and never when any fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn action_is_admissible(hand_complete: bool, seated: bool, holds_turn: bool) -> (result: bool)
+        ensures
+            result == (!hand_complete && seated && holds_turn),
+    {
+        !hand_complete && seated && holds_turn
+    }
+}
