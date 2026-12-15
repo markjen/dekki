@@ -19,9 +19,9 @@ use dekki_ledger::{
     aggressor_consistent, aggressors_are_consistent, all_in_is_call, all_in_is_offered,
     automatic_action_is_available, automatic_action_is_unavailable, automatic_check_is_chosen,
     automatic_fold_is_chosen, best_rank, betting_is_live, betting_resumes, blind_payment,
-    blind_raise_consistent, blind_seats_are_ready, blinds_are_valid, board_card_count,
-    board_is_complete, burn_card_count, call_is_offered, call_payment, capped_seat_count,
-    capped_seat_value, check_is_free, check_is_offered, chips_conserved,
+    blind_raise_consistent, blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid,
+    board_card_count, board_is_complete, burn_card_count, call_is_offered, call_payment,
+    capped_seat_count, capped_seat_value, check_is_free, check_is_offered, chips_conserved,
     conserved_total_after_chips, contributes_to_layer, contribution_after_excess_debit,
     contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
     count_contributor, count_winner, current_bet_consistent, drawn_offset_or_first,
@@ -4111,4 +4111,21 @@ fn eligible_seats_are_valid_exactly_when_all_seated_and_none_duplicated() {
     assert!(!eligible_seats_are_valid(true, true));
     assert!(!eligible_seats_are_valid(false, false));
     assert!(!eligible_seats_are_valid(false, true));
+}
+
+#[test]
+fn blind_seats_are_selectable_exactly_when_ready_and_valid() {
+    // The Verus contract (#79) pins selectable blind
+    // seats to exactly the ready half (enough eligible
+    // players, button listed) and the valid half
+    // (every eligible seat seated, none duplicated)
+    // both passing. These cases pin the same answer
+    // at the API the Hold'em module calls for its
+    // blind-seats assertion: either half failing alone
+    // blocks the selection, and only both passing
+    // proceeds.
+    assert!(blind_seats_are_selectable(true, true));
+    assert!(!blind_seats_are_selectable(true, false));
+    assert!(!blind_seats_are_selectable(false, true));
+    assert!(!blind_seats_are_selectable(false, false));
 }

@@ -4874,3 +4874,43 @@ verus! {
         all_seated && !has_duplicate
     }
 }
+
+/// Whether the blind seats are selectable: exactly
+/// when the selection is ready
+/// ([`blind_seats_are_ready`]: enough eligible players
+/// with the button listed among them) and the eligible
+/// seats are valid ([`eligible_seats_are_valid`]:
+/// every eligible seat seated with none duplicated),
+/// as computed for the Hold'em module's blind-seat
+/// selection. Selecting blinds without enough listed
+/// players, or from an eligible set holding an
+/// unseated or duplicated seat, could pick a blind
+/// seat that cannot post (or one seat for both
+/// blinds), so the selection proceeds only with both
+/// halves passing, and never when either one fails.
+/// The Hold'em module calls this for its production
+/// blind-seats assertion, so the combined guard keys
+/// on the proved predicate directly rather than
+/// conjoining the ready and valid halves at the call
+/// site. It complements [`blind_seats_are_ready`] /
+/// [`eligible_seats_are_valid`], which pin each half
+/// this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn blind_seats_are_selectable(ready: bool, valid: bool) -> bool {
+    ready && valid
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning selectable blind seats to
+// exactly the ready and valid halves both passing —
+// selectable only when both pass, and never when
+// either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn blind_seats_are_selectable(ready: bool, valid: bool) -> (result: bool)
+        ensures
+            result == (ready && valid),
+    {
+        ready && valid
+    }
+}
