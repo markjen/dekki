@@ -5779,3 +5779,42 @@ verus! {
         seated_ok && eligible_ok
     }
 }
+
+/// Whether a Hold'em config is valid: exactly when
+/// the blinds are valid ([`blinds_are_valid`]:
+/// `0 < small_blind <= big_blind`) and the starting
+/// stack is valid ([`starting_stack_is_valid`]: at
+/// least one chip per seat), as computed for the
+/// Hold'em module's `Config::validate`. Invalid
+/// blinds and a zero starting stack are both
+/// refused before any hand is dealt, so the deal
+/// proceeds only with both halves passing, and
+/// never otherwise. The Hold'em module calls this
+/// for its production validation check, so the
+/// combined refusal keys on the proved predicate
+/// directly rather than joining the halves at the
+/// call site; the call site still reports
+/// `InvalidBlinds` before `InvalidStartingStack`,
+/// so a config failing both halves keeps the
+/// existing error precedence. It complements
+/// [`blinds_are_valid`] / [`starting_stack_is_valid`],
+/// which pin each half this predicate combines.
+#[cfg(not(dekki_verus))]
+pub const fn config_is_valid(blinds_ok: bool, starting_stack_ok: bool) -> bool {
+    blinds_ok && starting_stack_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning a valid config to exactly
+// both halves passing — valid only when the blinds are
+// valid and the starting stack is valid, and never when
+// either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn config_is_valid(blinds_ok: bool, starting_stack_ok: bool) -> (result: bool)
+        ensures
+            result == (blinds_ok && starting_stack_ok),
+    {
+        blinds_ok && starting_stack_ok
+    }
+}

@@ -151,14 +151,26 @@ impl Config {
         // `blinds_are_valid` (#79): exactly
         // `0 < small_blind <= big_blind`, the ordering
         // `blind_raise_consistent` assumes once dealt.
-        if !dekki_ledger::blinds_are_valid(self.small_blind, self.big_blind) {
-            return Err(Error::InvalidBlinds);
-        }
         // A dealable starting stack is the Verus-proved
         // `starting_stack_is_valid` (#79): at least one
         // chip per seat, so the blinds can be posted.
-        if !dekki_ledger::starting_stack_is_valid(self.starting_stack) {
-            return Err(Error::InvalidStartingStack);
+        // Both halves together are the Verus-proved
+        // `config_is_valid` (#79): the config validates
+        // only when the blinds and the starting stack
+        // are both valid, and never otherwise. The
+        // blinds error still reports first, so a config
+        // failing both halves keeps the existing error
+        // precedence.
+        let blinds_ok = dekki_ledger::blinds_are_valid(self.small_blind, self.big_blind);
+        if !dekki_ledger::config_is_valid(
+            blinds_ok,
+            dekki_ledger::starting_stack_is_valid(self.starting_stack),
+        ) {
+            return Err(if blinds_ok {
+                Error::InvalidStartingStack
+            } else {
+                Error::InvalidBlinds
+            });
         }
         Ok(())
     }
