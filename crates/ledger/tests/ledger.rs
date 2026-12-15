@@ -21,9 +21,9 @@ use dekki_ledger::{
     automatic_fold_is_chosen, best_rank, betting_is_live, betting_resumes, betting_turn_is_live,
     blind_payment, blind_raise_consistent, blind_seats_are_ready, blind_seats_are_selectable,
     blinds_are_valid, board_card_count, board_is_complete, burn_card_count, call_is_offered,
-    call_payment, capped_seat_count, capped_seat_value, check_is_free, check_is_offered,
-    chips_conserved, conserved_total_after_chips, contributes_to_layer,
-    contribution_after_excess_debit, contribution_after_excess_return,
+    call_payment, capped_seat_count, capped_seat_value, card_is_visible_by_reveal_or_default,
+    check_is_free, check_is_offered, chips_conserved, conserved_total_after_chips,
+    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, default_card_is_visible, drawn_offset_or_first, eligible_for_layer,
     eligible_seats_are_valid, extend_layer_amount, fold_is_offered,
@@ -4422,4 +4422,24 @@ fn default_card_is_visible_exactly_by_owner_for_hand_and_public_otherwise() {
     assert!(default_card_is_visible(false, false, true));
     assert!(!default_card_is_visible(false, true, false));
     assert!(!default_card_is_visible(false, false, false));
+}
+
+#[test]
+fn card_is_visible_by_reveal_or_default_exactly_when_either_half_holds() {
+    // The Verus contract (#79) pins overall visibility
+    // to exactly the showdown-reveal half or the
+    // default half. These cases pin the same answer
+    // at the API the Hold'em module calls for its
+    // overall visibility: a rule-authorized showdown
+    // reveal exposes a shown contender's hole cards
+    // to every viewer even when the default rule
+    // hides them, the default rule alone exposes an
+    // owner's hole cards and public zones with no
+    // reveal, and with neither half a card — a folded
+    // or mucked hand, another seat's hole cards, a
+    // hidden zone — stays hidden.
+    assert!(card_is_visible_by_reveal_or_default(true, true));
+    assert!(card_is_visible_by_reveal_or_default(true, false));
+    assert!(card_is_visible_by_reveal_or_default(false, true));
+    assert!(!card_is_visible_by_reveal_or_default(false, false));
 }

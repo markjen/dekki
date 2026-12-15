@@ -5634,3 +5634,52 @@ verus! {
         }
     }
 }
+
+/// Whether a card is visible overall: exactly when
+/// the rule-authorized showdown reveal applies, or
+/// the card is visible under the default rule
+/// ([`default_card_is_visible`]: a hand-zone card to
+/// its owner, a publicly visible zone to everyone).
+/// Neither half is needed when the other holds — a
+/// shown contender's hole cards are visible to every
+/// viewer at a complete hand's showdown even though
+/// the default rule would hide them from non-owners,
+/// and an owner's hole cards and the board stay
+/// visible with no reveal at all — and with neither
+/// half a card stays hidden, so a folded or mucked
+/// hand, another seat's hole cards, and the stock,
+/// burn, kitty, and discard zones never become
+/// visible, as computed for the Hold'em module's
+/// overall visibility check in `card_visible`. The
+/// Hold'em module calls this for its production
+/// visibility check, so the reveal-vs-default
+/// dispatch keys on the proved predicate directly
+/// rather than an inline early return. It
+/// complements
+/// [`showdown_complete_contender_reveal_is_consistent`]
+/// and [`default_card_is_visible`], which pin each
+/// half this predicate joins.
+#[cfg(not(dekki_verus))]
+pub fn card_is_visible_by_reveal_or_default(
+    showdown_reveal_authorized: bool,
+    default_visible: bool,
+) -> bool {
+    showdown_reveal_authorized || default_visible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning overall visibility to exactly
+// the showdown-reveal half or the default half — with
+// neither half a card stays hidden.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn card_is_visible_by_reveal_or_default(
+        showdown_reveal_authorized: bool,
+        default_visible: bool,
+    ) -> (result: bool)
+        ensures
+            result == (showdown_reveal_authorized || default_visible),
+    {
+        showdown_reveal_authorized || default_visible
+    }
+}
