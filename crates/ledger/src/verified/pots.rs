@@ -6586,3 +6586,52 @@ verus! {
         admissible && has_hole_cards
     }
 }
+
+/// Whether a pot-decomposition entry is
+/// admissible in the Hold'em module's
+/// `decompose`: exactly when its seat is
+/// seated ([`is_seated`]) and it is not a
+/// duplicate of an already-recorded entry
+/// ([`seat_is_duplicate`]), as computed
+/// before the entry is recorded. An
+/// unseated seat and a repeat entry are
+/// both refused, so an entry is recorded
+/// only when seated and non-duplicate,
+/// and never otherwise — for each of the
+/// contribution, folded, and rank inputs.
+/// The Hold'em module calls this for its
+/// production input-validation decision
+/// at those gates, so the combined
+/// decision keys on the proved predicate
+/// directly rather than sequencing the
+/// seated and duplicate refusals at each
+/// call site; the duplicate half still
+/// short-circuits on the seated half, so
+/// its scan runs only for a seated seat,
+/// and the call site still chooses the
+/// refusal from the seated half, so an
+/// unseated seat and a seated repeat keep
+/// their distinct errors. It complements
+/// [`is_seated`] / [`seat_is_duplicate`],
+/// which pin each half this predicate
+/// combines.
+#[cfg(not(dekki_verus))]
+pub fn decompose_entry_is_admissible(seated: bool, is_duplicate: bool) -> bool {
+    seated && !is_duplicate
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an admissible decomposition
+// entry to exactly a seated, non-duplicate one —
+// admissible only when both halves hold, and never when
+// either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn decompose_entry_is_admissible(seated: bool, is_duplicate: bool)
+        -> (result: bool)
+        ensures
+            result == (seated && !is_duplicate),
+    {
+        seated && !is_duplicate
+    }
+}

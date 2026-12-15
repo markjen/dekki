@@ -190,15 +190,30 @@ pub fn decompose(
     // folded, or ranked twice. The recorded map/set still does the
     // storing; the guard adds a scan of its keys (at most one prior
     // occurrence can be recorded, since a repeat returns first).
+    // Both halves together are the Verus-proved
+    // `decompose_entry_is_admissible` (#79) for all three inputs:
+    // an entry is recorded only when its seat is seated and not a
+    // duplicate, and never otherwise. The duplicate scan still
+    // short-circuits on the seated half, so it runs only for a
+    // seated seat, and each refusal still keys on the seated half,
+    // so an unseated seat keeps `BadSeat` and a seated repeat
+    // keeps `DuplicateSeat`, exactly as the sequenced checks
+    // refused them.
     let mut contrib: BTreeMap<Seat, u64> = BTreeMap::new();
     for &(seat, amount) in contributions {
-        if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count)) {
-            return Err(PotsError::BadSeat(seat));
-        }
-        if dekki_ledger::seat_is_duplicate(crate::count_u64(
-            contrib.keys().filter(|&recorded| recorded == &seat).count(),
-        )) {
-            return Err(PotsError::DuplicateSeat(seat));
+        let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count));
+        if !dekki_ledger::decompose_entry_is_admissible(
+            seated,
+            seated
+                && dekki_ledger::seat_is_duplicate(crate::count_u64(
+                    contrib.keys().filter(|&recorded| recorded == &seat).count(),
+                )),
+        ) {
+            return Err(if seated {
+                PotsError::DuplicateSeat(seat)
+            } else {
+                PotsError::BadSeat(seat)
+            });
         }
         contrib.insert(seat, amount);
     }
@@ -207,31 +222,43 @@ pub fn decompose(
     }
     let mut folded_set: BTreeSet<Seat> = BTreeSet::new();
     for &seat in folded {
-        if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count)) {
-            return Err(PotsError::BadSeat(seat));
-        }
-        if dekki_ledger::seat_is_duplicate(crate::count_u64(
-            folded_set
-                .iter()
-                .filter(|&recorded| recorded == &seat)
-                .count(),
-        )) {
-            return Err(PotsError::DuplicateSeat(seat));
+        let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count));
+        if !dekki_ledger::decompose_entry_is_admissible(
+            seated,
+            seated
+                && dekki_ledger::seat_is_duplicate(crate::count_u64(
+                    folded_set
+                        .iter()
+                        .filter(|&recorded| recorded == &seat)
+                        .count(),
+                )),
+        ) {
+            return Err(if seated {
+                PotsError::DuplicateSeat(seat)
+            } else {
+                PotsError::BadSeat(seat)
+            });
         }
         folded_set.insert(seat);
     }
     let mut rank_map: BTreeMap<Seat, HandRank> = BTreeMap::new();
     for &(seat, rank) in ranks {
-        if !dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count)) {
-            return Err(PotsError::BadSeat(seat));
-        }
-        if dekki_ledger::seat_is_duplicate(crate::count_u64(
-            rank_map
-                .keys()
-                .filter(|&recorded| recorded == &seat)
-                .count(),
-        )) {
-            return Err(PotsError::DuplicateSeat(seat));
+        let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count));
+        if !dekki_ledger::decompose_entry_is_admissible(
+            seated,
+            seated
+                && dekki_ledger::seat_is_duplicate(crate::count_u64(
+                    rank_map
+                        .keys()
+                        .filter(|&recorded| recorded == &seat)
+                        .count(),
+                )),
+        ) {
+            return Err(if seated {
+                PotsError::DuplicateSeat(seat)
+            } else {
+                PotsError::BadSeat(seat)
+            });
         }
         rank_map.insert(seat, rank);
     }
