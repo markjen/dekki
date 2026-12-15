@@ -5739,3 +5739,43 @@ verus! {
         seated_ok && complete_contender_reveal_ok
     }
 }
+
+/// Whether a button is dealable: exactly when the
+/// button seat is seated ([`is_seated`]: a seat in
+/// `1..=seat_count`) and eligible
+/// ([`seat_is_eligible`]: it holds chips, so it is
+/// dealt in and can hold the button), as computed
+/// for the Hold'em module's dead-button refusal in
+/// `deal_with_button`. An off-table button and a
+/// seated but chipless button are both refused
+/// rather than dealt around — the proper
+/// dead-button advance is not guessed — so the
+/// deal proceeds only with both halves passing,
+/// and never otherwise. The Hold'em module calls
+/// this for its production refusal check, so the
+/// combined refusal keys on the proved predicate
+/// directly rather than joining the halves at the
+/// call site; the call site still short-circuits
+/// on the seated half before reading the stacks,
+/// so an off-table button never indexes past the
+/// table. It complements [`is_seated`] /
+/// [`seat_is_eligible`], which pin each half this
+/// predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn button_is_dealable(seated_ok: bool, eligible_ok: bool) -> bool {
+    seated_ok && eligible_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning a dealable button to exactly
+// both halves passing — dealable only when the button is
+// seated and eligible, and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn button_is_dealable(seated_ok: bool, eligible_ok: bool) -> (result: bool)
+        ensures
+            result == (seated_ok && eligible_ok),
+    {
+        seated_ok && eligible_ok
+    }
+}

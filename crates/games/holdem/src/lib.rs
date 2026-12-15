@@ -1198,11 +1198,21 @@ impl Holdem {
             return Err(Error::TooFewPlayers);
         }
         // Button membership is the Verus-proved `is_seated`
-        // (#79); the stack read stays behind it, so an
-        // off-table button never indexes the stacks.
-        if !dekki_ledger::is_seated(u64::from(button.0), u64::from(seats))
-            || !dekki_ledger::seat_is_eligible(stacks[State::idx(button)])
-        {
+        // (#79) and button eligibility the Verus-proved
+        // `seat_is_eligible` (#79): only a seated button
+        // holding chips can hold the deal, so an off-table
+        // or chipless button is refused rather than dealt
+        // around. Both halves together are the
+        // Verus-proved `button_is_dealable` (#79): the deal
+        // proceeds only when the button is seated and
+        // eligible, and never otherwise. The seated half
+        // still short-circuits before the stack read, so
+        // an off-table button never indexes the stacks.
+        let button_is_seated = dekki_ledger::is_seated(u64::from(button.0), u64::from(seats));
+        if !dekki_ledger::button_is_dealable(
+            button_is_seated,
+            button_is_seated && dekki_ledger::seat_is_eligible(stacks[State::idx(button)]),
+        ) {
             return Err(Error::DeadButtonUnsupported);
         }
         // The issued total is the Verus-proved
