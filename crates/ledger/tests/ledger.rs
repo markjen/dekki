@@ -57,8 +57,8 @@ use dekki_ledger::{
     street_is_preflop, street_is_river, street_ready_to_close, table_shape_is_valid,
     turn_is_absent, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
     viewer_is_hand_owner, wager_additional_chips, wager_is_admissible, wager_is_full,
-    wager_is_offered, wager_may_be_offered, wager_range, wager_target_is_legal, winner_is_eligible,
-    winner_share, zone_is_publicly_visible,
+    wager_is_offered, wager_may_be_offered, wager_range, wager_target_is_legal,
+    winner_is_admissible, winner_is_eligible, winner_share, zone_is_publicly_visible,
 };
 use proptest::prelude::*;
 
@@ -4824,4 +4824,24 @@ fn refund_pot_is_admissible_exactly_when_payee_valid_and_no_winners() {
     assert!(!refund_pot_is_admissible(true, true));
     assert!(!refund_pot_is_admissible(false, false));
     assert!(!refund_pot_is_admissible(false, true));
+}
+
+#[test]
+fn winner_is_admissible_exactly_when_valid_not_duplicate_and_eligible() {
+    // The Verus contract (#79) pins an admissible
+    // pot winner to exactly a valid seat that is
+    // not a duplicate of an earlier winner and is
+    // eligible for the pot. These cases pin the
+    // same answer at the API the Hold'em module
+    // calls at its `credits` winner validation:
+    // only that shape is paid; Seat(0), a repeat,
+    // and an ineligible winner are refused.
+    assert!(winner_is_admissible(true, false, true));
+    assert!(!winner_is_admissible(true, false, false));
+    assert!(!winner_is_admissible(true, true, true));
+    assert!(!winner_is_admissible(true, true, false));
+    assert!(!winner_is_admissible(false, false, true));
+    assert!(!winner_is_admissible(false, false, false));
+    assert!(!winner_is_admissible(false, true, true));
+    assert!(!winner_is_admissible(false, true, false));
 }
