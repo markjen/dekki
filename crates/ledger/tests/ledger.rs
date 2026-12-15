@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, action_is_admissible,
     add_credit_amount, aggressor_consistent, aggressors_are_consistent, all_in_call_is_admissible,
-    all_in_is_call, all_in_is_offered, automatic_action_is_available,
+    all_in_is_admissible, all_in_is_call, all_in_is_offered, automatic_action_is_available,
     automatic_action_is_unavailable, automatic_check_is_chosen, automatic_fold_is_chosen,
     best_rank, betting_is_live, betting_resumes, betting_turn_is_live, blind_payment,
     blind_raise_consistent, blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid,
@@ -4725,4 +4725,21 @@ fn wager_is_admissible_exactly_when_offered_and_target_legal() {
     assert!(!wager_is_admissible(true, false));
     assert!(!wager_is_admissible(false, true));
     assert!(!wager_is_admissible(false, false));
+}
+
+#[test]
+fn all_in_is_admissible_exactly_when_call_admissible_or_wager_shaped() {
+    // The Verus contract (#79) pins an admissible
+    // all-in to exactly a call-admissible all-in
+    // or a wager-shaped one. These cases pin the
+    // same answer at the API the Hold'em module
+    // calls at its `apply` AllIn dispatch: both
+    // shapes are admitted (the wager shape still
+    // faces the wager check downstream); the one
+    // refusal is a call-shaped all-in that is
+    // not call-admissible.
+    assert!(all_in_is_admissible(true, true));
+    assert!(all_in_is_admissible(true, false));
+    assert!(!all_in_is_admissible(false, true));
+    assert!(all_in_is_admissible(false, false));
 }

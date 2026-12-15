@@ -6390,3 +6390,53 @@ verus! {
         may_be_offered && target_legal
     }
 }
+
+/// Whether an all-in is admitted at the
+/// Hold'em module's `apply` AllIn dispatch:
+/// exactly when it proceeds as a call
+/// ([`all_in_call_is_admissible`]: call-shaped
+/// and the seat owes chips, the model's
+/// `Call(p)` case at `target = maxTarget` in
+/// `spec/HoldemBetting.tla`) or it is
+/// wager-shaped (not [`all_in_is_call`]: the
+/// target exceeds the current bet, the model's
+/// `WagerTo(p, maxTarget)` case, still subject
+/// to the wager check downstream), as computed
+/// before the all-in moves any chips. The one
+/// refused shape is a call-shaped all-in that
+/// is not call-admissible — a seat owing
+/// nothing — so the all-in proceeds only in
+/// the call or wager shape, and never
+/// otherwise. The Hold'em module calls this
+/// for its production all-in dispatch at that
+/// gate, so the combined decision keys on the
+/// proved predicate directly rather than
+/// sequencing the call branch and the refusal
+/// at the call site; the all-in target is
+/// still computed first, so the errors still
+/// report the target's overflow refusal before
+/// the illegal-action refusal, keeping the
+/// existing error precedence. It complements
+/// [`all_in_call_is_admissible`] /
+/// [`all_in_is_call`], which pin each half
+/// this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn all_in_is_admissible(call_admissible: bool, is_call: bool) -> bool {
+    call_admissible || !is_call
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an admissible all-in to exactly
+// a call-admissible all-in or a wager-shaped one —
+// admissible only in those shapes, and never for a
+// call-shaped all-in that is not call-admissible.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn all_in_is_admissible(call_admissible: bool, is_call: bool)
+        -> (result: bool)
+        ensures
+            result == (call_admissible || !is_call),
+    {
+        call_admissible || !is_call
+    }
+}

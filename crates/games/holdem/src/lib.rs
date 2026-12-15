@@ -2434,11 +2434,25 @@ impl GameModule for Holdem {
                 // call-shaped and the seat owes chips; a
                 // call-shaped all-in owing nothing still
                 // refuses below, and a wager-shaped all-in is
-                // unchanged.
+                // unchanged. That with the call shape is the
+                // Verus-proved `all_in_is_admissible` (#79):
+                // the all-in is admitted only as a
+                // call-admissible call or as a wager-shaped
+                // all-in (still subject to `check_wager`
+                // below), and a call-shaped all-in owing
+                // nothing is refused. The target above is
+                // still computed first, so its overflow
+                // refusal still precedes the illegal-action
+                // refusal, keeping the existing error
+                // precedence.
                 let all_in_is_call = dekki_ledger::all_in_is_call(target, next.current_bet);
                 let owes_chips =
                     dekki_ledger::seat_owes_chips(next.street_bet[i], next.current_bet);
-                if dekki_ledger::all_in_call_is_admissible(all_in_is_call, owes_chips) {
+                let call_admissible =
+                    dekki_ledger::all_in_call_is_admissible(all_in_is_call, owes_chips);
+                if !dekki_ledger::all_in_is_admissible(call_admissible, all_in_is_call) {
+                    return Err(Error::IllegalAction);
+                } else if call_admissible {
                     // All-in call (possibly short): the stack does not
                     // cover what is owed.
                     let paid = next.stacks[i];
@@ -2450,8 +2464,6 @@ impl GameModule for Holdem {
                         street_total: next.street_bet[i],
                         all_in: true,
                     });
-                } else if all_in_is_call {
-                    return Err(Error::IllegalAction);
                 } else {
                     let (delta, full_raise) = self.check_wager(&next, seat, target)?;
                     self.move_to_pot(&mut next, seat, delta)?;
