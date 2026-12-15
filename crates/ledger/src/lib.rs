@@ -267,7 +267,9 @@
 //! refund-pot-is-admissible predicate
 //! [`refund_pot_is_admissible`], and the
 //! winner-is-admissible predicate
-//! [`winner_is_admissible`] (#79).
+//! [`winner_is_admissible`], and the
+//! winnerless-pot-is-refused predicate
+//! [`winnerless_pot_is_refused`] (#79).
 
 mod verified;
 
@@ -315,7 +317,8 @@ pub use verified::pots::{
     turn_is_absent, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
     viewer_is_hand_owner, wager_additional_chips, wager_is_admissible, wager_is_full,
     wager_is_offered, wager_may_be_offered, wager_range, wager_target_is_legal,
-    winner_is_admissible, winner_is_eligible, winner_share, zone_is_publicly_visible,
+    winner_is_admissible, winner_is_eligible, winner_share, winnerless_pot_is_refused,
+    zone_is_publicly_visible,
 };
 
 use std::collections::BTreeMap;
