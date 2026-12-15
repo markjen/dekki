@@ -16,12 +16,12 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId, add_credit_amount,
-    aggressor_consistent, all_in_is_call, all_in_is_offered, automatic_action_is_available,
-    automatic_action_is_unavailable, automatic_check_is_chosen, automatic_fold_is_chosen,
-    best_rank, betting_is_live, betting_resumes, blind_payment, blind_raise_consistent,
-    blinds_are_valid, board_card_count, board_is_complete, burn_card_count, call_is_offered,
-    call_payment, capped_seat_count, capped_seat_value, check_is_free, check_is_offered,
-    chips_conserved, conserved_total_after_chips, contributes_to_layer,
+    aggressor_consistent, aggressors_are_consistent, all_in_is_call, all_in_is_offered,
+    automatic_action_is_available, automatic_action_is_unavailable, automatic_check_is_chosen,
+    automatic_fold_is_chosen, best_rank, betting_is_live, betting_resumes, blind_payment,
+    blind_raise_consistent, blinds_are_valid, board_card_count, board_is_complete, burn_card_count,
+    call_is_offered, call_payment, capped_seat_count, capped_seat_value, check_is_free,
+    check_is_offered, chips_conserved, conserved_total_after_chips, contributes_to_layer,
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, drawn_offset_or_first, eligible_for_layer, extend_layer_amount,
@@ -4049,4 +4049,19 @@ fn automatic_action_is_unavailable_exactly_when_neither_check_nor_fold_offered()
             );
         }
     }
+}
+
+#[test]
+fn aggressors_are_consistent_exactly_when_both_aggressor_checks_pass() {
+    // The Verus contract (#79) pins consistent
+    // aggressors to exactly both the river-aggressor
+    // and last-aggressor checks passing. These cases
+    // pin the same answer at the API the Hold'em module
+    // calls for its live-turn guard: either check
+    // failing alone refuses the state, and only with
+    // both passing are the aggressors consistent.
+    assert!(aggressors_are_consistent(true, true));
+    assert!(!aggressors_are_consistent(true, false));
+    assert!(!aggressors_are_consistent(false, true));
+    assert!(!aggressors_are_consistent(false, false));
 }

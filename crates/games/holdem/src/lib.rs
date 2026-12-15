@@ -621,7 +621,12 @@ impl State {
             self.config.big_blind,
             seated_aggressor.map_or(0, |aggressor| self.stacks[Self::idx(aggressor)]),
         );
-        if !river_aggressor_ok || !aggressor_ok {
+        // Both aggressor invariants together are the
+        // Verus-proved `aggressors_are_consistent` (#79):
+        // the live turn proceeds only when the
+        // river-aggressor and last-aggressor checks both
+        // pass, and either failing refuses the state.
+        if !dekki_ledger::aggressors_are_consistent(river_aggressor_ok, aggressor_ok) {
             return false;
         }
         // Chip conservation is checked by the Verus-proved
