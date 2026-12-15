@@ -5683,3 +5683,59 @@ verus! {
         showdown_reveal_authorized || default_visible
     }
 }
+
+/// Whether a showdown seated complete-contender
+/// reveal is consistent: exactly when the hand
+/// owner is seated ([`is_seated`]: a seat in
+/// `1..=seat_count`) and the seat's showdown
+/// complete-contender reveal is consistent
+/// ([`showdown_complete_contender_reveal_is_consistent`]:
+/// a complete hand, a non-folded contender listed
+/// among the shown seats and absent from the
+/// mucked list), as computed for the Hold'em
+/// module's showdown reveal check in
+/// `card_visible`. A restored or hand-built state
+/// naming an unseated owner in `shown` exposes
+/// nothing, and a seated owner still reveals only
+/// with a consistent complete-contender reveal,
+/// so the reveal proceeds only with both halves
+/// passing, and never otherwise. Engine states
+/// only ever name seated owners, so the seated
+/// half never fires there. The Hold'em module
+/// calls this for its production reveal check, so
+/// the combined refusal keys on the proved
+/// predicate directly rather than joining the
+/// halves at the call site; the call site still
+/// short-circuits on the seated half before
+/// reading the folded array, so an unseated owner
+/// never indexes past the table. It complements
+/// [`is_seated`] /
+/// [`showdown_complete_contender_reveal_is_consistent`],
+/// which pin each half this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn showdown_seated_complete_contender_reveal_is_consistent(
+    seated_ok: bool,
+    complete_contender_reveal_ok: bool,
+) -> bool {
+    seated_ok && complete_contender_reveal_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning a consistent showdown
+// seated complete-contender reveal to exactly both
+// halves passing — seated-complete-contender-reveal-
+// consistent only when the owner is seated and the
+// complete-contender reveal is consistent, and never
+// when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn showdown_seated_complete_contender_reveal_is_consistent(
+        seated_ok: bool,
+        complete_contender_reveal_ok: bool,
+    ) -> (result: bool)
+        ensures
+            result == (seated_ok && complete_contender_reveal_ok),
+    {
+        seated_ok && complete_contender_reveal_ok
+    }
+}

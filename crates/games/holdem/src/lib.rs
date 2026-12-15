@@ -2300,82 +2300,93 @@ impl GameModule for Holdem {
         // `card_is_visible_by_reveal_or_default` (#79):
         // the card is visible exactly when either half
         // holds, and hidden when neither does.
-        let showdown_reveal_authorized = if let Some(Outcome::Showdown(showdown)) =
-            &state.outcome
-            && let Some(Zone::Hand(owner)) = cards.zone_of(card)
-            // Seat membership is the Verus-proved `is_seated`
-            // (#79): only a seat in `1..=seats()` can have its
-            // hole cards revealed, so a restored or hand-built
-            // state naming an unseated owner in `shown` never
-            // exposes that hand (and never indexes the folded
-            // array past the table).
-            && dekki_ledger::is_seated(u64::from(owner.0), u64::from(state.seats()))
-            // Contender membership is the Verus-proved
-            // `seat_is_contender` (#79): only a non-folded
-            // contender's hole cards can be rule-revealed, so
-            // a folded seat named in a restored `shown` list
-            // stays hidden exactly as the inline flag read
-            // kept it.
-            // Shown membership is the Verus-proved
-            // `seat_is_shown` (#79): only a seat listed
-            // among the shown seats has its hole cards
-            // revealed to everyone, so a mucked or folded
-            // hand absent from the list stays hidden.
-            // Mucked membership is the Verus-proved
-            // `seat_is_mucked` (#79): a seat listed among
-            // the mucked seats keeps its hole cards hidden
-            // even if a restored or hand-built state also
-            // lists it among the shown seats, so the
-            // mucking rule cannot be undone by the stored
-            // lists alone. Engine states keep shown and
-            // mucked disjoint, so this gate never fires
-            // there. Both halves together are the
-            // Verus-proved `showdown_reveal_is_consistent`
-            // (#79): the reveal proceeds only when the
-            // seat is shown and not mucked, and never
-            // otherwise. Both halves together with
-            // contender membership are the
-            // Verus-proved
-            // `showdown_contender_reveal_is_consistent`
-            // (#79): the reveal proceeds only when
-            // the seat is a contender and its
-            // showdown reveal is consistent, and
-            // never otherwise. Both halves together
-            // with hand completeness are the
-            // Verus-proved
-            // `showdown_complete_contender_reveal_is_consistent`
-            // (#79): the reveal proceeds only when
-            // the hand is complete and the seat's
-            // contender reveal is consistent, and
-            // never otherwise. The `is_seated` gate
-            // above still short-circuits before the
-            // folded-array read, so an unseated owner
-            // never indexes past the table.
-            && dekki_ledger::showdown_complete_contender_reveal_is_consistent(
-                dekki_ledger::hand_is_complete(state.phase == Phase::Complete),
-                dekki_ledger::showdown_contender_reveal_is_consistent(
-                    dekki_ledger::seat_is_contender(state.folded[State::idx(owner)]),
-                    dekki_ledger::showdown_reveal_is_consistent(
-                    dekki_ledger::seat_is_shown(count_u64(
-                        showdown
-                            .shown
-                            .iter()
-                            .filter(|&shown| shown == &owner)
-                            .count(),
-                    )),
-                    dekki_ledger::seat_is_mucked(count_u64(
-                        showdown
-                            .mucked
-                            .iter()
-                            .filter(|&mucked| mucked == &owner)
-                            .count(),
-                    )),
-                    ),
-                ),
-            ) {
-            true
-        } else {
-            false
+        let showdown_reveal_authorized = match (&state.outcome, cards.zone_of(card)) {
+            (Some(Outcome::Showdown(showdown)), Some(Zone::Hand(owner))) => {
+                // Seat membership is the Verus-proved `is_seated`
+                // (#79): only a seat in `1..=seats()` can have its
+                // hole cards revealed, so a restored or hand-built
+                // state naming an unseated owner in `shown` never
+                // exposes that hand (and never indexes the folded
+                // array past the table).
+                let owner_is_seated =
+                    dekki_ledger::is_seated(u64::from(owner.0), u64::from(state.seats()));
+                // Contender membership is the Verus-proved
+                // `seat_is_contender` (#79): only a non-folded
+                // contender's hole cards can be rule-revealed, so
+                // a folded seat named in a restored `shown` list
+                // stays hidden exactly as the inline flag read
+                // kept it.
+                // Shown membership is the Verus-proved
+                // `seat_is_shown` (#79): only a seat listed
+                // among the shown seats has its hole cards
+                // revealed to everyone, so a mucked or folded
+                // hand absent from the list stays hidden.
+                // Mucked membership is the Verus-proved
+                // `seat_is_mucked` (#79): a seat listed among
+                // the mucked seats keeps its hole cards hidden
+                // even if a restored or hand-built state also
+                // lists it among the shown seats, so the
+                // mucking rule cannot be undone by the stored
+                // lists alone. Engine states keep shown and
+                // mucked disjoint, so this gate never fires
+                // there. Both halves together are the
+                // Verus-proved `showdown_reveal_is_consistent`
+                // (#79): the reveal proceeds only when the
+                // seat is shown and not mucked, and never
+                // otherwise. Both halves together with
+                // contender membership are the
+                // Verus-proved
+                // `showdown_contender_reveal_is_consistent`
+                // (#79): the reveal proceeds only when
+                // the seat is a contender and its
+                // showdown reveal is consistent, and
+                // never otherwise. Both halves together
+                // with hand completeness are the
+                // Verus-proved
+                // `showdown_complete_contender_reveal_is_consistent`
+                // (#79): the reveal proceeds only when
+                // the hand is complete and the seat's
+                // contender reveal is consistent, and
+                // never otherwise. Both halves together
+                // with seat membership are the
+                // Verus-proved
+                // `showdown_seated_complete_contender_reveal_is_consistent`
+                // (#79): the reveal proceeds only when
+                // the owner is seated and the seat's
+                // complete-contender reveal is
+                // consistent, and never otherwise. The
+                // seated half still short-circuits
+                // before the folded-array read below,
+                // so an unseated owner never indexes
+                // past the table.
+                dekki_ledger::showdown_seated_complete_contender_reveal_is_consistent(
+                    owner_is_seated,
+                    owner_is_seated
+                        && dekki_ledger::showdown_complete_contender_reveal_is_consistent(
+                            dekki_ledger::hand_is_complete(state.phase == Phase::Complete),
+                            dekki_ledger::showdown_contender_reveal_is_consistent(
+                                dekki_ledger::seat_is_contender(state.folded[State::idx(owner)]),
+                                dekki_ledger::showdown_reveal_is_consistent(
+                                    dekki_ledger::seat_is_shown(count_u64(
+                                        showdown
+                                            .shown
+                                            .iter()
+                                            .filter(|&shown| shown == &owner)
+                                            .count(),
+                                    )),
+                                    dekki_ledger::seat_is_mucked(count_u64(
+                                        showdown
+                                            .mucked
+                                            .iter()
+                                            .filter(|&mucked| mucked == &owner)
+                                            .count(),
+                                    )),
+                                ),
+                            ),
+                        ),
+                )
+            }
+            _ => false,
         };
         // Default visibility is the Verus-proved
         // `default_card_is_visible` (#79): outside the
