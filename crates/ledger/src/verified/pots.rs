@@ -4802,3 +4802,39 @@ verus! {
         hand_complete || !holds_turn
     }
 }
+
+/// Whether the blind seats are ready to be picked:
+/// exactly when enough players are eligible
+/// ([`has_enough_players`]) and the button is listed
+/// among the eligible seats
+/// ([`seat_is_listed_eligible`]), as computed for the
+/// Hold'em module's blind-seat selection. The blinds
+/// need a pair to post them and a button holding
+/// chips, so the selection proceeds only with both
+/// checks passing, and never when either one fails.
+/// The Hold'em module calls this for its production
+/// blind-seats assertion, so the combined readiness
+/// keys on the proved predicate directly rather than
+/// conjoining the player-count and button-listing
+/// checks at the call site. It complements
+/// [`has_enough_players`] / [`seat_is_listed_eligible`],
+/// which pin each check this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn blind_seats_are_ready(enough_players: bool, button_listed: bool) -> bool {
+    enough_players && button_listed
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning ready blind seats to exactly
+// both checks passing — ready only when enough players
+// are eligible and the button is listed among them, and
+// never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn blind_seats_are_ready(enough_players: bool, button_listed: bool) -> (result: bool)
+        ensures
+            result == (enough_players && button_listed),
+    {
+        enough_players && button_listed
+    }
+}

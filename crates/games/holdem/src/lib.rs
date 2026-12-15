@@ -995,19 +995,23 @@ impl Holdem {
         // Enough players is the Verus-proved
         // `has_enough_players` (#79): at least two eligible
         // seats, so the blinds have a pair to post them.
+        // Button listing is the Verus-proved
+        // `seat_is_listed_eligible` (#79): the button must
+        // be listed among the eligible seats, so a seat
+        // holding no chips can never hold the button.
+        // Both together are the Verus-proved
+        // `blind_seats_are_ready` (#79): the selection
+        // proceeds only with enough eligible players and
+        // the button listed among them.
         assert!(
-            dekki_ledger::has_enough_players(count_u64(eligible.len()))
-                // The same Verus-proved
-                // `seat_is_listed_eligible` (#79): the
-                // button must be listed among the
-                // eligible seats, so a seat holding no
-                // chips can never hold the button.
-                && dekki_ledger::seat_is_listed_eligible(count_u64(
+            dekki_ledger::blind_seats_are_ready(
+                dekki_ledger::has_enough_players(count_u64(eligible.len())),
+                dekki_ledger::seat_is_listed_eligible(count_u64(
                     eligible.iter().filter(|&listed| listed == &button).count(),
-                ))
-                && eligible.iter().all(|seat| {
-                    dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count))
-                })
+                )),
+            ) && eligible
+                .iter()
+                .all(|seat| { dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count)) })
                 && eligible.iter().enumerate().all(|(index, seat)| {
                     // Duplicate-seat is the Verus-proved
                     // `seat_is_duplicate` (#79): a seat listed
