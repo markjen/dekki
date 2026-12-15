@@ -1978,8 +1978,13 @@ impl GameModule for Holdem {
         // `automatic_check_is_chosen` /
         // `automatic_fold_is_chosen` (#79): check if free,
         // else fold (rules §4.4) — a seat that has matched
-        // the current bet checks rather than folding.
-        if dekki_ledger::automatic_check_is_chosen(options.check, options.fold) {
+        // the current bet checks rather than folding. A
+        // seat offered neither has no automatic action:
+        // the Verus-proved `automatic_action_is_available`
+        // (#79).
+        if !dekki_ledger::automatic_action_is_available(options.check, options.fold) {
+            None
+        } else if dekki_ledger::automatic_check_is_chosen(options.check, options.fold) {
             Some(Action::Check)
         } else if dekki_ledger::automatic_fold_is_chosen(options.check, options.fold) {
             Some(Action::Fold)
