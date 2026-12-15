@@ -269,7 +269,9 @@
 //! winner-is-admissible predicate
 //! [`winner_is_admissible`], and the
 //! winnerless-pot-is-refused predicate
-//! [`winnerless_pot_is_refused`] (#79).
+//! [`winnerless_pot_is_refused`], and the
+//! layer-is-refunded predicate
+//! [`layer_is_refunded`] (#79).
 
 mod verified;
 
@@ -293,7 +295,7 @@ pub use verified::pots::{
     has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
     has_winner, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
     is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
-    last_acted_marker_consistent, layer_amount, legal_options_are_admissible,
+    last_acted_marker_consistent, layer_amount, layer_is_refunded, legal_options_are_admissible,
     legal_options_are_blocked, live_action_is_admissible, live_legal_options_are_admissible,
     live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
     live_turn_bet_is_consistent, live_turn_chips_are_consistent,

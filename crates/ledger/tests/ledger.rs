@@ -34,7 +34,7 @@ use dekki_ledger::{
     hand_must_reveal, has_contribution_level, has_eligible_contender, has_enough_players,
     has_ranked_contender, has_run_contributor, has_winner, hole_card_count, hole_hand_is_complete,
     is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
-    issued_total_after_stack, last_acted_marker_consistent, layer_amount,
+    issued_total_after_stack, last_acted_marker_consistent, layer_amount, layer_is_refunded,
     legal_options_are_admissible, legal_options_are_blocked, live_action_is_admissible,
     live_legal_options_are_admissible, live_turn_action_is_consistent,
     live_turn_aggressors_are_consistent, live_turn_bet_is_consistent,
@@ -4862,4 +4862,24 @@ fn winnerless_pot_is_refused_exactly_when_no_winner_and_holds_chips() {
     assert!(!winnerless_pot_is_refused(false, false));
     assert!(!winnerless_pot_is_refused(true, true));
     assert!(!winnerless_pot_is_refused(true, false));
+}
+
+#[test]
+fn layer_is_refunded_exactly_when_single_contributor_or_no_eligible_contender() {
+    // The Verus contract (#79) pins a refunded
+    // layer to exactly one with a single
+    // contributor or no eligible contender.
+    // These cases pin the same answer at the
+    // API the Hold'em module calls at its
+    // `finish_layer` refund gate: a lone
+    // contributor refunds whether or not it is
+    // eligible, a multi-contributor layer with
+    // nobody eligible refunds instead of
+    // dropping chips, and only a
+    // multi-contributor layer with an eligible
+    // contender proceeds to winner selection.
+    assert!(layer_is_refunded(true, true));
+    assert!(layer_is_refunded(true, false));
+    assert!(layer_is_refunded(false, false));
+    assert!(!layer_is_refunded(false, true));
 }

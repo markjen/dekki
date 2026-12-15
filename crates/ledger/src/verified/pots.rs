@@ -6783,3 +6783,54 @@ verus! {
         !has_winners && holds_chips
     }
 }
+
+/// Whether a decomposed pot layer is refunded
+/// in the Hold'em module's `finish_layer`
+/// instead of going to winner selection:
+/// exactly when it has a single contributor
+/// ([`is_refund_layer`]: a lone contributor's
+/// chips were never called, the model's
+/// `Refund`) or no eligible contender can win
+/// it ([`has_eligible_contender`] failing:
+/// with nobody eligible there is no winner to
+/// select, so the layer refunds to its first
+/// contributor instead of dropping its
+/// chips), as computed before winners are
+/// selected. A multi-contributor layer with
+/// at least one eligible contender proceeds
+/// to winner selection. The Hold'em module
+/// calls this for its production layer-refund
+/// decision at that gate, so the combined
+/// decision keys on the proved predicate
+/// directly rather than sequencing the
+/// single-contributor and eligible-contender
+/// checks at the call site; the eligible half
+/// still short-circuits on the
+/// single-contributor half, so it is computed
+/// only for a multi-contributor layer, and
+/// both refund shapes keep the identical pot
+/// (amount, eligible set, no winners, refund
+/// to the first contributor). It complements
+/// [`is_refund_layer`] /
+/// [`has_eligible_contender`], which pin each
+/// half this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn layer_is_refunded(single_contributor: bool, has_eligible: bool) -> bool {
+    single_contributor || !has_eligible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning a refunded layer to exactly
+// one with a single contributor or no eligible contender
+// — refunded when either half holds, and never when
+// neither does.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn layer_is_refunded(single_contributor: bool, has_eligible: bool)
+        -> (result: bool)
+        ensures
+            result == (single_contributor || !has_eligible),
+    {
+        single_contributor || !has_eligible
+    }
+}
