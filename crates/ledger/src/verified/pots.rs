@@ -6926,3 +6926,50 @@ verus! {
         has_river_aggressor && is_listed_contender
     }
 }
+
+/// Whether the open run in the Hold'em
+/// module's `decompose` is flushed into a
+/// layer before a new segment starts a run:
+/// exactly when the segment does not merge
+/// into the current run
+/// ([`segment_merges_into_run`]: a changed
+/// contributor set ends the run) and the
+/// run is open ([`has_run_contributor`]:
+/// before the first level there is no run
+/// to flush), as computed before the
+/// segment extends the new run. A merging
+/// segment keeps extending the open run,
+/// and a non-merging segment with no open
+/// run simply starts the first run, exactly
+/// as the nested inline checks behaved. The
+/// Hold'em module calls this for its
+/// production flush decision at that gate,
+/// so the combined decision keys on the
+/// proved predicate directly rather than
+/// sequencing the merge and open-run checks
+/// at the call site; every non-merging
+/// segment still starts a new run below,
+/// flushed or not. It complements
+/// [`segment_merges_into_run`] and
+/// [`has_run_contributor`], which pin the
+/// two halves this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn open_run_is_flushed(segment_merges: bool, run_open: bool) -> bool {
+    !segment_merges && run_open
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an open run flushing to
+// exactly a non-merging segment over an open run —
+// flushed only when both halves hold, and never when
+// the segment merges or no run is open.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn open_run_is_flushed(segment_merges: bool, run_open: bool)
+        -> (result: bool)
+        ensures
+            result == (!segment_merges && run_open),
+    {
+        !segment_merges && run_open
+    }
+}

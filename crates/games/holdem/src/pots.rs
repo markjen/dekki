@@ -334,10 +334,15 @@ pub fn decompose(
                 }),
         );
         if !segment_merges {
-            // The same Verus-proved `has_run_contributor`
-            // (#79) as `run_open` above: only an open run
-            // flushes into a layer.
-            if run_open {
+            // Both halves together are the Verus-proved
+            // `open_run_is_flushed` (#79): the previous
+            // run flushes into a layer exactly when the
+            // segment does not merge and the run is
+            // open, and never otherwise — the first
+            // segment, with no run open, flushes
+            // nothing and simply starts a run below,
+            // exactly as the nested checks behaved.
+            if dekki_ledger::open_run_is_flushed(segment_merges, run_open) {
                 pots.push(finish_layer(
                     run_amount,
                     prev_level,

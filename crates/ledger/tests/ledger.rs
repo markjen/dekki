@@ -42,8 +42,8 @@ use dekki_ledger::{
     live_turn_contributions_are_consistent, live_turn_is_admissible, live_turn_is_consistent,
     live_turn_markers_are_consistent, live_turn_unseated_are_consistent, max_wager_target,
     may_raise_after, may_raise_is_admissible, min_full_wager_target, next_clockwise_seat,
-    next_last_full_raise, odd_chip_distance, offered_all_in_total, opening_current_bet,
-    pot_holds_chips, refund_pot_is_admissible, river_aggressor_consistent,
+    next_last_full_raise, odd_chip_distance, offered_all_in_total, open_run_is_flushed,
+    opening_current_bet, pot_holds_chips, refund_pot_is_admissible, river_aggressor_consistent,
     river_aggressor_shows_first, same_contributor_membership, seat_can_act, seat_count_is_valid,
     seat_has_hole_cards, seat_holds_turn, seat_index_from_number, seat_is_after_button,
     seat_is_all_in, seat_is_candidate, seat_is_contender, seat_is_contributor, seat_is_duplicate,
@@ -4920,4 +4920,21 @@ fn river_aggressor_shows_first_exactly_when_present_and_listed_contender() {
     assert!(!river_aggressor_shows_first(true, false));
     assert!(!river_aggressor_shows_first(false, true));
     assert!(!river_aggressor_shows_first(false, false));
+}
+
+#[test]
+fn open_run_is_flushed_exactly_when_segment_does_not_merge_and_run_open() {
+    // The Verus contract (#79) pins an open
+    // run flushing to exactly a non-merging
+    // segment over an open run. These cases
+    // pin the same answer at the API the
+    // Hold'em module calls at its `decompose`
+    // flush gate: only that shape flushes;
+    // a merging segment keeps extending the
+    // run, and with no open run the first
+    // segment simply starts one.
+    assert!(open_run_is_flushed(false, true));
+    assert!(!open_run_is_flushed(false, false));
+    assert!(!open_run_is_flushed(true, true));
+    assert!(!open_run_is_flushed(true, false));
 }
