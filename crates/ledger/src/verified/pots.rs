@@ -9246,3 +9246,53 @@ verus! {
         !blinds_ok
     }
 }
+
+/// Whether a showdown contender is
+/// dropped before ranking in the
+/// Hold'em module's
+/// `evaluate_showdown`: exactly
+/// when the contender is not
+/// rankable — not admissible
+/// ([`contender_is_admissible`]
+/// fails: unseated or a duplicate)
+/// or without hole cards
+/// ([`seat_has_hole_cards`]
+/// fails). Only an admissible
+/// contender with hole cards is
+/// ranked; every other shape is
+/// dropped, so a degenerate
+/// contender is never evaluated
+/// or asked to reveal. The
+/// Hold'em module calls this for
+/// its production drop decision,
+/// so the decision keys on the
+/// proved predicate directly
+/// rather than the bare negation
+/// of [`contender_is_rankable`],
+/// whose admissible halves this
+/// predicate complements. The
+/// hole-card half still
+/// short-circuits on the
+/// admissible half at the call
+/// site, so its scan runs only
+/// for an admissible contender.
+#[cfg(not(dekki_verus))]
+pub const fn contender_drop_is_chosen(admissible: bool, has_hole_cards: bool) -> bool {
+    !(admissible && has_hole_cards)
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the showdown contender drop
+// being chosen to exactly the contender not being
+// rankable — chosen when either half fails, and never
+// when both hold.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn contender_drop_is_chosen(admissible: bool, has_hole_cards: bool)
+        -> (result: bool)
+        ensures
+            result == !(admissible && has_hole_cards),
+    {
+        !(admissible && has_hole_cards)
+    }
+}
