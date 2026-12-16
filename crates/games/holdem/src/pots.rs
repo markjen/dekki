@@ -347,8 +347,15 @@ pub fn decompose(
     // Whether any layer exists to build is the Verus-proved
     // `has_contribution_level` (#79): with no distinct
     // positive level every contribution was zero, so there
-    // are no chips to slice into pots.
-    if !dekki_ledger::has_contribution_level(crate::count_u64(levels.len())) {
+    // are no chips to slice into pots. The empty-result
+    // decision itself is likewise the Verus-proved
+    // `empty_decompose_is_chosen` (#79): chosen exactly when
+    // no level remains, and never otherwise, so the early
+    // return keys on the proved predicate rather than the
+    // bare negation of `has_contribution_level`.
+    if dekki_ledger::empty_decompose_is_chosen(dekki_ledger::has_contribution_level(
+        crate::count_u64(levels.len()),
+    )) {
         return Ok(Vec::new());
     }
 

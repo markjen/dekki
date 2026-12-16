@@ -9506,3 +9506,47 @@ verus! {
         !is_complete
     }
 }
+
+/// Whether the empty decomposition
+/// result is chosen in the
+/// Hold'em module's `decompose`:
+/// exactly when no distinct
+/// positive contribution level
+/// remains ([`has_contribution_level`]
+/// fails), so every contribution
+/// was zero and there are no
+/// chips to slice into main or
+/// side pots. With at least one
+/// level the empty result is
+/// never chosen and the
+/// run-merging loop proceeds
+/// exactly as before. The
+/// Hold'em module calls this for
+/// its production empty-result
+/// decision, so the decision
+/// keys on the proved predicate
+/// directly rather than the bare
+/// negation of
+/// [`has_contribution_level`],
+/// whose any-level half this
+/// predicate complements.
+#[cfg(not(dekki_verus))]
+pub const fn empty_decompose_is_chosen(has_level: bool) -> bool {
+    !has_level
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the empty decomposition result
+// being chosen to exactly no distinct positive contribution
+// level remaining — chosen when the any-level half does
+// not hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn empty_decompose_is_chosen(has_level: bool)
+        -> (result: bool)
+        ensures
+            result == !has_level,
+    {
+        !has_level
+    }
+}
