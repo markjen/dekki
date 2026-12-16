@@ -8373,3 +8373,56 @@ verus! {
         !configured_deal_admissible
     }
 }
+
+/// Whether a button refusal in the
+/// Hold'em module's pot
+/// decomposition (`decompose`) is
+/// chosen: exactly when the button
+/// seat is not seated
+/// ([`is_seated`] does not hold —
+/// the button lies outside
+/// `1..=seat_count`, the model's
+/// `button \in Seats`). This
+/// refusal sits after the
+/// contribution entries are
+/// recorded and before the folded
+/// and rank entries are checked,
+/// so a decomposition failing
+/// several halves keeps the
+/// existing error precedence: an
+/// unseated button takes this
+/// `BadSeat` refusal, and a seated
+/// one never does, proceeding to
+/// the folded entries. The Hold'em
+/// module calls this for its
+/// production refusal decision at
+/// that gate, so the decision keys
+/// on the proved predicate
+/// directly rather than leaving
+/// the button refusal as the bare
+/// negated branch in `decompose`.
+/// It complements [`is_seated`],
+/// which pins the seated half this
+/// predicate refines, and
+/// [`configured_deal_refusal_is_chosen`],
+/// its sibling refusal gate.
+#[cfg(not(dekki_verus))]
+pub fn button_refusal_is_chosen(button_seated: bool) -> bool {
+    !button_seated
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the button refusal being
+// chosen to exactly the button seat not being seated —
+// chosen when the seated half does not hold, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn button_refusal_is_chosen(button_seated: bool)
+        -> (result: bool)
+        ensures
+            result == !button_seated,
+    {
+        !button_seated
+    }
+}
