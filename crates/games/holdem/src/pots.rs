@@ -634,6 +634,11 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             // a repeat, and an ineligible winner keep
             // their distinct errors, exactly as the
             // sequenced checks refused them.
+            // The refusal decision itself is the
+            // Verus-proved
+            // `winner_refusal_is_chosen` (#79):
+            // chosen exactly when the winner is not
+            // admissible, and never otherwise.
             let seat_valid = dekki_ledger::seat_number_is_valid(u64::from(seat.0));
             let is_duplicate = seat_valid
                 && dekki_ledger::seat_is_duplicate(crate::count_u64(
@@ -642,7 +647,7 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
                         .filter(|&prior| prior == seat)
                         .count(),
                 ));
-            if !dekki_ledger::winner_is_admissible(
+            if dekki_ledger::winner_refusal_is_chosen(dekki_ledger::winner_is_admissible(
                 seat_valid,
                 is_duplicate,
                 seat_valid
@@ -653,7 +658,7 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
                             .filter(|&eligible| eligible == seat)
                             .count(),
                     )),
-            ) {
+            )) {
                 return Err(if !seat_valid {
                     PotsError::BadSeat(*seat)
                 } else if is_duplicate {
