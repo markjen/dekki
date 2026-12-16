@@ -59,8 +59,8 @@ use dekki_ledger::{
     live_turn_unseated_are_consistent, max_wager_target, may_raise_after, may_raise_is_admissible,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, not_seated_refusal_is_chosen,
     not_your_turn_refusal_is_chosen, odd_chip_distance, offered_all_in_total, open_run_is_flushed,
-    opening_current_bet, pot_holds_chips, refund_pot_bad_seat_refusal_is_chosen,
-    refund_pot_is_admissible, refund_pot_refusal_is_chosen,
+    opening_current_bet, pot_holds_chips, refund_credit_is_chosen,
+    refund_pot_bad_seat_refusal_is_chosen, refund_pot_is_admissible, refund_pot_refusal_is_chosen,
     refund_pot_with_winners_refusal_is_chosen, river_aggressor_consistent,
     river_aggressor_shows_first, same_contributor_membership, seat_can_act, seat_count_is_valid,
     seat_has_hole_cards, seat_holds_turn, seat_index_from_number, seat_is_after_button,
@@ -6253,4 +6253,19 @@ fn excess_return_is_chosen_exactly_when_excess_present() {
     // and no excess never is.
     assert!(excess_return_is_chosen(true));
     assert!(!excess_return_is_chosen(false));
+}
+
+#[test]
+fn refund_credit_is_chosen_exactly_when_refund_seat_present() {
+    // The Verus contract (#79) pins the
+    // refund-credit branch being chosen
+    // to exactly a refund seat being
+    // named. These cases pin the
+    // same answer at the API the
+    // Hold'em module calls in
+    // `credits`: a pot naming a
+    // refund seat credits that seat,
+    // and a pot naming none never does.
+    assert!(refund_credit_is_chosen(true));
+    assert!(!refund_credit_is_chosen(false));
 }

@@ -9898,3 +9898,48 @@ verus! {
         has_excess
     }
 }
+
+/// Whether the refund-credit
+/// branch is chosen in the
+/// Hold'em module's `credits`:
+/// exactly when the pot names
+/// a refund seat
+/// (`refund_to`), so that seat
+/// is credited the whole pot
+/// amount instead of the pot
+/// being split among winners.
+/// When no refund seat is
+/// named, the refund branch is
+/// never chosen and the pot
+/// proceeds to winner
+/// validation and splitting
+/// exactly as before. The
+/// Hold'em module calls this
+/// for its production
+/// refund-credit decision, so
+/// the decision keys on the
+/// proved predicate directly
+/// rather than the bare
+/// presence of `refund_to`,
+/// whose acceptance this
+/// predicate carries through.
+#[cfg(not(dekki_verus))]
+pub const fn refund_credit_is_chosen(has_refund_seat: bool) -> bool {
+    has_refund_seat
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the refund-credit branch
+// being chosen to exactly a refund seat being named —
+// chosen when the has-refund-seat half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn refund_credit_is_chosen(has_refund_seat: bool)
+        -> (result: bool)
+        ensures
+            result == has_refund_seat,
+    {
+        has_refund_seat
+    }
+}

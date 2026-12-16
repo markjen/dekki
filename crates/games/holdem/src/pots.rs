@@ -616,7 +616,19 @@ fn finish_layer(
 pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
     let mut totals: BTreeMap<Seat, u64> = BTreeMap::new();
     for pot in pots {
-        if let Some(seat) = pot.refund_to {
+        // The refund-credit decision itself is the
+        // Verus-proved `refund_credit_is_chosen`
+        // (#79): chosen exactly when the pot names
+        // a refund seat, and never otherwise, so
+        // crediting the refund keys on the proved
+        // predicate rather than the bare presence
+        // of `refund_to`, and a pot with no refund
+        // seat proceeds to winner validation and
+        // splitting exactly as before.
+        if dekki_ledger::refund_credit_is_chosen(pot.refund_to.is_some()) {
+            let seat = pot
+                .refund_to
+                .expect("refund credit chosen exactly when refund seat present");
             // Payee-seat validity is the Verus-proved
             // `seat_number_is_valid` (#79): seats are 1-based
             // (the model's `ActiveSeats == 1..nSeats`), so a
