@@ -2333,8 +2333,16 @@ impl GameModule for Holdem {
         // starting stack before seat count before
         // stacks before player count, so a deal
         // failing several halves keeps the existing
-        // error precedence.
-        if !dekki_ledger::configured_deal_is_admissible(config_ok, deal_ok) {
+        // error precedence. The refusal is
+        // likewise the Verus-proved
+        // `configured_deal_refusal_is_chosen`
+        // (#79): chosen exactly when the
+        // configured deal is not admissible,
+        // and never otherwise, before the
+        // button draw below.
+        if dekki_ledger::configured_deal_refusal_is_chosen(
+            dekki_ledger::configured_deal_is_admissible(config_ok, deal_ok),
+        ) {
             return Err(if !blinds_ok {
                 Error::InvalidBlinds
             } else if !config_ok {

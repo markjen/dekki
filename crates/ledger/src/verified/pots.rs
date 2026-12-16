@@ -8312,3 +8312,64 @@ verus! {
         !seat_count_valid
     }
 }
+
+/// Whether a configured-deal refusal
+/// in the Hold'em module's
+/// `deal_with_stacks` is chosen:
+/// exactly when the configured deal
+/// is not admissible
+/// ([`configured_deal_is_admissible`]
+/// does not hold — the config is
+/// invalid, or the deal itself is
+/// not admissible). This refusal is
+/// the outer gate in
+/// `deal_with_stacks`, before the
+/// button draw, so no earlier
+/// refusal can pre-empt it and no
+/// later half can change it: a
+/// configured deal that is not
+/// admissible takes this refusal,
+/// and an admissible one never
+/// does, proceeding to draw the
+/// button. The Hold'em module calls
+/// this for its production refusal
+/// decision at that gate, so the
+/// decision keys on the proved
+/// predicate directly rather than
+/// leaving the configured-deal
+/// refusal as the bare negated
+/// branch in `deal_with_stacks`; the
+/// inner error selection still
+/// reports invalid blinds before an
+/// invalid starting stack before
+/// wrong seat count before bad
+/// stacks before too few players,
+/// so a deal failing several halves
+/// keeps the existing error
+/// precedence. It complements
+/// [`configured_deal_is_admissible`],
+/// which pins the admissibility
+/// half this predicate refines, and
+/// [`deal_wrong_seat_count_refusal_is_chosen`],
+/// its sibling refusal inside
+/// `deal`.
+#[cfg(not(dekki_verus))]
+pub fn configured_deal_refusal_is_chosen(configured_deal_admissible: bool) -> bool {
+    !configured_deal_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the configured-deal refusal
+// being chosen to exactly the configured deal not being
+// admissible — chosen when the admissibility half does
+// not hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn configured_deal_refusal_is_chosen(configured_deal_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == !configured_deal_admissible,
+    {
+        !configured_deal_admissible
+    }
+}
