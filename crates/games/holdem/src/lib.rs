@@ -2561,6 +2561,14 @@ impl GameModule for Holdem {
         // branch; the predicate names and
         // proves the combined decision while
         // error precedence is preserved. The
+        // outer refusal itself is likewise
+        // the Verus-proved
+        // `live_action_refusal_is_chosen`
+        // (#79): chosen exactly when the
+        // live action is not admissible,
+        // and never otherwise, while the
+        // chain below keeps the existing
+        // error precedence. The
         // hand-complete refusal heading the
         // chain is likewise the Verus-proved
         // `hand_complete_refusal_is_chosen`
@@ -2581,7 +2589,10 @@ impl GameModule for Holdem {
         let action_admissible =
             dekki_ledger::action_is_admissible(hand_complete, seated, holds_turn);
         let live_turn = action_admissible && state.is_live_turn(seat);
-        if !dekki_ledger::live_action_is_admissible(action_admissible, live_turn) {
+        if dekki_ledger::live_action_refusal_is_chosen(dekki_ledger::live_action_is_admissible(
+            action_admissible,
+            live_turn,
+        )) {
             return Err(
                 if dekki_ledger::hand_complete_refusal_is_chosen(hand_complete) {
                     Error::HandComplete
