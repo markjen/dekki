@@ -9423,3 +9423,44 @@ verus! {
         !is_ranked
     }
 }
+
+/// Whether a contender's hand is
+/// mucked in the reveal loop of
+/// the Hold'em module's
+/// `evaluate_showdown`: exactly
+/// when the hand need not reveal
+/// ([`hand_must_reveal`] fails:
+/// not all-in, not first to show,
+/// and strictly worse than the
+/// best hand shown so far), so it
+/// stays hidden. A hand that must
+/// reveal is never mucked and is
+/// shown instead, exactly as
+/// before. The Hold'em module
+/// calls this for its production
+/// muck decision, so the decision
+/// keys on the proved predicate
+/// directly rather than the bare
+/// trailing `else` of
+/// `hand_must_reveal`, whose
+/// reveal half this predicate
+/// complements.
+#[cfg(not(dekki_verus))]
+pub const fn hand_muck_is_chosen(must_reveal: bool) -> bool {
+    !must_reveal
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the hand muck to exactly the
+// hand not having to reveal — mucked when the reveal half
+// does not hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn hand_muck_is_chosen(must_reveal: bool)
+        -> (result: bool)
+        ensures
+            result == !must_reveal,
+    {
+        !must_reveal
+    }
+}
