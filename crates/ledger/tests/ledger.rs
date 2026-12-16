@@ -71,8 +71,9 @@ use dekki_ledger::{
     too_few_players_refusal_is_chosen, turn_is_absent, uncalled_excess_amount, uncalled_scan_step,
     unseated_seat_is_empty, viewer_is_hand_owner, wager_additional_chips, wager_is_admissible,
     wager_is_full, wager_is_offered, wager_may_be_offered, wager_range, wager_refusal_is_chosen,
-    wager_target_is_legal, winner_is_admissible, winner_is_eligible, winner_refusal_is_chosen,
-    winner_share, winnerless_pot_is_refused, winnerless_pot_is_skipped,
+    wager_target_is_legal, winner_bad_seat_refusal_is_chosen, winner_duplicate_refusal_is_chosen,
+    winner_ineligible_refusal_is_chosen, winner_is_admissible, winner_is_eligible,
+    winner_refusal_is_chosen, winner_share, winnerless_pot_is_refused, winnerless_pot_is_skipped,
     wrong_seat_count_refusal_is_chosen, zone_is_publicly_visible,
 };
 use proptest::prelude::*;
@@ -5855,4 +5856,67 @@ fn live_legal_options_refusal_is_chosen_exactly_when_listing_inadmissible() {
     // options to be listed.
     assert!(live_legal_options_refusal_is_chosen(false));
     assert!(!live_legal_options_refusal_is_chosen(true));
+}
+
+#[test]
+fn winner_bad_seat_refusal_is_chosen_exactly_when_seat_invalid() {
+    // The Verus contract (#79) pins the
+    // bad-seat winner refusal being
+    // chosen to exactly the seat not
+    // being valid. These cases pin the
+    // same answer at the API the
+    // Hold'em module calls at the head
+    // of its `credits` winner
+    // precedence chain: an invalid
+    // seat takes the refusal, and a
+    // valid one never does, falling
+    // through to the duplicate and
+    // eligibility refusals.
+    assert!(winner_bad_seat_refusal_is_chosen(false));
+    assert!(!winner_bad_seat_refusal_is_chosen(true));
+}
+
+#[test]
+fn winner_duplicate_refusal_is_chosen_exactly_when_valid_duplicate() {
+    // The Verus contract (#79) pins the
+    // duplicate-seat winner refusal
+    // being chosen to exactly a valid
+    // seat that is a duplicate. These
+    // cases pin the same answer at the
+    // API the Hold'em module calls in
+    // its `credits` winner precedence
+    // chain: only a valid repeat takes
+    // the refusal, while an invalid
+    // seat keeps its earlier error and
+    // a valid non-duplicate falls
+    // through to eligibility.
+    assert!(!winner_duplicate_refusal_is_chosen(false, false));
+    assert!(!winner_duplicate_refusal_is_chosen(false, true));
+    assert!(!winner_duplicate_refusal_is_chosen(true, false));
+    assert!(winner_duplicate_refusal_is_chosen(true, true));
+}
+
+#[test]
+fn winner_ineligible_refusal_is_chosen_exactly_when_valid_nonduplicate_ineligible() {
+    // The Verus contract (#79) pins the
+    // ineligible winner refusal being
+    // chosen to exactly a valid,
+    // non-duplicate winner that is not
+    // eligible. These cases pin the
+    // same answer at the API the
+    // Hold'em module calls to close
+    // its `credits` winner precedence
+    // chain: only that combination
+    // takes the refusal, while an
+    // invalid seat or a repeat keeps
+    // its earlier error and an
+    // eligible winner is paid.
+    assert!(!winner_ineligible_refusal_is_chosen(false, false, false));
+    assert!(!winner_ineligible_refusal_is_chosen(false, false, true));
+    assert!(!winner_ineligible_refusal_is_chosen(false, true, false));
+    assert!(!winner_ineligible_refusal_is_chosen(false, true, true));
+    assert!(winner_ineligible_refusal_is_chosen(true, false, false));
+    assert!(!winner_ineligible_refusal_is_chosen(true, false, true));
+    assert!(!winner_ineligible_refusal_is_chosen(true, true, false));
+    assert!(!winner_ineligible_refusal_is_chosen(true, true, true));
 }

@@ -638,7 +638,30 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             // Verus-proved
             // `winner_refusal_is_chosen` (#79):
             // chosen exactly when the winner is not
-            // admissible, and never otherwise.
+            // admissible, and never otherwise. The
+            // inner precedence chain is likewise
+            // Verus-proved (#79): the bad-seat
+            // refusal `winner_bad_seat_refusal_is_chosen`
+            // heads it, chosen exactly when the seat
+            // is invalid; the duplicate refusal
+            // `winner_duplicate_refusal_is_chosen`
+            // follows, chosen exactly for a valid
+            // repeat; and the ineligible refusal
+            // `winner_ineligible_refusal_is_chosen`
+            // closes it, chosen exactly for a valid,
+            // non-duplicate, ineligible winner. In
+            // their branches the earlier halves are
+            // fixed by the refusals above and cannot
+            // reject there, so each later half
+            // decides its branch; the predicates
+            // name and prove the combined decisions
+            // while error precedence is preserved.
+            // The final `else` keeps the ineligible
+            // refusal as the safe fallback for any
+            // shape the outer gate rejects that no
+            // earlier branch names; the proved
+            // gates make it unreachable, which the
+            // debug assertion there pins.
             let seat_valid = dekki_ledger::seat_number_is_valid(u64::from(seat.0));
             let is_duplicate = seat_valid
                 && dekki_ledger::seat_is_duplicate(crate::count_u64(
@@ -647,25 +670,42 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
                         .filter(|&prior| prior == seat)
                         .count(),
                 ));
+            let is_eligible = seat_valid
+                && !is_duplicate
+                && dekki_ledger::winner_is_eligible(crate::count_u64(
+                    pot.eligible
+                        .iter()
+                        .filter(|&eligible| eligible == seat)
+                        .count(),
+                ));
             if dekki_ledger::winner_refusal_is_chosen(dekki_ledger::winner_is_admissible(
                 seat_valid,
                 is_duplicate,
-                seat_valid
-                    && !is_duplicate
-                    && dekki_ledger::winner_is_eligible(crate::count_u64(
-                        pot.eligible
-                            .iter()
-                            .filter(|&eligible| eligible == seat)
-                            .count(),
-                    )),
+                is_eligible,
             )) {
-                return Err(if !seat_valid {
-                    PotsError::BadSeat(*seat)
-                } else if is_duplicate {
-                    PotsError::DuplicateSeat(*seat)
-                } else {
-                    PotsError::IneligibleWinner(*seat)
-                });
+                return Err(
+                    if dekki_ledger::winner_bad_seat_refusal_is_chosen(seat_valid) {
+                        PotsError::BadSeat(*seat)
+                    } else if dekki_ledger::winner_duplicate_refusal_is_chosen(
+                        seat_valid,
+                        is_duplicate,
+                    ) {
+                        PotsError::DuplicateSeat(*seat)
+                    } else if dekki_ledger::winner_ineligible_refusal_is_chosen(
+                        seat_valid,
+                        is_duplicate,
+                        is_eligible,
+                    ) {
+                        PotsError::IneligibleWinner(*seat)
+                    } else {
+                        debug_assert!(
+                            false,
+                            "winner refusal fell through: seat_valid={seat_valid}, \
+                             is_duplicate={is_duplicate}, is_eligible={is_eligible}"
+                        );
+                        PotsError::IneligibleWinner(*seat)
+                    },
+                );
             }
             n = dekki_ledger::count_winner(n).ok_or(PotsError::Overflow)?;
         }
