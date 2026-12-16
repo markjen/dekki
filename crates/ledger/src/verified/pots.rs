@@ -8587,3 +8587,63 @@ verus! {
         !winner_admissible
     }
 }
+
+/// Whether a configured button
+/// deal refusal in the Hold'em
+/// module's `deal_with_button`
+/// entry is chosen: exactly when
+/// the configured button deal is
+/// not admissible
+/// ([`configured_button_deal_is_admissible`]
+/// does not hold — the config is
+/// not valid, the deal is not
+/// admissible, or the button is
+/// not dealable). The refusal
+/// still keys on those halves in
+/// order for its error:
+/// `InvalidBlinds` before
+/// `InvalidStartingStack` before
+/// `WrongSeatCount` before
+/// `BadStacks` before
+/// `TooFewPlayers` before
+/// `DeadButtonUnsupported`, while
+/// an admissible configured
+/// button deal never takes this
+/// refusal and is dealt. The
+/// Hold'em module calls this for
+/// its production refusal
+/// decision at that outer gate, so
+/// the decision keys on the
+/// proved predicate directly
+/// rather than leaving the
+/// configured button deal refusal
+/// as the bare negated branch in
+/// `deal_with_button`. It
+/// complements
+/// [`configured_button_deal_is_admissible`],
+/// which pins the admissible half
+/// this predicate refines, and
+/// [`winner_refusal_is_chosen`],
+/// its sibling refusal gate.
+#[cfg(not(dekki_verus))]
+pub fn configured_button_deal_refusal_is_chosen(configured_button_deal_admissible: bool) -> bool {
+    !configured_button_deal_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the configured button deal
+// refusal being chosen to exactly the configured button
+// deal not being admissible — chosen when the admissible
+// half does not hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn configured_button_deal_refusal_is_chosen(
+        configured_button_deal_admissible: bool,
+    )
+        -> (result: bool)
+        ensures
+            result == !configured_button_deal_admissible,
+    {
+        !configured_button_deal_admissible
+    }
+}

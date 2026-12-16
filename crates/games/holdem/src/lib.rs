@@ -1389,9 +1389,17 @@ impl Holdem {
         // the proved gates make it
         // unreachable, which the debug
         // assertion there pins.
-        if !dekki_ledger::configured_button_deal_is_admissible(
-            config_ok,
-            dekki_ledger::button_deal_is_admissible(deal_ok, button_ok),
+        // The outer refusal decision itself is the
+        // Verus-proved
+        // `configured_button_deal_refusal_is_chosen`
+        // (#79): chosen exactly when the configured
+        // button deal is not admissible, and never
+        // otherwise.
+        if dekki_ledger::configured_button_deal_refusal_is_chosen(
+            dekki_ledger::configured_button_deal_is_admissible(
+                config_ok,
+                dekki_ledger::button_deal_is_admissible(deal_ok, button_ok),
+            ),
         ) {
             return Err(
                 if dekki_ledger::invalid_blinds_refusal_is_chosen(blinds_ok) {

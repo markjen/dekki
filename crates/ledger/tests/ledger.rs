@@ -27,11 +27,12 @@ use dekki_ledger::{
     button_refusal_is_chosen, call_is_offered, call_payment, call_refusal_is_chosen,
     capped_seat_count, capped_seat_value, card_is_visible_by_reveal_or_default, check_is_free,
     check_is_offered, check_refusal_is_chosen, chips_conserved, config_is_valid,
-    configured_button_deal_is_admissible, configured_deal_is_admissible,
-    configured_deal_refusal_is_chosen, conserved_total_after_chips, contender_is_admissible,
-    contender_is_rankable, contributes_to_layer, contribution_after_excess_debit,
-    contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
-    count_contributor, count_winner, current_bet_consistent, dead_button_refusal_is_chosen,
+    configured_button_deal_is_admissible, configured_button_deal_refusal_is_chosen,
+    configured_deal_is_admissible, configured_deal_refusal_is_chosen, conserved_total_after_chips,
+    contender_is_admissible, contender_is_rankable, contributes_to_layer,
+    contribution_after_excess_debit, contribution_after_excess_return,
+    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
+    current_bet_consistent, dead_button_refusal_is_chosen,
     deal_invalid_starting_stack_refusal_is_chosen, deal_is_admissible,
     deal_wrong_seat_count_refusal_is_chosen, decompose_entry_is_admissible,
     decompose_entry_refusal_is_chosen, default_card_is_visible, drawn_offset_or_first,
@@ -5773,4 +5774,25 @@ fn winner_refusal_is_chosen_exactly_when_winner_inadmissible() {
     // count and pay the winner.
     assert!(winner_refusal_is_chosen(false));
     assert!(!winner_refusal_is_chosen(true));
+}
+
+#[test]
+fn configured_button_deal_refusal_is_chosen_exactly_when_deal_inadmissible() {
+    // The Verus contract (#79) pins the
+    // configured button deal refusal
+    // being chosen to exactly the
+    // configured button deal not being
+    // admissible. These cases pin the
+    // same answer at the API the
+    // Hold'em module calls at its
+    // `deal_with_button` outer gate: an
+    // inadmissible configured button
+    // deal (invalid config,
+    // inadmissible deal, or undealable
+    // button) takes the refusal, and an
+    // admissible one never does,
+    // leaving dealing itself to
+    // proceed.
+    assert!(configured_button_deal_refusal_is_chosen(false));
+    assert!(!configured_button_deal_refusal_is_chosen(true));
 }
