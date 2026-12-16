@@ -34,25 +34,26 @@ use dekki_ledger::{
     excess_return_is_admissible, extend_layer_amount, fold_is_offered,
     fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal, has_contribution_level,
     has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
-    has_winner, hole_card_count, hole_hand_is_complete, is_fold_win, is_heads_up, is_new_level,
-    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
-    last_acted_marker_consistent, layer_amount, layer_is_refunded, legal_options_are_admissible,
-    legal_options_are_blocked, live_action_is_admissible, live_legal_options_are_admissible,
-    live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
-    live_turn_bet_is_consistent, live_turn_chips_are_consistent,
-    live_turn_contributions_are_consistent, live_turn_is_admissible, live_turn_is_consistent,
-    live_turn_markers_are_consistent, live_turn_unseated_are_consistent, max_wager_target,
-    may_raise_after, may_raise_is_admissible, min_full_wager_target, next_clockwise_seat,
-    next_last_full_raise, odd_chip_distance, offered_all_in_total, open_run_is_flushed,
-    opening_current_bet, pot_holds_chips, refund_pot_is_admissible, river_aggressor_consistent,
-    river_aggressor_shows_first, same_contributor_membership, seat_can_act, seat_count_is_valid,
-    seat_has_hole_cards, seat_holds_turn, seat_index_from_number, seat_is_after_button,
-    seat_is_all_in, seat_is_candidate, seat_is_contender, seat_is_contributor, seat_is_duplicate,
-    seat_is_eligible, seat_is_folded, seat_is_listed_contender, seat_is_listed_eligible,
-    seat_is_mucked, seat_is_other, seat_is_ranked, seat_is_shown, seat_needs_action,
-    seat_number_from_index, seat_number_is_valid, seat_owes_chips, segment_merges_into_run,
-    show_order_is_complete, showdown_complete_contender_reveal_is_consistent,
-    showdown_contender_reveal_is_consistent, showdown_is_all_in, showdown_reveal_is_consistent,
+    has_winner, hole_card_count, hole_hand_is_complete, illegal_action_refusal_is_chosen,
+    is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
+    issued_total_after_stack, last_acted_marker_consistent, layer_amount, layer_is_refunded,
+    legal_options_are_admissible, legal_options_are_blocked, live_action_is_admissible,
+    live_legal_options_are_admissible, live_turn_action_is_consistent,
+    live_turn_aggressors_are_consistent, live_turn_bet_is_consistent,
+    live_turn_chips_are_consistent, live_turn_contributions_are_consistent,
+    live_turn_is_admissible, live_turn_is_consistent, live_turn_markers_are_consistent,
+    live_turn_unseated_are_consistent, max_wager_target, may_raise_after, may_raise_is_admissible,
+    min_full_wager_target, next_clockwise_seat, next_last_full_raise, odd_chip_distance,
+    offered_all_in_total, open_run_is_flushed, opening_current_bet, pot_holds_chips,
+    refund_pot_is_admissible, river_aggressor_consistent, river_aggressor_shows_first,
+    same_contributor_membership, seat_can_act, seat_count_is_valid, seat_has_hole_cards,
+    seat_holds_turn, seat_index_from_number, seat_is_after_button, seat_is_all_in,
+    seat_is_candidate, seat_is_contender, seat_is_contributor, seat_is_duplicate, seat_is_eligible,
+    seat_is_folded, seat_is_listed_contender, seat_is_listed_eligible, seat_is_mucked,
+    seat_is_other, seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_from_index,
+    seat_number_is_valid, seat_owes_chips, segment_merges_into_run, show_order_is_complete,
+    showdown_complete_contender_reveal_is_consistent, showdown_contender_reveal_is_consistent,
+    showdown_is_all_in, showdown_reveal_is_consistent,
     showdown_seated_complete_contender_reveal_is_consistent, split_pot, stack_after_excess_return,
     stack_after_fold_win, stack_after_moving_to_pot, stack_after_showdown_award,
     stacks_match_seats, starting_stack_is_valid, street_bet_after_moving_to_pot, street_is_flop,
@@ -4990,4 +4991,38 @@ fn all_in_wager_is_chosen_exactly_when_admissible_and_not_call_admissible() {
     assert!(!all_in_wager_is_chosen(true, true));
     assert!(!all_in_wager_is_chosen(false, false));
     assert!(!all_in_wager_is_chosen(false, true));
+}
+
+#[test]
+fn illegal_action_refusal_is_chosen_exactly_when_admissible_but_turn_not_live() {
+    // The Verus contract (#79) pins the
+    // illegal-action refusal being chosen to
+    // exactly an incomplete hand, a seated
+    // turn holder, and a turn that is not
+    // live. These cases pin the same answer
+    // at the API the Hold'em module calls at
+    // its refusal gate: only that shape takes
+    // the illegal-action refusal; a complete
+    // hand, an unseated seat, and a seat not
+    // holding the turn keep their earlier
+    // refusals, and an admissible action on a
+    // live turn proceeds.
+    assert!(illegal_action_refusal_is_chosen(false, true, true, false));
+    assert!(!illegal_action_refusal_is_chosen(false, true, true, true));
+    assert!(!illegal_action_refusal_is_chosen(true, true, true, false));
+    assert!(!illegal_action_refusal_is_chosen(false, false, true, false));
+    assert!(!illegal_action_refusal_is_chosen(false, true, false, false));
+    assert!(!illegal_action_refusal_is_chosen(true, false, false, true));
+    assert!(!illegal_action_refusal_is_chosen(true, true, false, false));
+    assert!(!illegal_action_refusal_is_chosen(
+        false, false, false, false
+    ));
+    assert!(!illegal_action_refusal_is_chosen(true, true, true, true));
+    assert!(!illegal_action_refusal_is_chosen(true, true, false, true));
+    assert!(!illegal_action_refusal_is_chosen(true, false, true, false));
+    assert!(!illegal_action_refusal_is_chosen(true, false, true, true));
+    assert!(!illegal_action_refusal_is_chosen(true, false, false, false));
+    assert!(!illegal_action_refusal_is_chosen(false, true, false, true));
+    assert!(!illegal_action_refusal_is_chosen(false, false, true, true));
+    assert!(!illegal_action_refusal_is_chosen(false, false, false, true));
 }

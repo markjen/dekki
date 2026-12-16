@@ -2334,7 +2334,22 @@ impl GameModule for Holdem {
         // before not-your-turn before the
         // illegal-action refusal, so an action
         // failing several halves keeps the existing
-        // error precedence.
+        // error precedence. The final refusal is
+        // likewise the Verus-proved
+        // `illegal_action_refusal_is_chosen`
+        // (#79): the illegal-action refusal is
+        // chosen exactly when the hand is
+        // incomplete, the seat is seated and
+        // holds the turn, and the turn is not
+        // live, and never otherwise. In the
+        // final `else if` below every half is
+        // therefore fixed by the outer gate and
+        // the refusals above it, so no other
+        // combination reaches it; it is kept as
+        // the proved, named decision, and the
+        // trailing `else` is unreachable and
+        // refuses defensively with the same
+        // error.
         let hand_complete = dekki_ledger::hand_is_complete(state.phase == Phase::Complete);
         let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats()));
         let holds_turn = dekki_ledger::seat_holds_turn(
@@ -2343,17 +2358,31 @@ impl GameModule for Holdem {
         );
         let action_admissible =
             dekki_ledger::action_is_admissible(hand_complete, seated, holds_turn);
-        if !dekki_ledger::live_action_is_admissible(
-            action_admissible,
-            action_admissible && state.is_live_turn(seat),
-        ) {
+        let live_turn = action_admissible && state.is_live_turn(seat);
+        if !dekki_ledger::live_action_is_admissible(action_admissible, live_turn) {
             return Err(if hand_complete {
                 Error::HandComplete
             } else if !seated {
                 Error::NotSeated(seat)
             } else if !holds_turn {
                 Error::NotYourTurn(seat)
+            } else if dekki_ledger::illegal_action_refusal_is_chosen(
+                hand_complete,
+                seated,
+                holds_turn,
+                live_turn,
+            ) {
+                Error::IllegalAction
             } else {
+                // Unreachable: the outer gate and the
+                // refusals above fix every half of
+                // `illegal_action_refusal_is_chosen`
+                // true.
+                debug_assert!(
+                    false,
+                    "action refusal fell through: hand_complete={hand_complete}, \
+                     seated={seated}, holds_turn={holds_turn}, live_turn={live_turn}"
+                );
                 Error::IllegalAction
             });
         }
