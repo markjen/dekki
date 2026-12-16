@@ -29,7 +29,8 @@ use dekki_ledger::{
     conserved_total_after_chips, contender_is_admissible, contender_is_rankable,
     contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, dead_button_refusal_is_chosen, deal_is_admissible,
+    current_bet_consistent, dead_button_refusal_is_chosen,
+    deal_invalid_starting_stack_refusal_is_chosen, deal_is_admissible,
     decompose_entry_is_admissible, default_card_is_visible, drawn_offset_or_first,
     eligible_for_layer, eligible_seats_are_valid, excess_return_is_admissible, extend_layer_amount,
     fold_is_offered, fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal,
@@ -5488,4 +5489,22 @@ fn invalid_blinds_refusal_is_chosen_exactly_when_blinds_invalid() {
     // the deal itself to their own gates.
     assert!(!invalid_blinds_refusal_is_chosen(true));
     assert!(invalid_blinds_refusal_is_chosen(false));
+}
+
+#[test]
+fn deal_invalid_starting_stack_refusal_is_chosen_exactly_when_blinds_valid_and_config_invalid() {
+    // The Verus contract (#79) pins the
+    // deal invalid-starting-stack refusal
+    // being chosen to exactly valid blinds
+    // and an invalid config. These cases
+    // pin the same answer at the API the
+    // Hold'em module calls at its refusal
+    // gate, where invalid blinds keep the
+    // earlier invalid-blinds refusal and a
+    // valid config proceeds to the later
+    // refusals and the deal itself.
+    assert!(!deal_invalid_starting_stack_refusal_is_chosen(true, true));
+    assert!(deal_invalid_starting_stack_refusal_is_chosen(true, false));
+    assert!(!deal_invalid_starting_stack_refusal_is_chosen(false, true));
+    assert!(!deal_invalid_starting_stack_refusal_is_chosen(false, false));
 }

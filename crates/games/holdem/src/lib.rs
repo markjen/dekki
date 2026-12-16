@@ -1367,6 +1367,21 @@ impl Holdem {
         // the predicate names and proves the
         // decision while error precedence
         // is preserved. The
+        // invalid-starting-stack refusal
+        // below is likewise the
+        // Verus-proved
+        // `deal_invalid_starting_stack_refusal_is_chosen`
+        // (#79): chosen exactly when the
+        // blinds are valid and the config
+        // is not, and never otherwise. In
+        // its `else if` the blinds half is
+        // fixed by the invalid-blinds
+        // refusal above it and cannot
+        // reject there, so the config half
+        // decides the branch; the
+        // predicate names and proves the
+        // combined decision while error
+        // precedence is preserved. The
         // final `else` keeps the same
         // refusal as the safe fallback for
         // any shape the outer gate rejects
@@ -1381,7 +1396,9 @@ impl Holdem {
             return Err(
                 if dekki_ledger::invalid_blinds_refusal_is_chosen(blinds_ok) {
                     Error::InvalidBlinds
-                } else if !config_ok {
+                } else if dekki_ledger::deal_invalid_starting_stack_refusal_is_chosen(
+                    blinds_ok, config_ok,
+                ) {
                     Error::InvalidStartingStack
                 } else if dekki_ledger::wrong_seat_count_refusal_is_chosen(
                     blinds_ok,

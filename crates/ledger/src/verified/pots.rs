@@ -7760,3 +7760,70 @@ verus! {
         !blinds_ok
     }
 }
+
+/// Whether a deal refusal in the Hold'em
+/// module's `deal_with_button` is the
+/// invalid-starting-stack refusal: exactly
+/// when the blinds are valid
+/// ([`blinds_are_valid`]) and the config
+/// is not valid ([`config_is_valid`], as
+/// `Config::validate` reports it, fails).
+/// Invalid blinds keep their earlier
+/// invalid-blinds refusal in the precedence
+/// chain, and a valid config proceeds to
+/// the wrong-seat-count, bad-stacks,
+/// too-few-players, and dead-button
+/// refusals, so the
+/// invalid-starting-stack refusal is
+/// chosen only when the first half holds
+/// and the second fails, and never
+/// otherwise. The Hold'em module calls
+/// this for its production refusal
+/// decision at that gate, so the combined
+/// decision keys on the proved predicate
+/// directly rather than leaving the
+/// invalid-starting-stack refusal as a
+/// bare `else if` on the config half after
+/// the invalid-blinds refusal; that
+/// refusal still precedes it, so a deal
+/// failing both halves keeps the existing
+/// error precedence. At that call site the
+/// predicate sits in the `else if` after
+/// the invalid-blinds refusal, so the
+/// blinds half is fixed there — the
+/// blinds are valid — and cannot reject
+/// there; the config half decides the
+/// branch. The predicate names and proves
+/// the combined decision. It complements
+/// [`invalid_blinds_refusal_is_chosen`],
+/// which pins the neighbouring refusal in
+/// the same precedence chain,
+/// [`invalid_starting_stack_refusal_is_chosen`],
+/// which pins the same refusal at the
+/// `Config::validate` site keyed on the
+/// starting-stack half, and
+/// [`config_is_valid`], which pins the
+/// config half this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn deal_invalid_starting_stack_refusal_is_chosen(blinds_ok: bool, config_ok: bool) -> bool {
+    blinds_ok && !config_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the invalid-starting-stack
+// refusal being chosen to exactly valid blinds and an
+// invalid config — chosen only when the first half holds
+// and the second fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn deal_invalid_starting_stack_refusal_is_chosen(
+        blinds_ok: bool,
+        config_ok: bool,
+    )
+        -> (result: bool)
+        ensures
+            result == (blinds_ok && !config_ok),
+    {
+        blinds_ok && !config_ok
+    }
+}
