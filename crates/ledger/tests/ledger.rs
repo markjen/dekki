@@ -44,8 +44,8 @@ use dekki_ledger::{
     live_turn_is_admissible, live_turn_is_consistent, live_turn_markers_are_consistent,
     live_turn_unseated_are_consistent, max_wager_target, may_raise_after, may_raise_is_admissible,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, not_seated_refusal_is_chosen,
-    odd_chip_distance, offered_all_in_total, open_run_is_flushed, opening_current_bet,
-    pot_holds_chips, refund_pot_is_admissible, river_aggressor_consistent,
+    not_your_turn_refusal_is_chosen, odd_chip_distance, offered_all_in_total, open_run_is_flushed,
+    opening_current_bet, pot_holds_chips, refund_pot_is_admissible, river_aggressor_consistent,
     river_aggressor_shows_first, same_contributor_membership, seat_can_act, seat_count_is_valid,
     seat_has_hole_cards, seat_holds_turn, seat_index_from_number, seat_is_after_button,
     seat_is_all_in, seat_is_candidate, seat_is_contender, seat_is_contributor, seat_is_duplicate,
@@ -5043,4 +5043,27 @@ fn not_seated_refusal_is_chosen_exactly_when_incomplete_and_unseated() {
     assert!(!not_seated_refusal_is_chosen(false, true));
     assert!(!not_seated_refusal_is_chosen(true, false));
     assert!(!not_seated_refusal_is_chosen(true, true));
+}
+
+#[test]
+fn not_your_turn_refusal_is_chosen_exactly_when_incomplete_seated_and_not_turn_holder() {
+    // The Verus contract (#79) pins the
+    // not-your-turn refusal being chosen to
+    // exactly an incomplete hand, a seated
+    // seat, and a seat not holding the turn.
+    // These cases pin the same answer at the
+    // API the Hold'em module calls at its
+    // refusal gate: only that shape takes the
+    // not-your-turn refusal; a complete hand
+    // and an unseated seat keep their earlier
+    // refusals, and a seated turn holder
+    // proceeds to the later refusal.
+    assert!(not_your_turn_refusal_is_chosen(false, true, false));
+    assert!(!not_your_turn_refusal_is_chosen(false, true, true));
+    assert!(!not_your_turn_refusal_is_chosen(false, false, false));
+    assert!(!not_your_turn_refusal_is_chosen(false, false, true));
+    assert!(!not_your_turn_refusal_is_chosen(true, true, false));
+    assert!(!not_your_turn_refusal_is_chosen(true, true, true));
+    assert!(!not_your_turn_refusal_is_chosen(true, false, false));
+    assert!(!not_your_turn_refusal_is_chosen(true, false, true));
 }
