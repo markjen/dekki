@@ -361,7 +361,9 @@
 //! empty-showdown-is-chosen predicate
 //! [`empty_showdown_is_chosen`], and the
 //! first-shower-search-is-chosen predicate
-//! [`first_shower_search_is_chosen`] (#79).
+//! [`first_shower_search_is_chosen`], and the
+//! show-seat-drop-is-chosen predicate
+//! [`show_seat_drop_is_chosen`] (#79).
 
 mod verified;
 
@@ -416,7 +418,7 @@ pub use verified::pots::{
     seat_is_contender, seat_is_contributor, seat_is_duplicate, seat_is_eligible, seat_is_folded,
     seat_is_listed_contender, seat_is_listed_eligible, seat_is_mucked, seat_is_other,
     seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_from_index, seat_number_is_valid,
-    seat_owes_chips, segment_merges_into_run, show_order_is_complete,
+    seat_owes_chips, segment_merges_into_run, show_order_is_complete, show_seat_drop_is_chosen,
     showdown_complete_contender_reveal_is_consistent, showdown_contender_reveal_is_consistent,
     showdown_is_all_in, showdown_reveal_is_consistent,
     showdown_seated_complete_contender_reveal_is_consistent, split_pot, stack_after_excess_return,

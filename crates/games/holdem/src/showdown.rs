@@ -266,10 +266,16 @@ pub fn evaluate_showdown(
         // ranked entry has a rank to reveal or muck
         // on, so a seat with no entry is dropped
         // exactly as the inline lookup miss dropped
-        // it.
-        if !dekki_ledger::seat_is_ranked(crate::count_u64(
+        // it. The drop decision itself is likewise
+        // the Verus-proved `show_seat_drop_is_chosen`
+        // (#79): chosen exactly when the seat in
+        // show order is not ranked, and never
+        // otherwise, so the drop keys on the proved
+        // predicate rather than the bare negation of
+        // `seat_is_ranked`.
+        if dekki_ledger::show_seat_drop_is_chosen(dekki_ledger::seat_is_ranked(crate::count_u64(
             ranked.iter().filter(|(holder, _)| *holder == seat).count(),
-        )) {
+        ))) {
             continue;
         }
         let rank = ranked
