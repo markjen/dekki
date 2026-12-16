@@ -339,7 +339,15 @@ pub fn decompose(
     let mut last_kept: Option<u64> = None;
     levels.retain(|&level| {
         let keep = dekki_ledger::is_new_level(level, last_kept);
-        if keep {
+        // The last-kept update itself is likewise the
+        // Verus-proved `last_kept_update_is_chosen`
+        // (#79): chosen exactly when the level is
+        // kept, and never otherwise, so recording
+        // the level as the last kept one keys on
+        // the proved predicate rather than the bare
+        // `keep` flag, and a dropped level leaves
+        // the last kept level unchanged.
+        if dekki_ledger::last_kept_update_is_chosen(keep) {
             last_kept = Some(level);
         }
         keep
