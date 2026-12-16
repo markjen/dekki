@@ -35,8 +35,9 @@ use dekki_ledger::{
     fold_is_offered, fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal,
     has_contribution_level, has_eligible_contender, has_enough_players, has_ranked_contender,
     has_run_contributor, has_winner, hole_card_count, hole_hand_is_complete,
-    illegal_action_refusal_is_chosen, invalid_starting_stack_refusal_is_chosen, is_fold_win,
-    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    illegal_action_refusal_is_chosen, invalid_blinds_refusal_is_chosen,
+    invalid_starting_stack_refusal_is_chosen, is_fold_win, is_heads_up, is_new_level,
+    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, layer_amount, layer_is_refunded, legal_options_are_admissible,
     legal_options_are_blocked, live_action_is_admissible, live_legal_options_are_admissible,
     live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
@@ -5470,4 +5471,21 @@ fn dead_button_refusal_is_chosen_exactly_when_earlier_halves_valid_and_button_de
     assert!(!dead_button_refusal_is_chosen(
         false, false, false, false, false, false
     ));
+}
+
+#[test]
+fn invalid_blinds_refusal_is_chosen_exactly_when_blinds_invalid() {
+    // The Verus contract (#79) pins the
+    // invalid-blinds refusal being chosen
+    // to exactly invalid blinds. These
+    // cases pin the same answer at the
+    // API the Hold'em module calls at its
+    // refusal gate, where this refusal
+    // heads the precedence chain: invalid
+    // blinds take it whatever the later
+    // halves do, and valid blinds never
+    // do, leaving the later refusals and
+    // the deal itself to their own gates.
+    assert!(!invalid_blinds_refusal_is_chosen(true));
+    assert!(invalid_blinds_refusal_is_chosen(false));
 }
