@@ -2594,14 +2594,22 @@ impl GameModule for Holdem {
                 // The Verus-proved `call_payment` (#79) decides what
                 // the call pays — the model's `Min(stack[p], owed)`
                 // in `Call(p)` (`spec/HoldemBetting.tla`) — and
-                // refuses (`None`) when nothing is owed.
-                let Some(paid) = dekki_ledger::call_payment(
+                // refuses (`None`) when nothing is owed. The
+                // refusal is likewise the Verus-proved
+                // `call_refusal_is_chosen` (#79): chosen exactly
+                // when no call payment is present, and never
+                // otherwise. It sits after the admission chain
+                // above, so an action failing several halves keeps
+                // the existing error precedence.
+                let payment = dekki_ledger::call_payment(
                     next.stacks[i],
                     next.current_bet,
                     next.street_bet[i],
-                ) else {
+                );
+                if dekki_ledger::call_refusal_is_chosen(payment.is_some()) {
                     return Err(Error::IllegalAction);
-                };
+                }
+                let paid = payment.expect("call payment present past the refusal gate");
                 self.move_to_pot(&mut next, seat, paid)?;
                 next.last_acted_bet[i] = Some(next.street_bet[i]);
                 events.push(Event::Called {

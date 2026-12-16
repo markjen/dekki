@@ -8097,3 +8097,57 @@ verus! {
         !is_admissible
     }
 }
+
+/// Whether a call refusal in the
+/// Hold'em module's `Call` arm is
+/// chosen: exactly when no call
+/// payment is present
+/// ([`call_payment`] returns no
+/// amount — nothing is owed). This
+/// refusal sits inside the `Call`
+/// arm, after the admission chain,
+/// so no earlier refusal can
+/// pre-empt it once that passes and
+/// no later half can change it: a
+/// call with no payment takes this
+/// refusal, and a call with a
+/// payment never does, proceeding
+/// to move that payment to the pot.
+/// The Hold'em module calls this
+/// for its production refusal
+/// decision at that gate, so the
+/// decision keys on the proved
+/// predicate directly rather than
+/// leaving the call refusal as the
+/// bare let-else branch in the
+/// `Call` arm; it still follows the
+/// admission chain, so an action
+/// failing several halves keeps the
+/// existing error precedence. It
+/// complements [`call_payment`],
+/// which pins the payment half this
+/// predicate refines, and
+/// [`check_refusal_is_chosen`] and
+/// [`fold_refusal_is_chosen`], its
+/// sibling refusals inside the
+/// `Check` and `Fold` arms.
+#[cfg(not(dekki_verus))]
+pub fn call_refusal_is_chosen(payment_present: bool) -> bool {
+    !payment_present
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the call refusal being
+// chosen to exactly no call payment being present —
+// chosen when the payment half does not hold, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn call_refusal_is_chosen(payment_present: bool)
+        -> (result: bool)
+        ensures
+            result == !payment_present,
+    {
+        !payment_present
+    }
+}
