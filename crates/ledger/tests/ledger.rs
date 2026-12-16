@@ -34,7 +34,8 @@ use dekki_ledger::{
     contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
     count_contributor, count_winner, current_bet_consistent, dead_button_refusal_is_chosen,
     deal_invalid_starting_stack_refusal_is_chosen, deal_is_admissible,
-    deal_wrong_seat_count_refusal_is_chosen, decompose_entry_is_admissible,
+    deal_wrong_seat_count_refusal_is_chosen, decompose_entry_bad_seat_refusal_is_chosen,
+    decompose_entry_duplicate_refusal_is_chosen, decompose_entry_is_admissible,
     decompose_entry_refusal_is_chosen, default_card_is_visible, drawn_offset_or_first,
     eligible_for_layer, eligible_seats_are_valid, excess_return_is_admissible, extend_layer_amount,
     fold_is_offered, fold_refusal_is_chosen, fold_win_pot_after_contribution,
@@ -5919,4 +5920,43 @@ fn winner_ineligible_refusal_is_chosen_exactly_when_valid_nonduplicate_ineligibl
     assert!(!winner_ineligible_refusal_is_chosen(true, false, true));
     assert!(!winner_ineligible_refusal_is_chosen(true, true, false));
     assert!(!winner_ineligible_refusal_is_chosen(true, true, true));
+}
+
+#[test]
+fn decompose_entry_bad_seat_refusal_is_chosen_exactly_when_unseated() {
+    // The Verus contract (#79) pins the
+    // bad-seat decompose-entry refusal
+    // being chosen to exactly the seat
+    // not being seated. These cases
+    // pin the same answer at the API
+    // the Hold'em module calls at the
+    // head of its `decompose` entry
+    // precedence chain: an unseated
+    // entry takes the refusal, and a
+    // seated one never does, falling
+    // through to the duplicate
+    // refusal.
+    assert!(decompose_entry_bad_seat_refusal_is_chosen(false));
+    assert!(!decompose_entry_bad_seat_refusal_is_chosen(true));
+}
+
+#[test]
+fn decompose_entry_duplicate_refusal_is_chosen_exactly_when_seated_duplicate() {
+    // The Verus contract (#79) pins the
+    // duplicate-seat decompose-entry
+    // refusal being chosen to exactly
+    // a seated entry that is a
+    // duplicate. These cases pin the
+    // same answer at the API the
+    // Hold'em module calls in its
+    // `decompose` entry precedence
+    // chain: only a seated repeat
+    // takes the refusal, while an
+    // unseated entry keeps its earlier
+    // error and a seated
+    // non-duplicate is recorded.
+    assert!(!decompose_entry_duplicate_refusal_is_chosen(false, false));
+    assert!(!decompose_entry_duplicate_refusal_is_chosen(false, true));
+    assert!(!decompose_entry_duplicate_refusal_is_chosen(true, false));
+    assert!(decompose_entry_duplicate_refusal_is_chosen(true, true));
 }

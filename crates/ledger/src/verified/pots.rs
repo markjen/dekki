@@ -8973,3 +8973,115 @@ verus! {
         seat_valid && !is_duplicate && !is_eligible
     }
 }
+
+/// Whether a bad-seat
+/// decompose-entry refusal in
+/// the Hold'em module's
+/// `decompose` entry validation
+/// is chosen: exactly when the
+/// entry's seat is not seated.
+/// It heads the inner
+/// precedence chain inside the
+/// outer
+/// [`decompose_entry_refusal_is_chosen`]
+/// gate at all three entry
+/// gates (contribution,
+/// folded, and rank), so no
+/// earlier refusal can
+/// pre-empt it and the
+/// duplicate half cannot change
+/// it; a seated entry never
+/// takes this refusal and falls
+/// through to the duplicate
+/// refusal. The Hold'em module
+/// calls this for its
+/// production refusal decision
+/// at those gates, so the
+/// decision keys on the proved
+/// predicate directly rather
+/// than leaving the bad-seat
+/// refusal as the bare negated
+/// branch in `decompose`. It
+/// complements
+/// [`decompose_entry_is_admissible`],
+/// which pins the admissible
+/// halves this predicate
+/// refines, and
+/// [`decompose_entry_refusal_is_chosen`],
+/// its outer sibling gate.
+#[cfg(not(dekki_verus))]
+pub fn decompose_entry_bad_seat_refusal_is_chosen(seated: bool) -> bool {
+    !seated
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the bad-seat decompose-entry
+// refusal being chosen to exactly the seat not being
+// seated — chosen when the seated half does not hold, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn decompose_entry_bad_seat_refusal_is_chosen(seated: bool)
+        -> (result: bool)
+        ensures
+            result == !seated,
+    {
+        !seated
+    }
+}
+
+/// Whether a duplicate-seat
+/// decompose-entry refusal in
+/// the Hold'em module's
+/// `decompose` entry validation
+/// is chosen: exactly when the
+/// entry's seat is seated and
+/// the entry is a duplicate.
+/// It sits inside the outer
+/// [`decompose_entry_refusal_is_chosen`]
+/// gate after the bad-seat
+/// refusal at all three entry
+/// gates (contribution,
+/// folded, and rank), so an
+/// unseated entry keeps its
+/// distinct error and never
+/// takes this refusal, while a
+/// seated repeat is refused
+/// here and a seated
+/// non-duplicate is recorded.
+/// The Hold'em module calls
+/// this for its production
+/// refusal decision at those
+/// gates, so the decision keys
+/// on the proved predicate
+/// directly rather than
+/// leaving the duplicate
+/// refusal as the bare branch
+/// in `decompose`. It
+/// complements
+/// [`decompose_entry_is_admissible`],
+/// which pins the admissible
+/// halves this predicate
+/// refines, and
+/// [`decompose_entry_bad_seat_refusal_is_chosen`],
+/// its sibling refusal gate.
+#[cfg(not(dekki_verus))]
+pub fn decompose_entry_duplicate_refusal_is_chosen(seated: bool, is_duplicate: bool) -> bool {
+    seated && is_duplicate
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the duplicate-seat
+// decompose-entry refusal being chosen to exactly a
+// seated entry that is a duplicate — chosen when both
+// halves hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn decompose_entry_duplicate_refusal_is_chosen(seated: bool, is_duplicate: bool)
+        -> (result: bool)
+        ensures
+            result == (seated && is_duplicate),
+    {
+        seated && is_duplicate
+    }
+}
