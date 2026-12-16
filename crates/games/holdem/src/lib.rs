@@ -2473,6 +2473,19 @@ impl GameModule for Holdem {
                 // first conjunct can never reject there
                 // and `call_admissible` decides; it is
                 // kept as the proved, named decision.
+                // The wager path is likewise the
+                // Verus-proved `all_in_wager_is_chosen`
+                // (#79): the all-in proceeds through
+                // `check_wager` exactly when it is
+                // admissible and not call-admissible,
+                // and never otherwise. In the final
+                // `else if` below both halves are
+                // therefore fixed by the refusal and
+                // call branch above it, so no other
+                // combination reaches it; it is kept
+                // as the proved, named decision, and
+                // the trailing `else` is unreachable
+                // and refuses defensively.
                 let all_in_is_call = dekki_ledger::all_in_is_call(target, next.current_bet);
                 let owes_chips =
                     dekki_ledger::seat_owes_chips(next.street_bet[i], next.current_bet);
@@ -2494,7 +2507,7 @@ impl GameModule for Holdem {
                         street_total: next.street_bet[i],
                         all_in: true,
                     });
-                } else {
+                } else if dekki_ledger::all_in_wager_is_chosen(is_admissible, call_admissible) {
                     let (delta, full_raise) = self.check_wager(&next, seat, target)?;
                     self.move_to_pot(&mut next, seat, delta)?;
                     self.apply_wager(&mut next, seat, target, full_raise);
@@ -2505,6 +2518,16 @@ impl GameModule for Holdem {
                         full_raise,
                         all_in: true,
                     });
+                } else {
+                    // Unreachable: the refusal and call
+                    // branch above fix both halves of
+                    // `all_in_wager_is_chosen` true.
+                    debug_assert!(
+                        false,
+                        "all-in branch choice fell through: is_admissible={is_admissible}, \
+                         call_admissible={call_admissible}"
+                    );
+                    return Err(Error::IllegalAction);
                 }
             }
         }
