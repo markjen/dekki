@@ -55,7 +55,8 @@ use dekki_ledger::{
     may_raise_after, may_raise_is_admissible, min_full_wager_target, next_clockwise_seat,
     next_last_full_raise, not_seated_refusal_is_chosen, not_your_turn_refusal_is_chosen,
     odd_chip_distance, offered_all_in_total, open_run_is_flushed, opening_current_bet,
-    pot_holds_chips, refund_pot_is_admissible, refund_pot_refusal_is_chosen,
+    pot_holds_chips, refund_pot_bad_seat_refusal_is_chosen, refund_pot_is_admissible,
+    refund_pot_refusal_is_chosen, refund_pot_with_winners_refusal_is_chosen,
     river_aggressor_consistent, river_aggressor_shows_first, same_contributor_membership,
     seat_can_act, seat_count_is_valid, seat_has_hole_cards, seat_holds_turn,
     seat_index_from_number, seat_is_after_button, seat_is_all_in, seat_is_candidate,
@@ -5959,4 +5960,42 @@ fn decompose_entry_duplicate_refusal_is_chosen_exactly_when_seated_duplicate() {
     assert!(!decompose_entry_duplicate_refusal_is_chosen(false, true));
     assert!(!decompose_entry_duplicate_refusal_is_chosen(true, false));
     assert!(decompose_entry_duplicate_refusal_is_chosen(true, true));
+}
+
+#[test]
+fn refund_pot_bad_seat_refusal_is_chosen_exactly_when_payee_invalid() {
+    // The Verus contract (#79) pins the
+    // bad-seat refund-pot refusal being
+    // chosen to exactly the payee seat
+    // not being valid. These cases pin
+    // the same answer at the API the
+    // Hold'em module calls at the head
+    // of its `credits` refund-pot
+    // precedence chain: an invalid
+    // payee takes the refusal, and a
+    // valid one never does, falling
+    // through to the
+    // refund-with-winners refusal.
+    assert!(refund_pot_bad_seat_refusal_is_chosen(false));
+    assert!(!refund_pot_bad_seat_refusal_is_chosen(true));
+}
+
+#[test]
+fn refund_pot_with_winners_refusal_is_chosen_exactly_when_valid_payee_with_winners() {
+    // The Verus contract (#79) pins the
+    // refund-with-winners refusal being
+    // chosen to exactly a valid payee
+    // with winners named. These cases
+    // pin the same answer at the API
+    // the Hold'em module calls in its
+    // `credits` refund-pot precedence
+    // chain: only a valid payee with
+    // winners named takes the refusal,
+    // while an invalid payee keeps its
+    // earlier error and a valid payee
+    // with no winners is paid.
+    assert!(!refund_pot_with_winners_refusal_is_chosen(false, false));
+    assert!(!refund_pot_with_winners_refusal_is_chosen(false, true));
+    assert!(!refund_pot_with_winners_refusal_is_chosen(true, false));
+    assert!(refund_pot_with_winners_refusal_is_chosen(true, true));
 }

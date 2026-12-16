@@ -9085,3 +9085,111 @@ verus! {
         seated && is_duplicate
     }
 }
+
+/// Whether a bad-seat
+/// refund-pot refusal in the
+/// Hold'em module's `credits`
+/// refund-pot validation is
+/// chosen: exactly when the
+/// refund payee's seat is not
+/// valid. It heads the inner
+/// precedence chain inside the
+/// outer
+/// [`refund_pot_refusal_is_chosen`]
+/// gate, so no earlier refusal
+/// can pre-empt it and the
+/// winners half cannot change
+/// it; a valid payee never
+/// takes this refusal and falls
+/// through to the
+/// refund-with-winners refusal.
+/// The Hold'em module calls
+/// this for its production
+/// refusal decision at that
+/// gate, so the decision keys
+/// on the proved predicate
+/// directly rather than leaving
+/// the bad-seat refusal as the
+/// bare negated branch in
+/// `credits`. It complements
+/// [`refund_pot_is_admissible`],
+/// which pins the admissible
+/// halves this predicate
+/// refines, and
+/// [`refund_pot_refusal_is_chosen`],
+/// its outer sibling gate.
+#[cfg(not(dekki_verus))]
+pub fn refund_pot_bad_seat_refusal_is_chosen(payee_valid: bool) -> bool {
+    !payee_valid
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the bad-seat refund-pot
+// refusal being chosen to exactly the payee seat not
+// being valid — chosen when the payee-valid half does
+// not hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn refund_pot_bad_seat_refusal_is_chosen(payee_valid: bool)
+        -> (result: bool)
+        ensures
+            result == !payee_valid,
+    {
+        !payee_valid
+    }
+}
+
+/// Whether a
+/// refund-with-winners refusal
+/// in the Hold'em module's
+/// `credits` refund-pot
+/// validation is chosen:
+/// exactly when the refund
+/// payee's seat is valid and
+/// winners are also named. It
+/// sits inside the outer
+/// [`refund_pot_refusal_is_chosen`]
+/// gate after the bad-seat
+/// refusal, so an invalid
+/// payee keeps its distinct
+/// error and never takes this
+/// refusal, while a valid payee
+/// with winners named is
+/// refused here and a valid
+/// payee with no winners is
+/// paid. The Hold'em module
+/// calls this for its
+/// production refusal decision
+/// at that gate, so the
+/// decision keys on the proved
+/// predicate directly rather
+/// than leaving the
+/// refund-with-winners refusal
+/// as the bare branch in
+/// `credits`. It complements
+/// [`refund_pot_is_admissible`],
+/// which pins the admissible
+/// halves this predicate
+/// refines, and
+/// [`refund_pot_bad_seat_refusal_is_chosen`],
+/// its sibling refusal gate.
+#[cfg(not(dekki_verus))]
+pub fn refund_pot_with_winners_refusal_is_chosen(payee_valid: bool, has_winners: bool) -> bool {
+    payee_valid && has_winners
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the refund-with-winners
+// refusal being chosen to exactly a valid payee with
+// winners named — chosen when both halves hold, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn refund_pot_with_winners_refusal_is_chosen(payee_valid: bool, has_winners: bool)
+        -> (result: bool)
+        ensures
+            result == (payee_valid && has_winners),
+    {
+        payee_valid && has_winners
+    }
+}
