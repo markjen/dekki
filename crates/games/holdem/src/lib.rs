@@ -1312,7 +1312,21 @@ impl Holdem {
         // reject there, so the seat-count half
         // decides the branch; the predicate names
         // and proves the combined decision while
-        // error precedence is preserved.
+        // error precedence is preserved. The
+        // bad-stacks refusal below is likewise
+        // the Verus-proved
+        // `bad_stacks_refusal_is_chosen` (#79):
+        // chosen exactly when the blinds, the
+        // config, and the seat count are valid
+        // and the stacks do not match the
+        // seats, and never otherwise. In its
+        // `else if` the first three halves are
+        // fixed by the refusals above it and
+        // cannot reject there, so the stacks
+        // half decides the branch; the
+        // predicate names and proves the
+        // combined decision while error
+        // precedence is preserved.
         if !dekki_ledger::configured_button_deal_is_admissible(
             config_ok,
             dekki_ledger::button_deal_is_admissible(deal_ok, button_ok),
@@ -1327,7 +1341,12 @@ impl Holdem {
                 seat_count_ok,
             ) {
                 Error::WrongSeatCount
-            } else if !stacks_ok {
+            } else if dekki_ledger::bad_stacks_refusal_is_chosen(
+                blinds_ok,
+                config_ok,
+                seat_count_ok,
+                stacks_ok,
+            ) {
                 Error::BadStacks
             } else if !deal_ok {
                 Error::TooFewPlayers
