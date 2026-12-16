@@ -40,13 +40,14 @@ use dekki_ledger::{
     decompose_entry_refusal_is_chosen, default_card_is_visible, drawn_offset_or_first,
     eligible_for_layer, eligible_seats_are_valid, empty_credit_is_chosen,
     empty_decompose_is_chosen, empty_showdown_is_chosen, excess_return_is_admissible,
-    extend_layer_amount, first_shower_search_is_chosen, fold_is_offered, fold_refusal_is_chosen,
-    fold_win_pot_after_contribution, hand_complete_refusal_is_chosen, hand_is_complete,
-    hand_muck_is_chosen, hand_must_reveal, has_contribution_level, has_eligible_contender,
-    has_enough_players, has_ranked_contender, has_run_contributor, has_winner, hole_card_count,
-    hole_hand_is_complete, hole_hand_refusal_is_chosen, illegal_action_refusal_is_chosen,
-    invalid_blinds_refusal_is_chosen, invalid_starting_stack_refusal_is_chosen, is_fold_win,
-    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    extend_layer_amount, final_run_flush_is_chosen, first_shower_search_is_chosen, fold_is_offered,
+    fold_refusal_is_chosen, fold_win_pot_after_contribution, hand_complete_refusal_is_chosen,
+    hand_is_complete, hand_muck_is_chosen, hand_must_reveal, has_contribution_level,
+    has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
+    has_winner, hole_card_count, hole_hand_is_complete, hole_hand_refusal_is_chosen,
+    illegal_action_refusal_is_chosen, invalid_blinds_refusal_is_chosen,
+    invalid_starting_stack_refusal_is_chosen, is_fold_win, is_heads_up, is_new_level,
+    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, last_kept_update_is_chosen, layer_amount, layer_is_refunded,
     legal_options_are_admissible, legal_options_are_blocked, live_action_is_admissible,
     live_action_refusal_is_chosen, live_legal_options_are_admissible,
@@ -6179,4 +6180,18 @@ fn last_kept_update_is_chosen_exactly_when_level_kept() {
     // never is.
     assert!(last_kept_update_is_chosen(true));
     assert!(!last_kept_update_is_chosen(false));
+}
+
+#[test]
+fn final_run_flush_is_chosen_exactly_when_run_open() {
+    // The Verus contract (#79) pins the
+    // final run flush being chosen to
+    // exactly the run being open.
+    // These cases pin the same answer
+    // at the API the Hold'em module
+    // calls in `decompose`: an open
+    // run is finished into a layer,
+    // and a closed run never is.
+    assert!(final_run_flush_is_chosen(true));
+    assert!(!final_run_flush_is_chosen(false));
 }

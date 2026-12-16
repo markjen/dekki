@@ -461,8 +461,17 @@ pub fn decompose(
         prev_level = level;
     }
     // The same Verus-proved `has_run_contributor` (#79):
-    // the final run flushes only if it is open.
-    if dekki_ledger::has_run_contributor(crate::count_u64(run_contributors.len())) {
+    // the final run flushes only if it is open. The
+    // final-flush decision itself is likewise the
+    // Verus-proved `final_run_flush_is_chosen` (#79):
+    // chosen exactly when the run is open, and never
+    // otherwise, so finishing the last run into a
+    // layer keys on the proved predicate rather than
+    // the bare open flag, and no layer is built when
+    // no run is open.
+    if dekki_ledger::final_run_flush_is_chosen(dekki_ledger::has_run_contributor(crate::count_u64(
+        run_contributors.len(),
+    ))) {
         pots.push(finish_layer(
             run_amount,
             prev_level,
