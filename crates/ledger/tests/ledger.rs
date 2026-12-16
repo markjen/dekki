@@ -26,13 +26,14 @@ use dekki_ledger::{
     board_refusal_is_chosen, burn_card_count, button_deal_is_admissible, button_is_dealable,
     button_refusal_is_chosen, call_is_offered, call_payment, call_refusal_is_chosen,
     capped_seat_count, capped_seat_value, card_is_visible_by_reveal_or_default, check_is_free,
-    check_is_offered, check_refusal_is_chosen, chips_conserved, config_is_valid,
-    config_refusal_is_chosen, configured_button_deal_is_admissible,
-    configured_button_deal_refusal_is_chosen, configured_deal_is_admissible,
-    configured_deal_refusal_is_chosen, conserved_total_after_chips, contender_is_admissible,
-    contender_is_rankable, contributes_to_layer, contribution_after_excess_debit,
-    contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
-    count_contributor, count_winner, current_bet_consistent, dead_button_refusal_is_chosen,
+    check_is_offered, check_refusal_is_chosen, chips_conserved,
+    config_invalid_blinds_refusal_is_chosen, config_is_valid, config_refusal_is_chosen,
+    configured_button_deal_is_admissible, configured_button_deal_refusal_is_chosen,
+    configured_deal_is_admissible, configured_deal_refusal_is_chosen, conserved_total_after_chips,
+    contender_is_admissible, contender_is_rankable, contributes_to_layer,
+    contribution_after_excess_debit, contribution_after_excess_return,
+    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
+    current_bet_consistent, dead_button_refusal_is_chosen,
     deal_invalid_starting_stack_refusal_is_chosen, deal_is_admissible,
     deal_wrong_seat_count_refusal_is_chosen, decompose_entry_bad_seat_refusal_is_chosen,
     decompose_entry_duplicate_refusal_is_chosen, decompose_entry_is_admissible,
@@ -5998,4 +5999,22 @@ fn refund_pot_with_winners_refusal_is_chosen_exactly_when_valid_payee_with_winne
     assert!(!refund_pot_with_winners_refusal_is_chosen(false, true));
     assert!(!refund_pot_with_winners_refusal_is_chosen(true, false));
     assert!(refund_pot_with_winners_refusal_is_chosen(true, true));
+}
+
+#[test]
+fn config_invalid_blinds_refusal_is_chosen_exactly_when_blinds_invalid() {
+    // The Verus contract (#79) pins the
+    // invalid-blinds config refusal
+    // being chosen to exactly the
+    // blinds not being valid. These
+    // cases pin the same answer at
+    // the API the Hold'em module
+    // calls at the head of its
+    // `Config::validate` precedence
+    // chain: invalid blinds take the
+    // refusal, and valid ones never
+    // do, falling through to the
+    // invalid-starting-stack refusal.
+    assert!(config_invalid_blinds_refusal_is_chosen(false));
+    assert!(!config_invalid_blinds_refusal_is_chosen(true));
 }
