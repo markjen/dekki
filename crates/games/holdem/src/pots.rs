@@ -552,14 +552,18 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             // `refund_pot_is_admissible` (#79): the refund
             // is paid only for a valid payee with no
             // winners named, and never otherwise. The
+            // refusal decision itself is the Verus-proved
+            // `refund_pot_refusal_is_chosen` (#79): chosen
+            // exactly when the refund pot is not
+            // admissible, and never otherwise. The
             // refusal still keys on the payee half, so an
             // invalid payee and a valid payee with winners
             // named keep their distinct errors.
             let payee_valid = dekki_ledger::seat_number_is_valid(u64::from(seat.0));
-            if !dekki_ledger::refund_pot_is_admissible(
+            if dekki_ledger::refund_pot_refusal_is_chosen(dekki_ledger::refund_pot_is_admissible(
                 payee_valid,
                 dekki_ledger::has_winner(crate::count_u64(pot.winners.len())),
-            ) {
+            )) {
                 return Err(if payee_valid {
                     PotsError::RefundWithWinners
                 } else {

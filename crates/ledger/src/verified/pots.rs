@@ -8482,3 +8482,55 @@ verus! {
         !entry_admissible
     }
 }
+
+/// Whether a refund-pot refusal
+/// in the Hold'em module's pot
+/// crediting (`credits`) is
+/// chosen: exactly when the
+/// refund pot is not admissible
+/// ([`refund_pot_is_admissible`]
+/// does not hold — the refund
+/// payee is not a valid seat or
+/// the pot also names winners).
+/// The refusal still keys on the
+/// payee half for its error: an
+/// invalid payee takes `BadSeat`
+/// and a valid payee with winners
+/// named takes
+/// `RefundWithWinners`, while an
+/// admissible refund pot never
+/// takes this refusal and is
+/// credited. The Hold'em module
+/// calls this for its production
+/// refusal decision at that gate,
+/// so the decision keys on the
+/// proved predicate directly
+/// rather than leaving the refund
+/// refusal as the bare negated
+/// branch in `credits`. It
+/// complements
+/// [`refund_pot_is_admissible`],
+/// which pins the admissible half
+/// this predicate refines, and
+/// [`decompose_entry_refusal_is_chosen`],
+/// its sibling refusal gate.
+#[cfg(not(dekki_verus))]
+pub fn refund_pot_refusal_is_chosen(refund_pot_admissible: bool) -> bool {
+    !refund_pot_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the refund-pot refusal being
+// chosen to exactly the refund pot not being admissible —
+// chosen when the admissible half does not hold, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn refund_pot_refusal_is_chosen(refund_pot_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == !refund_pot_admissible,
+    {
+        !refund_pot_admissible
+    }
+}
