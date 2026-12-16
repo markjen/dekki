@@ -275,7 +275,9 @@
 //! excess-return-is-admissible predicate
 //! [`excess_return_is_admissible`], and the
 //! river-aggressor-shows-first predicate
-//! [`river_aggressor_shows_first`] (#79).
+//! [`river_aggressor_shows_first`], and the
+//! open-run-is-flushed predicate
+//! [`open_run_is_flushed`] (#79).
 
 mod verified;
 
@@ -306,8 +308,8 @@ pub use verified::pots::{
     live_turn_contributions_are_consistent, live_turn_is_admissible, live_turn_is_consistent,
     live_turn_markers_are_consistent, live_turn_unseated_are_consistent, max_wager_target,
     may_raise_after, may_raise_is_admissible, min_full_wager_target, next_clockwise_seat,
-    next_last_full_raise, odd_chip_distance, offered_all_in_total, opening_current_bet,
-    pot_holds_chips, refund_pot_is_admissible, river_aggressor_consistent,
+    next_last_full_raise, odd_chip_distance, offered_all_in_total, open_run_is_flushed,
+    opening_current_bet, pot_holds_chips, refund_pot_is_admissible, river_aggressor_consistent,
     river_aggressor_shows_first, same_contributor_membership, seat_can_act, seat_count_is_valid,
     seat_has_hole_cards, seat_holds_turn, seat_index_from_number, seat_is_after_button,
     seat_is_all_in, seat_is_candidate, seat_is_contender, seat_is_contributor, seat_is_duplicate,
