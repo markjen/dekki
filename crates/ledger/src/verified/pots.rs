@@ -9679,3 +9679,45 @@ verus! {
         level_is_kept
     }
 }
+
+/// Whether the final run flush
+/// is chosen in the Hold'em
+/// module's `decompose`:
+/// exactly when the run is
+/// open ([`has_run_contributor`]
+/// accepts it), so the last
+/// run of contribution levels
+/// is finished into a pot
+/// layer after the level loop.
+/// When no run is open, the
+/// flush is never chosen and
+/// no layer is built from
+/// nothing. The Hold'em module
+/// calls this for its
+/// production final-flush
+/// decision, so the decision
+/// keys on the proved
+/// predicate directly rather
+/// than the bare open flag
+/// from [`has_run_contributor`],
+/// whose acceptance this
+/// predicate carries through.
+#[cfg(not(dekki_verus))]
+pub const fn final_run_flush_is_chosen(run_is_open: bool) -> bool {
+    run_is_open
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the final run flush being
+// chosen to exactly the run being open — chosen when
+// the open half holds, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn final_run_flush_is_chosen(run_is_open: bool)
+        -> (result: bool)
+        ensures
+            result == run_is_open,
+    {
+        run_is_open
+    }
+}
