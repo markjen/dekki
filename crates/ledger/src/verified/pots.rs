@@ -7328,3 +7328,62 @@ verus! {
         !hand_complete && seated && !holds_turn
     }
 }
+
+/// Whether a config refusal in the Hold'em
+/// module's `Config::validate` is the
+/// invalid-starting-stack refusal: exactly
+/// when the blinds are valid
+/// ([`blinds_are_valid`]) and the starting
+/// stack is not valid
+/// ([`starting_stack_is_valid`] fails).
+/// Invalid blinds keep their earlier
+/// invalid-blinds refusal in the precedence
+/// chain, and a valid starting stack with
+/// valid blinds validates, so the
+/// invalid-starting-stack refusal is chosen
+/// only when the first half holds and the
+/// second fails, and never otherwise. The
+/// Hold'em module calls this for its
+/// production refusal decision at that
+/// gate, so the combined decision keys on
+/// the proved predicate directly rather
+/// than leaving the invalid-starting-stack
+/// refusal as a bare `if` on the blinds
+/// half inside the [`config_is_valid`]
+/// refusal; that refusal still precedes it,
+/// so a config failing both halves keeps
+/// the existing error precedence. At that
+/// call site the predicate sits inside the
+/// outer gate, so a valid config cannot
+/// reach it; the blinds half decides
+/// between the two refusals there. The
+/// predicate names and proves the combined
+/// decision. It complements
+/// [`config_is_valid`], which pins the
+/// outer gate this refusal sits inside.
+#[cfg(not(dekki_verus))]
+pub const fn invalid_starting_stack_refusal_is_chosen(
+    blinds_ok: bool,
+    starting_stack_ok: bool,
+) -> bool {
+    blinds_ok && !starting_stack_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the invalid-starting-stack
+// refusal being chosen to exactly valid blinds and an
+// invalid starting stack — chosen only when the first
+// half holds and the second fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn invalid_starting_stack_refusal_is_chosen(
+        blinds_ok: bool,
+        starting_stack_ok: bool,
+    )
+        -> (result: bool)
+        ensures
+            result == (blinds_ok && !starting_stack_ok),
+    {
+        blinds_ok && !starting_stack_ok
+    }
+}
