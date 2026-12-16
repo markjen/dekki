@@ -174,8 +174,15 @@ pub fn evaluate_showdown(
     // `has_ranked_contender` (#79): with no ranked contender
     // there is no first shower to search for clockwise, so
     // the result is empty; with at least one, show order and
-    // reveal proceed exactly as before.
-    if !dekki_ledger::has_ranked_contender(crate::count_u64(ranked.len())) {
+    // reveal proceed exactly as before. The empty-result
+    // decision itself is likewise the Verus-proved
+    // `empty_showdown_is_chosen` (#79): chosen exactly when
+    // no contender was ranked, and never otherwise, so the
+    // early return keys on the proved predicate rather than
+    // the bare negation of `has_ranked_contender`.
+    if dekki_ledger::empty_showdown_is_chosen(dekki_ledger::has_ranked_contender(crate::count_u64(
+        ranked.len(),
+    ))) {
         return Ok(ShowdownResult {
             ranks: Vec::new(),
             order: Vec::new(),
