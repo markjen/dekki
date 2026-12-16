@@ -7022,3 +7022,51 @@ verus! {
         !has_winners && !holds_chips
     }
 }
+
+/// Whether an all-in proceeds as a call in the
+/// Hold'em module's all-in branch: exactly when
+/// the all-in is admissible
+/// ([`all_in_is_admissible`]: a call-admissible
+/// call or a wager-shaped all-in, the model's
+/// `Call(p)` / `WagerTo(p, maxTarget)` split in
+/// `spec/HoldemBetting.tla`) and it is
+/// call-admissible ([`all_in_call_is_admissible`]:
+/// call-shaped with chips owed), as computed
+/// before the branch is taken. An admissible
+/// wager-shaped all-in proceeds through wager
+/// validation instead, and an inadmissible
+/// all-in is refused before either branch, so
+/// the call branch is taken only when both
+/// halves hold, and never otherwise. The
+/// Hold'em module calls this for its production
+/// call-versus-wager decision at that gate, so
+/// the combined decision keys on the proved
+/// predicate directly rather than sequencing
+/// the admissibility refusal and the
+/// call-admissible branch at the call site; the
+/// refusal still precedes the branch choice, so
+/// a call-shaped all-in owing nothing keeps its
+/// illegal-action refusal and a wager-shaped
+/// all-in keeps its wager validation. It
+/// complements [`all_in_is_admissible`] /
+/// [`all_in_call_is_admissible`], which pin each
+/// half this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn all_in_call_is_chosen(is_admissible: bool, call_admissible: bool) -> bool {
+    is_admissible && call_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an all-in call being chosen to
+// exactly an admissible, call-admissible all-in — chosen
+// only when both halves hold, and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn all_in_call_is_chosen(is_admissible: bool, call_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == (is_admissible && call_admissible),
+    {
+        is_admissible && call_admissible
+    }
+}

@@ -2458,15 +2458,25 @@ impl GameModule for Holdem {
                 // still computed first, so its overflow
                 // refusal still precedes the illegal-action
                 // refusal, keeping the existing error
-                // precedence.
+                // precedence. Both halves together are
+                // the Verus-proved `all_in_call_is_chosen`
+                // (#79): the all-in proceeds as a call
+                // exactly when it is admissible and
+                // call-admissible, and never otherwise,
+                // so an admissible wager-shaped all-in
+                // still proceeds through `check_wager`
+                // below and an inadmissible all-in keeps
+                // its refusal above the branch choice.
                 let all_in_is_call = dekki_ledger::all_in_is_call(target, next.current_bet);
                 let owes_chips =
                     dekki_ledger::seat_owes_chips(next.street_bet[i], next.current_bet);
                 let call_admissible =
                     dekki_ledger::all_in_call_is_admissible(all_in_is_call, owes_chips);
-                if !dekki_ledger::all_in_is_admissible(call_admissible, all_in_is_call) {
+                let is_admissible =
+                    dekki_ledger::all_in_is_admissible(call_admissible, all_in_is_call);
+                if !is_admissible {
                     return Err(Error::IllegalAction);
-                } else if call_admissible {
+                } else if dekki_ledger::all_in_call_is_chosen(is_admissible, call_admissible) {
                     // All-in call (possibly short): the stack does not
                     // cover what is owed.
                     let paid = next.stacks[i];
