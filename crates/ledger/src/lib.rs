@@ -369,7 +369,9 @@
 //! show-order-scan-is-chosen predicate
 //! [`show_order_scan_is_chosen`], and the
 //! empty-decompose-is-chosen predicate
-//! [`empty_decompose_is_chosen`] (#79).
+//! [`empty_decompose_is_chosen`], and the
+//! empty-credit-is-chosen predicate
+//! [`empty_credit_is_chosen`] (#79).
 
 mod verified;
 
@@ -397,9 +399,9 @@ pub use verified::pots::{
     deal_wrong_seat_count_refusal_is_chosen, decompose_entry_bad_seat_refusal_is_chosen,
     decompose_entry_duplicate_refusal_is_chosen, decompose_entry_is_admissible,
     decompose_entry_refusal_is_chosen, default_card_is_visible, drawn_offset_or_first,
-    eligible_for_layer, eligible_seats_are_valid, empty_decompose_is_chosen,
-    empty_showdown_is_chosen, excess_return_is_admissible, extend_layer_amount,
-    first_shower_search_is_chosen, fold_is_offered, fold_refusal_is_chosen,
+    eligible_for_layer, eligible_seats_are_valid, empty_credit_is_chosen,
+    empty_decompose_is_chosen, empty_showdown_is_chosen, excess_return_is_admissible,
+    extend_layer_amount, first_shower_search_is_chosen, fold_is_offered, fold_refusal_is_chosen,
     fold_win_pot_after_contribution, hand_complete_refusal_is_chosen, hand_is_complete,
     hand_muck_is_chosen, hand_must_reveal, has_contribution_level, has_eligible_contender,
     has_enough_players, has_ranked_contender, has_run_contributor, has_winner, hole_card_count,

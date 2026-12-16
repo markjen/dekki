@@ -38,9 +38,9 @@ use dekki_ledger::{
     deal_wrong_seat_count_refusal_is_chosen, decompose_entry_bad_seat_refusal_is_chosen,
     decompose_entry_duplicate_refusal_is_chosen, decompose_entry_is_admissible,
     decompose_entry_refusal_is_chosen, default_card_is_visible, drawn_offset_or_first,
-    eligible_for_layer, eligible_seats_are_valid, empty_decompose_is_chosen,
-    empty_showdown_is_chosen, excess_return_is_admissible, extend_layer_amount,
-    first_shower_search_is_chosen, fold_is_offered, fold_refusal_is_chosen,
+    eligible_for_layer, eligible_seats_are_valid, empty_credit_is_chosen,
+    empty_decompose_is_chosen, empty_showdown_is_chosen, excess_return_is_admissible,
+    extend_layer_amount, first_shower_search_is_chosen, fold_is_offered, fold_refusal_is_chosen,
     fold_win_pot_after_contribution, hand_complete_refusal_is_chosen, hand_is_complete,
     hand_muck_is_chosen, hand_must_reveal, has_contribution_level, has_eligible_contender,
     has_enough_players, has_ranked_contender, has_run_contributor, has_winner, hole_card_count,
@@ -6132,4 +6132,19 @@ fn empty_decompose_is_chosen_exactly_when_no_level() {
     // never does.
     assert!(empty_decompose_is_chosen(false));
     assert!(!empty_decompose_is_chosen(true));
+}
+
+#[test]
+fn empty_credit_is_chosen_exactly_when_no_chips() {
+    // The Verus contract (#79) pins the
+    // empty credit result being
+    // chosen to exactly the credit
+    // holding no chips. These cases
+    // pin the same answer at the API
+    // the Hold'em module calls in
+    // `add_credit`: a zero credit is
+    // omitted from the totals, and a
+    // positive credit never is.
+    assert!(empty_credit_is_chosen(false));
+    assert!(!empty_credit_is_chosen(true));
 }

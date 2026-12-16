@@ -815,8 +815,13 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
 fn add_credit(totals: &mut BTreeMap<Seat, u64>, seat: Seat, amount: u64) -> Result<(), PotsError> {
     // Holds-chips is the Verus-proved `pot_holds_chips` (#79):
     // a zero credit is omitted from the totals, so no seat is
-    // listed with a zero award.
-    if !dekki_ledger::pot_holds_chips(amount) {
+    // listed with a zero award. The empty-result decision
+    // itself is likewise the Verus-proved
+    // `empty_credit_is_chosen` (#79): chosen exactly when
+    // the credit holds no chips, and never otherwise, so
+    // the early return keys on the proved predicate rather
+    // than the bare negation of `pot_holds_chips`.
+    if dekki_ledger::empty_credit_is_chosen(dekki_ledger::pot_holds_chips(amount)) {
         return Ok(());
     }
     let entry = totals.entry(seat).or_insert(0);
