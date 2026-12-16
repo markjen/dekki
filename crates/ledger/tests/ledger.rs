@@ -63,7 +63,7 @@ use dekki_ledger::{
     viewer_is_hand_owner, wager_additional_chips, wager_is_admissible, wager_is_full,
     wager_is_offered, wager_may_be_offered, wager_range, wager_target_is_legal,
     winner_is_admissible, winner_is_eligible, winner_share, winnerless_pot_is_refused,
-    winnerless_pot_is_skipped, zone_is_publicly_visible,
+    winnerless_pot_is_skipped, wrong_seat_count_refusal_is_chosen, zone_is_publicly_visible,
 };
 use proptest::prelude::*;
 
@@ -5085,4 +5085,29 @@ fn invalid_starting_stack_refusal_is_chosen_exactly_when_blinds_valid_and_stack_
     assert!(!invalid_starting_stack_refusal_is_chosen(true, true));
     assert!(!invalid_starting_stack_refusal_is_chosen(false, false));
     assert!(!invalid_starting_stack_refusal_is_chosen(false, true));
+}
+
+#[test]
+fn wrong_seat_count_refusal_is_chosen_exactly_when_blinds_and_config_valid_and_seat_count_invalid()
+{
+    // The Verus contract (#79) pins the
+    // wrong-seat-count refusal being chosen
+    // to exactly valid blinds, a valid
+    // config, and an invalid seat count.
+    // These cases pin the same answer at
+    // the API the Hold'em module calls at
+    // its refusal gate: only that shape
+    // takes the wrong-seat-count refusal;
+    // invalid blinds and an invalid config
+    // keep their earlier refusals, and a
+    // valid seat count proceeds to the
+    // later refusals.
+    assert!(wrong_seat_count_refusal_is_chosen(true, true, false));
+    assert!(!wrong_seat_count_refusal_is_chosen(true, true, true));
+    assert!(!wrong_seat_count_refusal_is_chosen(true, false, false));
+    assert!(!wrong_seat_count_refusal_is_chosen(true, false, true));
+    assert!(!wrong_seat_count_refusal_is_chosen(false, true, false));
+    assert!(!wrong_seat_count_refusal_is_chosen(false, true, true));
+    assert!(!wrong_seat_count_refusal_is_chosen(false, false, false));
+    assert!(!wrong_seat_count_refusal_is_chosen(false, false, true));
 }
