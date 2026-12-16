@@ -7705,3 +7705,58 @@ verus! {
         blinds_ok && config_ok && seat_count_ok && stacks_ok && players_ok && !button_ok
     }
 }
+
+/// Whether a deal refusal in the Hold'em
+/// module's `deal_with_button` is the
+/// invalid-blinds refusal: exactly when
+/// the blinds are invalid
+/// ([`blinds_are_valid`] fails). This
+/// refusal heads the precedence chain in
+/// `deal_with_button`, ahead of the
+/// invalid-starting-stack,
+/// wrong-seat-count, bad-stacks,
+/// too-few-players, and dead-button
+/// refusals, so no earlier refusal can
+/// pre-empt it and no later half can
+/// change it: a deal with invalid blinds
+/// takes this refusal whatever the
+/// config, seat count, stacks, player
+/// count, and button halves do, and a
+/// deal with valid blinds never does.
+/// The Hold'em module calls this for its
+/// production refusal decision at that
+/// gate, so the decision keys on the
+/// proved predicate directly rather than
+/// leaving the invalid-blinds refusal as
+/// the bare first branch of the chain;
+/// it still precedes every other
+/// refusal, so a deal failing several
+/// halves keeps the existing error
+/// precedence. It complements
+/// [`wrong_seat_count_refusal_is_chosen`],
+/// [`bad_stacks_refusal_is_chosen`],
+/// [`too_few_players_refusal_is_chosen`],
+/// and [`dead_button_refusal_is_chosen`],
+/// which pin the later refusals in the
+/// same precedence chain, and
+/// [`blinds_are_valid`], which pins the
+/// blinds half this predicate refines.
+#[cfg(not(dekki_verus))]
+pub fn invalid_blinds_refusal_is_chosen(blinds_ok: bool) -> bool {
+    !blinds_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the invalid-blinds refusal
+// being chosen to exactly invalid blinds — chosen when
+// the blinds half fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn invalid_blinds_refusal_is_chosen(blinds_ok: bool)
+        -> (result: bool)
+        ensures
+            result == !blinds_ok,
+    {
+        !blinds_ok
+    }
+}

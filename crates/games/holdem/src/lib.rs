@@ -1356,6 +1356,17 @@ impl Holdem {
         // predicate names and proves the
         // combined decision while error
         // precedence is preserved. The
+        // invalid-blinds refusal below is
+        // likewise the Verus-proved
+        // `invalid_blinds_refusal_is_chosen`
+        // (#79): chosen exactly when the
+        // blinds are invalid, and never
+        // otherwise. It heads the chain, so
+        // no earlier refusal can pre-empt it
+        // and no later half can change it;
+        // the predicate names and proves the
+        // decision while error precedence
+        // is preserved. The
         // final `else` keeps the same
         // refusal as the safe fallback for
         // any shape the outer gate rejects
@@ -1367,44 +1378,46 @@ impl Holdem {
             config_ok,
             dekki_ledger::button_deal_is_admissible(deal_ok, button_ok),
         ) {
-            return Err(if !blinds_ok {
-                Error::InvalidBlinds
-            } else if !config_ok {
-                Error::InvalidStartingStack
-            } else if dekki_ledger::wrong_seat_count_refusal_is_chosen(
-                blinds_ok,
-                config_ok,
-                seat_count_ok,
-            ) {
-                Error::WrongSeatCount
-            } else if dekki_ledger::bad_stacks_refusal_is_chosen(
-                blinds_ok,
-                config_ok,
-                seat_count_ok,
-                stacks_ok,
-            ) {
-                Error::BadStacks
-            } else if dekki_ledger::too_few_players_refusal_is_chosen(
-                blinds_ok,
-                config_ok,
-                seat_count_ok,
-                stacks_ok,
-                players_ok,
-            ) {
-                Error::TooFewPlayers
-            } else if dekki_ledger::dead_button_refusal_is_chosen(
-                blinds_ok,
-                config_ok,
-                seat_count_ok,
-                stacks_ok,
-                players_ok,
-                button_ok,
-            ) {
-                Error::DeadButtonUnsupported
-            } else {
-                debug_assert!(false, "outer gate rejected a deal no refusal branch names");
-                Error::DeadButtonUnsupported
-            });
+            return Err(
+                if dekki_ledger::invalid_blinds_refusal_is_chosen(blinds_ok) {
+                    Error::InvalidBlinds
+                } else if !config_ok {
+                    Error::InvalidStartingStack
+                } else if dekki_ledger::wrong_seat_count_refusal_is_chosen(
+                    blinds_ok,
+                    config_ok,
+                    seat_count_ok,
+                ) {
+                    Error::WrongSeatCount
+                } else if dekki_ledger::bad_stacks_refusal_is_chosen(
+                    blinds_ok,
+                    config_ok,
+                    seat_count_ok,
+                    stacks_ok,
+                ) {
+                    Error::BadStacks
+                } else if dekki_ledger::too_few_players_refusal_is_chosen(
+                    blinds_ok,
+                    config_ok,
+                    seat_count_ok,
+                    stacks_ok,
+                    players_ok,
+                ) {
+                    Error::TooFewPlayers
+                } else if dekki_ledger::dead_button_refusal_is_chosen(
+                    blinds_ok,
+                    config_ok,
+                    seat_count_ok,
+                    stacks_ok,
+                    players_ok,
+                    button_ok,
+                ) {
+                    Error::DeadButtonUnsupported
+                } else {
+                    debug_assert!(false, "outer gate rejected a deal no refusal branch names");
+                    Error::DeadButtonUnsupported
+                },
+            );
         }
         // The issued total is the Verus-proved
         // `issued_total_after_stack` (#79): each step adds
