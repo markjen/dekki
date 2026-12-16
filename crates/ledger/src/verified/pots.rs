@@ -8698,3 +8698,54 @@ verus! {
         !config_valid
     }
 }
+
+/// Whether a live action refusal
+/// in the Hold'em module's
+/// `apply` entry is chosen:
+/// exactly when the live action
+/// is not admissible
+/// ([`live_action_is_admissible`]
+/// does not hold — the action is
+/// not admissible or the turn is
+/// not live). The refusal still
+/// keys on those halves in order
+/// for its error: hand-complete
+/// before not-seated before
+/// not-your-turn before the
+/// illegal-action refusal, while
+/// an admissible live action
+/// never takes this refusal and
+/// proceeds. The Hold'em module
+/// calls this for its production
+/// refusal decision at that
+/// outer gate, so the decision
+/// keys on the proved predicate
+/// directly rather than leaving
+/// the live action refusal as
+/// the bare negated branch in
+/// `apply`. It complements
+/// [`live_action_is_admissible`],
+/// which pins the admissible
+/// half this predicate refines,
+/// and [`config_refusal_is_chosen`],
+/// its sibling refusal gate.
+#[cfg(not(dekki_verus))]
+pub fn live_action_refusal_is_chosen(live_action_admissible: bool) -> bool {
+    !live_action_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the live action refusal being
+// chosen to exactly the live action not being admissible —
+// chosen when the admissible half does not hold, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn live_action_refusal_is_chosen(live_action_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == !live_action_admissible,
+    {
+        !live_action_admissible
+    }
+}
