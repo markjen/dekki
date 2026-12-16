@@ -1339,7 +1339,30 @@ impl Holdem {
         // half decides the branch; the
         // predicate names and proves the
         // combined decision while error
-        // precedence is preserved.
+        // precedence is preserved. The
+        // dead-button refusal below is
+        // likewise the Verus-proved
+        // `dead_button_refusal_is_chosen`
+        // (#79): chosen exactly when the
+        // blinds, the config, the seat
+        // count, the stacks, and the player
+        // count are valid and the button
+        // cannot hold the deal, and never
+        // otherwise. In its `else if` the
+        // first five halves are fixed by
+        // the refusals above it and cannot
+        // reject there, so the button half
+        // decides the branch; the
+        // predicate names and proves the
+        // combined decision while error
+        // precedence is preserved. The
+        // final `else` keeps the same
+        // refusal as the safe fallback for
+        // any shape the outer gate rejects
+        // that no earlier branch names;
+        // the proved gates make it
+        // unreachable, which the debug
+        // assertion there pins.
         if !dekki_ledger::configured_button_deal_is_admissible(
             config_ok,
             dekki_ledger::button_deal_is_admissible(deal_ok, button_ok),
@@ -1369,7 +1392,17 @@ impl Holdem {
                 players_ok,
             ) {
                 Error::TooFewPlayers
+            } else if dekki_ledger::dead_button_refusal_is_chosen(
+                blinds_ok,
+                config_ok,
+                seat_count_ok,
+                stacks_ok,
+                players_ok,
+                button_ok,
+            ) {
+                Error::DeadButtonUnsupported
             } else {
+                debug_assert!(false, "outer gate rejected a deal no refusal branch names");
                 Error::DeadButtonUnsupported
             });
         }

@@ -29,14 +29,14 @@ use dekki_ledger::{
     conserved_total_after_chips, contender_is_admissible, contender_is_rankable,
     contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, deal_is_admissible, decompose_entry_is_admissible,
-    default_card_is_visible, drawn_offset_or_first, eligible_for_layer, eligible_seats_are_valid,
-    excess_return_is_admissible, extend_layer_amount, fold_is_offered,
-    fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal, has_contribution_level,
-    has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
-    has_winner, hole_card_count, hole_hand_is_complete, illegal_action_refusal_is_chosen,
-    invalid_starting_stack_refusal_is_chosen, is_fold_win, is_heads_up, is_new_level,
-    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    current_bet_consistent, dead_button_refusal_is_chosen, deal_is_admissible,
+    decompose_entry_is_admissible, default_card_is_visible, drawn_offset_or_first,
+    eligible_for_layer, eligible_seats_are_valid, excess_return_is_admissible, extend_layer_amount,
+    fold_is_offered, fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal,
+    has_contribution_level, has_eligible_contender, has_enough_players, has_ranked_contender,
+    has_run_contributor, has_winner, hole_card_count, hole_hand_is_complete,
+    illegal_action_refusal_is_chosen, invalid_starting_stack_refusal_is_chosen, is_fold_win,
+    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, layer_amount, layer_is_refunded, legal_options_are_admissible,
     legal_options_are_blocked, live_action_is_admissible, live_legal_options_are_admissible,
     live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
@@ -5257,5 +5257,217 @@ fn too_few_players_refusal_is_chosen_exactly_when_earlier_halves_valid_and_playe
     ));
     assert!(!too_few_players_refusal_is_chosen(
         false, false, false, false, true
+    ));
+}
+
+#[test]
+fn dead_button_refusal_is_chosen_exactly_when_earlier_halves_valid_and_button_dead() {
+    // The Verus contract (#79) pins the
+    // dead-button refusal being chosen
+    // to exactly valid blinds, a valid
+    // config, a valid seat count, stacks
+    // that match the seats, at least two
+    // seats holding chips, and a button
+    // that cannot hold the deal. These
+    // cases pin the same answer at the
+    // API the Hold'em module calls at its
+    // refusal gate: only that shape takes
+    // the dead-button refusal; invalid
+    // blinds, an invalid config, a wrong
+    // seat count, mismatched stacks, and
+    // too few players keep their earlier
+    // refusals, and a dealable button
+    // proceeds to the deal.
+    assert!(!dead_button_refusal_is_chosen(
+        true, true, true, true, true, true
+    ));
+    assert!(dead_button_refusal_is_chosen(
+        true, true, true, true, true, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, true, true, true, false, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, true, true, true, false, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, true, true, false, true, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, true, true, false, true, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, true, true, false, false, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, true, true, false, false, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, true, false, true, true, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, true, false, true, true, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, true, false, true, false, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, true, false, true, false, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, true, false, false, true, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, true, false, false, true, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, true, false, false, false, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, true, false, false, false, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, false, true, true, true, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, false, true, true, true, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, false, true, true, false, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, false, true, true, false, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, false, true, false, true, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, false, true, false, true, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, false, true, false, false, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, false, true, false, false, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, false, false, true, true, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, false, false, true, true, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, false, false, true, false, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, false, false, true, false, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, false, false, false, true, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, false, false, false, true, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, false, false, false, false, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        true, false, false, false, false, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, true, true, true, true, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, true, true, true, true, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, true, true, true, false, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, true, true, true, false, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, true, true, false, true, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, true, true, false, true, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, true, true, false, false, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, true, true, false, false, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, true, false, true, true, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, true, false, true, true, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, true, false, true, false, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, true, false, true, false, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, true, false, false, true, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, true, false, false, true, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, true, false, false, false, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, true, false, false, false, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, false, true, true, true, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, false, true, true, true, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, false, true, true, false, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, false, true, true, false, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, false, true, false, true, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, false, true, false, true, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, false, true, false, false, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, false, true, false, false, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, false, false, true, true, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, false, false, true, true, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, false, false, true, false, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, false, false, true, false, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, false, false, false, true, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, false, false, false, true, false
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, false, false, false, false, true
+    ));
+    assert!(!dead_button_refusal_is_chosen(
+        false, false, false, false, false, false
     ));
 }
