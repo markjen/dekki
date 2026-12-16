@@ -7879,3 +7879,56 @@ verus! {
         hand_complete
     }
 }
+
+/// Whether a check refusal in the
+/// Hold'em module's `act` is chosen:
+/// exactly when the check is not free
+/// ([`check_is_free`] does not hold —
+/// the street bet sits below the
+/// current bet, or above it in a
+/// restored state no engine street
+/// produces). This refusal sits inside
+/// the `Check` arm, after the
+/// hand-complete, not-seated,
+/// not-your-turn, and illegal-action
+/// chain has admitted the action, so
+/// no earlier refusal can pre-empt it
+/// once that chain passes and no later
+/// half can change it: an admitted
+/// check that is not free takes this
+/// refusal, and a free check never
+/// does. The Hold'em module calls this
+/// for its production refusal decision
+/// at that gate, so the decision keys
+/// on the proved predicate directly
+/// rather than leaving the check
+/// refusal as the bare negated branch
+/// in the arm; it still follows the
+/// admission chain, so an action
+/// failing several halves keeps the
+/// existing error precedence. It
+/// complements [`check_is_free`],
+/// which pins the free-check half this
+/// predicate refines, and
+/// [`seat_owes_chips`], the below-the-
+/// bet case inside it.
+#[cfg(not(dekki_verus))]
+pub fn check_refusal_is_chosen(check_free: bool) -> bool {
+    !check_free
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the check refusal being
+// chosen to exactly a check that is not free — chosen
+// when the free-check half does not hold, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn check_refusal_is_chosen(check_free: bool)
+        -> (result: bool)
+        ensures
+            result == !check_free,
+    {
+        !check_free
+    }
+}

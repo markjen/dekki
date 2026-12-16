@@ -2569,7 +2569,16 @@ impl GameModule for Holdem {
                 // The same Verus-proved `check_is_free` (#79) the
                 // legal options offer: the model's
                 // `streetBet[p] = currentBet` guard in `Check(p)`.
-                if !dekki_ledger::check_is_free(next.street_bet[i], next.current_bet) {
+                // The refusal is likewise the Verus-proved
+                // `check_refusal_is_chosen` (#79): chosen exactly
+                // when the check is not free, and never otherwise.
+                // It sits after the admission chain above, so an
+                // action failing several halves keeps the existing
+                // error precedence.
+                if dekki_ledger::check_refusal_is_chosen(dekki_ledger::check_is_free(
+                    next.street_bet[i],
+                    next.current_bet,
+                )) {
                     return Err(Error::IllegalAction);
                 }
                 next.last_acted_bet[i] = Some(next.street_bet[i]);
