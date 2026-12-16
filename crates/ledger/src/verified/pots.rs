@@ -7986,3 +7986,61 @@ verus! {
         !owes_chips
     }
 }
+
+/// Whether an all-in refusal in the
+/// Hold'em module's `act` is chosen:
+/// exactly when the all-in is not
+/// admissible ([`all_in_is_admissible`]
+/// does not hold — the all-in target
+/// does not exceed the current bet, so
+/// it is call-shaped, while the seat
+/// owes nothing). This refusal sits
+/// inside the `AllIn` arm, after the
+/// hand-complete, not-seated,
+/// not-your-turn, and illegal-action
+/// chain has admitted the action and
+/// after the max-target overflow
+/// refusal, so no earlier refusal can
+/// pre-empt it once those pass and no
+/// later half can change it: an
+/// inadmissible all-in takes this
+/// refusal, and an admissible all-in
+/// never does, proceeding as a call or
+/// through the wager check below. The
+/// Hold'em module calls this for its
+/// production refusal decision at that
+/// gate, so the decision keys on the
+/// proved predicate directly rather
+/// than leaving the all-in refusal as
+/// the bare negated branch in the arm;
+/// it still follows the admission
+/// chain and the overflow refusal, so
+/// an action failing several halves
+/// keeps the existing error
+/// precedence. It complements
+/// [`all_in_is_admissible`], which pins
+/// the admissibility half this
+/// predicate refines, and
+/// [`fold_refusal_is_chosen`], its
+/// sibling refusal inside the `Fold`
+/// arm.
+#[cfg(not(dekki_verus))]
+pub fn all_in_refusal_is_chosen(is_admissible: bool) -> bool {
+    !is_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the all-in refusal being
+// chosen to exactly an inadmissible all-in — chosen
+// when the admissibility half does not hold, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn all_in_refusal_is_chosen(is_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == !is_admissible,
+    {
+        !is_admissible
+    }
+}
