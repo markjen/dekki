@@ -9943,3 +9943,47 @@ verus! {
         has_refund_seat
     }
 }
+
+/// Whether the hole-card
+/// evaluation branch is chosen
+/// in the Hold'em module's
+/// showdown ranking: exactly
+/// when a hole-card entry is
+/// present for the contender,
+/// so that entry's cards are
+/// evaluated and ranked. When
+/// no hole-card entry is
+/// present, evaluation is
+/// never chosen and the
+/// contender is passed over
+/// exactly as before. The
+/// Hold'em module calls this
+/// for its production
+/// hole-card evaluation
+/// decision, so the decision
+/// keys on the proved
+/// predicate directly rather
+/// than the bare presence of
+/// the hole-card entry, whose
+/// acceptance this predicate
+/// carries through.
+#[cfg(not(dekki_verus))]
+pub const fn hole_card_evaluation_is_chosen(has_hole_entry: bool) -> bool {
+    has_hole_entry
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the hole-card evaluation
+// branch being chosen to exactly a hole-card entry being
+// present — chosen when the has-hole-entry half holds,
+// and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn hole_card_evaluation_is_chosen(has_hole_entry: bool)
+        -> (result: bool)
+        ensures
+            result == has_hole_entry,
+    {
+        has_hole_entry
+    }
+}
