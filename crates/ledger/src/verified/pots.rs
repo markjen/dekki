@@ -8206,3 +8206,56 @@ verus! {
         !board_complete
     }
 }
+
+/// Whether a hole-hand refusal in
+/// the Hold'em module's showdown
+/// is chosen: exactly when a
+/// contender's hole hand is not
+/// complete ([`hole_hand_is_complete`]
+/// does not hold — not exactly two
+/// hole cards). This refusal sits
+/// inside the per-contender hole-hand
+/// loop, after the board refusal
+/// above and before the conversion
+/// and evaluation, so a short or
+/// over-dealt hand takes this
+/// refusal, and a complete hand
+/// never does, proceeding to
+/// evaluation. The Hold'em module
+/// calls this for its production
+/// refusal decision at that gate,
+/// so the decision keys on the
+/// proved predicate directly
+/// rather than leaving the hole-hand
+/// refusal as the bare negated
+/// branch in showdown; it still
+/// follows the board check, so a
+/// showdown failing several halves
+/// keeps the existing error
+/// precedence. It complements
+/// [`hole_hand_is_complete`], which
+/// pins the completeness half this
+/// predicate refines, and
+/// [`board_refusal_is_chosen`], its
+/// sibling refusal at the head of
+/// showdown.
+#[cfg(not(dekki_verus))]
+pub fn hole_hand_refusal_is_chosen(hole_hand_complete: bool) -> bool {
+    !hole_hand_complete
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the hole-hand refusal being
+// chosen to exactly the hole hand not being complete —
+// chosen when the completeness half does not hold, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn hole_hand_refusal_is_chosen(hole_hand_complete: bool)
+        -> (result: bool)
+        ensures
+            result == !hole_hand_complete,
+    {
+        !hole_hand_complete
+    }
+}
