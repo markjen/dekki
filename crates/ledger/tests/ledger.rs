@@ -59,9 +59,9 @@ use dekki_ledger::{
     stack_after_fold_win, stack_after_moving_to_pot, stack_after_showdown_award,
     stacks_match_seats, starting_stack_is_valid, street_bet_after_moving_to_pot, street_is_flop,
     street_is_preflop, street_is_river, street_ready_to_close, table_shape_is_valid,
-    turn_is_absent, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
-    viewer_is_hand_owner, wager_additional_chips, wager_is_admissible, wager_is_full,
-    wager_is_offered, wager_may_be_offered, wager_range, wager_target_is_legal,
+    too_few_players_refusal_is_chosen, turn_is_absent, uncalled_excess_amount, uncalled_scan_step,
+    unseated_seat_is_empty, viewer_is_hand_owner, wager_additional_chips, wager_is_admissible,
+    wager_is_full, wager_is_offered, wager_may_be_offered, wager_range, wager_target_is_legal,
     winner_is_admissible, winner_is_eligible, winner_share, winnerless_pot_is_refused,
     winnerless_pot_is_skipped, wrong_seat_count_refusal_is_chosen, zone_is_publicly_visible,
 };
@@ -5143,4 +5143,119 @@ fn bad_stacks_refusal_is_chosen_exactly_when_earlier_halves_valid_and_stacks_mis
     assert!(!bad_stacks_refusal_is_chosen(false, false, true, true));
     assert!(!bad_stacks_refusal_is_chosen(false, false, false, false));
     assert!(!bad_stacks_refusal_is_chosen(false, false, false, true));
+}
+
+#[test]
+fn too_few_players_refusal_is_chosen_exactly_when_earlier_halves_valid_and_players_short() {
+    // The Verus contract (#79) pins the
+    // too-few-players refusal being chosen
+    // to exactly valid blinds, a valid
+    // config, a valid seat count, stacks
+    // that match the seats, and fewer than
+    // two seats holding chips. These cases
+    // pin the same answer at the API the
+    // Hold'em module calls at its refusal
+    // gate: only that shape takes the
+    // too-few-players refusal; invalid
+    // blinds, an invalid config, a wrong
+    // seat count, and mismatched stacks
+    // keep their earlier refusals, and
+    // enough players proceed to the
+    // dead-button refusal.
+    assert!(too_few_players_refusal_is_chosen(
+        true, true, true, true, false
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        true, true, true, true, true
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        true, true, true, false, false
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        true, true, true, false, true
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        true, true, false, true, false
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        true, true, false, true, true
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        true, true, false, false, false
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        true, true, false, false, true
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        true, false, true, true, false
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        true, false, true, true, true
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        true, false, true, false, false
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        true, false, true, false, true
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        true, false, false, true, false
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        true, false, false, true, true
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        true, false, false, false, false
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        true, false, false, false, true
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        false, true, true, true, false
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        false, true, true, true, true
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        false, true, true, false, false
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        false, true, true, false, true
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        false, true, false, true, false
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        false, true, false, true, true
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        false, true, false, false, false
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        false, true, false, false, true
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        false, false, true, true, false
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        false, false, true, true, true
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        false, false, true, false, false
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        false, false, true, false, true
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        false, false, false, true, false
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        false, false, false, true, true
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        false, false, false, false, false
+    ));
+    assert!(!too_few_players_refusal_is_chosen(
+        false, false, false, false, true
+    ));
 }

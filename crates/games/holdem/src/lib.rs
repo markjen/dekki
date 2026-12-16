@@ -1260,10 +1260,8 @@ impl Holdem {
         // before player count, so a table failing
         // several halves keeps the existing error
         // precedence.
-        let deal_ok = dekki_ledger::deal_is_admissible(
-            table_shape_ok,
-            dekki_ledger::has_enough_players(count_u64(eligible.len())),
-        );
+        let players_ok = dekki_ledger::has_enough_players(count_u64(eligible.len()));
+        let deal_ok = dekki_ledger::deal_is_admissible(table_shape_ok, players_ok);
         // Button membership is the Verus-proved `is_seated`
         // (#79) and button eligibility the Verus-proved
         // `seat_is_eligible` (#79): only a seated button
@@ -1326,6 +1324,21 @@ impl Holdem {
         // half decides the branch; the
         // predicate names and proves the
         // combined decision while error
+        // precedence is preserved. The
+        // too-few-players refusal below is
+        // likewise the Verus-proved
+        // `too_few_players_refusal_is_chosen`
+        // (#79): chosen exactly when the
+        // blinds, the config, the seat count,
+        // and the stacks are valid and fewer
+        // than two seats hold chips, and
+        // never otherwise. In its `else if`
+        // the first four halves are fixed by
+        // the refusals above it and cannot
+        // reject there, so the player-count
+        // half decides the branch; the
+        // predicate names and proves the
+        // combined decision while error
         // precedence is preserved.
         if !dekki_ledger::configured_button_deal_is_admissible(
             config_ok,
@@ -1348,7 +1361,13 @@ impl Holdem {
                 stacks_ok,
             ) {
                 Error::BadStacks
-            } else if !deal_ok {
+            } else if dekki_ledger::too_few_players_refusal_is_chosen(
+                blinds_ok,
+                config_ok,
+                seat_count_ok,
+                stacks_ok,
+                players_ok,
+            ) {
                 Error::TooFewPlayers
             } else {
                 Error::DeadButtonUnsupported
