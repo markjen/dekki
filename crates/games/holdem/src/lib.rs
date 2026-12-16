@@ -2892,8 +2892,15 @@ impl GameModule for Holdem {
             }
         }
         // Advance the turn, or close the street (and run out / settle)
-        // when it is ready.
-        if next.street_ready() {
+        // when it is ready. The street-close decision itself is the
+        // Verus-proved `street_close_is_chosen` (#79): chosen exactly
+        // when the street is ready to close
+        // (`street_ready_to_close` via `street_ready`), and never
+        // otherwise, so closing the street keys on the proved
+        // predicate rather than the bare `street_ready` flag, and a
+        // street that is not ready advances the turn exactly as
+        // before.
+        if dekki_ledger::street_close_is_chosen(next.street_ready()) {
             self.close_streets(&mut next, &mut next_cards, &mut events)?;
         } else {
             next.turn = next.first_clockwise_from(next.next_clockwise(seat), &next.needs_action());
