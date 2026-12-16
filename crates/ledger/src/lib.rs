@@ -345,7 +345,11 @@
 //! winner-duplicate-refusal-is-chosen predicate
 //! [`winner_duplicate_refusal_is_chosen`], and the
 //! winner-ineligible-refusal-is-chosen predicate
-//! [`winner_ineligible_refusal_is_chosen`] (#79).
+//! [`winner_ineligible_refusal_is_chosen`], and the
+//! decompose-entry-bad-seat-refusal-is-chosen predicate
+//! [`decompose_entry_bad_seat_refusal_is_chosen`], and the
+//! decompose-entry-duplicate-refusal-is-chosen predicate
+//! [`decompose_entry_duplicate_refusal_is_chosen`] (#79).
 
 mod verified;
 
@@ -369,7 +373,8 @@ pub use verified::pots::{
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, dead_button_refusal_is_chosen,
     deal_invalid_starting_stack_refusal_is_chosen, deal_is_admissible,
-    deal_wrong_seat_count_refusal_is_chosen, decompose_entry_is_admissible,
+    deal_wrong_seat_count_refusal_is_chosen, decompose_entry_bad_seat_refusal_is_chosen,
+    decompose_entry_duplicate_refusal_is_chosen, decompose_entry_is_admissible,
     decompose_entry_refusal_is_chosen, default_card_is_visible, drawn_offset_or_first,
     eligible_for_layer, eligible_seats_are_valid, excess_return_is_admissible, extend_layer_amount,
     fold_is_offered, fold_refusal_is_chosen, fold_win_pot_after_contribution,
