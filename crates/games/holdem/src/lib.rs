@@ -1300,7 +1300,19 @@ impl Holdem {
         // stack before seat count before stacks before
         // player count before the dead button, so a
         // deal failing several halves keeps the
-        // existing error precedence.
+        // existing error precedence. The
+        // wrong-seat-count refusal below is likewise
+        // the Verus-proved
+        // `wrong_seat_count_refusal_is_chosen` (#79):
+        // chosen exactly when the blinds and the
+        // config are valid and the seat count is
+        // not, and never otherwise. In its
+        // `else if` the blinds and config halves are
+        // fixed by the refusals above it and cannot
+        // reject there, so the seat-count half
+        // decides the branch; the predicate names
+        // and proves the combined decision while
+        // error precedence is preserved.
         if !dekki_ledger::configured_button_deal_is_admissible(
             config_ok,
             dekki_ledger::button_deal_is_admissible(deal_ok, button_ok),
@@ -1309,7 +1321,11 @@ impl Holdem {
                 Error::InvalidBlinds
             } else if !config_ok {
                 Error::InvalidStartingStack
-            } else if !seat_count_ok {
+            } else if dekki_ledger::wrong_seat_count_refusal_is_chosen(
+                blinds_ok,
+                config_ok,
+                seat_count_ok,
+            ) {
                 Error::WrongSeatCount
             } else if !stacks_ok {
                 Error::BadStacks

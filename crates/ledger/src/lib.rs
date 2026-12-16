@@ -291,7 +291,9 @@
 //! not-your-turn-refusal-is-chosen predicate
 //! [`not_your_turn_refusal_is_chosen`], and the
 //! invalid-starting-stack-refusal-is-chosen predicate
-//! [`invalid_starting_stack_refusal_is_chosen`] (#79).
+//! [`invalid_starting_stack_refusal_is_chosen`], and the
+//! wrong-seat-count-refusal-is-chosen predicate
+//! [`wrong_seat_count_refusal_is_chosen`] (#79).
 
 mod verified;
 
@@ -343,7 +345,7 @@ pub use verified::pots::{
     viewer_is_hand_owner, wager_additional_chips, wager_is_admissible, wager_is_full,
     wager_is_offered, wager_may_be_offered, wager_range, wager_target_is_legal,
     winner_is_admissible, winner_is_eligible, winner_share, winnerless_pot_is_refused,
-    winnerless_pot_is_skipped, zone_is_publicly_visible,
+    winnerless_pot_is_skipped, wrong_seat_count_refusal_is_chosen, zone_is_publicly_visible,
 };
 
 use std::collections::BTreeMap;
