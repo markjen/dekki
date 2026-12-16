@@ -60,7 +60,7 @@ use dekki_ledger::{
     viewer_is_hand_owner, wager_additional_chips, wager_is_admissible, wager_is_full,
     wager_is_offered, wager_may_be_offered, wager_range, wager_target_is_legal,
     winner_is_admissible, winner_is_eligible, winner_share, winnerless_pot_is_refused,
-    zone_is_publicly_visible,
+    winnerless_pot_is_skipped, zone_is_publicly_visible,
 };
 use proptest::prelude::*;
 
@@ -4937,4 +4937,21 @@ fn open_run_is_flushed_exactly_when_segment_does_not_merge_and_run_open() {
     assert!(!open_run_is_flushed(false, false));
     assert!(!open_run_is_flushed(true, true));
     assert!(!open_run_is_flushed(true, false));
+}
+
+#[test]
+fn winnerless_pot_is_skipped_exactly_when_no_winner_and_no_chips() {
+    // The Verus contract (#79) pins a skipped
+    // winnerless pot to exactly one naming no
+    // winner while holding no chips. These
+    // cases pin the same answer at the API the
+    // Hold'em module calls at its `credits`
+    // winnerless-pot skip gate: only that shape
+    // is skipped; a chip-holding winnerless
+    // pot is refused instead, and a pot naming
+    // winners proceeds to winner validation.
+    assert!(winnerless_pot_is_skipped(false, false));
+    assert!(!winnerless_pot_is_skipped(false, true));
+    assert!(!winnerless_pot_is_skipped(true, false));
+    assert!(!winnerless_pot_is_skipped(true, true));
 }

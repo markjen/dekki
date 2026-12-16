@@ -6973,3 +6973,52 @@ verus! {
         !segment_merges && run_open
     }
 }
+
+/// Whether a non-refund pot is skipped in the
+/// Hold'em module's `credits` for naming no
+/// winner while holding no chips: exactly
+/// when it names no winner ([`has_winner`])
+/// and it holds no chips
+/// ([`pot_holds_chips`] failing: a zero pot
+/// drops nothing when skipped), as computed
+/// before the pot is split. A chip-holding
+/// winnerless pot is refused instead
+/// ([`winnerless_pot_is_refused`]), and a pot
+/// naming winners proceeds to winner
+/// validation. The Hold'em module calls this
+/// for its production winnerless-pot skip
+/// decision at that gate, so the combined
+/// decision keys on the proved predicate
+/// directly rather than sequencing the
+/// winner and holds-chips checks at the call
+/// site; the holds-chips half still
+/// short-circuits on the winner half, so it
+/// is computed only for a winnerless pot,
+/// and the same gated half feeds the refusal
+/// gate above it, so a pot naming winners
+/// can never be skipped on the gated value.
+/// It complements [`has_winner`] /
+/// [`pot_holds_chips`], which pin each half
+/// this predicate combines, and
+/// [`winnerless_pot_is_refused`], the refusal
+/// sibling over the same two halves.
+#[cfg(not(dekki_verus))]
+pub fn winnerless_pot_is_skipped(has_winners: bool, holds_chips: bool) -> bool {
+    !has_winners && !holds_chips
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning a skipped winnerless pot to
+// exactly one naming no winner while holding no chips —
+// skipped only when both halves hold, and never when
+// either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn winnerless_pot_is_skipped(has_winners: bool, holds_chips: bool)
+        -> (result: bool)
+        ensures
+            result == (!has_winners && !holds_chips),
+    {
+        !has_winners && !holds_chips
+    }
+}
