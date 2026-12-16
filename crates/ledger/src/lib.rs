@@ -313,7 +313,9 @@
 //! all-in-refusal-is-chosen predicate
 //! [`all_in_refusal_is_chosen`], and the
 //! wager-refusal-is-chosen predicate
-//! [`wager_refusal_is_chosen`] (#79).
+//! [`wager_refusal_is_chosen`], and the
+//! call-refusal-is-chosen predicate
+//! [`call_refusal_is_chosen`] (#79).
 
 mod verified;
 
@@ -326,7 +328,7 @@ pub use verified::pots::{
     betting_resumes, betting_turn_is_live, blind_payment, blind_raise_consistent,
     blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid, board_card_count,
     board_is_complete, burn_card_count, button_deal_is_admissible, button_is_dealable,
-    call_is_offered, call_payment, capped_seat_count, capped_seat_value,
+    call_is_offered, call_payment, call_refusal_is_chosen, capped_seat_count, capped_seat_value,
     card_is_visible_by_reveal_or_default, check_is_free, check_is_offered, check_refusal_is_chosen,
     chips_conserved, config_is_valid, configured_button_deal_is_admissible,
     configured_deal_is_admissible, conserved_total_after_chips, contender_is_admissible,
