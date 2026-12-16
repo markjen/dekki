@@ -9550,3 +9550,45 @@ verus! {
         !has_level
     }
 }
+
+/// Whether the empty credit
+/// result is chosen in the
+/// Hold'em module's `add_credit`:
+/// exactly when the credit holds
+/// no chips ([`pot_holds_chips`]
+/// fails), so a zero credit is
+/// omitted from the totals and
+/// no seat is listed with a zero
+/// award. With a positive credit
+/// the empty result is never
+/// chosen and accumulation
+/// proceeds exactly as before.
+/// The Hold'em module calls this
+/// for its production
+/// zero-credit omission decision,
+/// so the decision keys on the
+/// proved predicate directly
+/// rather than the bare negation
+/// of [`pot_holds_chips`], whose
+/// positive-amount half this
+/// predicate complements.
+#[cfg(not(dekki_verus))]
+pub const fn empty_credit_is_chosen(holds_chips: bool) -> bool {
+    !holds_chips
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the empty credit result
+// being chosen to exactly the credit holding no chips
+// — chosen when the holds-chips half does not
+// hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn empty_credit_is_chosen(holds_chips: bool)
+        -> (result: bool)
+        ensures
+            result == !holds_chips,
+    {
+        !holds_chips
+    }
+}
