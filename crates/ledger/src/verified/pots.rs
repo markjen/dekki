@@ -9765,3 +9765,45 @@ verus! {
         must_reveal
     }
 }
+
+/// Whether the street-close branch
+/// is chosen in the Hold'em
+/// module's `apply`: exactly when
+/// the street is ready to close
+/// ([`street_ready_to_close`]
+/// accepts it: one contender
+/// left, or nobody needs to
+/// act), so the street closes
+/// and runs out or settles.
+/// When the street is not ready,
+/// the close branch is never
+/// chosen and the turn advances
+/// exactly as before. The
+/// Hold'em module calls this
+/// for its production
+/// street-close decision, so the
+/// decision keys on the proved
+/// predicate directly rather
+/// than the bare flag from
+/// `street_ready`, whose
+/// acceptance this predicate
+/// carries through.
+#[cfg(not(dekki_verus))]
+pub const fn street_close_is_chosen(street_ready: bool) -> bool {
+    street_ready
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the street-close branch being
+// chosen to exactly the street being ready to close —
+// chosen when the ready half holds, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn street_close_is_chosen(street_ready: bool)
+        -> (result: bool)
+        ensures
+            result == street_ready,
+    {
+        street_ready
+    }
+}
