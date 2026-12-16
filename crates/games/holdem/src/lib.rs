@@ -2467,6 +2467,12 @@ impl GameModule for Holdem {
                 // still proceeds through `check_wager`
                 // below and an inadmissible all-in keeps
                 // its refusal above the branch choice.
+                // In the `else if` below, `is_admissible`
+                // is therefore always true — fixed by
+                // that refusal — so the predicate's
+                // first conjunct can never reject there
+                // and `call_admissible` decides; it is
+                // kept as the proved, named decision.
                 let all_in_is_call = dekki_ledger::all_in_is_call(target, next.current_bet);
                 let owes_chips =
                     dekki_ledger::seat_owes_chips(next.street_bet[i], next.current_bet);

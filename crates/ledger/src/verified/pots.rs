@@ -7047,7 +7047,15 @@ verus! {
 /// refusal still precedes the branch choice, so
 /// a call-shaped all-in owing nothing keeps its
 /// illegal-action refusal and a wager-shaped
-/// all-in keeps its wager validation. It
+/// all-in keeps its wager validation. At that
+/// call site the predicate sits in the `else if`
+/// after the `!is_admissible` refusal, so its
+/// first conjunct is fixed true by that refusal
+/// and can never reject there; there is no
+/// `is_admissible == false` path into the call,
+/// and the second conjunct decides the branch.
+/// The predicate still names and proves the
+/// combined decision. It
 /// complements [`all_in_is_admissible`] /
 /// [`all_in_call_is_admissible`], which pin each
 /// half this predicate combines.
