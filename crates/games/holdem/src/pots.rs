@@ -603,17 +603,48 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             // admissible, and never otherwise. The
             // refusal still keys on the payee half, so an
             // invalid payee and a valid payee with winners
-            // named keep their distinct errors.
+            // named keep their distinct errors. The inner
+            // precedence selection is likewise Verus-proved
+            // (#79): the bad-seat refusal
+            // `refund_pot_bad_seat_refusal_is_chosen` heads
+            // it, chosen exactly when the payee seat is not
+            // valid, and the refund-with-winners refusal
+            // `refund_pot_with_winners_refusal_is_chosen`
+            // follows, chosen exactly for a valid payee
+            // with winners named. In their branches the
+            // earlier half is fixed by the refusal above
+            // and cannot reject there, so the winners half
+            // decides its branch; the predicates name and
+            // prove the combined decisions while error
+            // precedence is preserved. The final `else`
+            // keeps the refund-with-winners refusal as the
+            // safe fallback for any shape the outer gate
+            // rejects that no earlier branch names; the
+            // proved gates make it unreachable, which the
+            // debug assertion there pins.
             let payee_valid = dekki_ledger::seat_number_is_valid(u64::from(seat.0));
+            let has_winners = dekki_ledger::has_winner(crate::count_u64(pot.winners.len()));
             if dekki_ledger::refund_pot_refusal_is_chosen(dekki_ledger::refund_pot_is_admissible(
                 payee_valid,
-                dekki_ledger::has_winner(crate::count_u64(pot.winners.len())),
+                has_winners,
             )) {
-                return Err(if payee_valid {
-                    PotsError::RefundWithWinners
-                } else {
-                    PotsError::BadSeat(seat)
-                });
+                return Err(
+                    if dekki_ledger::refund_pot_bad_seat_refusal_is_chosen(payee_valid) {
+                        PotsError::BadSeat(seat)
+                    } else if dekki_ledger::refund_pot_with_winners_refusal_is_chosen(
+                        payee_valid,
+                        has_winners,
+                    ) {
+                        PotsError::RefundWithWinners
+                    } else {
+                        debug_assert!(
+                            false,
+                            "refund pot refusal fell through: payee_valid={payee_valid}, \
+                             has_winners={has_winners}"
+                        );
+                        PotsError::RefundWithWinners
+                    },
+                );
             }
             add_credit(&mut totals, seat, pot.amount)?;
             continue;
