@@ -217,7 +217,19 @@ pub fn decompose(
         }
         contrib.insert(seat, amount);
     }
-    if !dekki_ledger::is_seated(u64::from(button.0), u64::from(seat_count)) {
+    // The button refusal is likewise the
+    // Verus-proved `button_refusal_is_chosen`
+    // (#79): chosen exactly when the button
+    // seat is not seated, and never
+    // otherwise. It sits after the
+    // contribution entries above and before
+    // the folded entries below, so a
+    // decomposition failing several halves
+    // keeps the existing error precedence.
+    if dekki_ledger::button_refusal_is_chosen(dekki_ledger::is_seated(
+        u64::from(button.0),
+        u64::from(seat_count),
+    )) {
         return Err(PotsError::BadSeat(button));
     }
     let mut folded_set: BTreeSet<Seat> = BTreeSet::new();

@@ -323,7 +323,9 @@
 //! deal-wrong-seat-count-refusal-is-chosen predicate
 //! [`deal_wrong_seat_count_refusal_is_chosen`], and the
 //! configured-deal-refusal-is-chosen predicate
-//! [`configured_deal_refusal_is_chosen`] (#79).
+//! [`configured_deal_refusal_is_chosen`], and the
+//! button-refusal-is-chosen predicate
+//! [`button_refusal_is_chosen`] (#79).
 
 mod verified;
 
@@ -336,14 +338,15 @@ pub use verified::pots::{
     betting_resumes, betting_turn_is_live, blind_payment, blind_raise_consistent,
     blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid, board_card_count,
     board_is_complete, board_refusal_is_chosen, burn_card_count, button_deal_is_admissible,
-    button_is_dealable, call_is_offered, call_payment, call_refusal_is_chosen, capped_seat_count,
-    capped_seat_value, card_is_visible_by_reveal_or_default, check_is_free, check_is_offered,
-    check_refusal_is_chosen, chips_conserved, config_is_valid,
-    configured_button_deal_is_admissible, configured_deal_is_admissible,
-    configured_deal_refusal_is_chosen, conserved_total_after_chips, contender_is_admissible,
-    contender_is_rankable, contributes_to_layer, contribution_after_excess_debit,
-    contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
-    count_contributor, count_winner, current_bet_consistent, dead_button_refusal_is_chosen,
+    button_is_dealable, button_refusal_is_chosen, call_is_offered, call_payment,
+    call_refusal_is_chosen, capped_seat_count, capped_seat_value,
+    card_is_visible_by_reveal_or_default, check_is_free, check_is_offered, check_refusal_is_chosen,
+    chips_conserved, config_is_valid, configured_button_deal_is_admissible,
+    configured_deal_is_admissible, configured_deal_refusal_is_chosen, conserved_total_after_chips,
+    contender_is_admissible, contender_is_rankable, contributes_to_layer,
+    contribution_after_excess_debit, contribution_after_excess_return,
+    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
+    current_bet_consistent, dead_button_refusal_is_chosen,
     deal_invalid_starting_stack_refusal_is_chosen, deal_is_admissible,
     deal_wrong_seat_count_refusal_is_chosen, decompose_entry_is_admissible,
     default_card_is_visible, drawn_offset_or_first, eligible_for_layer, eligible_seats_are_valid,
