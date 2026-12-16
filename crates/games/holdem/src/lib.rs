@@ -2218,7 +2218,16 @@ impl GameModule for Holdem {
         // Seat-count validity is the Verus-proved
         // `seat_count_is_valid` (#79): exactly 2..=10 seats,
         // refused before any per-seat state is indexed.
-        if !dekki_ledger::seat_count_is_valid(u64::from(seats)) {
+        // The refusal is likewise the Verus-proved
+        // `deal_wrong_seat_count_refusal_is_chosen` (#79):
+        // chosen exactly when the seat count is not
+        // valid, and never otherwise. It sits after
+        // config validation above, so a deal failing
+        // several halves keeps the existing error
+        // precedence.
+        if dekki_ledger::deal_wrong_seat_count_refusal_is_chosen(dekki_ledger::seat_count_is_valid(
+            u64::from(seats),
+        )) {
             return Err(Error::WrongSeatCount);
         }
         let stacks = vec![config.starting_stack; usize::from(seats)];

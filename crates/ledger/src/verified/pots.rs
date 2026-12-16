@@ -8259,3 +8259,56 @@ verus! {
         !hole_hand_complete
     }
 }
+
+/// Whether a wrong-seat-count refusal
+/// in the Hold'em module's `deal` is
+/// chosen: exactly when the seat
+/// count is not valid
+/// ([`seat_count_is_valid`] does not
+/// hold — not 2..=10 seats). This
+/// refusal sits inside `deal`, after
+/// `config.validate()` and before any
+/// per-seat state is indexed, so no
+/// earlier refusal can pre-empt it
+/// once the config passes and no
+/// later half can change it: an
+/// invalid seat count takes this
+/// refusal, and a valid seat count
+/// never does, proceeding to draw
+/// the button. The Hold'em module
+/// calls this for its production
+/// refusal decision at that gate, so
+/// the decision keys on the proved
+/// predicate directly rather than
+/// leaving the seat-count refusal as
+/// the bare negated branch in
+/// `deal`; it still follows config
+/// validation, so a deal failing
+/// several halves keeps the existing
+/// error precedence. It complements
+/// [`seat_count_is_valid`], which
+/// pins the validity half this
+/// predicate refines, and
+/// [`wrong_seat_count_refusal_is_chosen`],
+/// its combined sibling inside
+/// `deal_with_button`.
+#[cfg(not(dekki_verus))]
+pub fn deal_wrong_seat_count_refusal_is_chosen(seat_count_valid: bool) -> bool {
+    !seat_count_valid
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the deal wrong-seat-count
+// refusal being chosen to exactly the seat count not
+// being valid — chosen when the validity half does not
+// hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn deal_wrong_seat_count_refusal_is_chosen(seat_count_valid: bool)
+        -> (result: bool)
+        ensures
+            result == !seat_count_valid,
+    {
+        !seat_count_valid
+    }
+}
