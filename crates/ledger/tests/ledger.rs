@@ -34,14 +34,15 @@ use dekki_ledger::{
     count_contributor, count_winner, current_bet_consistent, dead_button_refusal_is_chosen,
     deal_invalid_starting_stack_refusal_is_chosen, deal_is_admissible,
     deal_wrong_seat_count_refusal_is_chosen, decompose_entry_is_admissible,
-    default_card_is_visible, drawn_offset_or_first, eligible_for_layer, eligible_seats_are_valid,
-    excess_return_is_admissible, extend_layer_amount, fold_is_offered, fold_refusal_is_chosen,
-    fold_win_pot_after_contribution, hand_complete_refusal_is_chosen, hand_is_complete,
-    hand_must_reveal, has_contribution_level, has_eligible_contender, has_enough_players,
-    has_ranked_contender, has_run_contributor, has_winner, hole_card_count, hole_hand_is_complete,
-    hole_hand_refusal_is_chosen, illegal_action_refusal_is_chosen,
-    invalid_blinds_refusal_is_chosen, invalid_starting_stack_refusal_is_chosen, is_fold_win,
-    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    decompose_entry_refusal_is_chosen, default_card_is_visible, drawn_offset_or_first,
+    eligible_for_layer, eligible_seats_are_valid, excess_return_is_admissible, extend_layer_amount,
+    fold_is_offered, fold_refusal_is_chosen, fold_win_pot_after_contribution,
+    hand_complete_refusal_is_chosen, hand_is_complete, hand_must_reveal, has_contribution_level,
+    has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
+    has_winner, hole_card_count, hole_hand_is_complete, hole_hand_refusal_is_chosen,
+    illegal_action_refusal_is_chosen, invalid_blinds_refusal_is_chosen,
+    invalid_starting_stack_refusal_is_chosen, is_fold_win, is_heads_up, is_new_level,
+    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, layer_amount, layer_is_refunded, legal_options_are_admissible,
     legal_options_are_blocked, live_action_is_admissible, live_legal_options_are_admissible,
     live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
@@ -5713,4 +5714,24 @@ fn button_refusal_is_chosen_exactly_when_button_unseated() {
     // proceed.
     assert!(button_refusal_is_chosen(false));
     assert!(!button_refusal_is_chosen(true));
+}
+
+#[test]
+fn decompose_entry_refusal_is_chosen_exactly_when_entry_inadmissible() {
+    // The Verus contract (#79) pins the
+    // decompose entry refusal being
+    // chosen to exactly the entry not
+    // being admissible. These cases pin
+    // the same answer at the API the
+    // Hold'em module calls in pot
+    // decomposition for the
+    // contribution, folded, and rank
+    // entries: an inadmissible entry
+    // (unseated or duplicate) takes
+    // the refusal, and an admissible
+    // one never does, leaving
+    // decomposition itself to record
+    // the entry and proceed.
+    assert!(decompose_entry_refusal_is_chosen(false));
+    assert!(!decompose_entry_refusal_is_chosen(true));
 }

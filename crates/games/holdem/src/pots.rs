@@ -198,16 +198,21 @@ pub fn decompose(
     // seated seat, and each refusal still keys on the seated half,
     // so an unseated seat keeps `BadSeat` and a seated repeat
     // keeps `DuplicateSeat`, exactly as the sequenced checks
-    // refused them.
+    // refused them. The refusal itself is likewise the
+    // Verus-proved `decompose_entry_refusal_is_chosen` (#79):
+    // chosen exactly when the entry is not admissible, and
+    // never otherwise, at all three entry gates.
     let mut contrib: BTreeMap<Seat, u64> = BTreeMap::new();
     for &(seat, amount) in contributions {
         let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count));
-        if !dekki_ledger::decompose_entry_is_admissible(
-            seated,
-            seated
-                && dekki_ledger::seat_is_duplicate(crate::count_u64(
-                    contrib.keys().filter(|&recorded| recorded == &seat).count(),
-                )),
+        if dekki_ledger::decompose_entry_refusal_is_chosen(
+            dekki_ledger::decompose_entry_is_admissible(
+                seated,
+                seated
+                    && dekki_ledger::seat_is_duplicate(crate::count_u64(
+                        contrib.keys().filter(|&recorded| recorded == &seat).count(),
+                    )),
+            ),
         ) {
             return Err(if seated {
                 PotsError::DuplicateSeat(seat)
@@ -235,15 +240,17 @@ pub fn decompose(
     let mut folded_set: BTreeSet<Seat> = BTreeSet::new();
     for &seat in folded {
         let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count));
-        if !dekki_ledger::decompose_entry_is_admissible(
-            seated,
-            seated
-                && dekki_ledger::seat_is_duplicate(crate::count_u64(
-                    folded_set
-                        .iter()
-                        .filter(|&recorded| recorded == &seat)
-                        .count(),
-                )),
+        if dekki_ledger::decompose_entry_refusal_is_chosen(
+            dekki_ledger::decompose_entry_is_admissible(
+                seated,
+                seated
+                    && dekki_ledger::seat_is_duplicate(crate::count_u64(
+                        folded_set
+                            .iter()
+                            .filter(|&recorded| recorded == &seat)
+                            .count(),
+                    )),
+            ),
         ) {
             return Err(if seated {
                 PotsError::DuplicateSeat(seat)
@@ -256,15 +263,17 @@ pub fn decompose(
     let mut rank_map: BTreeMap<Seat, HandRank> = BTreeMap::new();
     for &(seat, rank) in ranks {
         let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count));
-        if !dekki_ledger::decompose_entry_is_admissible(
-            seated,
-            seated
-                && dekki_ledger::seat_is_duplicate(crate::count_u64(
-                    rank_map
-                        .keys()
-                        .filter(|&recorded| recorded == &seat)
-                        .count(),
-                )),
+        if dekki_ledger::decompose_entry_refusal_is_chosen(
+            dekki_ledger::decompose_entry_is_admissible(
+                seated,
+                seated
+                    && dekki_ledger::seat_is_duplicate(crate::count_u64(
+                        rank_map
+                            .keys()
+                            .filter(|&recorded| recorded == &seat)
+                            .count(),
+                    )),
+            ),
         ) {
             return Err(if seated {
                 PotsError::DuplicateSeat(seat)
