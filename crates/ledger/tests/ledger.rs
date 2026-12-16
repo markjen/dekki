@@ -33,10 +33,10 @@ use dekki_ledger::{
     deal_invalid_starting_stack_refusal_is_chosen, deal_is_admissible,
     decompose_entry_is_admissible, default_card_is_visible, drawn_offset_or_first,
     eligible_for_layer, eligible_seats_are_valid, excess_return_is_admissible, extend_layer_amount,
-    fold_is_offered, fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal,
-    has_contribution_level, has_eligible_contender, has_enough_players, has_ranked_contender,
-    has_run_contributor, has_winner, hole_card_count, hole_hand_is_complete,
-    illegal_action_refusal_is_chosen, invalid_blinds_refusal_is_chosen,
+    fold_is_offered, fold_win_pot_after_contribution, hand_complete_refusal_is_chosen,
+    hand_is_complete, hand_must_reveal, has_contribution_level, has_eligible_contender,
+    has_enough_players, has_ranked_contender, has_run_contributor, has_winner, hole_card_count,
+    hole_hand_is_complete, illegal_action_refusal_is_chosen, invalid_blinds_refusal_is_chosen,
     invalid_starting_stack_refusal_is_chosen, is_fold_win, is_heads_up, is_new_level,
     is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, layer_amount, layer_is_refunded, legal_options_are_admissible,
@@ -5507,4 +5507,22 @@ fn deal_invalid_starting_stack_refusal_is_chosen_exactly_when_blinds_valid_and_c
     assert!(deal_invalid_starting_stack_refusal_is_chosen(true, false));
     assert!(!deal_invalid_starting_stack_refusal_is_chosen(false, true));
     assert!(!deal_invalid_starting_stack_refusal_is_chosen(false, false));
+}
+
+#[test]
+fn hand_complete_refusal_is_chosen_exactly_when_hand_complete() {
+    // The Verus contract (#79) pins the
+    // hand-complete refusal being chosen
+    // to exactly a complete hand. These
+    // cases pin the same answer at the
+    // API the Hold'em module calls at its
+    // refusal gate, where this refusal
+    // heads the precedence chain: a
+    // complete hand takes it whatever the
+    // later halves do, and an incomplete
+    // hand never does, leaving the later
+    // refusals and the action itself to
+    // their own gates.
+    assert!(hand_complete_refusal_is_chosen(true));
+    assert!(!hand_complete_refusal_is_chosen(false));
 }

@@ -7827,3 +7827,55 @@ verus! {
         blinds_ok && !config_ok
     }
 }
+
+/// Whether an action refusal in the
+/// Hold'em module's `act` is the
+/// hand-complete refusal: exactly when
+/// the hand is complete
+/// ([`hand_is_complete`] holds). This
+/// refusal heads the precedence chain in
+/// `act`, ahead of the not-seated,
+/// not-your-turn, and illegal-action
+/// refusals, so no earlier refusal can
+/// pre-empt it and no later half can
+/// change it: an action on a complete
+/// hand takes this refusal whatever the
+/// seated, turn, and live-turn halves
+/// do, and an action on an incomplete
+/// hand never does. The Hold'em module
+/// calls this for its production refusal
+/// decision at that gate, so the decision
+/// keys on the proved predicate directly
+/// rather than leaving the hand-complete
+/// refusal as the bare first branch of
+/// the chain; it still precedes every
+/// other refusal, so an action failing
+/// several halves keeps the existing
+/// error precedence. It complements
+/// [`not_seated_refusal_is_chosen`],
+/// [`not_your_turn_refusal_is_chosen`],
+/// and [`illegal_action_refusal_is_chosen`],
+/// which pin the later refusals in the
+/// same precedence chain, and
+/// [`hand_is_complete`], which pins the
+/// hand-complete half this predicate
+/// refines.
+#[cfg(not(dekki_verus))]
+pub fn hand_complete_refusal_is_chosen(hand_complete: bool) -> bool {
+    hand_complete
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the hand-complete refusal
+// being chosen to exactly a complete hand — chosen when
+// the hand-complete half holds, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn hand_complete_refusal_is_chosen(hand_complete: bool)
+        -> (result: bool)
+        ensures
+            result == hand_complete,
+    {
+        hand_complete
+    }
+}

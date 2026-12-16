@@ -2506,7 +2506,18 @@ impl GameModule for Holdem {
         // there, so the turn half decides the
         // branch; the predicate names and
         // proves the combined decision while
-        // error precedence is preserved.
+        // error precedence is preserved. The
+        // hand-complete refusal heading the
+        // chain is likewise the Verus-proved
+        // `hand_complete_refusal_is_chosen`
+        // (#79): chosen exactly when the
+        // hand is complete, and never
+        // otherwise. It heads the chain, so
+        // no earlier refusal can pre-empt it
+        // and no later half can change it;
+        // the predicate names and proves the
+        // decision while error precedence
+        // is preserved.
         let hand_complete = dekki_ledger::hand_is_complete(state.phase == Phase::Complete);
         let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats()));
         let holds_turn = dekki_ledger::seat_holds_turn(
@@ -2517,35 +2528,37 @@ impl GameModule for Holdem {
             dekki_ledger::action_is_admissible(hand_complete, seated, holds_turn);
         let live_turn = action_admissible && state.is_live_turn(seat);
         if !dekki_ledger::live_action_is_admissible(action_admissible, live_turn) {
-            return Err(if hand_complete {
-                Error::HandComplete
-            } else if dekki_ledger::not_seated_refusal_is_chosen(hand_complete, seated) {
-                Error::NotSeated(seat)
-            } else if dekki_ledger::not_your_turn_refusal_is_chosen(
-                hand_complete,
-                seated,
-                holds_turn,
-            ) {
-                Error::NotYourTurn(seat)
-            } else if dekki_ledger::illegal_action_refusal_is_chosen(
-                hand_complete,
-                seated,
-                holds_turn,
-                live_turn,
-            ) {
-                Error::IllegalAction
-            } else {
-                // Unreachable: the outer gate and the
-                // refusals above fix every half of
-                // `illegal_action_refusal_is_chosen`
-                // true.
-                debug_assert!(
-                    false,
-                    "action refusal fell through: hand_complete={hand_complete}, \
+            return Err(
+                if dekki_ledger::hand_complete_refusal_is_chosen(hand_complete) {
+                    Error::HandComplete
+                } else if dekki_ledger::not_seated_refusal_is_chosen(hand_complete, seated) {
+                    Error::NotSeated(seat)
+                } else if dekki_ledger::not_your_turn_refusal_is_chosen(
+                    hand_complete,
+                    seated,
+                    holds_turn,
+                ) {
+                    Error::NotYourTurn(seat)
+                } else if dekki_ledger::illegal_action_refusal_is_chosen(
+                    hand_complete,
+                    seated,
+                    holds_turn,
+                    live_turn,
+                ) {
+                    Error::IllegalAction
+                } else {
+                    // Unreachable: the outer gate and the
+                    // refusals above fix every half of
+                    // `illegal_action_refusal_is_chosen`
+                    // true.
+                    debug_assert!(
+                        false,
+                        "action refusal fell through: hand_complete={hand_complete}, \
                      seated={seated}, holds_turn={holds_turn}, live_turn={live_turn}"
-                );
-                Error::IllegalAction
-            });
+                    );
+                    Error::IllegalAction
+                },
+            );
         }
         let mut next = state.clone();
         let mut next_cards = cards.clone();
