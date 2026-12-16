@@ -2342,10 +2342,8 @@ impl GameModule for Holdem {
         // before player count, so a table failing
         // several halves keeps the existing error
         // precedence.
-        let deal_ok = dekki_ledger::deal_is_admissible(
-            table_shape_ok,
-            dekki_ledger::has_enough_players(count_u64(eligible.len())),
-        );
+        let players_ok = dekki_ledger::has_enough_players(count_u64(eligible.len()));
+        let deal_ok = dekki_ledger::deal_is_admissible(table_shape_ok, players_ok);
         // Config validity and deal admissibility
         // together are the Verus-proved
         // `configured_deal_is_admissible` (#79): the
@@ -2361,21 +2359,60 @@ impl GameModule for Holdem {
         // (#79): chosen exactly when the
         // configured deal is not admissible,
         // and never otherwise, before the
-        // button draw below.
+        // button draw below. Each inner
+        // refusal branch is likewise the
+        // Verus-proved gate `deal_with_button`
+        // already keys on (#79):
+        // `invalid_blinds_refusal_is_chosen`,
+        // `deal_invalid_starting_stack_refusal_is_chosen`,
+        // `wrong_seat_count_refusal_is_chosen`,
+        // `bad_stacks_refusal_is_chosen`, and
+        // `too_few_players_refusal_is_chosen`,
+        // each chosen exactly when every
+        // earlier half passes and its own
+        // half fails, so the precedence above
+        // keys on the proved predicates
+        // rather than bare negations. The
+        // final fallback names the error no
+        // earlier branch names; the proved
+        // gates make it unreachable, which
+        // the debug assertion there pins.
         if dekki_ledger::configured_deal_refusal_is_chosen(
             dekki_ledger::configured_deal_is_admissible(config_ok, deal_ok),
         ) {
-            return Err(if !blinds_ok {
-                Error::InvalidBlinds
-            } else if !config_ok {
-                Error::InvalidStartingStack
-            } else if !seat_count_ok {
-                Error::WrongSeatCount
-            } else if !stacks_ok {
-                Error::BadStacks
-            } else {
-                Error::TooFewPlayers
-            });
+            return Err(
+                if dekki_ledger::invalid_blinds_refusal_is_chosen(blinds_ok) {
+                    Error::InvalidBlinds
+                } else if dekki_ledger::deal_invalid_starting_stack_refusal_is_chosen(
+                    blinds_ok, config_ok,
+                ) {
+                    Error::InvalidStartingStack
+                } else if dekki_ledger::wrong_seat_count_refusal_is_chosen(
+                    blinds_ok,
+                    config_ok,
+                    seat_count_ok,
+                ) {
+                    Error::WrongSeatCount
+                } else if dekki_ledger::bad_stacks_refusal_is_chosen(
+                    blinds_ok,
+                    config_ok,
+                    seat_count_ok,
+                    stacks_ok,
+                ) {
+                    Error::BadStacks
+                } else if dekki_ledger::too_few_players_refusal_is_chosen(
+                    blinds_ok,
+                    config_ok,
+                    seat_count_ok,
+                    stacks_ok,
+                    players_ok,
+                ) {
+                    Error::TooFewPlayers
+                } else {
+                    debug_assert!(false, "outer gate rejected a deal no refusal branch names");
+                    Error::TooFewPlayers
+                },
+            );
         }
         // A missing draw falls back through the
         // Verus-proved `drawn_offset_or_first` (#79) to
