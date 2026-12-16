@@ -9987,3 +9987,47 @@ verus! {
         has_hole_entry
     }
 }
+
+/// Whether the ranked-entry
+/// reveal branch is chosen
+/// in the Hold'em module's
+/// showdown reveal loop:
+/// exactly when a rank entry
+/// is present for the seat in
+/// show order, so that seat
+/// proceeds to the reveal/muck
+/// decision. When no rank
+/// entry is present, the
+/// branch is never chosen and
+/// the seat is passed over
+/// exactly as before. The
+/// Hold'em module calls this
+/// for its production
+/// ranked-entry reveal
+/// decision, so the decision
+/// keys on the proved
+/// predicate directly rather
+/// than the bare presence of
+/// the rank entry, whose
+/// acceptance this predicate
+/// carries through.
+#[cfg(not(dekki_verus))]
+pub const fn ranked_seat_reveal_is_chosen(has_rank_entry: bool) -> bool {
+    has_rank_entry
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the ranked-entry reveal
+// branch being chosen to exactly a rank entry being
+// present — chosen when the has-rank-entry half holds,
+// and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn ranked_seat_reveal_is_chosen(has_rank_entry: bool)
+        -> (result: bool)
+        ensures
+            result == has_rank_entry,
+    {
+        has_rank_entry
+    }
+}

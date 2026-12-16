@@ -300,40 +300,51 @@ pub fn evaluate_showdown(
             .iter()
             .find(|(holder, _)| *holder == seat)
             .map(|(_, rank)| *rank);
-        let Some(rank) = rank else {
-            continue;
-        };
-        // The reveal decision is the Verus-proved
-        // `hand_must_reveal` (#79): the mucking rule in
-        // `docs/rules/holdem.md` §5 — all-in reveals every
-        // contender, otherwise a contender reveals exactly
-        // when first to show or beating/tying the best hand
-        // shown so far, and a strictly worse hand mucks hidden.
-        // The muck decision itself is likewise the
-        // Verus-proved `hand_muck_is_chosen` (#79): chosen
-        // exactly when the hand need not reveal, and never
-        // otherwise, so the muck keys on the proved
-        // predicate rather than the bare trailing `else` of
-        // `hand_must_reveal`.
-        let must_reveal = dekki_ledger::hand_must_reveal(all_in, u64::from(rank.raw()), best_shown);
-        // The reveal decision itself is likewise the
-        // Verus-proved `hand_reveal_is_chosen` (#79):
-        // chosen exactly when the hand must reveal,
-        // and never otherwise, so showing the seat
-        // keys on the proved predicate rather than
-        // the bare `must_reveal` flag, mirroring the
-        // muck complement below.
-        if dekki_ledger::hand_reveal_is_chosen(must_reveal) {
-            shown.push(seat);
-            // The best-shown update is the Verus-proved
-            // `best_rank` (#79): each revealed hand folds
-            // into the running maximum, so the bar a later
-            // contender must beat or tie is the best hand
-            // shown so far — not the first or last shown —
-            // exactly as the inline max kept it.
-            best_shown = dekki_ledger::best_rank(best_shown, Some(u64::from(rank.raw())));
-        } else if dekki_ledger::hand_muck_is_chosen(must_reveal) {
-            mucked.push(seat);
+        // The ranked-entry reveal decision itself is
+        // the Verus-proved
+        // `ranked_seat_reveal_is_chosen` (#79):
+        // chosen exactly when a rank entry is
+        // present for the seat in show order, and
+        // never otherwise, so proceeding to the
+        // reveal/muck decision keys on the proved
+        // predicate rather than the bare presence
+        // of the rank entry, and a seat with no
+        // entry is passed over exactly as before.
+        if dekki_ledger::ranked_seat_reveal_is_chosen(rank.is_some()) {
+            let rank = rank.expect("ranked-seat reveal chosen exactly when rank entry present");
+            // The reveal decision is the Verus-proved
+            // `hand_must_reveal` (#79): the mucking rule in
+            // `docs/rules/holdem.md` §5 — all-in reveals every
+            // contender, otherwise a contender reveals exactly
+            // when first to show or beating/tying the best hand
+            // shown so far, and a strictly worse hand mucks hidden.
+            // The muck decision itself is likewise the
+            // Verus-proved `hand_muck_is_chosen` (#79): chosen
+            // exactly when the hand need not reveal, and never
+            // otherwise, so the muck keys on the proved
+            // predicate rather than the bare trailing `else` of
+            // `hand_must_reveal`.
+            let must_reveal =
+                dekki_ledger::hand_must_reveal(all_in, u64::from(rank.raw()), best_shown);
+            // The reveal decision itself is likewise the
+            // Verus-proved `hand_reveal_is_chosen` (#79):
+            // chosen exactly when the hand must reveal,
+            // and never otherwise, so showing the seat
+            // keys on the proved predicate rather than
+            // the bare `must_reveal` flag, mirroring the
+            // muck complement below.
+            if dekki_ledger::hand_reveal_is_chosen(must_reveal) {
+                shown.push(seat);
+                // The best-shown update is the Verus-proved
+                // `best_rank` (#79): each revealed hand folds
+                // into the running maximum, so the bar a later
+                // contender must beat or tie is the best hand
+                // shown so far — not the first or last shown —
+                // exactly as the inline max kept it.
+                best_shown = dekki_ledger::best_rank(best_shown, Some(u64::from(rank.raw())));
+            } else if dekki_ledger::hand_muck_is_chosen(must_reveal) {
+                mucked.push(seat);
+            }
         }
     }
 

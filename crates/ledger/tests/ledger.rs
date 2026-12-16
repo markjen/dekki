@@ -59,7 +59,7 @@ use dekki_ledger::{
     live_turn_unseated_are_consistent, max_wager_target, may_raise_after, may_raise_is_admissible,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, not_seated_refusal_is_chosen,
     not_your_turn_refusal_is_chosen, odd_chip_distance, offered_all_in_total, open_run_is_flushed,
-    opening_current_bet, pot_holds_chips, refund_credit_is_chosen,
+    opening_current_bet, pot_holds_chips, ranked_seat_reveal_is_chosen, refund_credit_is_chosen,
     refund_pot_bad_seat_refusal_is_chosen, refund_pot_is_admissible, refund_pot_refusal_is_chosen,
     refund_pot_with_winners_refusal_is_chosen, river_aggressor_consistent,
     river_aggressor_shows_first, same_contributor_membership, seat_can_act, seat_count_is_valid,
@@ -6284,4 +6284,21 @@ fn hole_card_evaluation_is_chosen_exactly_when_hole_entry_present() {
     // never is.
     assert!(hole_card_evaluation_is_chosen(true));
     assert!(!hole_card_evaluation_is_chosen(false));
+}
+
+#[test]
+fn ranked_seat_reveal_is_chosen_exactly_when_rank_entry_present() {
+    // The Verus contract (#79) pins the
+    // ranked-entry reveal branch being
+    // chosen to exactly a rank entry
+    // being present. These cases pin
+    // the same answer at the API the
+    // Hold'em module calls in the
+    // showdown reveal loop: a seat in
+    // show order with a rank entry
+    // proceeds to the reveal/muck
+    // decision, and one without
+    // never does.
+    assert!(ranked_seat_reveal_is_chosen(true));
+    assert!(!ranked_seat_reveal_is_chosen(false));
 }

@@ -389,7 +389,9 @@
 //! refund-credit-is-chosen predicate
 //! [`refund_credit_is_chosen`], and the
 //! hole-card-evaluation-is-chosen predicate
-//! [`hole_card_evaluation_is_chosen`] (#79).
+//! [`hole_card_evaluation_is_chosen`], and the
+//! ranked-seat-reveal-is-chosen predicate
+//! [`ranked_seat_reveal_is_chosen`] (#79).
 
 mod verified;
 
@@ -438,7 +440,7 @@ pub use verified::pots::{
     live_turn_unseated_are_consistent, max_wager_target, may_raise_after, may_raise_is_admissible,
     min_full_wager_target, next_clockwise_seat, next_last_full_raise, not_seated_refusal_is_chosen,
     not_your_turn_refusal_is_chosen, odd_chip_distance, offered_all_in_total, open_run_is_flushed,
-    opening_current_bet, pot_holds_chips, refund_credit_is_chosen,
+    opening_current_bet, pot_holds_chips, ranked_seat_reveal_is_chosen, refund_credit_is_chosen,
     refund_pot_bad_seat_refusal_is_chosen, refund_pot_is_admissible, refund_pot_refusal_is_chosen,
     refund_pot_with_winners_refusal_is_chosen, river_aggressor_consistent,
     river_aggressor_shows_first, same_contributor_membership, seat_can_act, seat_count_is_valid,
