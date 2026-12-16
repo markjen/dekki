@@ -9851,3 +9851,50 @@ verus! {
         is_new_top
     }
 }
+
+/// Whether the uncalled-excess
+/// return branch is chosen in
+/// the Hold'em module's
+/// `close_streets`: exactly
+/// when the street scan
+/// ([`uncalled_excess_amount`]
+/// via `uncalled_excess`)
+/// reports an excess to
+/// return, so that excess is
+/// credited back to its owner
+/// before anything else at
+/// street close. When no
+/// excess is reported, the
+/// return branch is never
+/// chosen and every stack and
+/// contribution stands exactly
+/// as before. The Hold'em
+/// module calls this for its
+/// production excess-return
+/// decision, so the decision
+/// keys on the proved
+/// predicate directly rather
+/// than the bare presence of
+/// the scan result, whose
+/// acceptance this predicate
+/// carries through.
+#[cfg(not(dekki_verus))]
+pub const fn excess_return_is_chosen(has_excess: bool) -> bool {
+    has_excess
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the excess-return branch
+// being chosen to exactly an excess being reported —
+// chosen when the has-excess half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn excess_return_is_chosen(has_excess: bool)
+        -> (result: bool)
+        ensures
+            result == has_excess,
+    {
+        has_excess
+    }
+}
