@@ -160,17 +160,31 @@ impl Config {
         // are both valid, and never otherwise. The
         // blinds error still reports first, so a config
         // failing both halves keeps the existing error
-        // precedence.
+        // precedence. The invalid-starting-stack
+        // refusal inside that gate is likewise the
+        // Verus-proved
+        // `invalid_starting_stack_refusal_is_chosen`
+        // (#79): chosen exactly when the blinds are
+        // valid and the starting stack is not, and
+        // never otherwise. In the branch below a
+        // valid config cannot reach the predicate,
+        // so the blinds half decides between the
+        // two refusals; the predicate names and
+        // proves the combined decision while error
+        // precedence is preserved.
         let blinds_ok = dekki_ledger::blinds_are_valid(self.small_blind, self.big_blind);
-        if !dekki_ledger::config_is_valid(
-            blinds_ok,
-            dekki_ledger::starting_stack_is_valid(self.starting_stack),
-        ) {
-            return Err(if blinds_ok {
-                Error::InvalidStartingStack
-            } else {
-                Error::InvalidBlinds
-            });
+        let starting_stack_ok = dekki_ledger::starting_stack_is_valid(self.starting_stack);
+        if !dekki_ledger::config_is_valid(blinds_ok, starting_stack_ok) {
+            return Err(
+                if dekki_ledger::invalid_starting_stack_refusal_is_chosen(
+                    blinds_ok,
+                    starting_stack_ok,
+                ) {
+                    Error::InvalidStartingStack
+                } else {
+                    Error::InvalidBlinds
+                },
+            );
         }
         Ok(())
     }

@@ -35,17 +35,18 @@ use dekki_ledger::{
     fold_win_pot_after_contribution, hand_is_complete, hand_must_reveal, has_contribution_level,
     has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
     has_winner, hole_card_count, hole_hand_is_complete, illegal_action_refusal_is_chosen,
-    is_fold_win, is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best,
-    issued_total_after_stack, last_acted_marker_consistent, layer_amount, layer_is_refunded,
-    legal_options_are_admissible, legal_options_are_blocked, live_action_is_admissible,
-    live_legal_options_are_admissible, live_turn_action_is_consistent,
-    live_turn_aggressors_are_consistent, live_turn_bet_is_consistent,
-    live_turn_chips_are_consistent, live_turn_contributions_are_consistent,
-    live_turn_is_admissible, live_turn_is_consistent, live_turn_markers_are_consistent,
-    live_turn_unseated_are_consistent, max_wager_target, may_raise_after, may_raise_is_admissible,
-    min_full_wager_target, next_clockwise_seat, next_last_full_raise, not_seated_refusal_is_chosen,
-    not_your_turn_refusal_is_chosen, odd_chip_distance, offered_all_in_total, open_run_is_flushed,
-    opening_current_bet, pot_holds_chips, refund_pot_is_admissible, river_aggressor_consistent,
+    invalid_starting_stack_refusal_is_chosen, is_fold_win, is_heads_up, is_new_level,
+    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    last_acted_marker_consistent, layer_amount, layer_is_refunded, legal_options_are_admissible,
+    legal_options_are_blocked, live_action_is_admissible, live_legal_options_are_admissible,
+    live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
+    live_turn_bet_is_consistent, live_turn_chips_are_consistent,
+    live_turn_contributions_are_consistent, live_turn_is_admissible, live_turn_is_consistent,
+    live_turn_markers_are_consistent, live_turn_unseated_are_consistent, max_wager_target,
+    may_raise_after, may_raise_is_admissible, min_full_wager_target, next_clockwise_seat,
+    next_last_full_raise, not_seated_refusal_is_chosen, not_your_turn_refusal_is_chosen,
+    odd_chip_distance, offered_all_in_total, open_run_is_flushed, opening_current_bet,
+    pot_holds_chips, refund_pot_is_admissible, river_aggressor_consistent,
     river_aggressor_shows_first, same_contributor_membership, seat_can_act, seat_count_is_valid,
     seat_has_hole_cards, seat_holds_turn, seat_index_from_number, seat_is_after_button,
     seat_is_all_in, seat_is_candidate, seat_is_contender, seat_is_contributor, seat_is_duplicate,
@@ -5066,4 +5067,22 @@ fn not_your_turn_refusal_is_chosen_exactly_when_incomplete_seated_and_not_turn_h
     assert!(!not_your_turn_refusal_is_chosen(true, true, true));
     assert!(!not_your_turn_refusal_is_chosen(true, false, false));
     assert!(!not_your_turn_refusal_is_chosen(true, false, true));
+}
+
+#[test]
+fn invalid_starting_stack_refusal_is_chosen_exactly_when_blinds_valid_and_stack_invalid() {
+    // The Verus contract (#79) pins the
+    // invalid-starting-stack refusal being
+    // chosen to exactly valid blinds and an
+    // invalid starting stack. These cases
+    // pin the same answer at the API the
+    // Hold'em module calls at its refusal
+    // gate: only that shape takes the
+    // invalid-starting-stack refusal;
+    // invalid blinds keep their earlier
+    // refusal, and a valid stack validates.
+    assert!(invalid_starting_stack_refusal_is_chosen(true, false));
+    assert!(!invalid_starting_stack_refusal_is_chosen(true, true));
+    assert!(!invalid_starting_stack_refusal_is_chosen(false, false));
+    assert!(!invalid_starting_stack_refusal_is_chosen(false, true));
 }
