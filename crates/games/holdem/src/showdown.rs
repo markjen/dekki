@@ -208,7 +208,14 @@ pub fn evaluate_showdown(
     // listed half still short-circuits on the
     // aggressor half, so its scan is computed only
     // when an aggressor exists, and either failing
-    // still falls back to the clockwise search.
+    // still falls back to the clockwise search. The
+    // search continuation itself is likewise the
+    // Verus-proved `first_shower_search_is_chosen`
+    // (#79): continued exactly while the scanned seat
+    // is not a listed contender, and never otherwise,
+    // so the loop keys on the proved predicate rather
+    // than the bare negation of
+    // `seat_is_listed_contender`.
     let has_river_aggressor = river_aggressor.is_some();
     let is_listed_contender = has_river_aggressor
         && river_aggressor.is_some_and(|aggressor| {
@@ -230,12 +237,14 @@ pub fn evaluate_showdown(
         }
         _ => {
             let mut seat = next_clockwise(button, seat_count);
-            while !dekki_ledger::seat_is_listed_contender(crate::count_u64(
-                contender_seats
-                    .iter()
-                    .filter(|&contender| contender == &seat)
-                    .count(),
-            )) {
+            while dekki_ledger::first_shower_search_is_chosen(
+                dekki_ledger::seat_is_listed_contender(crate::count_u64(
+                    contender_seats
+                        .iter()
+                        .filter(|&contender| contender == &seat)
+                        .count(),
+                )),
+            ) {
                 seat = next_clockwise(seat, seat_count);
             }
             seat
