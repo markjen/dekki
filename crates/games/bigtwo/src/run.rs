@@ -8126,11 +8126,12 @@ impl BigTwoRun {
     /// seat, alone still holding cards, is outside the
     /// tie of 3 on the winner's 0 (1 seat counted);
     /// under stop-on-first-out no seat is outside it
-    /// when every seat holds a unique count, the tied
-    /// pair is outside it when one pair of the seats
-    /// still holding cards ties (2 seats counted), and
-    /// the tied triple is outside it when all three tie
-    /// (3 seats counted). It is true exactly when
+    /// when every seat holds a unique count, the winner
+    /// and the remaining unique seat are outside it when
+    /// one pair of the seats still holding cards ties
+    /// (2 seats counted), and only the winner is outside
+    /// it when all three tie (1 seat counted). It is
+    /// true exactly when
     /// [`Self::seats_with_max_tie_size_cards_left_for_hand`]
     /// is 0, equivalently when
     /// [`Self::has_seats_with_max_tie_size_cards_left_for_hand`]
@@ -30664,7 +30665,8 @@ mod tests {
         // Seats outside a largest tie / largest tie size /
         // some seat outside a largest tie: standard 1/3/true
         // (the last seat outside the tie of 3 on 0), pair
-        // 2/2/true (the tied pair), all-unique 0/1/false
+        // 2/2/true (the winner and the remaining unique
+        // seat), all-unique 0/1/false
         // (every count unique), triple 1/3/true (the
         // winner). Every seat is outside a largest tie
         // exactly when the seats outside one reach SEATS,
