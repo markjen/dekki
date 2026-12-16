@@ -19,8 +19,8 @@ use dekki_ledger::{
     add_credit_amount, aggressor_consistent, aggressors_are_consistent, all_in_call_is_admissible,
     all_in_call_is_chosen, all_in_is_admissible, all_in_is_call, all_in_is_offered,
     all_in_wager_is_chosen, automatic_action_is_available, automatic_action_is_unavailable,
-    automatic_check_is_chosen, automatic_fold_is_chosen, best_rank, betting_is_live,
-    betting_resumes, betting_turn_is_live, blind_payment, blind_raise_consistent,
+    automatic_check_is_chosen, automatic_fold_is_chosen, bad_stacks_refusal_is_chosen, best_rank,
+    betting_is_live, betting_resumes, betting_turn_is_live, blind_payment, blind_raise_consistent,
     blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid, board_card_count,
     board_is_complete, burn_card_count, button_deal_is_admissible, button_is_dealable,
     call_is_offered, call_payment, capped_seat_count, capped_seat_value,
@@ -5110,4 +5110,37 @@ fn wrong_seat_count_refusal_is_chosen_exactly_when_blinds_and_config_valid_and_s
     assert!(!wrong_seat_count_refusal_is_chosen(false, true, true));
     assert!(!wrong_seat_count_refusal_is_chosen(false, false, false));
     assert!(!wrong_seat_count_refusal_is_chosen(false, false, true));
+}
+
+#[test]
+fn bad_stacks_refusal_is_chosen_exactly_when_earlier_halves_valid_and_stacks_mismatch() {
+    // The Verus contract (#79) pins the
+    // bad-stacks refusal being chosen to
+    // exactly valid blinds, a valid config,
+    // a valid seat count, and stacks that
+    // do not match the seats. These cases
+    // pin the same answer at the API the
+    // Hold'em module calls at its refusal
+    // gate: only that shape takes the
+    // bad-stacks refusal; invalid blinds,
+    // an invalid config, and a wrong seat
+    // count keep their earlier refusals,
+    // and matching stacks proceed to the
+    // later refusals.
+    assert!(bad_stacks_refusal_is_chosen(true, true, true, false));
+    assert!(!bad_stacks_refusal_is_chosen(true, true, true, true));
+    assert!(!bad_stacks_refusal_is_chosen(true, true, false, false));
+    assert!(!bad_stacks_refusal_is_chosen(true, true, false, true));
+    assert!(!bad_stacks_refusal_is_chosen(true, false, true, false));
+    assert!(!bad_stacks_refusal_is_chosen(true, false, true, true));
+    assert!(!bad_stacks_refusal_is_chosen(true, false, false, false));
+    assert!(!bad_stacks_refusal_is_chosen(true, false, false, true));
+    assert!(!bad_stacks_refusal_is_chosen(false, true, true, false));
+    assert!(!bad_stacks_refusal_is_chosen(false, true, true, true));
+    assert!(!bad_stacks_refusal_is_chosen(false, true, false, false));
+    assert!(!bad_stacks_refusal_is_chosen(false, true, false, true));
+    assert!(!bad_stacks_refusal_is_chosen(false, false, true, false));
+    assert!(!bad_stacks_refusal_is_chosen(false, false, true, true));
+    assert!(!bad_stacks_refusal_is_chosen(false, false, false, false));
+    assert!(!bad_stacks_refusal_is_chosen(false, false, false, true));
 }

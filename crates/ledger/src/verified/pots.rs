@@ -7459,3 +7459,80 @@ verus! {
         blinds_ok && config_ok && !seat_count_ok
     }
 }
+
+/// Whether a deal refusal in the Hold'em
+/// module's `deal_with_button` is the
+/// bad-stacks refusal: exactly when the
+/// blinds are valid ([`blinds_are_valid`]),
+/// the config is valid
+/// ([`config_is_valid`], as
+/// `Config::validate` reports it), the
+/// seat count is valid
+/// ([`seat_count_is_valid`]), and the
+/// stacks do not match the seats
+/// ([`stacks_match_seats`] fails). Invalid
+/// blinds, an invalid config, and a wrong
+/// seat count each keep their own earlier
+/// refusal in the precedence chain, and
+/// matching stacks proceed to the
+/// player-count and dead-button refusals,
+/// so the bad-stacks refusal is chosen
+/// only when the first three halves hold
+/// and the last fails, and never
+/// otherwise. The Hold'em module calls
+/// this for its production refusal
+/// decision at that gate, so the combined
+/// decision keys on the proved predicate
+/// directly rather than leaving the
+/// bad-stacks refusal as a bare
+/// `else if` on the stacks half after the
+/// invalid-blinds, invalid-starting-stack,
+/// and wrong-seat-count refusals; those
+/// refusals still precede it, so a deal
+/// failing several halves keeps the
+/// existing error precedence. At that call
+/// site the predicate sits in the
+/// `else if` after those refusals, so the
+/// first three halves are fixed there —
+/// the blinds, the config, and the seat
+/// count are valid — and cannot reject
+/// there; the stacks half decides the
+/// branch. The predicate names and proves
+/// the combined decision. It complements
+/// [`wrong_seat_count_refusal_is_chosen`],
+/// which pins the neighbouring refusal in
+/// the same precedence chain, and
+/// [`table_shape_is_valid`], which pins
+/// the stacks half this predicate
+/// combines.
+#[cfg(not(dekki_verus))]
+pub fn bad_stacks_refusal_is_chosen(
+    blinds_ok: bool,
+    config_ok: bool,
+    seat_count_ok: bool,
+    stacks_ok: bool,
+) -> bool {
+    blinds_ok && config_ok && seat_count_ok && !stacks_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the bad-stacks refusal being
+// chosen to exactly valid blinds, a valid config, a valid
+// seat count, and stacks that do not match the seats —
+// chosen only when the first three halves hold and the
+// last fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn bad_stacks_refusal_is_chosen(
+        blinds_ok: bool,
+        config_ok: bool,
+        seat_count_ok: bool,
+        stacks_ok: bool,
+    )
+        -> (result: bool)
+        ensures
+            result == (blinds_ok && config_ok && seat_count_ok && !stacks_ok),
+    {
+        blinds_ok && config_ok && seat_count_ok && !stacks_ok
+    }
+}
