@@ -1844,7 +1844,13 @@ impl Holdem {
         // underflow `target - street_bet` below, so the predicate
         // also floors the target above the street bet. Engine
         // states have `street_bet <= current_bet < target`.
-        if !dekki_ledger::wager_is_admissible(
+        // The refusal itself is the Verus-proved
+        // `wager_refusal_is_chosen` (#79): chosen exactly
+        // when the wager is not admissible (not
+        // may-be-offered, or target not legal). It still
+        // follows the max-target overflow refusal above,
+        // so overflow precedence is preserved.
+        if dekki_ledger::wager_refusal_is_chosen(dekki_ledger::wager_is_admissible(
             may_be_offered,
             max_target.is_some_and(|max_target| {
                 dekki_ledger::wager_target_is_legal(
@@ -1855,7 +1861,7 @@ impl Holdem {
                     min_full,
                 )
             }),
-        ) {
+        )) {
             return Err(Error::IllegalAction);
         }
         // The chips the wager moves are the Verus-proved
