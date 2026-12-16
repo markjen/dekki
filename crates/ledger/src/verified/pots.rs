@@ -9296,3 +9296,47 @@ verus! {
         !(admissible && has_hole_cards)
     }
 }
+
+/// Whether the empty showdown
+/// result is chosen in the
+/// Hold'em module's
+/// `evaluate_showdown`: exactly
+/// when no contender was ranked
+/// ([`has_ranked_contender`]
+/// fails), so there is no first
+/// shower to search for
+/// clockwise and the result is
+/// empty. With at least one
+/// ranked contender the empty
+/// result is never chosen and
+/// show order and reveal proceed
+/// exactly as before. The
+/// Hold'em module calls this for
+/// its production empty-result
+/// decision, so the decision
+/// keys on the proved predicate
+/// directly rather than the bare
+/// negation of
+/// [`has_ranked_contender`],
+/// whose any-ranked half this
+/// predicate complements.
+#[cfg(not(dekki_verus))]
+pub const fn empty_showdown_is_chosen(has_ranked_contender: bool) -> bool {
+    !has_ranked_contender
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the empty showdown result
+// being chosen to exactly no contender being ranked —
+// chosen when the any-ranked half does not hold, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn empty_showdown_is_chosen(has_ranked_contender: bool)
+        -> (result: bool)
+        ensures
+            result == !has_ranked_contender,
+    {
+        !has_ranked_contender
+    }
+}
