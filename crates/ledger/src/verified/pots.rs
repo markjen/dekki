@@ -9637,3 +9637,45 @@ verus! {
         !segment_merges
     }
 }
+
+/// Whether the last-kept-level
+/// update is chosen in the
+/// Hold'em module's `decompose`:
+/// exactly when the level is
+/// kept ([`is_new_level`]
+/// accepts it), so the level is
+/// recorded as the last kept
+/// one for the next level's
+/// comparison. When the level
+/// is dropped, the update is
+/// never chosen and the last
+/// kept level stays exactly as
+/// before. The Hold'em module
+/// calls this for its
+/// production last-kept update
+/// decision, so the decision
+/// keys on the proved
+/// predicate directly rather
+/// than the bare keep flag
+/// from [`is_new_level`], whose
+/// acceptance this predicate
+/// carries through.
+#[cfg(not(dekki_verus))]
+pub const fn last_kept_update_is_chosen(level_is_kept: bool) -> bool {
+    level_is_kept
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the last-kept update being
+// chosen to exactly the level being kept — chosen when
+// the kept half holds, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn last_kept_update_is_chosen(level_is_kept: bool)
+        -> (result: bool)
+        ensures
+            result == level_is_kept,
+    {
+        level_is_kept
+    }
+}
