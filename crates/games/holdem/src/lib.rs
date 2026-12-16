@@ -160,18 +160,30 @@ impl Config {
         // are both valid, and never otherwise. The
         // blinds error still reports first, so a config
         // failing both halves keeps the existing error
-        // precedence. The invalid-starting-stack
-        // refusal inside that gate is likewise the
-        // Verus-proved
+        // precedence. The inner precedence
+        // selection is likewise Verus-proved
+        // (#79): the invalid-blinds refusal
+        // `config_invalid_blinds_refusal_is_chosen`
+        // heads it, chosen exactly when the
+        // blinds are not valid, and the
+        // invalid-starting-stack refusal
         // `invalid_starting_stack_refusal_is_chosen`
-        // (#79): chosen exactly when the blinds are
-        // valid and the starting stack is not, and
-        // never otherwise. In the branch below a
-        // valid config cannot reach the predicate,
-        // so the blinds half decides between the
-        // two refusals; the predicate names and
-        // proves the combined decision while error
-        // precedence is preserved.
+        // follows, chosen exactly for valid
+        // blinds with an invalid starting
+        // stack. In their branches the earlier
+        // half is fixed by the refusal above
+        // and cannot reject there, so each
+        // later half decides its branch; the
+        // predicates name and prove the
+        // combined decisions while error
+        // precedence is preserved. The final
+        // `else` keeps the
+        // invalid-starting-stack refusal as
+        // the safe fallback for any shape the
+        // outer gate rejects that no earlier
+        // branch names; the proved gates make
+        // it unreachable, which the debug
+        // assertion there pins.
         let blinds_ok = dekki_ledger::blinds_are_valid(self.small_blind, self.big_blind);
         let starting_stack_ok = dekki_ledger::starting_stack_is_valid(self.starting_stack);
         // The outer refusal decision itself is the
@@ -183,13 +195,16 @@ impl Config {
             starting_stack_ok,
         )) {
             return Err(
-                if dekki_ledger::invalid_starting_stack_refusal_is_chosen(
+                if dekki_ledger::config_invalid_blinds_refusal_is_chosen(blinds_ok) {
+                    Error::InvalidBlinds
+                } else if dekki_ledger::invalid_starting_stack_refusal_is_chosen(
                     blinds_ok,
                     starting_stack_ok,
                 ) {
                     Error::InvalidStartingStack
                 } else {
-                    Error::InvalidBlinds
+                    debug_assert!(false, "config refusal fell through");
+                    Error::InvalidStartingStack
                 },
             );
         }

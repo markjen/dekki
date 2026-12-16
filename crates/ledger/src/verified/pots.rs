@@ -9193,3 +9193,56 @@ verus! {
         payee_valid && has_winners
     }
 }
+
+/// Whether a config refusal in the
+/// Hold'em module's
+/// `Config::validate` is the
+/// invalid-blinds refusal:
+/// exactly when the blinds are
+/// not valid
+/// ([`blinds_are_valid`] fails).
+/// It heads the inner precedence
+/// chain inside the outer
+/// [`config_refusal_is_chosen`]
+/// gate, so no earlier refusal
+/// can pre-empt it and the
+/// starting-stack half cannot
+/// change it; valid blinds never
+/// take this refusal and fall
+/// through to the
+/// invalid-starting-stack
+/// refusal. The Hold'em module
+/// calls this for its production
+/// refusal decision at that
+/// gate, so the decision keys
+/// on the proved predicate
+/// directly rather than leaving
+/// the invalid-blinds refusal
+/// as the bare trailing `else`
+/// in `Config::validate`. It
+/// complements
+/// [`config_is_valid`], which
+/// pins the admissible halves
+/// this predicate refines, and
+/// [`invalid_starting_stack_refusal_is_chosen`],
+/// its sibling refusal gate.
+#[cfg(not(dekki_verus))]
+pub const fn config_invalid_blinds_refusal_is_chosen(blinds_ok: bool) -> bool {
+    !blinds_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the invalid-blinds config
+// refusal being chosen to exactly the blinds not being
+// valid — chosen when the blinds-valid half does not
+// hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn config_invalid_blinds_refusal_is_chosen(blinds_ok: bool)
+        -> (result: bool)
+        ensures
+            result == !blinds_ok,
+    {
+        !blinds_ok
+    }
+}
