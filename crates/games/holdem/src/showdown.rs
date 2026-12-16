@@ -161,19 +161,31 @@ pub fn evaluate_showdown(
         if dekki_ledger::contender_drop_is_chosen(admissible, has_hole_cards) {
             continue;
         }
-        let Some((_, cards)) = hole.iter().find(|(holder, _)| *holder == seat) else {
-            continue;
-        };
-        let seven = [
-            to_eval_card(cards[0]),
-            to_eval_card(cards[1]),
-            board_eval[0],
-            board_eval[1],
-            board_eval[2],
-            board_eval[3],
-            board_eval[4],
-        ];
-        ranked.push((seat, evaluate_7(seven)?));
+        // The hole-card evaluation decision itself is
+        // the Verus-proved
+        // `hole_card_evaluation_is_chosen` (#79):
+        // chosen exactly when a hole-card entry is
+        // present for the contender, and never
+        // otherwise, so evaluating and ranking the
+        // entry keys on the proved predicate rather
+        // than the bare presence of the entry, and a
+        // contender with no entry is passed over
+        // exactly as before.
+        let hole_entry = hole.iter().find(|(holder, _)| *holder == seat);
+        if dekki_ledger::hole_card_evaluation_is_chosen(hole_entry.is_some()) {
+            let (_, cards) =
+                hole_entry.expect("hole-card evaluation chosen exactly when entry present");
+            let seven = [
+                to_eval_card(cards[0]),
+                to_eval_card(cards[1]),
+                board_eval[0],
+                board_eval[1],
+                board_eval[2],
+                board_eval[3],
+                board_eval[4],
+            ];
+            ranked.push((seat, evaluate_7(seven)?));
+        }
     }
 
     // Whether anyone is left to rank is the Verus-proved
