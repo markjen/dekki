@@ -1994,7 +1994,19 @@ impl Holdem {
             debug_assert!(state.street_ready());
             // Uncalled excess returns to its owner before anything else.
             let excess = state.uncalled_excess();
-            if let Some((seat, amount)) = excess {
+            // The excess-return decision itself is the
+            // Verus-proved `excess_return_is_chosen`
+            // (#79): chosen exactly when the scan
+            // reports an excess, and never otherwise,
+            // so returning the excess keys on the
+            // proved predicate rather than the bare
+            // presence of the scan result, and a
+            // street with no excess leaves every
+            // stack and contribution exactly as
+            // before.
+            if dekki_ledger::excess_return_is_chosen(excess.is_some()) {
+                let (seat, amount) =
+                    excess.expect("excess return chosen exactly when excess present");
                 let i = State::idx(seat);
                 // The stack credit is the Verus-proved
                 // `stack_after_excess_return` (#79): exact when
