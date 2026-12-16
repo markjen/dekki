@@ -9592,3 +9592,48 @@ verus! {
         !holds_chips
     }
 }
+
+/// Whether the new-run branch
+/// is chosen in the Hold'em
+/// module's `decompose`:
+/// exactly when the segment
+/// does not merge into the
+/// open run
+/// ([`segment_merges_into_run`]
+/// fails), so the open run is
+/// flushed (when open) and
+/// reset and the segment
+/// starts a new run. When the
+/// segment merges, the new-run
+/// branch is never chosen and
+/// the run continues exactly
+/// as before. The Hold'em
+/// module calls this for its
+/// production flush/reset
+/// decision, so the decision
+/// keys on the proved
+/// predicate directly rather
+/// than the bare negation of
+/// [`segment_merges_into_run`],
+/// whose merging half this
+/// predicate complements.
+#[cfg(not(dekki_verus))]
+pub const fn segment_starts_new_run_is_chosen(segment_merges: bool) -> bool {
+    !segment_merges
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the new-run branch being
+// chosen to exactly the segment not merging into the
+// open run — chosen when the merges half does not
+// hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn segment_starts_new_run_is_chosen(segment_merges: bool)
+        -> (result: bool)
+        ensures
+            result == !segment_merges,
+    {
+        !segment_merges
+    }
+}
