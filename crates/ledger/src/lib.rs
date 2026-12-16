@@ -277,7 +277,9 @@
 //! river-aggressor-shows-first predicate
 //! [`river_aggressor_shows_first`], and the
 //! open-run-is-flushed predicate
-//! [`open_run_is_flushed`] (#79).
+//! [`open_run_is_flushed`], and the
+//! winnerless-pot-is-skipped predicate
+//! [`winnerless_pot_is_skipped`] (#79).
 
 mod verified;
 
@@ -326,7 +328,7 @@ pub use verified::pots::{
     viewer_is_hand_owner, wager_additional_chips, wager_is_admissible, wager_is_full,
     wager_is_offered, wager_may_be_offered, wager_range, wager_target_is_legal,
     winner_is_admissible, winner_is_eligible, winner_share, winnerless_pot_is_refused,
-    zone_is_publicly_visible,
+    winnerless_pot_is_skipped, zone_is_publicly_visible,
 };
 
 use std::collections::BTreeMap;
