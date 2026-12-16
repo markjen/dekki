@@ -2714,7 +2714,14 @@ impl GameModule for Holdem {
                     dekki_ledger::all_in_call_is_admissible(all_in_is_call, owes_chips);
                 let is_admissible =
                     dekki_ledger::all_in_is_admissible(call_admissible, all_in_is_call);
-                if !is_admissible {
+                // The refusal is likewise the Verus-proved
+                // `all_in_refusal_is_chosen` (#79): chosen exactly
+                // when the all-in is not admissible, and never
+                // otherwise. It sits after the admission chain
+                // above and after the max-target overflow refusal,
+                // so an action failing several halves keeps the
+                // existing error precedence.
+                if dekki_ledger::all_in_refusal_is_chosen(is_admissible) {
                     return Err(Error::IllegalAction);
                 } else if dekki_ledger::all_in_call_is_chosen(is_admissible, call_admissible) {
                     // All-in call (possibly short): the stack does not

@@ -309,26 +309,28 @@
 //! check-refusal-is-chosen predicate
 //! [`check_refusal_is_chosen`], and the
 //! fold-refusal-is-chosen predicate
-//! [`fold_refusal_is_chosen`] (#79).
+//! [`fold_refusal_is_chosen`], and the
+//! all-in-refusal-is-chosen predicate
+//! [`all_in_refusal_is_chosen`] (#79).
 
 mod verified;
 
 pub use verified::pots::{
     action_is_admissible, add_credit_amount, aggressor_consistent, aggressors_are_consistent,
     all_in_call_is_admissible, all_in_call_is_chosen, all_in_is_admissible, all_in_is_call,
-    all_in_is_offered, all_in_wager_is_chosen, automatic_action_is_available,
-    automatic_action_is_unavailable, automatic_check_is_chosen, automatic_fold_is_chosen,
-    bad_stacks_refusal_is_chosen, best_rank, betting_is_live, betting_resumes,
-    betting_turn_is_live, blind_payment, blind_raise_consistent, blind_seats_are_ready,
-    blind_seats_are_selectable, blinds_are_valid, board_card_count, board_is_complete,
-    burn_card_count, button_deal_is_admissible, button_is_dealable, call_is_offered, call_payment,
-    capped_seat_count, capped_seat_value, card_is_visible_by_reveal_or_default, check_is_free,
-    check_is_offered, check_refusal_is_chosen, chips_conserved, config_is_valid,
-    configured_button_deal_is_admissible, configured_deal_is_admissible,
-    conserved_total_after_chips, contender_is_admissible, contender_is_rankable,
-    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
-    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, dead_button_refusal_is_chosen,
+    all_in_is_offered, all_in_refusal_is_chosen, all_in_wager_is_chosen,
+    automatic_action_is_available, automatic_action_is_unavailable, automatic_check_is_chosen,
+    automatic_fold_is_chosen, bad_stacks_refusal_is_chosen, best_rank, betting_is_live,
+    betting_resumes, betting_turn_is_live, blind_payment, blind_raise_consistent,
+    blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid, board_card_count,
+    board_is_complete, burn_card_count, button_deal_is_admissible, button_is_dealable,
+    call_is_offered, call_payment, capped_seat_count, capped_seat_value,
+    card_is_visible_by_reveal_or_default, check_is_free, check_is_offered, check_refusal_is_chosen,
+    chips_conserved, config_is_valid, configured_button_deal_is_admissible,
+    configured_deal_is_admissible, conserved_total_after_chips, contender_is_admissible,
+    contender_is_rankable, contributes_to_layer, contribution_after_excess_debit,
+    contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
+    count_contributor, count_winner, current_bet_consistent, dead_button_refusal_is_chosen,
     deal_invalid_starting_stack_refusal_is_chosen, deal_is_admissible,
     decompose_entry_is_admissible, default_card_is_visible, drawn_offset_or_first,
     eligible_for_layer, eligible_seats_are_valid, excess_return_is_admissible, extend_layer_amount,
