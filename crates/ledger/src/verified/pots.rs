@@ -9721,3 +9721,47 @@ verus! {
         run_is_open
     }
 }
+
+/// Whether the hand reveal branch
+/// is chosen in the Hold'em
+/// module's `evaluate_showdown`:
+/// exactly when the hand must
+/// reveal ([`hand_must_reveal`]
+/// accepts it: all-in, first to
+/// show, or beating/tying the
+/// best hand shown so far), so
+/// the seat is shown and folds
+/// into the best shown. When
+/// the hand need not reveal,
+/// the reveal branch is never
+/// chosen and the hand mucks
+/// exactly as before. The
+/// Hold'em module calls this
+/// for its production reveal
+/// decision, so the decision
+/// keys on the proved predicate
+/// directly rather than the bare
+/// flag from [`hand_must_reveal`],
+/// whose acceptance this
+/// predicate carries through and
+/// whose muck complement is
+/// [`hand_muck_is_chosen`].
+#[cfg(not(dekki_verus))]
+pub const fn hand_reveal_is_chosen(must_reveal: bool) -> bool {
+    must_reveal
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the hand reveal branch being
+// chosen to exactly the hand having to reveal — chosen
+// when the must-reveal half holds, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn hand_reveal_is_chosen(must_reveal: bool)
+        -> (result: bool)
+        ensures
+            result == must_reveal,
+    {
+        must_reveal
+    }
+}

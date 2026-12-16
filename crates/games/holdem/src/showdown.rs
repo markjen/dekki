@@ -304,7 +304,14 @@ pub fn evaluate_showdown(
         // predicate rather than the bare trailing `else` of
         // `hand_must_reveal`.
         let must_reveal = dekki_ledger::hand_must_reveal(all_in, u64::from(rank.raw()), best_shown);
-        if must_reveal {
+        // The reveal decision itself is likewise the
+        // Verus-proved `hand_reveal_is_chosen` (#79):
+        // chosen exactly when the hand must reveal,
+        // and never otherwise, so showing the seat
+        // keys on the proved predicate rather than
+        // the bare `must_reveal` flag, mirroring the
+        // muck complement below.
+        if dekki_ledger::hand_reveal_is_chosen(must_reveal) {
             shown.push(seat);
             // The best-shown update is the Verus-proved
             // `best_rank` (#79): each revealed hand folds
