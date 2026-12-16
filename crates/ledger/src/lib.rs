@@ -295,7 +295,9 @@
 //! wrong-seat-count-refusal-is-chosen predicate
 //! [`wrong_seat_count_refusal_is_chosen`], and the
 //! bad-stacks-refusal-is-chosen predicate
-//! [`bad_stacks_refusal_is_chosen`] (#79).
+//! [`bad_stacks_refusal_is_chosen`], and the
+//! too-few-players-refusal-is-chosen predicate
+//! [`too_few_players_refusal_is_chosen`] (#79).
 
 mod verified;
 
@@ -343,9 +345,9 @@ pub use verified::pots::{
     stack_after_fold_win, stack_after_moving_to_pot, stack_after_showdown_award,
     stacks_match_seats, starting_stack_is_valid, street_bet_after_moving_to_pot, street_is_flop,
     street_is_preflop, street_is_river, street_ready_to_close, table_shape_is_valid,
-    turn_is_absent, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
-    viewer_is_hand_owner, wager_additional_chips, wager_is_admissible, wager_is_full,
-    wager_is_offered, wager_may_be_offered, wager_range, wager_target_is_legal,
+    too_few_players_refusal_is_chosen, turn_is_absent, uncalled_excess_amount, uncalled_scan_step,
+    unseated_seat_is_empty, viewer_is_hand_owner, wager_additional_chips, wager_is_admissible,
+    wager_is_full, wager_is_offered, wager_may_be_offered, wager_range, wager_target_is_legal,
     winner_is_admissible, winner_is_eligible, winner_share, winnerless_pot_is_refused,
     winnerless_pot_is_skipped, wrong_seat_count_refusal_is_chosen, zone_is_publicly_visible,
 };

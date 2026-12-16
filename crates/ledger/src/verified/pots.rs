@@ -7536,3 +7536,84 @@ verus! {
         blinds_ok && config_ok && seat_count_ok && !stacks_ok
     }
 }
+
+/// Whether a deal refusal in the Hold'em
+/// module's `deal_with_button` is the
+/// too-few-players refusal: exactly when
+/// the blinds are valid ([`blinds_are_valid`]),
+/// the config is valid
+/// ([`config_is_valid`], as
+/// `Config::validate` reports it), the
+/// seat count is valid
+/// ([`seat_count_is_valid`]), the stacks
+/// match the seats ([`stacks_match_seats`]),
+/// and fewer than two seats hold chips
+/// ([`has_enough_players`] fails). Invalid
+/// blinds, an invalid config, a wrong
+/// seat count, and mismatched stacks each
+/// keep their own earlier refusal in the
+/// precedence chain, and enough players
+/// proceed to the dead-button refusal, so
+/// the too-few-players refusal is chosen
+/// only when the first four halves hold
+/// and the last fails, and never
+/// otherwise. The Hold'em module calls
+/// this for its production refusal
+/// decision at that gate, so the combined
+/// decision keys on the proved predicate
+/// directly rather than leaving the
+/// too-few-players refusal as a bare
+/// `else if` on the deal half after the
+/// invalid-blinds, invalid-starting-stack,
+/// wrong-seat-count, and bad-stacks
+/// refusals; those refusals still precede
+/// it, so a deal failing several halves
+/// keeps the existing error precedence.
+/// At that call site the predicate sits
+/// in the `else if` after those refusals,
+/// so the first four halves are fixed
+/// there — the blinds, the config, the
+/// seat count, and the stacks are valid —
+/// and cannot reject there; the
+/// player-count half decides the branch.
+/// The predicate names and proves the
+/// combined decision. It complements
+/// [`bad_stacks_refusal_is_chosen`], which
+/// pins the neighbouring refusal in the
+/// same precedence chain, and
+/// [`deal_is_admissible`], which pins the
+/// deal half this predicate refines.
+#[cfg(not(dekki_verus))]
+pub fn too_few_players_refusal_is_chosen(
+    blinds_ok: bool,
+    config_ok: bool,
+    seat_count_ok: bool,
+    stacks_ok: bool,
+    players_ok: bool,
+) -> bool {
+    blinds_ok && config_ok && seat_count_ok && stacks_ok && !players_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the too-few-players refusal
+// being chosen to exactly valid blinds, a valid config, a
+// valid seat count, stacks that match the seats, and
+// fewer than two seats holding chips — chosen only when
+// the first four halves hold and the last fails, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn too_few_players_refusal_is_chosen(
+        blinds_ok: bool,
+        config_ok: bool,
+        seat_count_ok: bool,
+        stacks_ok: bool,
+        players_ok: bool,
+    )
+        -> (result: bool)
+        ensures
+            result == (blinds_ok && config_ok && seat_count_ok && stacks_ok && !players_ok),
+    {
+        blinds_ok && config_ok && seat_count_ok && stacks_ok && !players_ok
+    }
+}
