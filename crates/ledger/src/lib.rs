@@ -333,7 +333,9 @@
 //! winner-refusal-is-chosen predicate
 //! [`winner_refusal_is_chosen`], and the
 //! configured-button-deal-refusal-is-chosen predicate
-//! [`configured_button_deal_refusal_is_chosen`] (#79).
+//! [`configured_button_deal_refusal_is_chosen`], and the
+//! config-refusal-is-chosen predicate
+//! [`config_refusal_is_chosen`] (#79).
 
 mod verified;
 
@@ -349,12 +351,13 @@ pub use verified::pots::{
     button_is_dealable, button_refusal_is_chosen, call_is_offered, call_payment,
     call_refusal_is_chosen, capped_seat_count, capped_seat_value,
     card_is_visible_by_reveal_or_default, check_is_free, check_is_offered, check_refusal_is_chosen,
-    chips_conserved, config_is_valid, configured_button_deal_is_admissible,
-    configured_button_deal_refusal_is_chosen, configured_deal_is_admissible,
-    configured_deal_refusal_is_chosen, conserved_total_after_chips, contender_is_admissible,
-    contender_is_rankable, contributes_to_layer, contribution_after_excess_debit,
-    contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
-    count_contributor, count_winner, current_bet_consistent, dead_button_refusal_is_chosen,
+    chips_conserved, config_is_valid, config_refusal_is_chosen,
+    configured_button_deal_is_admissible, configured_button_deal_refusal_is_chosen,
+    configured_deal_is_admissible, configured_deal_refusal_is_chosen, conserved_total_after_chips,
+    contender_is_admissible, contender_is_rankable, contributes_to_layer,
+    contribution_after_excess_debit, contribution_after_excess_return,
+    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
+    current_bet_consistent, dead_button_refusal_is_chosen,
     deal_invalid_starting_stack_refusal_is_chosen, deal_is_admissible,
     deal_wrong_seat_count_refusal_is_chosen, decompose_entry_is_admissible,
     decompose_entry_refusal_is_chosen, default_card_is_visible, drawn_offset_or_first,
