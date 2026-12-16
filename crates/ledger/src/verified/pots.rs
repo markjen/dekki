@@ -7261,3 +7261,70 @@ verus! {
         !hand_complete && !seated
     }
 }
+
+/// Whether an action refusal in the Hold'em
+/// module's `apply` is the not-your-turn
+/// refusal: exactly when the hand is not
+/// complete ([`hand_is_complete`] fails),
+/// the seat is seated ([`is_seated`]), and
+/// the seat does not hold the turn
+/// ([`seat_holds_turn`] fails). A complete
+/// hand and an unseated seat each keep
+/// their own earlier refusal in the
+/// precedence chain, and a seated turn
+/// holder proceeds to the illegal-action
+/// refusal, so the not-your-turn refusal is
+/// chosen only when the first and last
+/// halves fail and the middle half holds,
+/// and never otherwise. The Hold'em module
+/// calls this for its production refusal
+/// decision at that gate, so the combined
+/// decision keys on the proved predicate
+/// directly rather than leaving the
+/// not-your-turn refusal as a bare
+/// `else if` on the turn half after the
+/// hand-complete and not-seated refusals;
+/// those refusals still precede it, so an
+/// action failing several halves keeps the
+/// existing error precedence. At that call
+/// site the predicate sits in the
+/// `else if` after those refusals, so the
+/// first two halves are fixed there — the
+/// hand is incomplete and the seat is
+/// seated — and cannot reject there; the
+/// turn half decides the branch. The
+/// predicate names and proves the combined
+/// decision. It complements
+/// [`not_seated_refusal_is_chosen`] and
+/// [`illegal_action_refusal_is_chosen`],
+/// which pin the neighbouring refusals in
+/// the same precedence chain.
+#[cfg(not(dekki_verus))]
+pub fn not_your_turn_refusal_is_chosen(
+    hand_complete: bool,
+    seated: bool,
+    holds_turn: bool,
+) -> bool {
+    !hand_complete && seated && !holds_turn
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the not-your-turn refusal
+// being chosen to exactly an incomplete hand, a seated
+// seat, and a seat not holding the turn — chosen only
+// when the first and last halves fail and the middle
+// half holds, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn not_your_turn_refusal_is_chosen(
+        hand_complete: bool,
+        seated: bool,
+        holds_turn: bool,
+    )
+        -> (result: bool)
+        ensures
+            result == (!hand_complete && seated && !holds_turn),
+    {
+        !hand_complete && seated && !holds_turn
+    }
+}

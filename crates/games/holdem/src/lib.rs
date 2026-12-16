@@ -2361,7 +2361,21 @@ impl GameModule for Holdem {
         // decides the branch; the predicate
         // names and proves the combined
         // decision while error precedence is
-        // preserved.
+        // preserved. The not-your-turn refusal
+        // below it is likewise the
+        // Verus-proved
+        // `not_your_turn_refusal_is_chosen`
+        // (#79): chosen exactly when the hand
+        // is incomplete, the seat is seated,
+        // and the seat does not hold the turn,
+        // and never otherwise. In its
+        // `else if` the hand-complete and
+        // seated halves are fixed by the
+        // refusals above it and cannot reject
+        // there, so the turn half decides the
+        // branch; the predicate names and
+        // proves the combined decision while
+        // error precedence is preserved.
         let hand_complete = dekki_ledger::hand_is_complete(state.phase == Phase::Complete);
         let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats()));
         let holds_turn = dekki_ledger::seat_holds_turn(
@@ -2376,7 +2390,11 @@ impl GameModule for Holdem {
                 Error::HandComplete
             } else if dekki_ledger::not_seated_refusal_is_chosen(hand_complete, seated) {
                 Error::NotSeated(seat)
-            } else if !holds_turn {
+            } else if dekki_ledger::not_your_turn_refusal_is_chosen(
+                hand_complete,
+                seated,
+                holds_turn,
+            ) {
                 Error::NotYourTurn(seat)
             } else if dekki_ledger::illegal_action_refusal_is_chosen(
                 hand_complete,
