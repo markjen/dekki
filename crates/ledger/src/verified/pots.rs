@@ -9464,3 +9464,45 @@ verus! {
         !must_reveal
     }
 }
+
+/// Whether the clockwise
+/// show-order scan in the
+/// Hold'em module's `show_order`
+/// continues: exactly when the
+/// show order is not yet
+/// complete ([`show_order_is_complete`]
+/// fails), so the scan steps
+/// clockwise to the next seat.
+/// Once every contender is
+/// ordered the scan is never
+/// continued and the order is
+/// final, exactly as before.
+/// The Hold'em module calls this
+/// for its production show-order
+/// scan continuation decision, so
+/// the decision keys on the
+/// proved predicate directly
+/// rather than the bare negation
+/// of [`show_order_is_complete`],
+/// whose complete half this
+/// predicate complements.
+#[cfg(not(dekki_verus))]
+pub const fn show_order_scan_is_chosen(is_complete: bool) -> bool {
+    !is_complete
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the clockwise show-order scan
+// continuing to exactly the show order not yet being
+// complete — continued when the complete half does not
+// hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn show_order_scan_is_chosen(is_complete: bool)
+        -> (result: bool)
+        ensures
+            result == !is_complete,
+    {
+        !is_complete
+    }
+}
