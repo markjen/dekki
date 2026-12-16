@@ -189,14 +189,30 @@ pub fn evaluate_showdown(
     // first only when listed among the ranked
     // contenders, and the clockwise search from the
     // button stops at the first listed contender.
-    let first = match river_aggressor {
-        Some(aggressor)
-            if dekki_ledger::seat_is_listed_contender(crate::count_u64(
+    // Both halves together are the Verus-proved
+    // `river_aggressor_shows_first` (#79): the
+    // aggressor shows first exactly when one is
+    // present and listed, and never otherwise. The
+    // listed half still short-circuits on the
+    // aggressor half, so its scan is computed only
+    // when an aggressor exists, and either failing
+    // still falls back to the clockwise search.
+    let has_river_aggressor = river_aggressor.is_some();
+    let is_listed_contender = has_river_aggressor
+        && river_aggressor.is_some_and(|aggressor| {
+            dekki_ledger::seat_is_listed_contender(crate::count_u64(
                 contender_seats
                     .iter()
                     .filter(|&contender| contender == &aggressor)
                     .count(),
-            )) =>
+            ))
+        });
+    let first = match river_aggressor {
+        Some(aggressor)
+            if dekki_ledger::river_aggressor_shows_first(
+                has_river_aggressor,
+                is_listed_contender,
+            ) =>
         {
             aggressor
         }
