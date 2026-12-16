@@ -2105,7 +2105,15 @@ impl Holdem {
             // reads them, so a short or over-dealt hand refuses
             // here rather than at the conversion — the
             // hole-card sibling of the board check above.
-            if !dekki_ledger::hole_hand_is_complete(count_u64(hand.len())) {
+            // The refusal is likewise the Verus-proved
+            // `hole_hand_refusal_is_chosen` (#79): chosen
+            // exactly when the hole hand is not complete,
+            // and never otherwise. It sits after the board
+            // check above, so a showdown failing several
+            // halves keeps the existing error precedence.
+            if dekki_ledger::hole_hand_refusal_is_chosen(dekki_ledger::hole_hand_is_complete(
+                count_u64(hand.len()),
+            )) {
                 return Err(Error::IllegalAction);
             }
             let pair: [Card; 2] = hand.try_into().map_err(|_| Error::IllegalAction)?;

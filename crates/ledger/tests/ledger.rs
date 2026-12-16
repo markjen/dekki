@@ -37,9 +37,10 @@ use dekki_ledger::{
     fold_is_offered, fold_refusal_is_chosen, fold_win_pot_after_contribution,
     hand_complete_refusal_is_chosen, hand_is_complete, hand_must_reveal, has_contribution_level,
     has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
-    has_winner, hole_card_count, hole_hand_is_complete, illegal_action_refusal_is_chosen,
-    invalid_blinds_refusal_is_chosen, invalid_starting_stack_refusal_is_chosen, is_fold_win,
-    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    has_winner, hole_card_count, hole_hand_is_complete, hole_hand_refusal_is_chosen,
+    illegal_action_refusal_is_chosen, invalid_blinds_refusal_is_chosen,
+    invalid_starting_stack_refusal_is_chosen, is_fold_win, is_heads_up, is_new_level,
+    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, layer_amount, layer_is_refunded, legal_options_are_admissible,
     legal_options_are_blocked, live_action_is_admissible, live_legal_options_are_admissible,
     live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
@@ -5636,4 +5637,23 @@ fn board_refusal_is_chosen_exactly_when_board_incomplete() {
     // proceed.
     assert!(board_refusal_is_chosen(false));
     assert!(!board_refusal_is_chosen(true));
+}
+
+#[test]
+fn hole_hand_refusal_is_chosen_exactly_when_hole_hand_incomplete() {
+    // The Verus contract (#79) pins the
+    // hole-hand refusal being chosen to
+    // exactly the hole hand not being
+    // complete. These cases pin the
+    // same answer at the API the
+    // Hold'em module calls at its
+    // refusal gate in the per-contender
+    // hole-hand loop, after the board
+    // check: an incomplete hole hand
+    // takes the refusal, and a
+    // complete hole hand never does,
+    // leaving showdown itself to
+    // proceed.
+    assert!(hole_hand_refusal_is_chosen(false));
+    assert!(!hole_hand_refusal_is_chosen(true));
 }

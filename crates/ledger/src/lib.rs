@@ -317,7 +317,9 @@
 //! call-refusal-is-chosen predicate
 //! [`call_refusal_is_chosen`], and the
 //! board-refusal-is-chosen predicate
-//! [`board_refusal_is_chosen`] (#79).
+//! [`board_refusal_is_chosen`], and the
+//! hole-hand-refusal-is-chosen predicate
+//! [`hole_hand_refusal_is_chosen`] (#79).
 
 mod verified;
 
@@ -344,9 +346,10 @@ pub use verified::pots::{
     fold_is_offered, fold_refusal_is_chosen, fold_win_pot_after_contribution,
     hand_complete_refusal_is_chosen, hand_is_complete, hand_must_reveal, has_contribution_level,
     has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
-    has_winner, hole_card_count, hole_hand_is_complete, illegal_action_refusal_is_chosen,
-    invalid_blinds_refusal_is_chosen, invalid_starting_stack_refusal_is_chosen, is_fold_win,
-    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    has_winner, hole_card_count, hole_hand_is_complete, hole_hand_refusal_is_chosen,
+    illegal_action_refusal_is_chosen, invalid_blinds_refusal_is_chosen,
+    invalid_starting_stack_refusal_is_chosen, is_fold_win, is_heads_up, is_new_level,
+    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, layer_amount, layer_is_refunded, legal_options_are_admissible,
     legal_options_are_blocked, live_action_is_admissible, live_legal_options_are_admissible,
     live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
