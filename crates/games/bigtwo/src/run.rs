@@ -5650,9 +5650,12 @@ impl BigTwoRun {
     /// recorded results disagree with the hands it folded
     /// reports no answer for any hand, and a `hand`
     /// outside the recorded range likewise has no answer.
+    /// This is a deliberate naming alias of
+    /// [`Self::all_tied_cards_left_for_hand`] and delegates
+    /// to it, rather than a distinct predicate.
     #[must_use]
     pub fn all_seats_with_tied_cards_left_for_hand(&self, hand: u32) -> Option<bool> {
-        Some(self.seats_with_tied_cards_left_for_hand(hand)? == SEATS)
+        self.all_tied_cards_left_for_hand(hand)
     }
 
     /// Whether every seat held the same number of cards as
@@ -5685,13 +5688,15 @@ impl BigTwoRun {
     /// is false, the all-seats-with-tied boolean companion
     /// to the by-seat and by-position arrays alongside
     /// [`Self::validated_has_seats_with_unique_cards_left_for_hand`].
+    /// This is a deliberate naming alias of
+    /// [`Self::validated_all_tied_cards_left_for_hand`] and
+    /// delegates to it, rather than a distinct predicate.
     #[must_use]
     pub fn validated_all_seats_with_tied_cards_left_for_hand(
         &self,
         hand: u32,
     ) -> Option<Option<bool>> {
-        self.completed_hands()?;
-        Some(self.all_seats_with_tied_cards_left_for_hand(hand))
+        self.validated_all_tied_cards_left_for_hand(hand)
     }
 
     /// Whether `hand_number` is the next hand after the recorded
