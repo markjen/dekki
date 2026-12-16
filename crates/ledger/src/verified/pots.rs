@@ -8749,3 +8749,56 @@ verus! {
         !live_action_admissible
     }
 }
+
+/// Whether the empty-options
+/// refusal in the Hold'em
+/// module's `legal_options`
+/// entry is chosen: exactly
+/// when the live legal-options
+/// listing is not admissible
+/// ([`live_legal_options_are_admissible`]
+/// does not hold — the listing
+/// is not admissible or the
+/// turn is not live). An
+/// admissible live listing
+/// never takes this refusal
+/// and proceeds to list the
+/// seat's exact options, while
+/// either half failing offers
+/// the same empty options. The
+/// Hold'em module calls this
+/// for its production refusal
+/// decision at that gate, so
+/// the decision keys on the
+/// proved predicate directly
+/// rather than leaving the
+/// empty-options refusal as
+/// the bare negated branch in
+/// `legal_options`. It
+/// complements
+/// [`live_legal_options_are_admissible`],
+/// which pins the admissible
+/// half this predicate
+/// refines, and
+/// [`live_action_refusal_is_chosen`],
+/// its sibling refusal gate.
+#[cfg(not(dekki_verus))]
+pub fn live_legal_options_refusal_is_chosen(live_legal_options_admissible: bool) -> bool {
+    !live_legal_options_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the empty-options refusal being
+// chosen to exactly the live legal-options listing not being
+// admissible — chosen when the admissible half does not
+// hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn live_legal_options_refusal_is_chosen(live_legal_options_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == !live_legal_options_admissible,
+    {
+        !live_legal_options_admissible
+    }
+}

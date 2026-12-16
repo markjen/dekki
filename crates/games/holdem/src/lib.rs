@@ -1603,7 +1603,12 @@ impl Holdem {
         // still short-circuits on the admissible half,
         // so it runs only for a seated turn holder in
         // an incomplete hand, and either failing still
-        // offers the same empty options.
+        // offers the same empty options. The
+        // empty-options refusal itself is the
+        // Verus-proved
+        // `live_legal_options_refusal_is_chosen`
+        // (#79): chosen exactly when the live
+        // legal-options listing is not admissible.
         let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats()));
         let hand_complete = dekki_ledger::hand_is_complete(state.phase == Phase::Complete);
         let holds_turn = dekki_ledger::seat_holds_turn(
@@ -1612,9 +1617,11 @@ impl Holdem {
         );
         let options_admissible =
             dekki_ledger::legal_options_are_admissible(seated, hand_complete, holds_turn);
-        if !dekki_ledger::live_legal_options_are_admissible(
-            options_admissible,
-            options_admissible && state.is_live_turn(seat),
+        if dekki_ledger::live_legal_options_refusal_is_chosen(
+            dekki_ledger::live_legal_options_are_admissible(
+                options_admissible,
+                options_admissible && state.is_live_turn(seat),
+            ),
         ) {
             return LegalOptions::default();
         }

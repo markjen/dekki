@@ -46,14 +46,15 @@ use dekki_ledger::{
     is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, layer_amount, layer_is_refunded, legal_options_are_admissible,
     legal_options_are_blocked, live_action_is_admissible, live_action_refusal_is_chosen,
-    live_legal_options_are_admissible, live_turn_action_is_consistent,
-    live_turn_aggressors_are_consistent, live_turn_bet_is_consistent,
-    live_turn_chips_are_consistent, live_turn_contributions_are_consistent,
-    live_turn_is_admissible, live_turn_is_consistent, live_turn_markers_are_consistent,
-    live_turn_unseated_are_consistent, max_wager_target, may_raise_after, may_raise_is_admissible,
-    min_full_wager_target, next_clockwise_seat, next_last_full_raise, not_seated_refusal_is_chosen,
-    not_your_turn_refusal_is_chosen, odd_chip_distance, offered_all_in_total, open_run_is_flushed,
-    opening_current_bet, pot_holds_chips, refund_pot_is_admissible, refund_pot_refusal_is_chosen,
+    live_legal_options_are_admissible, live_legal_options_refusal_is_chosen,
+    live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
+    live_turn_bet_is_consistent, live_turn_chips_are_consistent,
+    live_turn_contributions_are_consistent, live_turn_is_admissible, live_turn_is_consistent,
+    live_turn_markers_are_consistent, live_turn_unseated_are_consistent, max_wager_target,
+    may_raise_after, may_raise_is_admissible, min_full_wager_target, next_clockwise_seat,
+    next_last_full_raise, not_seated_refusal_is_chosen, not_your_turn_refusal_is_chosen,
+    odd_chip_distance, offered_all_in_total, open_run_is_flushed, opening_current_bet,
+    pot_holds_chips, refund_pot_is_admissible, refund_pot_refusal_is_chosen,
     river_aggressor_consistent, river_aggressor_shows_first, same_contributor_membership,
     seat_can_act, seat_count_is_valid, seat_has_hole_cards, seat_holds_turn,
     seat_index_from_number, seat_is_after_button, seat_is_all_in, seat_is_candidate,
@@ -5833,4 +5834,25 @@ fn live_action_refusal_is_chosen_exactly_when_live_action_inadmissible() {
     // proceed.
     assert!(live_action_refusal_is_chosen(false));
     assert!(!live_action_refusal_is_chosen(true));
+}
+
+#[test]
+fn live_legal_options_refusal_is_chosen_exactly_when_listing_inadmissible() {
+    // The Verus contract (#79) pins the
+    // empty-options refusal being chosen
+    // to exactly the live legal-options
+    // listing not being admissible.
+    // These cases pin the same answer
+    // at the API the Hold'em module
+    // calls at its `legal_options`
+    // gate: an inadmissible listing
+    // (unseated seat, complete hand,
+    // seat not holding the turn, or
+    // turn not live) takes the
+    // refusal and is offered empty
+    // options, and an admissible one
+    // never does, leaving the exact
+    // options to be listed.
+    assert!(live_legal_options_refusal_is_chosen(false));
+    assert!(!live_legal_options_refusal_is_chosen(true));
 }
