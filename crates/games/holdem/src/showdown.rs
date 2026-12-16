@@ -53,11 +53,17 @@ fn show_order(first: Seat, contenders: &[Seat], seat_count: u8) -> Vec<Seat> {
     // shows twice. The order starts empty and grows by at
     // most one push per pass, entered only while incomplete,
     // so its length never passes the contender count and
-    // this is the previous short-order scan exactly.
-    while !dekki_ledger::show_order_is_complete(
+    // this is the previous short-order scan exactly. The
+    // scan continuation itself is likewise the
+    // Verus-proved `show_order_scan_is_chosen` (#79):
+    // continued exactly while the show order is not yet
+    // complete, and never otherwise, so the loop keys on
+    // the proved predicate rather than the bare negation
+    // of `show_order_is_complete`.
+    while dekki_ledger::show_order_scan_is_chosen(dekki_ledger::show_order_is_complete(
         crate::count_u64(order.len()),
         crate::count_u64(contenders.len()),
-    ) {
+    )) {
         // Listed-contender membership is the Verus-proved
         // `seat_is_listed_contender` (#79): only a seat
         // listed among the contenders enters the show
