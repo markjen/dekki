@@ -2612,7 +2612,16 @@ impl GameModule for Holdem {
                 // The same Verus-proved `seat_owes_chips` (#79) the
                 // legal options offer: the model's
                 // `streetBet[p] < currentBet` guard in `Fold(p)`.
-                if !dekki_ledger::seat_owes_chips(next.street_bet[i], next.current_bet) {
+                // The refusal is likewise the Verus-proved
+                // `fold_refusal_is_chosen` (#79): chosen exactly
+                // when the seat does not owe chips, and never
+                // otherwise. It sits after the admission chain
+                // above, so an action failing several halves
+                // keeps the existing error precedence.
+                if dekki_ledger::fold_refusal_is_chosen(dekki_ledger::seat_owes_chips(
+                    next.street_bet[i],
+                    next.current_bet,
+                )) {
                     return Err(Error::IllegalAction);
                 }
                 next.folded[i] = true;

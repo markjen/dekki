@@ -7932,3 +7932,57 @@ verus! {
         !check_free
     }
 }
+
+/// Whether a fold refusal in the
+/// Hold'em module's `act` is chosen:
+/// exactly when the seat does not owe
+/// chips ([`seat_owes_chips`] does not
+/// hold — the street bet sits at the
+/// current bet, so a check is free, or
+/// above it in a restored state no
+/// engine street produces). This
+/// refusal sits inside the `Fold` arm,
+/// after the hand-complete, not-seated,
+/// not-your-turn, and illegal-action
+/// chain has admitted the action, so
+/// no earlier refusal can pre-empt it
+/// once that chain passes and no later
+/// half can change it: an admitted
+/// fold owing nothing takes this
+/// refusal, and a fold that owes chips
+/// never does. The Hold'em module calls
+/// this for its production refusal
+/// decision at that gate, so the
+/// decision keys on the proved
+/// predicate directly rather than
+/// leaving the fold refusal as the
+/// bare negated branch in the arm; it
+/// still follows the admission chain,
+/// so an action failing several halves
+/// keeps the existing error
+/// precedence. It complements
+/// [`seat_owes_chips`], which pins the
+/// owes-chips half this predicate
+/// refines, and [`check_refusal_is_chosen`],
+/// its sibling refusal inside the
+/// `Check` arm.
+#[cfg(not(dekki_verus))]
+pub fn fold_refusal_is_chosen(owes_chips: bool) -> bool {
+    !owes_chips
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the fold refusal being
+// chosen to exactly a seat that does not owe chips —
+// chosen when the owes-chips half does not hold, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn fold_refusal_is_chosen(owes_chips: bool)
+        -> (result: bool)
+        ensures
+            result == !owes_chips,
+    {
+        !owes_chips
+    }
+}
