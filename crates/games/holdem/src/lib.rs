@@ -2522,6 +2522,11 @@ impl GameModule for Holdem {
                     // Unreachable: the refusal and call
                     // branch above fix both halves of
                     // `all_in_wager_is_chosen` true.
+                    debug_assert!(
+                        false,
+                        "all-in branch choice fell through: is_admissible={is_admissible}, \
+                         call_admissible={call_admissible}"
+                    );
                     return Err(Error::IllegalAction);
                 }
             }
