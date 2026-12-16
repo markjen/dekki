@@ -64,9 +64,10 @@ use dekki_ledger::{
     street_is_preflop, street_is_river, street_ready_to_close, table_shape_is_valid,
     too_few_players_refusal_is_chosen, turn_is_absent, uncalled_excess_amount, uncalled_scan_step,
     unseated_seat_is_empty, viewer_is_hand_owner, wager_additional_chips, wager_is_admissible,
-    wager_is_full, wager_is_offered, wager_may_be_offered, wager_range, wager_target_is_legal,
-    winner_is_admissible, winner_is_eligible, winner_share, winnerless_pot_is_refused,
-    winnerless_pot_is_skipped, wrong_seat_count_refusal_is_chosen, zone_is_publicly_visible,
+    wager_is_full, wager_is_offered, wager_may_be_offered, wager_range, wager_refusal_is_chosen,
+    wager_target_is_legal, winner_is_admissible, winner_is_eligible, winner_share,
+    winnerless_pot_is_refused, winnerless_pot_is_skipped, wrong_seat_count_refusal_is_chosen,
+    zone_is_publicly_visible,
 };
 use proptest::prelude::*;
 
@@ -5580,4 +5581,22 @@ fn all_in_refusal_is_chosen_exactly_when_all_in_inadmissible() {
     // proceed.
     assert!(all_in_refusal_is_chosen(false));
     assert!(!all_in_refusal_is_chosen(true));
+}
+
+#[test]
+fn wager_refusal_is_chosen_exactly_when_wager_inadmissible() {
+    // The Verus contract (#79) pins the
+    // wager refusal being chosen to
+    // exactly an inadmissible wager.
+    // These cases pin the same answer
+    // at the API the Hold'em module
+    // calls at its refusal gate inside
+    // `check_wager`, after the
+    // max-target overflow refusal: an
+    // inadmissible wager takes the
+    // refusal, and an admissible wager
+    // never does, leaving the wager
+    // itself to proceed.
+    assert!(wager_refusal_is_chosen(false));
+    assert!(!wager_refusal_is_chosen(true));
 }

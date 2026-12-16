@@ -8044,3 +8044,56 @@ verus! {
         !is_admissible
     }
 }
+
+/// Whether a wager refusal in the
+/// Hold'em module's `check_wager` is
+/// chosen: exactly when the wager is
+/// not admissible ([`wager_is_admissible`]
+/// does not hold — the wager may not
+/// be offered, or its target is not
+/// legal). This refusal sits inside
+/// `check_wager`, after the
+/// max-target overflow refusal, so no
+/// earlier refusal can pre-empt it
+/// once that passes and no later half
+/// can change it: an inadmissible
+/// wager takes this refusal, and an
+/// admissible wager never does,
+/// proceeding to move its additional
+/// chips. The Hold'em module calls
+/// this for its production refusal
+/// decision at that gate, so the
+/// decision keys on the proved
+/// predicate directly rather than
+/// leaving the wager refusal as the
+/// bare negated branch in
+/// `check_wager`; it still follows the
+/// overflow refusal, so a wager
+/// failing several halves keeps the
+/// existing error precedence. It
+/// complements [`wager_is_admissible`],
+/// which pins the admissibility half
+/// this predicate refines, and
+/// [`all_in_refusal_is_chosen`], its
+/// sibling refusal inside the `AllIn`
+/// arm.
+#[cfg(not(dekki_verus))]
+pub fn wager_refusal_is_chosen(is_admissible: bool) -> bool {
+    !is_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the wager refusal being
+// chosen to exactly an inadmissible wager — chosen
+// when the admissibility half does not hold, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn wager_refusal_is_chosen(is_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == !is_admissible,
+    {
+        !is_admissible
+    }
+}
