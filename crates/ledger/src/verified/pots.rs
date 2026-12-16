@@ -8647,3 +8647,54 @@ verus! {
         !configured_button_deal_admissible
     }
 }
+
+/// Whether a config refusal in
+/// the Hold'em module's
+/// `Config::validate` entry is
+/// chosen: exactly when the
+/// config is not valid
+/// ([`config_is_valid`] does not
+/// hold — the blinds are not
+/// dealable or the starting
+/// stack is not dealable). The
+/// refusal still keys on those
+/// halves in order for its
+/// error: `InvalidStartingStack`
+/// when the blinds are valid and
+/// the starting stack is not,
+/// and `InvalidBlinds` otherwise,
+/// while a valid config never
+/// takes this refusal and
+/// validates. The Hold'em module
+/// calls this for its production
+/// refusal decision at that
+/// outer gate, so the decision
+/// keys on the proved predicate
+/// directly rather than leaving
+/// the config refusal as the
+/// bare negated branch in
+/// `Config::validate`. It
+/// complements [`config_is_valid`],
+/// which pins the valid half
+/// this predicate refines, and
+/// [`configured_button_deal_refusal_is_chosen`],
+/// its sibling refusal gate.
+#[cfg(not(dekki_verus))]
+pub const fn config_refusal_is_chosen(config_valid: bool) -> bool {
+    !config_valid
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the config refusal being
+// chosen to exactly the config not being valid — chosen
+// when the valid half does not hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn config_refusal_is_chosen(config_valid: bool)
+        -> (result: bool)
+        ensures
+            result == !config_valid,
+    {
+        !config_valid
+    }
+}

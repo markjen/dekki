@@ -174,7 +174,14 @@ impl Config {
         // precedence is preserved.
         let blinds_ok = dekki_ledger::blinds_are_valid(self.small_blind, self.big_blind);
         let starting_stack_ok = dekki_ledger::starting_stack_is_valid(self.starting_stack);
-        if !dekki_ledger::config_is_valid(blinds_ok, starting_stack_ok) {
+        // The outer refusal decision itself is the
+        // Verus-proved `config_refusal_is_chosen`
+        // (#79): chosen exactly when the config is
+        // not valid, and never otherwise.
+        if dekki_ledger::config_refusal_is_chosen(dekki_ledger::config_is_valid(
+            blinds_ok,
+            starting_stack_ok,
+        )) {
             return Err(
                 if dekki_ledger::invalid_starting_stack_refusal_is_chosen(
                     blinds_ok,
