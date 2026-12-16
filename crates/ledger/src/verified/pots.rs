@@ -8802,3 +8802,174 @@ verus! {
         !live_legal_options_admissible
     }
 }
+
+/// Whether a bad-seat winner
+/// refusal in the Hold'em
+/// module's `credits` winner
+/// validation is chosen:
+/// exactly when the winner's
+/// seat is not valid. It heads
+/// the inner precedence chain
+/// inside the outer
+/// [`winner_refusal_is_chosen`]
+/// gate, so no earlier refusal
+/// can pre-empt it and neither
+/// later half can change it; a
+/// valid seat never takes this
+/// refusal and falls through to
+/// the duplicate and
+/// eligibility refusals. The
+/// Hold'em module calls this
+/// for its production refusal
+/// decision at that gate, so
+/// the decision keys on the
+/// proved predicate directly
+/// rather than leaving the
+/// bad-seat refusal as the bare
+/// negated branch in
+/// `credits`. It complements
+/// [`winner_is_admissible`],
+/// which pins the admissible
+/// halves this predicate
+/// refines, and
+/// [`winner_refusal_is_chosen`],
+/// its outer sibling gate.
+#[cfg(not(dekki_verus))]
+pub fn winner_bad_seat_refusal_is_chosen(seat_valid: bool) -> bool {
+    !seat_valid
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the bad-seat winner refusal
+// being chosen to exactly the seat not being valid —
+// chosen when the seat half does not hold, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn winner_bad_seat_refusal_is_chosen(seat_valid: bool)
+        -> (result: bool)
+        ensures
+            result == !seat_valid,
+    {
+        !seat_valid
+    }
+}
+
+/// Whether a duplicate-seat
+/// winner refusal in the
+/// Hold'em module's `credits`
+/// winner validation is
+/// chosen: exactly when the
+/// winner's seat is valid and
+/// the winner is a duplicate.
+/// It sits inside the outer
+/// [`winner_refusal_is_chosen`]
+/// gate after the bad-seat
+/// refusal, so an invalid seat
+/// keeps its distinct error
+/// and never takes this
+/// refusal, while a valid
+/// repeat is refused here and
+/// a valid non-duplicate falls
+/// through to the eligibility
+/// refusal. The Hold'em module
+/// calls this for its
+/// production refusal decision
+/// at that gate, so the
+/// decision keys on the proved
+/// predicate directly rather
+/// than leaving the duplicate
+/// refusal as the bare branch
+/// in `credits`. It
+/// complements
+/// [`winner_is_admissible`],
+/// which pins the admissible
+/// halves this predicate
+/// refines, and
+/// [`winner_bad_seat_refusal_is_chosen`],
+/// its sibling refusal gate.
+#[cfg(not(dekki_verus))]
+pub fn winner_duplicate_refusal_is_chosen(seat_valid: bool, is_duplicate: bool) -> bool {
+    seat_valid && is_duplicate
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the duplicate-seat winner
+// refusal being chosen to exactly a valid seat that is a
+// duplicate — chosen when both halves hold, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn winner_duplicate_refusal_is_chosen(seat_valid: bool, is_duplicate: bool)
+        -> (result: bool)
+        ensures
+            result == (seat_valid && is_duplicate),
+    {
+        seat_valid && is_duplicate
+    }
+}
+
+/// Whether an ineligible
+/// winner refusal in the
+/// Hold'em module's `credits`
+/// winner validation is
+/// chosen: exactly when the
+/// winner's seat is valid, the
+/// winner is not a duplicate,
+/// and the winner is not
+/// eligible. It closes the
+/// inner precedence chain
+/// inside the outer
+/// [`winner_refusal_is_chosen`]
+/// gate, so an invalid seat or
+/// a repeat keeps its distinct
+/// earlier error and never
+/// takes this refusal, while a
+/// valid, non-duplicate,
+/// ineligible winner is
+/// refused here and an
+/// eligible one is paid. The
+/// Hold'em module calls this
+/// for its production refusal
+/// decision at that gate, so
+/// the decision keys on the
+/// proved predicate directly
+/// rather than leaving the
+/// ineligible refusal as the
+/// bare fallback branch in
+/// `credits`. It complements
+/// [`winner_is_admissible`],
+/// which pins the admissible
+/// halves this predicate
+/// refines, and
+/// [`winner_duplicate_refusal_is_chosen`],
+/// its sibling refusal gate.
+#[cfg(not(dekki_verus))]
+pub fn winner_ineligible_refusal_is_chosen(
+    seat_valid: bool,
+    is_duplicate: bool,
+    is_eligible: bool,
+) -> bool {
+    seat_valid && !is_duplicate && !is_eligible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the ineligible winner refusal
+// being chosen to exactly a valid, non-duplicate winner
+// that is not eligible — chosen when the seat and
+// non-duplicate halves hold and the eligibility half
+// does not, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn winner_ineligible_refusal_is_chosen(
+        seat_valid: bool,
+        is_duplicate: bool,
+        is_eligible: bool,
+    )
+        -> (result: bool)
+        ensures
+            result == (seat_valid && !is_duplicate && !is_eligible),
+    {
+        seat_valid && !is_duplicate && !is_eligible
+    }
+}
