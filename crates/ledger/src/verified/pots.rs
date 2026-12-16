@@ -8534,3 +8534,56 @@ verus! {
         !refund_pot_admissible
     }
 }
+
+/// Whether a winner refusal in
+/// the Hold'em module's pot
+/// crediting (`credits`) is
+/// chosen: exactly when the
+/// winner is not admissible
+/// ([`winner_is_admissible`] does
+/// not hold — the winner seat is
+/// not valid, is a duplicate, or
+/// is not eligible). The refusal
+/// still keys on those halves in
+/// order for its error: an
+/// invalid seat takes `BadSeat`,
+/// a repeat takes
+/// `DuplicateSeat`, and an
+/// ineligible winner takes
+/// `IneligibleWinner`, while an
+/// admissible winner never takes
+/// this refusal and is counted
+/// and paid. The Hold'em module
+/// calls this for its production
+/// refusal decision at that gate,
+/// so the decision keys on the
+/// proved predicate directly
+/// rather than leaving the winner
+/// refusal as the bare negated
+/// branch in `credits`. It
+/// complements
+/// [`winner_is_admissible`],
+/// which pins the admissible half
+/// this predicate refines, and
+/// [`refund_pot_refusal_is_chosen`],
+/// its sibling refusal gate.
+#[cfg(not(dekki_verus))]
+pub fn winner_refusal_is_chosen(winner_admissible: bool) -> bool {
+    !winner_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the winner refusal being
+// chosen to exactly the winner not being admissible —
+// chosen when the admissible half does not hold, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn winner_refusal_is_chosen(winner_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == !winner_admissible,
+    {
+        !winner_admissible
+    }
+}

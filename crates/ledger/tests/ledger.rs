@@ -69,9 +69,9 @@ use dekki_ledger::{
     too_few_players_refusal_is_chosen, turn_is_absent, uncalled_excess_amount, uncalled_scan_step,
     unseated_seat_is_empty, viewer_is_hand_owner, wager_additional_chips, wager_is_admissible,
     wager_is_full, wager_is_offered, wager_may_be_offered, wager_range, wager_refusal_is_chosen,
-    wager_target_is_legal, winner_is_admissible, winner_is_eligible, winner_share,
-    winnerless_pot_is_refused, winnerless_pot_is_skipped, wrong_seat_count_refusal_is_chosen,
-    zone_is_publicly_visible,
+    wager_target_is_legal, winner_is_admissible, winner_is_eligible, winner_refusal_is_chosen,
+    winner_share, winnerless_pot_is_refused, winnerless_pot_is_skipped,
+    wrong_seat_count_refusal_is_chosen, zone_is_publicly_visible,
 };
 use proptest::prelude::*;
 
@@ -5754,4 +5754,23 @@ fn refund_pot_refusal_is_chosen_exactly_when_refund_pot_inadmissible() {
     // the refund and proceed.
     assert!(refund_pot_refusal_is_chosen(false));
     assert!(!refund_pot_refusal_is_chosen(true));
+}
+
+#[test]
+fn winner_refusal_is_chosen_exactly_when_winner_inadmissible() {
+    // The Verus contract (#79) pins the
+    // winner refusal being chosen to
+    // exactly the winner not being
+    // admissible. These cases pin the
+    // same answer at the API the
+    // Hold'em module calls in pot
+    // crediting for each named winner:
+    // an inadmissible winner (invalid
+    // seat, duplicate, or ineligible)
+    // takes the refusal, and an
+    // admissible one never does,
+    // leaving crediting itself to
+    // count and pay the winner.
+    assert!(winner_refusal_is_chosen(false));
+    assert!(!winner_refusal_is_chosen(true));
 }
