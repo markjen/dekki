@@ -7617,3 +7617,91 @@ verus! {
         blinds_ok && config_ok && seat_count_ok && stacks_ok && !players_ok
     }
 }
+
+/// Whether a deal refusal in the Hold'em
+/// module's `deal_with_button` is the
+/// dead-button refusal: exactly when the
+/// blinds are valid ([`blinds_are_valid`]),
+/// the config is valid
+/// ([`config_is_valid`], as
+/// `Config::validate` reports it), the
+/// seat count is valid
+/// ([`seat_count_is_valid`]), the stacks
+/// match the seats ([`stacks_match_seats`]),
+/// at least two seats hold chips
+/// ([`has_enough_players`]), and the
+/// button cannot hold the deal
+/// ([`button_is_dealable`] fails: the
+/// button seat is off the table or holds
+/// no chips). Invalid blinds, an invalid
+/// config, a wrong seat count, mismatched
+/// stacks, and too few players each keep
+/// their own earlier refusal in the
+/// precedence chain, and a dealable
+/// button proceeds to the deal, so the
+/// dead-button refusal is chosen only
+/// when the first five halves hold and
+/// the last fails, and never otherwise.
+/// The Hold'em module calls this for its
+/// production refusal decision at that
+/// gate, so the combined decision keys on
+/// the proved predicate directly rather
+/// than leaving the dead-button refusal
+/// as the bare final `else` after the
+/// invalid-blinds, invalid-starting-stack,
+/// wrong-seat-count, bad-stacks, and
+/// too-few-players refusals; those
+/// refusals still precede it, so a deal
+/// failing several halves keeps the
+/// existing error precedence. At that
+/// call site the predicate sits in the
+/// `else if` after those refusals, so
+/// the first five halves are fixed there
+/// — the blinds, the config, the seat
+/// count, the stacks, and the player
+/// count are valid — and cannot reject
+/// there; the button half decides the
+/// branch. The predicate names and proves
+/// the combined decision. It complements
+/// [`too_few_players_refusal_is_chosen`],
+/// which pins the neighbouring refusal in
+/// the same precedence chain, and
+/// [`button_deal_is_admissible`], which
+/// pins the button half this predicate
+/// refines.
+#[cfg(not(dekki_verus))]
+pub fn dead_button_refusal_is_chosen(
+    blinds_ok: bool,
+    config_ok: bool,
+    seat_count_ok: bool,
+    stacks_ok: bool,
+    players_ok: bool,
+    button_ok: bool,
+) -> bool {
+    blinds_ok && config_ok && seat_count_ok && stacks_ok && players_ok && !button_ok
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the dead-button refusal being
+// chosen to exactly valid blinds, a valid config, a valid
+// seat count, stacks that match the seats, at least two
+// seats holding chips, and a button that cannot hold the
+// deal — chosen only when the first five halves hold and
+// the last fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn dead_button_refusal_is_chosen(
+        blinds_ok: bool,
+        config_ok: bool,
+        seat_count_ok: bool,
+        stacks_ok: bool,
+        players_ok: bool,
+        button_ok: bool,
+    )
+        -> (result: bool)
+        ensures
+            result == (blinds_ok && config_ok && seat_count_ok && stacks_ok && players_ok && !button_ok),
+    {
+        blinds_ok && config_ok && seat_count_ok && stacks_ok && players_ok && !button_ok
+    }
+}
