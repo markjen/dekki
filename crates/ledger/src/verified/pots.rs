@@ -9383,3 +9383,43 @@ verus! {
         !is_listed_contender
     }
 }
+
+/// Whether a seat in show order
+/// is dropped from the reveal
+/// loop in the Hold'em module's
+/// `evaluate_showdown`: exactly
+/// when the seat has no ranked
+/// entry ([`seat_is_ranked`]
+/// fails), so it has no rank to
+/// reveal or muck on. A ranked
+/// seat is never dropped and
+/// goes on to the reveal
+/// decision, exactly as before.
+/// The Hold'em module calls this
+/// for its production show-seat
+/// drop decision, so the
+/// decision keys on the proved
+/// predicate directly rather
+/// than the bare negation of
+/// [`seat_is_ranked`], whose
+/// ranked half this predicate
+/// complements.
+#[cfg(not(dekki_verus))]
+pub const fn show_seat_drop_is_chosen(is_ranked: bool) -> bool {
+    !is_ranked
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the show-seat drop to exactly
+// the seat having no ranked entry — dropped when the
+// ranked half does not hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn show_seat_drop_is_chosen(is_ranked: bool)
+        -> (result: bool)
+        ensures
+            result == !is_ranked,
+    {
+        !is_ranked
+    }
+}
