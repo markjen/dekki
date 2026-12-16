@@ -9340,3 +9340,46 @@ verus! {
         !has_ranked_contender
     }
 }
+
+/// Whether the clockwise
+/// first-shower search continues
+/// in the Hold'em module's
+/// `evaluate_showdown`: exactly
+/// when the seat under the scan
+/// is not a listed contender
+/// ([`seat_is_listed_contender`]
+/// fails), so the search steps
+/// clockwise to the next seat.
+/// At the first listed contender
+/// the search is never continued
+/// and that seat shows first,
+/// exactly as before. The
+/// Hold'em module calls this for
+/// its production search
+/// continuation decision, so the
+/// decision keys on the proved
+/// predicate directly rather
+/// than the bare negation of
+/// [`seat_is_listed_contender`],
+/// whose listed half this
+/// predicate complements.
+#[cfg(not(dekki_verus))]
+pub const fn first_shower_search_is_chosen(is_listed_contender: bool) -> bool {
+    !is_listed_contender
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the clockwise first-shower
+// search continuing to exactly the scanned seat not being
+// a listed contender — continued when the listed half
+// does not hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn first_shower_search_is_chosen(is_listed_contender: bool)
+        -> (result: bool)
+        ensures
+            result == !is_listed_contender,
+    {
+        !is_listed_contender
+    }
+}
