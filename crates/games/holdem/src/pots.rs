@@ -406,7 +406,14 @@ pub fn decompose(
                     dekki_ledger::same_contributor_membership(amount, prev_level, level)
                 }),
         );
-        if !segment_merges {
+        // The new-run decision itself is likewise the
+        // Verus-proved `segment_starts_new_run_is_chosen`
+        // (#79): chosen exactly when the segment does not
+        // merge into the open run, and never otherwise,
+        // so flushing/resetting the run below keys on the
+        // proved predicate rather than the bare negation
+        // of `segment_merges_into_run`.
+        if dekki_ledger::segment_starts_new_run_is_chosen(segment_merges) {
             // Both halves together are the Verus-proved
             // `open_run_is_flushed` (#79): the previous
             // run flushes into a layer exactly when the
