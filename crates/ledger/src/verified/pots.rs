@@ -6834,3 +6834,48 @@ verus! {
         single_contributor || !has_eligible
     }
 }
+
+/// Whether the virtual uncalled-excess return
+/// in the Hold'em module's `current_pots` is
+/// admissible: exactly when an uncalled excess
+/// is present and its owner is a contributor
+/// ([`seat_is_contributor`]: only a seat with
+/// a contribution entry has a contribution to
+/// return the excess from), as computed before
+/// the contribution entry is debited. With no
+/// excess there is nothing to return, and an
+/// excess owner with no entry is skipped
+/// exactly as the inline lookup miss skipped
+/// it. The Hold'em module calls this for its
+/// production excess-return decision at that
+/// gate, so the combined decision keys on the
+/// proved predicate directly rather than
+/// sequencing the excess-presence and
+/// contributor checks at the call site; the
+/// contributor half still short-circuits on
+/// the excess half, so its scan is computed
+/// only when an excess exists, and the entry
+/// lookup below still locates the entry to
+/// debit. It complements
+/// [`seat_is_contributor`], which pins the
+/// contributor half this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn excess_return_is_admissible(has_excess: bool, is_contributor: bool) -> bool {
+    has_excess && is_contributor
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning an admissible excess return
+// to exactly one with an excess present whose owner is a
+// contributor — admissible only when both halves hold,
+// and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn excess_return_is_admissible(has_excess: bool, is_contributor: bool)
+        -> (result: bool)
+        ensures
+            result == (has_excess && is_contributor),
+    {
+        has_excess && is_contributor
+    }
+}

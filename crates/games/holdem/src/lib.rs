@@ -1568,14 +1568,28 @@ impl Holdem {
         // states the guard always holds (contributions
         // lists every seat), so it only names the
         // membership check on the proved predicate at
-        // the cost of a second scan.
-        if let Some((seat, excess)) = state.uncalled_excess()
-            && dekki_ledger::seat_is_contributor(count_u64(
-                contributions
-                    .iter()
-                    .filter(|(holder, _)| *holder == seat)
-                    .count(),
-            ))
+        // the cost of a second scan. Both halves
+        // together are the Verus-proved
+        // `excess_return_is_admissible` (#79): the
+        // return is admissible exactly when an excess
+        // is present and its owner is a contributor,
+        // and never otherwise. The contributor half
+        // still short-circuits on the excess half, so
+        // its scan is computed only when an excess
+        // exists.
+        let uncalled = state.uncalled_excess();
+        let has_excess = uncalled.is_some();
+        let is_contributor = has_excess
+            && uncalled.is_some_and(|(seat, _)| {
+                dekki_ledger::seat_is_contributor(count_u64(
+                    contributions
+                        .iter()
+                        .filter(|(holder, _)| *holder == seat)
+                        .count(),
+                ))
+            });
+        if dekki_ledger::excess_return_is_admissible(has_excess, is_contributor)
+            && let Some((seat, excess)) = uncalled
             && let Some(entry) = contributions.iter_mut().find(|(holder, _)| *holder == seat)
         {
             // The virtual return is the Verus-proved
