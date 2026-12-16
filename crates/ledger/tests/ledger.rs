@@ -30,7 +30,7 @@ use dekki_ledger::{
     config_invalid_blinds_refusal_is_chosen, config_is_valid, config_refusal_is_chosen,
     configured_button_deal_is_admissible, configured_button_deal_refusal_is_chosen,
     configured_deal_is_admissible, configured_deal_refusal_is_chosen, conserved_total_after_chips,
-    contender_is_admissible, contender_is_rankable, contributes_to_layer,
+    contender_drop_is_chosen, contender_is_admissible, contender_is_rankable, contributes_to_layer,
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, dead_button_refusal_is_chosen,
@@ -6017,4 +6017,22 @@ fn config_invalid_blinds_refusal_is_chosen_exactly_when_blinds_invalid() {
     // invalid-starting-stack refusal.
     assert!(config_invalid_blinds_refusal_is_chosen(false));
     assert!(!config_invalid_blinds_refusal_is_chosen(true));
+}
+
+#[test]
+fn contender_drop_is_chosen_exactly_when_not_rankable() {
+    // The Verus contract (#79) pins the
+    // showdown contender drop being
+    // chosen to exactly the contender
+    // not being rankable. These cases
+    // pin the same answer at the API
+    // the Hold'em module calls in
+    // `evaluate_showdown`: only an
+    // admissible contender with hole
+    // cards is ranked, and every
+    // other shape is dropped.
+    assert!(!contender_drop_is_chosen(true, true));
+    assert!(contender_drop_is_chosen(true, false));
+    assert!(contender_drop_is_chosen(false, true));
+    assert!(contender_drop_is_chosen(false, false));
 }

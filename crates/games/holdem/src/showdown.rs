@@ -132,7 +132,14 @@ pub fn evaluate_showdown(
         // contender with hole cards is ranked, and the
         // hole-card scan still short-circuits on the
         // admissible half, so it runs only for an
-        // admissible contender.
+        // admissible contender. The drop decision
+        // itself is likewise the Verus-proved
+        // `contender_drop_is_chosen` (#79): chosen
+        // exactly when the contender is not
+        // rankable, and never otherwise, so the
+        // drop keys on the proved predicate rather
+        // than the bare negation of
+        // `contender_is_rankable`.
         let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count));
         let admissible = dekki_ledger::contender_is_admissible(
             seated,
@@ -141,13 +148,11 @@ pub fn evaluate_showdown(
                     ranked.iter().filter(|(holder, _)| *holder == seat).count(),
                 )),
         );
-        if !dekki_ledger::contender_is_rankable(
-            admissible,
-            admissible
-                && dekki_ledger::seat_has_hole_cards(crate::count_u64(
-                    hole.iter().filter(|(holder, _)| *holder == seat).count(),
-                )),
-        ) {
+        let has_hole_cards = admissible
+            && dekki_ledger::seat_has_hole_cards(crate::count_u64(
+                hole.iter().filter(|(holder, _)| *holder == seat).count(),
+            ));
+        if dekki_ledger::contender_drop_is_chosen(admissible, has_hole_cards) {
             continue;
         }
         let Some((_, cards)) = hole.iter().find(|(holder, _)| *holder == seat) else {

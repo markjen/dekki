@@ -355,7 +355,9 @@
 //! refund-pot-with-winners-refusal-is-chosen predicate
 //! [`refund_pot_with_winners_refusal_is_chosen`], and the
 //! config-invalid-blinds-refusal-is-chosen predicate
-//! [`config_invalid_blinds_refusal_is_chosen`] (#79).
+//! [`config_invalid_blinds_refusal_is_chosen`], and the
+//! contender-drop-is-chosen predicate
+//! [`contender_drop_is_chosen`] (#79).
 
 mod verified;
 
@@ -374,10 +376,11 @@ pub use verified::pots::{
     chips_conserved, config_invalid_blinds_refusal_is_chosen, config_is_valid,
     config_refusal_is_chosen, configured_button_deal_is_admissible,
     configured_button_deal_refusal_is_chosen, configured_deal_is_admissible,
-    configured_deal_refusal_is_chosen, conserved_total_after_chips, contender_is_admissible,
-    contender_is_rankable, contributes_to_layer, contribution_after_excess_debit,
-    contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
-    count_contributor, count_winner, current_bet_consistent, dead_button_refusal_is_chosen,
+    configured_deal_refusal_is_chosen, conserved_total_after_chips, contender_drop_is_chosen,
+    contender_is_admissible, contender_is_rankable, contributes_to_layer,
+    contribution_after_excess_debit, contribution_after_excess_return,
+    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
+    current_bet_consistent, dead_button_refusal_is_chosen,
     deal_invalid_starting_stack_refusal_is_chosen, deal_is_admissible,
     deal_wrong_seat_count_refusal_is_chosen, decompose_entry_bad_seat_refusal_is_chosen,
     decompose_entry_duplicate_refusal_is_chosen, decompose_entry_is_admissible,
