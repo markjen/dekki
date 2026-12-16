@@ -6879,3 +6879,50 @@ verus! {
         has_excess && is_contributor
     }
 }
+
+/// Whether the river aggressor shows first in
+/// the Hold'em module's `evaluate_showdown`:
+/// exactly when a river aggressor is present
+/// and it is listed among the ranked
+/// contenders ([`seat_is_listed_contender`]:
+/// only a listed contender is asked to
+/// reveal), as computed before the show
+/// order is built. With no aggressor there
+/// is nobody to show first, and an aggressor
+/// absent from the ranked contenders falls
+/// back to the clockwise search from the
+/// button exactly as the inline match guard
+/// fell back. The Hold'em module calls this
+/// for its production first-shower decision
+/// at that gate, so the combined decision
+/// keys on the proved predicate directly
+/// rather than sequencing the
+/// aggressor-presence and listed-contender
+/// checks at the call site; the listed half
+/// still short-circuits on the aggressor
+/// half, so its scan is computed only when
+/// an aggressor exists, and the clockwise
+/// search below still locates the fallback
+/// first shower. It complements
+/// [`seat_is_listed_contender`], which pins
+/// the listed half this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn river_aggressor_shows_first(has_river_aggressor: bool, is_listed_contender: bool) -> bool {
+    has_river_aggressor && is_listed_contender
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning a river aggressor showing
+// first to exactly one that is present and listed among
+// the ranked contenders — first only when both halves
+// hold, and never when either fails.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn river_aggressor_shows_first(has_river_aggressor: bool, is_listed_contender: bool)
+        -> (result: bool)
+        ensures
+            result == (has_river_aggressor && is_listed_contender),
+    {
+        has_river_aggressor && is_listed_contender
+    }
+}
