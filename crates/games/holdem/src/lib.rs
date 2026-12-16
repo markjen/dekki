@@ -851,7 +851,16 @@ impl State {
             top = new_top;
             second = new_second;
             tied = new_tied;
-            if is_new_top {
+            // The top-seat update decision itself is the
+            // Verus-proved `top_seat_update_is_chosen`
+            // (#79): chosen exactly when this seat's bet
+            // is a new top, and never otherwise, so
+            // recording the top seat keys on the proved
+            // predicate rather than the bare `is_new_top`
+            // flag, and a bet that is not a new top
+            // leaves the recorded top seat exactly as
+            // before.
+            if dekki_ledger::top_seat_update_is_chosen(is_new_top) {
                 top_seat = Some(seat);
             }
         }

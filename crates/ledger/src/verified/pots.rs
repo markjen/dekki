@@ -9807,3 +9807,47 @@ verus! {
         street_ready
     }
 }
+
+/// Whether the top-seat update
+/// branch is chosen in the
+/// Hold'em module's
+/// `uncalled_excess` scan:
+/// exactly when the seat's bet
+/// is a new top
+/// ([`uncalled_scan_step`]
+/// reports it above the running
+/// top), so that seat becomes
+/// the recorded holder of the
+/// top street bet. When the bet
+/// is not a new top, the update
+/// branch is never chosen and
+/// the previously recorded top
+/// seat stands exactly as
+/// before. The Hold'em module
+/// calls this for its production
+/// top-seat update decision, so
+/// the decision keys on the
+/// proved predicate directly
+/// rather than the bare flag
+/// from `uncalled_scan_step`,
+/// whose acceptance this
+/// predicate carries through.
+#[cfg(not(dekki_verus))]
+pub const fn top_seat_update_is_chosen(is_new_top: bool) -> bool {
+    is_new_top
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the top-seat update branch
+// being chosen to exactly the bet being a new top —
+// chosen when the new-top half holds, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn top_seat_update_is_chosen(is_new_top: bool)
+        -> (result: bool)
+        ensures
+            result == is_new_top,
+    {
+        is_new_top
+    }
+}
