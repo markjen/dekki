@@ -8151,3 +8151,58 @@ verus! {
         !payment_present
     }
 }
+
+/// Whether a board refusal in the
+/// Hold'em module's showdown is
+/// chosen: exactly when the board
+/// is not complete
+/// ([`board_is_complete`] does not
+/// hold — not exactly five
+/// community cards). This refusal
+/// sits at the head of showdown,
+/// before the hole-hand checks and
+/// evaluation, so no earlier
+/// refusal can pre-empt it there
+/// and no later half can change
+/// it: a short or over-dealt board
+/// takes this refusal, and a
+/// complete board never does,
+/// proceeding to the hole-hand
+/// checks. The Hold'em module
+/// calls this for its production
+/// refusal decision at that gate,
+/// so the decision keys on the
+/// proved predicate directly
+/// rather than leaving the board
+/// refusal as the bare negated
+/// branch in showdown; it still
+/// precedes the hole-hand checks,
+/// so a showdown failing several
+/// halves keeps the existing error
+/// precedence. It complements
+/// [`board_is_complete`], which
+/// pins the completeness half this
+/// predicate refines, and
+/// [`call_refusal_is_chosen`], its
+/// sibling refusal inside the
+/// `Call` arm.
+#[cfg(not(dekki_verus))]
+pub fn board_refusal_is_chosen(board_complete: bool) -> bool {
+    !board_complete
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the board refusal being
+// chosen to exactly the board not being complete —
+// chosen when the completeness half does not hold, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn board_refusal_is_chosen(board_complete: bool)
+        -> (result: bool)
+        ensures
+            result == !board_complete,
+    {
+        !board_complete
+    }
+}

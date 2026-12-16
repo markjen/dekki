@@ -23,8 +23,8 @@ use dekki_ledger::{
     bad_stacks_refusal_is_chosen, best_rank, betting_is_live, betting_resumes,
     betting_turn_is_live, blind_payment, blind_raise_consistent, blind_seats_are_ready,
     blind_seats_are_selectable, blinds_are_valid, board_card_count, board_is_complete,
-    burn_card_count, button_deal_is_admissible, button_is_dealable, call_is_offered, call_payment,
-    call_refusal_is_chosen, capped_seat_count, capped_seat_value,
+    board_refusal_is_chosen, burn_card_count, button_deal_is_admissible, button_is_dealable,
+    call_is_offered, call_payment, call_refusal_is_chosen, capped_seat_count, capped_seat_value,
     card_is_visible_by_reveal_or_default, check_is_free, check_is_offered, check_refusal_is_chosen,
     chips_conserved, config_is_valid, configured_button_deal_is_admissible,
     configured_deal_is_admissible, conserved_total_after_chips, contender_is_admissible,
@@ -5617,4 +5617,23 @@ fn call_refusal_is_chosen_exactly_when_no_call_payment() {
     // call itself to proceed.
     assert!(call_refusal_is_chosen(false));
     assert!(!call_refusal_is_chosen(true));
+}
+
+#[test]
+fn board_refusal_is_chosen_exactly_when_board_incomplete() {
+    // The Verus contract (#79) pins the
+    // board refusal being chosen to
+    // exactly the board not being
+    // complete. These cases pin the
+    // same answer at the API the
+    // Hold'em module calls at its
+    // refusal gate at the head of
+    // showdown, before the hole-hand
+    // checks: an incomplete board
+    // takes the refusal, and a
+    // complete board never does,
+    // leaving showdown itself to
+    // proceed.
+    assert!(board_refusal_is_chosen(false));
+    assert!(!board_refusal_is_chosen(true));
 }

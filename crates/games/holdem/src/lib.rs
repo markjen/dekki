@@ -2084,7 +2084,15 @@ impl Holdem {
         // cards (flop 3 + turn 1 + river 1) before showdown
         // evaluation reads them, so a short or over-dealt
         // board refuses here rather than at the conversion.
-        if !dekki_ledger::board_is_complete(count_u64(board_cards.len())) {
+        // The refusal is likewise the Verus-proved
+        // `board_refusal_is_chosen` (#79): chosen exactly
+        // when the board is not complete, and never
+        // otherwise. It sits before the hole-hand checks
+        // below, so a showdown failing several halves keeps
+        // the existing error precedence.
+        if dekki_ledger::board_refusal_is_chosen(dekki_ledger::board_is_complete(count_u64(
+            board_cards.len(),
+        ))) {
             return Err(Error::IllegalAction);
         }
         let board: [Card; 5] = board_cards.try_into().map_err(|_| Error::IllegalAction)?;
