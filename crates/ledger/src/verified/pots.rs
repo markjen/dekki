@@ -7139,3 +7139,73 @@ verus! {
         is_admissible && !call_admissible
     }
 }
+
+/// Whether an action refusal in the Hold'em
+/// module's `apply` is the illegal-action
+/// refusal: exactly when the hand is not
+/// complete ([`hand_is_complete`] fails), the
+/// seat is seated ([`is_seated`]) and holds
+/// the turn ([`seat_holds_turn`]) — together
+/// [`action_is_admissible`] — but the turn is
+/// not live, as computed before the refusal
+/// branch is taken. A complete hand, an
+/// unseated seat, and a seat not holding the
+/// turn each keep their own earlier refusal
+/// in the precedence chain, and an admissible
+/// action on a live turn proceeds, so the
+/// illegal-action refusal is chosen only when
+/// the first and last halves fail and the
+/// middle two hold, and never otherwise. The
+/// Hold'em module calls this for its
+/// production refusal decision at that gate,
+/// so the combined decision keys on the
+/// proved predicate directly rather than
+/// leaving the illegal-action refusal as the
+/// bare `else` after the hand-complete,
+/// not-seated, and not-your-turn refusals;
+/// those refusals still precede it, so an
+/// action failing several halves keeps the
+/// existing error precedence. At that call
+/// site the predicate sits in the final
+/// `else if` of a chain reached only when
+/// [`live_action_is_admissible`] failed, so
+/// every half is fixed there — hand
+/// incomplete, seat seated and holding the
+/// turn, turn not live — and no other
+/// combination reaches the call; the
+/// predicate names and proves the combined
+/// decision. It complements
+/// [`action_is_admissible`] /
+/// [`live_action_is_admissible`], which pin
+/// the halves this predicate combines.
+#[cfg(not(dekki_verus))]
+pub fn illegal_action_refusal_is_chosen(
+    hand_complete: bool,
+    seated: bool,
+    holds_turn: bool,
+    live_turn: bool,
+) -> bool {
+    !hand_complete && seated && holds_turn && !live_turn
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the illegal-action refusal
+// being chosen to exactly an incomplete hand, a seated
+// turn holder, and a turn that is not live — chosen only
+// when the first and last halves fail and the middle two
+// hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn illegal_action_refusal_is_chosen(
+        hand_complete: bool,
+        seated: bool,
+        holds_turn: bool,
+        live_turn: bool,
+    )
+        -> (result: bool)
+        ensures
+            result == (!hand_complete && seated && holds_turn && !live_turn),
+    {
+        !hand_complete && seated && holds_turn && !live_turn
+    }
+}
